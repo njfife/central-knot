@@ -246,6 +246,68 @@ test('versionFile opens a live item’s kept version by hash with tool heading, 
   drawMissing().mark.click();
 });
 
+test('a found item whose copies differ names the copy shown in the panel head with no version words, while held and single-copy found items keep current version', async () => {
+  const base = homeAt('/tmp/filepanel-found-differs');
+  const differs = { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } };
+  state.home = {
+    ...base,
+    snapshots: [
+      { harness: 'claude-cli', skills: [...base.snapshots![0]!.skills, { folder: 'review', directory: '/found/claude/review', realDirectory: '/found/claude/review', rootLabel: '~/.claude/skills' }] },
+      { harness: 'codex-cli', skills: [{ folder: 'review', directory: '/found/codex/review', realDirectory: '/found/codex/review', rootLabel: '~/.codex/skills' }] },
+    ],
+    skills: {
+      ...base.skills,
+      items: [
+        ...base.skills.items,
+        { key: 'review', name: 'review', copies: { 'claude-cli': 'found', 'codex-cli': 'found' }, folderHashes: { '/found/claude/review': 'h1', '/found/codex/review': 'h2' }, except: [], takeInAnswers: differs },
+      ],
+    },
+    agents: {
+      ...base.agents,
+      items: [
+        ...base.agents.items,
+        { key: 'helper', name: 'helper', copies: { 'claude-cli': { hash: 'a1', directory: '/home/.claude/agents/helper.md' }, 'codex-cli': { hash: 'a2', directory: '/home/.codex/agents/helper.md' } }, except: [], takeInAnswers: differs },
+      ],
+    },
+    mcp: {
+      ...base.mcp,
+      items: [
+        ...base.mcp.items,
+        { key: 'api', name: 'api', copies: { 'claude-cli': { hash: 'm1', directory: '/home/.claude.json' }, 'codex-cli': { hash: 'm2', directory: '/home/.codex/config.toml' } }, namedIn: ['claude-cli', 'codex-cli'], except: [], takeInAnswers: differs },
+      ],
+    },
+  } as unknown as HomeView;
+  const settingsLike = pagePlace('settings');
+  for (const [kind, key] of [['skills', 'review'], ['agents', 'helper'], ['mcp', 'api']] as const) {
+    const drawHere = () => {
+      const mark = itemFile(settingsLike, kind, key, 'waiting', true);
+      return { mark: mark?.mark as unknown as FakeNode, panel: placePanel(settingsLike, [mark])?.panel as unknown as FakeNode | undefined };
+    };
+    const before = drawHere();
+    assert.equal(before.mark.attrs.title, 'Open copies', kind);
+    before.mark.click();
+    await new Promise(resolve => setTimeout(resolve));
+    const panel = drawHere().panel;
+    const select = findNode(panel, el => el.tag === 'select') as unknown as { onchange?: (event: unknown) => void } | undefined;
+    assert.deepEqual([allOf(panel, el => el.classList.contains('file-open-now')).map(textOf), !!select], [['Claude Code’s copy'], true], kind);
+    select!.onchange?.({ target: { value: '1' } });
+    await new Promise(resolve => setTimeout(resolve));
+    assert.deepEqual(allOf(drawHere().panel, el => el.classList.contains('file-open-now')).map(textOf), ['Codex’s copy'], `${kind} switched`);
+    drawHere().mark.click();
+  }
+  // A single-copy found item (copies do not differ) keeps current version unchanged.
+  const drawSingle = () => {
+    const mark = itemFile(settingsLike, 'skills', 'gone', 'single', true);
+    return { mark: mark?.mark as unknown as FakeNode, panel: placePanel(settingsLike, [mark])?.panel as unknown as FakeNode | undefined };
+  };
+  const singleBefore = drawSingle();
+  assert.equal(singleBefore.mark.attrs.title, 'Open the current version');
+  singleBefore.mark.click();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual(allOf(drawSingle().panel, el => el.classList.contains('file-open-now')).map(textOf), ['current version']);
+  drawSingle().mark.click();
+});
+
 test('a plugin’s skill, agent or server names its plugin instead of current version, lists copies from its own page’s tools, collapses same versions, opens while off, and reports an empty read', async () => {
   const three: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
   const withPlugins = (home: string, versions: [string | undefined, string | undefined], off = false, skillTools: HarnessId[] = ['claude-cli']): HomeView => ({

@@ -18,7 +18,7 @@ import { rerender, shownPath, state, type Page, type PageKind } from './app.ts';
 import { afterLayout, closeButton, fileBlocks, h, icon, pathText } from './dom.ts';
 import { partId, rowId, type ItemRow, type Tool } from './itemrow.ts';
 import { itemKey } from './library.ts';
-import { inLibrary } from './libraryrow.ts';
+import { asksWhichCopy, inLibrary } from './libraryrow.ts';
 import { libraryPages } from './librarypages.ts';
 import { idOf, isPluginRow, itemOf, reloadButton, rowOf, showInFolder, toolsFor } from './matrix.ts';
 import type { PluginRow } from './pluginrows.ts';
@@ -50,6 +50,8 @@ export type KeptTarget = { kind: 'kept'; of: PageKind; key: string; hash: string
 export type FileTarget = ItemRow | PluginRow | CatalogTarget | KeptTarget;
 const isCatalogHit = (target: FileTarget): target is CatalogTarget => target.kind === 'catalog';
 const isKept = (target?: FileTarget): target is KeptTarget => target?.kind === 'kept';
+/** A found item whose tools' copies differ (libraryrow.ts asksWhichCopy): no copy is a current version. */
+const isFoundDiffering = (target: FileTarget) => !isCatalogHit(target) && !isKept(target) && !isPluginRow(target) && asksWhichCopy(target);
 /** A kept agent's or server's version: one file, its definition, under a label as a row's definition is. */
 const keptDefinition = (target?: FileTarget) => isKept(target) && target.of !== 'skills';
 /** An ordinary agent's row (in Central Knot or found). A Find hit (CatalogTarget) has no file mark. */
@@ -150,13 +152,14 @@ const keptWho = (tool: HarnessId | readonly HarnessId[]) => (typeof tool === 'st
  * empty): a live item's kept version named by its tool(s) (`<Tool>’s version · kept`, or just `<Tool>’s version` where nothing
  * was read); a deleted item's last version kept (or, where its read brought nothing, only that it is deleted); on a `storedOnly`
  * place, Central Knot's version alone; for a plugin's part (skill, agent or server), the plugin and its version when one is shown;
+ * for a found item whose copies differ, the copy shown (`shown`: e.g. `Claude Code’s copy`) with nothing about a version;
  * elsewhere, the item's current version. Said by a page's panel's header (`now`: each part
  * before one of the header's dots, the first after `glyph`, the bin History's delete rows have; `file`: whether it names the file
  * shown), a page's mark's hover (`open`), the text's accessible name, a table's panel's too (`owner`), and the panel where the
  * read brings nothing (`unread`, a tool's copy's too). A kept version's read brings nothing where it was let go (skillstore.ts
  * pruneDeleted, at History's days), and also where its file is there but can't be read: the read doesn't say which.
  */
-const versionWords = (t: FilePlace, target: FileTarget, nothing = false, version?: string): { now: string[]; glyph?: IconName; file: boolean; open: string; owner: string; unread: string } => {
+const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { version, shown }: { version?: string; shown?: string } = {}): { now: string[]; glyph?: IconName; file: boolean; open: string; owner: string; unread: string } => {
   if (isKept(target) && target.tool) {
     const who = `${keptWho(target.tool)}’s version`;
     return { now: nothing ? [who] : [who, 'kept'], file: !nothing, open: `Read ${who}`, owner: who, unread: 'Central Knot no longer keeps this version.' };
@@ -164,6 +167,7 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, version
   if (isKept(target)) return { now: nothing ? ['deleted'] : ['deleted', 'last version kept'], glyph: 'trash-2', file: !nothing, open: 'Open the last version kept', owner: 'Central Knot’s last version kept', unread: 'Central Knot no longer keeps this version.' };
   if (t.storedOnly) return { now: ['Central Knot’s version'], file: true, open: 'Open Central Knot’s version', owner: 'Central Knot’s version', unread: 'Its file couldn’t be read.' };
   if (!isCatalogHit(target) && isPluginRow(target)) return { now: [version ? `${target.plugin} ${version}` : target.plugin], file: true, open: `Open ${target.plugin}’s copy`, owner: `${target.plugin}’s copy`, unread: 'Its file couldn’t be read.' };
+  if (isFoundDiffering(target)) return { now: shown ? [shown] : [], file: true, open: 'Open copies', owner: shown ?? 'Tool’s copy', unread: 'Its file couldn’t be read.' };
   return { now: ['current version'], file: true, open: 'Open the current version', owner: 'Central Knot’s current version', unread: 'Its file couldn’t be read.' };
 };
 /**
@@ -248,7 +252,9 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const copies = fileCopies(t, target);
   const activeAt = open.copy ? copies.findIndex(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel) : -1;
   const active = stored ? undefined : copies[activeAt >= 0 ? activeAt : 0];
-  const words = versionWords(t, target, open.loaded === null, copies.length > 1 ? undefined : active?.version);
+  const copyLabel = (entry: FileCopy) => (entry.version ? `${copyName(entry.tool)} · ${entry.version}`
+    : entry.rootLabel && copies.filter(other => other.tool === entry.tool).length > 1 ? `${copyName(entry.tool)} (${entry.rootLabel})` : copyName(entry.tool));
+  const words = versionWords(t, target, open.loaded === null, { version: copies.length > 1 ? undefined : active?.version, shown: active && copyLabel(active) });
   const tabs = open.files ?? [open.file];
   // A stored skill's version shows the path of a tool's copy that holds it unless the place is storedOnly; an agent's or a
   // server's definition has none; an agent's file and a server's settings file are the ones its read found (setFile).
@@ -258,8 +264,6 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const full = dir && (dir.includes('\\') ? `${dir}\\${leaf.replaceAll('/', '\\')}` : `${dir}/${leaf}`);
   const missing = open.loaded === undefined ? 'Reading…' : words.unread;
   const note = open.loaded ? open.loaded.note : missing;
-  const copyLabel = (entry: FileCopy) => (entry.version ? `${copyName(entry.tool)} · ${entry.version}`
-    : entry.rootLabel && copies.filter(other => other.tool === entry.tool).length > 1 ? `${copyName(entry.tool)} (${entry.rootLabel})` : copyName(entry.tool));
   // The stored text is the last choice where copies are offered too (a server's definition, after each tool's entry).
   const choices = [...copies.map(copyLabel), ...(offered && copies.length ? [DEFINITION] : [])], shownAt = stored ? copies.length : copies.indexOf(active!);
   const chooseCopy = (event: Event) => {
@@ -342,10 +346,10 @@ function thisVisit(place: PagePlace) {
   const on = `${state.home?.home} ${state.visit}`;
   if (place.on !== on) Object.assign(place, { on, view: {}, occurrenceId: undefined, drawn: undefined });
 }
-/** The mark at a name of an item Central Knot holds (found and plugin rows too where the place opens them), at its occurrence. */
-export function itemFile(place: PagePlace, kind: PageKind, key: string, occurrenceId?: string): FileMark | undefined {
+/** The mark at a name of an item Central Knot holds (found and plugin rows too where the place or caller asks for them), at its occurrence. */
+export function itemFile(place: PagePlace, kind: PageKind, key: string, occurrenceId?: string, found = false): FileMark | undefined {
   thisVisit(place);
-  const target = inLibrary(state.home?.[kind].library[key]) || place.foundAndPlugins ? rowOf(kind, key) : undefined;
+  const target = inLibrary(state.home?.[kind].library[key]) || place.foundAndPlugins || found ? rowOf(kind, key) : undefined;
   return target && nameMark(place, target, occurrenceId);
 }
 /** The mark at a name of an item Central Knot deleted, at its occurrence: the last version its tombstone keeps (KeptTarget). */
