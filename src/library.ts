@@ -987,7 +987,9 @@ export async function setCurrent<Content>(shelf: Shelf<Content>, item: LibraryIt
 /**
  * What carryOut is given to act with, besides keeping contents (Shelf). The pass builds it for each item from the kind's
  * contract (librarypass.ts syncItem and Kind); no kind implements it itself. It only acts and answers: what is applied in each
- * harness (`applied`) is noted by carryOut alone, from what `write` and `remove` answer.
+ * harness (`applied`) is noted by carryOut alone, from what `write` and `remove` answer — with one exception: on a refused
+ * give-back, `remove` releases `item.applied[harness]` and saves at once so later passes leave that tool's copy alone instead
+ * of retrying.
  */
 export interface Hands<Content> extends Shelf<Content> {
   /** A copy `plan` saw present in a harness: its content, by hash, and when it was last changed (ms; absent: no time of its own). */
@@ -1000,15 +1002,17 @@ export interface Hands<Content> extends Shelf<Content> {
   write(harness: HarnessId): Promise<boolean>;
   /**
    * Removes one harness's copy. True when it is gone; or, for an Undo that gives the harness its own copy back instead
-   * (librarypass.ts giveBackCopy), true when that copy is there.
+   * (librarypass.ts giveBackCopy), true when that copy is there — when that write is refused, `remove` releases
+   * `item.applied[harness]` and saves at once so later passes leave that tool's copy alone instead of retrying, then returns false.
    */
   remove(harness: HarnessId): Promise<boolean>;
 }
 
 /**
  * Carries out one item's plan in the model's order; the pass calls this for every item of every kind, and nothing else orders
- * these steps. Answers the harnesses whose write or removal was held (left undone this time: the next pass tries again), so
- * the pass can take them out of what History was told first (librarypass.ts untell). The order holds for this item: a pass
+ * these steps. Answers the harnesses whose write or removal was held (left undone this time: the next pass tries again, except
+ * on a refused give-back where `remove` releases `item.applied[harness]` and saves so later passes leave that tool's copy alone),
+ * so the pass can take them out of what History was told first (librarypass.ts untell). The order holds for this item: a pass
  * that carries out several saves the whole record each time (Shelf.save), so another item's save can carry this one's click
  * to disk before this item's History is told. The pass covers what that
  * leaves (librarypass.ts deletionsTold: a deleted item with no entry gets one).

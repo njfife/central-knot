@@ -21,9 +21,10 @@
 //                  once), a folder moved, made again or gone
 //   syncItem       the library's plan for the item (copiesOf, plan), carried out by carryOut: History first (logItem), then
 //                  versions and the record, then each harness's copy (writeCopy, removeCopy, giveBackCopy, through the kind);
-//                  a refused give-back releases `applied` and saves at once so the harness keeps the copy it has; a write or
-//                  removal held is then taken out of what History was told (untell); a harness's own settings that follow
-//                  its copy (Kind.follow: Pi's skills list) are kept in step, and what that changed is added to what was told
+//                  on a refused give-back, the `remove` path releases `applied` and saves at once so the harness keeps the copy
+//                  it has (the fallback give-back loop after carryOut does not release); a write or removal held is then taken
+//                  out of what History was told (untell); a harness's own settings that follow its copy (Kind.follow: Pi's
+//                  skills list) are kept in step, and what that changed is added to what was told
 //   keepFolders    the folder identities the next pass compares with
 //
 // Also here: the page's look (lookFor: the same reading, guards applied in memory, nothing saved; or the read a pass just before
