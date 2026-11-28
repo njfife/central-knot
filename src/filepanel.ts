@@ -96,6 +96,7 @@ function fileCopies(t: FilePlace, target: FileTarget): FileCopy[] {
       .map(entry => ({ tool, rootLabel: entry.rootLabel, directory: entry.directory, realDirectory: entry.realDirectory, hash: hashes?.[entry.realDirectory] })));
   const unique: FileCopy[] = [];
   for (const copy of raw) {
+    // Plugin copies at one version collapse to the first tool's, even if two tools hold different texts (a versioned plugin isn't hashed per file).
     if (!unique.some(kept => (!!kept.realDirectory && kept.realDirectory === copy.realDirectory)
       || (target.kind !== 'skills' ? !!kept.version && kept.version === copy.version : !!kept.hash && kept.hash === copy.hash))) unique.push(copy);
   }
@@ -133,7 +134,6 @@ function syncOpenFile(t: FilePlace, target: FileTarget, open: OpenFile) {
 }
 /** A tool's copy, as a file panel names it (its chooser; a server's or plugin part's one label). */
 const copyName = (tool: HarnessId) => `${toolNames[tool]}’s copy`;
-const versionedCopy = (copy: FileCopy) => (copy.version ? `${copyName(copy.tool)} · ${copy.version}` : copyName(copy.tool));
 /** The last part of a path: an agent's file name in a tool. */
 const fileName = (path: string) => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 /** What a file panel's read brings: a file's text (types.ts FileRead), or an agent's definition as the parts Read shows. */
@@ -149,19 +149,21 @@ const keptWho = (tool: HarnessId | readonly HarnessId[]) => (typeof tool === 'st
  * Which version of Central Knot's text a panel shows, and what it says where its read brings nothing (`nothing`: it came back
  * empty): a live item's kept version named by its tool(s) (`<Tool>’s version · kept`, or just `<Tool>’s version` where nothing
  * was read); a deleted item's last version kept (or, where its read brought nothing, only that it is deleted); on a `storedOnly`
- * place, Central Knot's version alone; elsewhere, the item's current version. Said by a page's panel's header (`now`: each part
+ * place, Central Knot's version alone; for a plugin's part (skill, agent or server), the plugin and its version when one is shown;
+ * elsewhere, the item's current version. Said by a page's panel's header (`now`: each part
  * before one of the header's dots, the first after `glyph`, the bin History's delete rows have; `file`: whether it names the file
  * shown), a page's mark's hover (`open`), the text's accessible name, a table's panel's too (`owner`), and the panel where the
  * read brings nothing (`unread`, a tool's copy's too). A kept version's read brings nothing where it was let go (skillstore.ts
  * pruneDeleted, at History's days), and also where its file is there but can't be read: the read doesn't say which.
  */
-const versionWords = (t: FilePlace, target: FileTarget, nothing = false): { now: string[]; glyph?: IconName; file: boolean; open: string; owner: string; unread: string } => {
+const versionWords = (t: FilePlace, target: FileTarget, nothing = false, version?: string): { now: string[]; glyph?: IconName; file: boolean; open: string; owner: string; unread: string } => {
   if (isKept(target) && target.tool) {
     const who = `${keptWho(target.tool)}’s version`;
     return { now: nothing ? [who] : [who, 'kept'], file: !nothing, open: `Read ${who}`, owner: who, unread: 'Central Knot no longer keeps this version.' };
   }
   if (isKept(target)) return { now: nothing ? ['deleted'] : ['deleted', 'last version kept'], glyph: 'trash-2', file: !nothing, open: 'Open the last version kept', owner: 'Central Knot’s last version kept', unread: 'Central Knot no longer keeps this version.' };
   if (t.storedOnly) return { now: ['Central Knot’s version'], file: true, open: 'Open Central Knot’s version', owner: 'Central Knot’s version', unread: 'Its file couldn’t be read.' };
+  if (!isCatalogHit(target) && isPluginRow(target)) return { now: [version ? `${target.plugin} ${version}` : target.plugin], file: true, open: `Open ${target.plugin}’s copy`, owner: `${target.plugin}’s copy`, unread: 'Its file couldn’t be read.' };
   return { now: ['current version'], file: true, open: 'Open the current version', owner: 'Central Knot’s current version', unread: 'Its file couldn’t be read.' };
 };
 /**
@@ -184,7 +186,7 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
   // An agent has one file, named as the chosen tool has it; a server or plugin part, its copy in the chosen tool; a skill opens SKILL.md first.
   const first = isAgentRow(target) ? (chosen ? fileName(target.paths![chosen.tool]!) : DEFINITION)
     : isServerRow(target) ? (chosen ? copyName(chosen.tool) : DEFINITION)
-    : isPluginPart(target) ? (chosen ? versionedCopy(chosen) : '')
+    : isPluginPart(target) ? (chosen ? copyName(chosen.tool) : '')
     : keptDefinition(target) ? DEFINITION : 'SKILL.md';
   const file = isAgentRow(target) || isServerRow(target) || isPluginPart(target) || keptDefinition(target) ? first : asked ?? first;
   const sameHolder = !!prev && prev.id === id && prev.copy?.tool === chosen?.tool && prev.copy?.rootLabel === chosen?.rootLabel;
@@ -241,12 +243,12 @@ export function fileButton(t: FilePlace, target: FileTarget) {
  * the dock (openedPart). `bare`: no band of its own (the dock's, the Overview's).
  */
 export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare = false, back?: HTMLElement) {
-  const id = fileTargetId(target);
-  const name = fileTargetName(target), words = versionWords(t, target, open.loaded === null);
+  const id = fileTargetId(target), name = fileTargetName(target);
   const offered = storedOf(t, target), stored = !!offered && !open.copy;
   const copies = fileCopies(t, target);
   const activeAt = open.copy ? copies.findIndex(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel) : -1;
   const active = stored ? undefined : copies[activeAt >= 0 ? activeAt : 0];
+  const words = versionWords(t, target, open.loaded === null, copies.length > 1 ? undefined : active?.version);
   const tabs = open.files ?? [open.file];
   // A stored skill's version shows the path of a tool's copy that holds it unless the place is storedOnly; an agent's or a
   // server's definition has none; an agent's file and a server's settings file are the ones its read found (setFile).
@@ -256,7 +258,7 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const full = dir && (dir.includes('\\') ? `${dir}\\${leaf.replaceAll('/', '\\')}` : `${dir}/${leaf}`);
   const missing = open.loaded === undefined ? 'Reading…' : words.unread;
   const note = open.loaded ? open.loaded.note : missing;
-  const copyLabel = (entry: FileCopy) => (entry.version ? versionedCopy(entry)
+  const copyLabel = (entry: FileCopy) => (entry.version ? `${copyName(entry.tool)} · ${entry.version}`
     : entry.rootLabel && copies.filter(other => other.tool === entry.tool).length > 1 ? `${copyName(entry.tool)} (${entry.rootLabel})` : copyName(entry.tool));
   // The stored text is the last choice where copies are offered too (a server's definition, after each tool's entry).
   const choices = [...copies.map(copyLabel), ...(offered && copies.length ? [DEFINITION] : [])], shownAt = stored ? copies.length : copies.indexOf(active!);
@@ -292,14 +294,16 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const label = h(`span.file-open-name${stored || isPluginPart(target) ? '.file-open-definition' : ''}`, {}, open.file);
   const where = open.loaded?.holder ? h('span.file-open-where', {}, `In ${open.loaded.holder}`) : null;
   const lead = isServerRow(target) && h('span.file-open-lead', {}, where, where && !chooser ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, chooser ? null : label);
+  // On a table with a chooser, an empty span holds column 1 of .file-open-head's two-column grid so the controls stay right.
   const shows = isAgentRow(target) || keptDefinition(target) ? label
-    : isPluginPart(target) ? (chooser ? (t.named ? null : h('span.file-open-lead', {})) : label)
+    : isPluginPart(target) ? (chooser ? (t.named ? null : h('span', {})) : label)
     : lead || h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${name}` }, tabs.map(tab));
   return h(`div.details.details-file-only${bare ? '.details-bare' : ''}`, { role: 'region', 'aria-label': `File for ${name}` }, back ?? null, h('div.file-open-box', {},
     h('div.file-open-head', {}, t.named ? h('span.file-open-named', {}, h('strong.file-open-item', {}, name),
       ...words.now.map((part, index) => h('span.file-open-now', {}, index || !words.glyph ? null : icon(words.glyph, 12), part)), words.file ? shows : null) : shows,
       h('span.file-open-controls', {}, chooser, close)),
-    ...body, foot.length ? h('div.file-open-foot', {}, ...foot) : null));
+    // A table panel keeps its foot's room while its read is out (Reading…), then drops it if the read leaves nothing to say.
+    ...body, foot.length || (!t.named && open.loaded === undefined) ? h('div.file-open-foot', {}, ...foot) : null));
 }
 
 // ---------- A page that names items (the header's three calls) ----------

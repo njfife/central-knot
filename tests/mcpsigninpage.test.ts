@@ -61,7 +61,7 @@ test('MCP sign-in marks own servers and plugin servers, opens each row’s own e
   const fileCell = fileRow?.children[0] as FakeNode | undefined;
   assert.deepEqual([rowById(page, 'oauth').classList.contains('file-anchored'), fileRow?.classList.contains('signin-file'), fileCell?.tag, fileCell?.attrs.colspan, !!findById(fileCell, 'file-panel-mcpsignin')],
     [true, true, 'td', '3', true]);
-  // Own `issues` opens his entry with path; plugin `issues` opens the plugin's formatted entry with no path.
+  // Own `issues` opens his entry; plugin `issues` opens the plugin's formatted entry naming the plugin and its version.
   markOf('issues')!.click();
   await new Promise(done => setImmediate(done));
   page = draw();
@@ -74,8 +74,8 @@ test('MCP sign-in marks own servers and plugin servers, opens each row’s own e
   const pluginFileRow = afterPlugin[afterPlugin.indexOf(rowById(page, pluginIssues)) + 1];
   const pluginPanel = findById(pluginFileRow, 'file-panel-mcpsignin');
   assert.deepEqual([rowById(page, pluginIssues).classList.contains('file-anchored'), pluginFileRow?.classList.contains('signin-file'), (pluginFileRow?.children[0] as FakeNode | undefined)?.attrs.colspan,
-    textOf(findNode(pluginPanel, el => el.classList.contains('file-open-name'))), textOf(findNode(pluginPanel, el => el.tag === 'pre')), !!findNode(pluginPanel, el => el.classList.contains('file-open-foot'))],
-  [true, true, '3', 'Claude Code’s copy · 1.0.0', '{\n  "url": "https://plugin.example/tracker/issues"\n}', false]);
+    textOf(findNode(pluginPanel, el => el.classList.contains('file-open-now'))), textOf(findNode(pluginPanel, el => el.classList.contains('file-open-name'))), textOf(findNode(pluginPanel, el => el.tag === 'pre'))],
+  [true, true, '3', 'tracker 1.0.0', 'Claude Code’s copy', '{\n  "url": "https://plugin.example/tracker/issues"\n}']);
   // Drawing with no managed tools (the early return) or no servers forgets the open panel on the same home and visit.
   for (const gone of [makeHome(false, []), makeHome(true)]) {
     if (!findById(page, 'file-panel-mcpsignin')) markOf('oauth')!.click();

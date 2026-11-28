@@ -23,6 +23,7 @@ const { dispatch } = installDom({
     : key === 'docs' && hash === 's3' ? { files: [], text: '{ "command": "pi-docs" }' }
     : key === 'tracker' && hash === 's1' ? { files: [], text: '{ "command": "tracker" }' } : null),
   serverEntry: async () => ({ files: ['.claude.json'], directory: '/home', holder: 'mcpServers', text: '{ "command": "claude-edit" }' }),
+  skillPluginFile: async (spec: { plugin: string; from: string }) => ({ files: ['SKILL.md'], directory: `/plugins/${spec.from}/${spec.plugin}`, text: `${spec.plugin} skill in ${spec.from}.` }),
   pluginItemTexts: async (plugin: string, _market: string, kind: string, name: string) => (name === 'missing' ? []
     : kind === 'mcp' ? [{ tool: 'claude-cli', text: `{\n  "command": "${plugin}-claude"\n}` }, { tool: 'codex-cli', text: `{\n  "command": "${plugin}-codex"\n}` }]
     : [{ tool: 'claude-cli', text: `${name} in Claude Code.` }, { tool: 'copilot-cli', text: `${name} in Copilot CLI.` }]),
@@ -30,7 +31,7 @@ const { dispatch } = installDom({
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 await import('../src/settingspage.ts');
 const { setRenderer, state } = await import('../src/app.ts');
-const { itemFile, keptFile, pagePlace, placePanel, versionFile } = await import('../src/filepanel.ts');
+const { fileButton, filePanel, itemFile, keptFile, pagePlace, placePanel, versionFile } = await import('../src/filepanel.ts');
 
 const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
 const kind = { tools, items: [], library: {}, notices: [], gate: { state: 'open' }, unread: [], problems: [], access: { allowed: true } };
@@ -245,33 +246,33 @@ test('versionFile opens a live item’s kept version by hash with tool heading, 
   drawMissing().mark.click();
 });
 
-test('a plugin’s agent or server opens through pluginItemTexts: differing versions offer each tool’s copy, same versions collapse to one, a turned-off plugin still opens, and an empty read says it couldn’t be read', async () => {
+test('a plugin’s skill, agent or server names its plugin instead of current version, lists copies from its own page’s tools, collapses same versions, opens while off, and reports an empty read', async () => {
   const three: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
-  const withPlugins = (home: string, versions: [string, string], off = false): HomeView => ({
+  const withPlugins = (home: string, versions: [string | undefined, string | undefined], off = false, skillTools: HarnessId[] = ['claude-cli']): HomeView => ({
     ...homeAt(home),
     sync: { managed: three, present: three, caughtUp: [], gate: { state: 'open' }, access: { allowed: true } },
-    skills: { ...homeAt(home).skills, tools: three },
-    agents: { ...homeAt(home).agents, tools: three },
-    mcp: { ...homeAt(home).mcp, tools: three },
+    skills: { ...homeAt(home).skills, tools: skillTools },
+    agents: { ...homeAt(home).agents, tools: ['claude-cli', 'copilot-cli'] },
+    mcp: { ...homeAt(home).mcp, tools: ['claude-cli', 'codex-cli'] },
     pluginItems: [
-      { tool: 'claude-cli', plugin: 'kit', marketName: 'team', version: versions[0], ...(off ? { off: true } : {}), listed: true,
-        items: [{ kind: 'agent', name: 'helper', description: '' }, { kind: 'agent', name: 'missing', description: '' }, { kind: 'mcp', name: 'issues', description: '' }] },
-      { tool: 'copilot-cli', plugin: 'kit', marketName: 'team', version: versions[1], ...(off ? { off: true } : {}), listed: true,
-        items: [{ kind: 'agent', name: 'helper', description: '' }] },
-      { tool: 'codex-cli', plugin: 'kit', marketName: 'team', version: versions[1], ...(off ? { off: true } : {}), listed: true,
+      { tool: 'claude-cli', plugin: 'kit', marketName: 'team', ...(versions[0] ? { version: versions[0] } : {}), ...(off ? { off: true } : {}), listed: true,
+        items: [{ kind: 'skill', name: 'triage', description: '', path: 'skills/triage' }, { kind: 'agent', name: 'helper', description: '' }, { kind: 'agent', name: 'missing', description: '' }, { kind: 'mcp', name: 'issues', description: '' }] },
+      { tool: 'copilot-cli', plugin: 'kit', marketName: 'team', ...(versions[1] ? { version: versions[1] } : {}), ...(off ? { off: true } : {}), listed: true,
+        items: [{ kind: 'skill', name: 'triage', description: '', path: 'skills/triage' }, { kind: 'agent', name: 'helper', description: '' }] },
+      { tool: 'codex-cli', plugin: 'kit', marketName: 'team', ...(versions[1] ? { version: versions[1] } : {}), ...(off ? { off: true } : {}), listed: true,
         items: [{ kind: 'mcp', name: 'issues', description: '' }] },
     ],
   } as unknown as HomeView);
   const anyRow = pagePlace('profiles', { foundAndPlugins: true });
   state.page = 'profiles';
-  const drawRow = (of: 'agents' | 'mcp', key: string) => {
+  const drawRow = (of: 'skills' | 'agents' | 'mcp', key: string) => {
     const mark = itemFile(anyRow, of, key);
     return { mark: mark?.mark as unknown as FakeNode | undefined, panel: placePanel(anyRow, [mark])?.panel as unknown as FakeNode | undefined };
   };
-  // Differing versions of an agent (2.0.0 vs 1.0.0) while plugin is turned off: both copies offered, chooser switches copy, no footer or tablist.
+  // Differing versions of an agent (2.0.0 vs 1.0.0) while plugin is off and skills.tools lacks Copilot CLI: both copies come from agents.tools, head names kit alone beside chooser.
   state.home = withPlugins('/tmp/filepanel-plugin-diff', ['2.0.0', '1.0.0'], true);
   let shown = drawRow('agents', 'kit@team/helper');
-  assert.ok(shown.mark, 'turned-off plugin agent gets a mark');
+  assert.equal(shown.mark?.attrs.title, 'Open kit’s copy');
   shown.mark!.click();
   await new Promise(resolve => setTimeout(resolve));
   shown = drawRow('agents', 'kit@team/helper');
@@ -280,30 +281,52 @@ test('a plugin’s agent or server opens through pluginItemTexts: differing vers
     select?.attrs['aria-label'], allOf(select, el => el.tag === 'option').map(textOf),
     allOf(shown.panel, el => el.classList.contains('file-open-now')).map(textOf),
     textOf(findNode(shown.panel, el => el.tag === 'pre')), !!findNode(shown.panel, el => el.attrs.role === 'tablist'),
-    !!findNode(shown.panel, el => el.classList.contains('file-open-foot')),
-  ], ['Copy to show', ['Claude Code’s copy · 2.0.0', 'Copilot CLI’s copy · 1.0.0'], ['current version'], 'helper in Claude Code.', false, false]);
+  ], ['Copy to show', ['Claude Code’s copy · 2.0.0', 'Copilot CLI’s copy · 1.0.0'], ['kit'], 'helper in Claude Code.', false]);
   select!.onchange?.({ target: { value: '1' } });
   await new Promise(resolve => setTimeout(resolve));
   assert.equal(textOf(findNode(drawRow('agents', 'kit@team/helper').panel, el => el.tag === 'pre')), 'helper in Copilot CLI.');
   shown.mark!.click();
-  // Same version in both tools (2.0.0): collapsed to one copy, no chooser, label shows Claude Code's copy · 2.0.0.
-  state.home = withPlugins('/tmp/filepanel-plugin-same', ['2.0.0', '2.0.0']);
+  // Same version in both tools (2.0.0): collapsed to one copy, head reads kit 2.0.0 · Claude Code’s copy; skill gets kit 2.0.0 · SKILL.md (and kit alone with two versions or no version).
+  state.home = withPlugins('/tmp/filepanel-plugin-same', ['2.0.0', '2.0.0'], false, ['claude-cli', 'copilot-cli']);
   shown = drawRow('agents', 'kit@team/helper');
   shown.mark!.click();
   await new Promise(resolve => setTimeout(resolve));
   shown = drawRow('agents', 'kit@team/helper');
-  assert.deepEqual([!!findNode(shown.panel, el => el.tag === 'select'), textOf(findNode(shown.panel, el => el.classList.contains('file-open-name'))), textOf(findNode(shown.panel, el => el.tag === 'pre'))],
-    [false, 'Claude Code’s copy · 2.0.0', 'helper in Claude Code.']);
+  assert.deepEqual([!!findNode(shown.panel, el => el.tag === 'select'), allOf(shown.panel, el => el.classList.contains('file-open-now')).map(textOf),
+    textOf(findNode(shown.panel, el => el.classList.contains('file-open-name'))), textOf(findNode(shown.panel, el => el.tag === 'pre'))],
+  [false, ['kit 2.0.0'], 'Claude Code’s copy', 'helper in Claude Code.']);
   shown.mark!.click();
-  // Plugin server with differing versions: Entry to show chooser, formatted entry, no footer; empty read shows unread note.
+  shown = drawRow('skills', 'kit@team/triage');
+  assert.equal(shown.mark?.attrs.title, 'Open kit’s copy');
+  shown.mark!.click();
+  await new Promise(resolve => setTimeout(resolve));
+  shown = drawRow('skills', 'kit@team/triage');
+  assert.deepEqual([!!findNode(shown.panel, el => el.tag === 'select'), allOf(shown.panel, el => el.classList.contains('file-open-now')).map(textOf),
+    textOf(findNode(shown.panel, el => el.classList.contains('file-tab') && el.classList.contains('is-active')))], [false, ['kit 2.0.0'], 'SKILL.md']);
+  shown.mark!.click();
+  state.home = withPlugins('/tmp/filepanel-plugin-skill-diff', ['2.0.0', '1.0.0'], false, ['claude-cli', 'copilot-cli']);
+  shown = drawRow('skills', 'kit@team/triage');
+  shown.mark!.click();
+  await new Promise(resolve => setTimeout(resolve));
+  shown = drawRow('skills', 'kit@team/triage');
+  assert.deepEqual([allOf(shown.panel, el => el.classList.contains('file-open-now')).map(textOf), allOf(findNode(shown.panel, el => el.tag === 'select'), el => el.tag === 'option').map(textOf)],
+    [['kit'], ['Claude Code’s copy · 2.0.0', 'Copilot CLI’s copy · 1.0.0']]);
+  shown.mark!.click();
+  state.home = withPlugins('/tmp/filepanel-plugin-no-ver', [undefined, undefined], false, ['claude-cli']);
+  shown = drawRow('skills', 'kit@team/triage');
+  shown.mark!.click();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual(allOf(drawRow('skills', 'kit@team/triage').panel, el => el.classList.contains('file-open-now')).map(textOf), ['kit']);
+  shown.mark!.click();
+  // Plugin server with differing versions (skills.tools lacks Codex): copies come from mcp.tools, Entry to show chooser, kit in head; empty read shows unread note.
   state.home = withPlugins('/tmp/filepanel-plugin-mcp', ['2.0.0', '1.0.0']);
   shown = drawRow('mcp', 'kit@team/issues');
   shown.mark!.click();
   await new Promise(resolve => setTimeout(resolve));
   shown = drawRow('mcp', 'kit@team/issues');
   const mcpSelect = findNode(shown.panel, el => el.tag === 'select') as (FakeNode & { onchange?: (e: unknown) => void }) | undefined;
-  assert.deepEqual([mcpSelect?.attrs['aria-label'], allOf(mcpSelect, el => el.tag === 'option').map(textOf), textOf(findNode(shown.panel, el => el.tag === 'pre')), !!findNode(shown.panel, el => el.classList.contains('file-open-foot'))],
-    ['Entry to show', ['Claude Code’s copy · 2.0.0', 'Codex’s copy · 1.0.0'], '{\n  "command": "kit-claude"\n}', false]);
+  assert.deepEqual([mcpSelect?.attrs['aria-label'], allOf(mcpSelect, el => el.tag === 'option').map(textOf), allOf(shown.panel, el => el.classList.contains('file-open-now')).map(textOf), textOf(findNode(shown.panel, el => el.tag === 'pre'))],
+    ['Entry to show', ['Claude Code’s copy · 2.0.0', 'Codex’s copy · 1.0.0'], ['kit'], '{\n  "command": "kit-claude"\n}']);
   mcpSelect!.onchange?.({ target: { value: '1' } });
   await new Promise(resolve => setTimeout(resolve));
   assert.equal(textOf(findNode(drawRow('mcp', 'kit@team/issues').panel, el => el.tag === 'pre')), '{\n  "command": "kit-codex"\n}');
@@ -313,4 +336,32 @@ test('a plugin’s agent or server opens through pluginItemTexts: differing vers
   await new Promise(resolve => setTimeout(resolve));
   assert.equal(textOf(findNode(drawRow('agents', 'kit@team/missing').panel, el => el.classList.contains('file-open-state'))), 'Its file couldn’t be read.');
   shown.mark!.click();
+});
+
+test('a table panel keeps its foot’s room while its read is out, then leaves it out once read with nothing to say', async () => {
+  const { rowOf } = await import('../src/matrix.ts');
+  const base = homeAt('/tmp/filepanel-table-foot');
+  state.home = { ...base,
+    agents: { ...base.agents, items: [{ key: 'guide', name: 'guide', on: true, copies: { 'claude-cli': { directory: '/home/.claude/agents/guide.md' } }, except: [] }] },
+    pluginItems: [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', version: '2.0.0', listed: true,
+      items: [{ kind: 'agent', name: 'helper', description: '' }] }] } as unknown as HomeView;
+  const tablePlace: { view: { openFile?: import('../src/filepanel.ts').OpenFile } } = { view: {} };
+  const openInTable = (target: ReturnType<typeof rowOf>) => {
+    (fileButton(tablePlace, target!) as unknown as FakeNode).click();
+    return () => filePanel(tablePlace, target!, tablePlace.view.openFile!) as unknown as FakeNode;
+  };
+  // Ordinary agent whose path arrives with the read: empty foot holds room on Reading…, then holds the path once read.
+  const guide = rowOf('agents', 'guide')!;
+  const drawGuide = openInTable(guide);
+  const readingGuide = drawGuide();
+  assert.deepEqual([textOf(findNode(readingGuide, el => el.classList.contains('file-open-state'))), !!findNode(readingGuide, el => el.classList.contains('file-open-foot'))], ['Reading…', true]);
+  await new Promise(resolve => setTimeout(resolve));
+  assert.equal(textOf(findNode(drawGuide(), el => el.classList.contains('path-text'))), '/home/.claude/agents/guide.md');
+  // Plugin agent with no path: empty foot holds room while Reading…, then drops once the read is in.
+  const helper = rowOf('agents', 'kit@team/helper')!;
+  const drawHelper = openInTable(helper);
+  assert.equal(!!findNode(drawHelper(), el => el.classList.contains('file-open-foot')), true);
+  await new Promise(resolve => setTimeout(resolve));
+  const readHelper = drawHelper();
+  assert.deepEqual([textOf(findNode(readHelper, el => el.tag === 'pre')), !!findNode(readHelper, el => el.classList.contains('file-open-foot'))], ['helper in Claude Code.', false]);
 });

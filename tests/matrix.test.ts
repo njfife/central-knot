@@ -660,7 +660,7 @@ test('openKind with a key not yet in state.home awaits the owed home read and op
   }
 });
 
-test('An opened plugin agent row in the Library has no Show its agent file link; its row mark opens its text with no empty footer, while a plugin skill keeps Show its SKILL.md', async () => {
+test('An opened plugin agent row in the Library has no Show its agent file link; its row mark opens its text, while a plugin skill keeps Show its SKILL.md', async () => {
   const pluginItems: HomeView['pluginItems'] = [
     { tool: 'claude-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '2.0.0', off: false, listed: true,
       items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage' }, { kind: 'agent', name: 'helper', description: 'Helps.' }, { kind: 'mcp', name: 'issues', description: '', runs: 'npx issues' }] },
@@ -676,8 +676,8 @@ test('An opened plugin agent row in the Library has no Show its agent file link;
   findById(tree, `file-${agentRowId}`)!.click();
   await new Promise(done => setImmediate(done));
   tree = libraryTable() as unknown as FakeNode;
-  assert.deepEqual([textOf(findNode(tree, el => el.classList.contains('file-open-name'))), textOf(findNode(tree, el => el.tag === 'pre')), !!findNode(tree, el => el.classList.contains('file-open-foot'))],
-    ['Claude Code’s copy · 2.0.0', 'Prompt for helper.', false]);
+  assert.deepEqual([textOf(findNode(tree, el => el.classList.contains('file-open-name'))), textOf(findNode(tree, el => el.tag === 'pre'))],
+    ['Claude Code’s copy', 'Prompt for helper.']);
   // Plugin skill still keeps Show its SKILL.md in its opened details.
   openKind('skills');
   tree = libraryTable() as unknown as FakeNode;

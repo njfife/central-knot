@@ -9,7 +9,7 @@ import { openCodeSettings } from './harnesses.ts';
 import { readJsonc, readTomlTables } from './textedit.ts';
 import { nameOfFile, record, text } from './values.ts';
 import { installedCopies, installedPlugins, registeredMarketplaces, type PluginContext } from './plugins.ts';
-import { keptOff, loadsKind, samePart } from './pluginstatus.ts';
+import { keptOff, loadsKind, prettyJson, samePart } from './pluginstatus.ts';
 import { entryOf, readPluginRecord } from './pluginrecord.ts';
 import { takesPlugins } from './presence.ts';
 import type { DeclaredHook, HarnessId, InstalledPlugin, InstructionFile, NamedPart, PartKind, PluginItem } from './types.ts';
@@ -156,7 +156,7 @@ export async function readItemTexts(context: PluginContext, tools: HarnessId[], 
       const contents = await installedContents(tool, install.state.path, install.entry, install.atMarketplaceRoot).catch(() => undefined);
       if (item.kind === 'mcp') {
         const server = contents?.mcpServers.find(candidate => samePart({ kind: 'mcp', name: candidate.name }, item));
-        if (server) found.push({ tool, text: JSON.stringify(JSON.parse(server.entry), null, 2) });
+        if (server) found.push({ tool, text: prettyJson(server.entry) });
         continue;
       }
       const part = (item.kind === 'skill' ? contents?.skills : contents?.agents)?.find(candidate => samePart({ kind: item.kind, name: candidate.name }, item));

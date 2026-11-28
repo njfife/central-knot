@@ -4541,13 +4541,11 @@ async function practiceFlow() {
   await openKind(a, 'agents');
   for (let tries = 0; tries < 40 && !(await a.exists(reviewEl('open', 'agents'))); tries++) await wait(100);
   await a.click(reviewEl('open', 'agents'));
-  same('the agent of the same plugin named review has no Show its agent file link and has a row file mark',
-    [await a.exists('.plugin-file'), await a.exists(reviewEl('pfile', 'agents')), await a.exists(reviewEl('file', 'agents'))], [false, false, true]);
   await a.click(reviewEl('file', 'agents'));
   const agentFileText = () => a.text('.file-open-box pre.content');
   for (let tries = 0; tries < 40 && !(await agentFileText())?.includes('The agent’s prompt.'); tries++) await wait(100);
-  check('its file mark opens the agent’s prompt (not the skill’s) with no path footer',
-    (await agentFileText())?.includes('The agent’s prompt.') && !(await agentFileText())?.includes('The skill’s steps.') && !(await a.exists('.file-open-foot')), await agentFileText());
+  check('the agent of the same plugin named review opens its own prompt (not the skill’s) through its file mark',
+    (await agentFileText())?.includes('The agent’s prompt.') && !(await agentFileText())?.includes('The skill’s steps.'), await agentFileText());
   await a.press('Escape');
   if (installedRecord) writeFileSync(join(practice, '.claude/plugins/installed_plugins.json'), installedRecord); else rmSync(join(practice, '.claude/plugins/installed_plugins.json'), { force: true });
   rmSync(join(practice, '.claude/plugins/cache/ck-outside/same-names'), { recursive: true, force: true });
@@ -13777,12 +13775,12 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const pluginPanel = await a.run(`(() => {
     const scroll = document.getElementById('mcpsignin-scroll'), panel = document.getElementById('file-panel-mcpsignin');
     return { now: panel?.querySelector('.file-open-now')?.textContent ?? null, label: panel?.querySelector('.file-open-name')?.textContent ?? null,
-      foot: !!panel?.querySelector('.file-open-foot'), noScrollX: scroll.scrollWidth <= scroll.clientWidth };
+      noScrollX: scroll.scrollWidth <= scroll.clientWidth };
   })()`);
-  same('at 860 with sidebar open, own issues opens his entry with path and plugin issues (tracker) opens the plugin’s formatted entry with no path and nothing cut off',
+  same('at 860 with sidebar open, own issues opens his entry with path and plugin issues (tracker) opens the plugin’s formatted entry naming the plugin and nothing cut off',
     [ownIssues.text.includes('47205') && !ownIssues.text.includes('47212'), ownIssuesHasPath, pluginIssues.anchored, pluginIssues.colspan, pluginIssues.boxes,
       pluginIssues.text.includes('47212') && !pluginIssues.text.includes('47205'), pluginPanel, ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)],
-    [true, true, true, '7', 1, true, { now: 'current version', label: 'Claude Code’s copy · 1.0.0', foot: false, noScrollX: true }]);
+    [true, true, true, '7', 1, true, { now: 'tracker 1.0.0', label: 'Claude Code’s copy', noScrollX: true }]);
   if (shots) {
     await a.run(`document.querySelector('tr[data-row="${await rowIdOf('issues (tracker)')}"]')?.scrollIntoView({ block: 'center' })`);
     await fileShot('plugin-server-860', 'light');
@@ -17254,13 +17252,10 @@ async function libraryFlow() {
   await a.settle();
   same('its link: the Library, Find let go since it hid the plugin’s row, the row open', [await a.text('.page-title'), await a.run(`document.querySelector('#find').value`), await opened(a)], ['Library', '', [rowPart('', 'skills', 'kit@local-market/zulu')]]);
   await find(a, '');
-  // Plugin agent alpha on the Library: no Show its agent file in its opened details, and its file mark opens its text.
+  // Plugin agent alpha on the Library gets its file mark (and picture at 860 light).
   await a.click('#library-kind-agents');
-  await a.click(byId(rowPart('open', 'agents', 'kit@local-market/alpha')));
-  same('kit’s plugin agent row on the Library has no Show its agent file link and has its file mark',
-    [await a.exists(byId(rowPart('pfile', 'agents', 'kit@local-market/alpha'))), await a.exists(byId(alphaFileId))], [false, true]);
+  check('kit’s plugin agent row on the Library has its file mark', await a.exists(byId(alphaFileId)));
   if (shots) {
-    await a.click(byId(rowPart('open', 'agents', 'kit@local-market/alpha')));
     await withSidebarOpen(a, ...SMALLEST, async () => {
       await a.run(`document.querySelector('${row('agents', 'kit@local-market/alpha')}')?.scrollIntoView({ block: 'center' })`);
       await theme(a, 'light'); await a.shot('library-plugin-agent-860-light');
@@ -22545,21 +22540,20 @@ async function profilePluginsFlow() {
     await a.settle();
     return a.run(`(() => { const r = document.querySelector('${row(id)}'), b = r?.querySelector('.file-open-box');
       return { anchored: !!r?.classList.contains('file-anchored'), now: b?.querySelector('.file-open-now')?.textContent ?? null,
-        label: b?.querySelector('.file-open-name')?.textContent ?? null, text: b?.querySelector('pre.content')?.textContent ?? '',
-        foot: !!b?.querySelector('.file-open-foot') }; })()`);
+        label: b?.querySelector('.file-open-name')?.textContent ?? null, text: b?.querySelector('pre.content')?.textContent ?? '' }; })()`);
   };
   await withSidebarOpen(a, ...SMALLEST, async () => {
     same('at 860 with sidebar open, plugin server and agent rows on Profiles each have a file mark',
       [await a.exists(`${row(alertsId)} .pf-title .row-file-btn`), await a.exists(`${row(reviewerId)} .pf-title .row-file-btn`)], [true, true]);
     const srv = await openPluginPf(alertsId, '"alerts"');
     same('at 860 with sidebar open, pressing the plugin server’s mark opens its formatted entry under its row with nothing cut off',
-      [srv.anchored, srv.now, srv.label, srv.text.includes('"command": "npx"'), srv.foot, ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)],
-      [true, 'current version', 'Claude Code’s copy · 2.0.0', true, false]);
+      [srv.anchored, srv.now, srv.label, srv.text.includes('"command": "npx"'), ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)],
+      [true, 'issue-tracker 2.0.0', 'Claude Code’s copy', true]);
     if (shots) { await a.run(`window.centralKnot.setAppearance('light')`); await wait(80); await a.shot('profiles-plugin-server-860-light'); }
     const ag = await openPluginPf(reviewerId, 'Check each linked issue before closing.');
     same('at 860 with sidebar open, pressing the plugin agent’s mark opens its text under its row with nothing cut off',
-      [ag.anchored, ag.now, ag.label, ag.text.includes('Check each linked issue before closing.'), ag.foot, ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)],
-      [true, 'current version', 'Claude Code’s copy · 2.0.0', true, false]);
+      [ag.anchored, ag.now, ag.label, ag.text.includes('Check each linked issue before closing.'), ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)],
+      [true, 'issue-tracker 2.0.0', 'Claude Code’s copy', true]);
     if (shots) { await a.run(`window.centralKnot.setAppearance('light')`); await wait(80); await a.shot('profiles-plugin-agent-860-light'); await a.run(`window.centralKnot.setAppearance('system')`); }
     await a.press('Escape');
     same('Escape closes the plugin agent’s panel and returns focus to its mark',

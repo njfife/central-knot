@@ -260,8 +260,8 @@ test('Marks cover own items, folded plugin skills, Pi-linked copies, and plugin 
       markOf('plugin:mcp:alpha@team/Issues')!.click();
       await new Promise(done => setImmediate(done));
       const serverRow = rowOfItem('plugin:mcp:alpha@team/Issues');
-      assert.deepEqual([serverRow?.classList.contains('file-anchored'), textOf(findNode(serverRow, el => el.classList.contains('file-open-now'))), textOf(findNode(serverRow, el => el.classList.contains('file-open-name'))), textOf(findNode(serverRow, el => el.tag === 'pre')), !!findNode(serverRow, el => el.classList.contains('file-open-foot'))],
-        [true, 'current version', 'Claude Code’s copy · 2.0.0', '{\n  "url": "https://issues.example/Issues"\n}', false]);
+      assert.deepEqual([serverRow?.classList.contains('file-anchored'), textOf(findNode(serverRow, el => el.classList.contains('file-open-now'))), textOf(findNode(serverRow, el => el.classList.contains('file-open-name'))), textOf(findNode(serverRow, el => el.tag === 'pre'))],
+        [true, 'alpha 2.0.0', 'Claude Code’s copy', '{\n  "url": "https://issues.example/Issues"\n}']);
       markOf('plugin:agent:alpha@team/helper')!.click();
       await new Promise(done => setImmediate(done));
       const agentRow = rowOfItem('plugin:agent:alpha@team/helper');
