@@ -4146,7 +4146,7 @@ async function practiceFlow() {
   check('with Sync off nothing spreads', !readFileSync(standupPath('copilot'), 'utf8').includes('Sync off'));
   same('the edit shows as waiting to spread, not as a choice', [await cellState(a, 'skills', 'standup', 'claude-cli'), await cellState(a, 'skills', 'standup', 'copilot-cli'), await a.exists(`#${rowPart('decide', 'skills', 'standup')}`)], ['edited', 'gets-it', false]);
   check('and a banner says automatic sync is off', (await a.text('.bands') ?? '').includes('Automatic sync is off'));
-  check('and the toolbar counts it', (await a.text('.toolbar-end') ?? '').includes('1 waiting'), await a.text('.toolbar-end'));
+  check('and the toolbar counts it', (await a.text('.toolbar-end') ?? '').includes('1 to sync'), await a.text('.toolbar-end'));
   await a.shot('practice-sync-off');
   const firstRowTop = () => a.run(`Math.round(document.querySelector('.ov-row[data-key]').getBoundingClientRect().top)`), topBeforeOnce = await firstRowTop();
   await a.click('#sync-now');
@@ -13260,7 +13260,7 @@ async function overviewFlow() {
   await a.click('#header-refresh');
   same('a copy deleted by hand, sync off: Skills waits for one change, not All in sync', await cardSays('skills'), '1 change waiting to sync');
   await a.click('#overview-skills');
-  same('the Library’s skills counts the same one change waiting, in its toolbar and in its band', [(await a.text('.apply-state.apply-waiting'))?.trim(), /1 change waiting/.test(await a.text('.band-sync-off') ?? '')], ['1 waiting', true]);
+  same('the Library’s skills counts the same one change waiting, in its toolbar and in its band', [(await a.text('.apply-state.apply-waiting'))?.trim(), /1 change waiting/.test(await a.text('.band-sync-off') ?? '')], ['1 to sync', true]);
   await a.click('#nav-overview');
   skill(codex, 'notes');
   await a.click('#header-refresh');
@@ -15543,7 +15543,9 @@ async function usageFlow() {
     await openFilter(a);
     await a.run(`(() => { const s = document.querySelector('#item-from'); const opt = [...s.options].find(o => o.value.startsWith('plugin:')); s.value = opt.value; s.dispatchEvent(new Event('change')); })()`);
     await a.settle();
-    same('ux1a: From miss shows no unused band', await a.exists('#unused-band'), false);
+    same('ux1a: From miss omits Show other and carries both From anywhere and Include used on the empty combined band',
+      [await a.exists('#unused-show-other'), await a.exists('#turn-unused-off'), await a.exists('#unused-band #from-clear'), await a.exists('#unused-band #unused-clear')],
+      [false, false, true, true]);
     await chooseFrom(a, 'anywhere');
     await a.click('#turn-unused-off');
     await uxDone(a);
@@ -27252,6 +27254,33 @@ async function libraryToolbarFlow() {
   await setTheme('system');
   await snap('from-narrowed-860-light', 860, 528, 'light');
   await snap('from-narrowed-1316-dark', 1316, 819, 'dark');
+  // 3b. Empty list with both filters (source has items, none unused + No use seen): band carries both clears beside their words, and Include used restores the source's items and focuses Filter.
+  await openFilter(a);
+  await a.click('#chip-unused');
+  await withSidebarOpen(a, 860, 528, async () => {
+    const emptyBand = await a.run(`(() => {
+      const band = document.getElementById('unused-band');
+      if (!band) return null;
+      const els = ['.from-active-label', '#from-clear', '.usage-lead', '#unused-clear'].map(s => band.querySelector(s));
+      if (els.some(e => !e)) return { missing: true };
+      return {
+        emptyTitle: document.querySelector('.empty-title')?.innerText?.trim() ?? null,
+        texts: els.map(e => e.innerText.trim()),
+        noTurn: !band.querySelector('#turn-unused-off'),
+        noShowOther: !band.querySelector('#unused-show-other'),
+        labelTitle: els[0].getAttribute('title'),
+      };
+    })()`);
+    same('empty list with both filters shows both From anywhere and Include used beside their words with nothing cut off at 860',
+      [emptyBand, await a.run(CUT_OFF)],
+      [{ emptyTitle: 'Nothing matches', texts: ['From: varo-incident-response', 'From anywhere', '0 with no use seen in 30 days.', 'Include used'], noTurn: true, noShowOther: true, labelTitle: 'From: varo-incident-response' }, []]);
+  });
+  await snap('from-empty-combined-860-light', 860, 528, 'light');
+  await a.run(`document.getElementById('unused-clear').focus()`);
+  await a.click('#unused-clear');
+  same('Include used on empty combined band clears unused alone, brings the source’s row back, and focuses Filter',
+    [await a.exists('#unused-band'), await a.exists('#from-band'), await a.exists('.ov-row[data-key]'), await a.run(`document.activeElement?.id`)],
+    [false, true, true, 'library-filter']);
 
   // 4. Combined From + No use seen: order & one line at 1316, nothing wraps alone at 860, From anywhere & Include used focus Filter.
   await chooseFrom(a, 'yours');
@@ -27318,7 +27347,7 @@ async function libraryToolbarFlow() {
     const afterResolve = await a.run(`({ chip: !!document.getElementById('chip-attention'), room: !!document.querySelector('.chip-room.band-unshown'), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1, barH: Math.round(document.querySelector('.ov-page .toolbar').getBoundingClientRect().height), listTop: Math.round(document.querySelector('.scroll.matrix').getBoundingClientRect().top) })`);
     same(`at boundary width ${boundW}px, resolving the last difference hides Copies differ, keeps its empty room on row 2, and moves the list 0px`,
       [beforeResolve.rows, afterResolve], [2, { chip: false, room: true, rows: 2, barH: beforeResolve.barH, listTop: beforeResolve.listTop }]);
-    if (await a.exists(`#${rowPart('close', 'skills', 'api-docs')}`)) await a.click(`#${rowPart('close', 'skills', 'api-docs')}`);
+    if (await a.exists(`#${rowPart('open', 'skills', 'api-docs')}`)) await a.click(`#${rowPart('open', 'skills', 'api-docs')}`);
   });
   // New visit -> truly quiet bar (nothing differing, nothing waiting, no .chip-room).
   await a.click('#nav-overview');
@@ -27377,6 +27406,7 @@ async function libraryToolbarFlow() {
         const b = document.getElementById('put-in-order');
         return {
           waiting: document.querySelector('.apply-waiting')?.innerText?.trim() ?? null,
+          waitingTitle: document.querySelector('.apply-waiting')?.getAttribute('title') ?? null,
           slotW: Math.round(document.querySelector('.order-slot').getBoundingClientRect().width),
           top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top),
           rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1,
@@ -27386,7 +27416,7 @@ async function libraryToolbarFlow() {
       })()`);
       same(`at waiting-reserve boundary ${waitBoundW}px, clicking workflow-02 into first wait + Put in order moves workflow-02 0px and keeps order-slot width constant`,
         [beforeWait.waiting, beforeWait.rows, afterWait],
-        [false, 2, { waiting: '1 waiting', slotW: beforeWait.slotW, top: beforeWait.top, rows: 2, putText: 'Put in order', putUnderline: true }]);
+        [false, 2, { waiting: '1 to sync', waitingTitle: '1 change waiting', slotW: beforeWait.slotW, top: beforeWait.top, rows: 2, putText: 'Put in order', putUnderline: true }]);
     });
     let b1316, b860;
     await withSidebarOpen(a, 1316, 819, async () => {
@@ -27400,10 +27430,10 @@ async function libraryToolbarFlow() {
     console.log(`l2b busiest 1316=${JSON.stringify(b1316)} 860=${JSON.stringify(b860)}`);
     same('busiest 1316 (sidebar open): 1 row, Find >= 140, short waiting, Put in order in words, no overflow/overlaps',
       [b1316.rows, b1316.overflows, b1316.overlaps, b1316.findWidth >= 140, b1316.waitingText, b1316.sortCaption],
-      [1, false, [], true, '1 waiting', 'Put in order']);
+      [1, false, [], true, '1 to sync', 'Put in order']);
     same('busiest 860×528 (sidebar open): 2 rows, Find on row 1, row 2 clustered, short waiting, Put in order in words, no overflow/overlaps',
       [b860.rows, b860.overflows, b860.overlaps, b860.findSameRowAsKinds, b860.chipGap !== null && b860.chipGap <= 16, b860.waitingText, b860.sortCaption],
-      [2, false, [], true, true, '1 waiting', 'Put in order']);
+      [2, false, [], true, true, '1 to sync', 'Put in order']);
     await snap('toolbar-busiest-860-light', 860, 528, 'light');
     await snap('toolbar-busiest-1316-dark', 1316, 819, 'dark');
     // Real click on Put in order lets held rows go without changing order-slot width.
@@ -27415,6 +27445,57 @@ async function libraryToolbarFlow() {
     });
   } finally {
     chmodSync(H.claude, 0o755);
+  }
+  // 7. Long source name never pushes From anywhere out of sight at 860 or 1316: label elides with full hover title, clear stays whole (both standalone and combined empty band).
+  const longPlugin = 'organization-platform-engineering-observability-runbooks-diagnostics-automation-deployment-telemetry-verification-compliance-governance-architecture-workflows-plugin-suite';
+  const longFiles = { 'skills/deep-trace/SKILL.md': md('deep-trace', 'Trace distributed calls.') };
+  put(marketDir, {
+    '.claude-plugin/marketplace.json': JSON.stringify({
+      name: 'team-market', owner: { name: 'Team' },
+      plugins: [
+        { name: 'varo-incident-response', source: './plugins/varo-incident-response', description: 'Incident response.' },
+        { name: longPlugin, source: `./plugins/${longPlugin}`, description: 'Long observability plugin.' },
+      ],
+    }),
+    ...Object.fromEntries(Object.entries(longFiles).map(([p, body]) => [`plugins/${longPlugin}/${p}`, body])),
+  });
+  writeClaudeInstall(H.home, 'team-market', longPlugin, '1.0.0', longFiles);
+  await a.click('#header-refresh');
+  await done(a);
+  await chooseFrom(a, `plugin:${longPlugin}@team-market`);
+  const checkLongBand = (bandSel, btnIds) => a.run(`(() => {
+    const band = document.querySelector(${JSON.stringify(bandSel)});
+    const label = band?.querySelector('.from-active-label');
+    if (!band || !label) return null;
+    const br = band.getBoundingClientRect(), pr = parseFloat(getComputedStyle(band).paddingRight), limit = br.right - pr + 1;
+    const btns = ${JSON.stringify(btnIds)}.map(id => {
+      const el = document.getElementById(id);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { id, inBand: r.right <= limit && r.left >= br.left, whole: el.scrollWidth <= el.clientWidth + 1 };
+    });
+    return {
+      ellipsis: getComputedStyle(label).textOverflow === 'ellipsis',
+      elided: label.scrollWidth > label.clientWidth + 1,
+      title: label.getAttribute('title'),
+      btns,
+    };
+  })()`);
+  for (const [w, h] of [[860, 528], [1316, 819]]) {
+    await withSidebarOpen(a, w, h, async () => {
+      same(`long source name elides with hover and keeps From anywhere whole at ${w}×${h}`,
+        [await checkLongBand('#from-band', ['from-clear']), await a.run(CUT_OFF)],
+        [{ ellipsis: true, elided: true, title: `From: ${longPlugin}`, btns: [{ id: 'from-clear', inBand: true, whole: true }] }, []]);
+    });
+  }
+  await openFilter(a);
+  await a.click('#chip-unused');
+  for (const [w, h] of [[860, 528], [1316, 819]]) {
+    await withSidebarOpen(a, w, h, async () => {
+      same(`long source name on empty combined band elides with hover and keeps both clears whole at ${w}×${h}`,
+        [await checkLongBand('#unused-band', ['from-clear', 'unused-clear']), await a.run(CUT_OFF)],
+        [{ ellipsis: true, elided: true, title: `From: ${longPlugin}`, btns: [{ id: 'from-clear', inBand: true, whole: true }, { id: 'unused-clear', inBand: true, whole: true }] }, []]);
+    });
   }
   same('no page errors, library toolbar', a.pageErrors, []);
   await a.quit();

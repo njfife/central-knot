@@ -648,7 +648,7 @@ function fromActive(t: Table) {
     relist(t, { from: 'anywhere' });
     document.getElementById('library-filter')?.focus({ preventScroll: true });
   };
-  return h('span.from-active', {}, h('span.from-active-label', { title: chosen.title }, `From: ${chosen.label}`),
+  return h('span.from-active', {}, h('span.from-active-label', { title: `From: ${chosen.title ?? chosen.label}` }, `From: ${chosen.label}`),
     button({ variant: 'outline', size: 'micro', label: 'From anywhere', id: 'from-clear', onclick: clear }));
 }
 const fromBand = (t: Table) => { const active = fromActive(t); return active ? h('div.band.band-quiet.from-band', { role: 'status', id: 'from-band' }, active) : null; };
@@ -2755,8 +2755,9 @@ export function unusedCount(kinds: readonly PageKind[]): number {
  * any managed tool whose history was not read at all, a keyboard-accessible "What’s counted" disclosure (three lines:
  * history read, what is not seen from here, and excluded new/found items) and "Turn N off everywhere". When the current
  * kind runs out while other kinds still have unused items, names the rest with a segment button ("Show Agents" or
- * "Show all N"). No band on a tool's tab, on All with nothing shown, when Find or From leaves none, or when pinned rows
- * alone hold the chip on with no other kinds left.
+ * "Show all N"). When From and No use seen together leave nothing, keeps both clears beside their words without Turn off or
+ * Show other; otherwise no band on a tool's tab, on All with nothing shown, on a Find miss, or when pinned rows alone hold the
+ * chip on with no other kinds left.
  */
 function unusedBand(t: Table, shown: ItemRow[]) {
   const read = reading(t), home = state.home, sums = kindParts(t).flatMap(({ kind, usage }) => (usage ? [{ kind, sum: usage }] : []));
@@ -2773,8 +2774,9 @@ function unusedBand(t: Table, shown: ItemRow[]) {
       h('span.band-text', {}, from, h('span.usage-part', {}, h('span.usage-lead', {}, lead), h('span.usage-tail', {}, extra ?? null, includeUsed()))),
       action, more ?? null);
   if (!shown.length) {
+    if (from) return shell(`0 with no use seen in ${USAGE_DAYS} days.`, null);
     const current = segment();
-    if (t.tool || current === 'all' || t.view.find.trim() || t.view.from !== 'anywhere') return null;
+    if (t.tool || current === 'all' || t.view.find.trim()) return null;
     const other = heldKinds(home).filter(kind => kind !== current)
       .map(kind => ({ kind, count: segmentCount(t, kind) })).filter(each => each.count > 0);
     if (!other.length) return null;
@@ -3319,7 +3321,7 @@ function toolbarState(t: Table) {
   const waiting = rowsIn(t).filter(waitsForSync).length;
   const said = (n: number) => (t.tool
     ? [`${n}`, h('span.apply-words', {}, ` ${n === 1 ? 'change' : 'changes'} waiting`)]
-    : [`${n} waiting`]);
+    : [`${n} to sync`]);
   // One slot, as wide as the widest it can say (two figures; on a tool tab with sync off, Nothing waiting · sync off), so a change a
   // click leaves waiting changes nothing of the bar's fit.
   const quiet = t.tool && state.home && !state.home.syncOn ? h(`span.apply-state.apply-quiet${waiting ? '.band-unshown' : ''}`, {}, icon('circle-minus', 14, 'tone-muted'), 'Nothing waiting · sync off') : null;

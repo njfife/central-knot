@@ -3654,12 +3654,16 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(findById(libraryTable(), 'chip-unused').attrs['aria-pressed'], 'true');
   });
 
-  await t.test('Find miss and From miss omit the unused band', async sub => {
+  await t.test('Find miss omits the unused band; From miss keeps both clears without Show other', async sub => {
     reset({ skillsOn: [], agentsOn: ['plug-1', 'plug-2'], mcpOn: ['quiet-srv'] }, undefined, 'skills', 'unused');
     findById(libraryTable(), 'library-filter').onclick();
     findById(libraryTable(), 'item-from').onchange({ target: { value: 'yours' } });
-    assert.equal(findById(libraryTable(), 'unused-band'), undefined);
-    assert.ok(findById(libraryTable(), 'from-band'), 'From band stays visible when unused band is omitted on From miss');
+    const fromMiss = libraryTable();
+    assert.equal(findById(fromMiss, 'from-band'), undefined);
+    const emptyCombined = findById(fromMiss, 'unused-band');
+    assert.ok(emptyCombined && findById(emptyCombined, 'from-clear') && findById(emptyCombined, 'unused-clear'), 'empty combined band keeps both From anywhere and Include used');
+    assert.equal(findById(emptyCombined, 'unused-show-other'), undefined, 'From miss does not offer Show other');
+    assert.equal(findById(emptyCombined, 'turn-unused-off'), undefined, 'From miss does not offer Turn off');
     reset({ skillsOn: [], agentsOn: ['plug-1', 'plug-2'], mcpOn: ['quiet-srv'] }, undefined, 'skills', 'unused');
     const prevSearch = (api as Record<string, unknown>).search;
     sub.after(() => {
