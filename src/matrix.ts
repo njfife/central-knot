@@ -1250,6 +1250,19 @@ export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTML
   return disclosure;
 }
 
+/** Distinct item names an outcome holds, longest first, and the first unquoted whole-word hit in `text` (outcomeBand, filepanel.ts bandMark). */
+export function bandNames(outcome: Pick<Outcome, 'item' | 'items' | 'text'>, text = outcome.text): { names: string[]; first?: { name: string; at: number } } {
+  // Item names are tokens in result text too, so "files" does not read as a word; quoted text (a commit's subject, say) is shown as written.
+  const names = [...new Set([...(outcome.item ? [outcome.item] : []), ...(outcome.items ?? [])])].filter(Boolean).sort((a, b) => b.length - a.length);
+  const quoted = (at: number) => {
+    const open = text.lastIndexOf('“', at);
+    return open >= 0 && text.indexOf('”', open) > at;
+  };
+  const firstOutside = (name: string) => [...text.matchAll(new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'))].map(match => match.index!).find(at => !quoted(at)) ?? -1;
+  const first = names.map(name => ({ name, at: firstOutside(name) })).filter(hit => hit.at >= 0).sort((a, b) => a.at - b.at)[0];
+  return { names, first };
+}
+
 /**
  * The last action's result as a band, when it offers something to do; a result that only tells is in the status bar. While a
  * table is on screen (useTableShown), its open copy choice hides an older result. On a list page it is drawn in the header only
@@ -1257,21 +1270,21 @@ export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTML
  * acted on was (noticeLines), whatever the page shows; unmarked so the status bar says it too (app.ts paintStatusMessage), with no
  * ×, its actions only while it is the last result.
  */
-export function outcomeBand(cardResult?: Outcome, omitProfile = false): HTMLElement | null {
+export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: HTMLElement): HTMLElement | null {
   const outcome = cardResult ?? state.outcome;
   if (!outcome || (!cardResult && !outcomeShown(outcome, useTableShown())) || saidInStatusBar(outcome)) return null;
-  // Item names are tokens in result text too, so "files" does not read as a word.
-  const names = [...new Set([...(outcome.item ? [outcome.item] : []), ...(outcome.items ?? [])])].filter(Boolean).sort((a, b) => b.length - a.length);
   const text: (string | Node)[] = [];
   let rest = omitProfile && outcome.profileLine ? outcome.text.slice(0, -outcome.profileLine.length).trimEnd() : outcome.text;
-  // Quoted text (a commit's subject, say) is shown as written: a name inside it isn't an item named.
-  const quoted = (at: number) => { const open = rest.lastIndexOf('“', at); return open >= 0 && rest.indexOf('”', open) > at; };
+  let marked = false;
   while (rest) {
-    const firstOutside = (name: string) => [...rest.matchAll(new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'))].map(match => match.index!).find(at => !quoted(at)) ?? -1;
-    const hits = names.map(name => ({ name, at: firstOutside(name) })).filter(hit => hit.at >= 0).sort((a, b) => a.at - b.at);
-    if (!hits.length) { text.push(rest); break; }
-    text.push(rest.slice(0, hits[0].at), h('strong.item-name', {}, hits[0].name));
-    rest = rest.slice(hits[0].at + hits[0].name.length);
+    const hit = bandNames(outcome, rest).first;
+    if (!hit) { text.push(rest); break; }
+    const after = rest.slice(hit.at + hit.name.length);
+    const bold = h('strong.item-name', {}, hit.name);
+    const punct = mark && !marked ? /^[,.;:]/.exec(after)?.[0] ?? '' : '';
+    text.push(rest.slice(0, hit.at), mark && !marked ? h('span.band-name-mark', {}, bold, mark, punct) : bold);
+    if (mark && !marked) marked = true;
+    rest = after.slice(punct.length);
   }
   // In the header its reasons are its problem lines (listResult); in a band, each is a line of its own under it.
   const reasons = resultInHeader() ? [] : (outcome.reasons ?? []).flatMap(reason => [' ', h('span.band-reason', {}, typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]])]);

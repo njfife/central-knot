@@ -574,6 +574,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* A result's reasons in a band off the header (matrix.ts outcomeBand), each a line of its own. */
 .band-reason { display: block; }
 .band-done, .band-done .band-text { color: var(--ink); }
+/* A single item's file mark after its bold name in a result band (matrix.ts outcomeBand): kept with its name and punctuation, no taller than the band's buttons. */
+.band-name-mark { white-space: nowrap; }
+.band-name-mark > .item-name { white-space: normal; overflow-wrap: anywhere; }
+.band-done .row-file-btn { width: 20px; height: 20px; margin: 0 1px 0 4px; vertical-align: -5px; }
 .band-actions { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .band-actions:empty { display: none; }
 /* A result with two buttons in a narrow window: the buttons take their own line under the words, which keep the width. */
@@ -647,7 +651,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .history-row.file-anchored :is(.history-when, .history-kind, .history-done, .history-tools-names), .history-undone.file-anchored :is(.history-what, .history-about) { color: var(--ink-soft); }
 .history-undone.file-anchored .history-what strong { color: var(--ink); }
 /* A page's file panel stops a row short of the foot, so the next row shows under it (filepanel.ts settleFileBox reads this). */
-.file-anchored > .details-file-only, .file-anchored + .details-file-only, .signin-file .details-file-only { scroll-margin-bottom: 48px; }
+.file-anchored > .details-file-only, .file-anchored + .details-file-only, .signin-file .details-file-only, #history-scroll > .details-file-only, .settings-scroll > .details-file-only { scroll-margin-bottom: 48px; }
 /*
  * A wide table stripes every other row, so the eye can follow a row from its name across to its tools; so does a wide
  * History, from its description across to its actions. (The plugin table has its own, below.)
@@ -1296,6 +1300,7 @@ span.ins-confirm { margin-top: 0; }
 /* ---------- History ---------- */
 /* History's own Keep control (settingspage.ts historyWindowControl): sits above the list, empty state or no-managed state, sharing Settings' warning and outcomes. */
 .history-keep { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px var(--pad-end) 4px 16px; }
+#history-scroll > .details-file-only { padding: 10px var(--pad-end) 4px 16px; }
 .history-keep-row { display: inline-flex; align-items: center; gap: 8px; }
 .history-keep-label { font-size: 12.5px; font-weight: 500; color: var(--ink-soft); }
 .history-keep > .setting-message, .history-keep > .setting-confirm { margin-top: 0; }
@@ -1909,6 +1914,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Settings: Central Knot's own preferences, one full-width row each; only the hints keep a reading measure */
 /* Text starts 16px in, as on every other page; the rows reach 8px further each side so their hover fill has room. */
 .settings-scroll { padding: 22px max(0px, calc(8px - var(--scrollbar))) 32px 8px; display: flex; flex-direction: column; gap: 24px; }
+.settings-scroll > .details-file-only { flex: none; margin: -10px 8px -8px; scroll-margin-top: 12px; }
 .settings-section { container-type: inline-size; }
 .settings-section > .eyebrow { padding: 0 8px 4px; border-bottom: 1px solid var(--line); }
 .setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; padding: 12px 8px; border-bottom: 1px solid var(--line); }
