@@ -691,7 +691,7 @@ test('a failed Keep save on History keeps prior History and shows a retryable er
   assert.match(textOf(findById(rendered, 'setting-history-message')), /^Saved, but History before .+ couldn’t be removed\./);
 });
 
-test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item and open first in the scroll; 12-item Undo has no mark', async () => {
+test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item and open in .bands under the band; 12-item Undo has no mark', async () => {
   const all = (node: unknown, match: (el: FakeNode) => boolean): FakeNode[] => (!node || typeof node !== 'object' ? []
     : [...(match(node as FakeNode) ? [node as FakeNode] : []), ...((node as FakeNode).children ?? []).flatMap(child => all(child, match))]);
   const live = (key: string) => ({ key, name: key, on: true, hash: `h-${key}`, except: [], versions: [], applied: {}, own: {} });
@@ -702,7 +702,7 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
     sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] },
     skills: { ...emptyKind(), items: [fact('notes')], library: { notes: live('notes') } },
   });
-  // Example 2a: Add on a removed item notes -> band marks notes and opens its current version first in #settings-scroll.
+  // Example 2a: Add on a removed item notes -> band marks notes and opens its current version in .bands under the band.
   state.outcome = { page: 'settings', items: ['notes'], rows: [{ kind: 'skills', key: 'notes' }], band: true,
     text: 'notes is in Central Knot now, and on in Claude Code and Codex.' };
   draw();
@@ -713,9 +713,10 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
   addMark.click();
   await new Promise(resolve => setImmediate(resolve));
   draw();
-  const firstInScroll = () => findById(rendered, 'settings-scroll')!.children.find((child): child is FakeNode => !!child && typeof child === 'object');
-  assert.equal(firstInScroll()?.attrs.id, 'file-panel-settings');
-  assert.equal(textOf(findNode(firstInScroll(), el => el.tag === 'pre')), 'notes@h-notes body.');
+  const inBands = () => findNode(rendered, el => el.classList.contains('bands'))?.children.filter((child): child is FakeNode => !!child && typeof child === 'object').at(-1);
+  assert.equal(inBands()?.attrs.id, 'file-panel-settings');
+  assert.equal(findById(findById(rendered, 'settings-scroll'), 'file-panel-settings'), undefined);
+  assert.equal(textOf(findNode(inBands(), el => el.tag === 'pre')), 'notes@h-notes body.');
   findById(rendered, 'outcome-dismiss')!.click();
   draw();
   assert.equal(findById(rendered, 'file-panel-settings'), undefined, 'closing the Settings band closes its panel');
@@ -745,9 +746,10 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
     keptMark.click();
     await new Promise(resolve => setImmediate(resolve));
     draw();
-    assert.equal(firstInScroll()?.attrs.id, 'file-panel-settings');
-    assert.deepEqual(all(firstInScroll(), el => el.classList.contains('file-open-now')).map(textOf), ['out of Central Knot', 'last version kept']);
-    assert.equal(textOf(findNode(firstInScroll(), el => el.tag === 'pre')), 'notes@h-notes body.');
+    assert.equal(inBands()?.attrs.id, 'file-panel-settings');
+    assert.equal(findById(findById(rendered, 'settings-scroll'), 'file-panel-settings'), undefined);
+    assert.deepEqual(all(inBands(), el => el.classList.contains('file-open-now')).map(textOf), ['out of Central Knot', 'last version kept']);
+    assert.equal(textOf(findNode(inBands(), el => el.tag === 'pre')), 'notes@h-notes body.');
     // Restore puts notes back: old kept panel closes, Restore band gets live mark.
     findById(rendered, 'outcome-undo')!.click();
     for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));

@@ -4,7 +4,7 @@
 // home" sit two per-home switches: Synchronize everything, kept in the home's sync record (share.ts SyncRecord syncEverything)
 // and switched through app.ts switchSyncEverything (its added lines, each with its own Undo, the items taken out earlier, and the
 // found items waiting for a choice of copy: syncEverythingRow; each item's file mark opens its text under its line, and a
-// single-item result band's opens first in the scroll: settingsFiles → filepanel.ts), and Keep
+// single-item result band's opens in .bands under the band: settingsFiles → filepanel.ts), and Keep
 // session costs, kept per canonical home in app-settings.json
 // (sessionkeep.ts). Help's Log row also shows Central Knot's own log under it (Show log: its
 // last lines, read by main.ts readLog, never stored); the log is written by main.ts log. A settings file that couldn't be read at
@@ -727,8 +727,7 @@ export function settingsPage(): HTMLElement {
   const every = state.home ? syncEverythingRow(band) : undefined;
   if (!every) placePanel(settingsFiles, []);
   const done = showBand ? outcomeBand(undefined, false, band?.mark) : null;
-  return h('div.page', {}, done ? h('div.bands', {}, done) : null, h('div.scroll.settings-scroll', { id: 'settings-scroll' },
-    every?.bandPanel ?? null,
+  return h('div.page', {}, done ? h('div.bands', {}, done, every?.bandPanel ?? null) : null, h('div.scroll.settings-scroll', { id: 'settings-scroll' },
     state.home?.settingsUnread ? keptNote(state.home.settingsUnread) : null,
     settingsSection('general', 'General',
       settingRow('sign-in', 'Start at sign-in', cannot,

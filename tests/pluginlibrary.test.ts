@@ -1015,7 +1015,7 @@ test('Edited in Pi after Use the plugin’s: his own again, by the let-go, with 
   } finally { await box.cleanup(); }
 });
 
-test('Undo after the plugin’s update: History offers Go back before this, which makes his current again, his own, in every tool; both of the plugin’s versions are kept', async () => {
+test('Undo after the plugin’s update: History offers Use the version before this, which makes his current again, his own, in every tool; both of the plugin’s versions are kept', async () => {
   const box = await mapsHome();
   try {
     const his = (await box.maps()).hash, before = await box.toolFiles();
@@ -1027,7 +1027,7 @@ test('Undo after the plugin’s update: History offers Go back before this, whic
     const updated = await box.maps();
     assert.deepEqual([!!updated.source, piMaps(await box.toolFiles()).args], [true, ['maps-of-kit', '--v2']]);
     const took = (await box.taken())[0]!, { libraryAction } = await import('../src/historyactions.ts');
-    assert.equal(libraryAction(took, updated, { managed: box.tools, pending: [], linked: true })?.label, 'Go back before this');
+    assert.equal(libraryAction(took, updated, { managed: box.tools, pending: [], linked: true })?.label, 'Use the version before this');
     await restoreServer(box.share, box.tools, took.id);
     const back = await box.maps();
     assert.deepEqual([back.hash, back.source, back.except, [first, updated.hash].every(hash => back.versions.some(version => version.hash === hash))], [his, undefined, [], true]);
@@ -1325,7 +1325,7 @@ test('A plugin that is one skill at its repository’s root is placed in Pi and 
   } finally { await box.cleanup(); }
 });
 
-test('After two updates of a root skill, History’s Go back before this on the first makes its first version current again under the same name', async () => {
+test('After two updates of a root skill, History’s Use the version before this on the first makes its first version current again under the same name', async () => {
   const box = await rootHome();
   try {
     await box.list({ 'root-fixture': pinOf('a') });
@@ -1341,7 +1341,7 @@ test('After two updates of a root skill, History’s Go back before this on the 
     const updates = (await readHistory(box.share)).filter(event => event.key === 'root-fixture' && !!event.previous && event.previous !== event.version && event.version !== now.hash);
     assert.equal(updates.length, 1);
     const firstUpdate = updates[0]!;
-    assert.equal(libraryAction(firstUpdate, now, { managed: box.tools, pending: [], linked: true })?.label, 'Go back before this');
+    assert.equal(libraryAction(firstUpdate, now, { managed: box.tools, pending: [], linked: true })?.label, 'Use the version before this');
     await restoreSkill(box.share, box.tools, firstUpdate.id);
     assert.deepEqual(await box.folders(), { pi: ['root-fixture'], opencode: ['root-fixture'] });
     assert.equal(await readFile(box.pi('skills/root-fixture/SKILL.md'), 'utf8'), skill('root-fixture', 'First text.'));
@@ -1433,7 +1433,7 @@ test('kit, its notes put back to its earlier version: the automatic check has no
   } finally { await box.cleanup(); }
 });
 
-test('Three pins: at c, History’s Go back before this on the update to b puts a back; the plugin still giving c leaves it; once it gives d, the automatic check brings d', async () => {
+test('Three pins: at c, History’s Use the version before this on the update to b puts a back; the plugin still giving c leaves it; once it gives d, the automatic check brings d', async () => {
   const box = await rootHome(['pi-cli']);
   try {
     await rootAt(box, 'a');
@@ -1441,7 +1441,7 @@ test('Three pins: at c, History’s Go back before this on the update to b puts 
     const hashes = [(await box.skills())['root-fixture']!.hash];
     for (const letter of ['b', 'c']) { await rootAt(box, letter); await box.updateOf('root-fixture'); hashes.push((await box.skills())['root-fixture']!.hash); }
     const toB = await entryOf(box, 'root-fixture', hashes[0]!, hashes[1]!), now = (await box.skills())['root-fixture']!;
-    assert.equal(libraryAction(toB, now, { managed: box.tools, pending: [], linked: true })?.label, 'Go back before this');
+    assert.equal(libraryAction(toB, now, { managed: box.tools, pending: [], linked: true })?.label, 'Use the version before this');
     await restoreSkill(box.share, box.tools, toB.id);
     await checkRuns(box, 'root-fixture');
     await syncOnce(box);

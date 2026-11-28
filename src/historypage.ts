@@ -4,7 +4,7 @@
 // Skills', MCP servers', agents' and Synchronize everything's entries are worded and decided by historyactions.ts; here are
 // profiles', base instructions', Manage switches' and pre-library entries, plus in-place folds for 3+ recorded tool lists (including all tools),
 // and the file mark after the name of an item Central Knot holds, its file opening under that row (historyFiles, fileMark: its
-// current version; of one it deleted, the last version kept; of a kept choice, versionFile; of a single-item result band, bandMark, opening first in the scroll). The name of one it no longer holds is muted and says so on its
+// current version; of one it deleted, the last version kept; of a kept choice, versionFile; of a single-item result band, bandMark, opening in .bands under the band, with its row tinted .history-band-row while the band stands). The name of one it no longer holds is muted and says so on its
 // hover (gone), a deleted one's mark beside it.
 import { DAY_MS, plural, timesApart } from './model.ts';
 import { acting, homeTools, noToolManaged, rerender, restoreEvent, shownPath, state, touchedToolsPhrase } from './app.ts';
@@ -12,7 +12,7 @@ import { noToolsState } from './pages.ts';
 import { andList, toolName, touchedTools } from './words.ts';
 import { changeWords, entryTurns, NO_PROFILE, undoOffered, undoWords, wholeCounts } from './profileplan.ts';
 import { changePanel, outcomeBand, seeChangeLink } from './matrix.ts';
-import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, overClause, versionChoices, whoseVersion } from './historyactions.ts';
+import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices, whoseVersion } from './historyactions.ts';
 import { inLibrary, libraryWords } from './libraryrow.ts';
 import { button, emptyState, fold, h, icon, rereadBand, type Child } from './dom.ts';
 import { bandMark, itemFile, keptFile, pagePlace, placePanel, versionFile, type FileMark } from './filepanel.ts';
@@ -242,7 +242,7 @@ function libraryButtons(event: HistoryEvent, choices: RowChoice[]) {
   const help = own && over.length ? `${own.help}. ${keptOver(event.item, over)}` : own?.help;
   const one = choices.length === 1 ? choices[0]! : undefined;
   const open = openVersionFolds.has(event.id);
-  const choiceHelp = (tools: readonly HarnessId[]) => (event.kind === 'on' ? `${overClause(tools)} Make it current again.` : `Make ${whoseVersion(tools)} of ${event.item} the current one`);
+  const choiceHelp = (tools: readonly HarnessId[]) => `Make ${whoseVersion(tools)} of ${event.item} the current one`;
   const choiceControl = one
     ? h('span.history-choice-one', {},
       link(`Use ${whoseVersion(one.choice.tools)}`, choiceHelp(one.choice.tools), `history-${event.id}-${one.choice.tool}`, useChoice(event.id, one.choice, 0)),
@@ -263,7 +263,7 @@ const versionList = (event: HistoryEvent, choices: RowChoice[]) => h('ul.history
       h('span.history-version-who', {}, text),
       mark?.mark,
       button({ variant: 'link', size: 'small', label: 'Use', name: label, id: `history-${event.id}-${choice.tool}`, disabled: acting(),
-        attrs: { title: event.kind === 'on' ? `${overClause(choice.tools)} Make it current again.` : label }, onclick: useChoice(event.id, choice, index) }));
+        attrs: { title: label }, onclick: useChoice(event.id, choice, index) }));
   }));
 
 /** A profile's or the base instructions' Undo (or Redo), naming what it undoes: "Undo switch", or "Undo pull in Claude Code and Codex". */
@@ -303,23 +303,25 @@ export function historyPage() {
   const bandPanel = file && file.mark === band ? file.panel : null;
   const shown = showBand ? outcomeBand(undefined, false, band?.mark) : null;
   const reread = rereadBand(state.history);
+  const bands = reread || shown ? h('div.bands', {}, reread, shown, bandPanel) : null;
   if (!events.length) {
-    const bands = reread || shown ? h('div.bands', {}, reread, shown) : null;
     if (noToolManaged()) return h('div.page', {}, bands, historyWindowControl(), noToolsState('history'));
-    return h('div.page', {}, bands, h('div.scroll.history-empty-scroll', { id: 'history-scroll' }, bandPanel, historyWindowControl(),
+    return h('div.page', {}, bands, h('div.scroll.history-empty-scroll', { id: 'history-scroll' }, historyWindowControl(),
       emptyState('history', 'No changes yet', 'Changes by sync and by you appear here, with Undo.')));
   }
+  const bandRowId = showBand ? state.outcome?.undo?.id : undefined;
   const times = timesApart(ordered.map(event => event.at));
   const latestManage = (tool: HarnessId) => ordered.find(other => other.kind === 'managing' && other.managing?.tool === tool)?.id;
-  return h('div.page', {}, reread || shown ? h('div.bands', {}, reread, shown) : null, h('div.scroll', { id: 'history-scroll' }, bandPanel, historyWindowControl(), h('ul.history-list', {}, rows.flatMap(({ event, entry, choices, itemMark, marks }, index) => {
+  return h('div.page', {}, bands, h('div.scroll', { id: 'history-scroll' }, historyWindowControl(), h('ul.history-list', {}, rows.flatMap(({ event, entry, choices, itemMark, marks }, index) => {
     const about = rowAbout(event, choices.length > 0);
     const heading = index === 0 || day(ordered[index - 1].at) !== day(event.at) ? h('li.history-day', { role: 'presentation' }, day(event.at)) : null;
-    // The newest row, made by a click just now, gets the same brief highlight the tables use.
-    const fresh = index === 0 && Date.now() - Date.parse(event.at) < 8000;
+    // The row the standing band describes is tinted like an open-file row; another newest row gets the brief highlight the tables use.
+    const bandRow = event.id === bandRowId;
+    const fresh = !bandRow && index === 0 && Date.now() - Date.parse(event.at) < 8000;
     const managed = event.kind === 'managing' && event.managing && latestManage(event.managing.tool) === event.id ? managingRow(event) : undefined;
     // The row its file is open under holds its panel, after See change's, and is marked as a table's is (.file-anchored).
     const panel = file && marks.includes(file.mark) ? file.panel : null, away = gone(event);
-    return [heading, h(`li.history-row${event.undoneBy ? '.history-undone' : ''}${fresh ? '.row-flash' : ''}${panel ? '.file-anchored' : ''}`,
+    return [heading, h(`li.history-row${event.undoneBy ? '.history-undone' : ''}${fresh ? '.row-flash' : ''}${panel ? '.file-anchored' : ''}${bandRow ? '.history-band-row' : ''}`,
       { 'data-kind': event.kind, id: `history-row-${event.id}`, ...(event.kind === 'managing' ? { tabIndex: -1 } : {}) },
       h('span.history-when', { title: new Date(event.at).toLocaleString() }, times[index]),
       // What changed, then what happened in the flexible column (its text capped at the reading measure); the actions keep a
