@@ -14,15 +14,27 @@ const { dispatch } = installDom({
   skillVersionFile: async (key: string, hash: string, file = 'SKILL.md') => (key === 'notes' && hash === 'h1' ? { files: ['SKILL.md'], text: 'notes, as Central Knot stores it' }
     : key === 'notes' && hash === 'h4' ? { files: ['SKILL.md', 'extra.md'], text: file === 'extra.md' ? 'extra kept file' : 'notes, pi kept version' }
     : key === 'gone' && hash === 'h2' ? { files: ['SKILL.md'], text: 'gone, as Central Knot kept it' } : null),
-  skillFoundFile: async () => ({ files: ['SKILL.md'], text: 'a tool’s copy of gone' }),
+  skillFoundFile: async (key: string, tool?: string, _root?: string, file = 'SKILL.md') => ({
+    files: ['SKILL.md', ...(key === 'review' ? ['extra.md'] : [])],
+    text: key === 'gone' ? 'a tool’s copy of gone' : `${key} in ${tool} (${file})`,
+  }),
   agentVersion: async (key: string, hash: string) => (key === 'guide' && hash === 'a2' ? { name: 'guide', description: 'Guides.', prompt: 'Stored agent prompt.' }
     : key === 'guide' && hash === 'a3' ? { name: 'guide', description: 'Pi guide.', prompt: 'Pi kept agent prompt.' }
     : key === 'scout' && hash === 'a1' ? { name: 'scout', description: 'Scouts.', prompt: 'Look around first.' } : null),
-  agentFile: async () => ({ files: ['guide.md'], directory: '/home/.claude/agents', text: 'Edited agent in Claude Code.' }),
+  agentFile: async (_home: string, key: string, tool?: string) => ({
+    files: [tool === 'codex-cli' ? `${key}.toml` : `${key}.md`],
+    directory: `/home/.${(tool ?? 'claude').split('-')[0]}/agents`,
+    text: key === 'guide' ? 'Edited agent in Claude Code.' : `${key} agent in ${tool}`,
+  }),
   serverStored: async (key: string, hash: string) => (key === 'docs' && hash === 's2' ? { files: [], text: '{ "command": "stored-docs" }' }
     : key === 'docs' && hash === 's3' ? { files: [], text: '{ "command": "pi-docs" }' }
     : key === 'tracker' && hash === 's1' ? { files: [], text: '{ "command": "tracker" }' } : null),
-  serverEntry: async () => ({ files: ['.claude.json'], directory: '/home', holder: 'mcpServers', text: '{ "command": "claude-edit" }' }),
+  serverEntry: async (_home: string, key: string, tool?: string) => ({
+    files: [tool === 'codex-cli' ? 'config.toml' : '.claude.json'],
+    directory: '/home',
+    holder: tool === 'codex-cli' ? 'mcp_servers' : 'mcpServers',
+    text: key === 'docs' ? '{ "command": "claude-edit" }' : `{ "tool": "${tool}" }`,
+  }),
   skillPluginFile: async (spec: { plugin: string; from: string }) => ({ files: ['SKILL.md'], directory: `/plugins/${spec.from}/${spec.plugin}`, text: `${spec.plugin} skill in ${spec.from}.` }),
   pluginItemTexts: async (plugin: string, _market: string, kind: string, name: string) => (name === 'missing' ? []
     : kind === 'mcp' ? [{ tool: 'claude-cli', text: `{\n  "command": "${plugin}-claude"\n}` }, { tool: 'codex-cli', text: `{\n  "command": "${plugin}-codex"\n}` }]
@@ -426,4 +438,96 @@ test('a table panel keeps its foot’s room while its read is out, then leaves i
   await new Promise(resolve => setTimeout(resolve));
   const readHelper = drawHelper();
   assert.deepEqual([textOf(findNode(readHelper, el => el.tag === 'pre')), !!findNode(readHelper, el => el.classList.contains('file-open-foot'))], ['helper in Claude Code.', false]);
+});
+
+test('a pinned tool mark opens that tool’s copy with no chooser, resolves before skill deduplication, keeps pinning across tab clicks, and closes when that copy disappears', async () => {
+  const { rowOf } = await import('../src/matrix.ts');
+  const base = homeAt('/tmp/filepanel-pinned');
+  const differs = { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } };
+  const makePinnedHome = (includeCodex: boolean, sameSkillHash = false): HomeView => ({
+    ...base,
+    snapshots: [
+      { harness: 'claude-cli', skills: [{ folder: 'review', directory: '/found/claude/review', realDirectory: '/found/claude/review', rootLabel: '~/.claude/skills' }] },
+      ...(includeCodex ? [{ harness: 'codex-cli', skills: [{ folder: 'review', directory: '/found/codex/review', realDirectory: '/found/codex/review', rootLabel: '~/.codex/skills' }] }] : []),
+    ],
+    skills: {
+      ...base.skills,
+      items: [{
+        key: 'review', name: 'review', copies: includeCodex ? { 'claude-cli': 'found', 'codex-cli': 'found' } : { 'claude-cli': 'found' },
+        folderHashes: { '/found/claude/review': 'h1', ...(includeCodex ? { '/found/codex/review': sameSkillHash ? 'h1' : 'h2' } : {}) },
+        except: [], takeInAnswers: differs,
+      }],
+    },
+    agents: {
+      ...base.agents,
+      items: [{ key: 'helper', name: 'helper', copies: { 'claude-cli': { hash: 'a1', directory: '/home/.claude/agents/helper.md' }, 'codex-cli': { hash: 'a2', directory: '/home/.codex/agents/helper.toml' } }, except: [], takeInAnswers: differs }],
+    },
+    mcp: {
+      ...base.mcp,
+      items: [{ key: 'api', name: 'api', copies: { 'claude-cli': { hash: 'm1', directory: '/home/.claude.json' }, 'codex-cli': { hash: 'm2', directory: '/home/.codex/config.toml' } }, namedIn: ['claude-cli', 'codex-cli'], except: [], takeInAnswers: differs }],
+    },
+  } as unknown as HomeView);
+
+  // PagePlace (Settings): pinned skill, agent and MCP marks open Codex's copy with head Codex’s copy, no chooser, and no duplicated MCP copy label.
+  state.home = makePinnedHome(true);
+  const settingsLike = pagePlace('settings');
+  for (const [kind, key, expectedText] of [
+    ['skills', 'review', 'review in codex-cli (SKILL.md)'],
+    ['agents', 'helper', 'helper agent in codex-cli'],
+    ['mcp', 'api', '{ "tool": "codex-cli" }'],
+  ] as const) {
+    const drawHere = () => {
+      const mark = itemFile(settingsLike, kind, key, 'waiting-codex-cli', true, 'codex-cli');
+      return { mark: mark?.mark as unknown as FakeNode | undefined, panel: placePanel(settingsLike, [mark])?.panel as unknown as FakeNode | undefined };
+    };
+    const before = drawHere();
+    assert.deepEqual([before.mark?.attrs.id, before.mark?.attrs.title, before.mark?.attrs['aria-label']],
+      [`file-${kind}-${key}-waiting-codex-cli`, 'Open Codex’s copy', `Open Codex’s copy of ${key}`], kind);
+    before.mark!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    const panel = drawHere().panel;
+    assert.deepEqual([
+      allOf(panel, el => el.classList.contains('file-open-now')).map(textOf),
+      !!findNode(panel, el => el.tag === 'select'),
+      textOf(findNode(panel, el => el.tag === 'pre')),
+      kind === 'mcp' ? textOf(findNode(panel, el => el.classList.contains('file-open-lead'))) : undefined,
+    ], [['Codex’s copy'], false, expectedText, kind === 'mcp' ? 'In mcp_servers' : undefined], kind);
+    drawHere().mark!.click();
+  }
+
+  // Representative tool resolved before skill deduplication: codex-cli shares h1 with claude-cli, yet still opens codex-cli's copy.
+  state.home = makePinnedHome(true, true);
+  const dedupDraw = () => {
+    const mark = itemFile(settingsLike, 'skills', 'review', 'waiting-codex-cli', true, 'codex-cli');
+    return { mark: mark?.mark as unknown as FakeNode | undefined, panel: placePanel(settingsLike, [mark])?.panel as unknown as FakeNode | undefined };
+  };
+  assert.ok(dedupDraw().mark, 'mark exists even when skill hash matches earlier tool');
+  dedupDraw().mark!.click();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.equal(textOf(findNode(dedupDraw().panel, el => el.tag === 'pre')), 'review in codex-cli (SKILL.md)');
+
+  // Table place: pinned mark shows Codex’s copy in head without named:true, keeps pinned across secondary tab clicks, and closes when copy disappears.
+  state.home = makePinnedHome(true);
+  const tablePlace: { view: { openFile?: import('../src/filepanel.ts').OpenFile } } = { view: {} };
+  const target = rowOf('skills', 'review')!;
+  const cardBtn = fileButton(tablePlace, target, 'card-codex-cli', 'codex-cli') as unknown as FakeNode;
+  cardBtn.click();
+  await new Promise(resolve => setTimeout(resolve));
+  const skillPanel = filePanel(tablePlace, target, tablePlace.view.openFile!, true) as unknown as FakeNode;
+  assert.deepEqual([allOf(skillPanel, el => el.classList.contains('file-open-now')).map(textOf), !!findNode(skillPanel, el => el.tag === 'select'), textOf(findNode(skillPanel, el => el.tag === 'pre'))],
+    [['Codex’s copy'], false, 'review in codex-cli (SKILL.md)']);
+  const extraTab = allOf(skillPanel, el => el.classList.contains('file-tab')).find(el => textOf(el) === 'extra.md')!;
+  extraTab.click();
+  await new Promise(resolve => setTimeout(resolve));
+  const afterTab = filePanel(tablePlace, target, tablePlace.view.openFile!, true) as unknown as FakeNode;
+  assert.deepEqual([tablePlace.view.openFile?.pinned, tablePlace.view.openFile?.occurrenceId, !!findNode(afterTab, el => el.tag === 'select'), textOf(findNode(afterTab, el => el.tag === 'pre'))],
+    [true, 'card-codex-cli', false, 'review in codex-cli (extra.md)']);
+
+  // Copy disappears on next read: pinned panel closes instead of falling back to Claude Code's copy.
+  state.home = makePinnedHome(false);
+  assert.equal(placePanel(settingsLike, [itemFile(settingsLike, 'skills', 'review', 'waiting-codex-cli', true, 'codex-cli')]), undefined);
+  assert.equal(settingsLike.view.openFile, undefined);
+  const { keepOpenFile } = await import('../src/filepanel.ts');
+  assert.equal(keepOpenFile(tablePlace, [rowOf('skills', 'review')!]), undefined);
+  assert.equal(tablePlace.view.openFile, undefined);
 });

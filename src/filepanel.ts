@@ -5,7 +5,9 @@
 // serverEntry; Central Knot's text by hash, readStored → skillVersionFile, agentVersion, serverStored), which version that text
 // is (versionWords), the panel (filePanel: tabs or a label, the copy
 // choice, its close, the text, the path), its box's height (settleFileBox) and whether a place's open file stays at a draw
-// (keepOpenFile, asked by matrix.ts tableOf and placePanel). Where a panel is drawn is its caller's, a FilePlace: a table
+// (keepOpenFile, asked by matrix.ts tableOf and placePanel). A mark may also pin one representative tool's copy (`tool` on
+// fileButton, itemFile and nameMark, resolved before skill deduplication): it suppresses the chooser, names that copy in the
+// head, and closes if that copy disappears rather than falling back to another tool's. Where a panel is drawn is its caller's, a FilePlace: a table
 // (matrix.ts Table: under a closed row, or in an open row's details' place, matrix.ts openedPart; Escape there is matrix.ts's),
 // or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, Harnesses' Manage
 // question), in three calls: pagePlace once, for its place and its Escape; itemFile at each name, for the Library's mark there,
@@ -28,8 +30,8 @@ import type { FileRead, HarnessId, SearchHit } from './types.ts';
 import type { VersionPart } from './versionlist.ts';
 import { andList, toolName, toolNames } from './words.ts';
 
-/** The file open in a place, kept between draws: the target's id, its version or copy's token, the file shown, the copy's holder, the folder its read found, the tab list, and the text read (null: it couldn't be). */
-export interface OpenFile { id: string; token: string; file: string; copy?: { tool: HarnessId; rootLabel?: string }; directory?: string; files?: string[]; loaded?: { text?: string; blocks?: string[]; note?: string; parts?: VersionPart[]; holder?: string } | null }
+/** The file open in a place, kept between draws: the target's id, its version or copy's token, the file shown, the copy's holder (and whether pinned to one tool's copy at an occurrence), the folder its read found, the tab list, and the text read (null: it couldn't be). */
+export interface OpenFile { id: string; token: string; file: string; copy?: { tool: HarnessId; rootLabel?: string }; pinned?: boolean; occurrenceId?: string; directory?: string; files?: string[]; loaded?: { text?: string; blocks?: string[]; note?: string; parts?: VersionPart[]; holder?: string } | null }
 /**
  * Where a file panel is drawn: the file open there (`view.openFile`), the tool whose copy it offers first (`tool`: a tool's tab's),
  * whether its panels begin with the item's name and say which version it is (`named`: a page's, pagePlace; versionWords),
@@ -40,7 +42,7 @@ export interface OpenFile { id: string; token: string; file: string; copy?: { to
  */
 export interface FilePlace {
   tool?: Tool; view: { openFile?: OpenFile }; named?: boolean; storedOnly?: boolean;
-  opening?: (id: string) => void; reveal?: (id: string) => void; markOf?: (id: string) => string;
+  opening?: (id: string, occurrenceId?: string) => void; reveal?: (id: string, occurrenceId?: string) => void; markOf?: (id: string) => string;
 }
 
 
@@ -77,6 +79,21 @@ const DEFINITION = 'Central Knot’s definition';
 const storedOf = (t: FilePlace, target?: FileTarget): { hash: string } | undefined => (isKept(target) ? target
   : target?.kind === 'skills' || (isAgentRow(target) && !fileCopies(t, target).length) || isServerRow(target) ? inLibrary(itemOf(target as ItemRow)) : undefined);
 interface FileCopy { tool: HarnessId; rootLabel?: string; directory?: string; realDirectory?: string; hash?: string; version?: string; part?: string }
+/** Every copy a target holds in column order (tab's tool first), before skill/plugin deduplication; used by fileCopies and pinned tool lookup. */
+function rawCopies(t: FilePlace, target: FileTarget): FileCopy[] {
+  if (t.storedOnly) return [];
+  if (isAgentRow(target)) return (toolsFor(t, 'agents') as HarnessId[]).filter(tool => target.paths?.[tool]).map(tool => ({ tool }));
+  if (isServerRow(target)) return (toolsFor(t, 'mcp') as HarnessId[]).filter(tool => entryTools(target).includes(tool)).map(tool => ({ tool }));
+  if (target.kind !== 'skills' && target.kind !== 'skill' && !isPluginPart(target)) return [];
+  if (target.kind === 'skills' && inLibrary(itemOf(target))) return [];
+  const hashes = target.kind === 'skills' ? target.folderHashes : undefined;
+  return (toolsFor(t, isPluginPart(target) ? pageOfPart[target.kind] : 'skills') as HarnessId[]).flatMap<FileCopy>(tool => target.kind === 'skill'
+    ? (target.copies[tool]?.path ? [{ tool, part: target.copies[tool]!.path, realDirectory: target.copies[tool]!.realDirectory, version: target.installs[tool]?.version }] : [])
+    : isPluginPart(target) ? (target.copies[tool] ? [{ tool, version: target.installs[tool]?.version }] : [])
+    : (state.home?.snapshots?.find(entry => entry.harness === tool)?.skills ?? [])
+      .filter(entry => itemKey(entry.folder) === target.key)
+      .map(entry => ({ tool, rootLabel: entry.rootLabel, directory: entry.directory, realDirectory: entry.realDirectory, hash: hashes?.[entry.realDirectory] })));
+}
 /**
  * The copies a target's panel offers, in column order (tab's tool first): an agent's in each tool with a file for it, a server's
  * in each tool with its entry, each read by itself (one shared hash doesn't
@@ -84,26 +101,20 @@ interface FileCopy { tool: HarnessId; rootLabel?: string; directory?: string; re
  * of a library skill's, a kept version's or any target on a `storedOnly` place (its stored version instead: storedOf).
  */
 function fileCopies(t: FilePlace, target: FileTarget): FileCopy[] {
-  if (t.storedOnly) return [];
-  if (isAgentRow(target)) return (toolsFor(t, 'agents') as HarnessId[]).filter(tool => target.paths?.[tool]).map(tool => ({ tool }));
-  if (isServerRow(target)) return (toolsFor(t, 'mcp') as HarnessId[]).filter(tool => entryTools(target).includes(tool)).map(tool => ({ tool }));
-  if (target.kind !== 'skills' && target.kind !== 'skill' && !isPluginPart(target)) return [];
-  if (target.kind === 'skills' && inLibrary(itemOf(target))) return [];
-  const hashes = target.kind === 'skills' ? target.folderHashes : undefined;
-  const raw = (toolsFor(t, isPluginPart(target) ? pageOfPart[target.kind] : 'skills') as HarnessId[]).flatMap<FileCopy>(tool => target.kind === 'skill'
-    ? (target.copies[tool]?.path ? [{ tool, part: target.copies[tool]!.path, realDirectory: target.copies[tool]!.realDirectory, version: target.installs[tool]?.version }] : [])
-    : isPluginPart(target) ? (target.copies[tool] ? [{ tool, version: target.installs[tool]?.version }] : [])
-    : (state.home?.snapshots?.find(entry => entry.harness === tool)?.skills ?? [])
-      .filter(entry => itemKey(entry.folder) === target.key)
-      .map(entry => ({ tool, rootLabel: entry.rootLabel, directory: entry.directory, realDirectory: entry.realDirectory, hash: hashes?.[entry.realDirectory] })));
   const unique: FileCopy[] = [];
-  for (const copy of raw) {
+  for (const copy of rawCopies(t, target)) {
     // Plugin copies at one version collapse to the first tool's, even if two tools hold different texts (a versioned plugin isn't hashed per file).
     if (!unique.some(kept => (!!kept.realDirectory && kept.realDirectory === copy.realDirectory)
       || (target.kind !== 'skills' ? !!kept.version && kept.version === copy.version : !!kept.hash && kept.hash === copy.hash))) unique.push(copy);
   }
   return unique;
 }
+/** Resolves a representative tool's copy before skill deduplication (preferring the tool's active path where several roots hold one key). */
+const copyForTool = (t: FilePlace, target: FileTarget, tool: HarnessId): FileCopy | undefined => {
+  const raw = rawCopies(t, target).filter(copy => copy.tool === tool);
+  const dir = !isCatalogHit(target) && !isKept(target) && !isPluginRow(target) ? target.paths?.[tool] : undefined;
+  return (dir ? raw.find(copy => copy.directory === dir) : undefined) ?? raw[0];
+};
 /** Change token for a copy: its hash and real folder when hashed, else the home's readId so an unhashed or plugin copy reloads silently on every new view. */
 const copyToken = (copy?: FileCopy) => (copy?.hash ? `${copy.hash}:${copy.realDirectory ?? ''}` : `read:${state.home?.readId ?? 0}`);
 /**
@@ -120,10 +131,16 @@ export function keepOpenFile(t: FilePlace, shown: readonly FileTarget[]): FileTa
   const open = t.view.openFile, target = open && shown.find(each => fileTargetId(each) === open.id && hasFile(t, each));
   if (target) syncOpenFile(t, target, open!);
   else t.view.openFile = undefined;
-  return target;
+  return t.view.openFile ? target : undefined;
 }
-/** Reloads an open inline file panel when its stored version, found copy, agent's or server's copy, plugin copy, or marketplace copy changes (or its chosen copy disappears). */
+/** Reloads an open inline file panel when its stored version, found copy, agent's or server's copy, plugin copy, or marketplace copy changes (or its chosen copy disappears; a pinned copy closes instead of falling back). */
 function syncOpenFile(t: FilePlace, target: FileTarget, open: OpenFile) {
+  if (open.pinned) {
+    const matched = open.copy && rawCopies(t, target).find(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel);
+    if (!matched) { t.view.openFile = undefined; return; }
+    if (copyToken(matched) !== open.token) setFile(t, target, open.file, false, undefined, false, matched, { pinned: true, occurrenceId: open.occurrenceId });
+    return;
+  }
   const offered = storedOf(t, target), copies = fileCopies(t, target);
   // Its stored text shown (no copy chosen, or none left to show), or a marketplace hit's copy.
   if ((offered && !(open.copy && copies.length)) || isCatalogHit(target)) {
@@ -167,7 +184,7 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { versi
   if (isKept(target)) return { now: nothing ? ['deleted'] : ['deleted', 'last version kept'], glyph: 'trash-2', file: !nothing, open: 'Open the last version kept', owner: 'Central Knot’s last version kept', unread: 'Central Knot no longer keeps this version.' };
   if (t.storedOnly) return { now: ['Central Knot’s version'], file: true, open: 'Open Central Knot’s version', owner: 'Central Knot’s version', unread: 'Its file couldn’t be read.' };
   if (!isCatalogHit(target) && isPluginRow(target)) return { now: [version ? `${target.plugin} ${version}` : target.plugin], file: true, open: `Open ${target.plugin}’s copy`, owner: `${target.plugin}’s copy`, unread: 'Its file couldn’t be read.' };
-  if (isFoundDiffering(target)) return { now: shown ? [shown] : [], file: true, open: 'Open copies', owner: shown ?? 'Tool’s copy', unread: 'Its file couldn’t be read.' };
+  if (isFoundDiffering(target)) return { now: shown ? [shown] : [], file: true, open: shown ? `Open ${shown}` : 'Open copies', owner: shown ?? 'Tool’s copy', unread: 'Its file couldn’t be read.' };
   return { now: ['current version'], file: true, open: 'Open the current version', owner: 'Central Knot’s current version', unread: 'Its file couldn’t be read.' };
 };
 /**
@@ -175,18 +192,18 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { versi
  * in the chosen tool (or its definition), a server's entry in the chosen tool (its definition where `asked` is DEFINITION, or
  * no tool has an entry), or a kept version's, or closes the file, refocusing its mark when asked. An agent has one file, its
  * holder's (or its definition), so `asked` is not read for it; nor for a kept agent or server (its definition).
- * The place is told as a file opens (FilePlace opening: a table closes the row's copy question, the file opening alone) and
+ * The place is told as a file opens (FilePlace opening: a table closes the row's copy question unless opened at a card's occurrence) and
  * once one newly opened is read (FilePlace reveal).
  */
-export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refocus = false, event?: Event, draw = true, copy?: FileCopy) {
+export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refocus = false, event?: Event, draw = true, copy?: FileCopy, pin?: { pinned?: boolean; occurrenceId?: string }) {
   event?.stopPropagation();
   const prev = t.view.openFile;
   const id = target && fileTargetId(target);
   const offered = storedOf(t, target);
   const catalog = target && isCatalogHit(target) ? target.hit.item : undefined;
-  // A copy is shown (the one chosen, else the first offered) unless the stored text is asked for (a server's chooser) or none is offered.
-  const chosen = target && !catalog && !(offered && asked === DEFINITION) ? (copy ?? fileCopies(t, target)[0]) : undefined;
-  const stored = chosen ? undefined : offered;
+  // A copy is shown (the one chosen, else the first offered) unless the stored text is asked for (a server's chooser) or none is offered; a pinned mark never falls back.
+  const chosen = target && !catalog && !(offered && asked === DEFINITION) ? (copy ?? (pin?.pinned ? undefined : fileCopies(t, target)[0])) : undefined;
+  const stored = chosen || pin?.pinned ? undefined : offered;
   // An agent has one file, named as the chosen tool has it; a server or plugin part, its copy in the chosen tool; a skill opens SKILL.md first.
   const first = isAgentRow(target) ? (chosen ? fileName(target.paths![chosen.tool]!) : DEFINITION)
     : isServerRow(target) ? (chosen ? copyName(chosen.tool) : DEFINITION)
@@ -198,13 +215,15 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
   const next: OpenFile | undefined = id && (stored || catalog || chosen)
     ? { id, token: stored ? stored.hash : copyToken(chosen), file,
       ...(chosen ? { copy: { tool: chosen.tool, ...(chosen.rootLabel !== undefined ? { rootLabel: chosen.rootLabel } : {}) } } : {}),
+      ...(pin?.pinned ? { pinned: true } : {}),
+      ...(pin?.occurrenceId !== undefined ? { occurrenceId: pin.occurrenceId } : {}),
       directory: sameHolder ? prev.directory : undefined,
       files: sameHolder ? prev.files : undefined, loaded: sameFile ? prev.loaded : undefined }
     : undefined;
-  if (next) t.opening?.(next.id);
+  if (next) t.opening?.(next.id, next.occurrenceId);
   t.view.openFile = next;
   if (draw) rerender();
-  if (!next && refocus && prev) document.getElementById(t.markOf?.(prev.id) ?? partId('file', prev.id))?.focus();
+  if (!next && refocus && prev) document.getElementById(t.markOf?.(prev.id) ?? markId(prev.id, prev.occurrenceId))?.focus();
   if (!next) return;
   const load: Promise<PanelRead | null> = isKept(target) ? readStored(target.of, target.key, target.hash, file)
     : stored ? readStored((target as ItemRow).kind, (target as ItemRow).key, stored.hash, file)
@@ -217,7 +236,7 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
     : window.centralKnot.skillFoundFile(target!.key, chosen!.tool, chosen!.rootLabel, file);
   void load.catch(() => null).then(found => {
     if (t.view.openFile !== next) return;
-    if (!found && file !== first) return setFile(t, target, first, false, undefined, true, chosen);
+    if (!found && file !== first) return setFile(t, target, first, false, undefined, true, chosen, pin);
     const loaded = found ? { text: found.text, blocks: found.blocks, note: found.note, parts: found.parts, holder: found.holder } : null;
     const unchanged = sameFile && JSON.stringify(next.loaded) === JSON.stringify(loaded)
       && (!found || (JSON.stringify(next.files) === JSON.stringify(found.files) && next.directory === found.directory));
@@ -226,34 +245,38 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
     if (found) next.files = found.files;
     // An agent's footer names the file this read found: the row may still hold its last spelling (a rename in capitals).
     if (isAgentRow(target) && found?.directory) next.file = found.files[0]!;
-    if (draw && prev?.id !== next.id) t.reveal?.(next.id);
+    if (draw && (prev?.id !== next.id || prev?.occurrenceId !== next.occurrenceId)) t.reveal?.(next.id, next.occurrenceId);
     if (!unchanged) rerender();
   });
 }
 /** A file mark: its id, its hover, whether its file is open, what a press does (a table's: fileButton; a page's: itemFile). */
-const markButton = (target: FileTarget, id: string, title: string, open: boolean, onclick: (event: Event) => void) => h('button.row-file-btn',
-  { type: 'button', id, title, 'aria-label': isKept(target) && target.tool ? `${title} of ${fileTargetName(target)}` : `Open file: ${fileTargetName(target)}`, 'aria-pressed': String(open), onclick }, icon('file-text', 14));
-/** Open file mark right after a library, found or plugin skill's, agent's or server's name (Library list, Find hits, a tool's tabs). */
-export function fileButton(t: FilePlace, target: FileTarget) {
-  if (!hasFile(t, target)) return null;
-  const id = fileTargetId(target), open = t.view.openFile?.id === id;
-  return markButton(target, partId('file', id), 'Open file', open, event => setFile(t, open ? undefined : target, undefined, false, event));
+const markButton = (target: FileTarget, id: string, title: string, open: boolean, onclick: (event: Event) => void, namedCopy = false) => h('button.row-file-btn',
+  { type: 'button', id, title, 'aria-label': (isKept(target) && target.tool) || namedCopy ? `${title} of ${fileTargetName(target)}` : `Open file: ${fileTargetName(target)}`, 'aria-pressed': String(open), onclick }, icon('file-text', 14));
+/** Open file mark right after a row's name, or pinned to one tool's copy on a copy-question card (Library list, Find hits, tool tabs, walk band). */
+export function fileButton(t: FilePlace, target: FileTarget, occurrenceId?: string, tool?: HarnessId) {
+  const copy = tool ? copyForTool(t, target, tool) : undefined;
+  if (tool ? !copy : !hasFile(t, target)) return null;
+  const id = fileTargetId(target), open = t.view.openFile?.id === id && t.view.openFile.occurrenceId === occurrenceId;
+  const title = tool ? versionWords(t, target, false, { shown: copyName(tool) }).open : 'Open file';
+  const pin = tool ? { pinned: true, occurrenceId } : occurrenceId !== undefined ? { occurrenceId } : undefined;
+  return markButton(target, markId(id, occurrenceId), title, open, event => setFile(t, open ? undefined : target, undefined, false, event, true, copy, pin), !!tool);
 }
 /**
  * A skill's, an agent's or a server's open file: wrapping tabs (an agent's and a server's one: a label), copy chooser where copies
- * differ (an agent: each tool with a copy; a server: each tool with an entry, then its definition), close mark, fileBlocks
+ * differ (suppressed when pinned to one card's tool), close mark, fileBlocks
  * body and path footer (a server's entry: its settings file), the item's name first where the place asks (FilePlace named).
  * Under its closed row alone; `back` is the "‹ Back to details" over it in its open row's details' place, under the row or in
- * the dock (openedPart). `bare`: no band of its own (the dock's, the Overview's).
+ * the dock (openedPart). `bare`: no band of its own (the dock's, the Overview's, a copy question's).
  */
 export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare = false, back?: HTMLElement) {
   const id = fileTargetId(target), name = fileTargetName(target);
-  const offered = storedOf(t, target), stored = !!offered && !open.copy;
+  const offered = storedOf(t, target), stored = !!offered && !open.copy && !open.pinned;
   const copies = fileCopies(t, target);
-  const activeAt = open.copy ? copies.findIndex(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel) : -1;
-  const active = stored ? undefined : copies[activeAt >= 0 ? activeAt : 0];
+  const raw = open.pinned ? rawCopies(t, target) : copies;
+  const activeAt = open.copy ? raw.findIndex(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel) : -1;
+  const active = stored ? undefined : raw[activeAt >= 0 ? activeAt : 0];
   const copyLabel = (entry: FileCopy) => (entry.version ? `${copyName(entry.tool)} · ${entry.version}`
-    : entry.rootLabel && copies.filter(other => other.tool === entry.tool).length > 1 ? `${copyName(entry.tool)} (${entry.rootLabel})` : copyName(entry.tool));
+    : entry.rootLabel && raw.filter(other => other.tool === entry.tool).length > 1 ? `${copyName(entry.tool)} (${entry.rootLabel})` : copyName(entry.tool));
   const words = versionWords(t, target, open.loaded === null, { version: copies.length > 1 ? undefined : active?.version, shown: active && copyLabel(active) });
   const tabs = open.files ?? [open.file];
   // A stored skill's version shows the path of a tool's copy that holds it unless the place is storedOnly; an agent's or a
@@ -270,12 +293,13 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
     const picked = copies[Number((event.target as HTMLSelectElement).value)];
     setFile(t, target, picked ? undefined : DEFINITION, false, undefined, true, picked);
   };
-  const chooser = choices.length > 1 ? h('span.select.file-copy-select', {},
+  const chooser = !open.pinned && choices.length > 1 ? h('span.select.file-copy-select', {},
     h('select', { id: partId('file-holder', id), 'aria-label': target.kind === 'mcp' ? 'Entry to show' : 'Copy to show', title: choices[shownAt], onchange: chooseCopy },
       choices.map((label, index) => h('option', { value: String(index), selected: index === shownAt }, label))),
     icon('chevrons-up-down', 14)) : null;
+  const pin = open.pinned || open.occurrenceId !== undefined ? { pinned: open.pinned, occurrenceId: open.occurrenceId } : undefined;
   const tab = (file: string) => h(`button.file-tab${file === open.file ? '.is-active' : ''}`, { type: 'button', role: 'tab',
-    'aria-selected': String(file === open.file), onclick: () => { if (file !== open.file) setFile(t, target, file, false, undefined, true, active); } }, file);
+    'aria-selected': String(file === open.file), onclick: () => { if (file !== open.file) setFile(t, target, file, false, undefined, true, active, pin); } }, file);
   // In its details' place the file has no × of its own: Back to details, its icon and Escape close it, the dock's × the dock.
   const close = back ? null : closeButton(() => setFile(t, undefined, undefined, true),
     { id: partId('file-close', id), label: `Close file for ${name}`, title: 'Close', look: '.file-open-close' });
@@ -294,16 +318,18 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const foot = full ? [pathText(shownPath(full), full), h('span.file-open-foot-actions', {}, showInFolder(full), copy)]
     : stored && !t.named ? [h('span.file-open-stored', {}, 'Stored in Central Knot')] : [];
   // An agent's or a server's panel shows one file, or its definition: its name is a label, with nothing to press. A server's
-  // entry says where in the file it is, left of its chooser, or of its label after a dot (its chooser names it where there is one).
+  // entry says where in the file it is, left of its chooser, or of its label after a dot (its chooser or pinned head names it).
   const label = h(`span.file-open-name${stored || isPluginPart(target) ? '.file-open-definition' : ''}`, {}, open.file);
   const where = open.loaded?.holder ? h('span.file-open-where', {}, `In ${open.loaded.holder}`) : null;
-  const lead = isServerRow(target) && h('span.file-open-lead', {}, where, where && !chooser ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, chooser ? null : label);
+  const lead = isServerRow(target) ? (open.pinned ? (where ? h('span.file-open-lead', {}, where) : null)
+    : h('span.file-open-lead', {}, where, where && !chooser ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, chooser ? null : label)) : null;
   // On a table with a chooser, an empty span holds column 1 of .file-open-head's two-column grid so the controls stay right.
   const shows = isAgentRow(target) || keptDefinition(target) ? label
     : isPluginPart(target) ? (chooser ? (t.named ? null : h('span', {})) : label)
-    : lead || h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${name}` }, tabs.map(tab));
+    : isServerRow(target) ? lead
+    : h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${name}` }, tabs.map(tab));
   return h(`div.details.details-file-only${bare ? '.details-bare' : ''}`, { role: 'region', 'aria-label': `File for ${name}` }, back ?? null, h('div.file-open-box', {},
-    h('div.file-open-head', {}, t.named ? h('span.file-open-named', {}, h('strong.file-open-item', {}, name),
+    h('div.file-open-head', {}, t.named || open.pinned ? h('span.file-open-named', {}, t.named ? h('strong.file-open-item', {}, name) : null,
       ...words.now.map((part, index) => h('span.file-open-now', {}, index || !words.glyph ? null : icon(words.glyph, 12), part)), words.file ? shows : null) : shows,
       h('span.file-open-controls', {}, chooser, close)),
     // A table panel keeps its foot's room while its read is out (Reading…), then drops it if the read leaves nothing to say.
@@ -346,11 +372,11 @@ function thisVisit(place: PagePlace) {
   const on = `${state.home?.home} ${state.visit}`;
   if (place.on !== on) Object.assign(place, { on, view: {}, occurrenceId: undefined, drawn: undefined });
 }
-/** The mark at a name of an item Central Knot holds (found and plugin rows too where the place or caller asks for them), at its occurrence. */
-export function itemFile(place: PagePlace, kind: PageKind, key: string, occurrenceId?: string, found = false): FileMark | undefined {
+/** The mark at a name of an item Central Knot holds (found and plugin rows too where the place or caller asks for them), at its occurrence; `tool` pins that tool's copy. */
+export function itemFile(place: PagePlace, kind: PageKind, key: string, occurrenceId?: string, found = false, tool?: HarnessId): FileMark | undefined {
   thisVisit(place);
   const target = inLibrary(state.home?.[kind].library[key]) || place.foundAndPlugins || found ? rowOf(kind, key) : undefined;
-  return target && nameMark(place, target, occurrenceId);
+  return target && nameMark(place, target, occurrenceId, tool);
 }
 /** The mark at a name of an item Central Knot deleted, at its occurrence: the last version its tombstone keeps (KeptTarget). */
 export function keptFile(place: PagePlace, kind: PageKind, key: string, occurrenceId?: string): FileMark | undefined {
@@ -364,17 +390,20 @@ export function versionFile(place: PagePlace, kind: PageKind, key: string, hash:
   const item = state.home?.[kind].library[key];
   return item && !item.deleted ? nameMark(place, { kind: 'kept', of: kind, key, hash, name: item.name, tool }, occurrenceId) : undefined;
 }
-/** A target's mark at a name (itemFile, keptFile, versionFile), once a draw; pressed, its file opens there. */
-function nameMark(place: PagePlace, target: FileTarget, occurrenceId?: string): FileMark | undefined {
-  if (!hasFile(place, target)) return undefined;
+/** A target's mark at a name (itemFile, keptFile, versionFile), once a draw; pressed, its file opens there (`tool` pins that tool's copy). */
+function nameMark(place: PagePlace, target: FileTarget, occurrenceId?: string, tool?: HarnessId): FileMark | undefined {
+  const copy = tool ? copyForTool(place, target, tool) : undefined;
+  if (tool ? !copy : !hasFile(place, target)) return undefined;
   const id = fileTargetId(target), drawn = (place.drawn ??= new Set()), open = place.view.openFile?.id === id && place.occurrenceId === occurrenceId;
   // A second name with the same mark in one draw (an entry stored twice, two most used found as one row) has none.
   if (drawn.has(markId(id, occurrenceId))) return undefined;
   drawn.add(markId(id, occurrenceId));
   // Pressed at another name of the open item, its file moves there and is brought into view.
   const moves = !open && place.view.openFile?.id === id;
-  const onclick = (event: Event) => { place.occurrenceId = occurrenceId; setFile(place, open ? undefined : target, undefined, false, event); if (moves) place.reveal?.(id); };
-  return { occurrenceId, target, mark: markButton(target, markId(id, occurrenceId), versionWords(place, target).open, open, onclick) };
+  const pin = tool ? { pinned: true, occurrenceId } : occurrenceId !== undefined ? { occurrenceId } : undefined;
+  const title = versionWords(place, target, false, tool ? { shown: copyName(tool) } : undefined).open;
+  const onclick = (event: Event) => { place.occurrenceId = occurrenceId; setFile(place, open ? undefined : target, undefined, false, event, true, copy, pin); if (moves) place.reveal?.(id, occurrenceId); };
+  return { occurrenceId, target, mark: markButton(target, markId(id, occurrenceId), title, open, onclick, !!tool) };
 }
 /** The open file against the marks drawn now (`shown`): the very mark it was opened at, with its panel; else none, the file let go. */
 export function placePanel(place: PagePlace, shown: readonly (FileMark | undefined)[]): { mark: FileMark; panel: HTMLElement } | undefined {
@@ -399,19 +428,21 @@ function settleFileBox(): void {
   const box = document.querySelector<HTMLElement>('.file-open-box');
   if (!box) return;
   const custom = box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined;
-  const scroller = custom?.scroller ?? box.closest<HTMLElement>('.scroll');
+  const scroller = custom?.scroller ?? box.closest<HTMLElement>('.scroll, .page');
   if (!scroller) return;
+  const band = !custom && !box.closest('.scroll') ? box.closest<HTMLElement>('.band-walk') : null;
   const sides = scroller.getBoundingClientRect(), top = box.getBoundingClientRect().top, before = box.parentElement?.previousElementSibling;
   const row = before?.matches('.ov-row') ? before : scroller.querySelector('.file-anchored');
   const sticky = custom?.sticky ?? 0, from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
   // A page's panel leaves its scroll margin under it (style.css: a row's height), so the next row shows below its box.
-  const end = Math.max(8, parseFloat(getComputedStyle(scroller).paddingBottom) + (custom?.padding ?? 0))
+  const end = Math.max(8, parseFloat(getComputedStyle(band ?? scroller).paddingBottom) + (custom?.padding ?? (band ? 1 : 0)))
     + (parseFloat(getComputedStyle(box.parentElement!).scrollMarginBottom) || 0);
   const room = Math.floor(sides.height - sticky - (top - from) - end), under = Math.floor(sides.bottom - top - end);
+  const limit = band && under >= 110 ? Math.min(room, under) : room;
   const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
   const least = !pre || !text ? box.scrollHeight + box.offsetHeight - box.clientHeight
     : box.offsetHeight - pre.offsetHeight + 8 * parseFloat(text.lineHeight) + parseFloat(text.paddingTop) + parseFloat(text.paddingBottom);
-  const floor = !pre || !text ? least : custom ? Math.min(least, Math.max(0, room)) : least;
-  box.style.maxHeight = `${Math.ceil(Math.max(floor, under >= floor ? Math.min(under, room) : room))}px`;
+  const floor = !pre || !text ? least : custom || band ? Math.min(least, Math.max(0, limit)) : least;
+  box.style.maxHeight = `${Math.ceil(Math.max(floor, under >= floor ? Math.min(under, limit) : limit))}px`;
 }
 afterLayout(settleFileBox);

@@ -564,14 +564,14 @@ type FoldRow = { kind: 'skills' | 'mcp' | 'agents'; key: string; name: string; d
  * and each item's name with its file mark (`marks`, panel under the row: `file`), kind, and `Choose copy` (in Add's column,
  * opening the Library's copy question under the row, focus back on the toggle after an answer) or `Add`.
  */
-function syncFold(home: HomeView, kind: 'taken-out' | 'waiting', label: string, items: FoldRow[], marks: (FileMark | undefined)[], file: ReturnType<typeof placePanel>, head?: Child): HTMLElement | null {
+function syncFold(home: HomeView, kind: 'taken-out' | 'waiting', label: string, items: FoldRow[], marks: (FileMark | undefined)[], file: ReturnType<typeof placePanel>, openQuestion?: { chooseId: string; block: HTMLElement }, head?: Child): HTMLElement | null {
   if (!items.length) return null;
   const prefix = `setting-${kind}`;
   const toggleId = `${prefix}-toggle`;
   const onToggle = (open: boolean) => {
     foldOpen[kind] = open;
     if (!open && choosingCopy?.startsWith(`${prefix}-`)) setCopyQuestion();
-    if (!open && settingsFiles.occurrenceId === kind && settingsFiles.view.openFile) setFile(settingsFiles, undefined);
+    if (!open && (settingsFiles.occurrenceId === kind || settingsFiles.occurrenceId?.startsWith(`${kind}-`)) && settingsFiles.view.openFile) setFile(settingsFiles, undefined);
   };
   return fold({ id: prefix, toggleId, label, open: foldOpen[kind], onToggle, bodyClass: `setting-fold-list.${prefix}-list` }, head ?? null,
     items.flatMap((item, at) => {
@@ -587,14 +587,14 @@ function syncFold(home: HomeView, kind: 'taken-out' | 'waiting', label: string, 
       return [h(`div.setting-fold-row.${prefix}-row`, {}, h('span.setting-added-name', {}, h('strong.item-name', {}, item.name), marks[at]?.mark),
         h('span.tone-faint', {}, ` ${kindNouns[item.kind].one}`), h(`span.setting-fold-act.${prefix}-act`, {}, act)),
       file && file.mark === marks[at] ? file.panel : null,
-      choosing ? libraryCopyQuestion(item.kind, item.key, () => setCopyQuestion(undefined, toggleId)) : null];
+      choosing && openQuestion?.chooseId === chooseId ? openQuestion.block : null];
     }));
 }
 
-const takenOutFold = (home: HomeView, out: TakenOut[], marks: (FileMark | undefined)[], file: ReturnType<typeof placePanel>) =>
-  syncFold(home, 'taken-out', `${plural(out.length, 'removed item')} ${out.length === 1 ? 'stays' : 'stay'} out of Central Knot.`, out.map(item => ({ ...item, tag: true })), marks, file);
+const takenOutFold = (home: HomeView, out: TakenOut[], marks: (FileMark | undefined)[], file: ReturnType<typeof placePanel>, openQuestion?: { chooseId: string; block: HTMLElement }) =>
+  syncFold(home, 'taken-out', `${plural(out.length, 'removed item')} ${out.length === 1 ? 'stays' : 'stay'} out of Central Knot.`, out.map(item => ({ ...item, tag: true })), marks, file, openQuestion);
 
-function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | undefined)[], file: ReturnType<typeof placePanel>): HTMLElement | null {
+function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | undefined)[], file: ReturnType<typeof placePanel>, openQuestion?: { chooseId: string; block: HTMLElement }): HTMLElement | null {
   const dated = waiting.filter(item => item.latest).length;
   const skipped = waiting.length - dated;
   const latestLabel = dated && skipped ? `Use the latest copy for ${dated} of ${waiting.length}` : `Use the latest copy for all ${waiting.length}`;
@@ -602,7 +602,7 @@ function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | unde
   const head = waiting.length >= 2 ? h('div.setting-fold-head', {}, button({ variant: 'outline', size: 'small', label: latestLabel, id: 'setting-waiting-latest',
     disabled: acting() ?? whyReadOnly(home) ?? (!dated ? 'No dates to go by: choose each copy.' : false), attrs: { title: latestTitle },
     onclick: () => void useLatest(waiting, false).then(() => setCopyQuestion(undefined, 'setting-waiting-toggle')) })) : null;
-  return syncFold(home, 'waiting', `${plural(waiting.length, 'found item')} ${waiting.length === 1 ? 'waits' : 'wait'} for your choice of copy.`, waiting.map(item => ({ ...item, differs: true })), marks, file, head);
+  return syncFold(home, 'waiting', `${plural(waiting.length, 'found item')} ${waiting.length === 1 ? 'waits' : 'wait'} for your choice of copy.`, waiting.map(item => ({ ...item, differs: true })), marks, file, openQuestion, head);
 }
 
 /**
@@ -659,7 +659,14 @@ function syncEverythingRow(): HTMLElement | null {
   if (unread.length) { for (const id of unread) readFor.add(id); queueMicrotask(() => void loadHistory()); }
   const outMarks = out.map(item => itemFile(settingsFiles, item.kind, item.key, 'taken-out') ?? keptFile(settingsFiles, item.kind, item.key, 'taken-out'));
   const waitMarks = waiting.map(item => itemFile(settingsFiles, item.kind, item.key, 'waiting', true));
-  const file = placePanel(settingsFiles, [...entries.flatMap(entry => entry.marks), ...outMarks, ...waitMarks]);
+  const questionOf = (foldKind: 'waiting' | 'taken-out', list: readonly { kind: 'skills' | 'mcp' | 'agents'; key: string }[]) => {
+    const hit = list.find(item => choosingCopy === `setting-${foldKind}-choose-${item.kind}-${item.key}`);
+    const built = hit && libraryCopyQuestion(hit.kind, hit.key, () => setCopyQuestion(undefined, `setting-${foldKind}-toggle`), settingsFiles, foldKind);
+    return built ? { chooseId: choosingCopy!, ...built } : undefined;
+  };
+  const openQuestion = questionOf('waiting', waiting) ?? questionOf('taken-out', out);
+  const file = placePanel(settingsFiles, [...entries.flatMap(entry => entry.marks), ...outMarks, ...waitMarks, ...(openQuestion?.marks ?? [])]);
+  if (file && openQuestion?.marks.includes(file.mark)) openQuestion.block.append(file.panel);
   const added = entries.flatMap(({ kind, id, marks, text, undo }) => {
     const panel = file && marks.includes(file.mark) ? file.panel : null;
     const line = messageLine({ text, tone: 'done', action: undo }, { id: `setting-sync-everything-added-${kind}-${id}`, anchored: !!panel });
@@ -669,7 +676,7 @@ function syncEverythingRow(): HTMLElement | null {
   return settingRow('sync-everything', 'Synchronize everything', cannot,
     toggle({ on, label: 'Synchronize everything', onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
       attrs: { 'aria-describedby': described, title: null } }),
-    undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file), takenOutFold(home, out, outMarks, file)],
+    undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file, openQuestion), takenOutFold(home, out, outMarks, file, openQuestion)],
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. Automatic sync in the status bar keeps what’s already in Central Knot in step.');
 }
 
