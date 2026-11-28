@@ -12,7 +12,7 @@ import { noToolsState } from './pages.ts';
 import { andList, toolName, touchedTools } from './words.ts';
 import { changeWords, entryTurns, NO_PROFILE, undoOffered, undoWords, wholeCounts } from './profileplan.ts';
 import { changePanel, outcomeBand, seeChangeLink } from './matrix.ts';
-import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices } from './historyactions.ts';
+import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, overClause, versionChoices, whoseVersion } from './historyactions.ts';
 import { inLibrary, libraryWords } from './libraryrow.ts';
 import { button, emptyState, fold, h, icon, rereadBand, type Child } from './dom.ts';
 import { bandMark, itemFile, keptFile, pagePlace, placePanel, versionFile, type FileMark } from './filepanel.ts';
@@ -32,7 +32,6 @@ export function forgetHistoryFolds() {
 }
 type ToolFormat = (touched: string[], inHome: string[]) => string;
 interface RowChoice { choice: { tool: HarnessId; tools: HarnessId[]; hash: string }; mark?: FileMark }
-const whoseVersion = (tools: readonly HarnessId[]) => `${andList(tools.map(toolName))}’s version`;
 /** Moves keyboard focus after a version choice vanishes: the row's next Use, its single link, or the row itself. */
 function focusAfterUse(eventId: string, index: number) {
   const list = document.getElementById(`history-versions-list-${eventId}`);
@@ -44,10 +43,10 @@ function focusAfterUse(eventId: string, index: number) {
   if (target === row && row && !row.hasAttribute('tabindex')) row.tabIndex = -1;
   target?.focus({ preventScroll: true });
 }
-const useChoice = (eventId: string, tool: HarnessId, hash: string, index: number) => (clickEvent: MouseEvent) => {
+const useChoice = (eventId: string, choice: RowChoice['choice'], index: number) => (clickEvent: MouseEvent) => {
   const byKey = clickEvent.detail === 0;
-  void restoreEvent(eventId, hash).then(() => {
-    if (byKey && state.page === 'history' && !document.getElementById(`history-${eventId}-${tool}`)) focusAfterUse(eventId, index);
+  void restoreEvent(eventId, choice.hash, choice.tools).then(() => {
+    if (byKey && state.page === 'history' && !document.getElementById(`history-${eventId}-${choice.tool}`)) focusAfterUse(eventId, index);
   });
 };
 
@@ -243,9 +242,10 @@ function libraryButtons(event: HistoryEvent, choices: RowChoice[]) {
   const help = own && over.length ? `${own.help}. ${keptOver(event.item, over)}` : own?.help;
   const one = choices.length === 1 ? choices[0]! : undefined;
   const open = openVersionFolds.has(event.id);
+  const choiceHelp = (tools: readonly HarnessId[]) => (event.kind === 'on' ? `${overClause(tools)} Make it current again.` : `Make ${whoseVersion(tools)} of ${event.item} the current one`);
   const choiceControl = one
     ? h('span.history-choice-one', {},
-      link(`Use ${whoseVersion(one.choice.tools)}`, `Make ${whoseVersion(one.choice.tools)} of ${event.item} the current one`, `history-${event.id}-${one.choice.tool}`, useChoice(event.id, one.choice.tool, one.choice.hash, 0)),
+      link(`Use ${whoseVersion(one.choice.tools)}`, choiceHelp(one.choice.tools), `history-${event.id}-${one.choice.tool}`, useChoice(event.id, one.choice, 0)),
       one.mark?.mark)
     : choices.length > 1 ? fold({
       id: `history-versions-fold-${event.id}`, toggleId: `history-versions-${event.id}`, label: 'Use another version…', open,
@@ -263,7 +263,7 @@ const versionList = (event: HistoryEvent, choices: RowChoice[]) => h('ul.history
       h('span.history-version-who', {}, text),
       mark?.mark,
       button({ variant: 'link', size: 'small', label: 'Use', name: label, id: `history-${event.id}-${choice.tool}`, disabled: acting(),
-        attrs: { title: label }, onclick: useChoice(event.id, choice.tool, choice.hash, index) }));
+        attrs: { title: event.kind === 'on' ? `${overClause(choice.tools)} Make it current again.` : label }, onclick: useChoice(event.id, choice, index) }));
   }));
 
 /** A profile's or the base instructions' Undo (or Redo), naming what it undoes: "Undo switch", or "Undo pull in Claude Code and Codex". */

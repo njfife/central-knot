@@ -133,7 +133,7 @@ const { addMarketplace, applyPluginOps, clickOn, closeRun, forgetMarketplace, la
 const { clickList, drop, endRun, takeBack, wantedOn } = await import('../src/clicklist.ts');
 const { pin, rowId } = await import('../src/itemrow.ts');
 const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
-const { openWalkthrough, setupLead, walkthroughBand } = await import('../src/firstsetup.ts');
+const { openWalkthrough, setupLead, walkingAt, walkthroughBand } = await import('../src/firstsetup.ts');
 const { pluginsResult } = await import('../src/pluginspage.ts');
 const { instructionBands, instructionCard, pluginOffButton } = await import('../src/instructionspage.ts');
 const { versionsList } = await import('../src/editparts.ts');
@@ -2434,6 +2434,41 @@ test('Use the latest for the rest carries reloads from both its chosen library w
   takeIn();
   await main.pass({ results: [{ item: 'draft', harness: 'pi-cli', outcome: 'written', message: '' }], writes: 1, made: ['chosen-draft'], reloads: [chosenReload, bystanderReload] });
   assert.deepEqual(app.outcome?.reloads, [chosenReload, pluginReload]);
+});
+
+test('Use the latest for the rest in the walkthrough passes dated and undated items and advances to what still waits', async t => {
+  onLibrary();
+  const { takeIn } = differingPluginHome(t);
+  const staleFact = {
+    ...app.home!.skills.items[0]!, key: 'stale', name: 'stale',
+  };
+  const docsFact = {
+    key: 'docs', name: 'docs', description: '', on: false, except: [], cannot: {}, edited: [],
+    copies: { 'claude-cli': { hash: 'm1' }, 'codex-cli': { hash: 'm2' } },
+    takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } },
+  };
+  app.home!.skills.items.push(staleFact);
+  app.home!.mcp = { ...app.home!.mcp, items: [docsFact as unknown as NonNullable<typeof app.home>['mcp']['items'][number]] };
+  openWalkthrough();
+  assert.equal(walkingAt()?.key, 'draft');
+  findById(walkthroughBand(['skills', 'mcp'], () => null), 'walk-use-latest').onclick();
+  await settled();
+  // draft is taken in; stale changed meanwhile so it stays waiting; docs has no dates and is skipped.
+  takeIn();
+  app.home!.skills.items.push(staleFact);
+  await main.pass({ results: [{ item: 'draft', harness: 'claude-cli', outcome: 'written', message: '' }, { item: 'stale', harness: 'claude-cli', outcome: 'held', unchanged: true, chooseAgain: true, message: 'Changed.' }], writes: 1, made: ['chosen-draft'], reloads: [] });
+  const afterStale = walkthroughBand(['skills', 'mcp'], () => null);
+  assert.deepEqual([walkingAt()?.key, textOf(afterStale).includes('3 of 3')], ['stale', true]);
+
+  // With only one dated item (taken in) and one undated item (docs) left, the walkthrough finishes passing both and reports docs skipped.
+  app.home!.skills.items = [staleFact];
+  openWalkthrough();
+  findById(walkthroughBand(['skills', 'mcp'], () => null), 'walk-use-latest').onclick();
+  await settled();
+  app.home!.skills.items = [];
+  await main.pass({ results: [{ item: 'stale', harness: 'claude-cli', outcome: 'written', message: '' }], writes: 1, made: ['chosen-stale'], reloads: [] });
+  const doneBand = walkthroughBand(['skills', 'mcp'], () => null);
+  assert.deepEqual([walkingAt(), textOf(doneBand).includes('done'), textOf(doneBand).includes('1 skipped item still waits for a choice')], [undefined, true, true]);
 });
 
 test('Profile Undo and menu-bar profile switches carry reloads through turnedOutcome and tellWritten (and coalesced menu switches settle)', async t => {
