@@ -22,6 +22,7 @@ let historyEvents: HistoryEvent[] = [];
 let historyFails = false;
 /** The home main opens next (Settings' home change), and each Undo of added lines main was asked for. */
 let nextHome: HomeView | undefined;
+let undoAddedImpl: ((...call: unknown[]) => Promise<unknown>) | undefined;
 let refreshHome: HomeView | undefined;
 const undoCalls: unknown[][] = [];
 const applySkillCalls: unknown[][] = [];
@@ -41,12 +42,12 @@ const api = {
   setHistoryDays: (days: HistoryDays) => saveHistoryImpl(days),
   history: async () => { historyReads++; return historyFails ? null : { events: historyEvents, days: settings.historyDays }; },
   selectHome: async () => nextHome,
-  refresh: async () => refreshHome ?? state.home,
+  refresh: async () => refreshHome ?? state.home!,
   applySkills: async (...call: unknown[]) => { applySkillCalls.push(call); return { results: [] as unknown[], writes: 1, made: [] as string[], reloads: [] as unknown[] }; },
   applyAgents: async (..._call: unknown[]) => ({ results: [] as unknown[], writes: 0, made: [] as string[], reloads: [] as unknown[] }),
   skillFoundFile: async (...call: unknown[]) => { fileReads.push(['found', ...call]); return { files: ['SKILL.md'], text: 'Found skill body' }; },
-  skillVersionFile: async (...call: unknown[]) => { fileReads.push(['stored', ...call]); return { files: ['SKILL.md'], text: 'Kept version body' }; },
-  undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return { results: [] as unknown[], harnessWrites: 0, reloads: [] as unknown[], undid: [] as { id: string; by: string }[], passed: [] as { id: string; why: string }[] }; },
+  skillVersionFile: async (key: string, hash: string, ...rest: unknown[]) => { fileReads.push(['stored', key, hash, ...rest]); return { files: ['SKILL.md'], text: `${key}@${hash} body.` }; },
+  undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return undoAddedImpl ? undoAddedImpl(...call) : { results: [] as unknown[], harnessWrites: 0, reloads: [] as unknown[], undid: [] as { id: string; by: string }[], passed: [] as { id: string; why: string }[] }; },
   pluginText: async (): Promise<PluginTextView> => ({ read: 0, of: 0, elsewhere: 0, reading: false, on: true }),
   onPluginTextChanged: (listener: (view: PluginTextView) => void) => { onPluginText = listener; },
   onUpdatesChanged() {},
@@ -60,7 +61,7 @@ const api = {
 
 const { dispatch } = installDom(api, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 
-const { loadHistory, loadHome, setRenderer, showPage, state } = await import('../src/app.ts');
+const { loadHistory, loadHome, setRenderer, showPage, state, undoAdded } = await import('../src/app.ts');
 const { historyWindowControl, loadSettings, openHistoryWindow, settingsPage } = await import('../src/settingspage.ts');
 const { checkedWords, pluginUpdates } = await import('../src/pluginupdateview.ts');
 
@@ -470,25 +471,48 @@ test('Use the latest copy on Settings replaces the History hover, shows live Und
     // Pressing Undo all 2 sends all 3 press IDs with mode 'chosen'; beta reported undone already; Restore all 2 sends only the 2 that went.
     api.undoAdded = async (...call: unknown[]) => {
       undoCalls.push(call);
-      return call[3]
-        ? { results: [], harnessWrites: 2, reloads: [], undid: [{ id: 'del-alpha', by: 'res-alpha' }, { id: 'del-gamma', by: 'res-gamma' }], passed: [] }
-        : { results: [], harnessWrites: 2, reloads: [], undid: [{ id: 'ch-alpha', by: 'del-alpha' }, { id: 'ch-gamma', by: 'del-gamma' }], passed: [{ id: 'ch-beta', why: 'done' }] };
+      if (call[3]) {
+        const rowFact = (key: string) => ({ key, name: key, description: '', on: true, copies: {}, except: [], cannot: {}, edited: [] });
+        historyEvents = historyEvents.map(ev => (ev.id === 'del-alpha' || ev.id === 'del-gamma' ? { ...ev, undoneBy: `res-${ev.key}` } : ev));
+        refreshHome = makeHome({ skills: { ...emptyKind(), items: [rowFact('alpha'), rowFact('gamma')], library: { alpha: live('alpha'), beta: { ...live('beta'), deleted: { at: '2026-11-28T00:01:00Z' } }, gamma: live('gamma') } } });
+        return { results: [], harnessWrites: 2, reloads: [], undid: [{ id: 'del-alpha', by: 'res-alpha' }, { id: 'del-gamma', by: 'res-gamma' }], passed: [] };
+      }
+      historyEvents = [
+        ...historyEvents,
+        { ...chosenEv('del-alpha', 'alpha'), kind: 'deleted' },
+        { ...chosenEv('del-gamma', 'gamma'), kind: 'deleted' },
+      ];
+      refreshHome = makeHome({ skills: { ...emptyKind(), library: {
+        alpha: { ...live('alpha'), deleted: { at: '2026-11-28T00:01:00Z' } },
+        beta: { ...live('beta'), deleted: { at: '2026-11-28T00:01:00Z' } },
+        gamma: { ...live('gamma'), deleted: { at: '2026-11-28T00:01:00Z' } },
+      } } });
+      return { results: [], harnessWrites: 2, reloads: [], undid: [{ id: 'ch-alpha', by: 'del-alpha' }, { id: 'ch-gamma', by: 'del-gamma' }], passed: [{ id: 'ch-beta', why: 'done' }] };
     };
     findById(rendered, 'outcome-undo')!.click();
     for (let round = 0; round < 6; round++) await settle();
     assert.deepEqual(undoCalls[0], ['skills', ['ch-alpha', 'ch-beta', 'ch-gamma'], '/tmp/fake-settings-home', false, 'chosen']);
+    const undoBand = findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'));
     assert.deepEqual([
-      textOf(findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'))?.querySelector('.band-text')),
+      textOf(undoBand?.querySelector('.band-text')),
       textOf(findById(rendered, 'outcome-undo')),
+      undoBand?.querySelectorAll('.row-file-btn').map(el => el.attrs.id),
     ], [
       'alpha and gamma are out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Not taken back: beta (undone already).',
       'Restore all 2',
+      ['file-kept-skills-alpha-h2-band', 'file-kept-skills-gamma-h2-band', 'file-kept-skills-beta-h2-band'],
     ]);
     findById(rendered, 'outcome-undo')!.click();
     for (let round = 0; round < 6; round++) await settle();
     assert.deepEqual(undoCalls[1], ['skills', ['del-alpha', 'del-gamma'], '/tmp/fake-settings-home', true, 'chosen']);
-    assert.equal(textOf(findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'))?.querySelector('.band-text')),
-      'alpha and gamma are back in Central Knot.');
+    const restoreBand = findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'));
+    assert.deepEqual([
+      textOf(restoreBand?.querySelector('.band-text')),
+      restoreBand?.querySelectorAll('.row-file-btn').map(el => el.attrs.id),
+    ], [
+      'alpha and gamma are back in Central Knot.',
+      ['file-skills-alpha-band', 'file-skills-gamma-band'],
+    ]);
   } finally {
     api.applySkills = savedApply;
     api.undoAdded = savedUndo;
@@ -911,4 +935,84 @@ test('a failed Keep save on History keeps prior History and shows a retryable er
   assert.equal(settings.historyDays, 7);
   assert.equal(historyReads, readsBefore + 1);
   assert.match(textOf(findById(rendered, 'setting-history-message')), /^Saved, but History before .+ couldn’t be removed\./);
+});
+
+test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item and open first in the scroll; 12-item Undo has no mark', async () => {
+  const all = (node: unknown, match: (el: FakeNode) => boolean): FakeNode[] => (!node || typeof node !== 'object' ? []
+    : [...(match(node as FakeNode) ? [node as FakeNode] : []), ...((node as FakeNode).children ?? []).flatMap(child => all(child, match))]);
+  const live = (key: string) => ({ key, name: key, on: true, hash: `h-${key}`, except: [], versions: [], applied: {}, own: {} });
+  const fact = (key: string) => ({ key, name: key, description: '', on: true, copies: {}, except: [], cannot: {}, edited: [] });
+  state.page = 'settings';
+  setRenderer(draw);
+  state.home = makeHome({
+    sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] },
+    skills: { ...emptyKind(), items: [fact('notes')], library: { notes: live('notes') } },
+  });
+  // Example 2a: Add on a removed item notes -> band marks notes and opens its current version first in #settings-scroll.
+  state.outcome = { page: 'settings', items: ['notes'], rows: [{ kind: 'skills', key: 'notes' }], band: true,
+    text: 'notes is in Central Knot now, and on in Claude Code and Codex.' };
+  draw();
+  const addBand = findNode(rendered, el => el.classList.contains('band-done'));
+  const addMark = findById(addBand, 'file-skills-notes-band');
+  assert.ok(addMark, 'Settings Add band carries the item’s file mark');
+  assert.equal(textOf(findNode(addBand, el => el.classList.contains('band-text'))), 'notes is in Central Knot now, and on in Claude Code and Codex.');
+  addMark.click();
+  await new Promise(resolve => setImmediate(resolve));
+  draw();
+  const firstInScroll = () => findById(rendered, 'settings-scroll')!.children.find((child): child is FakeNode => !!child && typeof child === 'object');
+  assert.equal(firstInScroll()?.attrs.id, 'file-panel-settings');
+  assert.equal(textOf(findNode(firstInScroll(), el => el.tag === 'pre')), 'notes@h-notes body.');
+  findById(rendered, 'outcome-dismiss')!.click();
+  draw();
+  assert.equal(findById(rendered, 'file-panel-settings'), undefined, 'closing the Settings band closes its panel');
+  // Example 2b: 1-item Undo takes notes out (tombstone) -> band marks notes and opens its kept version; Restore brings back current version.
+  const takeEv: HistoryEvent = { id: 'take-notes', at: '2026-11-28T10:00:00Z', kind: 'on', cause: 'sync-everything', of: 'skill', key: 'notes', item: 'notes', losers: [], orderProved: true };
+  const delEv: HistoryEvent = { id: 'gone-notes', at: '2026-11-28T10:01:00Z', kind: 'deleted', of: 'skill', key: 'notes', item: 'notes', losers: [], orderProved: true };
+  historyEvents = [takeEv];
+  undoAddedImpl = async (_kind, ids, _home, putBack) => {
+    const list = ids as string[];
+    if (!putBack) {
+      if (list.length === 1) {
+        (state.home!.skills.library.notes as { deleted?: { at: string } }).deleted = { at: '2026-11-28T10:01:00Z' };
+        historyEvents = [{ ...takeEv, undoneBy: 'gone-notes' }, delEv];
+      }
+      return { results: [], harnessWrites: list.length, reloads: [], undid: list.map(id => ({ id, by: `gone-${id.replace(/^take-/, '')}` })), passed: [] };
+    }
+    delete (state.home!.skills.library.notes as { deleted?: unknown }).deleted;
+    return { results: [], harnessWrites: list.length, reloads: [], undid: list.map(id => ({ id, by: `restored-${id}` })), passed: [] };
+  };
+  try {
+    await undoAdded('skills', new Map([['take-notes', 'notes']]));
+    draw();
+    assert.deepEqual(state.outcome?.rows, [{ kind: 'skills', key: 'notes' }]);
+    const undoBand = findNode(rendered, el => el.classList.contains('band-done'));
+    const keptMark = findById(undoBand, 'file-kept-skills-notes-h-notes-band');
+    assert.ok(keptMark, '1-item Undo band marks the taken-out item with its kept-version mark');
+    keptMark.click();
+    await new Promise(resolve => setImmediate(resolve));
+    draw();
+    assert.equal(firstInScroll()?.attrs.id, 'file-panel-settings');
+    assert.deepEqual(all(firstInScroll(), el => el.classList.contains('file-open-now')).map(textOf), ['out of Central Knot', 'last version kept']);
+    assert.equal(textOf(findNode(firstInScroll(), el => el.tag === 'pre')), 'notes@h-notes body.');
+    // Restore puts notes back: old kept panel closes, Restore band gets live mark.
+    findById(rendered, 'outcome-undo')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    draw();
+    assert.deepEqual(state.outcome?.rows, [{ kind: 'skills', key: 'notes' }]);
+    assert.equal(findById(rendered, 'file-panel-settings'), undefined, 'restoring closes the deleted-version panel');
+    assert.ok(findById(findNode(rendered, el => el.classList.contains('band-done')), 'file-skills-notes-band'), 'Restore band gets live mark');
+    // Example 3: 12-item Undo -> twelve bold names, zero marks in the band.
+    const twelve = Array.from({ length: 12 }, (_, at) => [`take-${at}`, `skill-${at}`] as const);
+    await undoAdded('skills', new Map(twelve));
+    draw();
+    const twelveBand = findNode(rendered, el => el.classList.contains('band-done'));
+    assert.deepEqual([
+      all(twelveBand, el => el.tag === 'strong' && el.classList.contains('item-name')).length,
+      all(twelveBand, el => el.classList.contains('row-file-btn')).length,
+    ], [12, 0]);
+  } finally {
+    undoAddedImpl = undefined;
+    state.outcome = undefined;
+    historyEvents = [];
+  }
 });

@@ -21,7 +21,7 @@ const { dispatch } = installDom({
 await import('../src/settingspage.ts');
 const { drawPage, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
-const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
+const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
 const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
 const { market } = await import('../src/pluginstate.ts');
 const app = state;
@@ -661,6 +661,43 @@ test('openKind with a key not yet in state.home awaits the owed home read and op
     assert.equal(findById(missing, 'open-skills-from-plugin'), undefined, 'From: Your own stays untouched when the owed read does not hold the requested row');
   } finally {
     nextRefresh = undefined;
+  }
+});
+
+test('Library header result for a single item keeps its bold name with no file mark', () => {
+  installFiveToolFixture();
+  const prevPage = app.page, prevOutcome = app.outcome, prevKind = app.libraryKind, prevView = app.libraryView;
+  try {
+    app.page = 'library';
+    app.libraryKind = 'skills';
+    app.libraryView = 'list';
+    app.outcome = { page: 'library', items: ['alpha'], rows: [{ kind: 'skills', key: 'alpha' }], band: true, text: 'alpha is off: no tool has it. Central Knot keeps it.' };
+    const header = listResult() as unknown as FakeNode[];
+    const bold = header.flatMap(node => findAll(node, el => el.tag === 'strong' && el.classList.contains('item-name')));
+    const marks = header.flatMap(node => findAll(node, el => el.classList.contains('row-file-btn')));
+    assert.deepEqual([bold.map(textOf), marks.length], [['alpha'], 0]);
+    // Passing a mark to outcomeBand attaches it once after the first bold occurrence with trailing punctuation kept together.
+    app.page = 'history';
+    app.outcome = { page: 'history', item: 'alpha', rows: [{ kind: 'skills', key: 'alpha' }], band: true, text: 'alpha: alpha is now current.' };
+    const markEl = document.createElement('button') as unknown as HTMLElement;
+    markEl.className = 'row-file-btn';
+    const band = outcomeBand(undefined, false, markEl) as unknown as FakeNode;
+    assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'alpha: alpha is now current.');
+    assert.equal(findAll(band, el => el.classList.contains('row-file-btn')).length, 1);
+    assert.equal(textOf(findNode(band, el => el.classList.contains('band-name-mark'))), 'alpha:');
+    // Passing a map of marks attaches each name's mark once in order, keeping trailing commas inside .band-name-mark.
+    app.page = 'settings';
+    app.outcome = { page: 'settings', items: ['draft', 'polish', 'triage'], rows: [{ kind: 'skills', key: 'draft' }, { kind: 'skills', key: 'polish' }, { kind: 'skills', key: 'triage' }], band: true, settingsBand: true,
+      text: 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.' };
+    const mk = (id: string) => { const el = document.createElement('button') as unknown as HTMLElement; el.className = 'row-file-btn'; el.setAttribute('id', id); return { mark: el }; };
+    const multi = outcomeBand(undefined, false, new Map([['draft', mk('m-draft')], ['polish', mk('m-polish')], ['triage', mk('m-triage')]])) as unknown as FakeNode;
+    assert.deepEqual(findAll(multi, el => el.classList.contains('row-file-btn')).map(el => el.attrs.id), ['m-draft', 'm-polish', 'm-triage']);
+    assert.deepEqual(findAll(multi, el => el.classList.contains('band-name-mark')).map(textOf), ['draft,', 'polish', 'triage']);
+  } finally {
+    app.page = prevPage;
+    app.outcome = prevOutcome;
+    app.libraryKind = prevKind;
+    app.libraryView = prevView;
   }
 });
 

@@ -1431,13 +1431,12 @@ const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchU
   keepOwn(chosen ? [] : ran.map(({ kind, result }) => ({ kind, results: result.results, notices: result.notices })));
   if (state.visit !== visit) return;
   const allRows = ran.flatMap(({ kind, names }) => [...names.values()].map(name => ({ kind, name })));
+  const rows = ran.flatMap(({ names }) => [...names.keys()].map(id => state.history.data?.find(event => event.id === id))
+    .flatMap(past => (past && libraryEntry(past) ? [libraryEntry(past)!] : [])));
   const label = (kind: PageKind, name: string) => rowNames([{ kind, name }], allRows)[0]!;
   const undidRows = ran.flatMap(({ kind, names, result }) => {
     const failed = new Set(result.results.filter(keptBack).map(entry => entry.item.toLowerCase()));
-    return result.undid.map(each => {
-      const name = names.get(each.id) ?? each.id;
-      return { name: label(kind, name), clean: !failed.has(name.toLowerCase()) };
-    });
+    return result.undid.map(({ id }) => ({ name: label(kind, names.get(id) ?? id), clean: !failed.has((names.get(id) ?? id).toLowerCase()) }));
   });
   const done = undidRows.map(row => row.name), clean = chosen ? undidRows.filter(row => row.clean).map(row => row.name) : done;
   const passed = ran.flatMap(({ kind, names, result }) => result.passed.map(each => ({ item: label(kind, names.get(each.id) ?? each.id), why: each.why })));
@@ -1455,7 +1454,7 @@ const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchU
     ...(chosen ? { title: `Put ${andList(done)} back in Central Knot as ${done.length === 1 ? 'it was' : 'they were'}` } : {}),
   } : undefined;
   if (chosen && act) focusAfterBusy = 'outcome-undo';
-  tellWritten({ page, items: rowNames(allRows), band: true, ...(page === 'settings' || !chosen ? { settingsBand: true } : {}), ...(chosen && act ? { stays: true } : {}),
+  tellWritten({ page, items: rowNames(allRows), ...(rows.length === allRows.length ? { rows } : {}), band: true, ...(page === 'settings' || !chosen ? { settingsBand: true } : {}), ...(chosen && act ? { stays: true } : {}),
     warn: stops.length + passed.length + notDone.length > 0, text, ...(reasons.length ? { reasons } : {}), act }, ran.flatMap(({ result }) => result.reloads), done.length > 0);
 });
 
