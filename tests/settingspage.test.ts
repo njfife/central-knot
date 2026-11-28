@@ -746,7 +746,7 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
     await new Promise(resolve => setImmediate(resolve));
     draw();
     assert.equal(firstInScroll()?.attrs.id, 'file-panel-settings');
-    assert.deepEqual(all(firstInScroll(), el => el.classList.contains('file-open-now')).map(textOf), ['deleted', 'last version kept']);
+    assert.deepEqual(all(firstInScroll(), el => el.classList.contains('file-open-now')).map(textOf), ['out of Central Knot', 'last version kept']);
     assert.equal(textOf(findNode(firstInScroll(), el => el.tag === 'pre')), 'notes@h-notes body.');
     // Restore puts notes back: old kept panel closes, Restore band gets live mark.
     findById(rendered, 'outcome-undo')!.click();

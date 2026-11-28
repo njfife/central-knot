@@ -9682,7 +9682,7 @@ async function syncEverythingFlow() {
   const undoKept = await addBandCheck();
   same('one-item Settings Undo band’s mark opens tidy’s kept version first in the scroll under the band, nothing cut off',
     [undoKept.firstInScroll, undoKept.underBand, undoKept.now, undoKept.text.includes('Tidy up.'), await b.run(CUT_OFF)],
-    [true, true, ['deleted', 'last version kept'], true, []]);
+    [true, true, ['out of Central Knot', 'last version kept'], true, []]);
   await b.shot('band-marks-settings-undo-kept-860-light');
   await sizeTo(b, 1316, 819);
   await ensureSidebar(b);

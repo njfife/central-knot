@@ -20,7 +20,7 @@ import { partId, rowId, type ItemRow, type Tool } from './itemrow.ts';
 import { itemKey } from './library.ts';
 import { asksWhichCopy, inLibrary } from './libraryrow.ts';
 import { libraryPages } from './librarypages.ts';
-import { idOf, isPluginRow, itemOf, reloadButton, rowOf, showInFolder, toolsFor } from './matrix.ts';
+import { bandNames, idOf, isPluginRow, itemOf, reloadButton, rowOf, showInFolder, toolsFor } from './matrix.ts';
 import type { PluginRow } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import type { IconName } from './icons.ts';
@@ -150,7 +150,7 @@ const keptWho = (tool: HarnessId | readonly HarnessId[]) => (typeof tool === 'st
 /**
  * Which version of Central Knot's text a panel shows, and what it says where its read brings nothing (`nothing`: it came back
  * empty): a live item's kept version named by its tool(s) (`<Tool>’s version · kept`, or just `<Tool>’s version` where nothing
- * was read); a deleted item's last version kept (or, where its read brought nothing, only that it is deleted); on a `storedOnly`
+ * was read); a deleted item's last version kept (or, where its read brought nothing, only that it is out of Central Knot); on a `storedOnly`
  * place, Central Knot's version alone; for a plugin's part (skill, agent or server), the plugin and its version when one is shown;
  * for a found item whose copies differ, the copy shown (`shown`: e.g. `Claude Code’s copy`) with nothing about a version;
  * elsewhere, the item's current version. Said by a page's panel's header (`now`: each part
@@ -164,7 +164,7 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { versi
     const who = `${keptWho(target.tool)}’s version`;
     return { now: nothing ? [who] : [who, 'kept'], file: !nothing, open: `Read ${who}`, owner: who, unread: 'Central Knot no longer keeps this version.' };
   }
-  if (isKept(target)) return { now: nothing ? ['deleted'] : ['deleted', 'last version kept'], glyph: 'trash-2', file: !nothing, open: 'Open the last version kept', owner: 'Central Knot’s last version kept', unread: 'Central Knot no longer keeps this version.' };
+  if (isKept(target)) return { now: nothing ? ['out of Central Knot'] : ['out of Central Knot', 'last version kept'], glyph: 'trash-2', file: !nothing, open: 'Open the last version kept', owner: 'Central Knot’s last version kept', unread: 'Central Knot no longer keeps this version.' };
   if (t.storedOnly) return { now: ['Central Knot’s version'], file: true, open: 'Open Central Knot’s version', owner: 'Central Knot’s version', unread: 'Its file couldn’t be read.' };
   if (!isCatalogHit(target) && isPluginRow(target)) return { now: [version ? `${target.plugin} ${version}` : target.plugin], file: true, open: `Open ${target.plugin}’s copy`, owner: `${target.plugin}’s copy`, unread: 'Its file couldn’t be read.' };
   if (isFoundDiffering(target)) return { now: shown ? [shown] : [], file: true, open: 'Open copies', owner: shown ?? 'Tool’s copy', unread: 'Its file couldn’t be read.' };
@@ -368,8 +368,8 @@ export function versionFile(place: PagePlace, kind: PageKind, key: string, hash:
 export function bandMark(place: PagePlace, shown = true): FileMark | undefined {
   const outcome = shown ? state.outcome : undefined;
   if (!outcome || outcome.page !== place.page || saidInStatusBar(outcome) || outcome.rows?.length !== 1) return undefined;
-  const names = [...new Set([...(outcome.item ? [outcome.item] : []), ...(outcome.items ?? [])])].filter(Boolean);
-  if (names.length !== 1 || !outcome.text.includes(names[0]!)) return undefined;
+  const { names, first } = bandNames(outcome);
+  if (names.length !== 1 || !first) return undefined;
   const [{ kind, key }] = outcome.rows;
   return itemFile(place, kind, key, 'band') ?? keptFile(place, kind, key, 'band');
 }

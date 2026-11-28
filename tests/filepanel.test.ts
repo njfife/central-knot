@@ -96,7 +96,7 @@ test('a mark only for an item Central Knot holds now; a page that opens found co
 const allOf = (node: FakeNode | undefined, match: (el: FakeNode) => boolean): FakeNode[] => (!node ? []
   : [...(match(node) ? [node] : []), ...(node.children ?? []).flatMap(child => (child && typeof child === 'object' ? allOf(child as FakeNode, match) : []))]);
 
-test('a deleted item named twice has a mark of its own (keptFile) at each name: it opens the last version Central Knot kept at the one pressed, said with the bin, never a tool’s copy of that name; a version let go says so, its header only that the item is deleted', async () => {
+test('a deleted item named twice has a mark of its own (keptFile) at each name: it opens the last version Central Knot kept at the one pressed, said with the bin, never a tool’s copy of that name; a version let go says so, its header only that the item is out of Central Knot', async () => {
   state.home = homeAt('/tmp/filepanel-kept');
   const kept = (key: string) => draw(occurrenceId => keptFile(place, 'skills', key, occurrenceId));
   let page = kept('gone');
@@ -108,7 +108,7 @@ test('a deleted item named twice has a mark of its own (keptFile) at each name: 
   const header = allOf(page.panel, el => el.classList.contains('file-open-now'));
   assert.deepEqual([page.open, page.marks.map(mark => mark?.attrs['aria-pressed']), header.map(textOf), !!findNode(header[0], el => el.tag === 'svg'),
     textOf(findNode(page.panel, el => el.tag === 'pre')), !!findNode(page.panel, el => el.tag === 'select')],
-  [0, ['true', 'false'], ['deleted', 'last version kept'], true, 'gone, as Central Knot kept it', false]);
+  [0, ['true', 'false'], ['out of Central Knot', 'last version kept'], true, 'gone, as Central Knot kept it', false]);
   page.marks[1]!.click();
   page = kept('gone');
   assert.deepEqual([page.open, page.marks.map(mark => mark?.attrs['aria-pressed'])], [1, ['false', 'true']]);
@@ -118,7 +118,7 @@ test('a deleted item named twice has a mark of its own (keptFile) at each name: 
   page = kept('old');
   const letGo = allOf(page.panel, el => el.classList.contains('file-open-now'));
   assert.deepEqual([letGo.map(textOf), !!findNode(letGo[0], el => el.tag === 'svg'), !!findNode(page.panel, el => el.classList.contains('file-tab')),
-    textOf(findNode(page.panel, el => el.classList.contains('file-open-state')))], [['deleted'], true, false, 'Central Knot no longer keeps this version.']);
+    textOf(findNode(page.panel, el => el.classList.contains('file-open-state')))], [['out of Central Knot'], true, false, 'Central Knot no longer keeps this version.']);
   page.marks[0]!.click();
 });
 
@@ -259,7 +259,7 @@ test('bandMark marks a single-item result band (current or deleted kept) and ret
   state.outcome = { page: 'history', item: 'gone', rows: [{ kind: 'skills', key: 'gone' }], band: true, text: 'gone is out.' };
   assert.equal((bandMark(place)?.mark as unknown as FakeNode)?.attrs.id, 'file-kept-skills-gone-h2-band');
   placePanel(place, []);
-  // Rejected cases: shown=false, wrong page, status-bar-only, 2 names, 2 rows, stopped text not naming item.
+  // Rejected cases: shown=false, wrong page, status-bar-only, 2 names, 2 rows, stopped text not naming item, quoted-only or partial-word match.
   const rejected = [
     () => bandMark(place, false),
     () => { state.outcome = { page: 'settings', item: 'notes', rows: row, band: true, text: 'notes: ok.' }; return bandMark(place); },
@@ -267,6 +267,8 @@ test('bandMark marks a single-item result band (current or deleted kept) and ret
     () => { state.outcome = { page: 'history', items: ['notes', 'other'], rows: row, band: true, text: 'notes and other.' }; return bandMark(place); },
     () => { state.outcome = { page: 'history', items: ['notes'], rows: [...row, { kind: 'skills', key: 'gone' }], band: true, text: 'notes.' }; return bandMark(place); },
     () => { state.outcome = { page: 'history', item: 'notes', rows: row, band: true, warn: true, text: 'Writing is stopped.' }; return bandMark(place); },
+    () => { state.outcome = { page: 'history', item: 'notes', rows: row, band: true, text: 'Kept “notes” as written.' }; return bandMark(place); },
+    () => { state.outcome = { page: 'history', item: 'notes', rows: row, band: true, text: 'my-notes: updated.' }; return bandMark(place); },
   ];
   for (const run of rejected) assert.equal(run(), undefined);
   state.outcome = undefined;
