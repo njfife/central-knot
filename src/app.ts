@@ -29,7 +29,7 @@ import { readFlag, writeFlag } from './flags.ts';
 import { pluginItemCount } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { clickResults, heldWhole, keptBack } from './clickplan.ts';
-import { entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoneAddedWords } from './historyactions.ts';
+import { entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoneAddedWords, whoseVersion } from './historyactions.ts';
 import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } from './libraryrow.ts';
 import { andList, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
@@ -1334,7 +1334,7 @@ export async function putHistory() {
 }
 
 /** A History entry's action: Undo, Restore, or one of its choices; what it did is said in the band, with its own way back. */
-export const restoreEvent = (eventId: string, choice?: string) => busy('Restoring…', async page => {
+export const restoreEvent = (eventId: string, choice?: string, choiceTools?: readonly HarnessId[]) => busy('Restoring…', async page => {
   const home = state.home!;
   // A Restore of Synchronize everything's Undo: whether it switches the rule on again, as its plan says before the click (the
   // one place that decides it: historyactions.ts restorePlan), for the words after it.
@@ -1374,7 +1374,7 @@ export const restoreEvent = (eventId: string, choice?: string) => busy('Restorin
     return;
   }
   const did = !result.stopped && (!!result.made?.length || result.harnessWrites > 0);
-  if (past && libraryEntry(past)) { sayLibraryAction(page, past, result, did, choice); return; }
+  if (past && libraryEntry(past)) { sayLibraryAction(page, past, result, did, choice, choiceTools); return; }
   if (past?.kind === 'everything') { sayEverything(page, past, result, switchesOn, did); return; }
   // A Pull's change to an agent's Claude Code settings alone (gitrepo.ts undoSettingsChange): the one entry with an Undo of its own,
   // an agent's (its row flashes in the Library).
@@ -1430,9 +1430,9 @@ export const addTakenOut = (kind: PageKind, key: string) => busy('Applying…', 
 
 /**
  * After a History action on a library item, a skill, an MCP server or an agent (historyactions.ts): what it did, in the words of the entry
- * it made, with that entry's own action as the way back. A refusal is said on the page, where the action was clicked.
+ * it made (or, for a version choice, whoseVersion of what was pressed), with that entry's own action as the way back. A refusal is said on the page, where the action was clicked.
  */
-function sayLibraryAction(page: Page, past: HistoryEvent, result: ApplyResult, did = true, choice?: string) {
+function sayLibraryAction(page: Page, past: HistoryEvent, result: ApplyResult, did = true, choice?: string, choiceTools?: readonly HarnessId[]) {
   const entry = libraryEntry(past)!, rows = [entry];
   // Refused whole (it waits for the shared skills folder, say: librarypass.ts click), it is said as a stop: nothing was done.
   const refused = result.stopped ?? (result.made?.length ? undefined : result.results.find(heldWhole)?.message);
@@ -1443,10 +1443,12 @@ function sayLibraryAction(page: Page, past: HistoryEvent, result: ApplyResult, d
       && libraryEntry(event)?.kind === entry.kind && libraryEntry(event)?.key === entry.key)
     : state.history.data?.find(event => event.id === past.undoneBy);
   const item = view?.library[entry.key];
-  const said = made && librarySentence(made, libraryWords[entry.kind], view?.tools ?? [], item, !choice)?.text;
+  const picked = choice && made && choiceTools?.length ? choiceTools : undefined;
+  const said = made && !picked ? librarySentence(made, libraryWords[entry.kind], view?.tools ?? [], item, !choice)?.text : undefined;
+  const body = picked ? `${whoseVersion(picked)} is now current.` : said ? said.replace(/^./, first => first.toLowerCase()) : 'done.';
   const back = made && libraryAction(made, item, entriesNow(state.home!)(made).now);
   const notDone = result.results.filter(keptBack).map(entry => entry.message);
-  const text = [`${past.item}: ${said ? said.replace(/^./, first => first.toLowerCase()) : 'done.'}`, ...notDone].filter(Boolean).join(' ');
+  const text = [`${past.item}: ${body}`, ...notDone].filter(Boolean).join(' ');
   tellWritten({ page, item: past.item, rows, warn: notDone.length > 0, historyBand: !!choice && !!made, text,
     undo: back && made ? { id: made.id, label: back.label } : undefined }, result.reloads, did);
   flashRow(entry);
