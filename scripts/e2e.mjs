@@ -9367,7 +9367,7 @@ async function syncEverythingFlow() {
   let claudeFiles;
   for (let tries = 0; tries < 300 && claudeFiles !== 'files-mcp'; tries++) { claudeFiles = JSON.parse(readNow(join(home, '.claude.json')) || '{}').mcpServers?.files?.command; if (claudeFiles !== 'files-mcp') await wait(100); }
   same('on the Library’s MCP servers files, found in Codex, is On, and in Claude Code’s file too', [await sectionsNow(a, 'mcp'), claudeFiles], [[['on', ['files']]], 'files-mcp']);
-  check('and its header notice, from the pass before the one that took fresh in, gives the count and Codex', /^Synchronize everything took in 1 MCP server, found in Codex\./.test(await a.text(notice) ?? ''), await a.text('#header'));
+  check('and its header notice, from the pass before the one that took fresh in, gives the count and Codex', /^Added 1 MCP server from Codex\./.test(await a.text(notice) ?? ''), await a.text('#header'));
   await openNotices(a);
   check('and the notices’ card still names files and Codex', /^Synchronize everything took in 1 MCP server, found in Codex: files\./.test(await a.text(`#notices-card ${notice}`) ?? ''), await a.text('#notices-card'));
   await closeNotices(a);
@@ -27429,11 +27429,17 @@ async function libraryToolbarFlow() {
   await until(() => a.exists(`#${rowPart('switch', 'skills', 'workflow-01')}`));
   await until(() => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`));
   await withFilter(a, () => until(() => a.exists('#chip-unused')));
-  // Header notice gives count with no names; its chevron card lists all 14.
-  const headerNoticeText = (await a.text('#header .header-notice .sync-notice[data-kind="taken-in"] .notice-text'))?.replace(/ · .*$/, '');
-  same('header taken-in notice gives count and names none of the 14 skills',
-    [headerNoticeText, /workflow-/.test(headerNoticeText ?? '')],
-    ['Synchronize everything took in 14 skills, found in Claude Code.', false]);
+  // Header notice gives count with no names and fits uncut at 860×560 with the sidebar open; its chevron card lists all 14.
+  await withSidebarOpen(a, 860, 560, async () => {
+    const foldedNotice = await a.run(`(() => {
+      const el = document.querySelector('#header .header-notice .sync-notice[data-kind="taken-in"] .notice-text');
+      if (!el) return null;
+      const text = el.textContent.replace(/ · .*$/, '');
+      return { text, hasName: /workflow-/.test(text), hasSource: text.includes('from Claude Code.'), fitH: el.scrollHeight <= el.clientHeight, fitW: el.scrollWidth <= el.clientWidth };
+    })()`);
+    same('header taken-in notice gives count with source tool, names none, and fits uncut at 860×560 with sidebar open',
+      foldedNotice, { text: 'Added 14 skills from Claude Code.', hasName: false, hasSource: true, fitH: true, fitW: true });
+  });
   await openNotices(a);
   const cardNoticeText = await a.text('#notices-card .sync-notice[data-kind="taken-in"] .notice-text');
   same('notices card still lists all 14 skills taken in',

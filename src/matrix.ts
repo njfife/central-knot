@@ -1782,7 +1782,7 @@ function takenInNotice(t: Table, notice: TakenInNotice & Pick<Told, 'of' | 'once
   const off = !!state.home && !state.home.syncOn, once = notice.once ?? off;
   markSeen(notice.history);
   return h('p.sync-notice', { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
-    h('span.notice-text', {}, once ? 'Synced once: ' : '', libraryPages[notice.of].say.takenInWords(notice, whole ? undefined : { names: false, history: false }), h('span.notice-age', {}, ` · ${age(notice.history)}`)),
+    h('span.notice-text', {}, once ? 'Synced once: ' : '', libraryPages[notice.of].say.takenInWords(notice, whole ? undefined : { lead: false, names: false, history: false }), h('span.notice-age', {}, ` · ${age(notice.history)}`)),
     whole ? h('span.notice-actions', {}, smallAction('History', `notice-history-${notice.history}`, () => showPage('history'))) : opensCard(),
     closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id: `notice-dismiss-${notice.history}`, label: 'Dismiss this notice of what Synchronize everything took in', title: 'Dismiss', look: '.notice-dismiss' }));
 }
