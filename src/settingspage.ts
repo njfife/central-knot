@@ -16,18 +16,24 @@ import { bandMark, itemFile, keptFile, pagePlace, placePanel, setFile, type File
 import type { IconName } from './icons.ts';
 import { DAY_MS, defaultHistoryDays, historyDayChoices } from './model.ts';
 import { useLatest } from './firstsetup.ts';
-import { takenOutEarlier, waitingForChoice, whatYesDoes, type TakenOut, type Waiting } from './setupcounts.ts';
+import { bulkUndoNote, takenOutEarlier, waitingForChoice, whatYesDoes, type TakenOut, type Waiting } from './setupcounts.ts';
 import { plural } from './model.ts';
 import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextView, SignInPlace } from './types.ts';
-import { entriesNow, everythingPlan, heldSaid, libraryAction, stillAdded, takeInHeld, undoesAddition } from './historyactions.ts';
+import { canUndoBatch, entriesNow, everythingPlan, heldSaid, stillAdded, takeInHeld } from './historyactions.ts';
 import { libraryWords, sentences } from './libraryrow.ts';
 import { buildWords, releasesPage, tagWords, updateStatus } from './updates.ts';
 import { checkNow, settingUpdateButton, unsavedWork, updates } from './updateview.ts';
 import { checkPluginsNow, checkedWords, pluginUpdates } from './pluginupdateview.ts';
 import { andList, kindNouns, pageNames } from './words.ts';
 
-/** Settings as a file panel's place (filepanel.ts pagePlace): an added item's file opens under its line. */
-const settingsFiles = pagePlace('settings');
+/** Settings as a file panel's place (filepanel.ts pagePlace): an added item's file opens under its line; the band's opens between the band and the scroll so scrolling stays put. */
+const settingsFiles = pagePlace('settings', {
+  boxRoom: box => {
+    if (box.closest('.scroll')) return undefined;
+    const page = box.closest<HTMLElement>('.page');
+    return page ? { scroller: page, padding: Math.round(page.clientHeight * 0.4) } : undefined;
+  },
+});
 
 /** The settings as last read from the main process; undefined until the page has loaded them. */
 let current: AppPreferences | undefined;
@@ -599,10 +605,13 @@ function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | unde
   const dated = waiting.filter(item => item.latest).length;
   const skipped = waiting.length - dated;
   const latestLabel = dated && skipped ? `Use the latest copy for ${dated} of ${waiting.length}` : `Use the latest copy for all ${waiting.length}`;
-  const latestTitle = `Use the copy changed last for ${skipped ? `${dated} of the ${waiting.length} items (${skipped} with no dates to go by ${skipped === 1 ? 'is' : 'are'} skipped)` : `all ${waiting.length} items`}. Each has its own Undo in History.`;
+  const latestTitle = `Use the copy changed last for ${skipped ? `${dated} of the ${waiting.length} items (${skipped} with no dates to go by ${skipped === 1 ? 'is' : 'are'} skipped)` : `all ${waiting.length} items`}.${bulkUndoNote(dated)}`;
   const head = waiting.length >= 2 ? h('div.setting-fold-head', {}, button({ variant: 'outline', size: 'small', label: latestLabel, id: 'setting-waiting-latest',
     disabled: acting() ?? whyReadOnly(home) ?? (!dated ? 'No dates to go by: choose each copy.' : false), attrs: { title: latestTitle },
-    onclick: () => void useLatest(waiting, false).then(() => setCopyQuestion(undefined, 'setting-waiting-toggle')) })) : null;
+    onclick: () => {
+      choosingCopy = undefined;
+      void useLatest(waiting, false);
+    } })) : null;
   return syncFold(home, 'waiting', `${plural(waiting.length, 'found item')} ${waiting.length === 1 ? 'waits' : 'wait'} for your choice of copy.`, waiting.map(item => ({ ...item, differs: true })), marks, file, head);
 }
 
@@ -612,7 +621,7 @@ function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | unde
  * items waiting for a choice of copy (waitingFold, with firstsetup.ts useLatest), and the items taken out earlier (takenOutFold).
  * Unchangeable where a pass may not write.
  */
-function syncEverythingRow(band?: FileMark): { row: HTMLElement; bandPanel: HTMLElement | null } | null {
+function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel: HTMLElement | null } | null {
   const home = state.home;
   if (!home) return null;
   const on = !!home.sync.syncEverything, cannot = whyReadOnly(home) ?? (home.sync.gate.state === 'needs-resume' ? home.sync.gate.reason : undefined);
@@ -636,7 +645,7 @@ function syncEverythingRow(band?: FileMark): { row: HTMLElement; bandPanel: HTML
     if (!named.length) return [];
     const covered = !!takenBack && named.every(each => takenBack.has(each.id));
     const known = state.history.state === 'ready' && named.every(each => readFor.has(each.id)) && !covered && !cannot;
-    const takes = known ? named.filter(each => each.entry && undoesAddition(each.entry, libraryAction(each.entry, about(each.entry).item, about(each.entry).now)?.change)) : [];
+    const takes = known ? named.filter(each => each.entry && canUndoBatch(each.entry, about)) : [];
     const held = known && !takes.length ? named.map(each => each.entry && takeInHeld(each.entry, about(each.entry).item, about(each.entry).now)).find(Boolean) : undefined;
     const marks = named.map(each => itemFile(settingsFiles, kind, each.key, told.history));
     const parts = sentences(libraryWords[kind]).takenInParts(words, { history: false, lead: false });
@@ -660,7 +669,7 @@ function syncEverythingRow(band?: FileMark): { row: HTMLElement; bandPanel: HTML
   if (unread.length) { for (const id of unread) readFor.add(id); queueMicrotask(() => void loadHistory()); }
   const outMarks = out.map(item => itemFile(settingsFiles, item.kind, item.key, 'taken-out') ?? keptFile(settingsFiles, item.kind, item.key, 'taken-out'));
   const waitMarks = waiting.map(item => itemFile(settingsFiles, item.kind, item.key, 'waiting', true));
-  const file = placePanel(settingsFiles, [band, ...entries.flatMap(entry => entry.marks), ...outMarks, ...waitMarks]);
+  const file = placePanel(settingsFiles, [...band, ...entries.flatMap(entry => entry.marks), ...outMarks, ...waitMarks]);
   const added = entries.flatMap(({ kind, id, marks, text, undo }) => {
     const panel = file && marks.includes(file.mark) ? file.panel : null;
     const line = messageLine({ text, tone: 'done', action: undo }, { id: `setting-sync-everything-added-${kind}-${id}`, anchored: !!panel });
@@ -672,7 +681,7 @@ function syncEverythingRow(band?: FileMark): { row: HTMLElement; bandPanel: HTML
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file), takenOutFold(home, out, outMarks, file)],
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. Automatic sync in the status bar keeps what’s already in Central Knot in step.');
-  return { row, bandPanel: file && file.mark === band ? file.panel : null };
+  return { row, bandPanel: file && band.includes(file.mark) ? file.panel : null };
 }
 
 /** Shared end of the disclosure sentence that each keep-costs info card (Sessions and Settings) begins. */
@@ -725,12 +734,14 @@ export function settingsPage(): HTMLElement {
   // A band for reload advice, an act of this page's own (`settingsBand`), or a click on an item from here (its `rows`).
   const showBand = state.outcome?.page === 'settings' && (!!state.outcome.reloads?.length || !!state.outcome.settingsBand || !!state.outcome.rows?.length);
   const band = bandMark(settingsFiles, showBand);
-  const every = state.home ? syncEverythingRow(band) : undefined;
+  const every = state.home ? syncEverythingRow([...band.values()]) : undefined;
   if (!every) placePanel(settingsFiles, []);
-  const done = showBand ? outcomeBand(undefined, false, band?.mark) : null;
-  return h('div.page', {}, done ? h('div.bands', {}, done) : null, h('div.scroll.settings-scroll', { id: 'settings-scroll' },
+  const done = showBand ? outcomeBand(undefined, false, band) : null;
+  return h('div.page', {},
+    done ? h('div.bands', {}, done) : null,
     every?.bandPanel ?? null,
-    state.home?.settingsUnread ? keptNote(state.home.settingsUnread) : null,
+    h('div.scroll.settings-scroll', { id: 'settings-scroll' },
+      state.home?.settingsUnread ? keptNote(state.home.settingsUnread) : null,
     settingsSection('general', 'General',
       settingRow('sign-in', 'Start at sign-in', cannot,
         // Off and unchangeable until main has said, so a click never acts on a guess. No tooltip: the row's title already says it.

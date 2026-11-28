@@ -91,6 +91,9 @@ export function walkPlace(list: Waiting[], passed: readonly string[]) {
 /** The Overview's way back in: on to where an open walkthrough is (`go-on`), while it has an item left; else it starts again. */
 export const wayBackIn = (list: Waiting[], passed: readonly string[], open: boolean): 'go-on' | 'start' => (open && walkPlace(list, passed).at ? 'go-on' : 'start');
 
+/** What Use the latest's hover promises about Undo (shared by Settings and the walkthrough). */
+export const bulkUndoNote = (dated: number) => (dated > 1 ? ` You can undo all ${dated} at once.` : dated === 1 ? ' You can undo it.' : '');
+
 /**
  * What "Use the latest for the rest" did, item by item, from each kind's pass (`sent`) and what still waits after (`still`): the items
  * whose latest copy was taken in; those with no dates to go by, skipped; and each dated one still waiting, by what its pass said.
@@ -102,7 +105,7 @@ export function latestDone(dated: Waiting[], undated: Waiting[], sent: { kind: P
   const why = (item: Waiting) => { const result = said(item), own = result?.results.find(each => each.item === item.name && (each.unchanged || each.outcome !== 'written'));
     return result?.stopped ?? (own?.chooseAgain ? 'again' : own?.message ?? 'again'); };
   const again = waiting.filter(item => why(item) === 'again'), others = waiting.filter(item => why(item) !== 'again');
-  const text = [`Used the latest copy for ${used} ${used === 1 ? 'item' : 'items'}, each with its own Undo in History.`,
+  const text = [`Used the latest copy for ${used} ${used === 1 ? 'item' : 'items'}.`,
     undated.length ? `Skipped ${undated.length} with no dates to go by (${names(undated)}): ${undated.length === 1 ? 'it stays' : 'they stay'} found, and ${undated.length === 1 ? 'its row asks' : 'each row asks'} which copy.` : '',
     again.length ? `${names(again)} changed meanwhile, so ${again.length === 1 ? 'it is' : 'they are'} asked again.` : '',
     ...others.map(item => `${item.name} wasn’t chosen: ${why(item)}`)].filter(Boolean).join(' ');

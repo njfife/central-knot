@@ -246,20 +246,53 @@ test('versionFile opens a live item’s kept version by hash with tool heading, 
   drawMissing().mark.click();
 });
 
-test('bandMark marks a single-item result band (current or deleted kept) and returns undefined for several names, other pages, status-bar-only or unnamed stops', () => {
+test('bandMark marks a result band naming one to four items in text order (current or deleted kept) and returns empty for five+, mismatches, other pages, status-bar-only or unnamed stops', () => {
   state.home = homeAt('/tmp/filepanel-band');
   state.page = 'history';
   const row = [{ kind: 'skills' as const, key: 'notes' }];
   // Single live item -> current version mark with occurrenceId 'band'.
   state.outcome = { page: 'history', item: 'notes', rows: row, band: true, text: 'notes: updated.' };
-  const live = bandMark(place);
+  const live = bandMark(place).get('notes');
   assert.deepEqual([live?.occurrenceId, (live?.mark as unknown as FakeNode)?.attrs.id], ['band', 'file-skills-notes-band']);
   placePanel(place, []);
   // Deleted item -> kept version mark.
   state.outcome = { page: 'history', item: 'gone', rows: [{ kind: 'skills', key: 'gone' }], band: true, text: 'gone is out.' };
-  assert.equal((bandMark(place)?.mark as unknown as FakeNode)?.attrs.id, 'file-kept-skills-gone-h2-band');
+  assert.equal((bandMark(place).get('gone')?.mark as unknown as FakeNode)?.attrs.id, 'file-kept-skills-gone-h2-band');
   placePanel(place, []);
-  // Rejected cases: shown=false, wrong page, status-bar-only, 2 names, 2 rows, stopped text not naming item, quoted-only or partial-word match.
+  // Three items (live + deleted) in text order different from rows order -> each name gets its own mark in text order.
+  state.outcome = {
+    page: 'history',
+    items: ['notes', 'guide', 'gone'],
+    rows: [{ kind: 'skills', key: 'notes' }, { kind: 'agents', key: 'guide' }, { kind: 'skills', key: 'gone' }],
+    band: true,
+    text: 'gone and notes are out; guide stayed.',
+  };
+  const three = bandMark(place);
+  assert.deepEqual([...three.entries()].map(([name, entry]) => [name, (entry.mark as unknown as FakeNode).attrs.id]), [
+    ['gone', 'file-kept-skills-gone-h2-band'],
+    ['notes', 'file-skills-notes-band'],
+    ['guide', 'file-agents-guide-band'],
+  ]);
+  placePanel(place, []);
+  // Four items -> all four marked; five items -> none.
+  state.outcome = {
+    page: 'history',
+    items: ['notes', 'gone', 'guide', 'docs'],
+    rows: [{ kind: 'skills', key: 'notes' }, { kind: 'skills', key: 'gone' }, { kind: 'agents', key: 'guide' }, { kind: 'mcp', key: 'docs' }],
+    band: true,
+    text: 'notes, gone, guide and docs are out.',
+  };
+  assert.deepEqual([...bandMark(place).keys()], ['notes', 'gone', 'guide', 'docs']);
+  placePanel(place, []);
+  state.outcome = {
+    page: 'history',
+    items: ['notes', 'gone', 'guide', 'docs', 'scout'],
+    rows: [{ kind: 'skills', key: 'notes' }, { kind: 'skills', key: 'gone' }, { kind: 'agents', key: 'guide' }, { kind: 'mcp', key: 'docs' }, { kind: 'agents', key: 'scout' }],
+    band: true,
+    text: 'notes, gone, guide, docs and scout are out.',
+  };
+  assert.equal(bandMark(place).size, 0);
+  // Rejected cases: shown=false, wrong page, status-bar-only, mismatched lengths, stopped text not naming item, quoted-only or partial-word match.
   const rejected = [
     () => bandMark(place, false),
     () => { state.outcome = { page: 'settings', item: 'notes', rows: row, band: true, text: 'notes: ok.' }; return bandMark(place); },
@@ -270,7 +303,7 @@ test('bandMark marks a single-item result band (current or deleted kept) and ret
     () => { state.outcome = { page: 'history', item: 'notes', rows: row, band: true, text: 'Kept “notes” as written.' }; return bandMark(place); },
     () => { state.outcome = { page: 'history', item: 'notes', rows: row, band: true, text: 'my-notes: updated.' }; return bandMark(place); },
   ];
-  for (const run of rejected) assert.equal(run(), undefined);
+  for (const run of rejected) assert.equal(run().size, 0);
   state.outcome = undefined;
 });
 
