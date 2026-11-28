@@ -396,6 +396,8 @@ export const otherVersionsLine = (others: { tool: HarnessId; version: string }[]
 
 /** A file's text to compare copies by: line endings as LF, since a Windows Git checkout writes CRLF and that is no difference. */
 export const comparableText = (text: string) => text.replace(/\r\n/g, '\n');
+/** Formats a parsed MCP server JSON entry (`catalogdetail.ts` JSON string) with 2-space indent: keys, order and values kept; spacing and number forms normalised. */
+export const prettyJson = (raw: string) => JSON.stringify(JSON.parse(raw), null, 2);
 
 /**
  * Whether a tool's installed copy has another text than the marketplace's copy in a skill, command or agent both hold (by
