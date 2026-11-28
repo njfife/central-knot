@@ -366,14 +366,15 @@ export function versionFile(place: PagePlace, kind: PageKind, key: string, hash:
 }
 /** The file marks for a result band naming one to four items (matrix.ts outcomeBand): each item's current version, or last kept if deleted. */
 export function bandMark(place: PagePlace, shown = true): Map<string, FileMark> {
-  const marks = new Map<string, FileMark>(), outcome = shown ? state.outcome : undefined;
+  const marks = new Map<string, FileMark>();
+  const outcome = shown ? state.outcome : undefined;
   const listed = outcome ? (outcome.items ?? (outcome.item ? [outcome.item] : [])) : [];
   if (!outcome || outcome.page !== place.page || saidInStatusBar(outcome) || !outcome.rows?.length || outcome.rows.length > 4 || listed.length !== outcome.rows.length) return marks;
   const byName = new Map(listed.map((name, at) => [name, outcome.rows![at]!]));
-  for (let rest = outcome.text, hit = bandNames(outcome, rest).first; hit; rest = rest.slice(hit.at + hit.name.length), hit = bandNames(outcome, rest).first) {
-    const row = !marks.has(hit.name) ? byName.get(hit.name) : undefined;
+  for (const { name } of bandNames(outcome)) {
+    const row = !marks.has(name) ? byName.get(name) : undefined;
     const mark = row && (itemFile(place, row.kind, row.key, 'band') ?? keptFile(place, row.kind, row.key, 'band'));
-    if (mark) marks.set(hit.name, mark);
+    if (mark) marks.set(name, mark);
   }
   return marks;
 }

@@ -341,10 +341,13 @@ test('An added line’s Undo says what is out of Central Knot again, what went a
   assert.equal(undoneAddedWords(['deploy'], [{ item: 'lint', why: 'changed' }], true), 'deploy is back in Central Knot. Not restored: lint (changed since).');
   // Copy-choice Undo shares one writing between hover and band (Settings names the removed items fold below; Library omits that clause; partial write-back failure says so).
   assert.equal(choiceUndoWords(['draft', 'polish', 'triage'], true), 'Take draft, polish and triage out of Central Knot again: each tool gets back what it had before.');
+  assert.equal(choiceUndoWords(['plug-bulk', 'z-bulk'], true, false, true), 'Take plug-bulk and z-bulk out of Central Knot again: each tool gets back what it had before. Plugin switches turned on with this press stay on.');
   assert.equal(undoneAddedWords(['draft', 'polish', 'triage'], [], false, 'chosen', true), 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.');
   assert.equal(undoneAddedWords(['draft'], [], false, 'chosen', true), 'draft is out of Central Knot again, and listed with the removed items below. Each tool has what it had before.');
   assert.equal(undoneAddedWords(['draft', 'polish'], [], false, 'chosen', false), 'draft and polish are out of Central Knot again. Each tool has what it had before.');
+  assert.equal(undoneAddedWords(['plug-bulk', 'z-bulk'], [], false, 'chosen', false, false, true), 'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.');
   assert.equal(undoneAddedWords([], [], false, 'chosen', true, true), 'Could not put every tool’s copy back.');
+  assert.equal(undoneAddedWords([], [], false, 'chosen', false, true, true), 'Could not put every tool’s copy back. Plugin switches turned on with this press stay on.');
 });
 
 test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entry offers Restore while it can put an item back, passing over one touched since', () => {

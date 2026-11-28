@@ -636,10 +636,12 @@ export const canUndoBatch = (entry: HistoryEvent, about: EntryItem, mode: BatchU
 /** Whether an entry is the deletion of a take-in for `mode` whose own action now is its Restore. */
 export const restoresAddition = (entry: HistoryEvent, change: Change | undefined, history: readonly HistoryEvent[], mode: BatchUndo = 'added') =>
   entry.kind === 'deleted' && change?.deleted === false && history.some(past => past.undoneBy === entry.id && batchTakeIn(past, mode));
-/** One writing of a copy choice's Undo words: what it will do (hover: `will`) or did (band: `listedBelow` on Settings). */
-export const choiceUndoWords = (names: readonly string[], will: boolean, listedBelow = false) => (will
-  ? `Take ${andList([...names])} out of Central Knot again: each tool gets back what it had before.`
-  : `${andList([...names])} ${names.length === 1 ? 'is' : 'are'} out of Central Knot again${listedBelow ? ', and listed with the removed items below' : ''}. Each tool has what it had before.`);
+const PLUGIN_SWITCHES_STAY = ' Plugin switches turned on with this press stay on.';
+/** One writing of a copy choice's Undo words: what it will do (hover: `will`) or did (band: `listedBelow` on Settings), noting plugin switches that stay on (`pluginSwitched`). */
+export const choiceUndoWords = (names: readonly string[], will: boolean, listedBelow = false, pluginSwitched = false) =>
+  `${will
+    ? `Take ${andList([...names])} out of Central Knot again: each tool gets back what it had before.`
+    : `${andList([...names])} ${names.length === 1 ? 'is' : 'are'} out of Central Knot again${listedBelow ? ', and listed with the removed items below' : ''}. Each tool has what it had before.`}${pluginSwitched ? PLUGIN_SWITCHES_STAY : ''}`;
 
 /** Why an added line's Undo, or its Restore, left an entry as it is: its own action is another now, it was done already, or History no longer has it. */
 export type AddedPassed = 'changed' | 'done' | 'gone';
@@ -648,14 +650,14 @@ const passedWords = (why: AddedPassed, putBack: boolean) => ({ changed: 'changed
  * What an added line's or bulk choice's Undo did (`putBack` false: what went and what stayed), or its Restore (the items back);
  * then each item it passed over, by why, also when it did nothing or when every undone item had a write that failed (`partial`).
  */
-export function undoneAddedWords(done: readonly string[], passed: readonly { item: string; why: AddedPassed }[], putBack: boolean, mode: BatchUndo = 'added', listedBelow = false, partial = false): string {
+export function undoneAddedWords(done: readonly string[], passed: readonly { item: string; why: AddedPassed }[], putBack: boolean, mode: BatchUndo = 'added', listedBelow = false, partial = false, pluginSwitched = false): string {
   const whys = [...new Set(passed.map(entry => entry.why))].map(why => `${andList(passed.filter(entry => entry.why === why).map(entry => entry.item))} (${passedWords(why, putBack)})`);
   const not = putBack ? 'restored' : 'taken back';
-  if (!done.length) return partial ? `${putBack ? 'Could not write every tool’s copy.' : 'Could not put every tool’s copy back.'}${whys.length ? ` Not ${not}: ${andList(whys)}.` : ''}`
+  if (!done.length) return partial ? `${putBack ? 'Could not write every tool’s copy.' : 'Could not put every tool’s copy back.'}${!putBack && pluginSwitched ? PLUGIN_SWITCHES_STAY : ''}${whys.length ? ` Not ${not}: ${andList(whys)}.` : ''}`
     : `Nothing was ${not}${whys.length ? `: ${andList(whys)}` : ''}.`;
   const one = done.length === 1;
   const lead = putBack ? `${andList([...done])} ${one ? 'is' : 'are'} back in Central Knot.`
-    : mode === 'chosen' ? choiceUndoWords(done, false, listedBelow)
+    : mode === 'chosen' ? choiceUndoWords(done, false, listedBelow, pluginSwitched)
     : `${andList([...done])} ${one ? 'is' : 'are'} out of Central Knot again. The copies Central Knot put in other tools are gone; the tools ${one ? 'it was' : 'they were'} found in keep theirs.`;
   return `${lead}${whys.length ? ` Not ${not}: ${andList(whys)}.` : ''}`;
 }

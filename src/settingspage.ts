@@ -26,8 +26,14 @@ import { checkNow, settingUpdateButton, unsavedWork, updates } from './updatevie
 import { checkPluginsNow, checkedWords, pluginUpdates } from './pluginupdateview.ts';
 import { andList, kindNouns, pageNames } from './words.ts';
 
-/** Settings as a file panel's place (filepanel.ts pagePlace): an added item's file opens under its line. */
-const settingsFiles = pagePlace('settings');
+/** Settings as a file panel's place (filepanel.ts pagePlace): an added item's file opens under its line; the band's opens between the band and the scroll so scrolling stays put. */
+const settingsFiles = pagePlace('settings', {
+  boxRoom: box => {
+    if (box.closest('.scroll')) return undefined;
+    const page = box.closest<HTMLElement>('.page');
+    return page ? { scroller: page, padding: Math.round(page.clientHeight * 0.4) } : undefined;
+  },
+});
 
 /** The settings as last read from the main process; undefined until the page has loaded them. */
 let current: AppPreferences | undefined;
@@ -730,9 +736,11 @@ export function settingsPage(): HTMLElement {
   const every = state.home ? syncEverythingRow([...band.values()]) : undefined;
   if (!every) placePanel(settingsFiles, []);
   const done = showBand ? outcomeBand(undefined, false, band) : null;
-  return h('div.page', {}, done ? h('div.bands', {}, done) : null, h('div.scroll.settings-scroll', { id: 'settings-scroll' },
+  return h('div.page', {},
+    done ? h('div.bands', {}, done) : null,
     every?.bandPanel ?? null,
-    state.home?.settingsUnread ? keptNote(state.home.settingsUnread) : null,
+    h('div.scroll.settings-scroll', { id: 'settings-scroll' },
+      state.home?.settingsUnread ? keptNote(state.home.settingsUnread) : null,
     settingsSection('general', 'General',
       settingRow('sign-in', 'Start at sign-in', cannot,
         // Off and unchangeable until main has said, so a click never acts on a guess. No tooltip: the row's title already says it.

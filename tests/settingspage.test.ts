@@ -959,9 +959,11 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
   addMark.click();
   await new Promise(resolve => setImmediate(resolve));
   draw();
-  const firstInScroll = () => findById(rendered, 'settings-scroll')!.children.find((child): child is FakeNode => !!child && typeof child === 'object');
-  assert.equal(firstInScroll()?.attrs.id, 'file-panel-settings');
-  assert.equal(textOf(findNode(firstInScroll(), el => el.tag === 'pre')), 'notes@h-notes body.');
+  const pageKids = () => rendered!.children.filter((child): child is FakeNode => !!child && typeof child === 'object');
+  const bandPanel = () => findById(rendered, 'file-panel-settings');
+  assert.deepEqual(pageKids().map(el => el.attrs.id ?? el.className), ['bands', 'file-panel-settings', 'settings-scroll']);
+  assert.equal(findById(findById(rendered, 'settings-scroll'), 'file-panel-settings'), undefined);
+  assert.equal(textOf(findNode(bandPanel(), el => el.tag === 'pre')), 'notes@h-notes body.');
   findById(rendered, 'outcome-dismiss')!.click();
   draw();
   assert.equal(findById(rendered, 'file-panel-settings'), undefined, 'closing the Settings band closes its panel');
@@ -991,9 +993,9 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
     keptMark.click();
     await new Promise(resolve => setImmediate(resolve));
     draw();
-    assert.equal(firstInScroll()?.attrs.id, 'file-panel-settings');
-    assert.deepEqual(all(firstInScroll(), el => el.classList.contains('file-open-now')).map(textOf), ['out of Central Knot', 'last version kept']);
-    assert.equal(textOf(findNode(firstInScroll(), el => el.tag === 'pre')), 'notes@h-notes body.');
+    assert.deepEqual(pageKids().map(el => el.attrs.id ?? el.className), ['bands', 'file-panel-settings', 'settings-scroll']);
+    assert.deepEqual(all(bandPanel(), el => el.classList.contains('file-open-now')).map(textOf), ['out of Central Knot', 'last version kept']);
+    assert.equal(textOf(findNode(bandPanel(), el => el.tag === 'pre')), 'notes@h-notes body.');
     // Restore puts notes back: old kept panel closes, Restore band gets live mark.
     findById(rendered, 'outcome-undo')!.click();
     for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));

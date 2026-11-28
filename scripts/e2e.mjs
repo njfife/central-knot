@@ -9607,7 +9607,7 @@ async function syncEverythingFlow() {
     const scroll = document.getElementById('settings-scroll'), text = band?.querySelector('.band-text'), mark = band?.querySelector('.row-file-btn');
     const btn = band?.querySelector('#outcome-undo') ?? band?.querySelector('.band-dismiss');
     return {
-      firstInScroll: scroll?.firstElementChild === panel,
+      betweenBandAndScroll: !!(band && panel && scroll && band.parentElement?.nextElementSibling === panel && panel.nextElementSibling === scroll),
       underBand: !!(band && panel && panel.getBoundingClientRect().top >= band.getBoundingClientRect().bottom - 1),
       markId: mark?.id ?? '',
       markNoTaller: !!(mark && btn && mark.getBoundingClientRect().height <= btn.getBoundingClientRect().height),
@@ -9617,8 +9617,8 @@ async function syncEverythingFlow() {
     };
   })()`);
   const add860 = await addBandCheck();
-  same('at 860, Settings Add band marks notes and opens its current text first in the scroll under the band, nothing cut off',
-    [add860.firstInScroll, add860.underBand, add860.markId, add860.markNoTaller, add860.now, add860.text.includes('Take notes.'), await b.run(CUT_OFF)],
+  same('at 860, Settings Add band marks notes and opens its current text directly under the band above the scroll, nothing cut off',
+    [add860.betweenBandAndScroll, add860.underBand, add860.markId, add860.markNoTaller, add860.now, add860.text.includes('Take notes.'), await b.run(CUT_OFF)],
     [true, true, 'file-skills-notes-band', true, ['current version'], true, []]);
   await b.shot('band-marks-settings-add-860-light');
   await sizeTo(b, 1316, 819);
@@ -9680,8 +9680,8 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Tidy up.'); tries++) await wait(100);
   await b.settle();
   const undoKept = await addBandCheck();
-  same('one-item Settings Undo band’s mark opens tidy’s kept version first in the scroll under the band, nothing cut off',
-    [undoKept.firstInScroll, undoKept.underBand, undoKept.now, undoKept.text.includes('Tidy up.'), await b.run(CUT_OFF)],
+  same('one-item Settings Undo band’s mark opens tidy’s kept version directly under the band above the scroll, nothing cut off',
+    [undoKept.betweenBandAndScroll, undoKept.underBand, undoKept.now, undoKept.text.includes('Tidy up.'), await b.run(CUT_OFF)],
     [true, true, ['out of Central Knot', 'last version kept'], true, []]);
   await b.shot('band-marks-settings-undo-kept-860-light');
   await sizeTo(b, 1316, 819);
@@ -9703,7 +9703,7 @@ async function syncEverythingFlow() {
   await b.click('#file-skills-tidy-band');
   for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Tidy up.'); tries++) await wait(100);
   const restoredBand = await addBandCheck();
-  same('one-item Restore band’s mark opens tidy’s current version first in the scroll', [restoredBand.firstInScroll, restoredBand.now, restoredBand.text.includes('Tidy up.')], [true, ['current version'], true]);
+  same('one-item Restore band’s mark opens tidy’s current version directly under the band above the scroll', [restoredBand.betweenBandAndScroll, restoredBand.now, restoredBand.text.includes('Tidy up.')], [true, ['current version'], true]);
   await b.click('#outcome-dismiss');
   await b.settle();
   same('closing Settings Restore band closes its open panel', [await b.exists('[data-outcome]'), await b.exists('#file-panel-settings')], [false, false]);
@@ -9841,16 +9841,36 @@ async function syncEverythingFlow() {
       false, 3, 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.', 'Restore all 3',
       ['draft,', 'polish', 'triage'], ['draft', 'polish', 'triage'], []]);
   await b.shot('bulk-undo-after-860-light');
+  const scrollBeforeMark = await b.run(`document.getElementById('settings-scroll')?.scrollTop ?? -1`);
   await b.click('[data-outcome] .row-file-btn');
   for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre') ?? '').includes('Draft new.'); tries++) await wait(100);
   await b.settle();
-  same('pressing a band mark opens its kept version first in Settings scroll with nothing cut off',
-    [await b.run(`document.getElementById('settings-scroll')?.firstElementChild?.id`),
-      (await b.text('#file-panel-settings') ?? '').includes('out of Central Knot'),
+  const markOpen = await b.run(`(() => {
+    const band = document.querySelector('[data-outcome]'), panel = document.getElementById('file-panel-settings');
+    const scroll = document.getElementById('settings-scroll'), homeHead = document.getElementById('settings-home');
+    const panelRect = panel?.getBoundingClientRect(), homeRect = homeHead?.getBoundingClientRect(), scrollRect = scroll?.getBoundingClientRect();
+    return {
+      betweenBandAndScroll: !!(band && panel && scroll && band.parentElement?.nextElementSibling === panel && panel.nextElementSibling === scroll),
+      scrollTop: scroll?.scrollTop ?? -1,
+      thisHomeInView: !!(panelRect && homeRect && scrollRect && homeRect.top >= panelRect.bottom - 1 && homeRect.bottom <= scrollRect.bottom + 1),
+    };
+  })()`);
+  await b.shot('bulk-undo-mark-860-light');
+  await b.press('Escape');
+  await b.settle();
+  const scrollAfterClose = await b.run(`document.getElementById('settings-scroll')?.scrollTop ?? -1`);
+  same('pressing a Settings band mark opens its kept version directly under the band without moving Settings scroll, keeps THIS HOME in view, and keeps scroll position after closing',
+    [scrollBeforeMark > 0, markOpen.betweenBandAndScroll, markOpen.scrollTop === scrollBeforeMark, markOpen.thisHomeInView,
+      await b.exists('#file-panel-settings'), scrollAfterClose === scrollBeforeMark, await b.run(CUT_OFF)],
+    [true, true, true, true, false, true, []]);
+  await b.click('[data-outcome] .row-file-btn');
+  for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre') ?? '').includes('Draft new.'); tries++) await wait(100);
+  await b.settle();
+  same('reopened band mark shows draft’s kept version with nothing cut off',
+    [(await b.text('#file-panel-settings') ?? '').includes('out of Central Knot'),
       (await b.text('#file-panel-settings pre') ?? '').includes('Draft new.'),
       await b.run(CUT_OFF)],
-    ['file-panel-settings', true, true, []]);
-  await b.shot('bulk-undo-mark-860-light');
+    [true, true, []]);
   await b.click('#outcome-undo');
   for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').endsWith('are back in Central Knot.'); tries++) await wait(100);
   await b.settle();
@@ -10284,7 +10304,7 @@ async function firstSetupFlow() {
         /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await p.text('#walkthrough .band-text'),
         await p.text('[data-outcome] .band-text'), await p.text('[data-outcome] #outcome-undo')],
       [text('plug-bulk', 'Older Copilot copy.'), text('z-bulk', 'Z older Copilot.'), false, false, 'No found item waits for a choice of copy now.',
-        'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before.', 'Restore all 2']);
+        'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.', 'Restore all 2']);
     await p.click('#outcome-undo');
     for (let tries = 0; tries < 60 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.'); tries++) await wait(100);
     await p.settle();

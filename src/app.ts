@@ -1402,14 +1402,20 @@ function dismissTakenBack(taken: Set<string>) {
 export function choiceUndoAct(choices: BulkChoices): Outcome['act'] | undefined {
   const { home, history } = state;
   if (!home || !history.data) return undefined;
-  const about = entriesNow(home), allRows = choices.groups.flatMap(({ kind, names }) => [...names.values()].map(name => ({ kind, name })));
+  const about = entriesNow(home);
+  const allRows = choices.groups.flatMap(({ kind, names }) => [...names.values()].map(name => ({ kind, name })));
   const takes = choices.groups.flatMap(({ kind, names }) => [...names].flatMap(([id, name]) => {
     const past = history.data!.find(event => event.id === id);
     return past && canUndoBatch(past, about, 'chosen') ? [rowNames([{ kind, name }], allRows)[0]!] : [];
   }));
   if (!takes.length) return undefined;
-  const title = `${choiceUndoWords(takes, true)}${choices.pluginSwitched ? ' Plugin switches turned on with this press stay on.' : ''}`;
-  return { label: takes.length === 1 ? 'Undo' : `Undo all ${takes.length}`, id: 'outcome-undo', title, run: () => void undoBatch(choices.groups, false, 'chosen') };
+  const title = choiceUndoWords(takes, true, false, !!choices.pluginSwitched);
+  return {
+    label: takes.length === 1 ? 'Undo' : `Undo all ${takes.length}`,
+    id: 'outcome-undo',
+    title,
+    run: () => void undoBatch(choices.groups, false, 'chosen', !!choices.pluginSwitched),
+  };
 }
 
 /**
@@ -1419,10 +1425,14 @@ export function choiceUndoAct(choices: BulkChoices): Outcome['act'] | undefined 
  */
 export const undoAdded = (kind: PageKind, names: Map<string, string>, putBack = false) => undoBatch([{ kind, names }], putBack, 'added');
 
-const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchUndo) => busy(putBack ? 'Restoring…' : 'Undoing…', async page => {
-  const visit = state.visit, home = state.home!.home, chosen = mode === 'chosen', ran = [];
+const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchUndo, pluginSwitched = false) => busy(putBack ? 'Restoring…' : 'Undoing…', async page => {
+  const visit = state.visit;
+  const home = state.home!.home;
+  const chosen = mode === 'chosen';
+  const ran = [];
   for (const { kind, names } of groups) {
-    ran.push({ kind, names, result: received(await api().undoAdded(kind, [...names.keys()], home, putBack, mode)) });
+    const result = received(await api().undoAdded(kind, [...names.keys()], home, putBack, mode));
+    ran.push({ kind, names, result });
   }
   const view = await api().refresh();
   await putHistory();
@@ -1438,7 +1448,8 @@ const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchU
     const failed = new Set(result.results.filter(keptBack).map(entry => entry.item.toLowerCase()));
     return result.undid.map(({ id }) => ({ name: label(kind, names.get(id) ?? id), clean: !failed.has((names.get(id) ?? id).toLowerCase()) }));
   });
-  const done = undidRows.map(row => row.name), clean = chosen ? undidRows.filter(row => row.clean).map(row => row.name) : done;
+  const done = undidRows.map(row => row.name);
+  const clean = chosen ? undidRows.filter(row => row.clean).map(row => row.name) : done;
   const passed = ran.flatMap(({ kind, names, result }) => result.passed.map(each => ({ item: label(kind, names.get(each.id) ?? each.id), why: each.why })));
   const stops = ran.flatMap(({ kind, result }): [PageKind, string][] => (result.stopped ? [[kind, result.stopped]] : []));
   const notDone = ran.flatMap(({ kind, result }): [PageKind, string][] => result.results.filter(keptBack)
@@ -1448,14 +1459,26 @@ const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchU
   const reasons = chosen ? [...saidByKind(stops, ran.length > 1), ...saidByKind(notDone, ran.length > 1)] : [];
   const text = !chosen && stops.length ? `${undoneAddedWords([], [], putBack)} ${stops[0]![1]}`
     : !chosen ? [undoneAddedWords(done, passed, putBack), ...notDone.map(([, message]) => message)].join(' ')
-    : undoneAddedWords(clean, passed, putBack, mode, page === 'settings', done.length > clean.length);
+    : undoneAddedWords(clean, passed, putBack, mode, page === 'settings', done.length > clean.length, pluginSwitched);
   const act = !putBack && back.length ? {
-    label: chosen && done.length > 1 ? `Restore all ${done.length}` : 'Restore', id: 'outcome-undo', run: () => void undoBatch(back, true, mode),
+    label: chosen && done.length > 1 ? `Restore all ${done.length}` : 'Restore',
+    id: 'outcome-undo',
+    run: () => void undoBatch(back, true, mode),
     ...(chosen ? { title: `Put ${andList(done)} back in Central Knot as ${done.length === 1 ? 'it was' : 'they were'}` } : {}),
   } : undefined;
   if (chosen && act) focusAfterBusy = 'outcome-undo';
-  tellWritten({ page, items: rowNames(allRows), ...(rows.length === allRows.length ? { rows } : {}), band: true, ...(page === 'settings' || !chosen ? { settingsBand: true } : {}), ...(chosen && act ? { stays: true } : {}),
-    warn: stops.length + passed.length + notDone.length > 0, text, ...(reasons.length ? { reasons } : {}), act }, ran.flatMap(({ result }) => result.reloads), done.length > 0);
+  tellWritten({
+    page,
+    items: rowNames(allRows),
+    ...(rows.length === allRows.length ? { rows } : {}),
+    band: true,
+    ...(page === 'settings' || !chosen ? { settingsBand: true } : {}),
+    ...(chosen && act ? { stays: true } : {}),
+    warn: stops.length + passed.length + notDone.length > 0,
+    text,
+    ...(reasons.length ? { reasons } : {}),
+    act,
+  }, ran.flatMap(({ result }) => result.reloads), done.length > 0);
 });
 
 /** The taken-out list's Add on Settings (settingspage.ts): the Library row's own Add (matrix.ts turnOnRow). */

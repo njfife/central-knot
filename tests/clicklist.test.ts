@@ -2534,7 +2534,8 @@ test('Walkthrough Use the latest for the rest replaces the History hover, keeps 
   await settled();
   assert.deepEqual(undoCalls[0], ['skills', ['ch-draft', 'ch-second'], '/home', false, 'chosen']);
   const drawnRestore = findById(listResult()[0], 'outcome-undo');
-  assert.deepEqual([app.outcome?.stays, textOf(drawnRestore)], [true, 'Restore all 2']);
+  assert.deepEqual([app.outcome?.text, app.outcome?.stays, textOf(drawnRestore)],
+    ['draft and second are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.', true, 'Restore all 2']);
   const afterUndoWalk = textOf(walkthroughBand(['skills'], () => null));
   assert.equal(afterUndoWalk.includes('Every item has a copy chosen.'), false);
   assert.ok(afterUndoWalk.includes('No found item waits for a choice of copy now.'));

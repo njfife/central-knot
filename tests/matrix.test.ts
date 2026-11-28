@@ -681,7 +681,7 @@ test('Library header result for a single item keeps its bold name with no file m
     app.outcome = { page: 'history', item: 'alpha', rows: [{ kind: 'skills', key: 'alpha' }], band: true, text: 'alpha: alpha is now current.' };
     const markEl = document.createElement('button') as unknown as HTMLElement;
     markEl.className = 'row-file-btn';
-    const band = outcomeBand(undefined, false, markEl) as unknown as FakeNode;
+    const band = outcomeBand(undefined, false, new Map([['alpha', { mark: markEl }]])) as unknown as FakeNode;
     assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'alpha: alpha is now current.');
     assert.equal(findAll(band, el => el.classList.contains('row-file-btn')).length, 1);
     assert.equal(textOf(findNode(band, el => el.classList.contains('band-name-mark'))), 'alpha:');
