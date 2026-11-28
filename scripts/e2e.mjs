@@ -19602,7 +19602,8 @@ async function libraryFlow() {
   const scrolled860 = await o.run(`({ scrollTop: document.getElementById('history-scroll').scrollTop, top: Math.round(document.querySelector('.history-toolbar').getBoundingClientRect().top) })`);
   await historyShot('history-find-scrolled-860-light', 'light');
   same('at 860 with sidebar open, History Find and Keep sit on one row, nothing cut off, and stay pinned while the list scrolls',
-    [bar860.oneRow, scrolled860.scrollTop > 0, scrolled860.top === bar860.top, await o.run(CUT_OFF)], [true, true, true, []]);
+    [bar860.oneRow, await o.run(`document.getElementById('history-find')?.placeholder`), scrolled860.scrollTop > 0, scrolled860.top === bar860.top, await o.run(CUT_OFF)],
+    [true, 'Find by item name', true, true, []]);
   await hFind('legacy');
   const narrowed860 = await barFit();
   const legacyNames = await o.all('.history-row .history-what strong', 'e.textContent');

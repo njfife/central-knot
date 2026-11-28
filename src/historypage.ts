@@ -321,7 +321,7 @@ export function historyPage() {
   }
   const bar = historyWindowControl(
     h('label.find', {}, icon('search', 16, 'find-glyph'),
-      findInput({ id: 'history-find', label: 'Find in History by name', value: find, onInput: text => setFind(text), onKeydown: event => {
+      findInput({ id: 'history-find', label: 'Find in History by name', placeholder: 'Find by item name', value: find, onInput: text => setFind(text), onKeydown: event => {
         if (event.key !== 'Escape' || !find) return;
         event.preventDefault();
         setFind('', true);
@@ -338,7 +338,7 @@ export function historyPage() {
     const about = rowAbout(event, choices.length > 0);
     const heading = index === 0 || day(listed[index - 1].at) !== day(event.at) ? h('li.history-day', { role: 'presentation' }, day(event.at)) : null;
     // The newest row, made by a click just now, gets the same brief highlight the tables use.
-    const fresh = index === 0 && Date.now() - Date.parse(event.at) < 8000;
+    const fresh = event.id === ordered[0]?.id && Date.now() - Date.parse(event.at) < 8000;
     const managed = event.kind === 'managing' && event.managing && latestManage(event.managing.tool) === event.id ? managingRow(event) : undefined;
     // The row its file is open under holds its panel, after See change's, and is marked as a table's is (.file-anchored).
     const panel = file && marks.includes(file.mark) ? file.panel : null, away = gone(event);

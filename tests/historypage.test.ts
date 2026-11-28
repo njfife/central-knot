@@ -383,8 +383,9 @@ test('History Find narrows by item name across days, clears on Escape/Clear/Clea
   state.busy = undefined;
   state.outcome = undefined;
   state.home = makeHome(six, six);
-  const now = Date.now(), dayMs = 86_400_000;
-  const atOffset = (daysAgo: number, mins: number) => new Date(now - daysAgo * dayMs - mins * 60_000).toISOString();
+  const today = new Date();
+  const atOffset = (daysAgo: number, mins: number) =>
+    new Date(new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysAgo, 12, 0, 0).getTime() - mins * 60_000).toISOString();
   const versions = ['w', 'x', 'y', 'p'].map(hash => ({ hash, at: atOffset(0, 10), from: { how: 'edited' as const, harness: 'codex-cli' as HarnessId } }));
   state.home.snapshots = [{ harness: 'pi-cli', cliVersion: '1.0', skills: [] }] as unknown as HomeView['snapshots'];
   state.home.skills = {
@@ -419,6 +420,7 @@ test('History Find narrows by item name across days, clears on Escape/Clear/Clea
 
   // Example 1: 40 entries, 6 for legacy-skill; case-insensitive name-only match hides days with none and computes times on filtered rows.
   let page = draw();
+  assert.equal(findById(page, 'history-find')?.attrs.placeholder, 'Find by item name');
   const whenOf = (root: FakeNode, id: string) => textOf(findNode(findById(root, `history-row-${id}`), el => el.classList.contains('history-when')));
   const d3Time = whenOf(page, 'leg-d3-b');
   assert.notEqual(d3Time, whenOf(page, 'd0-7'));
@@ -488,4 +490,30 @@ test('History Find narrows by item name across days, clears on Escape/Clear/Clea
   assert.deepEqual([rowsIn(page).length, (findById(page, 'history-find') as unknown as { value?: string })?.value], [41, '']);
   onRestore = undefined;
   state.outcome = undefined;
+});
+
+test('History Find does not flash an older row brought to index 0, while keeping .row-flash on the actual newest entry', () => {
+  forgetHistoryFolds();
+  state.page = 'history';
+  state.busy = undefined;
+  state.outcome = undefined;
+  state.home = makeHome(six, six);
+  const now = Date.now();
+  const recent = (id: string, item: string, msAgo: number): HistoryEvent => ({
+    id, at: new Date(now - msAgo).toISOString(), key: item, of: 'skill', item, kind: 'on', cause: 'switch',
+    version: 'w', losers: [{ tool: 'codex-cli', hash: '' }], orderProved: true,
+  });
+  state.history.state = 'ready';
+  state.history.data = [recent('older-ev', 'older-skill', 2000), recent('newest-ev', 'newest-skill', 1000)];
+  const type = (value: string) => {
+    (findById(rendered, 'history-find') as FakeNode & { oninput?: (e: unknown) => void }).oninput?.({ target: { value } });
+    return rendered!;
+  };
+  let page = draw();
+  assert.deepEqual([findById(page, 'history-row-newest-ev')?.classList.contains('row-flash'), findById(page, 'history-row-older-ev')?.classList.contains('row-flash')], [true, false]);
+  page = type('older');
+  assert.equal(findById(page, 'history-row-older-ev')?.classList.contains('row-flash'), false);
+  page = type('newest');
+  assert.equal(findById(page, 'history-row-newest-ev')?.classList.contains('row-flash'), true);
+  forgetHistoryFolds();
 });
