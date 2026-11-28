@@ -1055,3 +1055,25 @@ test('An opened plugin agent row in the Library has no Show its agent file link;
   tree = libraryTable() as unknown as FakeNode;
   assert.equal(textOf(findById(tree, `pfile-${skillRowId}`)), 'Show its SKILL.md');
 });
+
+test('A taken-in notice gives only a count in the header line and lists every name in the notices card', () => {
+  const names = Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`);
+  const home = makeFiveToolHome(names.map(name => makeFact(name, { on: true })), Object.fromEntries(names.map(name => [name, makeItem(name, true)])));
+  home.home = '/taken-in-header-unit';
+  home.skills.notices = [{ kind: 'taken-in', items: names, keys: names, from: ['claude-cli'], history: 'take-14', histories: names.map(name => `h-${name}`) }];
+  state.home = home;
+  Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 32, shownWhole: undefined, outcome: undefined });
+  openKind('all');
+  libraryTable();
+  const folded = headerNotices(false);
+  const foldedText = textOf(findNode(folded?.lines, el => el.className.split(/\s+/).includes('notice-text'))).replace(/ · .*$/, '');
+  assert.equal(foldedText, 'Synchronize everything took in 14 skills, found in Claude Code.');
+  assert.equal(names.some(name => foldedText.includes(name)), false);
+  (folded!.control as unknown as FakeNode).click();
+  const opened = headerNotices(false);
+  const cardText = textOf(findNode(opened?.lines, el => el.className.split(/\s+/).includes('notice-text'))).replace(/ · .*$/, '');
+  assert.equal(opened?.card, true);
+  assert.equal(names.every(name => cardText.includes(name)), true);
+  assert.match(cardText, /History can undo each\.$/);
+  state.shownWhole = undefined;
+});

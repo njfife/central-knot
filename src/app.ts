@@ -1077,10 +1077,10 @@ export async function runSwitches(ops: PluginOp[], undo = false, turnsIn: TurnUn
 }
 
 /**
- * What a read found, naming only the kinds a tool in that home can hold ("Read 1 skill and 0 MCP servers from pi-only."),
- * or that it found no tools at all. `from` names the home, for the status bar. "Nothing changed" means nothing was written.
+ * What a read found, naming only the kinds a tool in that home can hold ("Read 1 skill and 0 MCP servers."),
+ * or that it found no tools at all. "Nothing changed" means nothing was written.
  */
-function readFound(view: HomeView, from?: string): string {
+function readFound(view: HomeView): string {
   if (!view.sync.managed.length) return noToolManagedSentence(view);
   // A plugin's items count as the pages list them.
   const found = { skills: view.skills.items.length + pluginItemCount(view, 'skills'), mcp: view.mcp.items.length + pluginItemCount(view, 'mcp'), agents: view.agents.items.length + pluginItemCount(view, 'agents') };
@@ -1090,7 +1090,7 @@ function readFound(view: HomeView, from?: string): string {
   // earlier read's notice (matrix.ts noticesKept): side by side, the two would read as a contradiction.
   const caught = caughtUpNames(view).items.length > 0;
   const told = [view.skills.notices, view.mcp.notices, view.agents.notices].some(notices => notices.length > 0);
-  return `Read ${andList(counts)}${from ? ` from ${from}` : ''}.${caught || told || noticesKept() ? '' : ' Nothing changed.'}`;
+  return `Read ${andList(counts)}.${caught || told || noticesKept() ? '' : ' Nothing changed.'}`;
 }
 
 /**
@@ -1099,9 +1099,6 @@ function readFound(view: HomeView, from?: string): string {
  */
 const openedText = (view: HomeView) => [view.tookOver,
   !view.skills.items.length && !view.mcp.items.length && !view.agents.items.length ? `Opened ${view.label}.` : `Opened ${view.label}. ${readFound(view)}`].filter(Boolean).join(' ');
-
-/** A read said in the status bar: what it found, and in which home. */
-const readSummary = (view: HomeView) => readFound(view, view.label);
 
 /**
  * The kinds the open home's tools can hold, as a sentence names them: "skills, MCP servers and agents", or, for `one` of
@@ -1144,7 +1141,7 @@ export const startHome = () => busy('Reading skills, MCP servers and agents…',
   const practiceNote = view?.mode === 'fixture' && practiceNoteOpen();
   if (!view) { announce(''); return; }
   const taken = accept(view);
-  if (practiceNote) announce(readSummary(taken), true);
+  if (practiceNote) announce(readFound(taken), true);
   else tell({ page: state.page, carry: true, text: openedText(taken) });
 });
 
@@ -1162,7 +1159,7 @@ export async function readAgain() {
     resetHookSources(true);
     state.skillsResult = undefined;
     // Said first, so a page that leaves (setHome) adds its reason after what was read.
-    setHome(view, { reload: false, say: taken => announce(readSummary(taken)) });
+    setHome(view, { reload: false, say: taken => announce(readFound(taken)) });
     read = true;
   });
   // Only a new read goes on to the page's own data: after a failure its message stays, and the page keeps what it showed.

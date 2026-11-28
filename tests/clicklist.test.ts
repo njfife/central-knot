@@ -535,13 +535,13 @@ test('Refresh beside a notice an earlier read drew says what it read and stops t
   const noticeDrawn = () => textOf(headerNotices(false)?.lines).includes('notes was deleted in Copilot CLI');
   assert.equal(noticeDrawn(), true);
   await readAgain();
-  assert.deepEqual([app.said.text, noticeDrawn()], ['Read 1 skill, 0 MCP servers and 0 agents from Practice.', true]);
+  assert.deepEqual([app.said.text, noticeDrawn()], ['Read 1 skill, 0 MCP servers and 0 agents.', true]);
   // Dismissed by its ×, or by its Undo, which History offers too, where the list isn't drawn again before the next Refresh.
   // (The tests after this one bring the same notice again.)
   app.dismissed.add('deletion');
   t.after(() => app.dismissed.delete('deletion'));
   await readAgain();
-  assert.deepEqual([app.said.text, noticeDrawn()], ['Read 1 skill, 0 MCP servers and 0 agents from Practice. Nothing changed.', false]);
+  assert.deepEqual([app.said.text, noticeDrawn()], ['Read 1 skill, 0 MCP servers and 0 agents. Nothing changed.', false]);
 });
 
 test('Another home opened from beside the last home’s notice says "Nothing changed": that notice goes with its home', async t => {

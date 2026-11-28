@@ -91,7 +91,7 @@ const homeHelp: Record<HomeMode, string> = {
 function homeRow(mode: HomeMode, label: string, glyph: IconName) {
   const current = state.home?.mode === mode;
   // A chosen folder shows its own name; choosing again picks another.
-  const shown = mode === 'custom' && current && state.home ? `${state.home.home.split('/').filter(Boolean).pop() ?? 'Folder'} (folder)` : label;
+  const shown = mode === 'custom' && current && state.home ? state.home.label : label;
   return h('button.home-row', {
     type: 'button', id: `home-${mode}`, 'data-home': mode, 'aria-current': current ? 'true' : undefined, 'aria-label': `Home: ${shown}`, title: mode === 'custom' && current ? `Home: ${state.home!.home}\nClick to choose another folder.` : `Home: ${homeHelp[mode]}`,
     disabled: !!acting(), ...whyOff(acting()), onclick: () => void loadHome(mode),
