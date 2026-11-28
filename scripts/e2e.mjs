@@ -9611,11 +9611,13 @@ async function syncEverythingFlow() {
   if (await b.exists('#outcome-dismiss')) await b.click('#outcome-dismiss');
   const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000), tenMinAgo = new Date(Date.now() - 600_000);
   const stamp = (paths, at) => { for (const path of paths) utimesSync(path, at, at); };
+  await b.click('#sync-switch');
+  for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'false'; tries++) await wait(100);
   stamp([join(uClaude, 'review'), join(uClaude, 'review/SKILL.md')], twoHoursAgo);
   stamp([join(uCodex, 'review'), join(uCodex, 'review/SKILL.md')], tenMinAgo);
   stamp([skill(uClaude, 'triage', text('triage', 'Triage first.')), join(uClaude, 'triage/SKILL.md')], twoHoursAgo);
   stamp([skill(uCodex, 'triage', text('triage', 'Triage latest.')), join(uCodex, 'triage/SKILL.md')], tenMinAgo);
-  await b.click('#header-refresh');
+  await b.click('#sync-switch');
   for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '2 found items wait for your choice of copy.'; tries++) await wait(100);
   await b.settle();
   await withSidebarOpen(b, ...SMALLEST, async () => {
@@ -9691,10 +9693,12 @@ async function syncEverythingFlow() {
       [text('review', 'Review gently.'), true, '1 found item waits for your choice of copy.', 'setting-waiting-toggle']);
   });
   // Rule off + Use the latest copy for all 2: both taken in with their latest copies, list goes, Settings' band says so.
+  await b.click('#sync-everything-on');
+  for (let tries = 0; tries < 40 && await uRuleOn() !== 'false'; tries++) await wait(100);
   stamp([skill(uClaude, 'polish', text('polish', 'Polish old.')), join(uClaude, 'polish/SKILL.md')], twoHoursAgo);
   stamp([skill(uCodex, 'polish', text('polish', 'Polish new.')), join(uCodex, 'polish/SKILL.md')], tenMinAgo);
-  await b.click('#sync-everything-on');
-  for (let tries = 0; tries < 80 && (await uRuleOn() !== 'false' || await b.text('#setting-waiting-toggle') !== '2 found items wait for your choice of copy.'); tries++) await wait(100);
+  await b.click('#header-refresh');
+  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '2 found items wait for your choice of copy.'; tries++) await wait(100);
   await b.settle();
   same('with the rule off, waiting fold still lists both items and offers Use the latest copy for all 2',
     [await uRuleOn(), await b.text('#setting-waiting-toggle'), await b.text('#setting-waiting-latest')],
