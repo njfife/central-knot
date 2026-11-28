@@ -19579,6 +19579,75 @@ async function libraryFlow() {
   const latestUnmanaged = await o.run(`(() => { const row = [...document.querySelectorAll('.history-row')].find(el => el.querySelector('.history-what strong')?.textContent === 'bench-runner'); return { about: row?.querySelector('.history-about')?.textContent?.trim(), act: row?.querySelector('.history-actions button')?.textContent?.trim() }; })()`);
   same('with OpenCode not managed, History entry omits OpenCode reads it too',
     [latestUnmanaged.about, latestUnmanaged.act], ['Turned on in Claude Code; kept out of every other tool.', 'Undo']);
+  // History Find bar: Find at left, Keep history for at right on one row at 860 (sidebar open) and 1316, staying pinned while
+  // the list scrolls; narrows live, Escape/Clear/Clear Find keep focus in the box, leaving History clears it; shots at 860 light and 1316 dark.
+  const hFind = async text => { await o.run(`(() => { const i = document.getElementById('history-find'); i.focus(); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await o.settle(); };
+  const barFit = () => o.run(`(() => {
+    const bar = document.querySelector('.history-toolbar'), box = bar?.querySelector('.find')?.getBoundingClientRect();
+    const keep = bar?.querySelector('.history-keep-row')?.getBoundingClientRect(), cnt = bar?.querySelector('#history-find-count')?.getBoundingClientRect();
+    const br = bar?.getBoundingClientRect();
+    return {
+      oneRow: !!(br && box && keep && br.height <= 52 && Math.abs(box.top - keep.top) <= 4 && box.right < keep.left),
+      countInline: !cnt || (!!box && !!keep && cnt.left >= box.right && cnt.right <= keep.left && Math.abs(cnt.top + cnt.height / 2 - (box.top + box.height / 2)) <= 4),
+      top: Math.round(br?.top ?? -1),
+      total: document.querySelectorAll('.history-row').length,
+    };
+  })()`);
+  await sizeTo(o, ...SMALLEST);
+  await sidebarOpen();
+  await o.run(`document.getElementById('history-scroll').scrollTop = 0; document.activeElement?.blur?.()`);
+  const bar860 = await barFit();
+  await historyShot('history-find-bar-860-light', 'light');
+  await o.run(`document.getElementById('history-scroll').scrollTop = 260`);
+  const scrolled860 = await o.run(`({ scrollTop: document.getElementById('history-scroll').scrollTop, top: Math.round(document.querySelector('.history-toolbar').getBoundingClientRect().top) })`);
+  await historyShot('history-find-scrolled-860-light', 'light');
+  same('at 860 with sidebar open, History Find and Keep sit on one row, nothing cut off, and stay pinned while the list scrolls',
+    [bar860.oneRow, scrolled860.scrollTop > 0, scrolled860.top === bar860.top, await o.run(CUT_OFF)], [true, true, true, []]);
+  await hFind('legacy');
+  const narrowed860 = await barFit();
+  const legacyNames = await o.all('.history-row .history-what strong', 'e.textContent');
+  same('at 860, History Find narrows to legacy rows with inline count and nothing cut off',
+    [narrowed860.oneRow, narrowed860.countInline, legacyNames.length > 0 && legacyNames.length < bar860.total && legacyNames.every(n => /legacy/i.test(n)),
+      await o.text('#history-find-count'), await o.run(CUT_OFF)],
+    [true, true, true, `${legacyNames.length} of ${bar860.total}`, []]);
+  await historyShot('history-find-narrowed-860-light', 'light');
+  await o.run(`document.getElementById('history-find').focus()`);
+  await o.press('Escape');
+  await o.settle();
+  const afterEsc = [await o.run(`document.getElementById('history-find')?.value`), (await barFit()).total, await o.run(`document.activeElement?.id`)];
+  await hFind('legacy');
+  await o.click('#history-find-clear');
+  const afterClear = [await o.run(`document.getElementById('history-find')?.value`), (await barFit()).total, await o.run(`document.activeElement?.id`)];
+  await hFind('zzz');
+  const empty860 = await barFit();
+  same('at 860, Escape and Clear restore the list and keep focus in Find, and zzz shows Nothing matches with Clear Find without clipping',
+    [afterEsc, afterClear, empty860.oneRow, empty860.countInline, await o.text('.empty-title'), await o.text('#history-find-clear-empty'), await o.run(CUT_OFF)],
+    [['', bar860.total, 'history-find'], ['', bar860.total, 'history-find'], true, true, 'Nothing matches', 'Clear Find', []]);
+  await historyShot('history-find-empty-860-light', 'light');
+  await o.click('#history-find-clear-empty');
+  same('Clear Find restores the list and focuses Find', [await o.run(`document.getElementById('history-find')?.value`), (await barFit()).total, await o.run(`document.activeElement?.id`)],
+    ['', bar860.total, 'history-find']);
+  await hFind('legacy');
+  await o.click('#nav-overview');
+  await o.click('#nav-history');
+  await until(() => o.exists('#history-find'));
+  same('leaving History and returning clears Find', [await o.run(`document.getElementById('history-find')?.value`), (await barFit()).total], ['', bar860.total]);
+  await sizeTo(o, 1316, 819);
+  await sidebarOpen();
+  await o.run(`document.getElementById('history-scroll').scrollTop = 0; document.activeElement?.blur?.()`);
+  const bar1316 = await barFit();
+  await historyShot('history-find-bar-1316-dark', 'dark');
+  await hFind('legacy');
+  const narrowed1316 = await barFit();
+  await historyShot('history-find-narrowed-1316-dark', 'dark');
+  await hFind('zzz');
+  const empty1316 = await barFit();
+  await historyShot('history-find-empty-1316-dark', 'dark');
+  same('at 1316 with sidebar open, History Find bar, narrowed list and Nothing matches stay on one row without clipping',
+    [bar1316.oneRow, narrowed1316.oneRow, narrowed1316.countInline, empty1316.oneRow, empty1316.countInline, await o.run(CUT_OFF)],
+    [true, true, true, true, true, []]);
+  await o.click('#history-find-clear-empty');
+  await fullSize(o);
   same('no page errors, 14a Off row one-tool checks', o.pageErrors, []);
   await o.quit();
 }

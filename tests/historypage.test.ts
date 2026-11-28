@@ -376,3 +376,116 @@ test('History band after Use names the pressed version choice with Undo, groups 
   state.outcome = undefined;
   forgetHistoryFolds();
 });
+
+test('History Find narrows by item name across days, clears on Escape/Clear/Clear Find, keeps actions working while narrowed, and resets on leave', async () => {
+  forgetHistoryFolds();
+  state.page = 'history';
+  state.busy = undefined;
+  state.outcome = undefined;
+  state.home = makeHome(six, six);
+  const now = Date.now(), dayMs = 86_400_000;
+  const atOffset = (daysAgo: number, mins: number) => new Date(now - daysAgo * dayMs - mins * 60_000).toISOString();
+  const versions = ['w', 'x', 'y', 'p'].map(hash => ({ hash, at: atOffset(0, 10), from: { how: 'edited' as const, harness: 'codex-cli' as HarnessId } }));
+  state.home.snapshots = [{ harness: 'pi-cli', cliVersion: '1.0', skills: [] }] as unknown as HomeView['snapshots'];
+  state.home.skills = {
+    ...state.home.skills,
+    items: [{ key: 'legacy-skill', name: 'legacy-skill', on: true, copies: {}, except: [] }],
+    library: { 'legacy-skill': { key: 'legacy-skill', name: 'legacy-skill', on: true, hash: 'w', versions, except: [], applied: {}, own: {} } },
+  } as unknown as HomeView['skills'];
+  const events: HistoryEvent[] = [];
+  const push = (id: string, item: string, daysAgo: number, mins: number, extra: Partial<HistoryEvent> = {}) =>
+    events.push({ id, at: atOffset(daysAgo, mins), key: item, of: 'skill', item, kind: 'on', cause: 'switch', version: 'w', losers: [{ tool: 'codex-cli', hash: '' }], orderProved: true, ...extra });
+  // 40 entries across 3 days: 6 for legacy-skill (4 today, 0 yesterday, 2 three days ago).
+  for (let i = 0; i < 12; i++) push(`d3-${i}`, `other-old-${i}`, 3, 20 + i);
+  push('leg-d3-a', 'legacy-skill', 3, 130);
+  push('leg-d3-b', 'legacy-skill', 3, 125);
+  for (let i = 0; i < 14; i++) push(`d1-${i}`, `yesterday-item-${i}`, 1, 10 + i);
+  for (let i = 0; i < 8; i++) push(`d0-${i}`, `today-item-${i}`, 0, 30 + i);
+  push('leg-d0-1', 'legacy-skill', 0, 20);
+  push('leg-d0-2', 'legacy-skill', 0, 15);
+  push('leg-clash', 'legacy-skill', 0, 10, { kind: 'conflict', winner: { tool: 'codex-cli', hash: 'w' }, previous: 'p', losers: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'y' }] });
+  push('leg-undo', 'legacy-skill', 0, 5, { kind: 'edit', winner: { tool: 'codex-cli', hash: 'w' }, previous: 'p', losers: [{ tool: 'pi-cli', hash: 'p' }] });
+  state.history.state = 'ready';
+  state.history.data = events;
+
+  const type = (value: string) => {
+    const input = findById(rendered, 'history-find') as (FakeNode & { oninput?: (e: unknown) => void }) | undefined;
+    assert.ok(input, 'expected #history-find');
+    input.oninput?.({ target: { value } });
+    return rendered!;
+  };
+  const rowsIn = (page: FakeNode) => page.querySelectorAll('.history-row');
+  const daysIn = (page: FakeNode) => page.querySelectorAll('.history-day').map(textOf);
+
+  // Example 1: 40 entries, 6 for legacy-skill; case-insensitive name-only match hides days with none and computes times on filtered rows.
+  let page = draw();
+  const whenOf = (root: FakeNode, id: string) => textOf(findNode(findById(root, `history-row-${id}`), el => el.classList.contains('history-when')));
+  const d3Time = whenOf(page, 'leg-d3-b');
+  assert.notEqual(d3Time, whenOf(page, 'd0-7'));
+  assert.equal(rowsIn(page).length, 40);
+  assert.equal(daysIn(page).length, 3);
+  page = type('LEGACY');
+  assert.equal(rowsIn(page).length, 6);
+  assert.equal(textOf(findById(page, 'history-find-count')), '6 of 40');
+  assert.equal(daysIn(page).length, 2);
+  assert.equal(daysIn(page).includes('Yesterday'), false);
+  assert.equal(whenOf(page, 'leg-d3-b'), d3Time);
+  // Does not match sentence text or tool names.
+  assert.equal(rowsIn(type('Turned')).length, 0);
+  assert.equal(rowsIn(type('codex')).length, 0);
+
+  // Example 2: Escape clears and keeps focus in the box; Escape when empty does not preventDefault; Clear button does the same.
+  page = type('legacy');
+  const esc = { key: 'Escape', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  (findById(page, 'history-find') as FakeNode & { onkeydown?: (e: unknown) => void }).onkeydown?.(esc);
+  assert.deepEqual([esc.defaultPrevented, rowsIn(rendered!).length, (findById(rendered!, 'history-find') as unknown as { value?: string })?.value, findById(rendered!, 'history-find-count'), (document.activeElement as unknown as FakeNode)?.attrs.id],
+    [true, 40, '', undefined, 'history-find']);
+  const emptyEsc = { key: 'Escape', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  (findById(rendered!, 'history-find') as FakeNode & { onkeydown?: (e: unknown) => void }).onkeydown?.(emptyEsc);
+  assert.equal(emptyEsc.defaultPrevented, false);
+  page = type('legacy');
+  findById(page, 'history-find-clear')!.click();
+  assert.deepEqual([rowsIn(rendered!).length, (findById(rendered!, 'history-find') as unknown as { value?: string })?.value, (document.activeElement as unknown as FakeNode)?.attrs.id], [40, '', 'history-find']);
+
+  // Example 3: zzz shows Nothing matches with Clear Find; clicking restores whole list.
+  page = type('zzz');
+  assert.deepEqual([rowsIn(page).length, textOf(findById(page, 'history-find-count')), textOf(findNode(page, el => el.classList.contains('empty-title'))), textOf(findNode(page, el => el.classList.contains('empty-body'))), textOf(findById(page, 'history-find-clear-empty'))],
+    [0, '0 of 40', 'Nothing matches', '“zzz”', 'Clear Find']);
+  findById(page, 'history-find-clear-empty')!.click();
+  assert.deepEqual([rowsIn(rendered!).length, (document.activeElement as unknown as FakeNode)?.attrs.id], [40, 'history-find']);
+
+  // Example 4: while narrowed, file mark, kept-versions list, Undo, and band with mark all work, keeping the filter and showing the new matching row.
+  page = type('legacy');
+  findNode(findById(page, 'history-row-leg-d0-1'), el => el.classList.contains('row-file-btn'))!.click();
+  assert.equal(!!findNode(findById(rendered!, 'history-row-leg-d0-1'), el => el.classList.contains('details-file-only')), true);
+  page = openFold(rendered!, 'history-versions-fold-leg-clash');
+  assert.ok(findById(page, 'history-versions-list-leg-clash'));
+  let restored = 0;
+  assert.equal(textOf(findById(page, 'history-leg-undo')), 'Undo');
+  onRestore = () => {
+    restored += 1;
+    state.home!.skills.library['legacy-skill']!.hash = 'p';
+    state.history.data = [
+      ...state.history.data!.map(ev => (ev.id === 'leg-undo' ? { ...ev, undoneBy: 'leg-undone' } : ev)),
+      { id: 'leg-undone', at: atOffset(0, 1), key: 'legacy-skill', of: 'skill', item: 'legacy-skill', kind: 'current', version: 'p', previous: 'w', losers: [{ tool: 'pi-cli', hash: 'w' }], orderProved: true },
+    ];
+    return { results: [], harnessWrites: 1, reloads: [{ tool: 'pi-cli', kind: 'skill', on: true }], made: ['leg-undone'] };
+  };
+  findById(page, 'history-leg-undo')!.onclick?.({ detail: 1, stopPropagation() {} });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  page = draw();
+  assert.equal(restored, 1);
+  assert.ok(findNode(page, el => el.classList.contains('band-done')));
+  findById(page, 'file-skills-legacy-skill-band')!.click();
+  assert.ok(findById(draw(), 'file-panel-history'));
+  assert.equal((findById(rendered!, 'history-find') as unknown as { value?: string })?.value, 'legacy');
+  assert.equal(textOf(findById(rendered!, 'history-find-count')), '7 of 41');
+  assert.equal(rowsIn(rendered!)[0]?.attrs.id, 'history-row-leg-undone');
+
+  // Example 5: leaving History resets Find so returning shows the whole list.
+  forgetHistoryFolds();
+  page = draw();
+  assert.deepEqual([rowsIn(page).length, (findById(page, 'history-find') as unknown as { value?: string })?.value], [41, '']);
+  onRestore = undefined;
+  state.outcome = undefined;
+});
