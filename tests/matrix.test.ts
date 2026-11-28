@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dayWords, DAY_MS } from '../src/model.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
-import type { RowOrder } from '../src/itemrow.ts';
+import { pin, type RowOrder } from '../src/itemrow.ts';
 import { reloadAdvice } from '../src/reload.ts';
 import type { Outcome } from '../src/app.ts';
 import { pluginLink } from '../src/sourcelink.ts';
@@ -24,7 +24,7 @@ const { dispatch } = installDom({
 Object.assign(globalThis, { Node: class { static [Symbol.hasInstance](x: unknown) { return !!x && typeof x === 'object' && 'tag' in x; } } });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first, before matrix.ts.
 await import('../src/settingspage.ts');
-const { oweHomeRead, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
+const { drawPage, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
@@ -495,7 +495,11 @@ function makeHome(homePath: string, skills: Record<string, unknown>[], library: 
 }
 
 const fromSelect = (tree: unknown, value: string) => {
-  const select = findById(tree, 'item-from') as (FakeNode & { onchange?: (event: unknown) => void }) | undefined;
+  let select = findById(tree, 'item-from') as (FakeNode & { onchange?: (event: unknown) => void }) | undefined;
+  if (!select) {
+    (findById(tree, 'library-filter') as FakeNode | undefined)?.click();
+    select = findById(libraryTable(), 'item-from') as (FakeNode & { onchange?: (event: unknown) => void }) | undefined;
+  }
   assert.ok(select?.onchange, 'From select is drawn');
   select.onchange({ target: { value } });
 };
@@ -664,6 +668,371 @@ test('openKind with a key not yet in state.home awaits the owed home read and op
     assert.equal(findById(missing, 'open-skills-from-plugin'), undefined, 'From: Your own stays untouched when the owed read does not hold the requested row');
   } finally {
     nextRefresh = undefined;
+  }
+});
+
+const markupOf = (node: unknown): unknown => {
+  if (typeof node === 'string') return node;
+  if (!node || typeof node !== 'object') return null;
+  const el = node as FakeNode & { value?: string };
+  const attrs = Object.fromEntries(Object.entries(el.attrs).sort(([a], [b]) => a.localeCompare(b)));
+  if (el.tag === 'option' && el.value !== undefined) attrs.value = el.value;
+  const cls = el.className.trim();
+  const minWidth = typeof el.style?.minWidth === 'string' && el.style.minWidth ? el.style.minWidth : undefined;
+  return {
+    tag: el.tag,
+    ...(cls ? { class: cls } : {}),
+    ...(Object.keys(attrs).length ? { attrs } : {}),
+    ...(minWidth ? { minWidth } : {}),
+    children: (el.children ?? []).map(markupOf).filter(child => child !== null && child !== ''),
+  };
+};
+
+test('Library toolbar groups controls, keeps Put in order in words at held width, uses short waiting, hides Copies differ at 0 while holding its visit room, and leaves tool tab bar identical to next', () => {
+  const { onSkill, library } = installFiveToolFixture();
+  const differing = makeFact('clash', {
+    copies: { 'claude-cli': makeCopy('clash', 'h1'), 'copilot-cli': makeCopy('clash', 'h2') },
+    takeInAnswers: { click: { wait: 'choice' }, rule: { wait: 'choice' } },
+  });
+  const waitingSkill = makeFact('waiter', {
+    on: true,
+    copies: { 'claude-cli': makeCopy('waiter') },
+    plan: { orderProved: true, keep: [], write: ['copilot-cli'], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const pluginItems: HomeView['pluginItems'] = [
+    { tool: 'claude-cli', plugin: 'kit', source: '/market', marketName: 'team', off: false, listed: true, items: [{ kind: 'skill', name: 'triage', description: 'Triages.' }] },
+  ];
+  const home = makeFiveToolHome([onSkill, differing, makeFact('off-one'), waitingSkill], { alpha: library.alpha, 'off-one': library['off-one'], waiter: makeItem('waiter', true) }, pluginItems);
+  home.syncOn = false;
+  home.agents = { ...home.agents, unread: ['claude-cli'] };
+  app.home = home;
+  Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 40 });
+  openKind('all');
+  let libTree!: FakeNode;
+  drawPage(() => { libTree = libraryTable() as unknown as FakeNode; });
+  const bar = findAll(libTree, el => el.className.split(/\s+/).includes('library-toolbar'))[0];
+  assert.ok(bar, 'Library draws .library-toolbar');
+  assert.deepEqual(bar.children.map(c => (c as FakeNode).className.split(/\s+/)[0]), ['toolbar-lead', 'toolbar-group']);
+  assert.equal(findAll(findById(libTree, 'chip-attention'), el => el.tag === 'svg').length, 0, 'Library Copies differ has no ± glyph');
+  const selectBtn = findById(libTree, 'library-select')!;
+  assert.equal(findAll(selectBtn, el => el.tag === 'svg').length, 0, 'Select has no tick icon');
+  assert.equal(selectBtn.className.split(/\s+/).includes('collapsible'), false, 'Select never collapses to icon');
+  assert.equal(textOf(bar).includes('Nothing waiting · sync off'), false, 'Nothing waiting · sync off leaves the Library bar');
+  // Item 1 & Short-list 3: Library waiting count says what waits (1 to sync, 12 to sync, reserving 99 to sync; same hover "N change(s) waiting").
+  const waitEl = findAll(bar, el => el.className.split(/\s+/).includes('apply-waiting'))[0]!;
+  assert.equal(textOf(waitEl), '1 to sync');
+  assert.equal(waitEl.attrs.title, '1 change waiting');
+  assert.equal(textOf(bar).includes('change'), false, 'Library bar never says "change" or "changes"');
+  assert.equal(textOf(findAll(bar, el => el.className.split(/\s+/).includes('apply-state') && el.className.split(/\s+/).includes('band-unshown'))[0]), '99 to sync');
+  // Plural waiting count (12 to sync, hover "12 changes waiting").
+  const twelve = Array.from({ length: 12 }, (_, i) => makeFact(`wait-${i + 1}`, { on: true, copies: { 'claude-cli': makeCopy(`wait-${i + 1}`, `e-${i + 1}`) }, edited: ['claude-cli'] }));
+  const twelveLib = Object.fromEntries(twelve.map(f => [f.key, makeItem(f.key, true)]));
+  app.home = { ...makeFiveToolHome(twelve, twelveLib), syncOn: false };
+  const twelveBar = findAll(libraryTable() as unknown as FakeNode, el => el.className.split(/\s+/).includes('library-toolbar'))[0]!;
+  const twelveWait = findAll(twelveBar, el => el.className.split(/\s+/).includes('apply-waiting'))[0]!;
+  assert.equal(textOf(twelveWait), '12 to sync');
+  assert.equal(twelveWait.attrs.title, '12 changes waiting');
+  app.home = home;
+  drawPage(() => { libTree = libraryTable() as unknown as FakeNode; });
+  // Known-empty MCP shows no 0 and is faint; unread Agents keeps 0?; non-empty Skills keeps count.
+  const mcpSeg = findById(libTree, 'library-kind-mcp')!;
+  assert.equal(mcpSeg.tag, 'button');
+  assert.equal(mcpSeg.className.split(/\s+/).includes('kind-seg-empty'), true);
+  assert.equal(textOf(mcpSeg), 'MCP servers');
+  assert.equal(textOf(findById(libTree, 'library-kind-agents')!), 'Agents0?');
+  // Item 1: Sort caption holds Put in order's width in .order-slot.band-stack, and swaps to a "Put in order" link when rows are held.
+  const idleSlot = findAll(bar, el => el.className.split(/\s+/).includes('order-slot'))[0];
+  assert.ok(idleSlot && idleSlot.className.split(/\s+/).includes('band-stack'), 'order-slot uses .band-stack to hold Put in order width');
+  assert.deepEqual(idleSlot.children.map(c => [(c as FakeNode).tag, (c as FakeNode).className, textOf(c)]), [
+    ['label', 'order-word', 'Sort'],
+    ['span', 'order-word band-unshown', 'Put in order'],
+  ]);
+  pin(pinnedRows(app.pinned.list), 'skills-off-one', 'on');
+  const heldTree = libraryTable() as unknown as FakeNode;
+  const heldSlot = findAll(heldTree, el => el.className.split(/\s+/).includes('order-slot'))[0]!;
+  const putBtn = findById(heldTree, 'put-in-order')!;
+  assert.equal(putBtn.tag, 'button');
+  assert.equal(textOf(putBtn), 'Put in order');
+  assert.equal(putBtn.attrs['aria-label'], undefined, 'visible text "Put in order" is its accessible name');
+  assert.deepEqual(heldSlot.children.map(c => [(c as FakeNode).tag, textOf(c)]), [['button', 'Put in order'], ['span', 'Sort']]);
+  assert.equal(findById(heldTree, 'item-order')?.attrs['aria-label'], 'Sort by');
+  unpin();
+  // Item 2: Copies differ never shows 0 when narrowed (From: Any plugin leaves 0 differing) or resolved, and holds empty room (.chip-room.band-unshown) for the rest of the visit.
+  findById(libTree, 'library-filter')!.click();
+  (findById(libraryTable() as unknown as FakeNode, 'item-from') as FakeNode & { onchange: (e: unknown) => void }).onchange({ target: { value: 'plugins' } });
+  const narrowed = libraryTable() as unknown as FakeNode;
+  assert.equal(findById(narrowed, 'chip-attention'), undefined, 'Copies differ is not shown at 0 when narrowed');
+  assert.equal(findAll(narrowed, el => el.className.split(/\s+/).includes('chip-room') && el.className.split(/\s+/).includes('band-unshown')).length, 1, 'holds empty room once shown in the visit');
+  findById(narrowed, 'from-clear')!.click();
+  // When pressed over an empty kind segment (MCP), Copies differ stays pressed without showing 0.
+  findById(libraryTable() as unknown as FakeNode, 'chip-attention')!.click();
+  app.libraryKind = 'mcp';
+  const pressedEmpty = findById(libraryTable() as unknown as FakeNode, 'chip-attention')!;
+  assert.equal(pressedEmpty.attrs['aria-pressed'], 'true');
+  assert.equal(textOf(pressedEmpty), 'Copies differ', 'pressed Copies differ at 0 shows no 0');
+  app.libraryKind = 'all';
+  findById(libraryTable() as unknown as FakeNode, 'chip-attention')!.click();
+  // Resolving the last difference keeps empty room during the visit, and a new visit drops the room.
+  const quietHome = makeFiveToolHome([onSkill, makeFact('off-one')], { alpha: library.alpha, 'off-one': library['off-one'] });
+  app.home = quietHome;
+  const resolvedSameVisit = libraryTable() as unknown as FakeNode;
+  assert.equal(findById(resolvedSameVisit, 'chip-attention'), undefined);
+  assert.equal(findAll(resolvedSameVisit, el => el.className.split(/\s+/).includes('chip-room')).length, 1, 'resolving last difference keeps empty room in same visit');
+  app.visit = 41;
+  const quietNewVisit = libraryTable() as unknown as FakeNode;
+  assert.equal(findAll(quietNewVisit, el => el.className.split(/\s+/).includes('chip-room')).length, 0, 'new visit drops empty Copies differ room');
+  // Item 9: Whole-bar markup comparison for a tool's own tab against what next draws.
+  app.home = home;
+  const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  const tabBar = findAll(tabTree, el => el.className.split(/\s+/).includes('toolbar'))[0]!;
+  assert.deepEqual(markupOf(tabBar), {
+    tag: 'div',
+    class: 'toolbar fit-bar',
+    children: [
+      {
+        tag: 'div',
+        class: 'find',
+        children: [
+          { tag: 'svg', class: 'icon find-glyph', children: [] },
+          { tag: 'input', class: 'find-input', attrs: { 'aria-label': 'Find', id: 'find', placeholder: 'Find', spellcheck: 'false', type: 'text' }, children: [] },
+        ],
+      },
+      {
+        tag: 'div',
+        class: 'chips',
+        attrs: { 'aria-label': 'Show only', role: 'group' },
+        children: [
+          {
+            tag: 'button',
+            class: 'chip chip-warn',
+            attrs: { 'aria-label': 'Copies differ 1', 'aria-pressed': 'false', 'data-tip': 'Copies differ', id: 'chip-attention', type: 'button' },
+            children: [
+              { tag: 'svg', class: 'icon chip-icon', children: [] },
+              { tag: 'span', class: 'chip-label', children: ['Copies differ'] },
+              { tag: 'span', class: 'chip-count', minWidth: '1ch', children: ['1'] },
+            ],
+          },
+        ],
+      },
+      {
+        tag: 'span',
+        class: 'from',
+        children: [
+          { tag: 'label', class: 'from-word', attrs: { for: 'item-from' }, children: ['From'] },
+          {
+            tag: 'span',
+            class: 'select select-bar from-select',
+            children: [
+              {
+                tag: 'select',
+                attrs: { 'aria-label': 'From', id: 'item-from', title: 'Anywhere' },
+                children: [
+                  { tag: 'option', attrs: { selected: '', value: 'anywhere' }, children: ['Anywhere'] },
+                  { tag: 'option', attrs: { value: 'yours' }, children: ['Your own'] },
+                  {
+                    tag: 'optgroup',
+                    attrs: { label: 'Plugins' },
+                    children: [
+                      { tag: 'option', attrs: { value: 'plugins' }, children: ['Any plugin'] },
+                      { tag: 'option', attrs: { value: 'plugin:kit@team' }, children: ['kit'] },
+                    ],
+                  },
+                ],
+              },
+              { tag: 'svg', class: 'icon', children: [] },
+            ],
+          },
+        ],
+      },
+      {
+        tag: 'div',
+        class: 'toolbar-end',
+        children: [
+          {
+            tag: 'span',
+            class: 'band-stack',
+            children: [
+              {
+                tag: 'span',
+                class: 'apply-state band-unshown',
+                children: [
+                  { tag: 'svg', class: 'icon', children: [] },
+                  '99',
+                  { tag: 'span', class: 'apply-words', children: [' changes waiting'] },
+                ],
+              },
+              {
+                tag: 'span',
+                class: 'apply-state apply-quiet band-unshown',
+                children: [
+                  { tag: 'svg', class: 'icon tone-muted', children: [] },
+                  'Nothing waiting · sync off',
+                ],
+              },
+              {
+                tag: 'span',
+                class: 'apply-state apply-waiting',
+                attrs: { title: '1 change waiting' },
+                children: [
+                  { tag: 'svg', class: 'icon tone-warning', children: [] },
+                  '1',
+                  { tag: 'span', class: 'apply-words', children: [' change waiting'] },
+                ],
+              },
+            ],
+          },
+          {
+            tag: 'details',
+            class: 'fold',
+            attrs: { id: 'mark-legend' },
+            children: [
+              {
+                tag: 'summary',
+                class: 'fold-head',
+                attrs: { 'aria-controls': 'mark-legend-body', id: 'mark-legend-toggle' },
+                children: [
+                  'What the marks mean',
+                  { tag: 'svg', class: 'icon tone-faint fold-chevron', children: [] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+});
+
+test('Library Filter holds only filters, usage controls sit in the foot line, combined/unused bands offer Include used and focus Filter, and Escape/visit/home reset Filter', () => {
+  const { onSkill, library } = installFiveToolFixture();
+  const pluginItems: HomeView['pluginItems'] = [
+    { tool: 'claude-cli', plugin: 'kit-super-long-name-plugin', source: '/market', marketName: 'team', version: '1.0.0', off: false, listed: true,
+      items: [{ kind: 'skill', name: 'triage', description: 'Triage.', path: 'skills/triage' }] },
+  ];
+  const home = makeFiveToolHome([onSkill], { alpha: library.alpha }, pluginItems);
+  const prevUsage = app.usage;
+  const prevGetById = document.getElementById;
+  let currentTree: FakeNode | undefined;
+  setRenderer(() => { currentTree = libraryTable() as unknown as FakeNode; });
+  document.getElementById = ((id: string) => (currentTree ? findById(currentTree, id) ?? null : null)) as unknown as typeof document.getElementById;
+  app.home = home;
+  app.usage = { state: 'ready', gen: 1, data: { at: '2026-11-28T08:44:00.000Z', tools: [{ tool: 'claude-cli', sessions: 3, recent: 3, from: OLD_AT, tells: { skill: 'sure', mcp: 'sure', agent: 'sure' }, used: [] }] } };
+  Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 41 });
+  openKind('all');
+  try {
+    const closed = (currentTree = libraryTable() as unknown as FakeNode);
+    const door = findById(closed, 'library-filter')!;
+    assert.equal(door.attrs['aria-expanded'], 'false');
+    assert.equal(findById(closed, 'library-filter-panel'), undefined);
+    assert.equal(findById(closed, 'item-from'), undefined);
+    // Item 4: usage controls live in .legend-foot, even when Filter is closed or a segment has no rows.
+    const foot = findAll(closed, el => el.className.split(/\s+/).includes('legend-foot'))[0]!;
+    assert.ok(findById(foot, 'mark-legend') && findById(foot, 'usage-when') && findById(foot, 'collect-usage'), 'foot line holds What the marks mean and usage controls');
+    door.click();
+    const opened = currentTree!;
+    assert.equal(findById(opened, 'library-filter')?.attrs['aria-expanded'], 'true');
+    const panel = findById(opened, 'library-filter-panel')!;
+    assert.ok(findById(panel, 'item-from') && findById(panel, 'chip-unused'), 'Filter panel holds From and No use seen');
+    assert.equal(findById(panel, 'usage-when'), undefined, 'usage-when left Filter panel');
+    assert.equal(findById(panel, 'collect-usage'), undefined, 'collect-usage left Filter panel');
+    // Choosing From closes panel, turns Filter on, and shows #from-band with From anywhere.
+    (findById(panel, 'item-from') as FakeNode & { onchange: (e: unknown) => void }).onchange({ target: { value: 'yours' } });
+    const fromOn = currentTree!;
+    assert.equal(findById(fromOn, 'library-filter-panel'), undefined, 'From choice closes panel');
+    assert.equal(findById(fromOn, 'library-filter')?.className.split(/\s+/).includes('filter-on'), true);
+    assert.ok(textOf(findById(fromOn, 'from-band')).includes('From: Your own'));
+    assert.equal(textOf(findById(fromOn, 'from-clear')), 'From anywhere');
+    // Item 5: Adding No use seen combines both into one #unused-band in exact order:
+    // From: Your own, From anywhere, (·), 1 with no use seen in 30 days., What's counted, Include used.
+    findById(fromOn, 'library-filter')!.click();
+    findById(currentTree!, 'chip-unused')!.click();
+    const both = currentTree!;
+    assert.equal(findById(both, 'from-band'), undefined, 'combined band replaces standalone from-band');
+    const uBand = findById(both, 'unused-band')!;
+    const bandText = findAll(uBand, el => el.className.split(/\s+/).includes('band-text'))[0]!;
+    const pieces = findAll(bandText, el => el.className.split(/\s+/).some(c => ['from-active-label', 'usage-lead'].includes(c)) || ['from-clear', 'unused-counted-toggle', 'unused-clear'].includes(el.attrs.id ?? ''));
+    assert.deepEqual(pieces.map(el => [el.attrs.id || el.className, textOf(el)]), [
+      ['from-active-label', 'From: Your own'],
+      ['from-clear', 'From anywhere'],
+      ['usage-lead', '1 with no use seen in 30 days.'],
+      ['unused-counted-toggle', 'What’s counted'],
+      ['unused-clear', 'Include used'],
+    ]);
+    assert.ok(findById(uBand, 'turn-unused-off'));
+    // Item 5 & 6: Include used clears unused filter alone (leaving From intact) and moves focus to Filter.
+    const includeBtn = findById(uBand, 'unused-clear')!;
+    includeBtn.focus();
+    includeBtn.click();
+    const fromAfterIncludeUsed = currentTree!;
+    assert.equal(findById(fromAfterIncludeUsed, 'unused-band'), undefined, 'Include used cleared unused filter');
+    assert.ok(findById(fromAfterIncludeUsed, 'from-band'), 'Include used left From intact');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'library-filter', 'focus moves to Filter after Include used');
+    // Re-add No use seen, then From anywhere clears From alone, leaves unused band WITH Include used, and moves focus to Filter.
+    findById(fromAfterIncludeUsed, 'library-filter')!.click();
+    findById(currentTree!, 'chip-unused')!.click();
+    const fromClearBtn = findById(currentTree!, 'from-clear')!;
+    fromClearBtn.focus();
+    fromClearBtn.click();
+    const unusedOnly = currentTree!;
+    assert.equal(findById(unusedOnly, 'from-clear'), undefined, 'From anywhere cleared From');
+    assert.ok(findById(unusedOnly, 'unused-band') && findById(unusedOnly, 'unused-clear'), 'standalone unused band also has Include used');
+    assert.equal(findById(unusedOnly, 'library-filter')?.className.split(/\s+/).includes('filter-on'), true);
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'library-filter', 'focus moves to Filter after From anywhere');
+    // Clicking Include used on standalone unused band clears it and focuses Filter.
+    const soloInclude = findById(unusedOnly, 'unused-clear')!;
+    soloInclude.focus();
+    soloInclude.click();
+    assert.equal(findById(currentTree!, 'unused-band'), undefined);
+    assert.equal(findById(currentTree!, 'library-filter')?.className.split(/\s+/).includes('filter-on'), false);
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'library-filter', 'focus moves to Filter after standalone Include used');
+    // Short-list 1 & 2: source with items but none unused + unused filter -> empty list with BOTH clears on #unused-band, and full hover title on plugin label.
+    findById(currentTree!, 'library-filter')!.click();
+    (findById(currentTree!, 'item-from') as FakeNode & { onchange: (e: unknown) => void }).onchange({ target: { value: pluginLink('kit-super-long-name-plugin', 'team') } });
+    const pluginLabel = findAll(findById(currentTree!, 'from-band'), el => el.className.split(/\s+/).includes('from-active-label'))[0]!;
+    assert.equal(pluginLabel.attrs.title, 'From: kit-super-long-name-plugin', 'plugin From label always carries whole text on hover');
+    findById(currentTree!, 'library-filter')!.click();
+    findById(currentTree!, 'chip-unused')!.click();
+    const emptyBoth = currentTree!;
+    assert.equal(findById(emptyBoth, 'from-band'), undefined, 'empty combined band replaces standalone from-band');
+    const emptyBand = findById(emptyBoth, 'unused-band');
+    assert.ok(emptyBand, 'empty list with both filters shows combined band');
+    assert.equal(findById(emptyBand, 'turn-unused-off'), undefined);
+    assert.equal(findById(emptyBand, 'unused-counted-toggle'), undefined);
+    assert.equal(findById(emptyBand, 'unused-show-other'), undefined);
+    const emptyPieces = findAll(findAll(emptyBand, el => el.className.split(/\s+/).includes('band-text'))[0]!,
+      el => el.className.split(/\s+/).some(c => ['from-active-label', 'usage-lead'].includes(c)) || ['from-clear', 'unused-clear'].includes(el.attrs.id ?? ''));
+    assert.deepEqual(emptyPieces.map(el => [el.attrs.id || el.className, textOf(el)]), [
+      ['from-active-label', 'From: kit-super-long-name-plugin'],
+      ['from-clear', 'From anywhere'],
+      ['usage-lead', '0 with no use seen in 30 days.'],
+      ['unused-clear', 'Include used'],
+    ]);
+    const emptyInclude = findById(emptyBand, 'unused-clear')!;
+    emptyInclude.focus();
+    emptyInclude.click();
+    assert.equal(findById(currentTree!, 'unused-band'), undefined, 'Include used clears unused filter from empty list');
+    assert.ok(findById(currentTree!, 'from-band'), 'Include used keeps From active so the plugin item returns');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'library-filter', 'focus moves to Filter after empty-list Include used');
+    findById(currentTree!, 'from-clear')!.click();
+    // Escape closes open Filter without leaving Select mode; visit/home change also closes Filter.
+    findById(currentTree!, 'library-select')!.click();
+    findById(currentTree!, 'library-filter')!.click();
+    assert.ok(findById(currentTree!, 'library-filter-panel') && findById(currentTree!, 'select-bar'));
+    dispatch('keydown', { key: 'Escape', target: { id: 'library-filter' } });
+    const afterEsc = currentTree!;
+    assert.equal(findById(afterEsc, 'library-filter-panel'), undefined, 'Escape closes Filter');
+    assert.ok(findById(afterEsc, 'select-bar'), 'Escape leaves Select mode open');
+    findById(afterEsc, 'library-select')!.click();
+    findById(currentTree!, 'library-filter')!.click();
+    app.visit = 42;
+    assert.equal(findById(libraryTable() as unknown as FakeNode, 'library-filter-panel'), undefined, 'new Library visit closes Filter');
+    findById(libraryTable() as unknown as FakeNode, 'library-filter')!.click();
+    app.home = { ...home, home: '/other-filter-home' };
+    assert.equal(findById(libraryTable() as unknown as FakeNode, 'library-filter-panel'), undefined, 'new home closes Filter');
+  } finally {
+    document.getElementById = prevGetById;
+    setRenderer(() => {});
+    app.usage = prevUsage;
   }
 });
 
