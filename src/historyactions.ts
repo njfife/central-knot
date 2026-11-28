@@ -195,7 +195,7 @@ export function librarySentence(
       if (event.previous !== undefined && event.previous === event.version) {
         return { glyph: 'undo-2', text: 'Undone: yours stays current; the source’s version is no longer marked as declined or taken, and the source’s row says whether an update waits.' };
       }
-      if (event.cause === 'plugin-taken') return { glyph: 'undo-2', text: `Undone: ${event.item} is yours again, as it was in every tool.` };
+      if (event.cause === 'plugin-taken') return { glyph: 'undo-2', text: `Undone: ${event.item} is yours again${also(', in')}.${gaveSaid}` };
       if (undid) return { glyph: 'undo-2', text: `Undone: ${when ? `the version from ${when}` : 'the version before'} is current again${also(', in')}.` };
       return { glyph: 'undo-2', text: `${made ? `T${theVersion(made.from).slice(1)} (${when})` : 'An earlier version'} was made current${also(', in')}.` };
     }
@@ -254,7 +254,7 @@ export function librarySentence(
       if (event.winner) return undefined;
       const where = andList([...new Set(event.losers.map(loser => toolName(loser.tool)))]);
       if (event.cause === 'tool-back') return { glyph: 'diff', text: `${where}’s copy changed while Central Knot didn’t manage ${where}; it gave way to the current version and is kept as a version.` };
-      if (event.cause === 'own-copy') return { glyph: 'diff', text: `${where} had a copy of its own, which Central Knot hadn’t put there; it gave way to the current version and is kept as a version.` };
+      if (event.cause === 'own-copy') return { glyph: 'diff', text: `${where} had a copy of its own; it gave way to the current version and is kept as a version.` };
       // The write over it may be held in this pass: the in-line entry names it when it happens.
       return { glyph: 'diff', text: `Edited in ${where}, not taken in yet; it gave way to the current version and is kept as a version.` };
     }

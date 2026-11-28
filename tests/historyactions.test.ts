@@ -347,7 +347,7 @@ test('Use the plugin’s (library.ts TAKE): its entry says what happened; its Un
   assert.deepEqual(offered(took, item())?.[0], 'Go back before this', 'let go by an edit: his first version is not current');
   assert.equal(offered(took, item({ hash: 'a' })), undefined, 'his own again at his version: nothing to go back to');
   const undone = entry({ kind: 'current', cause: 'plugin-taken', previous: 'b', version: 'a', losers: [{ tool: 'claude-cli', hash: 'b' }] });
-  assert.equal(librarySentence(undone, libraryWords.agents, tools, item(), true)?.text, 'Undone: reviewer is yours again, as it was in every tool.');
+  assert.equal(librarySentence(undone, libraryWords.agents, tools, item(), true)?.text, 'Undone: reviewer is yours again, in Claude Code.');
   assert.equal(offered(undone, item({ hash: 'a' })), undefined);
 });
 

@@ -28,6 +28,7 @@ import { execFileSync } from 'node:child_process';
 import { connectRepo, pushRepo } from '../src/gitrepo.ts';
 import { addSource, previewSource } from '../src/sources.ts';
 import { repository, standInHosts } from './sourcerepo.ts';
+import { lockSkip, withLock } from './fslock.ts';
 import { slashPath } from './wincompat.ts';
 
 const put = async (path: string, text: string) => { await mkdir(dirname(path), { recursive: true }); await writeFile(path, text); };
@@ -1174,6 +1175,28 @@ test('Pi’s own copy written over by the take, then the plugin Off: History’s
     // His entry back, written in Pi's form (a give-back writes the version, as Pi's own: librarypass.ts giveBackCopy).
     const after = await box.toolFiles();
     assert.deepEqual([{ ...after, 'pi/mcp.json': '' }, piMaps(after)], [{ ...before, 'pi/mcp.json': '' }, { type: 'stdio', ...piMaps(before) }]);
+  } finally { await box.cleanup(); }
+});
+
+test('Plugin take’s Undo with Pi’s folder locked leaves Pi’s entry unchanged through later syncs, with no removal logged and no every-tool claim', { skip: lockSkip }, async () => {
+  const box = await mapsHome();
+  try {
+    await applyServers(box.share, box.tools, [{ key: 'maps', on: true, except: ['pi-cli'] }]);
+    await put(box.pi('mcp.json'), `${JSON.stringify({ mcpServers: { maps: { command: 'npx', args: ['pi-independent'] } } }, null, 2)}\n`);
+    await box.turn('let-in', 'pi-cli');
+    await box.take('mcp', 'maps');
+    const [taken] = await box.taken();
+    const piBeforeUndo = await readFile(box.pi('mcp.json'), 'utf8');
+    const undone = await withLock(dirname(box.pi('mcp.json')), 'dir-readonly', () => restoreServer(box.share, box.tools, taken!.id));
+    assert.deepEqual(undone.results.filter(entry => entry.harness === 'pi-cli'), [
+      { item: 'maps', harness: 'pi-cli', outcome: 'held', message: 'Couldn’t put Pi’s own copy back: it keeps the copy it has.' },
+    ]);
+    const entry = (await readHistory(box.share)).find(event => event.id === undone.made?.[0])!;
+    assert.equal(librarySentence(entry, libraryWords.mcp, box.tools)?.text, 'Undone: maps is yours again.');
+    await applyServers(box.share, box.tools, [], { background: true });
+    await applyServers(box.share, box.tools, [], { background: true });
+    assert.equal(await readFile(box.pi('mcp.json'), 'utf8'), piBeforeUndo, 'Pi’s file stays unchanged');
+    assert.equal((await readHistory(box.share)).some(event => event.key === 'mcp:maps' && event.cause === 'in-line'), false, 'no removal logged');
   } finally { await box.cleanup(); }
 });
 

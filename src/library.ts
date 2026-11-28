@@ -53,7 +53,8 @@
 //                                                                  a copy with no A is left alone, and its line says both ways
 //
 // One exception to "removed", an Undo's: where the click it undoes took a harness's own copy over, that copy is given back as
-// the harness's own instead (no A), as before the click (librarypass.ts giveBackCopy, told by types.ts Change giveBack).
+// the harness's own instead (no A), as before the click (librarypass.ts giveBackCopy, told by types.ts Change giveBack);
+// if that write is refused, A is released at once so the harness keeps the copy it has.
 //
 // "H changed" is an edit made in that harness: it flows back into Central Knot whether the item is On or Off there. Of two
 // edits the latest wins: an edit made on the current version (L = A) always counts, one made where L had moved on as well
