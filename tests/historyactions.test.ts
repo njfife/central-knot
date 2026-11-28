@@ -3,7 +3,7 @@
 // click each action runs: tests/agents.test.ts and tests/agentswalk.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { doneWords, entryKind, everythingAction, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
+import { canUndoBatch, choiceUndoWords, doneWords, entryKind, everythingAction, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
 import { libraryWords } from '../src/libraryrow.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
 import type { HarnessId, HistoryEvent } from '../src/types.ts';
@@ -308,12 +308,46 @@ test('An added line’s Undo is a take-in by the rule whose own action takes it 
   assert.deepEqual([restoresAddition(gone, libraryAction(gone, deleted, settled)?.change, [ruleTook('took', { undoneBy: 'gone' }), gone]), restoresAddition(gone, libraryAction(gone, deleted, settled)?.change, [gone])], [true, false]);
 });
 
+test('Bulk copy choices’ batch Undo covers chosen and converged found take-ins (never a rule take-in or an edited copy’s Turn it off), and its Restore covers only deletions of those', () => {
+  const chosen = entry({ id: 'ch', kind: 'chosen', winner: { tool: 'claude-cli', hash: 'b' }, foundIn: ['claude-cli'], tookFrom: [{ tool: 'claude-cli', hash: 'b' }], losers: [] });
+  const converged = ruleTook('cv', { cause: 'found' });
+  const byRule = ruleTook('rl');
+  assert.deepEqual([
+    undoesAddition(chosen, libraryAction(chosen, item(), settled)?.change, 'chosen'),
+    undoesAddition(converged, libraryAction(converged, item(), settled)?.change, 'chosen'),
+    undoesAddition(converged, libraryAction(converged, item({ hash: 'a' }), settled)?.change, 'chosen'),
+    undoesAddition(chosen, libraryAction(chosen, item({ hash: 'a' }), settled)?.change, 'chosen'),
+    undoesAddition(byRule, libraryAction(byRule, item(), settled)?.change, 'chosen'),
+    undoesAddition(chosen, libraryAction(chosen, item(), settled)?.change),
+    canUndoBatch(chosen, about(), 'chosen'),
+    canUndoBatch(byRule, about(), 'chosen'),
+    canUndoBatch(byRule, about()),
+  ], [true, true, false, false, false, false, true, false, true]);
+  const gone = entry({ id: 'gone', kind: 'deleted' }), deleted = item({ deleted: { at } }), restoreChange = libraryAction(gone, deleted, settled)?.change;
+  assert.deepEqual([
+    restoresAddition(gone, restoreChange, [{ ...chosen, undoneBy: 'gone' }, gone], 'chosen'),
+    restoresAddition(gone, restoreChange, [{ ...converged, undoneBy: 'gone' }, gone], 'chosen'),
+    restoresAddition(gone, restoreChange, [{ ...byRule, undoneBy: 'gone' }, gone], 'chosen'),
+    restoresAddition(gone, restoreChange, [gone], 'chosen'),
+    restoresAddition(gone, restoreChange, [{ ...chosen, undoneBy: 'gone' }, gone]),
+  ], [true, true, false, false, false]);
+});
+
 test('An added line’s Undo says what is out of Central Knot again, what went and what stayed; what it passed over, by why; and nothing done', () => {
   assert.equal(undoneAddedWords(['deploy', 'lint'], [], false), 'deploy and lint are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs.');
   assert.equal(undoneAddedWords(['deploy'], [{ item: 'review', why: 'changed' }, { item: 'tidy', why: 'gone' }], false),
     'deploy is out of Central Knot again. The copies Central Knot put in other tools are gone; the tools it was found in keep theirs. Not taken back: review (changed since) and tidy (no longer in History).');
   assert.equal(undoneAddedWords([], [{ item: 'review', why: 'done' }], false), 'Nothing was taken back: review (undone already).');
   assert.equal(undoneAddedWords(['deploy'], [{ item: 'lint', why: 'changed' }], true), 'deploy is back in Central Knot. Not restored: lint (changed since).');
+  // Copy-choice Undo shares one writing between hover and band (Settings names the removed items fold below; Library omits that clause; partial write-back failure says so).
+  assert.equal(choiceUndoWords(['draft', 'polish', 'triage'], true), 'Take draft, polish and triage out of Central Knot again: each tool gets back what it had before.');
+  assert.equal(choiceUndoWords(['plug-bulk', 'z-bulk'], true, false, true), 'Take plug-bulk and z-bulk out of Central Knot again: each tool gets back what it had before. Plugin switches turned on with this press stay on.');
+  assert.equal(undoneAddedWords(['draft', 'polish', 'triage'], [], false, 'chosen', true), 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.');
+  assert.equal(undoneAddedWords(['draft'], [], false, 'chosen', true), 'draft is out of Central Knot again, and listed with the removed items below. Each tool has what it had before.');
+  assert.equal(undoneAddedWords(['draft', 'polish'], [], false, 'chosen', false), 'draft and polish are out of Central Knot again. Each tool has what it had before.');
+  assert.equal(undoneAddedWords(['plug-bulk', 'z-bulk'], [], false, 'chosen', false, false, true), 'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.');
+  assert.equal(undoneAddedWords([], [], false, 'chosen', true, true), 'Could not put every tool’s copy back.');
+  assert.equal(undoneAddedWords([], [], false, 'chosen', false, true, true), 'Could not put every tool’s copy back. Plugin switches turned on with this press stay on.');
 });
 
 test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entry offers Restore while it can put an item back, passing over one touched since', () => {

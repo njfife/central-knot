@@ -10,7 +10,7 @@
 // or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, Harnesses' Manage
 // question), in three calls: pagePlace once, for its place and its Escape; itemFile at each name, for the Library's mark there,
 // at that name's occurrence where the page names an item more than once (a name that may be of an item Central Knot deleted: `itemFile(…) ?? keptFile(…)`, its last version kept;
-// itemFile gives a deleted item nothing where the place opens no found rows; `versionFile` for a live item's kept version by hash and tool(s); and `bandMark` for a single-item result band); then placePanel with those marks, for the one
+// itemFile gives a deleted item nothing where the place opens no found rows; `versionFile` for a live item's kept version by hash and tool(s); and `bandMark` for a result band naming one to four items); then placePanel with those marks, for the one
 // open and its panel, which the page puts under that name's row, marking the row .file-anchored (its tint on History;
 // settleFileBox measures from it). Two rows naming one item need an occurrenceId each: two names that would share a mark in one
 // draw get one, the first's.
@@ -364,14 +364,19 @@ export function versionFile(place: PagePlace, kind: PageKind, key: string, hash:
   const item = state.home?.[kind].library[key];
   return item && !item.deleted ? nameMark(place, { kind: 'kept', of: kind, key, hash, name: item.name, tool }, occurrenceId) : undefined;
 }
-/** The file mark for a result band naming one item (matrix.ts outcomeBand): its current version, or the last kept if deleted. */
-export function bandMark(place: PagePlace, shown = true): FileMark | undefined {
+/** The file marks for a result band naming one to four items (matrix.ts outcomeBand): each item's current version, or last kept if deleted. */
+export function bandMark(place: PagePlace, shown = true): Map<string, FileMark> {
+  const marks = new Map<string, FileMark>();
   const outcome = shown ? state.outcome : undefined;
-  if (!outcome || outcome.page !== place.page || saidInStatusBar(outcome) || outcome.rows?.length !== 1) return undefined;
-  const { names, first } = bandNames(outcome);
-  if (names.length !== 1 || !first) return undefined;
-  const [{ kind, key }] = outcome.rows;
-  return itemFile(place, kind, key, 'band') ?? keptFile(place, kind, key, 'band');
+  const listed = outcome ? (outcome.items ?? (outcome.item ? [outcome.item] : [])) : [];
+  if (!outcome || outcome.page !== place.page || saidInStatusBar(outcome) || !outcome.rows?.length || outcome.rows.length > 4 || listed.length !== outcome.rows.length) return marks;
+  const byName = new Map(listed.map((name, at) => [name, outcome.rows![at]!]));
+  for (const { name } of bandNames(outcome)) {
+    const row = !marks.has(name) ? byName.get(name) : undefined;
+    const mark = row && (itemFile(place, row.kind, row.key, 'band') ?? keptFile(place, row.kind, row.key, 'band'));
+    if (mark) marks.set(name, mark);
+  }
+  return marks;
 }
 /** A target's mark at a name (itemFile, keptFile, versionFile), once a draw; pressed, its file opens there. */
 function nameMark(place: PagePlace, target: FileTarget, occurrenceId?: string): FileMark | undefined {
