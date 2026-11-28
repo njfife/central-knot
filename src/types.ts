@@ -3,7 +3,7 @@
 // History entry (HistoryEvent), and the views of plugins, instructions, sources, the Git repo and profiles. Types alone: nothing
 // here decides anything. Not here: the library's own shapes (library.ts LibraryItem, Plan), the pass's (librarypass.ts Kind,
 // Disk), and each store's record (kindstore.ts, sourcestore.ts, share.ts SyncRecord).
-import type { AddedPassed, LeftIn } from './historyactions.ts';
+import type { AddedPassed, BatchUndo, LeftIn } from './historyactions.ts';
 import type { ItemKind, LibraryItem, Plan, SourceAnswer, TakeInAnswer, VersionChange } from './library.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
@@ -224,8 +224,8 @@ export interface DesktopApi {
   onUpdatesChanged(callback: (view: UpdateView) => void): void;
   /** `choice`: which overwritten edit to put back, for an event with several. */
   restore(eventId: string, home: string, choice?: string): Promise<ApplyResult>;
-  /** Settings' added line's Undo of these take-ins of one kind, in one pass; or (`putBack`) the Restore of the deletions it made (everything.ts undoAdded). */
-  undoAdded(kind: 'skills' | 'mcp' | 'agents', eventIds: string[], home: string, putBack: boolean): Promise<UndoneAdded>;
+  /** Batch Undo of one kind in one pass: Settings' added line (`added`) or Use the latest (`chosen`), or (`putBack`) its Restore (everything.ts undoAdded). */
+  undoAdded(kind: 'skills' | 'mcp' | 'agents', eventIds: string[], home: string, putBack: boolean, mode?: BatchUndo): Promise<UndoneAdded>;
   /** Each tool's own instruction file (INS-01). */
   instructions(readId?: number): Promise<InstructionFile[] | null>;
   /** One version of an agent as Central Knot's library holds it: its name, description and prompt; null when it is no longer kept. */
