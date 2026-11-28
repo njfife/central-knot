@@ -10,17 +10,19 @@
 // Settings' switch (app.ts switchSyncEverything, answering), whose band says what it added with the switch-on's Undo; No's band
 // names the setting and turns it on there with that same switch. The found items whose copies differ are one line under the
 // question while it asks (overview.ts needsYou). Settings' Synchronize everything row counts with setupcounts.ts whatYesDoes
-// too, and calls useLatest from its waiting list (settingspage.ts). What Yes does in the engine, and its one Undo, are everything.ts's.
-import { acting, applyClick, busy, clickResumes, noToolManaged, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type PageKind } from './app.ts';
+// too, and calls useLatest from its waiting list (settingspage.ts), whose band carries one live Undo for the choices that press
+// made (app.ts choiceUndoAct, undoChoices). What Yes does in the engine, and its one Undo, are everything.ts's.
+import { acting, applyClick, busy, choiceUndoAct, clickResumes, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
 import { pluginReloads, reloadsFor } from './reload.ts';
 import { button, closeButton, h, icon, infoMark } from './dom.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { rowClicks } from './libraryrow.ts';
 import { plural } from './model.ts';
 import { oneUndoCovers } from './historyactions.ts';
+import { succeeded } from './pluginplan.ts';
 import { pluginItemCount } from './pluginrows.ts';
 import { heldKinds } from './presence.ts';
-import { asksNow, KINDS, setupKinds, latestDone, waitingForChoice, walkId, walkPlace, wayBackIn, whatYesDoes, type Waiting } from './setupcounts.ts';
+import { asksNow, bulkUndoNote, KINDS, setupKinds, latestDone, waitingForChoice, walkId, walkPlace, wayBackIn, whatYesDoes, type Waiting } from './setupcounts.ts';
 import { turnEvery } from './pluginswitch.ts';
 import type { Change, HomeView, PassResult } from './types.ts';
 import { showRow, throughItemsFor } from './matrix.ts';
@@ -127,9 +129,9 @@ const passChosen = (items: Waiting[]) => {
 const skip = (item: Waiting) => { walk.passed.push(walkId(item)); goOn(); };
 
 /**
- * "Use the latest for the rest" (and Settings' "Use the latest for all N", `inWalk` false): for each item left with a latest
- * copy, the click its question's main button sends (`use`, as seen: `useHash`), each with its own History entry and Undo; those
- * with no dates to go by are skipped, and said.
+ * "Use the latest for the rest" (and Settings' "Use the latest copy for all N", `inWalk` false): for each item left with a latest
+ * copy, the click its question's main button sends (`use`, as seen: `useHash`), with one live Undo in its band for the press's
+ * made entries (app.ts choiceUndoAct); those with no dates to go by are skipped, and said.
  */
 export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the latest copies…', async page => {
   const home = state.home!, dated = left.filter(item => item.latest), undated = left.filter(item => !item.latest);
@@ -145,13 +147,23 @@ export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the 
   const plugins = turnEvery(chosen.flatMap(item => throughItemsFor(item.kind, item.key)), true);
   const plugged = plugins.ops.length ? await runSwitches(plugins.ops) : undefined;
   if (plugged) setHome(await window.centralKnot.refresh());
+  if (sent.some(({ result }) => result.made?.length)) await putHistory().catch(() => undefined);
   if (inWalk) {
     walk.passed.push(...undated.map(walkId));
     passChosen(dated);
   }
+  const events = state.history.data ?? [];
+  const groups = sent.flatMap(({ kind, result }) => {
+    const names = new Map((result.made ?? []).map(id => [id, events.find(event => event.id === id)?.item ?? id]));
+    return names.size ? [{ kind, names }] : [];
+  });
+  const choices: BulkChoices | undefined = groups.length ? { groups, pluginSwitched: !!plugged?.done.some(entry => succeeded(entry.report)) } : undefined;
+  const act = choices && choiceUndoAct(choices);
   const done = latestDone(dated, undated, sent, still), reasons = switchReasons(plugged, plugins.left);
-  tellWritten({ page, band: true, ...(page === 'settings' ? { settingsBand: true } : {}), history: true, ...done, warn: done.warn || reasons.length > 0, ...(reasons.length ? { reasons } : {}) },
-    [...sent.flatMap(({ keys, result }) => reloadsFor(result.reloads, keys)), ...(plugged ? pluginReloads(plugged.done) : [])]);
+  tellWritten({
+    page, band: true, ...(page === 'settings' ? { settingsBand: true } : {}), ...(choices ? { choices, stays: true } : {}),
+    ...(act ? { act } : {}), ...done, warn: done.warn || reasons.length > 0, ...(reasons.length ? { reasons } : {}),
+  }, [...sent.flatMap(({ keys, result }) => reloadsFor(result.reloads, keys)), ...(plugged ? pluginReloads(plugged.done) : [])]);
 });
 
 /**
@@ -171,7 +183,7 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
   if (!kinds.includes(at.kind)) return band(false, head(`${number} of ${of}`), h('span.band-text', {}, `Next: ${at.name} (${kindNouns[at.kind].one}).`),
     button({ variant: 'outline', size: 'small', label: 'Go on', name: `Go on to ${at.name} in the Library`, id: 'walk-go-on', onclick: goOn }), close);
   const dated = left.filter(item => item.latest).length;
-  const latestTitle = `For each of the ${plural(left.length, 'item')} left, use the copy changed last${dated < left.length ? `; ${left.length - dated} with no dates to go by ${left.length - dated === 1 ? 'is' : 'are'} skipped` : ''}. Each has its own Undo in History.`;
+  const latestTitle = `For each of the ${plural(left.length, 'item')} left, use the copy changed last${dated < left.length ? `; ${left.length - dated} with no dates to go by ${left.length - dated === 1 ? 'is' : 'are'} skipped` : ''}.${bulkUndoNote(dated)}`;
   const note = `${at.latest ? '' : 'No dates to go by: choose one, or skip it. '}Skip changes no copy.`;
   return band(true, h('div.walk-top', {}, head(`${number} of ${of}`), h('span.walk-note', { id: 'walk-note' }, note),
     h('span.band-actions', {},
@@ -184,6 +196,13 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
 /** Once none is left: which skipped items still wait for a choice (by name, with its kind where two kinds share it), or that none does. */
 function stillWaiting(home: HomeView): string {
   const waiting = waitingForChoice(home);
-  if (!waiting.length) return walk.passed.length ? 'Every item has a copy chosen.' : 'No found item waits for a choice of copy now.';
+  if (!waiting.length) {
+    const allChosen = walk.passed.length > 0 && walk.passed.every(id => {
+      const at = id.indexOf(':');
+      const item = home[id.slice(0, at) as PageKind].library[id.slice(at + 1)];
+      return !!item && !item.deleted;
+    });
+    return allChosen ? 'Every item has a copy chosen.' : 'No found item waits for a choice of copy now.';
+  }
   return `${plural(waiting.length, 'skipped item')} still ${waiting.length === 1 ? 'waits' : 'wait'} for a choice, ${waiting.length === 1 ? 'its' : 'their'} copies as they are: ${andList(rowNames(waiting))}. Each row in the Library still asks.`;
 }

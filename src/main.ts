@@ -1789,9 +1789,9 @@ app.whenReady().then(async () => {
       return { stopped: restored.stopped, results: restored.results, harnessWrites: restored.writes, made: restored.made, reloads: restored.reloads };
     })()
     : { stopped: elsewhere, results: [], harnessWrites: 0, reloads: [] } satisfies ApplyResult));
-  // Settings' added line: its take-ins' Undo, or that Undo's Restore, of one kind in one pass (everything.ts undoAdded).
-  handle('history:undo-added', async (kind, eventIds, home, putBack) => (home === current?.home && (kind === 'skills' || kind === 'mcp' || kind === 'agents')
-    ? undoAdded(context(), await toolsNow(), kind, strings(eventIds) ?? [], putBack === true)
+  // Batch Undo of one kind in one pass: Settings' added line (`added`) or Use the latest (`chosen`), or that Undo's Restore (everything.ts undoAdded).
+  handle('history:undo-added', async (kind, eventIds, home, putBack, mode) => (home === current?.home && (kind === 'skills' || kind === 'mcp' || kind === 'agents')
+    ? undoAdded(context(), await toolsNow(), kind, strings(eventIds) ?? [], putBack === true, mode === 'chosen' ? 'chosen' : 'added')
     : { stopped: elsewhere, results: [], harnessWrites: 0, reloads: [], undid: [], passed: [] }));
   // Profiles: their definitions are Central Knot's own file; a switch is the library's own On and Off clicks (profiles.ts).
   handle('profiles:save', async (profile, home) => {

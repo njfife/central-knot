@@ -4,8 +4,8 @@
 // (FADE_MS), the busy line (busy) and whether the page is acting (acting: busy, or a run of clicks: clicklist.ts); a click on an
 // item list sent to its kind's engine (carryOut, through kindPages), at once under busy (applyClick), one per kind as one
 // (applyByKind) or in its turn in the page's list (queueClick), its result kept for the page (lastResult), a run's said once
-// (sayRun), an Undo's kind by kind (undoClick); History's actions (restoreEvent), and Settings' added line's Undo and taken-out
-// list's Add (undoAdded, addTakenOut); the reads of
+// (sayRun), an Undo's kind by kind (undoClick); History's actions (restoreEvent), and Settings' added line's Undo, bulk copy-choice
+// Undo and taken-out list's Add (undoAdded, undoChoices, choiceUndoAct, addTakenOut); the reads of
 // the home (loadHome, readAgain, readHomeOnce), usage collected when a home opens and on Update (collectUsage), and the Sync
 // switch, Sync once and Synchronize everything's row; the rows a click pins where they were (pinnedRows, drawPage); and the
 // Instructions, base instructions and Profiles pages' actions.
@@ -29,7 +29,7 @@ import { readFlag, writeFlag } from './flags.ts';
 import { pluginItemCount } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { clickResults, heldWhole, keptBack } from './clickplan.ts';
-import { entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoneAddedWords, whoseVersion } from './historyactions.ts';
+import { entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoesAddition, undoneAddedWords, whoseVersion, type AddedPassed, type BatchUndo } from './historyactions.ts';
 import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } from './libraryrow.ts';
 import { andList, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
@@ -1398,26 +1398,75 @@ function dismissTakenBack(taken: Set<string>) {
   for (const notice of takenIn) if (notice.histories!.some(id => taken.has(id)) && !stillKept.has(notice.history)) state.dismissed.add(notice.history);
 }
 
+/** Live Undo button for one press of Use the latest (`choices`), derived from current History and home view through the shared batch test. */
+export function choiceUndoAct(choices: BulkChoices): Outcome['act'] | undefined {
+  const home = state.home;
+  const events = state.history.data;
+  if (!home || !events) return undefined;
+  const about = entriesNow(home);
+  const allRows = choices.groups.flatMap(({ kind, names }) => [...names.values()].map(name => ({ kind, name })));
+  const takes = choices.groups.flatMap(({ kind, names }) => [...names].flatMap(([id, name]) => {
+    const past = events.find(event => event.id === id);
+    return past && undoesAddition(past, libraryAction(past, about(past).item, about(past).now)?.change, 'chosen') ? [rowNames([{ kind, name }], allRows)[0]!] : [];
+  }));
+  if (!takes.length) return undefined;
+  const one = takes.length === 1;
+  const title = `Take ${andList(takes)} out of Central Knot again: the copies it put in tools go, and each tool ${one ? 'it was' : 'they were'} found in keeps its own.`
+    + (choices.pluginSwitched ? ' Plugin switches turned on with this press stay on.' : '');
+  return { label: one ? 'Undo' : `Undo all ${takes.length}`, id: 'outcome-undo', title, run: () => void undoChoices(choices.groups) };
+}
+
 /**
  * Settings' added line's own Undo of these take-ins of one kind (`names`: as the line said them), or (`putBack`) its band's
  * Restore of the deletions it made; said in Settings' band. A line goes once every item it names is undone; a press that ends
  * once he has left Settings says nothing.
  */
-export const undoAdded = (kind: PageKind, names: Map<string, string>, putBack = false) => busy(putBack ? 'Restoring…' : 'Undoing…', async page => {
-  const visit = state.visit, result = received(await api().undoAdded(kind, [...names.keys()], state.home!.home, putBack));
+export const undoAdded = (kind: PageKind, names: Map<string, string>, putBack = false) => undoBatch([{ kind, names }], putBack, 'added');
+/** Bulk Undo of one press of Use the latest, one pass per kind, or (`putBack`) the Restore of only the deletions that Undo made. */
+export const undoChoices = (groups: BulkChoices['groups'], putBack = false) => undoBatch(groups, putBack, 'chosen');
+
+const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchUndo) => busy(putBack ? 'Restoring…' : 'Undoing…', async page => {
+  const visit = state.visit;
+  const home = state.home!.home;
+  const chosen = mode === 'chosen';
+  const ran = [];
+  for (const { kind, names } of groups) {
+    const ids = [...names.keys()];
+    const result = received(await (chosen ? api().undoAdded(kind, ids, home, putBack, 'chosen') : api().undoAdded(kind, ids, home, putBack)));
+    ran.push({ kind, names, result });
+  }
   const view = await api().refresh();
   await putHistory();
-  if (!putBack) dismissTakenBack(new Set(result.undid.map(done => done.id)));
+  if (!putBack) dismissTakenBack(new Set(ran.flatMap(({ result }) => result.undid.map(done => done.id))));
   setHome(view);
-  keepOwn([{ kind, results: result.results, notices: result.notices }]);
+  keepOwn(chosen ? [] : ran.map(({ kind, result }) => ({ kind, results: result.results, notices: result.notices })));
   if (state.visit !== visit) return;
-  // Named in the line's order, by the names it showed (an entry History has pruned since keeps its name).
-  const undid = new Map(result.undid.map(each => [each.id, each.by])), done = [...names].filter(([id]) => undid.has(id)).map(([, name]) => name);
-  const passed = result.passed.map(each => ({ item: names.get(each.id) ?? each.id, why: each.why })), notDone = result.results.filter(keptBack).map(entry => entry.message);
-  const back = new Map([...names].flatMap(([id, name]) => (undid.has(id) ? [[undid.get(id)!, name] as const] : [])));
-  const text = result.stopped ? `${undoneAddedWords([], [], putBack)} ${result.stopped}` : [undoneAddedWords(done, passed, putBack), ...notDone].join(' ');
-  tellWritten({ page, items: [...names.values()], band: true, settingsBand: true, warn: !!result.stopped || passed.length + notDone.length > 0, text,
-    act: !putBack && back.size ? { label: 'Restore', id: 'outcome-undo', run: () => void undoAdded(kind, back, true) } : undefined }, result.reloads, back.size > 0);
+  const several = ran.length > 1;
+  const allRows = ran.flatMap(({ kind, names }) => [...names.values()].map(name => ({ kind, name })));
+  const label = (kind: PageKind, name: string) => rowNames([{ kind, name }], allRows)[0]!;
+  const done = ran.flatMap(({ kind, names, result }) => [...names].filter(([id]) => result.undid.some(each => each.id === id)).map(([, name]) => label(kind, name)));
+  const passed = ran.flatMap(({ kind, names, result }) => result.passed.map(each => ({ item: label(kind, names.get(each.id) ?? each.id), why: each.why })));
+  const stops = ran.flatMap(({ kind, result }): [PageKind, string][] => (result.stopped ? [[kind, result.stopped]] : []));
+  const notDone = ran.flatMap(({ kind, result }): [PageKind, string][] => result.results.filter(keptBack)
+    .map(entry => [kind, chosen && entry.harness ? `${entry.item} (${toolName(entry.harness)}): ${entry.message}` : entry.message]));
+  const back = ran.flatMap(({ kind, names, result }) => {
+    const undid = new Map(result.undid.map(each => [each.id, each.by]));
+    const kindBack = new Map([...names].flatMap(([id, name]) => (undid.has(id) ? [[undid.get(id)!, name] as const] : [])));
+    return kindBack.size ? [{ kind, names: kindBack }] : [];
+  });
+  const reloads = ran.flatMap(({ result }) => result.reloads);
+  const items = allRows.map(row => rowNames([row], allRows)[0]!);
+  const reasons = chosen ? [...saidByKind(stops, several), ...saidByKind(notDone, several)] : [];
+  const text = !chosen && stops.length ? `${undoneAddedWords([], [], putBack)} ${stops[0]![1]}`
+    : !chosen ? [undoneAddedWords(done, passed, putBack), ...notDone.map(([, message]) => message)].join(' ') : undoneAddedWords(done, passed, putBack);
+  const act = !putBack && back.length ? {
+    label: 'Restore',
+    id: 'outcome-undo',
+    ...(chosen ? { title: `Put ${andList(done)} back in Central Knot as ${done.length === 1 ? 'it was' : 'they were'}` } : {}),
+    run: () => void undoBatch(back, true, mode),
+  } : undefined;
+  tellWritten({ page, items, band: true, ...(page === 'settings' || !chosen ? { settingsBand: true } : {}), ...(chosen && act ? { stays: true } : {}),
+    warn: stops.length + passed.length + notDone.length > 0, text, ...(reasons.length ? { reasons } : {}), act }, reloads, done.length > 0);
 });
 
 /** The taken-out list's Add on Settings (settingspage.ts): the Library row's own Add (matrix.ts turnOnRow). */
@@ -1494,6 +1543,9 @@ export const skillAction = (action: 'clear-switch' | 'take-over', key: string, t
 
 // ---------- Results ----------
 
+/** Exact `made` History entries grouped by kind from one press of Use the latest (firstsetup.ts useLatest): live History decides the band's Undo label and hover. */
+export interface BulkChoices { groups: { kind: PageKind; names: Map<string, string> }[]; pluginSwitched?: boolean }
+
 /** What an action did: its sentence, the items it names, and what it offers next (its own button, Undo, or History). */
 export interface Outcome {
   page: Page;
@@ -1526,6 +1578,8 @@ export interface Outcome {
   settingsBand?: boolean;
   /** Switch-on History entry id whose Undo this Settings band holds, so only covered take-in lines drop History (settingspage.ts). */
   everythingUndo?: string;
+  /** Bulk copy choices made by Use the latest (firstsetup.ts useLatest): outcomeBand derives live Undo count and hover from History. */
+  choices?: BulkChoices;
   /** Shown as a band on History even without warn, reloads or profileLine: a tool's Manage click or a version choice (managecard.ts, app.ts, historypage.ts). */
   historyBand?: boolean;
   /** Appended profileEndedLine words (`Everyday · changed`, or profileLeftUse's sentence) when an act ended every profile in use; keeps the result in a band (saidInStatusBar) and whole on Row 2 (matrix.ts listResult, profileSpan). */
@@ -2159,8 +2213,9 @@ async function backgroundRefresh() {
     if (!view) return;
     // A tool appeared or went away: the page leaves a kind no longer here and reads its own data again (setHome).
     setHome(view, { background: true });
-    // While Settings holds a switch-on Undo band, keep History current so take-in lines know what Undo still takes back.
-    if (state.page === 'settings' && state.outcome?.page === 'settings' && state.outcome.everythingUndo) await putHistory().catch(() => undefined);
+    // While Settings holds a switch-on Undo band, or a page holds a bulk copy-choice Undo band, keep History current so live Undo stays accurate.
+    const liveUndo = state.outcome && ((state.page === 'settings' && state.outcome.page === 'settings' && state.outcome.everythingUndo) || (state.outcome.page === state.page && state.outcome.choices));
+    if (liveUndo) await putHistory().catch(() => undefined);
     rerender();
   } finally {
     refreshing = false;

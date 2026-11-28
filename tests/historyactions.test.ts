@@ -308,6 +308,28 @@ test('An added line’s Undo is a take-in by the rule whose own action takes it 
   assert.deepEqual([restoresAddition(gone, libraryAction(gone, deleted, settled)?.change, [ruleTook('took', { undoneBy: 'gone' }), gone]), restoresAddition(gone, libraryAction(gone, deleted, settled)?.change, [gone])], [true, false]);
 });
 
+test('Bulk copy choices’ batch Undo covers chosen and converged found take-ins (never a rule take-in or an edited copy’s Turn it off), and its Restore covers only deletions of those', () => {
+  const chosen = entry({ id: 'ch', kind: 'chosen', winner: { tool: 'claude-cli', hash: 'b' }, foundIn: ['claude-cli'], tookFrom: [{ tool: 'claude-cli', hash: 'b' }], losers: [] });
+  const converged = ruleTook('cv', { cause: 'found' });
+  const byRule = ruleTook('rl');
+  assert.deepEqual([
+    undoesAddition(chosen, libraryAction(chosen, item(), settled)?.change, 'chosen'),
+    undoesAddition(converged, libraryAction(converged, item(), settled)?.change, 'chosen'),
+    undoesAddition(converged, libraryAction(converged, item({ hash: 'a' }), settled)?.change, 'chosen'),
+    undoesAddition(chosen, libraryAction(chosen, item({ hash: 'a' }), settled)?.change, 'chosen'),
+    undoesAddition(byRule, libraryAction(byRule, item(), settled)?.change, 'chosen'),
+    undoesAddition(chosen, libraryAction(chosen, item(), settled)?.change),
+  ], [true, true, false, false, false, false]);
+  const gone = entry({ id: 'gone', kind: 'deleted' }), deleted = item({ deleted: { at } }), restoreChange = libraryAction(gone, deleted, settled)?.change;
+  assert.deepEqual([
+    restoresAddition(gone, restoreChange, [{ ...chosen, undoneBy: 'gone' }, gone], 'chosen'),
+    restoresAddition(gone, restoreChange, [{ ...converged, undoneBy: 'gone' }, gone], 'chosen'),
+    restoresAddition(gone, restoreChange, [{ ...byRule, undoneBy: 'gone' }, gone], 'chosen'),
+    restoresAddition(gone, restoreChange, [gone], 'chosen'),
+    restoresAddition(gone, restoreChange, [{ ...chosen, undoneBy: 'gone' }, gone]),
+  ], [true, true, false, false, false]);
+});
+
 test('An added line’s Undo says what is out of Central Knot again, what went and what stayed; what it passed over, by why; and nothing done', () => {
   assert.equal(undoneAddedWords(['deploy', 'lint'], [], false), 'deploy and lint are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs.');
   assert.equal(undoneAddedWords(['deploy'], [{ item: 'review', why: 'changed' }, { item: 'tidy', why: 'gone' }], false),

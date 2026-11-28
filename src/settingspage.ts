@@ -16,7 +16,7 @@ import { itemFile, keptFile, pagePlace, placePanel, setFile, type FileMark } fro
 import type { IconName } from './icons.ts';
 import { DAY_MS, defaultHistoryDays, historyDayChoices } from './model.ts';
 import { useLatest } from './firstsetup.ts';
-import { takenOutEarlier, waitingForChoice, whatYesDoes, type TakenOut, type Waiting } from './setupcounts.ts';
+import { bulkUndoNote, takenOutEarlier, waitingForChoice, whatYesDoes, type TakenOut, type Waiting } from './setupcounts.ts';
 import { plural } from './model.ts';
 import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextView, SignInPlace } from './types.ts';
 import { entriesNow, everythingPlan, heldSaid, libraryAction, stillAdded, takeInHeld, undoesAddition } from './historyactions.ts';
@@ -598,7 +598,7 @@ function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | unde
   const dated = waiting.filter(item => item.latest).length;
   const skipped = waiting.length - dated;
   const latestLabel = dated && skipped ? `Use the latest copy for ${dated} of ${waiting.length}` : `Use the latest copy for all ${waiting.length}`;
-  const latestTitle = `Use the copy changed last for ${skipped ? `${dated} of the ${waiting.length} items (${skipped} with no dates to go by ${skipped === 1 ? 'is' : 'are'} skipped)` : `all ${waiting.length} items`}. Each has its own Undo in History.`;
+  const latestTitle = `Use the copy changed last for ${skipped ? `${dated} of the ${waiting.length} items (${skipped} with no dates to go by ${skipped === 1 ? 'is' : 'are'} skipped)` : `all ${waiting.length} items`}.${bulkUndoNote(dated)}`;
   const head = waiting.length >= 2 ? h('div.setting-fold-head', {}, button({ variant: 'outline', size: 'small', label: latestLabel, id: 'setting-waiting-latest',
     disabled: acting() ?? whyReadOnly(home) ?? (!dated ? 'No dates to go by: choose each copy.' : false), attrs: { title: latestTitle },
     onclick: () => void useLatest(waiting, false).then(() => setCopyQuestion(undefined, 'setting-waiting-toggle')) })) : null;

@@ -35,10 +35,10 @@ const api = {
   history: async () => { historyReads++; return historyFails ? null : { events: historyEvents, days: settings.historyDays }; },
   selectHome: async () => nextHome,
   refresh: async () => refreshHome ?? state.home,
-  applySkills: async (...call: unknown[]) => { applySkillCalls.push(call); return { results: [], writes: 1, made: [], reloads: [] }; },
+  applySkills: async (...call: unknown[]) => { applySkillCalls.push(call); return { results: [] as unknown[], writes: 1, made: [] as string[], reloads: [] as unknown[] }; },
   skillFoundFile: async (...call: unknown[]) => { fileReads.push(['found', ...call]); return { files: ['SKILL.md'], text: 'Found skill body' }; },
   skillVersionFile: async (...call: unknown[]) => { fileReads.push(['stored', ...call]); return { files: ['SKILL.md'], text: 'Kept version body' }; },
-  undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return { results: [], harnessWrites: 0, reloads: [], undid: [], passed: [] }; },
+  undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return { results: [] as unknown[], harnessWrites: 0, reloads: [] as unknown[], undid: [] as { id: string; by: string }[], passed: [] as { id: string; why: string }[] }; },
   pluginText: async (): Promise<PluginTextView> => ({ read: 0, of: 0, elsewhere: 0, reading: false, on: true }),
   onPluginTextChanged: (listener: (view: PluginTextView) => void) => { onPluginText = listener; },
   onUpdatesChanged() {},
@@ -401,9 +401,92 @@ test('Synchronize everything copy questions read Close while open, close on Clos
   assert.equal(applySkillCalls.length, 1);
   assert.equal(findById(rendered, 'setting-waiting'), undefined);
   assert.equal(textOf(findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'))?.querySelector('.band-text')),
-    'Used the latest copy for 2 items, each with its own Undo in History.');
+    'Used the latest copy for 2 items.');
   refreshHome = undefined;
   state.outcome = undefined;
+});
+
+test('Use the latest copy on Settings replaces the History hover, shows live Undo all N from History (dropping to Undo all 2 when one is undone), and Restore sends only what Undo took back', async () => {
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const live = (key: string) => ({
+    key, name: key, on: true, hash: 'h2', except: [], applied: { 'claude-cli': 'h2', 'codex-cli': 'h2' },
+    versions: [{ hash: 'h1', at: '2026-11-27T08:00:00Z', from: { how: 'was-in', harness: 'claude-cli' } }, { hash: 'h2', at: '2026-11-27T09:00:00Z', from: { how: 'chosen', harness: 'codex-cli' } }],
+  });
+  const chosenEv = (id: string, key: string): HistoryEvent => ({
+    id, at: '2026-11-28T00:00:00Z', kind: 'chosen', of: 'skill', key, item: key, orderProved: true,
+    winner: { tool: 'codex-cli', hash: 'h2' }, losers: [{ tool: 'claude-cli', hash: 'h1' }],
+    foundIn: ['claude-cli', 'codex-cli'], tookFrom: [{ tool: 'claude-cli', hash: 'h1' }, { tool: 'codex-cli', hash: 'h2' }],
+  });
+  const savedApply = api.applySkills, savedUndo = api.undoAdded;
+  try {
+    state.outcome = undefined;
+    state.dismissed.clear();
+    undoCalls.length = 0;
+    // Hover check: 3 of 3 dated vs 1 of 2 dated replace the History promise.
+    state.home = makeHome({ snapshots: waitingSnaps(['alpha', 'beta']), skills: { ...emptyKind(), items: [waitingFact('alpha'), waitingFact('beta', '')] } });
+    draw();
+    assert.equal(findById(rendered, 'setting-waiting-latest')?.attrs.title,
+      'Use the copy changed last for 1 of the 2 items (1 with no dates to go by is skipped). You can undo it.');
+
+    state.home = makeHome({ snapshots: waitingSnaps(['alpha', 'beta', 'gamma']), skills: { ...emptyKind(), items: [waitingFact('alpha'), waitingFact('beta'), waitingFact('gamma')] } });
+    refreshHome = makeHome({ skills: { ...emptyKind(), library: { alpha: live('alpha'), beta: live('beta'), gamma: live('gamma') } } });
+    historyEvents = [chosenEv('ch-alpha', 'alpha'), chosenEv('ch-beta', 'beta'), chosenEv('ch-gamma', 'gamma')];
+    api.applySkills = async () => ({ results: [], writes: 3, made: ['ch-alpha', 'ch-beta', 'ch-gamma'], reloads: [] });
+    draw();
+    assert.equal(findById(rendered, 'setting-waiting-latest')?.attrs.title,
+      'Use the copy changed last for all 3 items. You can undo all 3 at once.');
+
+    findById(rendered, 'setting-waiting-latest')!.click();
+    for (let round = 0; round < 6; round++) await settle();
+    assert.deepEqual([
+      textOf(findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'))?.querySelector('.band-text')),
+      textOf(findById(rendered, 'outcome-undo')),
+      findById(rendered, 'outcome-undo')?.attrs.title,
+      findById(rendered, 'outcome-history'),
+    ], [
+      'Used the latest copy for 3 items.',
+      'Undo all 3',
+      'Take alpha, beta and gamma out of Central Knot again: the copies it put in tools go, and each tool they were found in keeps its own.',
+      undefined,
+    ]);
+
+    // Worked example 3: beta undone in History first -> live label drops to Undo all 2 and hover names only alpha and gamma.
+    historyEvents[1] = { ...historyEvents[1]!, undoneBy: 'del-beta' };
+    state.history.data = [...historyEvents];
+    draw();
+    assert.deepEqual([textOf(findById(rendered, 'outcome-undo')), findById(rendered, 'outcome-undo')?.attrs.title],
+      ['Undo all 2', 'Take alpha and gamma out of Central Knot again: the copies it put in tools go, and each tool they were found in keeps its own.']);
+
+    // Pressing Undo all 2 sends all 3 press IDs with mode 'chosen'; beta reported undone already; Restore sends only the 2 that went.
+    api.undoAdded = async (...call: unknown[]) => {
+      undoCalls.push(call);
+      return call[3]
+        ? { results: [], harnessWrites: 2, reloads: [], undid: [{ id: 'del-alpha', by: 'res-alpha' }, { id: 'del-gamma', by: 'res-gamma' }], passed: [] }
+        : { results: [], harnessWrites: 2, reloads: [], undid: [{ id: 'ch-alpha', by: 'del-alpha' }, { id: 'ch-gamma', by: 'del-gamma' }], passed: [{ id: 'ch-beta', why: 'done' }] };
+    };
+    findById(rendered, 'outcome-undo')!.click();
+    for (let round = 0; round < 6; round++) await settle();
+    assert.deepEqual(undoCalls[0], ['skills', ['ch-alpha', 'ch-beta', 'ch-gamma'], '/tmp/fake-settings-home', false, 'chosen']);
+    assert.deepEqual([
+      textOf(findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'))?.querySelector('.band-text')),
+      textOf(findById(rendered, 'outcome-undo')),
+    ], [
+      'alpha and gamma are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs. Not taken back: beta (undone already).',
+      'Restore',
+    ]);
+    findById(rendered, 'outcome-undo')!.click();
+    for (let round = 0; round < 6; round++) await settle();
+    assert.deepEqual(undoCalls[1], ['skills', ['del-alpha', 'del-gamma'], '/tmp/fake-settings-home', true, 'chosen']);
+    assert.equal(textOf(findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'))?.querySelector('.band-text')),
+      'alpha and gamma are back in Central Knot.');
+  } finally {
+    api.applySkills = savedApply;
+    api.undoAdded = savedUndo;
+    refreshHome = undefined;
+    historyEvents = [];
+    state.history.data = undefined;
+    state.outcome = undefined;
+  }
 });
 
 test('Synchronize everything puts what was taken in before its notice and waiting fold, with no Choose copies link', () => {
