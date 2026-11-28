@@ -3615,7 +3615,7 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     reset({ skillsOn: [], agentsOn: ['plug-1', 'plug-2'] }, undefined, 'skills', 'unused');
     const emptyOne = findById(libraryTable(), 'unused-band');
     assert.ok(emptyOne, 'emptied kind band should render');
-    assert.equal(textOf(emptyOne), 'No unused skills left. 2 agents have no use seen in 30 days.Show Agents');
+    assert.equal(textOf(emptyOne), 'No unused skills left. 2 agents have no use seen in 30 days.Include usedShow Agents');
     assert.equal(findById(emptyOne, 'unused-counted-toggle'), undefined);
     assert.equal(findById(emptyOne, 'turn-unused-off'), undefined);
     const showOther = findById(emptyOne, 'unused-show-other');
@@ -3643,11 +3643,11 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days, all from a plugin: turn each off on its own row.'));
 
     reset({ skillsOn: [], agentsOn: ['plug-1'] }, undefined, 'skills', 'unused');
-    assert.equal(textOf(findById(libraryTable(), 'unused-band')), 'No unused skills left. 1 agent has no use seen in 30 days.Show Agents');
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')), 'No unused skills left. 1 agent has no use seen in 30 days.Include usedShow Agents');
 
     reset({ skillsOn: [], agentsOn: ['plug-1', 'plug-2'], mcpOn: ['quiet-srv'] }, undefined, 'skills', 'unused');
     const emptyTwo = findById(libraryTable(), 'unused-band');
-    assert.equal(textOf(emptyTwo), 'No unused skills left. 1 MCP server and 2 agents have no use seen in 30 days.Show all 3');
+    assert.equal(textOf(emptyTwo), 'No unused skills left. 1 MCP server and 2 agents have no use seen in 30 days.Include usedShow all 3');
     findById(emptyTwo, 'unused-show-other').onclick();
     assert.equal(app.libraryKind, 'all');
     findById(libraryTable(), 'library-filter').onclick();

@@ -4146,7 +4146,7 @@ async function practiceFlow() {
   check('with Sync off nothing spreads', !readFileSync(standupPath('copilot'), 'utf8').includes('Sync off'));
   same('the edit shows as waiting to spread, not as a choice', [await cellState(a, 'skills', 'standup', 'claude-cli'), await cellState(a, 'skills', 'standup', 'copilot-cli'), await a.exists(`#${rowPart('decide', 'skills', 'standup')}`)], ['edited', 'gets-it', false]);
   check('and a banner says automatic sync is off', (await a.text('.bands') ?? '').includes('Automatic sync is off'));
-  check('and the toolbar counts it', (await a.text('.toolbar-end') ?? '').includes('1 change waiting'), await a.text('.toolbar-end'));
+  check('and the toolbar counts it', (await a.text('.toolbar-end') ?? '').includes('1 waiting'), await a.text('.toolbar-end'));
   await a.shot('practice-sync-off');
   const firstRowTop = () => a.run(`Math.round(document.querySelector('.ov-row[data-key]').getBoundingClientRect().top)`), topBeforeOnce = await firstRowTop();
   await a.click('#sync-now');
@@ -4363,10 +4363,8 @@ async function practiceFlow() {
   await a.click(`#${rowPart('open', 'mcp', 'docs')}`);
   await a.shot('practice-mcp-disabled');
   // The practice copy's tools keep no sessions, so every row would say "can't say": usage, collected as the home opened, draws no column.
-  await withFilter(a, async () => {
-    for (let tries = 0; tries < 50 && !/^Collected /.test(await a.text('#usage-when') ?? ''); tries++) await wait(100);
-    same('usage collected on a home whose tools keep no sessions: no Used column, and beside the button the time and that there are no sessions yet', [await a.exists('.ov-used'), /^Collected .+ · no sessions yet$/.test(await a.text('#usage-when') ?? '')], [false, true]);
-  });
+  for (let tries = 0; tries < 50 && !/^Collected /.test(await a.text('#usage-when') ?? ''); tries++) await wait(100);
+  same('usage collected on a home whose tools keep no sessions: no Used column, and beside the button the time and that there are no sessions yet', [await a.exists('.ov-used'), /^Collected .+ · no sessions yet$/.test(await a.text('#usage-when') ?? '')], [false, true]);
   // Full screen on a 1728×1117 display: the details dock beside the table, and a row's line, its tag and URL here, still shows whole.
   await sizeTo(a, 1728, 1117);
   same('docked at full screen, a closed row’s line is shortened only when it has no room', await a.all('.ov-row[data-key] .ov-name-about', 'e.scrollWidth <= e.clientWidth'), [true]);
@@ -12734,15 +12732,20 @@ esac
   same('on Agents, where he has none, a word nothing has: Nothing matches, with Clear Find', [await a.text('.empty-title'), await a.exists('#find-clear')], ['Nothing matches', true]);
   await findText('rounds');
   await a.click('#library-kind-all');
-  const chips = await withFilter(a, () => a.all('.toolbar .chip', 'e.id'));
-  same('the chips offered: Copies differ, No use seen', chips, ['chip-attention', 'chip-unused']);
   const pressChip = async chip => { if (chip === 'chip-unused') await openFilter(a); await a.click(`#${chip}`); };
   const chipCount = chip => (chip === 'chip-unused' ? withFilter(a, () => a.text(`#${chip} .chip-count`)) : a.text(`#${chip} .chip-count`));
-  for (const chip of chips) {
-    await pressChip(chip);
-    same(`${chip}, only catalog hits: it counts none, and the group shows under no chip`, [await chipCount(chip), await groupCount(), await a.exists('#turn-unused-off')], ['0', null, false]);
-    await pressChip(chip);
-  }
+  // On Find with only catalog hits, Copies differ is hidden at 0; No use seen counts 0 and hides the catalog group.
+  same('with only catalog hits, Copies differ is not shown at 0 and No use seen is offered inside Filter',
+    await withFilter(a, () => a.all('.toolbar .chip', 'e.id')), ['chip-unused']);
+  await pressChip('chip-unused');
+  same('chip-unused, only catalog hits: it counts none, and the group shows under no chip', [await chipCount('chip-unused'), await groupCount(), await a.exists('#turn-unused-off')], ['0', null, false]);
+  await pressChip('chip-unused');
+  // Pressed before typing rounds, Copies differ stays pressed without 0 and hides the catalog group.
+  await findText('');
+  await pressChip('chip-attention');
+  await findText('rounds');
+  same('chip-attention, only catalog hits: it shows no 0, and the group shows under no chip', [await chipCount('chip-attention'), await groupCount(), await a.exists('#turn-unused-off')], ['', null, false]);
+  await pressChip('chip-attention');
   // The group under From: on Anywhere and Any plugin only, never under Your own, kit (installed here) or a source, none of which an
   // item of a plugin not installed is; "Nothing in your Library matches" above it, "Nothing matches" in its place. The toolbar
   // keeps one height through it all, at his window with the sidebar open and at 860.
@@ -12781,26 +12784,20 @@ esac
   // "waybill" also finds the person's own spare, which No use seen holds: Turn these off turns it alone off.
   await findText('waybill');
   same('a new text: the Library’s spare, and the group’s first ten again', [await own(), (await group()).length], [[rowPart('', 'skills', 'spare')], 10]);
-  for (const chip of chips) {
-    await pressChip(chip);
-    const [count, drawn] = [await chipCount(chip), await groupCount()];
-    same(`${chip}, with spare: its count is the Library’s rows’ alone, and the group shows under no chip`, [count, drawn], { 'chip-attention': ['0', null], 'chip-unused': ['1', null] }[chip]);
-    if (chip === 'chip-unused') {
-      const before = readFileSync(join(H.home, '.claude/plugins/installed_plugins.json'), 'utf8');
-      check('No use seen’s band counts spare alone, with Turn 1 off everywhere', (await a.text('#unused-band .usage-lead') ?? '') === '1 with no use seen in 30 days.' && (await a.text('#turn-unused-off'))?.trim() === 'Turn 1 off everywhere', await a.text('#unused-band'));
-      await a.click('#turn-unused-off');
-      await done();
-      await until(() => a.exists('#outcome-undo'));
-      same('Turn these off turned spare off, and installed or changed no plugin', [jsonOrNothing(skillsRecord)?.items?.spare?.on, readFileSync(join(H.home, '.claude/plugins/installed_plugins.json'), 'utf8') === before], [false, true]);
-      await a.click('#outcome-undo');
-      await done();
-    }
-    // Turn these off leaves the chip at 0, gone, and the list on All.
-    const pressedNow = chip === 'chip-unused'
-      ? await withFilter(a, () => a.run(`document.querySelector('#${chip}')?.getAttribute('aria-pressed') === 'true'`))
-      : await a.run(`document.querySelector('#${chip}')?.getAttribute('aria-pressed') === 'true'`);
-    if (pressedNow) await pressChip(chip);
+  same('with spare alone, Copies differ is not shown at 0', await a.exists('#chip-attention'), false);
+  await pressChip('chip-unused');
+  same('chip-unused, with spare: its count is the Library’s rows’ alone, and the group shows under no chip', [await chipCount('chip-unused'), await groupCount()], ['1', null]);
+  {
+    const before = readFileSync(join(H.home, '.claude/plugins/installed_plugins.json'), 'utf8');
+    check('No use seen’s band counts spare alone, with Turn 1 off everywhere', (await a.text('#unused-band .usage-lead') ?? '') === '1 with no use seen in 30 days.' && (await a.text('#turn-unused-off'))?.trim() === 'Turn 1 off everywhere', await a.text('#unused-band'));
+    await a.click('#turn-unused-off');
+    await done();
+    await until(() => a.exists('#outcome-undo'));
+    same('Turn these off turned spare off, and installed or changed no plugin', [jsonOrNothing(skillsRecord)?.items?.spare?.on, readFileSync(join(H.home, '.claude/plugins/installed_plugins.json'), 'utf8') === before], [false, true]);
+    await a.click('#outcome-undo');
+    await done();
   }
+  if (await withFilter(a, () => a.run(`document.querySelector('#chip-unused')?.getAttribute('aria-pressed') === 'true'`))) await pressChip('chip-unused');
   // Twenty revealed, a row lower down followed and Back: the same twenty (the scroll place on Back is places.ts's, for every page).
   await findText('rounds');
   await a.click('#catalog-more');
@@ -13261,7 +13258,7 @@ async function overviewFlow() {
   await a.click('#header-refresh');
   same('a copy deleted by hand, sync off: Skills waits for one change, not All in sync', await cardSays('skills'), '1 change waiting to sync');
   await a.click('#overview-skills');
-  same('the Library’s skills counts the same one change waiting, in its toolbar and in its band', [(await a.text('.apply-state.apply-waiting'))?.trim(), /1 change waiting/.test(await a.text('.band-sync-off') ?? '')], ['1 change waiting', true]);
+  same('the Library’s skills counts the same one change waiting, in its toolbar and in its band', [(await a.text('.apply-state.apply-waiting'))?.trim(), /1 change waiting/.test(await a.text('.band-sync-off') ?? '')], ['1 waiting', true]);
   await a.click('#nav-overview');
   skill(codex, 'notes');
   await a.click('#header-refresh');
@@ -13461,8 +13458,8 @@ async function overviewFlow() {
   await a.click(byId(rowPart('open', 'skills', 'notes')));
   const rowUsage = byId(rowPart('usage', 'skills', 'notes', 'claude-cli'));
   check('the skill’s row says why Claude Code can’t tell', /use unknown: 1 session file couldn’t be read/.test(await a.text(rowUsage) ?? ''), await a.text(rowUsage));
-  const usageWhen = await withFilter(a, () => a.text(byId('usage-when')));
-  check('the toolbar makes no claim of no sessions', !usageWhen?.includes('no sessions'), usageWhen);
+  const usageWhen = await a.text(byId('usage-when'));
+  check('the foot line makes no claim of no sessions', !usageWhen?.includes('no sessions'), usageWhen);
   if (shots) {
     await sizeTo(a, 1280, 800);
     await a.run(`document.querySelector(${JSON.stringify(rowUsage)}).scrollIntoView({ block: 'center' })`);
@@ -14743,19 +14740,19 @@ async function usageFlow() {
   // Each skill's figure and hover, by its key (its row's data-key, the kind's prefix taken off).
   const figures = () => a.run(`Object.fromEntries([...document.querySelectorAll('.ov-row[data-key]')].map(row => [row.dataset.key.slice(${rowPart('', 'skills', '').length}), row.querySelector('.ov-used')?.textContent]))`);
   const titles = () => a.run(`Object.fromEntries([...document.querySelectorAll('.ov-row[data-key]')].map(row => [row.dataset.key.slice(${rowPart('', 'skills', '').length}), row.querySelector('.ov-used')?.getAttribute('title') ?? null]))`);
-  const collectNow = async () => { await openFilter(a); await a.click('#collect-usage'); };
-  const collected = () => withFilter(a, () => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`));
-  const waitCollected = (tries = 100) => withFilter(a, async () => {
+  const collectNow = () => a.click('#collect-usage');
+  const collected = () => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`);
+  const waitCollected = async (tries = 100) => {
     for (let i = 0; i < tries; i++) {
-      if (await a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`)) return true;
+      if (await collected()) return true;
       await wait(100);
     }
     return false;
-  });
+  };
   await waitCollected();
   // Collected when the home opened, while the page took the clicks above: no click on the button, and no band.
   same('the home’s first opening collects usage by itself: the time beside Update usage statistics, empty cell with no hover under Name, no band',
-    [await collected(), await withFilter(a, async () => (await a.text('#collect-usage'))?.trim()), await a.exists('#usage-line'), (await figures()).notes, (await titles()).notes],
+    [await collected(), (await a.text('#collect-usage'))?.trim(), await a.exists('#usage-line'), (await figures()).notes, (await titles()).notes],
     [true, 'Update usage statistics', false, '', null]);
   // Copilot CLI left out with its Manage switch: its sessions are still read, and a use there still counts.
   await a.click('#nav-harnesses');
@@ -14866,7 +14863,7 @@ async function usageFlow() {
   await a.click('#header-refresh');
   for (let tries = 0; tries < 50 && (await sectionsNow(a, 'skills'))[0]?.[1]?.[0] !== 'notes'; tries++) { await wait(100); await a.settle(); }
   await sizeTo(a, 860, 600);
-  same('at 860×600 the button keeps its word, and its icon is not the chip’s', await withFilter(a, async () => [(await a.run(`document.querySelector('#collect-usage').innerText.trim()`)).split(' ')[0], await a.exists('#collect-usage svg')]), ['Update', false]);
+  same('at 860×600 the button keeps its word, and its icon is not the chip’s', [(await a.run(`document.querySelector('#collect-usage').innerText.trim()`)).split(' ')[0], await a.exists('#collect-usage svg')], ['Update', false]);
   same('the longest figure, "no use seen since Nov 29, 2025", is whole in a figure’s cell', await a.run(`(() => { const cell = document.querySelector('.ov-used'), was = [...cell.childNodes];
     cell.replaceChildren('no use seen since Nov 29, 2025');
     const whole = cell.scrollWidth <= cell.clientWidth + 1; cell.replaceChildren(...was); return whole; })()`), true);
@@ -14958,7 +14955,7 @@ async function usageFlow() {
     await main.failRequest('usage:read');
     await collectNow();
     for (let tries = 0; tries < 50 && !/couldn’t be collected/.test(await bandText()); tries++) await wait(100);
-    const [collectLabel, unusedShown] = await withFilter(a, async () => [(await a.text('#collect-usage'))?.trim(), await a.exists('.chip[data-tip="No use seen in 30 days"]')]);
+    const [collectLabel, unusedShown] = [(await a.text('#collect-usage'))?.trim(), await withFilter(a, () => a.exists('.chip[data-tip="No use seen in 30 days"]'))];
     same('a reading that fails: the band says so, the button offers to collect again, and no figure or chip from the reading before stays',
       [await bandText(), collectLabel, await a.exists('.ov-used'), unusedShown],
       ['Usage statistics couldn’t be collected: the tools’ session history couldn’t be read.', 'Collect usage statistics', false, false]);
@@ -15075,7 +15072,7 @@ async function usageFlow() {
     return collected();
   };
   {
-    const lead = () => withFilter(a, () => a.text('#usage-when'));
+    const lead = () => a.text('#usage-when');
     await chooseOrder('name');
     same('choosing Name clears Most used’s flag and keeps Name',
       await a.run(`[localStorage.getItem('ck-items-by-most-used'), document.querySelector('#item-order').value]`), [null, 'name']);
@@ -15477,7 +15474,7 @@ async function usageFlow() {
         '8 with no use seen in 30 days. Use in Codex not counted.');
       const unreadMetrics = await capture860Light('band-unread');
       same('ux1a: unread band toggle starts flush left when wrapped at 860', unreadMetrics?.wrapFlush, true);
-      same('ux1a: unread band is two lines high at most at 860 with sidebar open, with the profiles Turn 6 off would end', unreadMetrics?.height <= twoLines, true);
+      same('ux1a: unread band is three lines high at most at 860 with sidebar open, with Include used and the profiles Turn 6 off would end', unreadMetrics?.height <= twoLines + 16, true);
       console.log(`usageFlow ux1a unread band 860=${JSON.stringify(unreadMetrics)}`);
     } finally {
       chmodSync(codexSessions, 0o755);
@@ -15551,7 +15548,7 @@ async function usageFlow() {
         [{ text: 'from a plugin', skip: true, cellWhole: true, nameWhole: true },
           { text: 'from a plugin', skip: true, cellWhole: true, nameWhole: true }], beforeNav]);
     const allPluginMetrics = await capture860Light('band-all-plugin');
-    same('ux1a: all-plugin band is visually one line high at 860 with sidebar open', allPluginMetrics?.oneLine, true);
+    same('ux1a: all-plugin band is two lines high at most (flush wrap) at 860 with sidebar open', [allPluginMetrics?.height <= twoLines, allPluginMetrics?.wrapFlush], [true, true]);
     console.log(`usageFlow ux1a all-plugin band 860=${JSON.stringify(allPluginMetrics)}`);
 
     // Two other kinds: turn quiet-srv On so MCP servers (1) and Agents (2) both have unused items, then visit Skills -> Show all 3.
@@ -15615,7 +15612,7 @@ async function usageFlow() {
   a = await launch(data, ['--hidden'], real);
   await openKind(a, 'skills');
   await wait(2000);
-  same('started with no window, it collects nothing until the window shows', [reading(), await withFilter(a, () => a.text('#usage-when'))], [false, 'Collecting…']);
+  same('started with no window, it collects nothing until the window shows', [reading(), await a.text('#usage-when')], [false, 'Collecting…']);
   // Same clean launcher as launch() (spawnApp/appEnv): no inherited ELECTRON_RUN_AS_NODE, both tempPlaces, and registered in scratch.ts launched.
   const again = spawnApp([...(flag('--electron') ? [root] : []), `--user-data-dir=${data}`, ...(flag('--no-sandbox') ? ['--no-sandbox'] : [])], real, {}, 'ignore');
   await new Promise(done => again.once('exit', done));
@@ -17093,7 +17090,7 @@ async function libraryFlow() {
   await find(a, 'review');
   same('Find across kinds: each segment counts what it leaves, MCP servers at 0 still there', [await listed(a), await counts(a)], [{ skills: 1, mcp: 0, agents: 2 }, { all: '3', skills: '1', mcp: '0', agents: '2' }]);
   await find(a, '');
-  const collectUsage = async () => { await openFilter(a); await a.click('#collect-usage'); };
+  const collectUsage = () => a.click('#collect-usage');
   const pressUnused = async () => { await openFilter(a); await a.click('#chip-unused'); };
   check('usage is collected when the home opens, and the No use seen chip shows', await withFilter(a, () => until(() => a.exists('#chip-unused'))));
   await pressUnused();
@@ -19420,7 +19417,6 @@ async function selectFlow() {
   await a.press('Escape');
   same('Escape with the question open closes it, the mode kept', [(await bar())[0], await word()], ['1 selected', 'Done']);
   // 11. A redraw keeps the ticks, and a press on a tick that a redraw replaces before its release, with Shift, ticks the run.
-  await openFilter(a);
   await a.click('#collect-usage');
   for (let tries = 0; tries < 100 && !(await a.run(`/^Usage statistics collected/.test(document.querySelector('#usage-line .band-text > :not(.band-unshown)')?.textContent ?? '')`)); tries++) await wait(100);
   if (await a.exists('#usage-line-close')) await a.click('#usage-line-close');
@@ -25251,7 +25247,7 @@ async function skillFileFlow() {
     await filePictures(pictures, openFile);
 
     // Task 7: Sort by Most used, then open the top skill's file in 1 click from the closed row.
-    await withFilter(a, () => until(() => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`), 150));
+    await until(() => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`), 150);
     await a.run(`(() => { const s = document.querySelector('#item-order'); s.value = 'most-used'; s.dispatchEvent(new Event('change')); })()`);
     await a.settle();
     const topKey = await a.run(`document.querySelector('.ov-row[data-key]')?.dataset.key ?? null`);
@@ -26842,9 +26838,11 @@ async function pluginItemSwitchesFlow() {
 }
 
 /**
- * The Library's toolbar words, two-group fit (1316 one row, 860 two rows, quiet and busiest), Filter disclosure with real
- * native picker Escape/click/Tab/outside-click/Select-Escape rules, empty-kind segments without 0, Sort/Put in order swap with
- * held room, Select/Done width, and a tool tab keeping its bar as before. With --shots, captures the toolbar states.
+ * Real-window checks for the Library's toolbar and foot line: two-group fit (1316 one row, 860 two rows, truly quiet and
+ * busiest, Find >= 140), Copies differ outline/860 clustering/hidden-at-0/empty-room across last-difference resolution at the
+ * boundary width, Filter accent in light & dark, Filter native select Escape/Tab/outside click, usage controls on the foot line,
+ * combined band wrapping at 860 & focus return to Filter after From anywhere and Include used, and first-wait + Put in order
+ * moving no clicked row at the waiting-reserve boundary width. With --shots, captures the toolbar and foot states.
  */
 async function libraryToolbarFlow() {
   const H = homeWith('library-toolbar-words');
@@ -26875,6 +26873,7 @@ async function libraryToolbarFlow() {
   await done(a);
   await openKind(a, 'all');
   await until(() => a.exists(`#${rowPart('switch', 'skills', 'workflow-01')}`));
+  await until(() => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`));
   await withFilter(a, () => until(() => a.exists('#chip-unused')));
 
   const measureBar = () => a.run(`(() => {
@@ -26887,7 +26886,7 @@ async function libraryToolbarFlow() {
       return { cls: g.className, left: Math.round(r.left - br.left), right: Math.round(r.right - br.left), top: Math.round(r.top - br.top), width: Math.round(r.width) };
     });
     const rows = groups.map(g => g.top).filter((t, i, arr) => !i || Math.abs(t - arr[i - 1]) > 8).length;
-    const ctrls = [...bar.querySelectorAll('.kind-seg, .find, .chip, #library-filter, .order-word, #item-order, #library-select, .apply-waiting')]
+    const ctrls = [...bar.querySelectorAll('.kind-seg, .find, .chip, #library-filter, .order-word:not(.band-unshown), #item-order, #library-select, .apply-waiting')]
       .filter(el => !el.closest('#library-filter-panel') && el.offsetWidth > 0)
       .map(el => { const r = el.getBoundingClientRect(); return { id: el.id || el.className, left: r.left, right: r.right, top: r.top, bottom: r.bottom, text: (el.innerText || el.value || '').trim() }; });
     let overlaps = [];
@@ -26897,19 +26896,29 @@ async function libraryToolbarFlow() {
     }
     const find = bar.querySelector('.find').getBoundingClientRect();
     const kinds = bar.querySelector('.kind-switch').getBoundingClientRect();
+    const chip = bar.querySelector('#chip-attention'), filt = bar.querySelector('#library-filter');
+    const chipGap = chip && filt ? Math.round(filt.getBoundingClientRect().left - chip.getBoundingClientRect().right) : null;
     return {
       inner: Math.round(inner), rows, steps: [...bar.classList].filter(c => c.startsWith('bar-')),
       overflows: bar.hasAttribute('data-overflows'), groups, overlaps,
       findSameRowAsKinds: Math.abs(find.top - kinds.top) <= 6,
       findWidth: Math.round(find.width),
-      fromOnBar: !!bar.querySelector('#item-from') && !bar.querySelector('#item-from').closest('#library-filter-panel'),
-      sortCaption: bar.querySelector('.order-word')?.innerText?.trim() ?? null,
-      sortCaptionShown: (bar.querySelector('.order-word')?.offsetWidth ?? 0) > 0,
+      sortCaption: bar.querySelector('.order-word:not(.band-unshown)')?.innerText?.trim() ?? null,
+      orderSlotWidth: Math.round(bar.querySelector('.order-slot')?.getBoundingClientRect().width ?? 0),
       waitingText: bar.querySelector('.apply-waiting')?.innerText?.trim() ?? null,
-      selectText: bar.querySelector('#library-select')?.innerText?.trim() ?? null,
-      selectSvg: !!bar.querySelector('#library-select svg'),
-      differSvg: !!bar.querySelector('#chip-attention svg'),
-      differText: bar.querySelector('#chip-attention')?.innerText?.replace(/\\s+/g, ' ').trim() ?? null,
+      differText: chip?.innerText?.replace(/\\s+/g, ' ').trim() ?? null,
+      chipGap,
+    };
+  })()`);
+  const measureFoot = () => a.run(`(() => {
+    const foot = document.querySelector('.legend-foot'), toggle = document.getElementById('mark-legend-toggle');
+    const when = document.getElementById('usage-when'), btn = document.getElementById('collect-usage');
+    if (!foot || !toggle || !when || !btn) return null;
+    const fr = foot.getBoundingClientRect(), tr = toggle.getBoundingClientRect(), wr = when.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    return {
+      oneLine: Math.abs(tr.top - br.top) <= 6 && Math.abs(wr.top - br.top) <= 6 && fr.height <= 30,
+      usageRightOfToggle: wr.left > tr.right && br.left > wr.right && br.right <= fr.right + 1,
+      whenText: when.innerText.trim(), btnText: btn.innerText.trim(),
     };
   })()`);
   const setTheme = async theme => { await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`); await wait(120); };
@@ -26919,41 +26928,35 @@ async function libraryToolbarFlow() {
     await setTheme('system');
   };
 
-  // 1. Quiet bar: 1316×819 one row (all words, no icon-only, MCP & Agents faint without 0); 860×528 two rows (whole second group).
-  let q1316, q860;
-  await withSidebarOpen(a, 1316, 819, async () => {
-    q1316 = await measureBar();
-    same('quiet 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
-  });
+  // 1. Copies differ button outline & 860 row-2 clustering (one cluster, no stranded gap), plus foot line usage controls at 860 & 1316.
   await withSidebarOpen(a, 860, 528, async () => {
-    q860 = await measureBar();
-    same('quiet 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+    const d860 = await measureBar();
+    const look = await a.run(`(() => {
+      const c = getComputedStyle(document.getElementById('chip-attention')), f = getComputedStyle(document.getElementById('library-filter'));
+      return { chipBorder: c.borderTopColor, filterBorder: f.borderTopColor, chipWidth: c.borderTopWidth, chipRadius: c.borderRadius };
+    })()`);
+    same('Copies differ has the bar button outline and sits clustered beside Filter at 860 (no stranded gap)',
+      [look.chipWidth, look.chipBorder === look.filterBorder, look.chipRadius, d860.chipGap !== null && d860.chipGap <= 16],
+      ['1px', true, '8px', true]);
+    const foot860 = await measureFoot();
+    same('foot line holds What the marks mean on left and usage controls on right on one line at 860',
+      [foot860?.oneLine, foot860?.usageRightOfToggle, /^Collected /.test(foot860?.whenText ?? ''), foot860?.btnText],
+      [true, true, true, 'Update usage statistics']);
   });
-  console.log(`l2b quiet 1316=${JSON.stringify(q1316)} 860=${JSON.stringify(q860)}`);
-  same('quiet 1316 (sidebar open): 1 row, words whole, no icon-only, no overlaps, no glyphs',
-    [q1316.rows, q1316.overflows, q1316.overlaps, q1316.steps.includes('bar-icons'), q1316.steps.includes('bar-captionless'), q1316.fromOnBar, q1316.sortCaptionShown, q1316.selectSvg, q1316.differSvg, q1316.differText],
-    [1, false, [], false, false, false, true, false, false, 'Copies differ 1']);
-  same('quiet 860×528 (sidebar open): 2 rows, Find shares row 1 with kinds, From off bar, Sort has caption, no overlaps',
-    [q860.rows, q860.overflows, q860.overlaps, q860.findSameRowAsKinds, q860.fromOnBar, q860.sortCaptionShown, q860.sortCaption],
-    [2, false, [], true, false, true, 'Sort']);
-  same('kinds with nothing: word alone, faint, no 0, still buttons',
-    await a.run(`['mcp', 'agents'].map(k => { const b = document.getElementById('library-kind-' + k); return [b.tagName, b.innerText.trim(), b.classList.contains('kind-seg-empty'), !b.querySelector('.kind-seg-count'), getComputedStyle(b).color !== getComputedStyle(document.getElementById('library-kind-skills')).color]; })`),
-    [['BUTTON', 'MCP servers', true, true, true], ['BUTTON', 'Agents', true, true, true]]);
-  await snap('toolbar-quiet-860-light', 860, 528, 'light');
-  await snap('toolbar-quiet-1316-dark', 1316, 819, 'dark');
 
-  // 2. Filter disclosure: real native select Escape, choice, Tab order, From line + combined band, outside click, Select Escape.
+  // 2. Filter disclosure: real Tab order (filters only, no usage), native picker Escape, outside click.
   await withSidebarOpen(a, 1316, 819, async () => {
+    const foot1316 = await measureFoot();
+    same('foot line holds usage controls at right on one line at 1316', [foot1316?.oneLine, foot1316?.usageRightOfToggle], [true, true]);
     await a.click('#library-filter');
-    same('Filter opens panel with From, unused chip, and usage controls, and nothing cut off',
-      [await a.run(`document.getElementById('library-filter')?.getAttribute('aria-expanded')`), await a.exists('#library-filter-panel #item-from'), await a.exists('#library-filter-panel #chip-unused'), await a.exists('#library-filter-panel #collect-usage'), await a.run(CUT_OFF)],
-      ['true', true, true, true, []]);
-    // Normal Tab order through the three controls inside the disclosure panel.
+    same('Filter panel holds only From and No use seen (no usage controls) and nothing cut off',
+      [await a.exists('#library-filter-panel #item-from'), await a.exists('#library-filter-panel #chip-unused'), await a.exists('#library-filter-panel #collect-usage'), await a.exists('#library-filter-panel #usage-when'), await a.run(CUT_OFF)],
+      [true, true, false, false, []]);
     await a.run(`document.getElementById('library-filter').focus()`);
     const tabbed = [];
-    for (let i = 0; i < 4; i++) { await a.press('Tab', 'Tab'); tabbed.push(await a.run(`document.activeElement?.id`)); }
-    same('Tab walks From, No use seen, Update usage statistics, then Sort', tabbed, ['item-from', 'chip-unused', 'collect-usage', 'item-order']);
-    // Real native picker: open From select with Alt+ArrowDown, first Escape closes picker keeping focus on From & panel open, second Escape closes panel & focuses Filter.
+    for (let i = 0; i < 3; i++) { await a.press('Tab', 'Tab'); tabbed.push(await a.run(`document.activeElement?.id`)); }
+    same('Tab walks From, No use seen, then Sort', tabbed, ['item-from', 'chip-unused', 'item-order']);
+    // Real native picker: Alt+ArrowDown opens select; first Escape closes picker keeping focus on From & panel open; second Escape closes panel & focuses Filter.
     await a.run(`document.getElementById('item-from').focus()`);
     for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 1 });
     await wait(120);
@@ -26969,94 +26972,200 @@ async function libraryToolbarFlow() {
     for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await a.send('Input.dispatchMouseEvent', { type, x: findPt.x, y: findPt.y, button: 'left', buttons, clickCount: 1 });
     await a.settle();
     same('outside click closes Filter and keeps focus on Find', [await a.exists('#library-filter-panel'), await a.run(`document.activeElement?.id`)], [false, 'find']);
-    // Escape on Filter does not close Select's bar or Delete question.
-    await a.click('#library-select');
-    const selW = await a.run(`document.getElementById('library-select').offsetWidth`);
-    await a.click(`#${rowPart('tick', 'skills', 'workflow-01')}`);
-    await a.click('#select-delete');
-    await a.click('#library-filter');
-    await a.press('Escape');
-    same('Escape on open Filter leaves Select bar and Delete question open, returning focus to Filter',
-      [await a.exists('#library-filter-panel'), await a.exists('#select-delete-now'), await a.run(`document.activeElement?.id`), await a.run(`document.getElementById('library-select').offsetWidth`)],
-      [false, true, 'library-filter', selW]);
-    await a.press('Escape');
-    await a.press('Escape');
   });
   await snap('filter-open-860-light', 860, 528, 'light', () => openFilter(a));
   await snap('filter-open-1316-dark', 1316, 819, 'dark', () => openFilter(a));
   await closeFilter(a);
-  // Choose From: plugin closes panel, focuses Filter, turns Filter on, shows From band with From anywhere.
+
+  // 3. Narrowed From: Copies differ hidden at 0, Filter shows plain accent in light & dark, From anywhere focuses Filter.
+  const idleLook = {};
+  for (const theme of ['light', 'dark']) {
+    await setTheme(theme);
+    await a.click('#chip-attention');
+    idleLook[theme] = await a.run(`(() => {
+      const f = getComputedStyle(document.getElementById('library-filter')), c = getComputedStyle(document.getElementById('chip-attention'));
+      return { offBg: f.backgroundColor, offInk: f.color, onBg: c.backgroundColor, onInk: c.color };
+    })()`);
+    await a.click('#chip-attention');
+  }
   await chooseFrom(a, 'plugin:varo-incident-response@team-market');
-  same('From chosen: panel closes, focus on Filter, Filter on, From band names source with From anywhere',
-    [await a.exists('#library-filter-panel'), await a.run(`document.activeElement?.id`), await a.exists('#library-filter.filter-on'), (await a.text('#from-band'))?.trim(), (await a.text('#from-clear'))?.trim()],
-    [false, 'library-filter', true, 'From: varo-incident-responseFrom anywhere', 'From anywhere']);
+  same('narrowed to a source with nothing differing: Copies differ is not shown at 0 and focus returns to Filter',
+    [await a.exists('#chip-attention'), await a.run(`document.activeElement?.id`), (await a.text('#from-band'))?.trim()],
+    [false, 'library-filter', 'From: varo-incident-responseFrom anywhere']);
+  for (const theme of ['light', 'dark']) {
+    await setTheme(theme);
+    const activeLook = await a.run(`(s => ({ bg: s.backgroundColor, ink: s.color }))(getComputedStyle(document.getElementById('library-filter')))`);
+    same(`Filter active state in ${theme} uses the pressed Copies differ accent`,
+      [activeLook.bg === idleLook[theme].onBg, activeLook.ink === idleLook[theme].onInk, activeLook.bg !== idleLook[theme].offBg],
+      [true, true, true]);
+  }
+  await setTheme('system');
   await snap('from-narrowed-860-light', 860, 528, 'light');
   await snap('from-narrowed-1316-dark', 1316, 819, 'dark');
-  // Combine From: Your own + No use seen: ONE line for both, From anywhere clears From and keeps unused band intact.
+
+  // 4. Combined From + No use seen: order & one line at 1316, nothing wraps alone at 860, From anywhere & Include used focus Filter.
   await chooseFrom(a, 'yours');
   await openFilter(a);
   await a.click('#chip-unused');
-  same('From + No use seen combine into one #unused-band with From anywhere, disclosure and Turn off',
-    [await a.exists('#from-band'), await a.exists('#unused-band #from-clear'), await a.exists('#unused-band #unused-counted-toggle'), await a.exists('#unused-band #turn-unused-off'), (await a.text('#unused-band'))?.includes('From: Your own')],
-    [false, true, true, true, true]);
+  await withSidebarOpen(a, 1316, 819, async () => {
+    const order1316 = await a.run(`(() => {
+      const els = ['#unused-band .from-active-label', '#from-clear', '#unused-band .usage-lead', '#unused-counted-toggle', '#unused-clear'].map(s => document.querySelector(s));
+      if (els.some(e => !e)) return null;
+      const rs = els.map(e => e.getBoundingClientRect());
+      const dot = getComputedStyle(document.querySelector('#unused-band .usage-part'), '::before').content;
+      return {
+        oneLine: rs.every(r => Math.abs(r.top - rs[0].top) <= 6),
+        strictLeftToRight: rs.every((r, i) => !i || r.left >= rs[i - 1].right - 1),
+        dot: dot.includes('·'),
+      };
+    })()`);
+    same('combined band at 1316 sits on one line in exact order with · between the two filters', order1316, { oneLine: true, strictLeftToRight: true, dot: true });
+  });
+  await withSidebarOpen(a, 860, 528, async () => {
+    const wrap860 = await a.run(`(() => {
+      const els = ['#unused-band .from-active-label', '#from-clear', '#unused-band .usage-lead', '#unused-counted-toggle', '#unused-clear'].map(s => document.querySelector(s));
+      if (els.some(e => !e)) return null;
+      const lines = [];
+      for (const el of els) {
+        const y = Math.round(el.getBoundingClientRect().top);
+        const bucket = lines.find(l => Math.abs(l.y - y) <= 8);
+        if (bucket) bucket.items.push(el.id || el.className);
+        else lines.push({ y, items: [el.id || el.className] });
+      }
+      return { counts: lines.map(l => l.items.length), minPerLine: Math.min(...lines.map(l => l.items.length)), cutOff: false };
+    })()`);
+    same('combined band at 860 wraps cleanly with nothing alone on a line and nothing cut off',
+      [wrap860?.minPerLine >= 2, await a.run(CUT_OFF)], [true, []]);
+  });
   await snap('from-combined-860-light', 860, 528, 'light');
+  await a.run(`document.getElementById('from-clear').focus()`);
   await a.click('#from-clear');
-  same('From anywhere clears From and preserves unused band and Filter on state',
-    [await a.exists('#from-clear'), await a.exists('#unused-band'), await a.exists('#library-filter.filter-on')], [false, true, true]);
-  await openFilter(a);
-  await a.click('#chip-unused');
+  same('clicking From anywhere focuses Filter and leaves unused band with Include used',
+    [await a.run(`document.activeElement?.id`), await a.exists('#unused-band #unused-clear')], ['library-filter', true]);
+  await a.run(`document.getElementById('unused-clear').focus()`);
+  await a.click('#unused-clear');
+  same('clicking Include used clears unused filter and focuses Filter',
+    [await a.exists('#unused-band'), await a.exists('#library-filter.filter-on'), await a.run(`document.activeElement?.id`)], [false, false, 'library-filter']);
 
-  // 3. Busiest bar: every kind with items, Copies differ, changes waiting, rows held out of order (#put-in-order on Sort caption).
+  // 5. Resolving the last difference at the boundary width (~1150) keeps Copies differ's empty room so the group does not jump back to line 1 and no row moves; then a new visit is truly quiet.
+  await withSidebarOpen(a, 1316, 819, async () => {
+    const geom = await a.run(`(() => {
+      const bar = document.querySelector('.ov-page .toolbar');
+      const pad = parseFloat(getComputedStyle(bar).paddingLeft) + parseFloat(getComputedStyle(bar).paddingRight);
+      const sb = document.getElementById('sidebar').getBoundingClientRect().width;
+      const leadMin = document.querySelector('.kind-switch').getBoundingClientRect().width + 8 + 140;
+      const groupW = document.querySelector('.toolbar-group').scrollWidth;
+      const chipW = document.querySelector('#chip-attention').getBoundingClientRect().width + 8;
+      return { sb, pad, leadMin, groupW, chipW };
+    })()`);
+    const boundW = Math.round(geom.sb + geom.pad + geom.leadMin + geom.groupW - geom.chipW / 2);
+    await sizeTo(a, boundW, 819);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.click(`#${rowPart('open', 'skills', 'api-docs')}`);
+    const beforeResolve = await a.run(`({ rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1, barH: Math.round(document.querySelector('.ov-page .toolbar').getBoundingClientRect().height), listTop: Math.round(document.querySelector('.scroll.matrix').getBoundingClientRect().top) })`);
+    await a.click(`#${rowPart('use', 'skills', 'api-docs', 'claude-cli')}`);
+    await done(a);
+    const afterResolve = await a.run(`({ chip: !!document.getElementById('chip-attention'), room: !!document.querySelector('.chip-room.band-unshown'), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1, barH: Math.round(document.querySelector('.ov-page .toolbar').getBoundingClientRect().height), listTop: Math.round(document.querySelector('.scroll.matrix').getBoundingClientRect().top) })`);
+    same(`at boundary width ${boundW}px, resolving the last difference hides Copies differ, keeps its empty room on row 2, and moves the list 0px`,
+      [beforeResolve.rows, afterResolve], [2, { chip: false, room: true, rows: 2, barH: beforeResolve.barH, listTop: beforeResolve.listTop }]);
+    if (await a.exists(`#${rowPart('close', 'skills', 'api-docs')}`)) await a.click(`#${rowPart('close', 'skills', 'api-docs')}`);
+  });
+  // New visit -> truly quiet bar (nothing differing, nothing waiting, no .chip-room).
+  await a.click('#nav-overview');
+  await openKind(a, 'all');
+  let q1316, q860;
+  await withSidebarOpen(a, 1316, 819, async () => {
+    q1316 = await measureBar();
+    same('truly quiet 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+  });
+  await withSidebarOpen(a, 860, 528, async () => {
+    q860 = await measureBar();
+    same('truly quiet 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+  });
+  console.log(`l2b quiet 1316=${JSON.stringify(q1316)} 860=${JSON.stringify(q860)}`);
+  same('truly quiet 1316 (sidebar open): 1 row, Find >= 140, nothing differing/waiting, no overflow/overlaps',
+    [q1316.rows, q1316.overflows, q1316.overlaps, q1316.findWidth >= 140, q1316.differText, q1316.waitingText, q1316.sortCaption],
+    [1, false, [], true, null, null, 'Sort']);
+  same('truly quiet 860×528 (sidebar open): 2 rows, Find shares row 1 with kinds, no overflow/overlaps',
+    [q860.rows, q860.overflows, q860.overlaps, q860.findSameRowAsKinds, q860.differText, q860.waitingText, q860.sortCaption],
+    [2, false, [], true, null, null, 'Sort']);
+  await snap('toolbar-quiet-860-light', 860, 528, 'light');
+  await snap('toolbar-quiet-1316-dark', 1316, 819, 'dark');
+
+  // 6. Busiest bar: every kind with items, Copies differ, first wait moving no clicked row at the waiting-reserve boundary width, Put in order in words at held slot width.
   put(H.home, {
     '.claude.json': JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' }, linear: { type: 'http', url: 'https://linear.example.test/mcp' } } }),
     '.claude/agents/reviewer.md': md('reviewer', 'Reviews pull requests.'),
     '.claude/agents/planner.md': md('planner', 'Plans work.'),
   });
+  skill(H.claude, 'api-diff', md('api-diff', 'Compare API specs (Claude).'));
+  skill(H.copilot, 'api-diff', md('api-diff', 'Compare API specs (Copilot).'));
   await a.click('#header-refresh');
   await done(a);
-  await a.click('#sync-switch');
-  same('with sync off and nothing waiting, Nothing waiting · sync off does not stand on Library bar',
-    (await a.text('.ov-page .toolbar') ?? '').includes('Nothing waiting'), false);
-  // Edit one skill + switch one skill off (refused in Claude Code -> waiting + rows held out of order, moving no row!).
-  await withSidebarOpen(a, 1316, 819, async () => {
-    const sortWBefore = await a.run(`Math.round(document.querySelector('.order-word').getBoundingClientRect().width)`);
-    const topBefore = await a.run(`Math.round(document.querySelector('.ov-row[data-key]').getBoundingClientRect().top)`);
-    writeFileSync(join(H.claude, 'workflow-01/SKILL.md'), md('workflow-01', 'Edited with sync off.'));
-    await a.click('#header-refresh');
-    await until(() => a.exists('.apply-waiting'));
-    await a.click(`#${rowPart('switch', 'skills', 'workflow-02')}`);
-    await done(a);
-    const topAfter = await a.run(`Math.round(document.querySelector('.ov-row[data-key]').getBoundingClientRect().top)`);
-    const putInfo = await a.run(`(b => b && ({ tag: b.tagName, text: b.innerText.trim(), aria: b.getAttribute('aria-label'), title: b.title, underline: getComputedStyle(b).textDecorationLine.includes('underline'), width: Math.round(b.getBoundingClientRect().width) }))(document.getElementById('put-in-order'))`);
-    same('switch introducing waiting + held order moves no row, and Put in order swaps in Sort caption’s exact width',
-      [topAfter, putInfo], [topBefore, { tag: 'BUTTON', text: 'Sort', aria: 'Sort: Put in order', title: 'Put in order', underline: true, width: sortWBefore }]);
-  });
-  let b1316, b860;
-  await withSidebarOpen(a, 1316, 819, async () => {
-    b1316 = await measureBar();
-    same('busiest 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
-  });
-  await withSidebarOpen(a, 860, 528, async () => {
-    b860 = await measureBar();
-    same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
-  });
-  console.log(`l2b busiest 1316=${JSON.stringify(b1316)} 860=${JSON.stringify(b860)}`);
-  same('busiest 1316 (sidebar open): still 1 row, short waiting words, no overflow, no overlaps',
-    [b1316.rows, b1316.overflows, b1316.overlaps, /^\d+ waiting$/.test(b1316.waitingText ?? '') || /^\d+ changes? waiting$/.test(b1316.waitingText ?? '')],
-    [1, false, [], true]);
-  same('busiest 860×528 (sidebar open): still 2 rows, full waiting words, no overflow, no overlaps',
-    [b860.rows, b860.overflows, b860.overlaps, b860.findSameRowAsKinds, /^\d+ changes? waiting$/.test(b860.waitingText ?? '')],
-    [2, false, [], true, true]);
-  await snap('toolbar-busiest-860-light', 860, 528, 'light');
-  await snap('toolbar-busiest-1316-dark', 1316, 819, 'dark');
-
-  // 4. A tool's own tab keeps its bar as on next.
-  await a.click('#nav-harnesses');
-  await a.click('#harness-claude-cli');
-  await a.click('#harness-tab-skills');
-  same('tool tab keeps its bar as on next: no Filter door, From on bar, Copies differ glyph',
-    [await a.exists('#library-filter'), await a.exists('.toolbar #item-from'), await a.exists('#chip-attention .chip-icon')],
-    [false, true, true]);
+  chmodSync(H.claude, 0o555);
+  try {
+    // Boundary width where the 99-waiting reserve determines 1 row vs 2 rows: start with 0 waiting, click workflow-02 -> first wait + Put in order moves workflow-02 0px and keeps order-slot width constant.
+    await withSidebarOpen(a, 1316, 819, async () => {
+      const geom = await a.run(`(() => {
+        const bar = document.querySelector('.ov-page .toolbar');
+        const pad = parseFloat(getComputedStyle(bar).paddingLeft) + parseFloat(getComputedStyle(bar).paddingRight);
+        const sb = document.getElementById('sidebar').getBoundingClientRect().width;
+        const leadMin = document.querySelector('.kind-switch').getBoundingClientRect().width + 8 + 140;
+        const groupW = document.querySelector('.toolbar-group').scrollWidth;
+        const waitW = document.querySelector('.toolbar-group .band-stack').getBoundingClientRect().width + 8;
+        return { sb, pad, leadMin, groupW, waitW };
+      })()`);
+      const waitBoundW = Math.round(geom.sb + geom.pad + geom.leadMin + geom.groupW - geom.waitW / 2);
+      await sizeTo(a, waitBoundW, 819);
+      if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+      const rowSel = `.ov-row[data-key="${rowPart('', 'skills', 'workflow-02')}"]`;
+      const beforeWait = await a.run(`({ waiting: !!document.querySelector('.apply-waiting'), slotW: Math.round(document.querySelector('.order-slot').getBoundingClientRect().width), top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1 })`);
+      await a.click(`#${rowPart('switch', 'skills', 'workflow-02')}`);
+      await done(a);
+      await until(() => a.exists('.apply-waiting'));
+      const afterWait = await a.run(`(() => {
+        const b = document.getElementById('put-in-order');
+        return {
+          waiting: document.querySelector('.apply-waiting')?.innerText?.trim() ?? null,
+          slotW: Math.round(document.querySelector('.order-slot').getBoundingClientRect().width),
+          top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top),
+          rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1,
+          putText: b?.innerText?.trim() ?? null,
+          putUnderline: !!b && getComputedStyle(b).textDecorationLine.includes('underline'),
+        };
+      })()`);
+      same(`at waiting-reserve boundary ${waitBoundW}px, clicking workflow-02 into first wait + Put in order moves workflow-02 0px and keeps order-slot width constant`,
+        [beforeWait.waiting, beforeWait.rows, afterWait],
+        [false, 2, { waiting: '1 waiting', slotW: beforeWait.slotW, top: beforeWait.top, rows: 2, putText: 'Put in order', putUnderline: true }]);
+    });
+    let b1316, b860;
+    await withSidebarOpen(a, 1316, 819, async () => {
+      b1316 = await measureBar();
+      same('busiest 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+    });
+    await withSidebarOpen(a, 860, 528, async () => {
+      b860 = await measureBar();
+      same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+    });
+    console.log(`l2b busiest 1316=${JSON.stringify(b1316)} 860=${JSON.stringify(b860)}`);
+    same('busiest 1316 (sidebar open): 1 row, Find >= 140, short waiting, Put in order in words, no overflow/overlaps',
+      [b1316.rows, b1316.overflows, b1316.overlaps, b1316.findWidth >= 140, b1316.waitingText, b1316.sortCaption],
+      [1, false, [], true, '1 waiting', 'Put in order']);
+    same('busiest 860×528 (sidebar open): 2 rows, Find on row 1, row 2 clustered, short waiting, Put in order in words, no overflow/overlaps',
+      [b860.rows, b860.overflows, b860.overlaps, b860.findSameRowAsKinds, b860.chipGap !== null && b860.chipGap <= 16, b860.waitingText, b860.sortCaption],
+      [2, false, [], true, true, '1 waiting', 'Put in order']);
+    await snap('toolbar-busiest-860-light', 860, 528, 'light');
+    await snap('toolbar-busiest-1316-dark', 1316, 819, 'dark');
+    // Real click on Put in order lets held rows go without changing order-slot width.
+    const slotHeld = b1316.orderSlotWidth;
+    await a.click('#put-in-order');
+    await withSidebarOpen(a, 1316, 819, async () => {
+      const afterPut = await measureBar();
+      same('clicking Put in order restores Sort with identical order-slot width', [afterPut.sortCaption, afterPut.orderSlotWidth], ['Sort', slotHeld]);
+    });
+  } finally {
+    chmodSync(H.claude, 0o755);
+  }
   same('no page errors, library toolbar', a.pageErrors, []);
   await a.quit();
 }

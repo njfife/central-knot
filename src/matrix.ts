@@ -7,7 +7,7 @@
 // placed by renderer.ts resultHere. First setup's walkthrough (firstsetup.ts) is a band among a table's bands, given copyQuestion
 // to hold the question of the item it is at.
 // Usage, collected when a home opens and on Update usage statistics (app.ts collectUsage): when it was collected and the button
-// inside the Library's Filter disclosure (filterControl), a band an Update opens (closed by its button), the Sort's usage figure on each row (recency in the unused chip; both on hover where shown) and a line per tool in
+// at the right end of the Library's foot line (usageControls), a band an Update opens (closed by its button), the Sort's usage figure on each row (recency in the unused chip; both on hover where shown) and a line per tool in
 // an opened row, the Last used and Most used orders (which a reading that lands never redraws: holdOrder), and the "No use seen in 30 days"
 // chip with its band and one Turn N off everywhere (built from each row's own Off: rowClicks.off); what the reading says of a row, and
 // the chip's rule, are usagerow.ts's.
@@ -42,7 +42,7 @@ import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
 import { noteMove, acting, applyByKind, askFlash, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
-import { afterLayout, button, closeButton, emptyState, fileBlocks, findInput, fold, h, icon, infoMark, middle, pathText, toggle, whyOff, withToolCount, type Child } from './dom.ts';
+import { afterLayout, button, cardPlace, closeButton, emptyState, fileBlocks, findInput, fold, h, icon, infoMark, middle, pathText, toggle, whyOff, withToolCount, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
 import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
@@ -454,6 +454,8 @@ const newView = () => ({
   legendOpen: false,
   /** Whether the Library's Filter disclosure panel is open. */
   filterOpen: false,
+  /** Peak Copies differ count shown on the Library in this visit, so its place stays empty when narrowed to 0 or resolved. */
+  differRoom: 0,
   /** The order a way in asked for (openKind `order`: the Overview's Most used), shown on the visit it is first drawn on (`visit`); Sort's kept choice stays as it was. */
   askedOrder: undefined as { order: RowOrder; visit?: number } | undefined,
 });
@@ -468,7 +470,7 @@ const views: Record<PageKind | 'library', View> = { library: newView(), skills: 
 export const showFiltered = (which: PageKind, filter: Filter, harness: Tool) => { startFresh(views[which], harness); views[which].filter = filter; };
 /** A view drawn for another place (a tool's tab, or the Library) starts with no filter, From, Find text, open row or menu from the last one. */
 function startFresh(table: View, harness: Tool | undefined) {
-  Object.assign(table, { filter: 'all', from: 'anywhere', comparing: undefined, openFile: undefined, shownFor: harness, unusedCounted: false, legendOpen: false, filterOpen: false });
+  Object.assign(table, { filter: 'all', from: 'anywhere', comparing: undefined, openFile: undefined, shownFor: harness, unusedCounted: false, legendOpen: false, filterOpen: false, differRoom: 0 });
   newFind(table, '');
 }
 /**
@@ -548,14 +550,15 @@ const chipNames = { attention: 'Copies differ', unused: `No use seen in ${USAGE_
  * A filter toggle chip: a second click lets go (one at a time; none shows every row). On a tool's tab it carries its glyph for
  * bar-icons; on the Library its words never fold and the glyph is omitted.
  */
-function chipOf(t: Table, id: Exclude<Filter, 'all'>, glyph: IconName, warn = false) {
+function chipOf(t: Table, id: Exclude<Filter, 'all'>, glyph: IconName, warn = false, reserve = 0) {
   const view = t.view, over = overEveryKind(t), label = chipNames[id];
   const count = listedRows({ ...t, view: { ...view, filter: id } }).length;
-  const most = listedRows({ ...over, view: { ...view, filter: id, from: 'anywhere', find: '' } }).length;
+  const most = Math.max(listedRows({ ...over, view: { ...view, filter: id, from: 'anywhere', find: '' } }).length, reserve);
+  const omitZero = !t.tool && id === 'attention' && !count;
   const press = () => afterFilterPick(t, () => relist(t, { filter: view.filter === id ? 'all' : id }));
   return h(`button.chip${view.filter === id ? '.chip-on' : ''}${warn && count ? '.chip-warn' : ''}`,
-    { type: 'button', id: `chip-${id}`, 'aria-pressed': String(view.filter === id), 'aria-label': `${label} ${count}`, 'data-tip': label, onclick: press },
-    t.tool ? icon(glyph, 13, 'chip-icon') : null, h('span.chip-label', {}, label), heldCount('span.chip-count', String(count), most));
+    { type: 'button', id: `chip-${id}`, 'aria-pressed': String(view.filter === id), 'aria-label': omitZero ? label : `${label} ${count}`, 'data-tip': label, onclick: press },
+    t.tool ? icon(glyph, 13, 'chip-icon') : null, h('span.chip-label', {}, label), heldCount('span.chip-count', omitZero ? '' : String(count), most));
 }
 const unusedChip = (t: Table) => {
   const over = overEveryKind(t);
@@ -563,9 +566,20 @@ const unusedChip = (t: Table) => {
 };
 function filterBar(t: Table) {
   const over = overEveryKind(t);
-  const diff = copiesDifferChipShown(over) || t.view.filter === 'attention' ? chipOf(t, 'attention', 'diff', true) : null;
-  const chips = [diff, t.tool ? unusedChip(t) : null].filter(Boolean);
-  return chips.length ? h('div.chips', { role: 'group', 'aria-label': 'Show only' }, chips) : null;
+  if (t.tool) {
+    const diff = copiesDifferChipShown(over) || t.view.filter === 'attention' ? chipOf(t, 'attention', 'diff', true) : null;
+    const chips = [diff, unusedChip(t)].filter(Boolean);
+    return chips.length ? h('div.chips', { role: 'group', 'aria-label': 'Show only' }, chips) : null;
+  }
+  const count = listedRows({ ...t, view: { ...t.view, filter: 'attention' } }).length;
+  const most = listedRows({ ...over, view: { ...t.view, filter: 'attention', from: 'anywhere', find: '' } }).length;
+  if (count > 0 || t.view.filter === 'attention') {
+    t.view.differRoom = Math.max(t.view.differRoom, most, count || 1);
+    return h('div.chips', { role: 'group', 'aria-label': 'Show only' }, chipOf(t, 'attention', 'diff', true, t.view.differRoom));
+  }
+  if (!t.view.differRoom) return null;
+  return h('div.chips', { 'aria-hidden': 'true' },
+    h('span.chip-room.band-unshown', {}, h('span.chip-label', {}, chipNames.attention), heldCount('span.chip-count', '0', t.view.differRoom)));
 }
 
 /** The From menu's entries for the home on screen: Anywhere, Your own, then its groups (origins.ts fromChoices; its sources: sourcespage.ts sources). */
@@ -614,7 +628,7 @@ function fromChoice(t: Table) {
 }
 /**
  * The Library's Filter disclosure: a button with aria-expanded (active look derived from From and No use seen) opening a
- * nonmodal panel under itself with normal Tab order through From, No use seen in 30 days, and usage controls.
+ * nonmodal panel under itself with normal Tab order through From and No use seen in 30 days.
  */
 function filterControl(t: Table) {
   if (t.tool) return null;
@@ -624,27 +638,32 @@ function filterControl(t: Table) {
     onclick: () => { t.view.filterOpen = !open; rerender(); },
   }, h('span.btn-label', {}, 'Filter'), icon('chevron-down', 12, 'filter-chevron'));
   const panel = open ? h('div.filter-panel', { id: 'library-filter-panel', role: 'region', 'aria-label': 'Filter' },
-    fromChoice(t), unusedChip(t), h('div.filter-usage', {}, usageControls(t))) : null;
+    fromChoice(t), unusedChip(t)) : null;
   return h('span.filter-wrap', {}, door, panel);
 }
-/** What From narrows the Library to, with From anywhere to clear through relist (leaving No use seen as it is). */
+/** What From narrows the Library to, with From anywhere to clear through relist (leaving No use seen as it is) and focus Filter. */
 function fromActive(t: Table) {
   if (t.tool || t.view.from === 'anywhere') return null;
   const chosen = chosenFrom(t);
+  const clear = () => {
+    relist(t, { from: 'anywhere' });
+    document.getElementById('library-filter')?.focus({ preventScroll: true });
+  };
   return h('span.from-active', {}, h('span.from-active-label', { title: chosen.title }, `From: ${chosen.label}`),
-    button({ variant: 'outline', size: 'micro', label: 'From anywhere', id: 'from-clear', onclick: () => relist(t, { from: 'anywhere' }) }));
+    button({ variant: 'outline', size: 'micro', label: 'From anywhere', id: 'from-clear', onclick: clear }));
 }
 const fromBand = (t: Table) => { const active = fromActive(t); return active ? h('div.band.band-quiet.from-band', { role: 'status', id: 'from-band' }, active) : null; };
-/** Places the open Filter disclosure panel under its button, clamped inside the toolbar's content box. */
+/** Places the open Filter disclosure panel through dom.ts cardPlace, clear of the status bar and clamped to the window. */
 function placeFilterPanel(): void {
-  const btn = document.getElementById?.('library-filter'), panel = document.getElementById?.('library-filter-panel');
+  const btn = document.getElementById('library-filter'), panel = document.getElementById('library-filter-panel');
   if (!btn || !panel) return;
-  const box = btn.getBoundingClientRect(), bar = btn.closest('.toolbar')?.getBoundingClientRect();
+  const box = btn.getBoundingClientRect();
   if (!box.width) return;
-  const minLeft = (bar?.left ?? 0) + 16, maxRight = (bar?.right ?? innerWidth) - 16;
-  panel.style.maxWidth = `${Math.max(240, maxRight - minLeft)}px`;
-  panel.style.top = `${Math.round(box.bottom + 6)}px`;
-  panel.style.left = `${Math.round(Math.max(minLeft, Math.min(box.left, maxRight - panel.getBoundingClientRect().width)))}px`;
+  panel.style.left = panel.style.top = '0px';
+  const status = document.getElementById('status')?.getBoundingClientRect();
+  const height = status && status.height > 0 && status.top > 0 ? Math.min(window.innerHeight, status.top) : window.innerHeight;
+  const { left, top } = cardPlace(box, panel.getBoundingClientRect(), { width: window.innerWidth, height });
+  Object.assign(panel.style, { left: `${left}px`, top: `${top}px` });
 }
 afterLayout(placeFilterPanel);
 
@@ -1442,7 +1461,7 @@ function forgetOtherHomes(t: Table, name: keyof typeof views) {
   if (now === was) return;
   tableHomes[name] = now;
   // A view's first table has no other home's to forget (a link may have opened its row before it was drawn).
-  if (was !== undefined) Object.assign(t.view, { comparing: undefined, openFile: undefined, confirmDelete: undefined, from: 'anywhere', unusedCounted: false, filterOpen: false });
+  if (was !== undefined) Object.assign(t.view, { comparing: undefined, openFile: undefined, confirmDelete: undefined, from: 'anywhere', unusedCounted: false });
 }
 
 // ---------- See change: what an edit did, before Undo ----------
@@ -1804,14 +1823,19 @@ let drawnLibrary: { segment: PageKind | 'all'; visit: number; home?: string } | 
  * The Library's table: its segment's kinds. Another segment than the one drawn last starts its list afresh: at its top (its
  * table's id names the segment: tableId), its pins let go (its list's name names its kinds: listNow), and its armed Delete
  * disarmed (tableOf closes an opened row it no longer lists). Its open mark key (`legendOpen`) is forgotten on another visit,
- * another home or another segment (in addition to `startFresh` via `openKind`), without touching a tool tab's view. Find,
- * the chip and From stay (a chip is offered over every kind: overEveryKind).
+ * another home or another segment (in addition to `startFresh` via `openKind`), without touching a tool tab's view. Its open
+ * Filter panel (`filterOpen`) and held Copies differ slot (`differRoom`) are forgotten on another visit or another home (in
+ * addition to `startFresh` via `openKind`; an outside press closes Filter directly). Find, the chip and From stay (a chip is
+ * offered over every kind: overEveryKind).
  */
 function useLibrary(): Table {
   const view = views.library, now = { segment: segment(), visit: state.visit, home: state.home?.home };
   if (drawnLibrary && drawnLibrary.segment !== now.segment) view.confirmDelete = undefined;
   if (drawnLibrary && (drawnLibrary.segment !== now.segment || drawnLibrary.visit !== now.visit || drawnLibrary.home !== now.home)) view.legendOpen = false;
-  if (drawnLibrary && (drawnLibrary.visit !== now.visit || drawnLibrary.home !== now.home)) view.filterOpen = false;
+  if (drawnLibrary && (drawnLibrary.visit !== now.visit || drawnLibrary.home !== now.home)) {
+    view.filterOpen = false;
+    view.differRoom = 0;
+  }
   drawnLibrary = now;
   return tableOf('library', segmentKinds());
 }
@@ -2039,7 +2063,6 @@ let filesFrom: { tool?: HarnessId } = {};
  */
 export function openFiles(key: string, placed = false) {
   noteMove();
-  views.library.filterOpen = false;
   filesFrom = { tool: state.page === 'harnesses' ? state.harness : undefined };
   if (placed) { revealed = key; listSize = ''; }
   if (state.page !== 'library') showPage('library');
@@ -2126,11 +2149,12 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   const bar = tool
     ? h('div.toolbar.fit-bar', {}, findBox, filterBar(t), fromChoice(t), h('div.toolbar-end', {}, toolbarState(t), legend?.toggle ?? null))
     : h('div.toolbar.library-toolbar.fit-bar', {}, h('div.toolbar-lead', {}, kindSwitch(t), findBox),
-      h('div.toolbar-group', {}, filterBar(t), h('div.toolbar-end', {}, toolbarState(t), filterControl(t), orderChoice(t), selectControl(t))));
+      h('div.toolbar-group.toolbar-end', {}, toolbarState(t), filterBar(t), filterControl(t), orderChoice(t), selectControl(t)));
   const unused = view.filter === 'unused' ? unusedBand(t, unusedShown) : null;
+  const foot = !tool ? h('div.legend-foot', {}, legend?.body ?? null, legend?.toggle ?? null, h('div.foot-usage', {}, usageControls(t))) : null;
   const table = [
     bar,
-    legend?.body ?? null,
+    tool ? legend?.body ?? null : null,
     t.selectable ? selectBar(t, rowsDrawn) : null,
     usageBand(t),
     unused ?? fromBand(t),
@@ -2140,7 +2164,7 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
     h('div.scroll.matrix', { id: tableId(t) },
       // Library rows keep no column heads; a tool's tab heads its switch column with Every tool (switchColumnHead).
       nothing ?? withToolCount(h('div.ov.ov-switched', { role: 'table', 'aria-label': `${tool ? nouns[t.kinds[0]!][1] : 'Items'} and where they are on` }, tool ? switchColumnHead(tool) : null, sections), columns(t).length)),
-    legend?.foot ?? null];
+    foot];
   // An item's details hold its versions, and a file in a row's details' place is read at length: their dock takes a share of the
   // width that grows with the window (style.css .dock-wide).
   if (openRow) return h(`div.page.ov-page.docked${fileInDetails(view, view.comparing) ? '.dock-wide' : ''}`, {}, h('div.dock-main', {}, table), pluginDock(t, openRow));
@@ -2577,7 +2601,7 @@ function markLegend(t: Table, list: ItemRow[], plugins: PluginRow[]) {
   if (!keyed.childElementCount) return null;
   const toggle = fold({ id: 'mark-legend', toggleId: 'mark-legend-toggle', label: 'What the marks mean', open: t.view.legendOpen, controls: 'mark-legend-body', onToggle: open => { t.view.legendOpen = open; rerender(); } });
   const body = t.view.legendOpen ? h('div.legend-band', { id: 'mark-legend-body' }, keyed) : undefined;
-  return t.tool ? { toggle, body } : { foot: h('div.legend-foot', {}, body ?? null, toggle) };
+  return { toggle, body };
 }
 
 /** One row: its switch (in Select's mode, its tick), its name, a mark per tool, and the chevron that opens its details. */
@@ -2618,9 +2642,9 @@ const usageFactsOf = (row: ItemRow | PluginRow): UsageFacts | undefined => (isPl
 const firstReading = (t: Table) => !t.tool && firstReadingRuns();
 
 /**
- * Inside the Library's Filter disclosure: when usage was collected ("Collected 8:44 AM", "· no sessions yet" where no tool
- * keeps any), or that it is being collected, and the one button that collects it: Collect usage statistics until a reading is
- * on show, Update usage statistics after. Its click closes Filter, focuses it, and opens the band outside (usageBand).
+ * At the right end of the Library's foot line (beside What the marks mean): when usage was collected ("Collected 8:44 AM",
+ * "· no sessions yet" where no tool keeps any), or that it is being collected, and the one button that collects it: Collect
+ * usage statistics until a reading is on show, Update usage statistics after. Its click opens the band under the toolbar (usageBand).
  */
 function usageControls(t: Table) {
   if (t.tool) return null;
@@ -2628,7 +2652,7 @@ function usageControls(t: Table) {
   const when = collecting ? ['Collecting…'] : read ? [`Collected ${today ? clockTime(read.at) : dayWords(read.at)}`, read.tools.every(each => !each.sessions && !incompleteHistory(each)) ? ' · no sessions yet' : ''] : [];
   const verb = read ? 'Update' : 'Collect';
   const go = button({ variant: 'outline', size: 'micro', label: `${verb} usage statistics`, id: 'collect-usage',
-    disabled: collecting && 'Usage statistics are being collected.', onclick: () => afterFilterPick(t, () => { void collectUsage({ asked: true }); }) });
+    disabled: collecting && 'Usage statistics are being collected.', onclick: () => { void collectUsage({ asked: true }); } });
   return [when.length ? h('span.apply-state', { id: 'usage-when' }, when) : null, go];
 }
 
@@ -2739,9 +2763,16 @@ function unusedBand(t: Table, shown: ItemRow[]) {
   const read = reading(t), home = state.home, sums = kindParts(t).flatMap(({ kind, usage }) => (usage ? [{ kind, sum: usage }] : []));
   if (!read || !home || !sums.length) return null;
   const from = fromActive(t);
+  const clearUnused = () => {
+    relist(t, { filter: 'all' });
+    document.getElementById('library-filter')?.focus({ preventScroll: true });
+  };
+  const includeUsed = () => button({ variant: 'outline', size: 'micro', label: 'Include used', id: 'unused-clear', onclick: clearUnused });
   const shell = (lead: string, action: HTMLElement | null, extra?: HTMLElement, more?: HTMLElement | null) =>
     h('div.band.usage-band', { role: 'status', id: 'unused-band' },
-      icon('history', 14, 'tone-muted'), h('span.band-text', {}, from ? [from, h('span.from-sep', { 'aria-hidden': 'true' }, '·')] : null, h('span.usage-lead', {}, lead), extra ?? null), action, more ?? null);
+      icon('history', 14, 'tone-muted'),
+      h('span.band-text', {}, from, h('span.usage-part', {}, h('span.usage-lead', {}, lead), h('span.usage-tail', {}, extra ?? null, includeUsed()))),
+      action, more ?? null);
   if (!shown.length) {
     const current = segment();
     if (t.tool || current === 'all' || t.view.find.trim() || t.view.from !== 'anywhere') return null;
@@ -2940,7 +2971,7 @@ export function holdOrder() {
 }
 /** Whether each row says when it was last updated: while the rows go by it (not while the Library's Find has text: they go by best match). */
 const dated = (t: Table) => chosenOrder(t) === 'updated' && !searching(t);
-/** The choice of order on the Library; while rows are held out of order, the Sort caption itself acts as Put in order at equal width. */
+/** The choice of order on the Library; while rows are held out of order, the Sort caption's slot swaps to Put in order at held width. */
 function orderChoice(t: Table) {
   if (t.tool) return null;
   const choose = (event: Event) => {
@@ -2953,10 +2984,13 @@ function orderChoice(t: Table) {
   // While the Library's Find has text: Best match, greyed, its tooltip saying why.
   const best = searching(t), options = best ? [h('option', { value: 'best', selected: true }, 'Best match')]
     : [option('name', 'Name'), option('updated', 'Last updated'), option('used', 'Last used'), option('most-used', 'Most used')];
-  const caption = rowsHeld(t)
-    ? h('button.inline-link.order-word.order-put', { type: 'button', id: 'put-in-order', 'aria-label': 'Sort: Put in order', title: 'Put in order', onclick: () => { unpin(); rerender(); } }, 'Sort')
+  const held = rowsHeld(t);
+  const caption = held
+    ? h('button.inline-link.order-word.order-put', { type: 'button', id: 'put-in-order', onclick: () => { unpin(); rerender(); } }, 'Put in order')
     : h('label.order-word', { for: 'item-order' }, 'Sort');
-  return h('span.order', { title: best ? 'Best match while Find has text; the Sort you chose comes back when Find is cleared' : 'The order of the rows under each heading' }, caption,
+  const room = h('span.order-word.band-unshown', { 'aria-hidden': 'true' }, held ? 'Sort' : 'Put in order');
+  return h('span.order', { title: best ? 'Best match while Find has text; the Sort you chose comes back when Find is cleared' : 'The order of the rows under each heading' },
+    h('span.order-slot.band-stack', {}, caption, room),
     h('span.select.select-bar', {}, h('select', { id: 'item-order', 'aria-label': 'Sort by', title: best ? undefined : 'Sort by', disabled: best, onchange: choose }, options), best ? null : icon('chevrons-up-down', 14)));
 }
 /**
@@ -3286,7 +3320,7 @@ function toolbarState(t: Table) {
   const waiting = rowsIn(t).filter(waitsForSync).length;
   const said = (n: number) => (t.tool
     ? [`${n}`, h('span.apply-words', {}, ` ${n === 1 ? 'change' : 'changes'} waiting`)]
-    : [h('span', {}, `${n}`, h('span.apply-change', {}, ` ${n === 1 ? 'change' : 'changes'}`), ' waiting')]);
+    : [`${n} waiting`]);
   // One slot, as wide as the widest it can say (two figures; on a tool tab with sync off, Nothing waiting · sync off), so a change a
   // click leaves waiting changes nothing of the bar's fit.
   const quiet = t.tool && state.home && !state.home.syncOn ? h(`span.apply-state.apply-quiet${waiting ? '.band-unshown' : ''}`, {}, icon('circle-minus', 14, 'tone-muted'), 'Nothing waiting · sync off') : null;
