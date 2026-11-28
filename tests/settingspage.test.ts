@@ -1,8 +1,15 @@
 // Settings row words and transitions (settingspage.ts, pluginupdateview.ts):
 // download-estimate hint and unread-count tails, plugin-update card truth, and Synchronize everything copy, its added lines' Undo and the taken-out fold.
 import assert from 'node:assert/strict';
+import { chmod, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import type { AppPreferences, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, PluginTextView } from '../src/types.ts';
+import { agentsView, applyAgents } from '../src/agents.ts';
+import { undoAdded as runUndoAdded } from '../src/everything.ts';
+import { readHistory } from '../src/history.ts';
+import type { ShareContext } from '../src/share.ts';
+import { applySkills, skillsView } from '../src/skills.ts';
+import type { AppPreferences, HarnessId, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, PluginTextView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 let onPluginText: ((view: PluginTextView) => void) | undefined;
@@ -36,6 +43,7 @@ const api = {
   selectHome: async () => nextHome,
   refresh: async () => refreshHome ?? state.home,
   applySkills: async (...call: unknown[]) => { applySkillCalls.push(call); return { results: [] as unknown[], writes: 1, made: [] as string[], reloads: [] as unknown[] }; },
+  applyAgents: async (..._call: unknown[]) => ({ results: [] as unknown[], writes: 0, made: [] as string[], reloads: [] as unknown[] }),
   skillFoundFile: async (...call: unknown[]) => { fileReads.push(['found', ...call]); return { files: ['SKILL.md'], text: 'Found skill body' }; },
   skillVersionFile: async (...call: unknown[]) => { fileReads.push(['stored', ...call]); return { files: ['SKILL.md'], text: 'Kept version body' }; },
   undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return { results: [] as unknown[], harnessWrites: 0, reloads: [] as unknown[], undid: [] as { id: string; by: string }[], passed: [] as { id: string; why: string }[] }; },
@@ -52,7 +60,7 @@ const api = {
 
 const { dispatch } = installDom(api, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 
-const { loadHistory, loadHome, setRenderer, state } = await import('../src/app.ts');
+const { loadHistory, loadHome, setRenderer, showPage, state } = await import('../src/app.ts');
 const { historyWindowControl, loadSettings, openHistoryWindow, settingsPage } = await import('../src/settingspage.ts');
 const { checkedWords, pluginUpdates } = await import('../src/pluginupdateview.ts');
 
@@ -443,21 +451,23 @@ test('Use the latest copy on Settings replaces the History hover, shows live Und
       textOf(findById(rendered, 'outcome-undo')),
       findById(rendered, 'outcome-undo')?.attrs.title,
       findById(rendered, 'outcome-history'),
+      (document.activeElement as unknown as FakeNode | null)?.attrs.id,
     ], [
       'Used the latest copy for 3 items.',
       'Undo all 3',
-      'Take alpha, beta and gamma out of Central Knot again: the copies it put in tools go, and each tool they were found in keeps its own.',
+      'Take alpha, beta and gamma out of Central Knot again: each tool gets back what it had before.',
       undefined,
+      'outcome-undo',
     ]);
 
-    // Worked example 3: beta undone in History first -> live label drops to Undo all 2 and hover names only alpha and gamma.
+    // When History already shows beta undone at draw time, the live label drops to Undo all 2 and hover names only alpha and gamma.
     historyEvents[1] = { ...historyEvents[1]!, undoneBy: 'del-beta' };
     state.history.data = [...historyEvents];
     draw();
     assert.deepEqual([textOf(findById(rendered, 'outcome-undo')), findById(rendered, 'outcome-undo')?.attrs.title],
-      ['Undo all 2', 'Take alpha and gamma out of Central Knot again: the copies it put in tools go, and each tool they were found in keeps its own.']);
+      ['Undo all 2', 'Take alpha and gamma out of Central Knot again: each tool gets back what it had before.']);
 
-    // Pressing Undo all 2 sends all 3 press IDs with mode 'chosen'; beta reported undone already; Restore sends only the 2 that went.
+    // Pressing Undo all 2 sends all 3 press IDs with mode 'chosen'; beta reported undone already; Restore all 2 sends only the 2 that went.
     api.undoAdded = async (...call: unknown[]) => {
       undoCalls.push(call);
       return call[3]
@@ -471,8 +481,8 @@ test('Use the latest copy on Settings replaces the History hover, shows live Und
       textOf(findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'))?.querySelector('.band-text')),
       textOf(findById(rendered, 'outcome-undo')),
     ], [
-      'alpha and gamma are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs. Not taken back: beta (undone already).',
-      'Restore',
+      'alpha and gamma are out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Not taken back: beta (undone already).',
+      'Restore all 2',
     ]);
     findById(rendered, 'outcome-undo')!.click();
     for (let round = 0; round < 6; round++) await settle();
@@ -484,6 +494,136 @@ test('Use the latest copy on Settings replaces the History hover, shows live Und
     api.undoAdded = savedUndo;
     refreshHome = undefined;
     historyEvents = [];
+    state.history.data = undefined;
+    state.outcome = undefined;
+  }
+});
+
+test('Use the latest copy that ends after leaving Settings and returning installs no band or Undo on the new visit', async () => {
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const savedApply = api.applySkills;
+  try {
+    state.page = 'settings';
+    state.outcome = undefined;
+    state.home = makeHome({ snapshots: waitingSnaps(['alpha', 'beta']), skills: { ...emptyKind(), items: [waitingFact('alpha'), waitingFact('beta')] } });
+    refreshHome = makeHome();
+    let finish!: (result: { results: unknown[]; writes: number; made: string[]; reloads: unknown[] }) => void;
+    api.applySkills = () => new Promise(resolve => { finish = resolve; });
+    draw();
+    findById(rendered, 'setting-waiting-latest')!.click();
+    await settle();
+    showPage('library');
+    showPage('settings');
+    finish({ results: [], writes: 2, made: ['ch-alpha', 'ch-beta'], reloads: [] });
+    for (let round = 0; round < 6; round++) await settle();
+    assert.deepEqual([state.outcome, findById(rendered, 'outcome-undo')], [undefined, undefined]);
+  } finally {
+    api.applySkills = savedApply;
+    refreshHome = undefined;
+    state.page = 'settings';
+    state.outcome = undefined;
+  }
+});
+
+test('Mixed-blocked real-file bulk Undo does not claim a blocked item went back cleanly and names it once with its tool and failure while Restore all 2 covers both', async () => {
+  const waitIdle = async () => {
+    for (let tries = 0; tries < 200 && state.busy; tries++) await new Promise(resolve => setTimeout(resolve, 10));
+    await new Promise(resolve => setTimeout(resolve, 10));
+  };
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+  const tmp = await mkdtemp('/tmp/ck-bulk-undo-blocked-');
+  const home = join(tmp, 'home');
+  const context: ShareContext = { home, mode: 'custom', read: async () => [], build: 'test', settingsPath: join(tmp, 'settings.json'), realHome: join(tmp, 'real'), settleMs: 0 };
+  const claudeSkill = join(home, '.claude/skills/alpha/SKILL.md'), codexSkill = join(home, '.codex/skills/alpha/SKILL.md');
+  const claudeAgentsDir = join(home, '.claude/agents'), claudeAgent = join(claudeAgentsDir, 'writer.md'), codexAgent = join(home, '.codex/agents/writer.toml');
+  const savedApplySkills = api.applySkills, savedApplyAgents = api.applyAgents, savedUndo = api.undoAdded, savedHistory = api.history, savedRefresh = api.refresh;
+  const readRealHome = async () => makeHome({
+    home,
+    skills: await skillsView(context, tools) as unknown as Record<string, unknown>,
+    agents: await agentsView(context, tools) as unknown as Record<string, unknown>,
+  });
+  try {
+    await mkdir(join(home, '.claude/skills/alpha'), { recursive: true });
+    await mkdir(join(home, '.codex/skills/alpha'), { recursive: true });
+    await mkdir(claudeAgentsDir, { recursive: true });
+    await mkdir(join(home, '.codex/agents'), { recursive: true });
+    const olderSkill = '---\nname: alpha\ndescription: Skill.\n---\n\nOlder alpha.\n';
+    const newerSkill = '---\nname: alpha\ndescription: Skill.\n---\n\nNewer alpha.\n';
+    const olderAgent = '---\nname: writer\ndescription: Drafts notes.\n---\n\nDraft short notes.\n';
+    const newerAgent = 'name = "writer"\ndescription = "Drafts notes."\ndeveloper_instructions = "Draft detailed notes."\n';
+    await writeFile(claudeSkill, olderSkill);
+    await writeFile(codexSkill, newerSkill);
+    await writeFile(claudeAgent, olderAgent);
+    await writeFile(codexAgent, newerAgent);
+    const oldTime = new Date(Date.UTC(2026, 9, 1, 7, 0, 0)), newTime = new Date(Date.UTC(2026, 9, 1, 9, 0, 0));
+    for (const file of [claudeSkill, join(home, '.claude/skills/alpha'), claudeAgent]) await utimes(file, oldTime, oldTime);
+    for (const file of [codexSkill, join(home, '.codex/skills/alpha'), codexAgent]) await utimes(file, newTime, newTime);
+    api.applySkills = async (changes: unknown) => applySkills(context, tools, changes as never) as never;
+    api.applyAgents = async (changes: unknown) => applyAgents(context, tools, changes as never) as never;
+    api.undoAdded = async (kind: unknown, ids: unknown, _home: unknown, putBack: unknown, mode: unknown) =>
+      runUndoAdded(context, tools, kind as 'skills' | 'mcp' | 'agents', ids as string[], putBack as boolean, mode as 'added' | 'chosen') as never;
+    api.history = async () => ({ events: await readHistory(context), days: 30 });
+    api.refresh = readRealHome;
+
+    state.page = 'settings';
+    state.outcome = undefined;
+    state.dismissed.clear();
+    state.home = await readRealHome();
+    draw();
+    findById(rendered, 'setting-waiting-latest')!.click();
+    await waitIdle();
+    assert.equal(textOf(findById(rendered, 'outcome-undo')), 'Undo all 2');
+    const chosenAgentText = await readFile(claudeAgent, 'utf8');
+    assert.ok(chosenAgentText.includes('Draft detailed notes.'), 'press wrote newer copy into Claude Code');
+
+    // Lock Claude Code's agents folder and file, then press Undo all 2.
+    await chmod(claudeAgent, 0o444);
+    await chmod(claudeAgentsDir, 0o555);
+    findById(rendered, 'outcome-undo')!.click();
+    await waitIdle();
+    assert.equal(await readFile(claudeSkill, 'utf8'), olderSkill, 'unblocked skill copy is back byte for byte');
+    assert.equal(await readFile(claudeAgent, 'utf8'), chosenAgentText, 'blocked agent file stays as chosen');
+    const band = findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'));
+    const bandText = textOf(band?.querySelector('.band-text'));
+    const reasons = (band?.querySelectorAll('.band-reason') ?? []).map(textOf);
+    assert.equal(bandText,
+      'alpha is out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Agents: writer (Claude Code): Could not write Claude Code’s copy.');
+    assert.deepEqual(reasons, ['Agents: writer (Claude Code): Could not write Claude Code’s copy.']);
+    assert.equal(bandText.match(/\bwriter\b/g)?.length, 1, 'blocked item is named once, with its tool and failure, and not in the success sentence');
+    assert.deepEqual([textOf(findById(rendered, 'outcome-undo')), findById(rendered, 'outcome-undo')?.attrs.title],
+      ['Restore all 2', 'Put alpha and writer back in Central Knot as they were']);
+
+    // When the only item in a bulk Undo hits a blocked write, the band says it could not put every tool's copy back (not "Nothing was taken back"), names it once, and offers singular Restore.
+    await chmod(claudeAgentsDir, 0o755);
+    await chmod(claudeAgent, 0o644);
+    const soloClaude = join(claudeAgentsDir, 'solo.md'), soloCodex = join(home, '.codex/agents/solo.toml');
+    await writeFile(soloClaude, '---\nname: solo\ndescription: Solo.\n---\n\nSolo older.\n');
+    await writeFile(soloCodex, 'name = "solo"\ndescription = "Solo."\ndeveloper_instructions = "Solo newer."\n');
+    await utimes(soloClaude, oldTime, oldTime);
+    await utimes(soloCodex, newTime, newTime);
+    const soloView = await agentsView(context, tools);
+    const soloMade = (await applyAgents(context, tools, [{ key: 'solo', on: true, except: [], use: 'codex-cli', useHash: soloView.items.find(item => item.key === 'solo')!.copies['codex-cli']!.hash }])).made!;
+    state.home = await readRealHome();
+    state.history.data = await readHistory(context);
+    await chmod(soloClaude, 0o444);
+    await chmod(claudeAgentsDir, 0o555);
+    state.outcome = { page: 'settings', band: true, settingsBand: true, stays: true, text: 'Used the latest copy for 1 item.', choices: { groups: [{ kind: 'agents', names: new Map([[soloMade[0]!, 'solo']]) }] } };
+    draw();
+    findById(rendered, 'outcome-undo')!.click();
+    await waitIdle();
+    const onlyBand = findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'));
+    assert.deepEqual([textOf(onlyBand?.querySelector('.band-text')), textOf(findById(rendered, 'outcome-undo'))],
+      ['Could not put every tool’s copy back. solo (Claude Code): Could not write Claude Code’s copy.', 'Restore']);
+  } finally {
+    await chmod(claudeAgentsDir, 0o755).catch(() => undefined);
+    await chmod(claudeAgent, 0o644).catch(() => undefined);
+    await chmod(join(claudeAgentsDir, 'solo.md'), 0o644).catch(() => undefined);
+    await rm(tmp, { recursive: true, force: true });
+    api.applySkills = savedApplySkills;
+    api.applyAgents = savedApplyAgents;
+    api.undoAdded = savedUndo;
+    api.history = savedHistory;
+    api.refresh = savedRefresh;
     state.history.data = undefined;
     state.outcome = undefined;
   }
@@ -603,7 +743,7 @@ test('A line of two, one changed since: its Undo names the other, Undo notes, an
   assert.deepEqual([textOf(undo), undo?.attrs.title], ['Undo notes', 'Take notes out of Central Knot again: the copies it put in tools go, and each tool it was found in keeps its own']);
   undo!.click();
   for (let round = 0; round < 5; round++) await settle();
-  assert.deepEqual(undoCalls.at(-1), ['skills', ['take-notes'], '/tmp/fake-settings-home', false]);
+  assert.deepEqual(undoCalls.at(-1), ['skills', ['take-notes'], '/tmp/fake-settings-home', false, 'added']);
   state.outcome = undefined;
   state.history.data = undefined;
   historyEvents = [];

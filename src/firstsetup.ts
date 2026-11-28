@@ -11,12 +11,12 @@
 // names the setting and turns it on there with that same switch. The found items whose copies differ are one line under the
 // question while it asks (overview.ts needsYou). Settings' Synchronize everything row counts with setupcounts.ts whatYesDoes
 // too, and calls useLatest from its waiting list (settingspage.ts), whose band carries one live Undo for the choices that press
-// made (app.ts choiceUndoAct, undoChoices). What Yes does in the engine, and its one Undo, are everything.ts's.
-import { acting, applyClick, busy, choiceUndoAct, clickResumes, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
+// made (app.ts choiceUndoAct). What Yes does in the engine, and its one Undo, are everything.ts's.
+import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
 import { pluginReloads, reloadsFor } from './reload.ts';
 import { button, closeButton, h, icon, infoMark } from './dom.ts';
 import { anyOn, kindSource } from './itemrow.ts';
-import { rowClicks } from './libraryrow.ts';
+import { inLibrary, rowClicks } from './libraryrow.ts';
 import { plural } from './model.ts';
 import { oneUndoCovers } from './historyactions.ts';
 import { succeeded } from './pluginplan.ts';
@@ -121,10 +121,10 @@ const goOn = () => { const at = state.home && place(state.home).at; if (at) show
 /** Left at any moment: what is left stays found, each with its row's question. */
 const leave = () => { Object.assign(walk, { home: undefined, passed: [] }); rerender(); };
 /** Passes each of these that no longer waits (its copy chosen); one refused meanwhile (a copy changed since) is asked again. */
-const passChosen = (items: Waiting[]) => {
+const passChosen = (items: Waiting[], move = true) => {
   const still = new Set(waitingForChoice(state.home!).map(walkId));
   walk.passed.push(...items.map(walkId).filter(id => !still.has(id)));
-  goOn();
+  if (move) goOn();
 };
 const skip = (item: Waiting) => { walk.passed.push(walkId(item)); goOn(); };
 
@@ -134,7 +134,7 @@ const skip = (item: Waiting) => { walk.passed.push(walkId(item)); goOn(); };
  * made entries (app.ts choiceUndoAct); those with no dates to go by are skipped, and said.
  */
 export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the latest copies…', async page => {
-  const home = state.home!, dated = left.filter(item => item.latest), undated = left.filter(item => !item.latest);
+  const visit = state.visit, home = state.home!, dated = left.filter(item => item.latest), undated = left.filter(item => !item.latest);
   const send = { skills: window.centralKnot.applySkills, mcp: window.centralKnot.applyServers, agents: window.centralKnot.applyAgents };
   const sent: { kind: PageKind; keys: Set<string>; result: PassResult }[] = [];
   for (const kind of KINDS) {
@@ -150,19 +150,17 @@ export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the 
   if (sent.some(({ result }) => result.made?.length)) await putHistory().catch(() => undefined);
   if (inWalk) {
     walk.passed.push(...undated.map(walkId));
-    passChosen(dated);
+    passChosen(dated, state.visit === visit);
   }
-  const events = state.history.data ?? [];
-  const groups = sent.flatMap(({ kind, result }) => {
-    const names = new Map((result.made ?? []).map(id => [id, events.find(event => event.id === id)?.item ?? id]));
-    return names.size ? [{ kind, names }] : [];
-  });
+  if (state.visit !== visit) return;
+  const groups = sent.filter(({ result }) => result.made?.length)
+    .map(({ kind, result }) => ({ kind, names: new Map(result.made!.map(id => [id, state.history.data?.find(event => event.id === id)?.item ?? id])) }));
   const choices: BulkChoices | undefined = groups.length ? { groups, pluginSwitched: !!plugged?.done.some(entry => succeeded(entry.report)) } : undefined;
-  const act = choices && choiceUndoAct(choices);
   const done = latestDone(dated, undated, sent, still), reasons = switchReasons(plugged, plugins.left);
+  if (choices || page === 'settings') focusWhenDone(choices ? 'outcome-undo' : 'setting-waiting-toggle');
   tellWritten({
     page, band: true, ...(page === 'settings' ? { settingsBand: true } : {}), ...(choices ? { choices, stays: true } : {}),
-    ...(act ? { act } : {}), ...done, warn: done.warn || reasons.length > 0, ...(reasons.length ? { reasons } : {}),
+    ...done, warn: done.warn || reasons.length > 0, ...(reasons.length ? { reasons } : {}),
   }, [...sent.flatMap(({ keys, result }) => reloadsFor(result.reloads, keys)), ...(plugged ? pluginReloads(plugged.done) : [])]);
 });
 
@@ -199,8 +197,7 @@ function stillWaiting(home: HomeView): string {
   if (!waiting.length) {
     const allChosen = walk.passed.length > 0 && walk.passed.every(id => {
       const at = id.indexOf(':');
-      const item = home[id.slice(0, at) as PageKind].library[id.slice(at + 1)];
-      return !!item && !item.deleted;
+      return !!inLibrary(home[id.slice(0, at) as PageKind].library[id.slice(at + 1)]);
     });
     return allChosen ? 'Every item has a copy chosen.' : 'No found item waits for a choice of copy now.';
   }

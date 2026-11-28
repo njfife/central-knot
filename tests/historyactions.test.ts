@@ -3,7 +3,7 @@
 // click each action runs: tests/agents.test.ts and tests/agentswalk.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { doneWords, entryKind, everythingAction, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
+import { canUndoBatch, choiceUndoWords, doneWords, entryKind, everythingAction, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
 import { libraryWords } from '../src/libraryrow.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
 import type { HarnessId, HistoryEvent } from '../src/types.ts';
@@ -319,7 +319,10 @@ test('Bulk copy choices’ batch Undo covers chosen and converged found take-ins
     undoesAddition(chosen, libraryAction(chosen, item({ hash: 'a' }), settled)?.change, 'chosen'),
     undoesAddition(byRule, libraryAction(byRule, item(), settled)?.change, 'chosen'),
     undoesAddition(chosen, libraryAction(chosen, item(), settled)?.change),
-  ], [true, true, false, false, false, false]);
+    canUndoBatch(chosen, about(), 'chosen'),
+    canUndoBatch(byRule, about(), 'chosen'),
+    canUndoBatch(byRule, about()),
+  ], [true, true, false, false, false, false, true, false, true]);
   const gone = entry({ id: 'gone', kind: 'deleted' }), deleted = item({ deleted: { at } }), restoreChange = libraryAction(gone, deleted, settled)?.change;
   assert.deepEqual([
     restoresAddition(gone, restoreChange, [{ ...chosen, undoneBy: 'gone' }, gone], 'chosen'),
@@ -336,6 +339,12 @@ test('An added line’s Undo says what is out of Central Knot again, what went a
     'deploy is out of Central Knot again. The copies Central Knot put in other tools are gone; the tools it was found in keep theirs. Not taken back: review (changed since) and tidy (no longer in History).');
   assert.equal(undoneAddedWords([], [{ item: 'review', why: 'done' }], false), 'Nothing was taken back: review (undone already).');
   assert.equal(undoneAddedWords(['deploy'], [{ item: 'lint', why: 'changed' }], true), 'deploy is back in Central Knot. Not restored: lint (changed since).');
+  // Copy-choice Undo shares one writing between hover and band (Settings names the removed items fold below; Library omits that clause; partial write-back failure says so).
+  assert.equal(choiceUndoWords(['draft', 'polish', 'triage'], true), 'Take draft, polish and triage out of Central Knot again: each tool gets back what it had before.');
+  assert.equal(undoneAddedWords(['draft', 'polish', 'triage'], [], false, 'chosen', true), 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.');
+  assert.equal(undoneAddedWords(['draft'], [], false, 'chosen', true), 'draft is out of Central Knot again, and listed with the removed items below. Each tool has what it had before.');
+  assert.equal(undoneAddedWords(['draft', 'polish'], [], false, 'chosen', false), 'draft and polish are out of Central Knot again. Each tool has what it had before.');
+  assert.equal(undoneAddedWords([], [], false, 'chosen', true, true), 'Could not put every tool’s copy back.');
 });
 
 test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entry offers Restore while it can put an item back, passing over one touched since', () => {

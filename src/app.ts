@@ -5,7 +5,7 @@
 // item list sent to its kind's engine (carryOut, through kindPages), at once under busy (applyClick), one per kind as one
 // (applyByKind) or in its turn in the page's list (queueClick), its result kept for the page (lastResult), a run's said once
 // (sayRun), an Undo's kind by kind (undoClick); History's actions (restoreEvent), and Settings' added line's Undo, bulk copy-choice
-// Undo and taken-out list's Add (undoAdded, undoChoices, choiceUndoAct, addTakenOut); the reads of
+// Undo and taken-out list's Add (undoAdded, choiceUndoAct, addTakenOut); the reads of
 // the home (loadHome, readAgain, readHomeOnce), usage collected when a home opens and on Update (collectUsage), and the Sync
 // switch, Sync once and Synchronize everything's row; the rows a click pins where they were (pinnedRows, drawPage); and the
 // Instructions, base instructions and Profiles pages' actions.
@@ -29,7 +29,7 @@ import { readFlag, writeFlag } from './flags.ts';
 import { pluginItemCount } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { clickResults, heldWhole, keptBack } from './clickplan.ts';
-import { entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoesAddition, undoneAddedWords, whoseVersion, type AddedPassed, type BatchUndo } from './historyactions.ts';
+import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
 import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } from './libraryrow.ts';
 import { andList, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
@@ -1400,20 +1400,16 @@ function dismissTakenBack(taken: Set<string>) {
 
 /** Live Undo button for one press of Use the latest (`choices`), derived from current History and home view through the shared batch test. */
 export function choiceUndoAct(choices: BulkChoices): Outcome['act'] | undefined {
-  const home = state.home;
-  const events = state.history.data;
-  if (!home || !events) return undefined;
-  const about = entriesNow(home);
-  const allRows = choices.groups.flatMap(({ kind, names }) => [...names.values()].map(name => ({ kind, name })));
+  const { home, history } = state;
+  if (!home || !history.data) return undefined;
+  const about = entriesNow(home), allRows = choices.groups.flatMap(({ kind, names }) => [...names.values()].map(name => ({ kind, name })));
   const takes = choices.groups.flatMap(({ kind, names }) => [...names].flatMap(([id, name]) => {
-    const past = events.find(event => event.id === id);
-    return past && undoesAddition(past, libraryAction(past, about(past).item, about(past).now)?.change, 'chosen') ? [rowNames([{ kind, name }], allRows)[0]!] : [];
+    const past = history.data!.find(event => event.id === id);
+    return past && canUndoBatch(past, about, 'chosen') ? [rowNames([{ kind, name }], allRows)[0]!] : [];
   }));
   if (!takes.length) return undefined;
-  const one = takes.length === 1;
-  const title = `Take ${andList(takes)} out of Central Knot again: the copies it put in tools go, and each tool ${one ? 'it was' : 'they were'} found in keeps its own.`
-    + (choices.pluginSwitched ? ' Plugin switches turned on with this press stay on.' : '');
-  return { label: one ? 'Undo' : `Undo all ${takes.length}`, id: 'outcome-undo', title, run: () => void undoChoices(choices.groups) };
+  const title = `${choiceUndoWords(takes, true)}${choices.pluginSwitched ? ' Plugin switches turned on with this press stay on.' : ''}`;
+  return { label: takes.length === 1 ? 'Undo' : `Undo all ${takes.length}`, id: 'outcome-undo', title, run: () => void undoBatch(choices.groups, false, 'chosen') };
 }
 
 /**
@@ -1422,18 +1418,11 @@ export function choiceUndoAct(choices: BulkChoices): Outcome['act'] | undefined 
  * once he has left Settings says nothing.
  */
 export const undoAdded = (kind: PageKind, names: Map<string, string>, putBack = false) => undoBatch([{ kind, names }], putBack, 'added');
-/** Bulk Undo of one press of Use the latest, one pass per kind, or (`putBack`) the Restore of only the deletions that Undo made. */
-export const undoChoices = (groups: BulkChoices['groups'], putBack = false) => undoBatch(groups, putBack, 'chosen');
 
 const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchUndo) => busy(putBack ? 'Restoring…' : 'Undoing…', async page => {
-  const visit = state.visit;
-  const home = state.home!.home;
-  const chosen = mode === 'chosen';
-  const ran = [];
+  const visit = state.visit, home = state.home!.home, chosen = mode === 'chosen', ran = [];
   for (const { kind, names } of groups) {
-    const ids = [...names.keys()];
-    const result = received(await (chosen ? api().undoAdded(kind, ids, home, putBack, 'chosen') : api().undoAdded(kind, ids, home, putBack)));
-    ran.push({ kind, names, result });
+    ran.push({ kind, names, result: received(await api().undoAdded(kind, [...names.keys()], home, putBack, mode)) });
   }
   const view = await api().refresh();
   await putHistory();
@@ -1441,32 +1430,33 @@ const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchU
   setHome(view);
   keepOwn(chosen ? [] : ran.map(({ kind, result }) => ({ kind, results: result.results, notices: result.notices })));
   if (state.visit !== visit) return;
-  const several = ran.length > 1;
   const allRows = ran.flatMap(({ kind, names }) => [...names.values()].map(name => ({ kind, name })));
   const label = (kind: PageKind, name: string) => rowNames([{ kind, name }], allRows)[0]!;
-  const done = ran.flatMap(({ kind, names, result }) => [...names].filter(([id]) => result.undid.some(each => each.id === id)).map(([, name]) => label(kind, name)));
+  const undidRows = ran.flatMap(({ kind, names, result }) => {
+    const failed = new Set(result.results.filter(keptBack).map(entry => entry.item.toLowerCase()));
+    return result.undid.map(each => {
+      const name = names.get(each.id) ?? each.id;
+      return { name: label(kind, name), clean: !failed.has(name.toLowerCase()) };
+    });
+  });
+  const done = undidRows.map(row => row.name), clean = chosen ? undidRows.filter(row => row.clean).map(row => row.name) : done;
   const passed = ran.flatMap(({ kind, names, result }) => result.passed.map(each => ({ item: label(kind, names.get(each.id) ?? each.id), why: each.why })));
   const stops = ran.flatMap(({ kind, result }): [PageKind, string][] => (result.stopped ? [[kind, result.stopped]] : []));
   const notDone = ran.flatMap(({ kind, result }): [PageKind, string][] => result.results.filter(keptBack)
     .map(entry => [kind, chosen && entry.harness ? `${entry.item} (${toolName(entry.harness)}): ${entry.message}` : entry.message]));
-  const back = ran.flatMap(({ kind, names, result }) => {
-    const undid = new Map(result.undid.map(each => [each.id, each.by]));
-    const kindBack = new Map([...names].flatMap(([id, name]) => (undid.has(id) ? [[undid.get(id)!, name] as const] : [])));
-    return kindBack.size ? [{ kind, names: kindBack }] : [];
-  });
-  const reloads = ran.flatMap(({ result }) => result.reloads);
-  const items = allRows.map(row => rowNames([row], allRows)[0]!);
-  const reasons = chosen ? [...saidByKind(stops, several), ...saidByKind(notDone, several)] : [];
+  const back = ran.filter(({ result }) => result.undid.length)
+    .map(({ kind, names, result }) => ({ kind, names: new Map(result.undid.map(each => [each.by, names.get(each.id) ?? each.id] as const)) }));
+  const reasons = chosen ? [...saidByKind(stops, ran.length > 1), ...saidByKind(notDone, ran.length > 1)] : [];
   const text = !chosen && stops.length ? `${undoneAddedWords([], [], putBack)} ${stops[0]![1]}`
-    : !chosen ? [undoneAddedWords(done, passed, putBack), ...notDone.map(([, message]) => message)].join(' ') : undoneAddedWords(done, passed, putBack);
+    : !chosen ? [undoneAddedWords(done, passed, putBack), ...notDone.map(([, message]) => message)].join(' ')
+    : undoneAddedWords(clean, passed, putBack, mode, page === 'settings', done.length > clean.length);
   const act = !putBack && back.length ? {
-    label: 'Restore',
-    id: 'outcome-undo',
+    label: chosen && done.length > 1 ? `Restore all ${done.length}` : 'Restore', id: 'outcome-undo', run: () => void undoBatch(back, true, mode),
     ...(chosen ? { title: `Put ${andList(done)} back in Central Knot as ${done.length === 1 ? 'it was' : 'they were'}` } : {}),
-    run: () => void undoBatch(back, true, mode),
   } : undefined;
-  tellWritten({ page, items, band: true, ...(page === 'settings' || !chosen ? { settingsBand: true } : {}), ...(chosen && act ? { stays: true } : {}),
-    warn: stops.length + passed.length + notDone.length > 0, text, ...(reasons.length ? { reasons } : {}), act }, reloads, done.length > 0);
+  if (chosen && act) focusAfterBusy = 'outcome-undo';
+  tellWritten({ page, items: rowNames(allRows), band: true, ...(page === 'settings' || !chosen ? { settingsBand: true } : {}), ...(chosen && act ? { stays: true } : {}),
+    warn: stops.length + passed.length + notDone.length > 0, text, ...(reasons.length ? { reasons } : {}), act }, ran.flatMap(({ result }) => result.reloads), done.length > 0);
 });
 
 /** The taken-out list's Add on Settings (settingspage.ts): the Library row's own Add (matrix.ts turnOnRow). */
@@ -2213,9 +2203,8 @@ async function backgroundRefresh() {
     if (!view) return;
     // A tool appeared or went away: the page leaves a kind no longer here and reads its own data again (setHome).
     setHome(view, { background: true });
-    // While Settings holds a switch-on Undo band, or a page holds a bulk copy-choice Undo band, keep History current so live Undo stays accurate.
-    const liveUndo = state.outcome && ((state.page === 'settings' && state.outcome.page === 'settings' && state.outcome.everythingUndo) || (state.outcome.page === state.page && state.outcome.choices));
-    if (liveUndo) await putHistory().catch(() => undefined);
+    // While Settings holds a switch-on Undo band, keep History current so take-in lines know what Undo still takes back.
+    if (state.page === 'settings' && state.outcome?.page === 'settings' && state.outcome.everythingUndo) await putHistory().catch(() => undefined);
     rerender();
   } finally {
     refreshing = false;

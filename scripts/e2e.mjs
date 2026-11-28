@@ -9731,16 +9731,20 @@ async function syncEverythingFlow() {
   await b.click('#setting-waiting-latest');
   for (let tries = 0; tries < 80 && (readNow(join(uClaude, 'triage/SKILL.md')) !== text('triage', 'Triage latest.') || readNow(join(uClaude, 'polish/SKILL.md')) !== text('polish', 'Polish new.') || readNow(join(uClaude, 'draft/SKILL.md')) !== text('draft', 'Draft new.')); tries++) await wait(100);
   await b.settle();
-  same('Use the latest copy for all 3 takes all 3 in, removes the list, and shows Undo all 3 in Settings’ band with nothing cut off',
+  same('Use the latest copy for all 3 takes all 3 in, removes the list, focuses Undo all 3 in Settings’ band with choice hover and nothing cut off',
     [readNow(join(uClaude, 'triage/SKILL.md')), readNow(join(uClaude, 'polish/SKILL.md')), readNow(join(uClaude, 'draft/SKILL.md')),
-      await b.exists('#setting-waiting'), await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'), await b.exists('#outcome-history'), await b.run(CUT_OFF)],
+      await b.exists('#setting-waiting'), await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'),
+      await b.run(`document.querySelector('[data-outcome] #outcome-undo')?.title`), await b.run(`document.activeElement?.id`),
+      await b.exists('#outcome-history'), await b.run(CUT_OFF)],
     [text('triage', 'Triage latest.'), text('polish', 'Polish new.'), text('draft', 'Draft new.'),
-      false, 'Used the latest copy for 3 items.', 'Undo all 3', false, []]);
+      false, 'Used the latest copy for 3 items.', 'Undo all 3',
+      'Take draft, polish and triage out of Central Knot again: each tool gets back what it had before.', 'outcome-undo',
+      false, []]);
   await b.shot('bulk-undo-band-860-light');
   await b.click('#outcome-undo');
   for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').includes('out of Central Knot again'); tries++) await wait(100);
   await b.settle();
-  same('Undo all 3 restores every tool file byte for byte into Removed items and offers Restore with nothing cut off',
+  same('Undo all 3 restores every tool file byte for byte into Removed items and offers Restore all 3 with nothing cut off',
     [readNow(join(uClaude, 'draft/SKILL.md')), readNow(join(uCodex, 'draft/SKILL.md')),
       readNow(join(uClaude, 'polish/SKILL.md')), readNow(join(uCodex, 'polish/SKILL.md')),
       readNow(join(uClaude, 'triage/SKILL.md')), readNow(join(uCodex, 'triage/SKILL.md')),
@@ -9748,12 +9752,12 @@ async function syncEverythingFlow() {
     [text('draft', 'Draft old.'), text('draft', 'Draft new.'),
       text('polish', 'Polish old.'), text('polish', 'Polish new.'),
       text('triage', 'Triage first.'), text('triage', 'Triage latest.'),
-      false, 3, 'draft, polish and triage are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs.', 'Restore', []]);
+      false, 3, 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.', 'Restore all 3', []]);
   await b.shot('bulk-undo-after-860-light');
   await b.click('#outcome-undo');
   for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').endsWith('are back in Central Knot.'); tries++) await wait(100);
   await b.settle();
-  same('Restore puts all 3 choices back and removes them from Removed items',
+  same('Restore all 3 puts all 3 choices back and removes them from Removed items',
     [readNow(join(uClaude, 'draft/SKILL.md')), readNow(join(uClaude, 'polish/SKILL.md')), readNow(join(uClaude, 'triage/SKILL.md')), await takenOut() - outBeforeBulk, await b.text('[data-outcome] .band-text')],
     [text('draft', 'Draft new.'), text('polish', 'Polish new.'), text('triage', 'Triage latest.'), 0, 'draft, polish and triage are back in Central Knot.']);
 
@@ -9773,37 +9777,10 @@ async function syncEverythingFlow() {
   await b.click('#outcome-undo');
   for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').includes('Not taken back:'); tries++) await wait(100);
   await b.settle();
-  same('one of 3 edited since is passed over (changed since) and keeps its edit while the other 2 go back byte for byte',
-    [await b.text('[data-outcome] .band-text'), readNow(join(uClaude, 'c-one/SKILL.md')), readNow(join(uClaude, 'c-two/SKILL.md')), readNow(join(uClaude, 'c-three/SKILL.md'))],
-    ['c-one and c-three are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs. Not taken back: c-two (changed since).',
-      text('c-one', 'c-one old.'), text('c-two', 'c-two edited.'), text('c-three', 'c-three old.')]);
-
-  // Worked example 3: one of 3 undone in History first -> live label updates to Undo all 2, and Undo takes the other 2.
-  await b.click('#sync-switch');
-  for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'true'; tries++) await wait(100);
-  for (const name of ['h-one', 'h-two', 'h-three']) {
-    stamp([skill(uClaude, name, text(name, `${name} old.`)), join(uClaude, `${name}/SKILL.md`)], twoHoursAgo);
-    stamp([skill(uCodex, name, text(name, `${name} new.`)), join(uCodex, `${name}/SKILL.md`)], tenMinAgo);
-  }
-  await b.click('#header-refresh');
-  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '3 found items wait for your choice of copy.'; tries++) await wait(100);
-  await b.click('#setting-waiting-toggle');
-  await b.click('#setting-waiting-latest');
-  for (let tries = 0; tries < 80 && await b.text('[data-outcome] #outcome-undo') !== 'Undo all 3'; tries++) await wait(100);
-  // Undo h-two through History's IPC (as another window would); background refresh updates History and live Undo label drops to Undo all 2.
-  await b.run(`(async () => { const list = await window.centralKnot.history(); const ev = list.events.findLast(e => e.item === 'h-two' && e.kind === 'chosen'); if (ev) await window.centralKnot.restore(ev.id, ${JSON.stringify(uHome)}); })()`);
-  for (let tries = 0; tries < 80 && await b.text('[data-outcome] #outcome-undo') !== 'Undo all 2'; tries++) await wait(100);
-  await b.settle();
-  same('after h-two is undone in History, the live band label drops to Undo all 2 and names only h-one and h-three on hover',
-    [await b.text('[data-outcome] #outcome-undo'), await b.run(`document.querySelector('[data-outcome] #outcome-undo')?.title`)],
-    ['Undo all 2', 'Take h-one and h-three out of Central Knot again: the copies it put in tools go, and each tool they were found in keeps its own.']);
-  await b.click('#outcome-undo');
-  for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').includes('undone already'); tries++) await wait(100);
-  await b.settle();
-  same('Undo all 2 takes h-one and h-three back and names h-two as undone already',
-    [await b.text('[data-outcome] .band-text'), readNow(join(uClaude, 'h-one/SKILL.md')), readNow(join(uClaude, 'h-three/SKILL.md'))],
-    ['h-one and h-three are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs. Not taken back: h-two (undone already).',
-      text('h-one', 'h-one old.'), text('h-three', 'h-three old.')]);
+  same('one of 3 edited since is passed over (changed since) and keeps its edit while the other 2 go back byte for byte with Restore all 2',
+    [await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'), readNow(join(uClaude, 'c-one/SKILL.md')), readNow(join(uClaude, 'c-two/SKILL.md')), readNow(join(uClaude, 'c-three/SKILL.md'))],
+    ['c-one and c-three are out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Not taken back: c-two (changed since).',
+      'Restore all 2', text('c-one', 'c-one old.'), text('c-two', 'c-two edited.'), text('c-three', 'c-three old.')]);
   await setTheme(b, '');
   await fullSize(b);
   same('no page errors, Settings inline Undo', b.pageErrors, []);
@@ -10187,21 +10164,26 @@ async function firstSetupFlow() {
     await p.click('#walk-use-latest');
     for (let tries = 0; tries < 40 && (readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.') || readNow(join(bulkCopilot, 'z-bulk/SKILL.md')) !== text('z-bulk', 'Z newer Claude.')); tries++) await wait(100);
     await p.settle();
-    same('Use the latest for the rest takes both in, turns Codex’s plugin skill on, and offers Undo all 2 in the header noting plugin switches stay on',
+    same('Use the latest for the rest takes both in, turns Codex’s plugin skill on, and focuses Undo all 2 in the header noting plugin switches stay on',
       [readNow(join(bulk.claude, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')),
         existsSync(join(bulk.codex, 'plug-bulk')), /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'),
         await p.text('[data-outcome] .band-text'), await p.text('[data-outcome] #outcome-undo'), await p.exists('#outcome-history'),
-        (await p.run(`document.querySelector('[data-outcome] #outcome-undo')?.title`) ?? '').endsWith('Plugin switches turned on with this press stay on.'),
+        await p.run(`document.querySelector('[data-outcome] #outcome-undo')?.title`),
+        await p.run(`document.activeElement?.id`),
         await p.text('#walkthrough .band-text')],
       [text('plug-bulk', 'Newer Claude copy.'), text('plug-bulk', 'Newer Claude copy.'), false, false, 'plugin',
-        'Used the latest copy for 2 items.', 'Undo all 2', false, true, 'Every item has a copy chosen.']);
+        'Used the latest copy for 2 items.', 'Undo all 2', false,
+        'Take plug-bulk and z-bulk out of Central Knot again: each tool gets back what it had before. Plugin switches turned on with this press stay on.',
+        'outcome-undo', 'Every item has a copy chosen.']);
     await p.click('#outcome-undo');
     for (let tries = 0; tries < 60 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Older Copilot copy.'); tries++) await wait(100);
     await p.settle();
-    same('walkthrough Undo all 2 puts tool files back byte for byte, keeps Codex’s plugin switch on, drops “Every item has a copy chosen.”, and offers Restore',
+    same('walkthrough Undo all 2 puts tool files back byte for byte, keeps Codex’s plugin switch on, drops “Every item has a copy chosen.”, and offers Restore all 2',
       [readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'z-bulk/SKILL.md')), existsSync(join(bulk.codex, 'z-bulk')),
-        /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await p.text('#walkthrough .band-text'), await p.text('[data-outcome] #outcome-undo')],
-      [text('plug-bulk', 'Older Copilot copy.'), text('z-bulk', 'Z older Copilot.'), false, false, 'No found item waits for a choice of copy now.', 'Restore']);
+        /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await p.text('#walkthrough .band-text'),
+        await p.text('[data-outcome] .band-text'), await p.text('[data-outcome] #outcome-undo')],
+      [text('plug-bulk', 'Older Copilot copy.'), text('z-bulk', 'Z older Copilot.'), false, false, 'No found item waits for a choice of copy now.',
+        'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before.', 'Restore all 2']);
     await p.click('#outcome-undo');
     for (let tries = 0; tries < 60 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.'); tries++) await wait(100);
     await p.settle();

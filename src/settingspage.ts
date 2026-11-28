@@ -19,7 +19,7 @@ import { useLatest } from './firstsetup.ts';
 import { bulkUndoNote, takenOutEarlier, waitingForChoice, whatYesDoes, type TakenOut, type Waiting } from './setupcounts.ts';
 import { plural } from './model.ts';
 import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextView, SignInPlace } from './types.ts';
-import { entriesNow, everythingPlan, heldSaid, libraryAction, stillAdded, takeInHeld, undoesAddition } from './historyactions.ts';
+import { canUndoBatch, entriesNow, everythingPlan, heldSaid, stillAdded, takeInHeld } from './historyactions.ts';
 import { libraryWords, sentences } from './libraryrow.ts';
 import { buildWords, releasesPage, tagWords, updateStatus } from './updates.ts';
 import { checkNow, settingUpdateButton, unsavedWork, updates } from './updateview.ts';
@@ -601,7 +601,10 @@ function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | unde
   const latestTitle = `Use the copy changed last for ${skipped ? `${dated} of the ${waiting.length} items (${skipped} with no dates to go by ${skipped === 1 ? 'is' : 'are'} skipped)` : `all ${waiting.length} items`}.${bulkUndoNote(dated)}`;
   const head = waiting.length >= 2 ? h('div.setting-fold-head', {}, button({ variant: 'outline', size: 'small', label: latestLabel, id: 'setting-waiting-latest',
     disabled: acting() ?? whyReadOnly(home) ?? (!dated ? 'No dates to go by: choose each copy.' : false), attrs: { title: latestTitle },
-    onclick: () => void useLatest(waiting, false).then(() => setCopyQuestion(undefined, 'setting-waiting-toggle')) })) : null;
+    onclick: () => {
+      choosingCopy = undefined;
+      void useLatest(waiting, false);
+    } })) : null;
   return syncFold(home, 'waiting', `${plural(waiting.length, 'found item')} ${waiting.length === 1 ? 'waits' : 'wait'} for your choice of copy.`, waiting.map(item => ({ ...item, differs: true })), marks, file, head);
 }
 
@@ -635,7 +638,7 @@ function syncEverythingRow(): HTMLElement | null {
     if (!named.length) return [];
     const covered = !!takenBack && named.every(each => takenBack.has(each.id));
     const known = state.history.state === 'ready' && named.every(each => readFor.has(each.id)) && !covered && !cannot;
-    const takes = known ? named.filter(each => each.entry && undoesAddition(each.entry, libraryAction(each.entry, about(each.entry).item, about(each.entry).now)?.change)) : [];
+    const takes = known ? named.filter(each => each.entry && canUndoBatch(each.entry, about)) : [];
     const held = known && !takes.length ? named.map(each => each.entry && takeInHeld(each.entry, about(each.entry).item, about(each.entry).now)).find(Boolean) : undefined;
     const marks = named.map(each => itemFile(settingsFiles, kind, each.key, told.history));
     const parts = sentences(libraryWords[kind]).takenInParts(words, { history: false, lead: false });
