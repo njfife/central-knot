@@ -3,7 +3,7 @@
 // time control (historyWindowControl, openHistoryWindow) is shared with historypage.ts. Under "This
 // home" sit two per-home switches: Synchronize everything, kept in the home's sync record (share.ts SyncRecord syncEverything)
 // and switched through app.ts switchSyncEverything (its added lines, each with its own Undo, and the items taken out earlier, each
-// with Add: syncEverythingRow; each item's file mark opens its text under its line: settingsFiles → filepanel.ts), and Keep
+// with Add: syncEverythingRow; each item's file mark opens its text under its line, and a single-item result band's opens first in the scroll: settingsFiles → filepanel.ts), and Keep
 // session costs, kept per canonical home in app-settings.json
 // (sessionkeep.ts). Help's Log row also shows Central Knot's own log under it (Show log: its
 // last lines, read by main.ts readLog, never stored); the log is written by main.ts log. A settings file that couldn't be read at
@@ -11,7 +11,7 @@
 import { acting, addTakenOut, announce, keepingBusy, loadHistory, machine, rerender, switchSessionCosts, switchSyncEverything, showPage, state, undoAdded, whyKindReadOnly, whyReadOnly } from './app.ts';
 import { libraryCopyQuestion, outcomeBand } from './matrix.ts';
 import { button, fold, h, icon, infoCardId, infoMark, toggle, type Child } from './dom.ts';
-import { itemFile, keptFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
+import { bandMark, itemFile, keptFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import type { IconName } from './icons.ts';
 import { DAY_MS, defaultHistoryDays, historyDayChoices } from './model.ts';
 import { openWalkthrough } from './firstsetup.ts';
@@ -576,7 +576,7 @@ function takenOutFold(home: HomeView, out: TakenOut[], marks: (FileMark | undefi
  * (firstsetup.ts). Both are counted by setupcounts.ts whatYesDoes; the question says the first too. Under the row: what it added,
  * a line per notice with its own Undo, and the items taken out earlier (takenOutFold). Unchangeable where a pass may not write.
  */
-function syncEverythingRow(): HTMLElement | null {
+function syncEverythingRow(band?: FileMark): { row: HTMLElement; bandPanel: HTMLElement | null } | null {
   const home = state.home;
   if (!home) return null;
   const on = !!home.sync.syncEverything, cannot = whyReadOnly(home) ?? (home.sync.gate.state === 'needs-resume' ? home.sync.gate.reason : undefined);
@@ -623,7 +623,7 @@ function syncEverythingRow(): HTMLElement | null {
   const unread = entries.flatMap(entry => entry.ids).filter(id => !readFor.has(id));
   if (unread.length) { for (const id of unread) readFor.add(id); queueMicrotask(() => void loadHistory()); }
   const outMarks = out.map(item => itemFile(settingsFiles, item.kind, item.key, 'taken-out') ?? keptFile(settingsFiles, item.kind, item.key, 'taken-out'));
-  const file = placePanel(settingsFiles, [...entries.flatMap(entry => entry.marks), ...outMarks]);
+  const file = placePanel(settingsFiles, [band, ...entries.flatMap(entry => entry.marks), ...outMarks]);
   const added = entries.flatMap(({ kind, id, marks, text, undo }) => {
     const panel = file && marks.includes(file.mark) ? file.panel : null;
     const line = messageLine({ text, tone: 'done', action: undo }, { id: `setting-sync-everything-added-${kind}-${id}`, anchored: !!panel });
@@ -631,11 +631,12 @@ function syncEverythingRow(): HTMLElement | null {
   });
   const hint = cannot ?? 'Also adds what turns up in a tool; Automatic sync in the status bar keeps what’s already in Central Knot in step.';
   const described = [cannot ? null : infoCardId('setting-sync-everything-info'), 'setting-sync-everything-hint', notice && 'setting-sync-everything-notice'].filter(Boolean).join(' ');
-  return settingRow('sync-everything', 'Synchronize everything', hint,
+  const row = settingRow('sync-everything', 'Synchronize everything', hint,
     toggle({ on, label: 'Synchronize everything', onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, takenOutFold(home, out, outMarks, file), notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null],
     'What turns up in a tool is turned on in every tool Central Knot manages; items whose copies differ wait for your choice.');
+  return { row, bandPanel: file && file.mark === band ? file.panel : null };
 }
 
 /** Shared end of the disclosure sentence that each keep-costs info card (Sessions and Settings) begins. */
@@ -686,9 +687,13 @@ export function settingsPage(): HTMLElement {
   const signInDescribed = cannot ? 'setting-sign-in-hint' : infoCardId('setting-sign-in-info');
   const systemSays: RowMessage | undefined = signIn?.reason && signIn.place ? { text: signIn.reason.text, tone: 'system', action: openSignInPlace(signIn.place) } : undefined;
   // A band for reload advice, an act of this page's own (`settingsBand`), or a click on an item from here (its `rows`).
-  const done = state.outcome?.page === 'settings' && (!!state.outcome.reloads?.length || !!state.outcome.settingsBand || !!state.outcome.rows?.length) ? outcomeBand() : null;
-  if (!state.home) placePanel(settingsFiles, []);
+  const showBand = state.outcome?.page === 'settings' && (!!state.outcome.reloads?.length || !!state.outcome.settingsBand || !!state.outcome.rows?.length);
+  const band = bandMark(settingsFiles, showBand);
+  const every = state.home ? syncEverythingRow(band) : undefined;
+  if (!every) placePanel(settingsFiles, []);
+  const done = showBand ? outcomeBand(undefined, false, band?.mark) : null;
   return h('div.page', {}, done ? h('div.bands', {}, done) : null, h('div.scroll.settings-scroll', { id: 'settings-scroll' },
+    every?.bandPanel ?? null,
     state.home?.settingsUnread ? keptNote(state.home.settingsUnread) : null,
     settingsSection('general', 'General',
       settingRow('sign-in', 'Start at sign-in', cannot,
@@ -704,7 +709,7 @@ export function settingsPage(): HTMLElement {
             tabindex: (chosen ?? 'system') === choice.value ? '0' : '-1', onclick: () => void chooseAppearance(choice.value),
           }, icon(choice.glyph, 20), h('span', {}, choice.label))))),
       updatesRow(), buildRow()),
-    state.home ? settingsSection('home', 'This home', syncEverythingRow(), sessionCostsRow()) : null,
+    every ? settingsSection('home', 'This home', every.row, sessionCostsRow()) : null,
     settingsSection('plugins', 'Plugins', pluginUpdatesRow(), pluginTextRow()),
     settingsSection('history', 'History',
       settingRow('history', HISTORY_KEEP_LABEL, undefined, historySelect('setting-history-title'), historyNotice(), shortening ? shortenConfirmation(shortening) : undefined)),

@@ -4,7 +4,7 @@
 // Skills', MCP servers', agents' and Synchronize everything's entries are worded and decided by historyactions.ts; here are
 // profiles', base instructions', Manage switches' and pre-library entries, plus in-place folds for 3+ recorded tool lists (including all tools),
 // and the file mark after the name of an item Central Knot holds, its file opening under that row (historyFiles, fileMark: its
-// current version; of one it deleted, the last version kept; of a kept choice, versionFile). The name of one it no longer holds is muted and says so on its
+// current version; of one it deleted, the last version kept; of a kept choice, versionFile; of a single-item result band, bandMark, opening first in the scroll). The name of one it no longer holds is muted and says so on its
 // hover (gone), a deleted one's mark beside it.
 import { DAY_MS, plural, timesApart } from './model.ts';
 import { acting, homeTools, noToolManaged, rerender, restoreEvent, shownPath, state, touchedToolsPhrase } from './app.ts';
@@ -15,7 +15,7 @@ import { changePanel, outcomeBand, seeChangeLink } from './matrix.ts';
 import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices } from './historyactions.ts';
 import { inLibrary, libraryWords } from './libraryrow.ts';
 import { button, emptyState, fold, h, icon, rereadBand, type Child } from './dom.ts';
-import { itemFile, keptFile, pagePlace, placePanel, versionFile, type FileMark } from './filepanel.ts';
+import { bandMark, itemFile, keptFile, pagePlace, placePanel, versionFile, type FileMark } from './filepanel.ts';
 import type { IconName } from './icons.ts';
 import { askManage, manageLocked, manageQuestion, manageTool, resumeWords } from './managecard.ts';
 import { historyWindowControl } from './settingspage.ts';
@@ -296,20 +296,22 @@ export function historyPage() {
     const itemMark = fileMark(event);
     return { event, entry, choices, itemMark, marks: [itemMark, ...choices.map(choice => choice.mark)] };
   });
-  const file = placePanel(historyFiles, rows.flatMap(row => row.marks));
+  // A refused Undo, a Manage click, a version choice, a Restore with reload advice, or an Undo that ended the profile in use shows in a band; other results here are in the status bar.
+  const showBand = state.outcome?.page === 'history' && (!events.length || state.outcome.warn || state.outcome.historyBand || !!state.outcome.reloads?.length || !!state.outcome.profileLine);
+  const band = bandMark(historyFiles, showBand && (events.length > 0 || !noToolManaged()));
+  const file = placePanel(historyFiles, [band, ...rows.flatMap(row => row.marks)]);
+  const bandPanel = file && file.mark === band ? file.panel : null;
+  const shown = showBand ? outcomeBand(undefined, false, band?.mark) : null;
   const reread = rereadBand(state.history);
   if (!events.length) {
-    const shown = state.outcome?.page === 'history' ? outcomeBand() : null;
     const bands = reread || shown ? h('div.bands', {}, reread, shown) : null;
     if (noToolManaged()) return h('div.page', {}, bands, historyWindowControl(), noToolsState('history'));
-    return h('div.page', {}, bands, h('div.scroll.history-empty-scroll', { id: 'history-scroll' }, historyWindowControl(),
+    return h('div.page', {}, bands, h('div.scroll.history-empty-scroll', { id: 'history-scroll' }, bandPanel, historyWindowControl(),
       emptyState('history', 'No changes yet', 'Changes by sync and by you appear here, with Undo.')));
   }
   const times = timesApart(ordered.map(event => event.at));
-  // A refused Undo, a Manage click, a version choice, a Restore with reload advice, or an Undo that ended the profile in use shows in a band; other results here are in the status bar.
-  const shown = state.outcome?.page === 'history' && (state.outcome.warn || state.outcome.historyBand || !!state.outcome.reloads?.length || !!state.outcome.profileLine) ? outcomeBand() : null;
   const latestManage = (tool: HarnessId) => ordered.find(other => other.kind === 'managing' && other.managing?.tool === tool)?.id;
-  return h('div.page', {}, reread || shown ? h('div.bands', {}, reread, shown) : null, h('div.scroll', { id: 'history-scroll' }, historyWindowControl(), h('ul.history-list', {}, rows.flatMap(({ event, entry, choices, itemMark, marks }, index) => {
+  return h('div.page', {}, reread || shown ? h('div.bands', {}, reread, shown) : null, h('div.scroll', { id: 'history-scroll' }, bandPanel, historyWindowControl(), h('ul.history-list', {}, rows.flatMap(({ event, entry, choices, itemMark, marks }, index) => {
     const about = rowAbout(event, choices.length > 0);
     const heading = index === 0 || day(ordered[index - 1].at) !== day(event.at) ? h('li.history-day', { role: 'presentation' }, day(event.at)) : null;
     // The newest row, made by a click just now, gets the same brief highlight the tables use.

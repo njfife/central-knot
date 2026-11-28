@@ -14,6 +14,7 @@ installDom({
   restore: async (_id: string, _home: string, choice?: string) => { onRestore?.(choice); return { results: [], harnessWrites: 1, reloads: [], made: [] }; },
   refresh: async () => state.home!,
   history: async () => ({ events: state.history.data ?? [], days: 30 }),
+  skillVersionFile: async (key: string, hash: string) => ({ files: ['SKILL.md'], text: `${key}@${hash} current text.` }),
   onPluginTextChanged: noop, onUpdatesChanged: noop, onPluginUpdatesChanged: noop, onNavigate: noop,
   onSettingsChanged: noop, onSyncChanged: noop, onSessionCostsChanged: noop, onSaid: noop,
 }, { byId: id => findById(rendered, id) ?? null });
@@ -269,4 +270,41 @@ test('History: a deleted item restored while its last version kept is open under
   delete (state.home!.skills.library.gone as { deleted?: unknown }).deleted;
   marked.draw();
   assert.deepEqual([!!inRow('gone-deleted', 'details-file-only'), inRow('gone-deleted', 'row-file-btn')?.attrs.id], [false, 'file-skills-gone-gone-deleted']);
+});
+
+test('History result band naming one item marks its bold name, opens its text first in the scroll under the band, and closes when the band goes', async () => {
+  forgetHistoryFolds();
+  state.page = 'history';
+  state.home = makeHome(six, six);
+  const active = { key: 'active-skill', name: 'active-skill', on: true, hash: 'v-copilot', versions: [], except: [], applied: {}, own: {} };
+  state.home.skills = { ...state.home.skills, items: [{ key: 'active-skill', name: 'active-skill', on: true, copies: {}, except: [] }], library: { 'active-skill': active } } as unknown as HomeView['skills'];
+  state.history.state = 'ready';
+  state.history.data = [entry('ev-use', 'active-skill', 'on', 0)];
+  state.outcome = { page: 'history', item: 'active-skill', rows: [{ kind: 'skills', key: 'active-skill' }], historyBand: true,
+    text: 'active-skill: Copilot CLI’s version is now current.', undo: { id: 'ev-use', label: 'Undo' } };
+  let page = draw();
+  const band = findNode(page, el => el.classList.contains('band-done'));
+  const mark = findById(band, 'file-skills-active-skill-band');
+  assert.ok(mark, 'single-item History band carries the item’s file mark');
+  assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'active-skill: Copilot CLI’s version is now current.');
+  assert.equal(textOf(findById(band, 'outcome-undo')), 'Undo');
+  mark.click();
+  await new Promise(resolve => setImmediate(resolve));
+  page = draw();
+  const scroll = findById(page, 'history-scroll')!;
+  const firstChild = scroll.children.find((child): child is FakeNode => !!child && typeof child === 'object');
+  assert.equal(firstChild?.attrs.id, 'file-panel-history', 'band panel opens first in #history-scroll, under the band');
+  assert.equal(textOf(findNode(firstChild, el => el.tag === 'pre')), 'active-skill@v-copilot current text.');
+  assert.equal(findNode(findById(page, 'history-row-ev-use'), el => el.classList.contains('details-file-only')), undefined, 'row does not hold the band’s panel');
+  // Closing the band closes its open panel.
+  findById(page, 'outcome-dismiss')!.click();
+  page = draw();
+  assert.equal(findById(page, 'file-panel-history'), undefined);
+  // A status-bar-only outcome (no band shown) also closes an open band panel.
+  state.outcome = { page: 'history', item: 'active-skill', rows: [{ kind: 'skills', key: 'active-skill' }], historyBand: true, undo: { id: 'ev-use', label: 'Undo' }, text: 'active-skill: Copilot CLI’s version is now current.' };
+  findById(draw(), 'file-skills-active-skill-band')!.click();
+  assert.ok(findById(draw(), 'file-panel-history'));
+  state.outcome = { page: 'history', item: 'active-skill', rows: [{ kind: 'skills', key: 'active-skill' }], text: 'active-skill: undone.' };
+  assert.equal(findById(draw(), 'file-panel-history'), undefined);
+  state.outcome = undefined;
 });
