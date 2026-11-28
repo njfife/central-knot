@@ -277,7 +277,7 @@ export function pluginOffButton(plugin: InstalledPlugin, info: { current: boolea
 
 /**
  * The strip on a tool's card after the files read with it (sessionhooks.ts sessionStrip): its heading with at most one (?)
- * mark (hookStripCard: why hooks can't run in a folder or Copilot plugin, any tool note, and first-strip help),
+ * mark (hookStripCard: why hooks can't run in another folder, any tool note, and first-strip help),
  * the standing run warning when any row can run (hookRunWarn) or missing-CLI reason, then each origin by its mark and name
  * with where it is turned off, what couldn't be read, and each hook beneath it (hooksourceview.ts).
  */
@@ -316,7 +316,7 @@ function sessionStripView(file: InstructionFile, hookInfo?: HookStripPage) {
         why ? (warn ? warning(why) : h('p.session-why', {}, why)) : null,
         !warn && group.problem ? warning(group.problem) : null,
         ...group.unread.map(path => (path === group.settings ? warning('Its hooks couldn’t be read.') : warning('Its hooks couldn’t be read: ', path))),
-        group.hooks.length ? h('ul.session-hooks', {}, group.hooks.map((hook, row) => hookRow(hook, `hook-source-${state.page}-${file.tool}-${at}-${row}`))) : null);
+        group.hooks.length ? h('ul.session-hooks', {}, group.hooks.map((hook, row) => hookRow(hook, `hook-source-${state.page}-${file.tool}-${at}-${row}`, true))) : null);
     })) : null,
     runStrip() === file.tool ? runBand() : null);
 }
