@@ -18,7 +18,7 @@ installDom({
   onSettingsChanged: noop, onSyncChanged: noop, onSessionCostsChanged: noop, onSaid: noop,
 }, { byId: id => findById(rendered, id) ?? null });
 
-const { restoreEvent, setRenderer, state } = await import('../src/app.ts');
+const { setRenderer, state } = await import('../src/app.ts');
 const { loadSettings } = await import('../src/settingspage.ts');
 const { forgetHistoryFolds, historyPage } = await import('../src/historypage.ts');
 
@@ -131,16 +131,23 @@ test('History version fold: shared-tool line, file mark per kept version, 1-choi
   state.history.data = [
     { ...base, id: 'c-dup', kind: 'conflict', winner: { tool: 'codex-cli', hash: 'w' }, previous: 'p', losers: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'x' }, { tool: 'opencode-cli', hash: 'z' }] },
     { ...base, id: 'c1', kind: 'conflict', winner: { tool: 'codex-cli', hash: 'w' }, previous: 'p', losers: [{ tool: 'pi-cli', hash: 'y' }] },
+    { ...base, id: 'on-one', kind: 'on', cause: 'switch', losers: [{ tool: 'claude-cli', hash: 'x' }], tookFrom: [{ tool: 'claude-cli', hash: 'x' }] },
+    { ...base, id: 'on-pair', kind: 'on', cause: 'switch', losers: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'x' }], tookFrom: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'x' }] },
   ];
 
   let page = draw();
-  // 1-choice row has link + file mark beside it and omits kept-versions clause.
+  // 1-choice row has link + file mark beside it and omits kept-versions clause; on rows explain the overwritten copy on hover while other rows keep their hover.
   const row1 = findById(page, 'history-row-c1')!;
   assert.deepEqual([
     textOf(findById(row1, 'history-c1-pi-cli')),
+    findById(row1, 'history-c1-pi-cli')?.attrs.title,
     findNode(findNode(row1, el => el.classList.contains('history-choice-one')), el => el.classList.contains('row-file-btn'))?.attrs.title,
     textOf(findNode(row1, el => el.classList.contains('history-about'))),
-  ], ['Use Pi’s version', 'Read Pi’s version', 'Codex’s edit was the latest, so it became the current version.']);
+    findById(page, 'history-on-one-claude-cli')?.attrs.title,
+    findById(page, 'history-on-pair-copilot-cli')?.attrs.title,
+  ], ['Use Pi’s version', 'Make Pi’s version of reviewer the current one', 'Read Pi’s version', 'Codex’s edit was the latest, so it became the current version.',
+    'Claude Code’s own copy was written over and kept as a version. Make it current again.',
+    'Copilot CLI and Pi’s own copies were written over and kept as a version. Make it current again.']);
 
   // Shared hash shares one line with combined name, file mark, and Use (accessible name + hover).
   page = openFold(page, 'history-versions-fold-c-dup');
@@ -301,21 +308,27 @@ test('History band after Use names the pressed version choice with Undo, groups 
     }];
     return { results: [], harnessWrites: 2, reloads: [], made: [id] };
   };
-  await restoreEvent('c1', 'x');
-  let page = draw();
+  const clickUse = async (id: string) => {
+    findById(rendered, id)!.onclick?.({ detail: 1, stopPropagation() {} });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    return draw();
+  };
+  openFold(draw(), 'history-versions-fold-c1');
+  let page = await clickUse('history-c1-copilot-cli');
   assert.equal(textOf(findNode(page, el => el.classList.contains('band-text'))), 'active-skill: Copilot CLI’s version is now current.');
   assert.equal(textOf(findById(page, 'outcome-undo')), 'Undo');
   assert.match(textOf(findNode(findById(page, 'history-row-made-1'), el => el.classList.contains('history-about'))), /^The version edited in Copilot CLI \(.*\) was made current, in Claude Code and Codex\.$/);
 
   state.home.skills.library['active-skill']!.hash = 'w';
-  await restoreEvent('c-shared', 'x');
-  page = draw();
+  draw();
+  page = await clickUse('history-c-shared-copilot-cli');
   assert.equal(textOf(findNode(page, el => el.classList.contains('band-text'))), 'active-skill: Copilot CLI and Pi’s version is now current.');
   assert.equal(textOf(findById(page, 'outcome-undo')), 'Undo');
 
+  state.home.skills.library['active-skill']!.hash = 'w';
+  draw();
   onRestore = () => ({ results: [], harnessWrites: 0, reloads: [], made: [], stopped: 'That version is no longer in Central Knot’s store, so it can’t be made current.' });
-  await restoreEvent('c1', 'x');
-  page = draw();
+  page = await clickUse('history-c1-copilot-cli');
   assert.deepEqual([
     textOf(findNode(page, el => el.classList.contains('band-text'))),
     findById(page, 'outcome-undo'),

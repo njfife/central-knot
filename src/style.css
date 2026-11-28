@@ -1283,12 +1283,10 @@ span.ins-confirm { margin-top: 0; }
 .history-empty-scroll { display: flex; flex-direction: column; }
 .history-empty-scroll > .empty { min-height: 0; }
 /*
- * The list is the grid and each row a subgrid of it, so every row shares one set of columns: when, what changed (as wide
- * as the longest), what happened (the free width, its text capped at the reading measure), then the actions in a steady
- * column at the right edge, as the tables keep theirs.
+ * The list is the grid and each row a subgrid of it, so every row shares one set of columns: when, what changed (capped at
+ * 300px, long names wrapping inside it), what happened (the free width), then the actions at the right edge (up to 220px).
  */
-/* The actions column is as wide as its widest actions, up to 220px (longer ones wrap), so no sentence wraps beside an empty column. */
-.history-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(80px, max-content) auto minmax(0, 1fr) fit-content(220px); column-gap: 16px; }
+.history-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(80px, max-content) fit-content(300px) minmax(0, 1fr) fit-content(220px); column-gap: 16px; }
 .history-day { grid-column: 1 / -1; list-style: none; padding: 14px 16px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
 /* In narrow content a row is its own grid: the name takes its line, with what happened and any actions beneath. */
 .history-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; row-gap: 12px; padding: 10px var(--pad-end) 10px 16px; box-shadow: inset 0 -1px 0 var(--line); }
@@ -1310,15 +1308,13 @@ span.ins-confirm { margin-top: 0; }
   .history-row > .history-actions .btn.link { text-align: left; }
   .history-row > .history-versions { grid-column: 2 / -1; margin: 6px 0 0 22px; }
   .history-row > .change-panel, .history-row > .manage-question, .history-row > .details-file-only { margin-top: 10px; }
-  /* The name takes the line it is on. */
-  .history-row .history-what > strong { max-width: none; }
 }
 .history-row > .history-when { padding-top: 2px; }
 .history-when { font-size: 12px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .history-what { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .history-what > svg { flex: none; margin-top: 2px; }
-/* A name's room grows with the content width (about 340px at 1316 with sidebar open, up to 600px wide), so a long one is not cut beside an empty row. */
-.history-what > strong { flex: 0 1 auto; min-width: 0; max-width: clamp(150px, 45cqw - 160px, 600px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* Long names wrap inside the capped name column instead of widening every row. */
+.history-what > strong { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .history-kind { flex: none; min-width: 6em; font-size: 11px; color: var(--ink-faint); }
 .history-done { font-size: 12px; color: var(--ink-faint); }
 .history-undone .history-what, .history-undone .history-about { color: var(--ink-faint); }

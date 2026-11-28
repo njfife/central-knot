@@ -1,5 +1,5 @@
 // History's entries about items in Central Knot's library (skills, MCP servers and agents), in one place: whose they are (libraryEntry),
-// what each says (librarySentence), what it still offers (libraryAction, versionChoices, choiceTools, whoseVersion), and what its row shows once its
+// what each says (librarySentence), what it still offers (libraryAction, versionChoices, whoseVersion, overClause), and what its row shows once its
 // action was used (doneWords). Read by History's page (the row and its buttons), by app.ts (what is said after a click), by
 // librarypass.ts restore (the click an action runs, through each kind's Kind.historyAction) and by the tests. Pure: no
 // files, no DOM. The entries of profiles, the base instructions and a tool's Manage switch are historypage.ts's own.
@@ -113,6 +113,8 @@ export function keptOver(name: string, tools: readonly string[]): string {
   const where = andList(tools.map(toolName));
   return tools.length === 1 ? `Your newer ${name} from ${where} is kept as a version.` : `Your newer copies of ${name} in ${where} are kept as versions.`;
 }
+/** Why an `on` entry's overwritten own copy is kept: used inline when no choice is shown and on its Use hover when one is. */
+export const overClause = (tools: readonly HarnessId[]) => `${andList(tools.map(toolName))}’s own ${tools.length === 1 ? 'copy was' : 'copies were'} written over and kept as a version.`;
 
 /** Optional row-display overrides for librarySentence (historypage.ts): a custom tool-list formatter, shorter wording, and version-choice controls already shown on the row. */
 export interface SentenceOptions { tools?: (touched: string[], inHome: string[]) => string; row?: boolean; choices?: boolean }
@@ -143,8 +145,8 @@ export function librarySentence(
   /** Whether the entry names this harness as written or removed (a write or removal held is not: librarypass.ts untell). */
   const named = (tool: HarnessId) => event.losers.some(loser => loser.tool === tool);
   // A click that wrote over a copy a tool had of its own (tookFrom, and written: in `losers`), which is kept as a version.
-  const over = (event.tookFrom ?? []).filter(copy => named(copy.tool)).map(copy => toolName(copy.tool));
-  const overSaid = !options?.choices && over.length ? ` ${andList(over)}’s own ${over.length === 1 ? 'copy was' : 'copies were'} written over and kept as a version.` : '';
+  const over = (event.tookFrom ?? []).filter(copy => named(copy.tool)).map(copy => copy.tool);
+  const overSaid = !options?.choices && over.length ? ` ${overClause(over)}` : '';
   // Several harnesses' keep-outs changed at once while it stayed On (a profile switch's Undo): each named.
   if (event.exceptOnly && event.wasExcept && event.nowExcept) {
     return { glyph: event.kind === 'off' ? 'circle-off' : 'circle-check', text: `${keptOutWords(event.wasExcept, event.nowExcept, 'Kept out of')}.` };
@@ -460,23 +462,15 @@ function switchAction(turnOn: boolean, only: HarnessId | undefined, item: Librar
 
 /** How History names a kept version choice: "Copilot CLI’s version" or "Copilot CLI and Pi’s version" (list and result band). */
 export const whoseVersion = (tools: readonly HarnessId[]) => `${andList(tools.map(toolName))}’s version`;
-/** The copies an entry says gave way, skipping empty hashes, `previous` and the winner (shared by versionChoices and choiceTools). */
-function gaveWayCopies(event: HistoryEvent) {
-  if (!['conflict', 'chosen', 'kept-edit', 'on'].includes(event.kind)) return [];
-  const skip = new Set<string>(['', event.previous ?? '', event.winner?.hash ?? '']);
-  const copies = event.kind === 'on' ? event.losers.filter(loser => event.tookFrom?.some(copy => copy.tool === loser.tool)) : event.losers;
-  return copies.filter(copy => !skip.has(copy.hash));
-}
-/** The tools an entry offered under `hash` (the same grouping as versionChoices), read after Use for its band. */
-export const choiceTools = (event: HistoryEvent, hash: string): HarnessId[] =>
-  [...new Set(gaveWayCopies(event).filter(copy => copy.hash === hash).map(copy => copy.tool))];
 /** The copies an entry says gave way, each of which is a version that can be made current now: one "Use <harness>’s" each, grouping tools that share a hash in `tools`. */
 export function versionChoices(event: HistoryEvent, item: LibraryItem | undefined): { tool: HarnessId; tools: HarnessId[]; hash: string }[] {
   // An On entry offers the copies of a tool's own its click wrote over (each kept as a version), as the others offer theirs.
-  if (!item || item.deleted || event.undoneBy) return [];
+  if (!item || item.deleted || event.undoneBy || !['conflict', 'chosen', 'kept-edit', 'on'].includes(event.kind)) return [];
+  const skip = new Set<string>([event.previous ?? '', event.winner?.hash ?? '']);
   const byHash = new Map<string, { tool: HarnessId; tools: HarnessId[]; hash: string }>();
-  for (const { tool, hash } of gaveWayCopies(event)) {
-    if (!isVersion(item, hash)) continue;
+  const gaveWay = event.kind === 'on' ? event.losers.filter(loser => event.tookFrom?.some(copy => copy.tool === loser.tool)) : event.losers;
+  for (const { tool, hash } of gaveWay) {
+    if (!isVersion(item, hash) || skip.has(hash)) continue;
     const held = byHash.get(hash);
     if (held) { if (!held.tools.includes(tool)) held.tools.push(tool); continue; }
     byHash.set(hash, { tool, tools: [tool], hash });

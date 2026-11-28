@@ -3,7 +3,7 @@
 // click each action runs: tests/agents.test.ts and tests/agentswalk.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { choiceTools, doneWords, entryKind, everythingAction, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
+import { doneWords, entryKind, everythingAction, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
 import { libraryWords } from '../src/libraryrow.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
 import type { HarnessId, HistoryEvent } from '../src/types.ts';
@@ -96,10 +96,11 @@ test('Competing edits and a choice among found copies offer each copy that gave 
   assert.deepEqual(versionChoices(conflict, item()), [{ tool: 'copilot-cli', tools: ['copilot-cli'], hash: 'x' }]);
   const shared = { ...conflict, losers: [{ tool: 'copilot-cli' as const, hash: 'x' }, { tool: 'pi-cli' as const, hash: 'x' }] };
   assert.deepEqual(versionChoices(shared, item()), [{ tool: 'copilot-cli', tools: ['copilot-cli', 'pi-cli'], hash: 'x' }]);
-  assert.deepEqual([choiceTools(shared, 'x'), choiceTools(conflict, 'a'), whoseVersion(choiceTools(shared, 'x'))],
-    [['copilot-cli', 'pi-cli'], [], 'Copilot CLI and Pi’s version']);
-  const onChoice = entry({ kind: 'on', cause: 'switch', losers: [{ tool: 'claude-cli', hash: 'x' }, { tool: 'codex-cli', hash: 'x' }], tookFrom: [{ tool: 'claude-cli', hash: 'x' }] });
-  assert.deepEqual(choiceTools(onChoice, 'x'), ['claude-cli'], 'on offers only tools whose own copy was in tookFrom');
+  assert.deepEqual([whoseVersion(['copilot-cli', 'pi-cli']), overClause(['claude-cli']), overClause(['copilot-cli', 'pi-cli'])], [
+    'Copilot CLI and Pi’s version',
+    'Claude Code’s own copy was written over and kept as a version.',
+    'Copilot CLI and Pi’s own copies were written over and kept as a version.',
+  ]);
   assert.deepEqual(libraryAction(conflict, item(), settled, 'x')?.change, { ...asIs, version: 'x' });
   assert.deepEqual(versionChoices(conflict, item({ hash: 'x' })), [], 'that copy’s version is current now');
   assert.equal(libraryAction(conflict, item(), settled, 'a'), undefined, 'only a copy the entry offers');
