@@ -722,7 +722,7 @@ async function backPlaceFlow() {
     // The Library on Skills, Find "skill", From on Any plugin: a plugin's skill opened, and its link to its plugin's page.
     await openKind(a, 'skills');
     await typeIn('find', 'skill');
-    if (await a.run(`document.querySelector('#item-from')?.value`) !== 'plugins') await chooseFrom(a, 'plugins');
+    if (await withFilter(a, () => a.run(`document.querySelector('#item-from')?.value`)) !== 'plugins') await chooseFrom(a, 'plugins');
     if (!(await a.exists(`${pluginSkillOpen}[aria-expanded="true"]`))) await a.click(pluginSkillOpen);
     await journey('the Library → a plugin’s page', library, () => scrollTo(library, 130, pluginSkill), () => a.click('[id^="open-whole-skills-"][id$="/plugin-skill-04"]'), 'plugins-scroll', () => readme(315));
     // Plugin marketplaces' list, Find "pack" and the examples chip: a plugin's page, by the keys; then back by its breadcrumb.
@@ -748,7 +748,7 @@ async function backPlaceFlow() {
       { viewBack: { find: '', chips: [], opened: [] } });
     // The Library on Skills, Find "sample", sample-16 opened → its Files: back by the window's Back, then by the Files view's own.
     await openKind(a, 'skills');
-    if (await a.run(`document.querySelector('#item-from')?.value`) !== 'anywhere') await chooseFrom(a, 'anywhere');
+    if (await withFilter(a, () => a.run(`document.querySelector('#item-from')?.value`)) !== 'anywhere') await chooseFrom(a, 'anywhere');
     await typeIn('find', 'sample');
     if (!(await a.exists(`#${rowPart('open', 'skills', 'sample-16')}[aria-expanded="true"]`))) await a.click(`#${rowPart('open', 'skills', 'sample-16')}`);
     const files = `#${rowPart('files', 'skills', 'sample-16')}`;
@@ -2547,8 +2547,25 @@ async function withSidebarOpen(a, width, height, fn) {
     if (rail && !(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
   }
 }
-/** Chooses `value` in the item list's From menu (matrix.ts fromChoice) as its menu chooses: a press opens a system menu on the Mac. */
+/** Opens the Library's Filter disclosure if it is on screen and closed; does nothing when already open or on a tool's tab. */
+async function openFilter(a) {
+  if (await a.exists('#library-filter[aria-expanded="false"]')) await a.click('#library-filter');
+}
+/** Closes the Library's Filter disclosure if open. */
+async function closeFilter(a) {
+  if (await a.exists('#library-filter[aria-expanded="true"]')) await a.click('#library-filter');
+}
+/** Runs `fn` with the Library's Filter disclosure open (no-op on a tool's tab), closing it again if it was closed before. */
+async function withFilter(a, fn) {
+  const wasOpen = await a.exists('#library-filter[aria-expanded="true"]');
+  await openFilter(a);
+  try { return await fn(); } finally {
+    if (!wasOpen) await closeFilter(a);
+  }
+}
+/** Chooses `value` in the item list's From menu (matrix.ts fromChoice), opening Library Filter first when present. */
 async function chooseFrom(a, value) {
+  await openFilter(a);
   await a.run(`(select => { select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change')); })(document.querySelector('#item-from'))`);
   await a.settle();
 }
@@ -4129,7 +4146,7 @@ async function practiceFlow() {
   check('with Sync off nothing spreads', !readFileSync(standupPath('copilot'), 'utf8').includes('Sync off'));
   same('the edit shows as waiting to spread, not as a choice', [await cellState(a, 'skills', 'standup', 'claude-cli'), await cellState(a, 'skills', 'standup', 'copilot-cli'), await a.exists(`#${rowPart('decide', 'skills', 'standup')}`)], ['edited', 'gets-it', false]);
   check('and a banner says automatic sync is off', (await a.text('.bands') ?? '').includes('Automatic sync is off'));
-  check('and the toolbar counts it', (await a.text('.toolbar-end') ?? '').includes('1 change waiting'), await a.text('.toolbar-end'));
+  check('and the toolbar counts it', (await a.text('.toolbar-end') ?? '').includes('1 to sync'), await a.text('.toolbar-end'));
   await a.shot('practice-sync-off');
   const firstRowTop = () => a.run(`Math.round(document.querySelector('.ov-row[data-key]').getBoundingClientRect().top)`), topBeforeOnce = await firstRowTop();
   await a.click('#sync-now');
@@ -12834,7 +12851,7 @@ esac
   const heading = () => a.text('[data-section="catalog"]');
   const enter = async () => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); await a.settle(); };
   const own = () => a.all('.ov-row[data-key]:not(.ov-catalog-row)', 'e.dataset.key');
-  const counts = () => a.run(`Object.fromEntries([...document.querySelectorAll('.kind-seg')].map(seg => [seg.id.replace('library-kind-', ''), seg.querySelector('.kind-seg-count').textContent]))`);
+  const counts = () => a.run(`Object.fromEntries([...document.querySelectorAll('.kind-seg')].map(seg => [seg.id.replace('library-kind-', ''), seg.querySelector('.kind-seg-count')?.textContent ?? '']))`);
   const coverage = () => a.text('#catalog-coverage');
   const follow = async at => { await a.run(`document.querySelectorAll('.ov-catalog-row .ov-name-text')[${at}].click()`); await a.settle(); };
   const opened = async () => { await until(() => a.exists('.crumb-here')); return [await a.text('#plugin-back'), await a.text('.crumb-here')]; };
@@ -12919,7 +12936,7 @@ esac
   await sizeTo(a, 860, 600);
   same('only catalog hits: no Results and no Nothing matches, the group: 28, ten rows, Show 10 more; the kind switch counts the Library’s rows alone',
     [await own(), await a.exists('[data-section="results"]'), await a.text('.empty-title'), await groupCount(), (await group()).length, await a.text('#catalog-more'), await counts()],
-    [[], false, null, '28', 10, 'Show 10 more', { all: '0', skills: '0', mcp: '0', agents: '0' }]);
+    [[], false, null, '28', 10, 'Show 10 more', { all: '0', skills: '0', mcp: '', agents: '' }]);
   same('nothing of his matches: one line says so above the group', await a.text('.catalog-none'), 'Nothing in your Library matches');
   await a.click('#catalog-more');
   await until(async () => (await group()).length === 20);
@@ -12931,13 +12948,20 @@ esac
   same('on Agents, where he has none, a word nothing has: Nothing matches, with Clear Find', [await a.text('.empty-title'), await a.exists('#find-clear')], ['Nothing matches', true]);
   await findText('rounds');
   await a.click('#library-kind-all');
-  const chips = await a.all('.chips .chip', 'e.id');
-  same('the chips offered: Copies differ, No use seen', chips, ['chip-attention', 'chip-unused']);
-  for (const chip of chips) {
-    await a.click(`#${chip}`);
-    same(`${chip}, only catalog hits: it counts none, and the group shows under no chip`, [await a.text(`#${chip} .chip-count`), await groupCount(), await a.exists('#turn-unused-off')], ['0', null, false]);
-    await a.click(`#${chip}`);
-  }
+  const pressChip = async chip => { if (chip === 'chip-unused') await openFilter(a); await a.click(`#${chip}`); };
+  const chipCount = chip => (chip === 'chip-unused' ? withFilter(a, () => a.text(`#${chip} .chip-count`)) : a.text(`#${chip} .chip-count`));
+  // On Find with only catalog hits, Copies differ is hidden at 0; No use seen counts 0 and hides the catalog group.
+  same('with only catalog hits, Copies differ is not shown at 0 and No use seen is offered inside Filter',
+    await withFilter(a, () => a.all('.toolbar .chip', 'e.id')), ['chip-unused']);
+  await pressChip('chip-unused');
+  same('chip-unused, only catalog hits: it counts none, and the group shows under no chip', [await chipCount('chip-unused'), await groupCount(), await a.exists('#turn-unused-off')], ['0', null, false]);
+  await pressChip('chip-unused');
+  // Pressed before typing rounds, Copies differ stays pressed without 0 and hides the catalog group.
+  await findText('');
+  await pressChip('chip-attention');
+  await findText('rounds');
+  same('chip-attention, only catalog hits: it shows no 0, and the group shows under no chip', [await chipCount('chip-attention'), await groupCount(), await a.exists('#turn-unused-off')], ['', null, false]);
+  await pressChip('chip-attention');
   // The group under From: on Anywhere and Any plugin only, never under Your own, kit (installed here) or a source, none of which an
   // item of a plugin not installed is; "Nothing in your Library matches" above it, "Nothing matches" in its place. The toolbar
   // keeps one height through it all, at his window with the sidebar open and at 860.
@@ -12976,23 +13000,20 @@ esac
   // "waybill" also finds the person's own spare, which No use seen holds: Turn these off turns it alone off.
   await findText('waybill');
   same('a new text: the Library’s spare, and the group’s first ten again', [await own(), (await group()).length], [[rowPart('', 'skills', 'spare')], 10]);
-  for (const chip of chips) {
-    await a.click(`#${chip}`);
-    const [count, drawn] = [await a.text(`#${chip} .chip-count`), await groupCount()];
-    same(`${chip}, with spare: its count is the Library’s rows’ alone, and the group shows under no chip`, [count, drawn], { 'chip-attention': ['0', null], 'chip-unused': ['1', null] }[chip]);
-    if (chip === 'chip-unused') {
-      const before = readFileSync(join(H.home, '.claude/plugins/installed_plugins.json'), 'utf8');
-      check('No use seen’s band counts spare alone, with Turn 1 off everywhere', (await a.text('#unused-band .usage-lead') ?? '') === '1 with no use seen in 30 days.' && (await a.text('#turn-unused-off'))?.trim() === 'Turn 1 off everywhere', await a.text('#unused-band'));
-      await a.click('#turn-unused-off');
-      await done();
-      await until(() => a.exists('#outcome-undo'));
-      same('Turn these off turned spare off, and installed or changed no plugin', [jsonOrNothing(skillsRecord)?.items?.spare?.on, readFileSync(join(H.home, '.claude/plugins/installed_plugins.json'), 'utf8') === before], [false, true]);
-      await a.click('#outcome-undo');
-      await done();
-    }
-    // Turn these off leaves the chip at 0, gone, and the list on All.
-    if (await a.run(`document.querySelector('#${chip}')?.getAttribute('aria-pressed') === 'true'`)) await a.click(`#${chip}`);
+  same('with spare alone, Copies differ is not shown at 0', await a.exists('#chip-attention'), false);
+  await pressChip('chip-unused');
+  same('chip-unused, with spare: its count is the Library’s rows’ alone, and the group shows under no chip', [await chipCount('chip-unused'), await groupCount()], ['1', null]);
+  {
+    const before = readFileSync(join(H.home, '.claude/plugins/installed_plugins.json'), 'utf8');
+    check('No use seen’s band counts spare alone, with Turn 1 off everywhere', (await a.text('#unused-band .usage-lead') ?? '') === '1 with no use seen in 30 days.' && (await a.text('#turn-unused-off'))?.trim() === 'Turn 1 off everywhere', await a.text('#unused-band'));
+    await a.click('#turn-unused-off');
+    await done();
+    await until(() => a.exists('#outcome-undo'));
+    same('Turn these off turned spare off, and installed or changed no plugin', [jsonOrNothing(skillsRecord)?.items?.spare?.on, readFileSync(join(H.home, '.claude/plugins/installed_plugins.json'), 'utf8') === before], [false, true]);
+    await a.click('#outcome-undo');
+    await done();
   }
+  if (await withFilter(a, () => a.run(`document.querySelector('#chip-unused')?.getAttribute('aria-pressed') === 'true'`))) await pressChip('chip-unused');
   // Twenty revealed, a row lower down followed and Back: the same twenty (the scroll place on Back is places.ts's, for every page).
   await findText('rounds');
   await a.click('#catalog-more');
@@ -13453,7 +13474,7 @@ async function overviewFlow() {
   await a.click('#header-refresh');
   same('a copy deleted by hand, sync off: Skills waits for one change, not All in sync', await cardSays('skills'), '1 change waiting to sync');
   await a.click('#overview-skills');
-  same('the Library’s skills counts the same one change waiting, in its toolbar and in its band', [(await a.text('.apply-state.apply-waiting'))?.trim(), /1 change waiting/.test(await a.text('.band-sync-off') ?? '')], ['1 change waiting', true]);
+  same('the Library’s skills counts the same one change waiting, in its toolbar and in its band', [(await a.text('.apply-state.apply-waiting'))?.trim(), /1 change waiting/.test(await a.text('.band-sync-off') ?? '')], ['1 to sync', true]);
   await a.click('#nav-overview');
   skill(codex, 'notes');
   await a.click('#header-refresh');
@@ -13653,7 +13674,8 @@ async function overviewFlow() {
   await a.click(byId(rowPart('open', 'skills', 'notes')));
   const rowUsage = byId(rowPart('usage', 'skills', 'notes', 'claude-cli'));
   check('the skill’s row says why Claude Code can’t tell', /use unknown: 1 session file couldn’t be read/.test(await a.text(rowUsage) ?? ''), await a.text(rowUsage));
-  check('the toolbar makes no claim of no sessions', !(await a.text(byId('usage-when')))?.includes('no sessions'));
+  const usageWhen = await a.text(byId('usage-when'));
+  check('the foot line makes no claim of no sessions', !usageWhen?.includes('no sessions'), usageWhen);
   if (shots) {
     await sizeTo(a, 1280, 800);
     await a.run(`document.querySelector(${JSON.stringify(rowUsage)}).scrollIntoView({ block: 'center' })`);
@@ -14954,8 +14976,16 @@ async function usageFlow() {
   // Each skill's figure and hover, by its key (its row's data-key, the kind's prefix taken off).
   const figures = () => a.run(`Object.fromEntries([...document.querySelectorAll('.ov-row[data-key]')].map(row => [row.dataset.key.slice(${rowPart('', 'skills', '').length}), row.querySelector('.ov-used')?.textContent]))`);
   const titles = () => a.run(`Object.fromEntries([...document.querySelectorAll('.ov-row[data-key]')].map(row => [row.dataset.key.slice(${rowPart('', 'skills', '').length}), row.querySelector('.ov-used')?.getAttribute('title') ?? null]))`);
+  const collectNow = () => a.click('#collect-usage');
   const collected = () => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`);
-  for (let tries = 0; tries < 100 && !(await collected()); tries++) await wait(100);
+  const waitCollected = async (tries = 100) => {
+    for (let i = 0; i < tries; i++) {
+      if (await collected()) return true;
+      await wait(100);
+    }
+    return false;
+  };
+  await waitCollected();
   // Collected when the home opened, while the page took the clicks above: no click on the button, and no band.
   same('the home’s first opening collects usage by itself: the time beside Update usage statistics, empty cell with no hover under Name, no band',
     [await collected(), (await a.text('#collect-usage'))?.trim(), await a.exists('#usage-line'), (await figures()).notes, (await titles()).notes],
@@ -14965,7 +14995,7 @@ async function usageFlow() {
   await a.click('#manage-copilot-cli');
   for (let tries = 0; tries < 50 && (await a.run(`document.querySelector('#manage-copilot-cli')?.getAttribute('aria-checked')`)) !== 'false'; tries++) await wait(100);
   await openKind(a, 'skills');
-  await a.click('#collect-usage');
+  await collectNow();
   // The band holds its three sentences in one place, so its height never changes; the one on show is the one not marked unshown.
   const bandText = async () => (await a.text('#usage-line .band-text > :not(.band-unshown)') ?? '');
   for (let tries = 0; tries < 100 && !/^Usage statistics collected/.test(await bandText()); tries++) await wait(100);
@@ -15000,14 +15030,14 @@ async function usageFlow() {
     [{ notes: '2 days ago', idle: '3 days ago', standup: 'no use seen', fresh: 'no use seen', spare: 'no use seen' }, 'Used 2 days ago · 14 sessions. Open the row for each tool’s figure.']);
   // spare used just now: the reading that lands moves no row (its cell fills where it is); the next Sort draws the new order.
   lines(join(home, '.claude/projects/-work/s4.jsonl'), [skillCall('spare', 0)]);
-  await a.click('#collect-usage');
+  await collectNow();
   for (let tries = 0; tries < 100 && (await figures()).spare !== 'just now'; tries++) await wait(100);
   same('a reading that lands moves no row: spare, used just now, says so where it was; the band opened again by Update',
     [(await sectionsNow(a, 'skills'))[0][1], (await figures()).spare, await a.exists('#usage-line')], [['notes', 'idle', 'standup', 'fresh', 'spare'], 'just now', true]);
   await chooseOrder('name'); await chooseOrder('used');
   same('the next draw that may reorder (Sort chosen again) puts it first', (await sectionsNow(a, 'skills'))[0][1], ['spare', 'notes', 'idle', 'standup', 'fresh']);
   rmSync(join(home, '.claude/projects/-work/s4.jsonl'));
-  await a.click('#collect-usage');
+  await collectNow();
   for (let tries = 0; tries < 100 && (await figures()).spare !== 'no use seen'; tries++) await wait(100);
   await a.click('#usage-line-close');
   await a.click('#header-refresh');
@@ -15030,7 +15060,7 @@ async function usageFlow() {
   lines(mostTemp[0], [skillCall('spare', 5)]);
   lines(mostTemp[1], [skillCall('spare', 6)]);
   lines(mostTemp[2], [skillCall('fresh', 1.1)]);
-  await a.click('#collect-usage');
+  await collectNow();
   for (let tries = 0; tries < 100 && ((await figures()).spare !== '2 sessions' || (await figures()).fresh !== '1 session'); tries++) await wait(100);
   same('under Most used, a reading that lands moves no row, updates each figure in place, and offers Put in order',
     [(await sectionsNow(a, 'skills'))[0][1], (await figures()).spare, (await figures()).fresh, await a.exists('#put-in-order')],
@@ -15062,7 +15092,7 @@ async function usageFlow() {
   same('returning to the Library keeps Most used', await a.run(`document.querySelector('#item-order')?.value`), 'most-used');
   // Restore the five skills' original usage and Last used order for the existing checks that follow.
   for (const file of mostTemp) rmSync(file);
-  await a.click('#collect-usage');
+  await collectNow();
   for (let tries = 0; tries < 100 && ((await figures()).spare !== 'no use seen' || (await figures()).fresh !== 'no use seen'); tries++) await wait(100);
   await a.click('#usage-line-close');
   await chooseOrder('used');
@@ -15079,7 +15109,8 @@ async function usageFlow() {
   await fitsAtMinimum(a, 'Skills with usage collected and its figures');
   await a.shot('usage-read');
   // The chip: standup and spare, old enough with no use seen; fresh, 2 days old, left out and counted; idle, used in Copilot CLI, not in it.
-  same('after a reading, the chip counts what has no use seen in 30 days, old enough', await a.all('.chip', '[e.dataset.tip, e.querySelector(".chip-count")?.textContent]'), [['No use seen in 30 days', '2']]);
+  same('after a reading, the chip counts what has no use seen in 30 days, old enough', await withFilter(a, () => a.all('.toolbar .chip', '[e.dataset.tip, e.querySelector(".chip-count")?.textContent]')), [['No use seen in 30 days', '2']]);
+  await openFilter(a);
   await a.click('.chip[data-tip="No use seen in 30 days"]');
   same('with the chip on, the table holds standup and spare', await sectionsNow(a, 'skills'), [['on', ['standup', 'spare']]]);
   same('its band is one line with the count, disclosure closed, and Turn 2 off everywhere; opening the disclosure reveals coverage and exclusions',
@@ -15125,19 +15156,19 @@ async function usageFlow() {
   }
   await fullSize(a);
   same('Turn these off: one click removes Central Knot’s copies, leaves spare’s shared copy, says Codex still reads spare another way and Everyday stopped being in use, with one Undo; the chip, now at 0, is gone',
-    [await headerResultWords(a), (await a.text('#status-profile'))?.trim(), Object.entries(filesOf(['standup', 'spare'])).filter(([, body]) => body), (await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'spare')}"] .row-tag`))?.trim(), await a.exists('.chip[data-tip="No use seen in 30 days"]')],
+    [await headerResultWords(a), (await a.text('#status-profile'))?.trim(), Object.entries(filesOf(['standup', 'spare'])).filter(([, body]) => body), (await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'spare')}"] .row-tag`))?.trim(), await withFilter(a, () => a.exists('.chip[data-tip="No use seen in 30 days"]'))],
     ['Turned off 2 skills with no use seen in the last 30 days: spare and standup. Codex still reads spare another way. Central Knot keeps them, and turning one on puts it back as it was. Everyday stopped being the profile in use.', 'No profile', [[join(shared, 'spare'), before[join(shared, 'spare')]]], 'another copy in Codex', false]);
   await a.click('#outcome-undo');
   for (let tries = 0; tries < 50 && JSON.stringify(filesOf(['standup', 'spare'])) !== JSON.stringify(before); tries++) await wait(100);
   same('its one Undo puts both back On, every file byte for byte, and the chip offers them again',
-    [filesOf(['standup', 'spare']), (await sectionsNow(a, 'skills'))[0][1], await a.all('.chip', '[e.dataset.tip, e.querySelector(".chip-count")?.textContent]')],
+    [filesOf(['standup', 'spare']), (await sectionsNow(a, 'skills'))[0][1], await withFilter(a, () => a.all('.toolbar .chip', '[e.dataset.tip, e.querySelector(".chip-count")?.textContent]'))],
     [before, ['notes', 'idle', 'standup', 'fresh', 'spare'], [['No use seen in 30 days', '2']]]);
   // With the chip on, rows turned Off by their own switch stay listed where they were, and the chip stays on, until the list is
   // drawn afresh; then All again for what follows.
-  const chipNamed = name => a.run(`[...document.querySelectorAll('.chip')].find(chip => chip.dataset.tip === ${JSON.stringify(name)})?.click()`);
+  const chipNamed = async name => { if (name === 'No use seen in 30 days') await openFilter(a); await a.run(`[...document.querySelectorAll('.chip')].find(chip => chip.dataset.tip === ${JSON.stringify(name)})?.click()`); };
   await chipNamed('No use seen in 30 days'); await a.settle();
   await a.click(`#${rowPart('switch', 'skills', 'standup')}`);
-  const chipOn = () => a.run(`document.querySelector('.chip-on')?.dataset.tip`);
+  const chipOn = () => withFilter(a, () => a.run(`document.querySelector('.chip-on')?.dataset.tip`));
   const afterOne = [await sectionsNow(a, 'skills'), await chipOn()];
   await a.clickInRun(`#${rowPart('switch', 'skills', 'spare')}`);
   same('spare, clicked soon after standup, joins its run: said once, with Everyday leaving use', await headerResultWords(a), '2 skills are off: standup and spare. Codex still reads spare another way. Everyday stopped being the profile in use.');
@@ -15158,10 +15189,11 @@ async function usageFlow() {
   const main = a.inspect ? await mainHelpers(a.inspect) : undefined;
   if (main) {
     await main.failRequest('usage:read');
-    await a.click('#collect-usage');
+    await collectNow();
     for (let tries = 0; tries < 50 && !/couldn’t be collected/.test(await bandText()); tries++) await wait(100);
+    const [collectLabel, unusedShown] = [(await a.text('#collect-usage'))?.trim(), await withFilter(a, () => a.exists('.chip[data-tip="No use seen in 30 days"]'))];
     same('a reading that fails: the band says so, the button offers to collect again, and no figure or chip from the reading before stays',
-      [await bandText(), (await a.text('#collect-usage'))?.trim(), await a.exists('.ov-used'), await a.exists('.chip[data-tip="No use seen in 30 days"]')],
+      [await bandText(), collectLabel, await a.exists('.ov-used'), unusedShown],
       ['Usage statistics couldn’t be collected: the tools’ session history couldn’t be read.', 'Collect usage statistics', false, false]);
     // One collected by itself (the home opened again) that fails opens no band, which would move the list: the status bar says it.
     await a.click('#usage-line-close');
@@ -15182,7 +15214,7 @@ async function usageFlow() {
   const kit = 'review-kit@ck-usage/checks';
   await a.click('#header-refresh');
   for (let tries = 0; tries < 50 && !(await a.exists(`.ov-row[data-key="${rowPart('', 'skills', kit)}"]`)); tries++) await wait(100);
-  await a.click('#collect-usage');
+  await collectNow();
   for (let tries = 0; tries < 50 && (await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', kit)}"] .ov-used')?.textContent`)) !== '4 days ago'; tries++) await wait(100);
   await a.click(byId(rowPart('open', 'skills', kit)));
   same('a plugin’s own row says its Sort’s figure with both figures on hover, and its opened row keeps Claude Code’s short line',
@@ -15198,7 +15230,7 @@ async function usageFlow() {
   lines(join(piDir, 'agent/sessions/--w--/p.jsonl'), [{ type: 'message', message: { role: 'user', content: [{ type: 'text', text: '<skill name="notes">' }] }, timestamp: ago(12).toISOString() }]);
   try {
     await a.click('#header-refresh');
-    await a.click('#collect-usage');
+    await collectNow();
     for (let tries = 0; tries < 80 && !/couldn’t be read/.test(await a.text(`${byId(rowPart('usage', 'skills', kit, 'codex-cli'))}`) ?? ''); tries++) await wait(100);
     same('absent plugin copy with wholly unread history stays visible instead of blank',
       (await a.text(`${byId(rowPart('usage', 'skills', kit, 'codex-cli'))}`))?.trim(), 'use unknown: its sessions couldn’t be read');
@@ -15219,8 +15251,8 @@ async function usageFlow() {
     rmSync(piDir, { recursive: true, force: true });
   }
   await a.click('#header-refresh');
-  await a.click('#collect-usage');
-  for (let tries = 0; tries < 80 && !(await collected()); tries++) await wait(100);
+  await collectNow();
+  await waitCollected(80);
   // Sort by Last used, kept from this launch to the next: the reading that comes by itself as the home opens moves no row.
   await chooseOrder('used');
   same('no page errors, usage', a.pageErrors, []);
@@ -15229,7 +15261,7 @@ async function usageFlow() {
   await openKind(a, 'skills');
   for (let tries = 0; tries < 50 && (await sectionsNow(a, 'skills'))[0]?.[1]?.length !== 5; tries++) { await wait(100); await a.settle(); }
   const firstDrawn = await sectionsNow(a, 'skills');
-  for (let tries = 0; tries < 100 && !(await collected()); tries++) await wait(100);
+  await waitCollected();
   same('the next launch keeps Sort by Last used, and the reading that comes by itself moves no row', [await a.run(`document.querySelector('#item-order').value`), await sectionsNow(a, 'skills')], ['used', firstDrawn]);
   // Sort by Most used, kept from this launch to the next: the reading that comes by itself moves no row; choosing another order clears it.
   await chooseOrder('most-used');
@@ -15240,7 +15272,7 @@ async function usageFlow() {
   await openKind(a, 'skills');
   for (let tries = 0; tries < 50 && (await sectionsNow(a, 'skills'))[0]?.[1]?.length !== 5; tries++) { await wait(100); await a.settle(); }
   const firstDrawnMost = await sectionsNow(a, 'skills');
-  for (let tries = 0; tries < 100 && !(await collected()); tries++) await wait(100);
+  await waitCollected();
   same('the next launch keeps Sort by Most used, and the reading that comes by itself moves no row',
     [await a.run(`document.querySelector('#item-order').value`), await sectionsNow(a, 'skills')], ['most-used', firstDrawnMost]);
 
@@ -15290,7 +15322,7 @@ async function usageFlow() {
     await a.click(`#${rowPart('open', 'skills', 'alpha')}`);
     const collectingLines = await a.all('.details-usage', 'e.textContent.trim()'), openTops = await tops();
     await letGo();
-    for (let tries = 0; tries < 100 && !(await collected()); tries++) await wait(100);
+    await waitCollected();
     await a.settle();
     same('an opened row (details under it) says Collecting… on each tool’s line while the reading runs, and when the reading lands no row moves',
       [collectingLines.length > 0 && collectingLines.every(line => line === 'Collecting usage statistics…'), await tops()], [true, openTops]);
@@ -15300,11 +15332,11 @@ async function usageFlow() {
     // Update's band, 900 wide, with five tools' history: the same height while it collects and once the reading lands.
     await sizeTo(a, 900, 760);
     const bandHeight = () => a.run(`document.querySelector('#usage-line')?.getBoundingClientRect().height ?? 0`);
-    await a.click('#collect-usage');
+    await collectNow();
     for (let tries = 0; tries < 50 && !(await a.exists('#usage-line')); tries++) await wait(50);
     const [whileHeight, whileTops] = [await bandHeight(), await tops()];
     await letGo();
-    for (let tries = 0; tries < 100 && !(await collected()); tries++) await wait(100);
+    await waitCollected();
     await a.settle();
     same('the band an Update opens keeps its height when the reading lands (five tools, 900 wide), so no row moves', [await bandHeight(), await tops()], [whileHeight, whileTops]);
     await a.click('#usage-line-close');
@@ -15317,15 +15349,15 @@ async function usageFlow() {
     await chipNamed('No use seen in 30 days'); await a.settle();
     same('the chip holds the three On skills with no use seen, and no rows are held', [(await sectionsNow(a, 'skills'))[0]?.[1], await a.exists('#put-in-order')], [['bravo', 'charlie', 'delta'], false]);
     lines(join(real, '.claude/projects/-work/r2.jsonl'), [skillCall('charlie', 0)]);
-    await a.click('#collect-usage');
+    await collectNow();
     // Measured once the click's band has opened (its own height is the click's), while the reading waits on the pipe.
     for (let tries = 0; tries < 100 && !reading(); tries++) await wait(25);
     const chipTops = await tops();
     await letGo();
-    for (let tries = 0; tries < 100 && !(await collected()); tries++) await wait(100);
+    await waitCollected();
     await a.settle();
     same('Sort by name, the chip on: charlie, used just now, says its recency where it was when the reading lands, no row moves, the chip counts what Turn these off would turn off, and Put in order is offered',
-      [(await sectionsNow(a, 'skills'))[0][1], await tops(), (await figures()).charlie, (await titles()).charlie, await a.all('.chip', '[e.dataset.tip, e.querySelector(".chip-count")?.textContent]'), await a.exists('#put-in-order')],
+      [(await sectionsNow(a, 'skills'))[0][1], await tops(), (await figures()).charlie, (await titles()).charlie, await withFilter(a, () => a.all('.toolbar .chip', '[e.dataset.tip, e.querySelector(".chip-count")?.textContent]')), await a.exists('#put-in-order')],
       [['bravo', 'charlie', 'delta'], chipTops, 'just now', 'Used just now · 1 session. Open the row for each tool’s figure.', [['No use seen in 30 days', '2']], true]);
     await a.click('#put-in-order');
     same('Put in order lets the held rows go: charlie leaves the chip’s list, and the link goes', [(await sectionsNow(a, 'skills'))[0][1], await a.exists('#put-in-order')], [['bravo', 'delta'], false]);
@@ -15333,11 +15365,11 @@ async function usageFlow() {
     // Sort by Last updated, the chip on: an Update lands, and no row moves, with nothing to put in order.
     await chooseOrder('updated');
     const updatedOrder = (await sectionsNow(a, 'skills'))[0][1];
-    await a.click('#collect-usage');
+    await collectNow();
     for (let tries = 0; tries < 100 && !reading(); tries++) await wait(25);
     const updatedTops = await tops();
     await letGo();
-    for (let tries = 0; tries < 100 && !(await collected()); tries++) await wait(100);
+    await waitCollected();
     await a.settle();
     same('Sort by Last updated, the chip on: an Update lands and no row moves, with nothing to put in order', [updatedOrder, (await sectionsNow(a, 'skills'))[0][1], await tops(), await a.exists('#put-in-order')],
       [['delta', 'bravo'], ['delta', 'bravo'], updatedTops, false]);
@@ -15348,7 +15380,7 @@ async function usageFlow() {
     // toolbar still says Collecting…; then the reading lands and nothing moves.
     const bravoCopies = () => [realSkills, join(real, '.codex/skills')].map(folder => readNow(join(folder, 'bravo/SKILL.md')));
     const copiesBefore = bravoCopies();
-    await a.click('#collect-usage');
+    await collectNow();
     for (let tries = 0; tries < 100 && !reading(); tries++) await wait(25);
     // Not a.click, which waits for the page to be idle; the header's result is closed first, as a.click does for a row's switch.
     await a.run(`(() => { document.querySelector('#outcome-dismiss, #report-dismiss')?.click(); document.querySelector('#${rowPart('switch', 'skills', 'bravo')}').click(); })()`);
@@ -15357,7 +15389,7 @@ async function usageFlow() {
     for (let tries = 0; tries < 300 && !(await carriedOut()); tries++) await wait(100);
     const whileHeld = [await switchOn(a, 'skills', 'bravo'), await a.text('#header [data-outcome] .band-text'), bravoCopies(), await lead()], heldTops = await tops();
     await letGo();
-    for (let tries = 0; tries < 100 && !(await collected()); tries++) await wait(100);
+    await waitCollected();
     await a.settle();
     same('a switch clicked while a reading is held is carried out before the reading lands: bravo Off, said, its copies gone, the toolbar still collecting; when it lands nothing moves',
       [copiesBefore.every(copy => copy !== ''), whileHeld, [await switchOn(a, 'skills', 'bravo'), bravoCopies(), await tops()]],
@@ -15431,11 +15463,11 @@ async function usageFlow() {
   const allRows = await a.all('.ov-row[data-key]', 'e.dataset.key');
   const expectedUnused = [...['delta', ...extraUnusedSkills].map(key => rowPart('', 'skills', key)), ...extraUnusedAgents.map(key => rowPart('', 'agents', key))].sort();
   same('the combined unused link opens Library on All with the No use seen chip active and all 8 matching rows',
-    [await a.run(`document.querySelector('#library-kind-all')?.getAttribute('aria-pressed')`), await a.run(`document.querySelector('.chip-on')?.dataset.tip`), [...allRows].sort()],
-    ['true', 'No use seen in 30 days', expectedUnused]);
+    [await a.run(`document.querySelector('#library-kind-all')?.getAttribute('aria-pressed')`), await a.exists('#library-filter.filter-on'), await withFilter(a, () => a.run(`document.querySelector('.chip-on')?.dataset.tip`)), [...allRows].sort()],
+    ['true', true, 'No use seen in 30 days', expectedUnused]);
   await a.click('#nav-overview');
   await a.click('#overview-skills-top-1');
-  same('a most used name opens its row on Skills, under All', [await a.run(`document.querySelector('.chip-on')?.dataset.tip ?? 'All'`), await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'echo')}"]')?.getAttribute('aria-expanded')`)], ['All', 'true']);
+  same('a most used name opens its row on Skills, under All', [await withFilter(a, () => a.run(`document.querySelector('.chip-on')?.dataset.tip ?? 'All'`)), await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'echo')}"]')?.getAttribute('aria-expanded')`)], ['All', 'true']);
   // His kept Sort: Last updated. Most used, a link with its arrow, shows the list by most used and leaves that choice as it was.
   await a.click('#nav-library');
   await a.run(`(select => { select.value = 'updated'; select.dispatchEvent(new Event('change')); })(document.querySelector('#item-order'))`);
@@ -15537,7 +15569,8 @@ async function usageFlow() {
 
     a = await launch(uxData, [], uxReal);
     await openKind(a, 'all');
-    check('ux1a: usage collected and chip shows 8', await uxUntil(async () => (await a.text('#chip-unused .chip-count'))?.trim() === '8'));
+    check('ux1a: usage collected and chip shows 8', await withFilter(a, () => uxUntil(async () => (await a.text('#chip-unused .chip-count'))?.trim() === '8')));
+    await openFilter(a);
     await a.click('#chip-unused');
     const bandMetrics = () => a.run(`(() => {
       const band = document.querySelector('#unused-band');
@@ -15669,7 +15702,7 @@ async function usageFlow() {
     const codexSessions = join(uxHome, '.codex/sessions');
     try {
       chmodSync(codexSessions, 0o000);
-      await a.click('#collect-usage');
+      await collectNow();
       await uxUntil(async () => /Use in Codex not counted\./.test((await a.text('#unused-band .usage-lead')) ?? ''), 5000);
       if (await a.exists('#usage-line-close')) await a.click('#usage-line-close');
       same('ux1a: unreadable managed Codex history is cued on the band line',
@@ -15677,12 +15710,12 @@ async function usageFlow() {
         '8 with no use seen in 30 days. Use in Codex not counted.');
       const unreadMetrics = await capture860Light('band-unread');
       same('ux1a: unread band toggle starts flush left when wrapped at 860', unreadMetrics?.wrapFlush, true);
-      same('ux1a: unread band is two lines high at most at 860 with sidebar open, with the profiles Turn 6 off would end', unreadMetrics?.height <= twoLines, true);
+      same('ux1a: unread band is three lines high at most at 860 with sidebar open, with Include used and the profiles Turn 6 off would end', unreadMetrics?.height <= twoLines + 16, true);
       console.log(`usageFlow ux1a unread band 860=${JSON.stringify(unreadMetrics)}`);
     } finally {
       chmodSync(codexSessions, 0o755);
     }
-    await a.click('#collect-usage');
+    await collectNow();
     check('ux1a: cue clears once Codex history is readable again', await uxUntil(async () => (await a.text('#unused-band .usage-lead')) === '8 with no use seen in 30 days.', 5000));
     if (await a.exists('#usage-line-close')) await a.click('#usage-line-close');
 
@@ -15721,11 +15754,13 @@ async function usageFlow() {
     await a.run(`(() => { const i = document.querySelector('#find'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await a.settle();
     check('ux1a: clearing Find restores band', await uxUntil(() => a.exists('#unused-band')));
+    await openFilter(a);
     await a.run(`(() => { const s = document.querySelector('#item-from'); const opt = [...s.options].find(o => o.value.startsWith('plugin:')); s.value = opt.value; s.dispatchEvent(new Event('change')); })()`);
     await a.settle();
-    same('ux1a: From miss shows no unused band', await a.exists('#unused-band'), false);
-    await a.run(`(() => { const s = document.querySelector('#item-from'); s.value = 'anywhere'; s.dispatchEvent(new Event('change')); })()`);
-    await a.settle();
+    same('ux1a: From miss omits Show other and carries both From anywhere and Include used on the empty combined band',
+      [await a.exists('#unused-show-other'), await a.exists('#turn-unused-off'), await a.exists('#unused-band #from-clear'), await a.exists('#unused-band #unused-clear')],
+      [false, false, true, true]);
+    await chooseFrom(a, 'anywhere');
     await a.click('#turn-unused-off');
     await uxDone(a);
     check('ux1a: turning off the last unused skill leaves the emptied-kind band', await uxUntil(() => a.exists('#unused-show-other'), 3000));
@@ -15740,7 +15775,7 @@ async function usageFlow() {
     const allPluginRows = await skippedRowsState();
     same('ux1a: Show Agents switches to Agents, keeps the unused chip on, lists both agents marked from a plugin, shows own-row wording with no Turn button, and writes nothing',
       [await a.run(`document.querySelector('#library-kind-agents')?.getAttribute('aria-pressed')`),
-        await a.run(`document.querySelector('#chip-unused')?.getAttribute('aria-pressed')`),
+        await withFilter(a, () => a.run(`document.querySelector('#chip-unused')?.getAttribute('aria-pressed')`)),
         (await a.all('.ov-row[data-key]', 'e.dataset.key')).sort(),
         await a.text('#unused-band .usage-lead'),
         await a.exists('#turn-unused-off'),
@@ -15751,14 +15786,16 @@ async function usageFlow() {
         [{ text: 'from a plugin', skip: true, cellWhole: true, nameWhole: true },
           { text: 'from a plugin', skip: true, cellWhole: true, nameWhole: true }], beforeNav]);
     const allPluginMetrics = await capture860Light('band-all-plugin');
-    same('ux1a: all-plugin band is visually one line high at 860 with sidebar open', allPluginMetrics?.oneLine, true);
+    same('ux1a: all-plugin band is two lines high at most (flush wrap) at 860 with sidebar open', [allPluginMetrics?.height <= twoLines, allPluginMetrics?.wrapFlush], [true, true]);
     console.log(`usageFlow ux1a all-plugin band 860=${JSON.stringify(allPluginMetrics)}`);
 
     // Two other kinds: turn quiet-srv On so MCP servers (1) and Agents (2) both have unused items, then visit Skills -> Show all 3.
     await a.click('#library-kind-mcp');
+    await openFilter(a);
     await a.click('#chip-unused');
     await a.click(`#${rowPart('switch', 'mcp', 'quiet-srv')}`);
     await uxDone(a);
+    await openFilter(a);
     await a.click('#chip-unused');
     await a.click('#library-kind-skills');
     check('ux1a: two other kinds offer Show all 3', await uxUntil(async () => (await a.text('#unused-show-other'))?.trim() === 'Show all 3', 3000));
@@ -15769,7 +15806,7 @@ async function usageFlow() {
     if (await a.exists('#unused-show-other')) await a.click('#unused-show-other');
     same('ux1a: Show all 3 switches to All, keeps the unused chip on, shows all 3 items and writes nothing',
       [await a.run(`document.querySelector('#library-kind-all')?.getAttribute('aria-pressed')`),
-        await a.run(`document.querySelector('#chip-unused')?.getAttribute('aria-pressed')`),
+        await withFilter(a, () => a.run(`document.querySelector('#chip-unused')?.getAttribute('aria-pressed')`)),
         (await a.all('.ov-row[data-key]', 'e.dataset.key')).sort(),
         [readFileSync(uxRecord('skills'), 'utf8'), readFileSync(uxRecord('mcp'), 'utf8'), readFileSync(uxRecord('agents'), 'utf8')]],
       ['true', 'true', [rowPart('', 'agents', 'plug-audit'), rowPart('', 'agents', 'plug-triage'), rowPart('', 'mcp', 'quiet-srv')].sort(), beforeAll]);
@@ -15798,7 +15835,7 @@ async function usageFlow() {
     writeFileSync(uxRecord('mcp'), JSON.stringify(mcpRec, null, 2));
     await a.click('#header-refresh');
     await uxDone(a);
-    check('ux1a: three-digit count reaches 128 on All', await uxUntil(async () => (await a.text('#chip-unused .chip-count'))?.trim() === '128', 8000));
+    check('ux1a: three-digit count reaches 128 on All', await withFilter(a, () => uxUntil(async () => (await a.text('#chip-unused .chip-count'))?.trim() === '128', 8000)));
     same('ux1a: three-digit band text and button',
       [await a.text('#unused-band .usage-lead'), (await a.text('#turn-unused-off'))?.trim()],
       ['128 with no use seen in 30 days.', 'Turn 126 off everywhere']);
@@ -17223,7 +17260,7 @@ async function libraryFlow() {
   const done = async a => { for (let tries = 0; tries < 300 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const until = async (test, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await wait(100); } return false; };
   // The kind switch's counts, and the rows of each kind the list shows (a plugin's own rows too).
-  const counts = a => a.run(`Object.fromEntries([...document.querySelectorAll('.kind-seg')].map(seg => [seg.id.replace('library-kind-', ''), seg.querySelector('.kind-seg-count').textContent]))`);
+  const counts = a => a.run(`Object.fromEntries([...document.querySelectorAll('.kind-seg')].map(seg => [seg.id.replace('library-kind-', ''), seg.querySelector('.kind-seg-count')?.textContent ?? '']))`);
   const listed = async a => { const ids = await a.all('.ov-row[data-key]', 'e.dataset.key'); return Object.fromEntries(['skills', 'mcp', 'agents'].map(kind => [kind, ids.filter(id => id.startsWith(rowPart('', kind, ''))).length])); };
   // Find typed, and the list drawn once main has answered (matrix.ts askFind).
   const find = async (a, text) => { await a.run(`(() => { const i = document.querySelector('#find'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle(); };
@@ -17291,16 +17328,21 @@ async function libraryFlow() {
   await find(a, 'review');
   same('Find across kinds: each segment counts what it leaves, MCP servers at 0 still there', [await listed(a), await counts(a)], [{ skills: 1, mcp: 0, agents: 2 }, { all: '3', skills: '1', mcp: '0', agents: '2' }]);
   await find(a, '');
-  check('usage is collected when the home opens, and the No use seen chip shows', await until(() => a.exists('#chip-unused')));
-  await a.click('#chip-unused');
+  const collectUsage = () => a.click('#collect-usage');
+  const pressUnused = async () => { await openFilter(a); await a.click('#chip-unused'); };
+  check('usage is collected when the home opens, and the No use seen chip shows', await withFilter(a, () => until(() => a.exists('#chip-unused'))));
+  await pressUnused();
   same('with the chip on, each segment counts what it leaves: three skills, a server and two agents', [await listed(a), await counts(a)], [{ skills: 3, mcp: 1, agents: 2 }, { all: '6', skills: '3', mcp: '1', agents: '2' }]);
   // A reading that lands moves no row: spare, used now, stays where it was, kept by its pin; neither the switch nor its heading
   // counts it.
   writeFileSync(join(A.home, '.claude/projects/-work/s2.jsonl'), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'spare' } }] }, timestamp: ago(1).toISOString() })}\n`);
-  await a.click('#collect-usage');
+  await collectUsage();
   check('the new reading says spare was used', await until(() => a.run(`(cell => cell?.textContent === 'yesterday' && /^Used /.test(cell.title))(document.querySelector('${row('skills', 'spare')} .ov-used'))`)), await a.text(row('skills', 'spare')));
   same('spare stays listed by its pin, and the switch and the On heading both count five', [await a.exists(row('skills', 'spare')), (await counts(a)).all, await a.text('.ov-section[data-section="on"] .ov-section-count')], [true, '5', '5']);
-  const letGo = async chip => { if (await a.exists(`#chip-${chip}[aria-pressed="true"]`)) await a.click(`#chip-${chip}`); };
+  const letGo = async chip => {
+    if (chip === 'unused') { await withFilter(a, async () => { if (await a.exists('#chip-unused[aria-pressed="true"]')) await a.click('#chip-unused'); }); return; }
+    if (await a.exists(`#chip-${chip}[aria-pressed="true"]`)) await a.click(`#chip-${chip}`);
+  };
   await letGo('unused');
   // The chip stays on whatever the segment: on MCP servers, where nothing differs, the list says so; on All, clash again.
   await a.click('#chip-attention');
@@ -17363,7 +17405,7 @@ async function libraryFlow() {
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
   await done(a);
   // 9b: Turn these off across kinds, the MCP record damaged just before the click.
-  await a.click('#chip-unused');
+  await pressUnused();
   check('its band counts the five in one line (spare is used now)', (await a.text('#unused-band .usage-lead') ?? '') === '5 with no use seen in 30 days.', await a.text('#unused-band'));
   await pictures(a, 'unused-across-kinds');
   // Copilot CLI refuses to let go of either tidy (its folders can't be written), and the MCP record is damaged.
@@ -17441,7 +17483,7 @@ async function libraryFlow() {
   same('its Undo puts tidy back; idle stays off', [existsSync(join(A.claude, 'tidy')), existsSync(join(A.claude, 'idle'))], [true, false]);
   // A reading that says tidy was used lands: tidy, out of the chip now, stays where it was, as Find lists it.
   writeFileSync(join(A.home, '.claude/projects/-work/s3.jsonl'), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'tidy' } }] }, timestamp: ago(1).toISOString() })}\n`);
-  await a.click('#collect-usage');
+  await collectUsage();
   check('the new reading says tidy was used', await until(() => a.run(`(cell => cell?.textContent === 'yesterday' && /^Used /.test(cell.title))(document.querySelector('${row('skills', 'tidy')} .ov-used'))`)), await a.text(row('skills', 'tidy')));
   same('a reading that lands with Find holding text moves no row: tidy stays listed by its pin, and nothing counts it', [await a.all('.ov-row[data-key]', 'e.dataset.key'), (await counts(a)).all], [[rowPart('', 'skills', 'tidy')], '0']);
   await letGo('unused');
@@ -17451,7 +17493,7 @@ async function libraryFlow() {
   const zuluUse = `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'kit:zulu' } }, { type: 'tool_use', name: 'Agent', input: { subagent_type: 'kit:alpha' } }] }, timestamp: ago(1).toISOString() })}\n`;
   for (const session of ['s4', 's5']) writeFileSync(join(A.home, `.claude/projects/-work/${session}.jsonl`), zuluUse);
   await find(a, '');
-  await a.click('#collect-usage');
+  await collectUsage();
   check('the new reading says zulu was used', await until(() => a.run(`(cell => cell?.textContent === '' && !cell.hasAttribute('title'))(document.querySelector('${row('skills', 'kit@local-market/zulu')} .ov-used'))`)), await a.text(row('skills', 'kit@local-market/zulu')));
   await find(a, 'body');
   await a.click('#nav-overview');
@@ -19577,7 +19619,7 @@ async function selectFlow() {
   same('the Library has Select on its toolbar, and no bar and no tick until it is clicked',
     [await word(), await a.exists('#select-bar'), await a.exists('.ov [role="checkbox"]')], ['Select', false, false]);
   same('From’s and Sort’s menus have nothing of Select’s bar: no padding, no line under them, as on next',
-    await a.run(`[...document.querySelectorAll('.ov-page .toolbar .select')].map(each => { const look = getComputedStyle(each); return [look.paddingLeft, look.paddingRight, look.borderBottomWidth]; })`), [['0px', '0px', '0px'], ['0px', '0px', '0px']]);
+    await withFilter(a, () => a.run(`[...document.querySelectorAll('.ov-page .toolbar .select')].map(each => { const look = getComputedStyle(each); return [look.paddingLeft, look.paddingRight, look.borderBottomWidth]; })`)), [['0px', '0px', '0px'], ['0px', '0px', '0px']]);
   await pictures('off');
   // 13. The toolbar's lines with Select and without it (hidden by a rule a redraw keeps), where it fits on a line it already has.
   const toolbarLines = () => a.run(`(() => { const middles = [...document.querySelector('.ov-page .toolbar').children].filter(part => part.offsetWidth).map(part => { const box = part.getBoundingClientRect(); return (box.top + box.bottom) / 2; }).sort((x, y) => x - y);
@@ -19695,7 +19737,8 @@ async function selectFlow() {
   same('Escape with the question open closes it, the mode kept', [(await bar())[0], await word()], ['1 selected', 'Done']);
   // 11. A redraw keeps the ticks, and a press on a tick that a redraw replaces before its release, with Shift, ticks the run.
   await a.click('#collect-usage');
-  for (let tries = 0; tries < 100 && await a.exists('#collect-usage:disabled'); tries++) await wait(100);
+  for (let tries = 0; tries < 100 && !(await a.run(`/^Usage statistics collected/.test(document.querySelector('#usage-line .band-text > :not(.band-unshown)')?.textContent ?? '')`)); tries++) await wait(100);
+  if (await a.exists('#usage-line-close')) await a.click('#usage-line-close');
   same('usage collected: the ticks are kept', await ticked(), [id('alpha')]);
   const at = await a.run(`(box => [box.x + box.width / 2, box.y + box.height / 2])(document.querySelector('${tick('delta')}').getBoundingClientRect())`);
   await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'left', buttons: 1, clickCount: 1, modifiers: 8 });
@@ -20023,7 +20066,7 @@ async function selectFlow() {
   await sizeTo(l, 1316, 819); await lightOpen(true);
   const folded = await selectNow();
   console.log(`selectFlow: libraryFlow's toolbar home at 1316×819, the sidebar open, not selecting: ${JSON.stringify(folded)}`);
-  same('at 1316 with the sidebar open, past the icons step, Select is its icon, named Select, and the toolbar one line', [folded.icon, folded.word, folded.title, folded.steps.includes('bar-icons'), folded.lines], [true, false, 'Select', true, 1]);
+  same('at 1316 with the sidebar open, Select is always its word with no icon or bar-icons, and the toolbar one line', [folded.icon, folded.word, folded.steps.includes('bar-icons'), folded.lines], [false, true, false, 1]);
   await lightShots('light-off');
   await l.click('#library-select');
   for (const name of ['alpha', 'gamma', 'zeta']) await l.click(`#${rowPart('tick', 'skills', name)}`);
@@ -20036,7 +20079,7 @@ async function selectFlow() {
     await sizeTo(l, width, height); await lightOpen(open);
     const there = await selectNow();
     console.log(`selectFlow: libraryFlow's toolbar home at ${width}×${height}${open ? '' : ' on its rail'}: ${JSON.stringify(there)}`);
-    same(`at ${width}×${height}${open ? '' : ' on its rail'}, Select is its word unless the bar is at the icons step, then its icon`, [there.word, there.icon], [!there.steps.includes('bar-icons'), there.steps.includes('bar-icons')]);
+    same(`at ${width}×${height}${open ? '' : ' on its rail'}, Select stays a word with no icon and no bar-icons`, [there.word, there.icon, there.steps.includes('bar-icons')], [true, false, false]);
   }
   same('at 2560 Select is its word', (await selectNow()).word, true);
   await fullSize(l);
@@ -21546,7 +21589,7 @@ async function headerResultFlow() {
   const asBefore = (name, before) => { const now = files(); same(name, [...new Set([...Object.keys(before), ...Object.keys(now)])].filter(path => before[path] !== now[path]), []); };
   /** The result's Undo, pressed once the run is over and it can be (a click still running holds it off), then the page settled. */
   const undo = async () => { await until(() => a.run(`(undo => !!undo && !undo.disabled)(document.querySelector('#outcome-undo'))`)); await pressOn('#outcome-undo'); };
-  const toolbarInView = async () => { const seen = []; for (const control of ['#library-kind-skills', '#find', '#item-from', '#item-order']) seen.push(await inView(control)); return seen; };
+  const toolbarInView = async () => { const seen = []; for (const control of ['#library-kind-skills', '#find', '#library-filter', '#item-order']) seen.push(await inView(control)); return seen; };
   /** The words of an opened result that can't be read: a text running past its box sideways (its first words, to name it). */
   const hidden = () => a.run(`[...document.querySelectorAll('#header .result-whole :is(.band-text, .problem-text, .problem-text > *, .toolbar-result-text)')].filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.slice(0, 40))`);
   /** Whether Show less ends the last words the opened result shows, as it does on a problem card and on a success card alike. */
@@ -21821,7 +21864,7 @@ async function headerResultFlow() {
     // From and Sort open a menu of the system's on the Mac, which a press would leave open over the checks: in view (above), and
     // chosen as their menus choose, then put back.
     await chooseFrom(a, 'plugins');
-    const fromChosen = await a.run(`document.querySelector('#item-from').value`);
+    const fromChosen = await withFilter(a, () => a.run(`document.querySelector('#item-from').value`));
     await chooseFrom(a, 'anywhere');
     const sortBy = async value => { await a.run(`(() => { const select = document.querySelector('#item-order'); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change')); })()`); await a.settle(); };
     const [sortWas, sortOther] = await a.run(`(select => [select.value, [...select.options].find(option => !option.selected).value])(document.querySelector('#item-order'))`);
@@ -22012,7 +22055,7 @@ async function fromFlow() {
   const served = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${join(hosts, 'github.com')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/' };
   const row = (kind, key) => `.ov-row[data-key="${rowPart('', kind, key)}"]`;
   const listed = a => a.all('.ov-row[data-key]', 'e.dataset.key');
-  const fromIs = a => a.run(`document.querySelector('#item-from')?.value ?? null`);
+  const fromIs = a => withFilter(a, () => a.run(`document.querySelector('#item-from')?.value ?? null`));
   const find = async (a, text) => { await a.run(`(i => { i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); })(document.querySelector('#find'))`); await a.settle(); };
   const done = async a => { for (let tries = 0; tries < 300 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const mouseBack = async a => { for (const [type, buttons] of [['mousePressed', 8], ['mouseReleased', 0]]) await a.send('Input.dispatchMouseEvent', { type, x: 400, y: 28, button: 'back', buttons, clickCount: 1 }); await a.settle(); };
@@ -22056,7 +22099,7 @@ async function fromFlow() {
   await a.click(`#source-library-${await a.run(`document.querySelector('.source-row').dataset.source`)}`);
   same('Show in the Library: All, From the source, its two skills, Off', [await a.run(`document.querySelector('.kind-seg[aria-pressed="true"]')?.id`), await fromIs(a), (await listed(a)).sort()],
     ['library-kind-all', `source:${ledger}`, [id('skills', 'ledger-check'), id('skills', 'shared')]]);
-  const menu = await a.run(`[...document.querySelector('#item-from').children].map(each => each.tagName === 'OPTGROUP' ? [each.label, [...each.children].map(option => option.textContent)] : each.textContent)`);
+  const menu = await withFilter(a, () => a.run(`[...document.querySelector('#item-from').children].map(each => each.tagName === 'OPTGROUP' ? [each.label, [...each.children].map(option => option.textContent)] : each.textContent)`));
   same('From offers Anywhere, Your own, each review told apart by its marketplace, and the source by its short label', menu,
     ['Anywhere', 'Your own', ['Plugins', ['Any plugin', 'review (market-one)', 'review (market-two)']], ['Library sources', ['Any source', 'github.com/team/ledger-skills']]]);
   await chooseFrom(a, 'plugin:review@market-one');
@@ -22094,9 +22137,10 @@ async function fromFlow() {
   same('the word under Any plugin: lint and shared, once', (await listed(a)).sort(), [id('skills', 'review@market-one/lint'), id('skills', 'shared')]);
   await chooseFrom(a, `source:${ledger}`);
   same('then the source: its two', (await listed(a)).sort(), [id('skills', 'ledger-check'), id('skills', 'shared')]);
-  check('usage is read and the No use seen chip shows', await until(() => a.exists('#chip-unused')));
+  check('usage is read and the No use seen chip shows', await withFilter(a, () => until(() => a.exists('#chip-unused'))));
+  await openFilter(a);
   await a.click('#chip-unused');
-  same('the chip counts within Find and From', await a.text('#chip-unused .chip-count'), '2');
+  same('the chip counts within Find and From', await withFilter(a, () => a.text('#chip-unused .chip-count')), '2');
   await a.click('#turn-unused-off');
   await done(a);
   // shared, which the plugins also bring, is left to its own row (usagerow.ts leftToItsRow); notes and tidy, which Find and the
@@ -22106,7 +22150,8 @@ async function fromFlow() {
   await done(a);
   check('Undo turns it back on', await until(() => onNow('ledger-check')), ['shared', 'ledger-check', 'notes', 'tidy'].map(onNow));
   await find(a, '');
-  same('Find cleared, the chip still counts within From: the source’s two, not notes and tidy', await a.text('#chip-unused .chip-count'), '2');
+  same('Find cleared, the chip still counts within From: the source’s two, not notes and tidy', await withFilter(a, () => a.text('#chip-unused .chip-count')), '2');
+  await openFilter(a);
   await a.click('#chip-unused');
 
   // ---------- (a) review from market-one, from its row on Plugin marketplaces; another kind; one Back ----------
@@ -22143,36 +22188,34 @@ async function fromFlow() {
   await a.click('#source-open-library');
   same('it lands on All, From the source, Find let go: its skill, agent and server', [await fromIs(a), await a.run(`document.querySelector('#find').value`), (await listed(a)).sort()],
     [`source:${mixed}`, '', [id('agents', 'kit-agent'), id('mcp', 'kit-server'), id('skills', 'kit-skill')]]);
-  // The source's long link, shortened to its repository's name, shows whole on From, the bar wrapping first where it must.
+  // The source's long link, shortened to its repository's name, shows whole on From inside Filter, the bar wrapping first where it must.
   // Find keeps room for two short words (style.css: 140 px), the bar wrapping first, with Automatic sync on and (below) off.
-  const fromWhole = () => a.run(`(select => { const font = getComputedStyle(select), words = select.options[select.selectedIndex].text, measure = document.createElement('canvas').getContext('2d');
-    measure.font = font.font; return [words, measure.measureText(words).width + parseFloat(font.paddingLeft) + parseFloat(font.paddingRight) <= select.clientWidth + 1, document.querySelector('.ov-page .find').clientWidth >= 138, document.querySelector('.ov-page .toolbar').hasAttribute('data-overflows')]; })(document.querySelector('#item-from'))`);
+  const fromWhole = () => withFilter(a, () => a.run(`(select => { const font = getComputedStyle(select), words = select.options[select.selectedIndex].text, measure = document.createElement('canvas').getContext('2d');
+    measure.font = font.font; return [words, measure.measureText(words).width + parseFloat(font.paddingLeft) + parseFloat(font.paddingRight) <= select.clientWidth + 1, document.querySelector('.ov-page .find').clientWidth >= 138, document.querySelector('.ov-page .toolbar').hasAttribute('data-overflows')]; })(document.querySelector('#item-from'))`));
   const sizes = [[860, 600, 'rail'], [860, 600, 'open'], [1316, 819, 'open'], [1316, 819, 'rail']];
   const sizedTo = async (width, height, sidebar) => { await sizeTo(a, width, height); if (await a.run(`document.body.classList.contains('rail')`) !== (sidebar === 'rail')) await a.click('#sidebar-toggle'); return `at ${width}×${height}, the sidebar ${sidebar === 'rail' ? 'a rail' : 'open'}`; };
   for (const [width, height, sidebar] of sizes) {
     const at = await sizedTo(width, height, sidebar);
     same(`${at}, From shows the source’s name whole, Find keeps room for two short words, and the bar fits`, await fromWhole(), ['shared-agent-skills-for-the-whole-company', true, true, false]);
   }
-  // The chips' words fold first, then the captions of From and Sort (dom.ts fitBars): narrowing the window, there is a width
-  // where only the first have, and none where only the second have.
+  // On the Library toolbar, no word or Sort caption ever folds (never bar-icons or bar-captionless) from 1600 down to 860.
   const folds = [];
-  for (let width = 1600; width >= 860; width -= 16) { await sizeTo(a, width, 819); folds.push(await a.run(`[[...document.querySelectorAll('.chip-label')].every(label => !label.offsetWidth), !document.querySelector('.from-word').offsetWidth, !document.querySelector('.order-word').offsetWidth]`)); }
-  same('narrowing the window, the chips’ words fold before the captions of From and Sort, never after', [folds.some(([chips, from, sort]) => chips && !from && !sort), folds.some(([chips, from, sort]) => (from || sort) && !chips)], [true, false]);
+  for (let width = 1600; width >= 860; width -= 16) { await sizeTo(a, width, 819); folds.push(await a.run(`(bar => [bar.classList.contains('bar-icons'), bar.classList.contains('bar-captionless'), !bar.querySelector('.order-word')?.offsetWidth])(document.querySelector('.ov-page .toolbar'))`)); }
+  same('narrowing the window, the Library toolbar never enters bar-icons or bar-captionless and always keeps Sort’s caption', folds.some(row => row.some(Boolean)), false);
   await fullSize(a);
-  // At one width the toolbar has one height, whatever From, a chip or Find holds: no click moves the list. Where the bar wraps and
-  // has room, From keeps its caption; its box has a chip's on look while it narrows the list.
-  // Each state's height, and the widths of the bar's parts but Find (which takes the room left): the counts hold theirs too.
-  const barHeight = () => a.run(`(bar => [bar.getBoundingClientRect().height, ...[...bar.children].filter(part => !part.matches('.find')).map(part => part.getBoundingClientRect().width)].map(Math.round).join(' '))(document.querySelector('.ov-page .toolbar'))`);
+  // At one width the toolbar has one height, whatever From, a chip or Find holds: no click moves the list. Filter looks on while
+  // From narrows, and From inside Filter keeps its caption and on look.
+  const barHeight = () => a.run(`(bar => [bar.getBoundingClientRect().height, bar.querySelector('.toolbar-group').getBoundingClientRect().width].map(Math.round).join(' '))(document.querySelector('.ov-page .toolbar'))`);
   for (const [width, height, sidebar] of [[1316, 819, 'open'], [860, 600, 'rail']]) {
     const at = await sizedTo(width, height, sidebar), heights = {};
     for (const from of ['anywhere', 'yours', 'plugins', 'plugin:review@market-one', 'sources', `source:${ledger}`, `source:${mixed}`]) { await chooseFrom(a, from); heights[from] = await barHeight(); }
     await chooseFrom(a, 'anywhere');
-    await a.click('#chip-unused'); heights.chip = await barHeight(); await a.click('#chip-unused');
+    await openFilter(a); await a.click('#chip-unused'); heights.chip = await barHeight(); await openFilter(a); await a.click('#chip-unused');
     await find(a, 'ledger'); heights.find = await barHeight(); await find(a, '');
     check(`${at}, the toolbar has one height, and its parts their widths, whatever From, a chip or Find holds`, new Set(Object.values(heights)).size === 1, heights);
-    const looks = [await a.run(`document.querySelector('.from-word').offsetWidth > 0`), await a.exists('.from-select.from-on')];
+    const looks = [await a.exists('#library-filter.filter-on'), ...await withFilter(a, () => a.run(`[document.querySelector('.from-word').offsetWidth > 0, !!document.querySelector('.from-select.from-on')]`))];
     await chooseFrom(a, 'yours');
-    same(`${at}, the bar wrapped with room, From keeps its caption, and its box looks on only while it narrows the list`, [...looks, await a.exists('.from-select.from-on')], [true, false, true]);
+    same(`${at}, Filter and From inside it look on only while narrowing the list, and From keeps its caption`, [...looks, await a.exists('#library-filter.filter-on'), await withFilter(a, () => a.exists('.from-select.from-on'))], [false, true, false, true, true]);
   }
   await fullSize(a);
   await chooseFrom(a, `source:${mixed}`);
@@ -22282,9 +22325,9 @@ esac
   await chooseFrom(a, 'anywhere');
   seen.anywhere = [kitEnd, await placeOf()];
   same('the plugin’s list scrolled to its end, Anywhere again: the whole list from the top', [kitEnd > 0, seen.anywhere[1], await headIn()], [true, 0, true]);
-  check('usage is read, and No use seen is offered', await until(() => a.exists('#chip-unused')));
-  seen.chipOn = await madeDeep(() => a.click('#chip-unused'));
-  seen.chipOff = await madeDeep(() => a.click('#chip-unused'));
+  check('usage is read, and No use seen is offered', await withFilter(a, () => until(() => a.exists('#chip-unused'))));
+  seen.chipOn = await madeDeep(async () => { await openFilter(a); await a.click('#chip-unused'); });
+  seen.chipOff = await madeDeep(async () => { await openFilter(a); await a.click('#chip-unused'); });
   same('a chip pressed, and let go: each list from the top', [seen.chipOn, seen.chipOff], [[1600, 0], [1600, 0]]);
   seen.findTyped = await madeDeep(async () => { await find(a, 'own'); await until(async () => (await listed(a)).length === 60); });
   seen.findEscaped = await madeDeep(async () => { await escapeFind(); await until(async () => (await listed(a)).length === 84); });
@@ -22402,7 +22445,7 @@ async function fromPictures({ md, put, repo, served, until, done }) {
     await theme('light'); await fullSize(g);
   };
   await openKind(g, 'all');
-  await until(() => g.exists('#chip-unused'));
+  await withFilter(g, () => until(() => g.exists('#chip-unused')));
   await pictures('anywhere');
   await chooseFrom(g, `source:${links[1]}`);
   await pictures('long-source');
@@ -22411,9 +22454,9 @@ async function fromPictures({ md, put, repo, served, until, done }) {
   // Your own; No use seen on; and Nothing matches under a From choice (review from market-one has no agent), named.
   await chooseFrom(g, 'yours');
   await pictures('yours', ['860', '1316-open']);
-  await chooseFrom(g, 'anywhere'); await g.click('#chip-unused');
+  await chooseFrom(g, 'anywhere'); await openFilter(g); await g.click('#chip-unused');
   await pictures('chip-on', ['860', '1316-open']);
-  await g.click('#chip-unused'); await chooseFrom(g, 'plugin:review@market-one'); await g.click('#library-kind-agents');
+  await openFilter(g); await g.click('#chip-unused'); await chooseFrom(g, 'plugin:review@market-one'); await g.click('#library-kind-agents');
   await pictures('nothing-matches', ['860', '1316-open']);
   await g.click('#library-kind-all');
   // Automatic sync off, with a change waiting: the toolbar holds the waiting count too.
@@ -27315,8 +27358,420 @@ async function pluginItemSwitchesFlow() {
   await a.quit();
 }
 
+/**
+ * Real-window checks for the Library's toolbar and foot line: two-group fit (1316 one row, 860 two rows, truly quiet and
+ * busiest, Find >= 140), Copies differ outline/860 clustering/hidden-at-0/empty-room across last-difference resolution at the
+ * boundary width, Filter accent in light & dark, Filter native select Escape/Tab/outside click, usage controls on the foot line,
+ * combined band wrapping at 860 & focus return to Filter after From anywhere and Include used, and first-wait + Put in order
+ * moving no clicked row at the waiting-reserve boundary width. With --shots, captures the toolbar and foot states.
+ */
+async function libraryToolbarFlow() {
+  const H = homeWith('library-toolbar-words');
+  const old = new Date(Date.now() - 40 * DAY);
+  const md = (name, body) => `---\nname: ${name}\ndescription: ${body}\n---\n\n${body}\n`;
+  const age = folder => { for (const p of [join(folder, 'SKILL.md'), folder]) utimesSync(p, old, old); };
+  const put = (root, files) => { for (const [p, body] of Object.entries(files)) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), body); } };
+  const until = async (fn, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await wait(100); } return false; };
+  const done = async a => { for (let tries = 0; tries < 300 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
+  for (let i = 1; i <= 14; i++) age(skill(H.claude, `workflow-${String(i).padStart(2, '0')}`, md(`workflow-${String(i).padStart(2, '0')}`, `Run workflow ${i}.`)));
+  skill(H.claude, 'api-docs', md('api-docs', 'Generate OpenAPI docs (Claude).'));
+  skill(H.copilot, 'api-docs', md('api-docs', 'Generate OpenAPI docs (Copilot).'));
+  const marketDir = join(scratch, 'l2b-market');
+  const pluginFiles = { 'skills/incident-triage/SKILL.md': md('incident-triage', 'Triage live incidents.') };
+  put(marketDir, {
+    '.claude-plugin/marketplace.json': JSON.stringify({ name: 'team-market', owner: { name: 'Team' }, plugins: [{ name: 'varo-incident-response', source: './plugins/varo-incident-response', description: 'Incident response.' }] }),
+    ...Object.fromEntries(Object.entries(pluginFiles).map(([p, body]) => [`plugins/varo-incident-response/${p}`, body])),
+  });
+  writeClaudeInstall(H.home, 'team-market', 'varo-incident-response', '1.0.0', pluginFiles);
+  put(H.home, {
+    '.claude/plugins/known_marketplaces.json': JSON.stringify({ 'team-market': { source: { source: 'directory', path: marketDir }, installLocation: marketDir } }),
+    '.claude/projects/-work/s1.jsonl': `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'workflow-01' } }] }, timestamp: new Date(Date.now() - 2 * DAY).toISOString() })}\n`,
+  });
+  writeFileSync(join(H.data, 'marketplaces.json'), JSON.stringify([marketDir]));
+  const a = await launch(H.data, [], H.real);
+  await a.click('#nav-overview');
+  await a.click('#setup-yes');
+  await done(a);
+  await openKind(a, 'all');
+  await until(() => a.exists(`#${rowPart('switch', 'skills', 'workflow-01')}`));
+  await until(() => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`));
+  await withFilter(a, () => until(() => a.exists('#chip-unused')));
+
+  const measureBar = () => a.run(`(() => {
+    const bar = document.querySelector('.ov-page .toolbar');
+    const br = bar.getBoundingClientRect();
+    const cs = getComputedStyle(bar);
+    const inner = br.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const groups = [...bar.children].map(g => {
+      const r = g.getBoundingClientRect();
+      return { cls: g.className, left: Math.round(r.left - br.left), right: Math.round(r.right - br.left), top: Math.round(r.top - br.top), width: Math.round(r.width) };
+    });
+    const rows = groups.map(g => g.top).filter((t, i, arr) => !i || Math.abs(t - arr[i - 1]) > 8).length;
+    const ctrls = [...bar.querySelectorAll('.kind-seg, .find, .chip, #library-filter, .order-word:not(.band-unshown), #item-order, #library-select, .apply-waiting')]
+      .filter(el => !el.closest('#library-filter-panel') && el.offsetWidth > 0)
+      .map(el => { const r = el.getBoundingClientRect(); return { id: el.id || el.className, left: r.left, right: r.right, top: r.top, bottom: r.bottom, text: (el.innerText || el.value || '').trim() }; });
+    let overlaps = [];
+    for (let i = 0; i < ctrls.length; i++) for (let j = i + 1; j < ctrls.length; j++) {
+      const x = ctrls[i], y = ctrls[j];
+      if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1) overlaps.push([x.id, y.id]);
+    }
+    const find = bar.querySelector('.find').getBoundingClientRect();
+    const kinds = bar.querySelector('.kind-switch').getBoundingClientRect();
+    const chip = bar.querySelector('#chip-attention'), filt = bar.querySelector('#library-filter');
+    const chipGap = chip && filt ? Math.round(filt.getBoundingClientRect().left - chip.getBoundingClientRect().right) : null;
+    return {
+      inner: Math.round(inner), rows, steps: [...bar.classList].filter(c => c.startsWith('bar-')),
+      overflows: bar.hasAttribute('data-overflows'), groups, overlaps,
+      findSameRowAsKinds: Math.abs(find.top - kinds.top) <= 6,
+      findWidth: Math.round(find.width),
+      sortCaption: bar.querySelector('.order-word:not(.band-unshown)')?.innerText?.trim() ?? null,
+      orderSlotWidth: Math.round(bar.querySelector('.order-slot')?.getBoundingClientRect().width ?? 0),
+      waitingText: bar.querySelector('.apply-waiting')?.innerText?.trim() ?? null,
+      differText: chip?.innerText?.replace(/\\s+/g, ' ').trim() ?? null,
+      chipGap,
+    };
+  })()`);
+  const measureFoot = () => a.run(`(() => {
+    const foot = document.querySelector('.legend-foot'), toggle = document.getElementById('mark-legend-toggle');
+    const when = document.getElementById('usage-when'), btn = document.getElementById('collect-usage');
+    if (!foot || !toggle || !when || !btn) return null;
+    const fr = foot.getBoundingClientRect(), tr = toggle.getBoundingClientRect(), wr = when.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    return {
+      oneLine: Math.abs(tr.top - br.top) <= 6 && Math.abs(wr.top - br.top) <= 6 && fr.height <= 30,
+      usageRightOfToggle: wr.left > tr.right && br.left > wr.right && br.right <= fr.right + 1,
+      whenText: when.innerText.trim(), btnText: btn.innerText.trim(),
+    };
+  })()`);
+  const setTheme = async theme => { await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`); await wait(120); };
+  const snap = async (name, w, h, theme, prep) => {
+    if (!shots) return;
+    await withSidebarOpen(a, w, h, async () => { await setTheme(theme); if (prep) await prep(); await a.shot(name); });
+    await setTheme('system');
+  };
+
+  // 1. Copies differ button outline & 860 row-2 clustering (one cluster, no stranded gap), plus foot line usage controls at 860 & 1316.
+  await withSidebarOpen(a, 860, 528, async () => {
+    const d860 = await measureBar();
+    const look = await a.run(`(() => {
+      const c = getComputedStyle(document.getElementById('chip-attention')), f = getComputedStyle(document.getElementById('library-filter'));
+      return { chipBorder: c.borderTopColor, filterBorder: f.borderTopColor, chipWidth: c.borderTopWidth, chipRadius: c.borderRadius };
+    })()`);
+    same('Copies differ has the bar button outline and sits clustered beside Filter at 860 (no stranded gap)',
+      [look.chipWidth, look.chipBorder === look.filterBorder, look.chipRadius, d860.chipGap !== null && d860.chipGap <= 16],
+      ['1px', true, '8px', true]);
+    const foot860 = await measureFoot();
+    same('foot line holds What the marks mean on left and usage controls on right on one line at 860',
+      [foot860?.oneLine, foot860?.usageRightOfToggle, /^Collected /.test(foot860?.whenText ?? ''), foot860?.btnText],
+      [true, true, true, 'Update usage statistics']);
+  });
+
+  // 2. Filter disclosure: real Tab order (filters only, no usage), native picker Escape, outside click.
+  await withSidebarOpen(a, 1316, 819, async () => {
+    const foot1316 = await measureFoot();
+    same('foot line holds usage controls at right on one line at 1316', [foot1316?.oneLine, foot1316?.usageRightOfToggle], [true, true]);
+    await a.click('#library-filter');
+    same('Filter panel holds only From and No use seen (no usage controls) and nothing cut off',
+      [await a.exists('#library-filter-panel #item-from'), await a.exists('#library-filter-panel #chip-unused'), await a.exists('#library-filter-panel #collect-usage'), await a.exists('#library-filter-panel #usage-when'), await a.run(CUT_OFF)],
+      [true, true, false, false, []]);
+    await a.run(`document.getElementById('library-filter').focus()`);
+    const tabbed = [];
+    for (let i = 0; i < 3; i++) { await a.press('Tab', 'Tab'); tabbed.push(await a.run(`document.activeElement?.id`)); }
+    same('Tab walks From, No use seen, then Sort', tabbed, ['item-from', 'chip-unused', 'item-order']);
+    // Real native picker: Alt+ArrowDown opens select; first Escape closes picker keeping focus on From & panel open; second Escape closes panel & focuses Filter.
+    await a.run(`document.getElementById('item-from').focus()`);
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 1 });
+    await wait(120);
+    await a.press('Escape');
+    same('first Escape with native select open closes the select only: focus stays on From and panel stays open',
+      [await a.run(`document.activeElement?.id`), await a.exists('#library-filter-panel')], ['item-from', true]);
+    await a.press('Escape');
+    same('second Escape closes Filter panel and returns focus to Filter',
+      [await a.exists('#library-filter-panel'), await a.run(`document.activeElement?.id`)], [false, 'library-filter']);
+    // Press elsewhere closes panel and keeps target & focus.
+    await a.click('#library-filter');
+    const findPt = await a.run(`(r => ({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }))(document.getElementById('find').getBoundingClientRect())`);
+    for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await a.send('Input.dispatchMouseEvent', { type, x: findPt.x, y: findPt.y, button: 'left', buttons, clickCount: 1 });
+    await a.settle();
+    same('outside click closes Filter and keeps focus on Find', [await a.exists('#library-filter-panel'), await a.run(`document.activeElement?.id`)], [false, 'find']);
+  });
+  await snap('filter-open-860-light', 860, 528, 'light', () => openFilter(a));
+  await snap('filter-open-1316-dark', 1316, 819, 'dark', () => openFilter(a));
+  await closeFilter(a);
+
+  // 3. Narrowed From: Copies differ hidden at 0, Filter shows plain accent in light & dark, From anywhere focuses Filter.
+  const idleLook = {};
+  for (const theme of ['light', 'dark']) {
+    await setTheme(theme);
+    await a.click('#chip-attention');
+    idleLook[theme] = await a.run(`(() => {
+      const f = getComputedStyle(document.getElementById('library-filter')), c = getComputedStyle(document.getElementById('chip-attention'));
+      return { offBg: f.backgroundColor, offInk: f.color, onBg: c.backgroundColor, onInk: c.color };
+    })()`);
+    await a.click('#chip-attention');
+  }
+  await chooseFrom(a, 'plugin:varo-incident-response@team-market');
+  same('narrowed to a source with nothing differing: Copies differ is not shown at 0 and focus returns to Filter',
+    [await a.exists('#chip-attention'), await a.run(`document.activeElement?.id`), (await a.text('#from-band'))?.trim()],
+    [false, 'library-filter', 'From: varo-incident-responseFrom anywhere']);
+  for (const theme of ['light', 'dark']) {
+    await setTheme(theme);
+    const activeLook = await a.run(`(s => ({ bg: s.backgroundColor, ink: s.color }))(getComputedStyle(document.getElementById('library-filter')))`);
+    same(`Filter active state in ${theme} uses the pressed Copies differ accent`,
+      [activeLook.bg === idleLook[theme].onBg, activeLook.ink === idleLook[theme].onInk, activeLook.bg !== idleLook[theme].offBg],
+      [true, true, true]);
+  }
+  await setTheme('system');
+  await snap('from-narrowed-860-light', 860, 528, 'light');
+  await snap('from-narrowed-1316-dark', 1316, 819, 'dark');
+  // 3b. Empty list with both filters (source has items, none unused + No use seen): band carries both clears beside their words, and Include used restores the source's items and focuses Filter.
+  await openFilter(a);
+  await a.click('#chip-unused');
+  await withSidebarOpen(a, 860, 528, async () => {
+    const emptyBand = await a.run(`(() => {
+      const band = document.getElementById('unused-band');
+      if (!band) return null;
+      const els = ['.from-active-label', '#from-clear', '.usage-lead', '#unused-clear'].map(s => band.querySelector(s));
+      if (els.some(e => !e)) return { missing: true };
+      return {
+        emptyTitle: document.querySelector('.empty-title')?.innerText?.trim() ?? null,
+        texts: els.map(e => e.innerText.trim()),
+        noTurn: !band.querySelector('#turn-unused-off'),
+        noShowOther: !band.querySelector('#unused-show-other'),
+        labelTitle: els[0].getAttribute('title'),
+      };
+    })()`);
+    same('empty list with both filters shows both From anywhere and Include used beside their words with nothing cut off at 860',
+      [emptyBand, await a.run(CUT_OFF)],
+      [{ emptyTitle: 'Nothing matches', texts: ['From: varo-incident-response', 'From anywhere', '0 with no use seen in 30 days.', 'Include used'], noTurn: true, noShowOther: true, labelTitle: 'From: varo-incident-response' }, []]);
+  });
+  await snap('from-empty-combined-860-light', 860, 528, 'light');
+  await a.run(`document.getElementById('unused-clear').focus()`);
+  await a.click('#unused-clear');
+  same('Include used on empty combined band clears unused alone, brings the source’s row back, and focuses Filter',
+    [await a.exists('#unused-band'), await a.exists('#from-band'), await a.exists('.ov-row[data-key]'), await a.run(`document.activeElement?.id`)],
+    [false, true, true, 'library-filter']);
+
+  // 4. Combined From + No use seen: order & one line at 1316, nothing wraps alone at 860, From anywhere & Include used focus Filter.
+  await chooseFrom(a, 'yours');
+  await openFilter(a);
+  await a.click('#chip-unused');
+  await withSidebarOpen(a, 1316, 819, async () => {
+    const order1316 = await a.run(`(() => {
+      const els = ['#unused-band .from-active-label', '#from-clear', '#unused-band .usage-lead', '#unused-counted-toggle', '#unused-clear'].map(s => document.querySelector(s));
+      if (els.some(e => !e)) return null;
+      const rs = els.map(e => e.getBoundingClientRect());
+      const dot = getComputedStyle(document.querySelector('#unused-band .usage-part'), '::before').content;
+      return {
+        oneLine: rs.every(r => Math.abs(r.top - rs[0].top) <= 6),
+        strictLeftToRight: rs.every((r, i) => !i || r.left >= rs[i - 1].right - 1),
+        dot: dot.includes('·'),
+      };
+    })()`);
+    same('combined band at 1316 sits on one line in exact order with · between the two filters', order1316, { oneLine: true, strictLeftToRight: true, dot: true });
+  });
+  await withSidebarOpen(a, 860, 528, async () => {
+    const wrap860 = await a.run(`(() => {
+      const els = ['#unused-band .from-active-label', '#from-clear', '#unused-band .usage-lead', '#unused-counted-toggle', '#unused-clear'].map(s => document.querySelector(s));
+      if (els.some(e => !e)) return null;
+      const lines = [];
+      for (const el of els) {
+        const y = Math.round(el.getBoundingClientRect().top);
+        const bucket = lines.find(l => Math.abs(l.y - y) <= 8);
+        if (bucket) bucket.items.push(el.id || el.className);
+        else lines.push({ y, items: [el.id || el.className] });
+      }
+      return { counts: lines.map(l => l.items.length), minPerLine: Math.min(...lines.map(l => l.items.length)), cutOff: false };
+    })()`);
+    same('combined band at 860 wraps cleanly with nothing alone on a line and nothing cut off',
+      [wrap860?.minPerLine >= 2, await a.run(CUT_OFF)], [true, []]);
+  });
+  await snap('from-combined-860-light', 860, 528, 'light');
+  await a.run(`document.getElementById('from-clear').focus()`);
+  await a.click('#from-clear');
+  same('clicking From anywhere focuses Filter and leaves unused band with Include used',
+    [await a.run(`document.activeElement?.id`), await a.exists('#unused-band #unused-clear')], ['library-filter', true]);
+  await a.run(`document.getElementById('unused-clear').focus()`);
+  await a.click('#unused-clear');
+  same('clicking Include used clears unused filter and focuses Filter',
+    [await a.exists('#unused-band'), await a.exists('#library-filter.filter-on'), await a.run(`document.activeElement?.id`)], [false, false, 'library-filter']);
+
+  // 5. Resolving the last difference at the boundary width (~1150) keeps Copies differ's empty room so the group does not jump back to line 1 and no row moves; then a new visit is truly quiet.
+  await withSidebarOpen(a, 1316, 819, async () => {
+    const geom = await a.run(`(() => {
+      const bar = document.querySelector('.ov-page .toolbar');
+      const pad = parseFloat(getComputedStyle(bar).paddingLeft) + parseFloat(getComputedStyle(bar).paddingRight);
+      const sb = document.getElementById('sidebar').getBoundingClientRect().width;
+      const leadMin = document.querySelector('.kind-switch').getBoundingClientRect().width + 8 + 140;
+      const groupW = document.querySelector('.toolbar-group').scrollWidth;
+      const chipW = document.querySelector('#chip-attention').getBoundingClientRect().width + 8;
+      return { sb, pad, leadMin, groupW, chipW };
+    })()`);
+    const boundW = Math.round(geom.sb + geom.pad + geom.leadMin + geom.groupW - geom.chipW / 2);
+    await sizeTo(a, boundW, 819);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.click(`#${rowPart('open', 'skills', 'api-docs')}`);
+    const beforeResolve = await a.run(`({ rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1, barH: Math.round(document.querySelector('.ov-page .toolbar').getBoundingClientRect().height), listTop: Math.round(document.querySelector('.scroll.matrix').getBoundingClientRect().top) })`);
+    await a.click(`#${rowPart('use', 'skills', 'api-docs', 'claude-cli')}`);
+    await done(a);
+    const afterResolve = await a.run(`({ chip: !!document.getElementById('chip-attention'), room: !!document.querySelector('.chip-room.band-unshown'), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1, barH: Math.round(document.querySelector('.ov-page .toolbar').getBoundingClientRect().height), listTop: Math.round(document.querySelector('.scroll.matrix').getBoundingClientRect().top) })`);
+    same(`at boundary width ${boundW}px, resolving the last difference hides Copies differ, keeps its empty room on row 2, and moves the list 0px`,
+      [beforeResolve.rows, afterResolve], [2, { chip: false, room: true, rows: 2, barH: beforeResolve.barH, listTop: beforeResolve.listTop }]);
+    if (await a.exists(`#${rowPart('open', 'skills', 'api-docs')}`)) await a.click(`#${rowPart('open', 'skills', 'api-docs')}`);
+  });
+  // New visit -> truly quiet bar (nothing differing, nothing waiting, no .chip-room).
+  await a.click('#nav-overview');
+  await openKind(a, 'all');
+  let q1316, q860;
+  await withSidebarOpen(a, 1316, 819, async () => {
+    q1316 = await measureBar();
+    same('truly quiet 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+  });
+  await withSidebarOpen(a, 860, 528, async () => {
+    q860 = await measureBar();
+    same('truly quiet 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+  });
+  console.log(`l2b quiet 1316=${JSON.stringify(q1316)} 860=${JSON.stringify(q860)}`);
+  same('truly quiet 1316 (sidebar open): 1 row, Find >= 140, nothing differing/waiting, no overflow/overlaps',
+    [q1316.rows, q1316.overflows, q1316.overlaps, q1316.findWidth >= 140, q1316.differText, q1316.waitingText, q1316.sortCaption],
+    [1, false, [], true, null, null, 'Sort']);
+  same('truly quiet 860×528 (sidebar open): 2 rows, Find shares row 1 with kinds, no overflow/overlaps',
+    [q860.rows, q860.overflows, q860.overlaps, q860.findSameRowAsKinds, q860.differText, q860.waitingText, q860.sortCaption],
+    [2, false, [], true, null, null, 'Sort']);
+  await snap('toolbar-quiet-860-light', 860, 528, 'light');
+  await snap('toolbar-quiet-1316-dark', 1316, 819, 'dark');
+
+  // 6. Busiest bar: every kind with items, Copies differ, first wait moving no clicked row at the waiting-reserve boundary width, Put in order in words at held slot width.
+  put(H.home, {
+    '.claude.json': JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' }, linear: { type: 'http', url: 'https://linear.example.test/mcp' } } }),
+    '.claude/agents/reviewer.md': md('reviewer', 'Reviews pull requests.'),
+    '.claude/agents/planner.md': md('planner', 'Plans work.'),
+  });
+  skill(H.claude, 'api-diff', md('api-diff', 'Compare API specs (Claude).'));
+  skill(H.copilot, 'api-diff', md('api-diff', 'Compare API specs (Copilot).'));
+  await a.click('#header-refresh');
+  await done(a);
+  chmodSync(H.claude, 0o555);
+  try {
+    // Boundary width where the 99-waiting reserve determines 1 row vs 2 rows: start with 0 waiting, click workflow-02 -> first wait + Put in order moves workflow-02 0px and keeps order-slot width constant.
+    await withSidebarOpen(a, 1316, 819, async () => {
+      const geom = await a.run(`(() => {
+        const bar = document.querySelector('.ov-page .toolbar');
+        const pad = parseFloat(getComputedStyle(bar).paddingLeft) + parseFloat(getComputedStyle(bar).paddingRight);
+        const sb = document.getElementById('sidebar').getBoundingClientRect().width;
+        const leadMin = document.querySelector('.kind-switch').getBoundingClientRect().width + 8 + 140;
+        const groupW = document.querySelector('.toolbar-group').scrollWidth;
+        const waitW = document.querySelector('.toolbar-group .band-stack').getBoundingClientRect().width + 8;
+        return { sb, pad, leadMin, groupW, waitW };
+      })()`);
+      const waitBoundW = Math.round(geom.sb + geom.pad + geom.leadMin + geom.groupW - geom.waitW / 2);
+      await sizeTo(a, waitBoundW, 819);
+      if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+      const rowSel = `.ov-row[data-key="${rowPart('', 'skills', 'workflow-02')}"]`;
+      const beforeWait = await a.run(`({ waiting: !!document.querySelector('.apply-waiting'), slotW: Math.round(document.querySelector('.order-slot').getBoundingClientRect().width), top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1 })`);
+      await a.click(`#${rowPart('switch', 'skills', 'workflow-02')}`);
+      await done(a);
+      await until(() => a.exists('.apply-waiting'));
+      const afterWait = await a.run(`(() => {
+        const b = document.getElementById('put-in-order');
+        return {
+          waiting: document.querySelector('.apply-waiting')?.innerText?.trim() ?? null,
+          waitingTitle: document.querySelector('.apply-waiting')?.getAttribute('title') ?? null,
+          slotW: Math.round(document.querySelector('.order-slot').getBoundingClientRect().width),
+          top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top),
+          rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1,
+          putText: b?.innerText?.trim() ?? null,
+          putUnderline: !!b && getComputedStyle(b).textDecorationLine.includes('underline'),
+        };
+      })()`);
+      same(`at waiting-reserve boundary ${waitBoundW}px, clicking workflow-02 into first wait + Put in order moves workflow-02 0px and keeps order-slot width constant`,
+        [beforeWait.waiting, beforeWait.rows, afterWait],
+        [false, 2, { waiting: '1 to sync', waitingTitle: '1 change waiting', slotW: beforeWait.slotW, top: beforeWait.top, rows: 2, putText: 'Put in order', putUnderline: true }]);
+    });
+    let b1316, b860;
+    await withSidebarOpen(a, 1316, 819, async () => {
+      b1316 = await measureBar();
+      same('busiest 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+    });
+    await withSidebarOpen(a, 860, 528, async () => {
+      b860 = await measureBar();
+      same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+    });
+    console.log(`l2b busiest 1316=${JSON.stringify(b1316)} 860=${JSON.stringify(b860)}`);
+    same('busiest 1316 (sidebar open): 1 row, Find >= 140, short waiting, Put in order in words, no overflow/overlaps',
+      [b1316.rows, b1316.overflows, b1316.overlaps, b1316.findWidth >= 140, b1316.waitingText, b1316.sortCaption],
+      [1, false, [], true, '1 to sync', 'Put in order']);
+    same('busiest 860×528 (sidebar open): 2 rows, Find on row 1, row 2 clustered, short waiting, Put in order in words, no overflow/overlaps',
+      [b860.rows, b860.overflows, b860.overlaps, b860.findSameRowAsKinds, b860.chipGap !== null && b860.chipGap <= 16, b860.waitingText, b860.sortCaption],
+      [2, false, [], true, true, '1 to sync', 'Put in order']);
+    await snap('toolbar-busiest-860-light', 860, 528, 'light');
+    await snap('toolbar-busiest-1316-dark', 1316, 819, 'dark');
+    // Real click on Put in order lets held rows go without changing order-slot width.
+    const slotHeld = b1316.orderSlotWidth;
+    await a.click('#put-in-order');
+    await withSidebarOpen(a, 1316, 819, async () => {
+      const afterPut = await measureBar();
+      same('clicking Put in order restores Sort with identical order-slot width', [afterPut.sortCaption, afterPut.orderSlotWidth], ['Sort', slotHeld]);
+    });
+  } finally {
+    chmodSync(H.claude, 0o755);
+  }
+  // 7. Long source name never pushes From anywhere out of sight at 860 or 1316: label elides with full hover title, clear stays whole (both standalone and combined empty band).
+  const longPlugin = 'organization-platform-engineering-observability-runbooks-diagnostics-automation-deployment-telemetry-verification-compliance-governance-architecture-workflows-plugin-suite';
+  const longFiles = { 'skills/deep-trace/SKILL.md': md('deep-trace', 'Trace distributed calls.') };
+  put(marketDir, {
+    '.claude-plugin/marketplace.json': JSON.stringify({
+      name: 'team-market', owner: { name: 'Team' },
+      plugins: [
+        { name: 'varo-incident-response', source: './plugins/varo-incident-response', description: 'Incident response.' },
+        { name: longPlugin, source: `./plugins/${longPlugin}`, description: 'Long observability plugin.' },
+      ],
+    }),
+    ...Object.fromEntries(Object.entries(longFiles).map(([p, body]) => [`plugins/${longPlugin}/${p}`, body])),
+  });
+  writeClaudeInstall(H.home, 'team-market', longPlugin, '1.0.0', longFiles);
+  await a.click('#header-refresh');
+  await done(a);
+  await chooseFrom(a, `plugin:${longPlugin}@team-market`);
+  const checkLongBand = (bandSel, btnIds) => a.run(`(() => {
+    const band = document.querySelector(${JSON.stringify(bandSel)});
+    const label = band?.querySelector('.from-active-label');
+    if (!band || !label) return null;
+    const br = band.getBoundingClientRect(), pr = parseFloat(getComputedStyle(band).paddingRight), limit = br.right - pr + 1;
+    const btns = ${JSON.stringify(btnIds)}.map(id => {
+      const el = document.getElementById(id);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { id, inBand: r.right <= limit && r.left >= br.left, whole: el.scrollWidth <= el.clientWidth + 1 };
+    });
+    return {
+      ellipsis: getComputedStyle(label).textOverflow === 'ellipsis',
+      elided: label.scrollWidth > label.clientWidth + 1,
+      title: label.getAttribute('title'),
+      btns,
+    };
+  })()`);
+  for (const [w, h] of [[860, 528], [1316, 819]]) {
+    await withSidebarOpen(a, w, h, async () => {
+      same(`long source name elides with hover and keeps From anywhere whole at ${w}×${h}`,
+        [await checkLongBand('#from-band', ['from-clear']), await a.run(CUT_OFF)],
+        [{ ellipsis: true, elided: true, title: `From: ${longPlugin}`, btns: [{ id: 'from-clear', inBand: true, whole: true }] }, []]);
+    });
+  }
+  await openFilter(a);
+  await a.click('#chip-unused');
+  for (const [w, h] of [[860, 528], [1316, 819]]) {
+    await withSidebarOpen(a, w, h, async () => {
+      same(`long source name on empty combined band elides with hover and keeps both clears whole at ${w}×${h}`,
+        [await checkLongBand('#unused-band', ['from-clear', 'unused-clear']), await a.run(CUT_OFF)],
+        [{ ellipsis: true, elided: true, title: `From: ${longPlugin}`, btns: [{ id: 'from-clear', inBand: true, whole: true }, { id: 'unused-clear', inBand: true, whole: true }] }, []]);
+    });
+  }
+  same('no page errors, library toolbar', a.pageErrors, []);
+  await a.quit();
+}
+
 const groups = [
-  [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, selectFlow, sessionStripFlow, hookRunFlow, fromFlow, claudeWholeFlow],
+  [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [backFlow, backPlaceFlow, libraryLinesFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
