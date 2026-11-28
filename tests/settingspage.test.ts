@@ -219,7 +219,7 @@ test('Synchronize everything moves the Automatic sync sentence into its card, dr
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'],
     'setting-sync-everything-info-card setting-sync-everything-notice');
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-info-card')),
-    'What turns up in a tool is turned on in every tool Central Knot manages; items whose copies differ wait for your choice. Automatic sync in the status bar keeps what’s already in Central Knot in step.');
+    'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. Automatic sync in the status bar keeps what’s already in Central Knot in step.');
   assert.equal(textOf(findById(rendered, 'setting-plugin-updates-hint')), 'Updates can’t be undone.');
 
   // When read-only, the fault line still shows in the hint slot and aria-describedby points at it with no dangling id.
@@ -229,7 +229,7 @@ test('Synchronize everything moves the Automatic sync sentence into its card, dr
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-hint setting-sync-everything-notice');
 });
 
-test('Synchronize everything lists waiting items in a fold with marks, Choose copy, and Use the latest for all N, while removed rows keep their kept-version marks and put Choose copy in Add’s column', async () => {
+test('Synchronize everything lists waiting items above removed rows with marks, Choose copy, and Use the latest copy for all N, while removed rows keep their kept-version marks and put Choose copy in Add’s column', async () => {
   const settle = () => new Promise(resolve => setImmediate(resolve));
   state.outcome = undefined;
   state.history.data = undefined;
@@ -250,7 +250,7 @@ test('Synchronize everything lists waiting items in a fold with marks, Choose co
     textOf(findById(rendered, 'setting-waiting-latest')),
     findById(rendered, 'setting-sync-everything-notice'),
     textOf(rendered).includes('Choose copies'),
-  ], ['2 found items wait for your choice of copy.', undefined, 'Use the latest for all 2', undefined, false]);
+  ], ['2 found items wait for your choice of copy.', undefined, 'Use the latest copy for all 2', undefined, false]);
   assert.deepEqual(waitRows().map(row => [textOf(row), !!row.querySelector('.row-file-btn'), row.querySelector('.setting-waiting-act')?.querySelector('button')?.attrs.id]), [
     ['review skillChoose copy', true, 'setting-waiting-choose-skills-review'],
     ['triage skillChoose copy', true, 'setting-waiting-choose-skills-triage'],
@@ -266,6 +266,11 @@ test('Synchronize everything lists waiting items in a fold with marks, Choose co
   draw();
   const outRows = () => ((findById(rendered, 'setting-taken-out')?.querySelector('.setting-taken-out-list')?.children ?? []) as FakeNode[])
     .filter(child => child.classList?.contains('setting-taken-out-row'));
+  const foldIds = (findById(rendered, 'setting-sync-everything')?.children ?? [])
+    .filter((child): child is FakeNode => !!child && typeof child === 'object' && 'tag' in child)
+    .map(child => child.attrs.id)
+    .filter(id => id === 'setting-waiting' || id === 'setting-taken-out');
+  assert.deepEqual(foldIds, ['setting-waiting', 'setting-taken-out']);
   assert.deepEqual([
     findById(rendered, 'setting-sync-everything-notice'),
     textOf(findById(rendered, 'setting-taken-out-toggle')),
@@ -285,13 +290,20 @@ test('Synchronize everything lists waiting items in a fold with marks, Choose co
   await settle();
   assert.deepEqual(fileReads.map(call => [call[0], call[1]]), [['found', 'review'], ['stored', 'old-one']]);
 
-  // Two undated waiting items disable Use the latest for all 2 with a reason.
+  // Mixed dated/undated waiting items say how many it takes; two undated disable Use the latest copy with a reason.
+  state.home = makeHome({
+    snapshots: waitingSnaps(['a', 'b', 'c']),
+    skills: { ...emptyKind(), items: [waitingFact('a'), waitingFact('b'), waitingFact('c', '')] },
+  });
+  draw();
+  assert.equal(textOf(findById(rendered, 'setting-waiting-latest')), 'Use the latest copy for 2 of 3');
   state.home = makeHome({
     snapshots: waitingSnaps(['a', 'b']),
     skills: { ...emptyKind(), items: [waitingFact('a', ''), waitingFact('b', '')] },
   });
   draw();
-  assert.equal('disabled' in (findById(rendered, 'setting-waiting-latest')?.attrs ?? {}), true);
+  assert.deepEqual([textOf(findById(rendered, 'setting-waiting-latest')), 'disabled' in (findById(rendered, 'setting-waiting-latest')?.attrs ?? {})],
+    ['Use the latest copy for all 2', true]);
 
   // With nothing found at all while off, still says nothing would be added.
   state.home = makeHome();
@@ -300,7 +312,7 @@ test('Synchronize everything lists waiting items in a fold with marks, Choose co
     'Nothing found in your tools now would be added.');
 });
 
-test('Synchronize everything copy questions close on Escape back to Choose copy, focus the fold toggle after an answer, and Use the latest for all 2 works with the rule off', async () => {
+test('Synchronize everything copy questions read Close while open, close on Close or Escape back to Choose copy, focus the fold toggle after an answer, and Use the latest copy for all 2 works with the rule off', async () => {
   const settle = () => new Promise(resolve => setImmediate(resolve));
   const pressEscape = () => {
     const event = { key: 'Escape', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
@@ -321,14 +333,19 @@ test('Synchronize everything copy questions close on Escape back to Choose copy,
   refreshHome = twoWaiting;
   draw();
 
-  // Worked example 3: Choose copy opens question; Escape closes it, focuses Choose copy, writes nothing.
+  // Worked example 3: Choose copy opens question (button reads Close while open, aria-expanded=true);
+  // pressing Close again and Escape both close it and restore Choose copy, writing nothing.
   findById(rendered, 'setting-waiting-choose-skills-review')!.click();
-  assert.equal(findById(rendered, 'setting-waiting-choose-skills-review')?.attrs['aria-expanded'], 'true');
+  assert.deepEqual([textOf(findById(rendered, 'setting-waiting-choose-skills-review')), findById(rendered, 'setting-waiting-choose-skills-review')?.attrs['aria-expanded']],
+    ['Close', 'true']);
   assert.ok(findById(rendered, 'walk-use-skills-review-claude-cli'), 'copy question opens under the row');
+  findById(rendered, 'setting-waiting-choose-skills-review')!.click();
+  assert.deepEqual([textOf(findById(rendered, 'setting-waiting-choose-skills-review')), findById(rendered, 'setting-waiting-choose-skills-review')?.attrs['aria-expanded'], findById(rendered, 'walk-use-skills-review-claude-cli')],
+    ['Choose copy', 'false', undefined]);
+  findById(rendered, 'setting-waiting-choose-skills-review')!.click();
   assert.equal(pressEscape(), true);
-  assert.equal(findById(rendered, 'walk-use-skills-review-claude-cli'), undefined);
-  assert.equal((document.activeElement as unknown as FakeNode | null)?.attrs.id, 'setting-waiting-choose-skills-review');
-  assert.equal(applySkillCalls.length, 0);
+  assert.deepEqual([textOf(findById(rendered, 'setting-waiting-choose-skills-review')), findById(rendered, 'walk-use-skills-review-claude-cli'), (document.activeElement as unknown as FakeNode | null)?.attrs.id, applySkillCalls.length],
+    ['Choose copy', undefined, 'setting-waiting-choose-skills-review', 0]);
 
   // Worked example 2: answer one copy question -> taken in, row goes, label says one, focus goes to the list's toggle.
   const oneWaiting = makeHome({
@@ -353,9 +370,12 @@ test('Synchronize everything copy questions close on Escape back to Choose copy,
   });
   draw();
   findById(rendered, 'setting-taken-out-choose-skills-split')!.click();
+  assert.deepEqual([textOf(findById(rendered, 'setting-taken-out-choose-skills-split')), findById(rendered, 'setting-taken-out-choose-skills-split')?.attrs['aria-expanded']],
+    ['Close', 'true']);
   assert.ok(findById(rendered, 'walk-use-skills-split-claude-cli'));
   assert.equal(pressEscape(), true);
-  assert.equal((document.activeElement as unknown as FakeNode | null)?.attrs.id, 'setting-taken-out-choose-skills-split');
+  assert.deepEqual([textOf(findById(rendered, 'setting-taken-out-choose-skills-split')), (document.activeElement as unknown as FakeNode | null)?.attrs.id],
+    ['Choose copy', 'setting-taken-out-choose-skills-split']);
   findById(rendered, 'setting-taken-out-choose-skills-split')!.click();
   findById(rendered, 'walk-use-skills-split-claude-cli')!.click();
   for (let round = 0; round < 6; round++) await settle();

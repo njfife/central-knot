@@ -580,7 +580,7 @@ function syncFold(home: HomeView, kind: 'taken-out' | 'waiting', label: string, 
       const choosing = choosingCopy === chooseId;
       const off = acting() ?? whyKindReadOnly(home, item.kind);
       const act = item.differs
-        ? [button({ variant: 'outline', size: 'small', label: 'Choose copy', id: chooseId, disabled: off, attrs: { 'aria-expanded': String(choosing) }, onclick: () => setCopyQuestion(choosing ? undefined : chooseId) }),
+        ? [button({ variant: 'outline', size: 'small', label: choosing ? 'Close' : 'Choose copy', id: chooseId, disabled: off, attrs: { 'aria-expanded': String(choosing) }, onclick: () => setCopyQuestion(choosing ? undefined : chooseId) }),
           item.tag ? h('span.row-tag.row-tag-differs', { title: 'Its tools’ copies differ, so adding it needs a choice of copy.' }, 'copies differ') : null]
         : button({ variant: 'outline', size: 'small', label: 'Add', id: `setting-taken-out-add-${id}`, disabled: off,
           attrs: { title: `Put ${item.name} back in Central Knot from the copy your tools have now, on in every tool` }, onclick: () => void addTakenOut(item.kind, item.key) });
@@ -597,8 +597,9 @@ const takenOutFold = (home: HomeView, out: TakenOut[], marks: (FileMark | undefi
 function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | undefined)[], file: ReturnType<typeof placePanel>): HTMLElement | null {
   const dated = waiting.filter(item => item.latest).length;
   const skipped = waiting.length - dated;
+  const latestLabel = dated && skipped ? `Use the latest copy for ${dated} of ${waiting.length}` : `Use the latest copy for all ${waiting.length}`;
   const latestTitle = `Use the copy changed last for ${skipped ? `${dated} of the ${waiting.length} items (${skipped} with no dates to go by ${skipped === 1 ? 'is' : 'are'} skipped)` : `all ${waiting.length} items`}. Each has its own Undo in History.`;
-  const head = waiting.length >= 2 ? h('div.setting-fold-head', {}, button({ variant: 'outline', size: 'small', label: `Use the latest for all ${waiting.length}`, id: 'setting-waiting-latest',
+  const head = waiting.length >= 2 ? h('div.setting-fold-head', {}, button({ variant: 'outline', size: 'small', label: latestLabel, id: 'setting-waiting-latest',
     disabled: acting() ?? whyReadOnly(home) ?? (!dated ? 'No dates to go by: choose each copy.' : false), attrs: { title: latestTitle },
     onclick: () => void useLatest(waiting, false).then(() => setCopyQuestion(undefined, 'setting-waiting-toggle')) })) : null;
   return syncFold(home, 'waiting', `${plural(waiting.length, 'found item')} ${waiting.length === 1 ? 'waits' : 'wait'} for your choice of copy.`, waiting.map(item => ({ ...item, differs: true })), marks, file, head);
@@ -606,8 +607,8 @@ function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | unde
 
 /**
  * Synchronize everything, for the open home: what it does (in its card), and, while it is off, how many found items it would
- * add now (counted by setupcounts.ts whatYesDoes). Under the row: what it added (a line per notice with its own Undo), the items
- * taken out earlier (takenOutFold), and the found items waiting for a choice of copy (waitingFold, with firstsetup.ts useLatest).
+ * add now (counted by setupcounts.ts whatYesDoes). Under the row: what it added (a line per notice with its own Undo), the found
+ * items waiting for a choice of copy (waitingFold, with firstsetup.ts useLatest), and the items taken out earlier (takenOutFold).
  * Unchangeable where a pass may not write.
  */
 function syncEverythingRow(): HTMLElement | null {
@@ -668,8 +669,8 @@ function syncEverythingRow(): HTMLElement | null {
   return settingRow('sync-everything', 'Synchronize everything', cannot,
     toggle({ on, label: 'Synchronize everything', onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
       attrs: { 'aria-describedby': described, title: null } }),
-    undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, takenOutFold(home, out, outMarks, file), waitingFold(home, waiting, waitMarks, file)],
-    'What turns up in a tool is turned on in every tool Central Knot manages; items whose copies differ wait for your choice. Automatic sync in the status bar keeps what’s already in Central Knot in step.');
+    undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file), takenOutFold(home, out, outMarks, file)],
+    'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. Automatic sync in the status bar keeps what’s already in Central Knot in step.');
 }
 
 /** Shared end of the disclosure sentence that each keep-costs info card (Sessions and Settings) begins. */

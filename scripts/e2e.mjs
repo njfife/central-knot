@@ -9588,13 +9588,15 @@ async function syncEverythingFlow() {
   await b.click('#setting-taken-out-choose-skills-later');
   for (let tries = 0; tries < 40 && !(await b.exists('.setting-taken-out-list .compare-block')); tries++) await wait(100);
   await b.settle();
-  check('Choose copy opens the copy question under its row, nothing cut off', await b.exists('.setting-taken-out-list .compare-block') && (await b.run(CUT_OFF)).length === 0, await b.run(CUT_OFF));
+  same('Choose copy opens the copy question under its row, reads Close while open, with nothing cut off',
+    [await b.exists('.setting-taken-out-list .compare-block'), await b.text('#setting-taken-out-choose-skills-later'), await b.run(`document.getElementById('setting-taken-out-choose-skills-later')?.getAttribute('aria-expanded')`), await b.run(CUT_OFF)],
+    [true, 'Close', 'true', []]);
   await b.shot('settings-taken-out-choose-860-light');
   await b.press('Escape');
   await b.settle();
   same('Escape closes the removed list’s copy question back to Choose copy without writing',
-    [await b.exists('.setting-taken-out-list .compare-block'), await b.run(`document.activeElement?.id`), readNow(join(uCodex, 'later/SKILL.md'))],
-    [false, 'setting-taken-out-choose-skills-later', text('later', 'Later, another way.')]);
+    [await b.exists('.setting-taken-out-list .compare-block'), await b.text('#setting-taken-out-choose-skills-later'), await b.run(`document.activeElement?.id`), readNow(join(uCodex, 'later/SKILL.md'))],
+    [false, 'Choose copy', 'setting-taken-out-choose-skills-later', text('later', 'Later, another way.')]);
   await b.click('#setting-taken-out-choose-skills-later');
   for (let tries = 0; tries < 40 && !(await b.exists('.setting-taken-out-list .compare-block')); tries++) await wait(100);
   await b.run(`document.querySelector('.setting-taken-out-list .compare-choices button.version[id$="claude-cli"]').click()`);
@@ -9604,8 +9606,8 @@ async function syncEverythingFlow() {
     [readNow(join(uCodex, 'later/SKILL.md')), !!(await b.text('[data-outcome] .band-text')), await b.all('.setting-taken-out-row', 'e.textContent'), await b.run(`document.activeElement?.id`)],
     [text('later', 'Later skill.'), true, ['files MCP serverAdd'], 'setting-taken-out-toggle']);
 
-  // Waiting-for-choice fold: two waiting skills (distinct timestamps so Use the latest works), marks on waiting and removed rows,
-  // 860 with sidebar open (light) and 1316 (dark), Escape, answer refocus to toggle, and Use the latest for all 2 with the rule off.
+  // Waiting-for-choice fold: two waiting skills (distinct timestamps so Use the latest copy works), marks on waiting and removed rows,
+  // 860 with sidebar open (light) and 1316 (dark), Escape, answer refocus to toggle, and Use the latest copy for all 2 with the rule off.
   if (await b.exists('#outcome-dismiss')) await b.click('#outcome-dismiss');
   const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000), tenMinAgo = new Date(Date.now() - 600_000);
   const stamp = (paths, at) => { for (const path of paths) utimesSync(path, at, at); };
@@ -9620,21 +9622,26 @@ async function syncEverythingFlow() {
     await setTheme(b, 'light');
     await b.run(`document.getElementById('setting-sync-everything')?.scrollIntoView({ block: 'start' })`);
     await b.settle();
-    same('at 860 with sidebar open, waiting fold starts shut with 2 items, no Choose copies link, and nothing cut off',
-      [await b.text('#setting-waiting-toggle'), await b.run(`document.getElementById('setting-waiting')?.open`), !(await b.text('#settings-scroll') ?? '').includes('Choose copies'), await b.run(CUT_OFF)],
-      ['2 found items wait for your choice of copy.', false, true, []]);
+    same('at 860 with sidebar open, waiting fold comes first, starts shut with 2 items, no Choose copies link, and nothing cut off',
+      [await b.text('#setting-waiting-toggle'), await b.run(`document.getElementById('setting-waiting')?.open`),
+        await b.run(`!!(document.getElementById('setting-waiting').compareDocumentPosition(document.getElementById('setting-taken-out')) & Node.DOCUMENT_POSITION_FOLLOWING)`),
+        !(await b.text('#settings-scroll') ?? '').includes('Choose copies'), await b.run(CUT_OFF)],
+      ['2 found items wait for your choice of copy.', false, true, true, []]);
     await b.shot('settings-waiting-shut-860-light');
     await b.click('#setting-waiting-toggle');
     await b.run(`document.getElementById('setting-waiting')?.scrollIntoView({ block: 'nearest' })`);
     await b.settle();
-    same('opened at 860 with sidebar open, waiting fold lists both skills with marks, kind, Choose copy and Use the latest for all 2, nothing cut off',
+    same('opened at 860 with sidebar open, waiting fold lists both skills with marks, kind, Choose copy and Use the latest copy for all 2, nothing cut off',
       [await b.text('#setting-waiting-latest'), await b.all('.setting-waiting-row', 'e.textContent'), await b.all('.setting-waiting-row .row-file-btn', 'e.id'), await b.run(CUT_OFF)],
-      ['Use the latest for all 2', ['review skillChoose copy', 'triage skillChoose copy'], ['file-skills-review-waiting', 'file-skills-triage-waiting'], []]);
-    // Waiting mark opens found copy; removed mark beside it still opens kept version.
+      ['Use the latest copy for all 2', ['review skillChoose copy', 'triage skillChoose copy'], ['file-skills-review-waiting', 'file-skills-triage-waiting'], []]);
+    // Waiting mark opens found copy naming the copy shown (not current version); removed mark beside it still opens kept version.
     await b.click('#file-skills-review-waiting');
     for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Review'); tries++) await wait(100);
     await b.settle();
-    same('waiting mark opens its found copy under its row with nothing cut off', [await b.exists('#file-panel-settings select'), await b.run(CUT_OFF)], [true, []]);
+    same('waiting mark opens its found copy naming the copy shown with no version words and nothing cut off',
+      [await b.all('#file-panel-settings .file-open-now', 'e.textContent'), await b.exists('#file-panel-settings select'), await b.run(CUT_OFF)],
+      [['Claude Code’s copy'], true, []]);
+    await b.shot('settings-waiting-file-860-light');
     await b.press('Escape');
     const keptMarkId = await b.run(`document.querySelector('#setting-taken-out .row-file-btn')?.id`);
     await b.click(`#${keptMarkId}`);
@@ -9648,13 +9655,15 @@ async function syncEverythingFlow() {
     for (let tries = 0; tries < 40 && !(await b.exists('.setting-waiting-list .compare-block')); tries++) await wait(100);
     await b.run(`document.getElementById('setting-waiting')?.scrollIntoView({ block: 'start' })`);
     await b.settle();
-    check('at 860 with sidebar open, Choose copy opens the copy question under the row, nothing cut off', await b.exists('.setting-waiting-list .compare-block') && (await b.run(CUT_OFF)).length === 0, await b.run(CUT_OFF));
+    same('at 860 with sidebar open, Choose copy opens the copy question, reads Close while open, with nothing cut off',
+      [await b.exists('.setting-waiting-list .compare-block'), await b.text('#setting-waiting-choose-skills-review'), await b.run(`document.getElementById('setting-waiting-choose-skills-review')?.getAttribute('aria-expanded')`), await b.run(CUT_OFF)],
+      [true, 'Close', 'true', []]);
     await b.shot('settings-waiting-choose-860-light');
     await b.press('Escape');
     await b.settle();
     same('at 860, Escape closes the waiting copy question back to Choose copy without writing',
-      [await b.exists('.setting-waiting-list .compare-block'), await b.run(`document.activeElement?.id`), readNow(join(uCodex, 'review/SKILL.md'))],
-      [false, 'setting-waiting-choose-skills-review', text('review', 'Review hard.')]);
+      [await b.exists('.setting-waiting-list .compare-block'), await b.text('#setting-waiting-choose-skills-review'), await b.run(`document.activeElement?.id`), readNow(join(uCodex, 'review/SKILL.md'))],
+      [false, 'Choose copy', 'setting-waiting-choose-skills-review', text('review', 'Review hard.')]);
   });
   await withSidebarOpen(b, 1316, 819, async () => {
     await setTheme(b, 'dark');
@@ -9681,19 +9690,19 @@ async function syncEverythingFlow() {
       [readNow(join(uCodex, 'review/SKILL.md')), !!(await b.text('[data-outcome] .band-text')), await b.text('#setting-waiting-toggle'), await b.run(`document.activeElement?.id`)],
       [text('review', 'Review gently.'), true, '1 found item waits for your choice of copy.', 'setting-waiting-toggle']);
   });
-  // Rule off + Use the latest for all 2: both taken in with their latest copies, list goes, Settings' band says so.
+  // Rule off + Use the latest copy for all 2: both taken in with their latest copies, list goes, Settings' band says so.
   stamp([skill(uClaude, 'polish', text('polish', 'Polish old.')), join(uClaude, 'polish/SKILL.md')], twoHoursAgo);
   stamp([skill(uCodex, 'polish', text('polish', 'Polish new.')), join(uCodex, 'polish/SKILL.md')], tenMinAgo);
   await b.click('#sync-everything-on');
   for (let tries = 0; tries < 80 && (await uRuleOn() !== 'false' || await b.text('#setting-waiting-toggle') !== '2 found items wait for your choice of copy.'); tries++) await wait(100);
   await b.settle();
-  same('with the rule off, waiting fold still lists both items and offers Use the latest for all 2',
+  same('with the rule off, waiting fold still lists both items and offers Use the latest copy for all 2',
     [await uRuleOn(), await b.text('#setting-waiting-toggle'), await b.text('#setting-waiting-latest')],
-    ['false', '2 found items wait for your choice of copy.', 'Use the latest for all 2']);
+    ['false', '2 found items wait for your choice of copy.', 'Use the latest copy for all 2']);
   await b.click('#setting-waiting-latest');
   for (let tries = 0; tries < 80 && (readNow(join(uClaude, 'triage/SKILL.md')) !== text('triage', 'Triage latest.') || readNow(join(uClaude, 'polish/SKILL.md')) !== text('polish', 'Polish new.')); tries++) await wait(100);
   await b.settle();
-  same('Use the latest for all 2 takes both in with their latest copies, removes the list, and says so in Settings’ band',
+  same('Use the latest copy for all 2 takes both in with their latest copies, removes the list, and says so in Settings’ band',
     [readNow(join(uClaude, 'triage/SKILL.md')), readNow(join(uClaude, 'polish/SKILL.md')), await b.exists('#setting-waiting'), await b.text('[data-outcome] .band-text')],
     [text('triage', 'Triage latest.'), text('polish', 'Polish new.'), false, 'Used the latest copy for 2 items, each with its own Undo in History.']);
   await setTheme(b, '');

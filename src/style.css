@@ -1947,6 +1947,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-fold-row { display: contents; }
 .setting-fold-row .item-name { overflow-wrap: anywhere; white-space: normal; }
 .setting-fold-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.setting-fold-act .btn[aria-expanded="true"] { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); border-color: color-mix(in oklab, var(--accent) 42%, transparent); color: var(--accent-ink); box-shadow: none; }
 .setting-fold-list > :not(.setting-fold-row) { grid-column: 1 / -1; min-width: 0; }
 /* Why an added line has no Undo, in its place: quiet, its hover the reason's cost. */
 .setting-added-why { white-space: nowrap; color: var(--ink-faint); }
