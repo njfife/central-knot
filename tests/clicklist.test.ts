@@ -3570,8 +3570,9 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     ]);
     assert.deepEqual(main.sent, []);
     // Turning the unused chip off resets the disclosure so re-enabling the chip starts closed.
+    findById(libraryTable(), 'library-filter').onclick();
     findById(libraryTable(), 'chip-unused').onclick();
-    libraryTable();
+    findById(libraryTable(), 'library-filter').onclick();
     findById(libraryTable(), 'chip-unused').onclick();
     assert.equal(findById(libraryTable(), 'unused-counted'), undefined);
   });
@@ -3649,7 +3650,7 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     reset({ skillsOn: [], agentsOn: ['plug-1', 'plug-2'] }, undefined, 'skills', 'unused');
     const emptyOne = findById(libraryTable(), 'unused-band');
     assert.ok(emptyOne, 'emptied kind band should render');
-    assert.equal(textOf(emptyOne), 'No unused skills left. 2 agents have no use seen in 30 days.Show Agents');
+    assert.equal(textOf(emptyOne), 'No unused skills left. 2 agents have no use seen in 30 days.Include usedShow Agents');
     assert.equal(findById(emptyOne, 'unused-counted-toggle'), undefined);
     assert.equal(findById(emptyOne, 'turn-unused-off'), undefined);
     const showOther = findById(emptyOne, 'unused-show-other');
@@ -3657,7 +3658,9 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     showOther.onclick();
     assert.equal(app.libraryKind, 'agents');
     const agentsTree = libraryTable();
-    assert.equal(findById(agentsTree, 'chip-unused').attrs['aria-pressed'], 'true');
+    assert.equal(findById(agentsTree, 'library-filter').className.split(/\s+/).includes('filter-on'), true);
+    findById(agentsTree, 'library-filter').onclick();
+    assert.equal(findById(libraryTable(), 'chip-unused').attrs['aria-pressed'], 'true');
     const allPluginBand = findById(agentsTree, 'unused-band');
     assert.equal(findById(allPluginBand, 'turn-unused-off'), undefined);
     assert.ok(textOf(allPluginBand).includes('2 with no use seen in 30 days, both from a plugin: turn each off on its own row.'), textOf(allPluginBand));
@@ -3675,20 +3678,27 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days, all from a plugin: turn each off on its own row.'));
 
     reset({ skillsOn: [], agentsOn: ['plug-1'] }, undefined, 'skills', 'unused');
-    assert.equal(textOf(findById(libraryTable(), 'unused-band')), 'No unused skills left. 1 agent has no use seen in 30 days.Show Agents');
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')), 'No unused skills left. 1 agent has no use seen in 30 days.Include usedShow Agents');
 
     reset({ skillsOn: [], agentsOn: ['plug-1', 'plug-2'], mcpOn: ['quiet-srv'] }, undefined, 'skills', 'unused');
     const emptyTwo = findById(libraryTable(), 'unused-band');
-    assert.equal(textOf(emptyTwo), 'No unused skills left. 1 MCP server and 2 agents have no use seen in 30 days.Show all 3');
+    assert.equal(textOf(emptyTwo), 'No unused skills left. 1 MCP server and 2 agents have no use seen in 30 days.Include usedShow all 3');
     findById(emptyTwo, 'unused-show-other').onclick();
     assert.equal(app.libraryKind, 'all');
+    findById(libraryTable(), 'library-filter').onclick();
     assert.equal(findById(libraryTable(), 'chip-unused').attrs['aria-pressed'], 'true');
   });
 
-  await t.test('Find miss and From miss omit the unused band', async sub => {
+  await t.test('Find miss omits the unused band; From miss keeps both clears without Show other', async sub => {
     reset({ skillsOn: [], agentsOn: ['plug-1', 'plug-2'], mcpOn: ['quiet-srv'] }, undefined, 'skills', 'unused');
+    findById(libraryTable(), 'library-filter').onclick();
     findById(libraryTable(), 'item-from').onchange({ target: { value: 'yours' } });
-    assert.equal(findById(libraryTable(), 'unused-band'), undefined);
+    const fromMiss = libraryTable();
+    assert.equal(findById(fromMiss, 'from-band'), undefined);
+    const emptyCombined = findById(fromMiss, 'unused-band');
+    assert.ok(emptyCombined && findById(emptyCombined, 'from-clear') && findById(emptyCombined, 'unused-clear'), 'empty combined band keeps both From anywhere and Include used');
+    assert.equal(findById(emptyCombined, 'unused-show-other'), undefined, 'From miss does not offer Show other');
+    assert.equal(findById(emptyCombined, 'turn-unused-off'), undefined, 'From miss does not offer Turn off');
     reset({ skillsOn: [], agentsOn: ['plug-1', 'plug-2'], mcpOn: ['quiet-srv'] }, undefined, 'skills', 'unused');
     const prevSearch = (api as Record<string, unknown>).search;
     sub.after(() => {
