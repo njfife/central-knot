@@ -15,6 +15,7 @@ let historyEvents: HistoryEvent[] = [];
 let historyFails = false;
 /** The home main opens next (Settings' home change), and each Undo of added lines main was asked for. */
 let nextHome: HomeView | undefined;
+let undoAddedImpl: ((...call: unknown[]) => Promise<unknown>) | undefined;
 let refreshHome: HomeView | undefined;
 const undoCalls: unknown[][] = [];
 const applySkillCalls: unknown[][] = [];
@@ -34,11 +35,11 @@ const api = {
   setHistoryDays: (days: HistoryDays) => saveHistoryImpl(days),
   history: async () => { historyReads++; return historyFails ? null : { events: historyEvents, days: settings.historyDays }; },
   selectHome: async () => nextHome,
-  refresh: async () => refreshHome ?? state.home,
+  refresh: async () => refreshHome ?? state.home!,
   applySkills: async (...call: unknown[]) => { applySkillCalls.push(call); return { results: [], writes: 1, made: [], reloads: [] }; },
   skillFoundFile: async (...call: unknown[]) => { fileReads.push(['found', ...call]); return { files: ['SKILL.md'], text: 'Found skill body' }; },
-  skillVersionFile: async (...call: unknown[]) => { fileReads.push(['stored', ...call]); return { files: ['SKILL.md'], text: 'Kept version body' }; },
-  undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return { results: [], harnessWrites: 0, reloads: [], undid: [], passed: [] }; },
+  skillVersionFile: async (key: string, hash: string, ...rest: unknown[]) => { fileReads.push(['stored', key, hash, ...rest]); return { files: ['SKILL.md'], text: `${key}@${hash} body.` }; },
+  undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return undoAddedImpl ? undoAddedImpl(...call) : { results: [], harnessWrites: 0, reloads: [], undid: [], passed: [] }; },
   pluginText: async (): Promise<PluginTextView> => ({ read: 0, of: 0, elsewhere: 0, reading: false, on: true }),
   onPluginTextChanged: (listener: (view: PluginTextView) => void) => { onPluginText = listener; },
   onUpdatesChanged() {},
@@ -52,7 +53,7 @@ const api = {
 
 const { dispatch } = installDom(api, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 
-const { loadHistory, loadHome, setRenderer, state } = await import('../src/app.ts');
+const { loadHistory, loadHome, setRenderer, state, undoAdded } = await import('../src/app.ts');
 const { historyWindowControl, loadSettings, openHistoryWindow, settingsPage } = await import('../src/settingspage.ts');
 const { checkedWords, pluginUpdates } = await import('../src/pluginupdateview.ts');
 
@@ -688,4 +689,84 @@ test('a failed Keep save on History keeps prior History and shows a retryable er
   assert.equal(settings.historyDays, 7);
   assert.equal(historyReads, readsBefore + 1);
   assert.match(textOf(findById(rendered, 'setting-history-message')), /^Saved, but History before .+ couldn’t be removed\./);
+});
+
+test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item and open first in the scroll; 12-item Undo has no mark', async () => {
+  const all = (node: unknown, match: (el: FakeNode) => boolean): FakeNode[] => (!node || typeof node !== 'object' ? []
+    : [...(match(node as FakeNode) ? [node as FakeNode] : []), ...((node as FakeNode).children ?? []).flatMap(child => all(child, match))]);
+  const live = (key: string) => ({ key, name: key, on: true, hash: `h-${key}`, except: [], versions: [], applied: {}, own: {} });
+  const fact = (key: string) => ({ key, name: key, description: '', on: true, copies: {}, except: [], cannot: {}, edited: [] });
+  state.page = 'settings';
+  setRenderer(draw);
+  state.home = makeHome({
+    sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] },
+    skills: { ...emptyKind(), items: [fact('notes')], library: { notes: live('notes') } },
+  });
+  // Example 2a: Add on a removed item notes -> band marks notes and opens its current version first in #settings-scroll.
+  state.outcome = { page: 'settings', items: ['notes'], rows: [{ kind: 'skills', key: 'notes' }], band: true,
+    text: 'notes is in Central Knot now, and on in Claude Code and Codex.' };
+  draw();
+  const addBand = findNode(rendered, el => el.classList.contains('band-done'));
+  const addMark = findById(addBand, 'file-skills-notes-band');
+  assert.ok(addMark, 'Settings Add band carries the item’s file mark');
+  assert.equal(textOf(findNode(addBand, el => el.classList.contains('band-text'))), 'notes is in Central Knot now, and on in Claude Code and Codex.');
+  addMark.click();
+  await new Promise(resolve => setImmediate(resolve));
+  draw();
+  const firstInScroll = () => findById(rendered, 'settings-scroll')!.children.find((child): child is FakeNode => !!child && typeof child === 'object');
+  assert.equal(firstInScroll()?.attrs.id, 'file-panel-settings');
+  assert.equal(textOf(findNode(firstInScroll(), el => el.tag === 'pre')), 'notes@h-notes body.');
+  findById(rendered, 'outcome-dismiss')!.click();
+  draw();
+  assert.equal(findById(rendered, 'file-panel-settings'), undefined, 'closing the Settings band closes its panel');
+  // Example 2b: 1-item Undo takes notes out (tombstone) -> band marks notes and opens its kept version; Restore brings back current version.
+  const takeEv: HistoryEvent = { id: 'take-notes', at: '2026-11-28T10:00:00Z', kind: 'on', cause: 'sync-everything', of: 'skill', key: 'notes', item: 'notes', losers: [], orderProved: true };
+  const delEv: HistoryEvent = { id: 'gone-notes', at: '2026-11-28T10:01:00Z', kind: 'deleted', of: 'skill', key: 'notes', item: 'notes', losers: [], orderProved: true };
+  historyEvents = [takeEv];
+  undoAddedImpl = async (_kind, ids, _home, putBack) => {
+    const list = ids as string[];
+    if (!putBack) {
+      if (list.length === 1) {
+        (state.home!.skills.library.notes as { deleted?: { at: string } }).deleted = { at: '2026-11-28T10:01:00Z' };
+        historyEvents = [{ ...takeEv, undoneBy: 'gone-notes' }, delEv];
+      }
+      return { results: [], harnessWrites: list.length, reloads: [], undid: list.map(id => ({ id, by: `gone-${id.replace(/^take-/, '')}` })), passed: [] };
+    }
+    delete (state.home!.skills.library.notes as { deleted?: unknown }).deleted;
+    return { results: [], harnessWrites: list.length, reloads: [], undid: list.map(id => ({ id, by: `restored-${id}` })), passed: [] };
+  };
+  try {
+    await undoAdded('skills', new Map([['take-notes', 'notes']]));
+    draw();
+    assert.deepEqual(state.outcome?.rows, [{ kind: 'skills', key: 'notes' }]);
+    const undoBand = findNode(rendered, el => el.classList.contains('band-done'));
+    const keptMark = findById(undoBand, 'file-kept-skills-notes-h-notes-band');
+    assert.ok(keptMark, '1-item Undo band marks the taken-out item with its kept-version mark');
+    keptMark.click();
+    await new Promise(resolve => setImmediate(resolve));
+    draw();
+    assert.equal(firstInScroll()?.attrs.id, 'file-panel-settings');
+    assert.deepEqual(all(firstInScroll(), el => el.classList.contains('file-open-now')).map(textOf), ['out of Central Knot', 'last version kept']);
+    assert.equal(textOf(findNode(firstInScroll(), el => el.tag === 'pre')), 'notes@h-notes body.');
+    // Restore puts notes back: old kept panel closes, Restore band gets live mark.
+    findById(rendered, 'outcome-undo')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    draw();
+    assert.deepEqual(state.outcome?.rows, [{ kind: 'skills', key: 'notes' }]);
+    assert.equal(findById(rendered, 'file-panel-settings'), undefined, 'restoring closes the deleted-version panel');
+    assert.ok(findById(findNode(rendered, el => el.classList.contains('band-done')), 'file-skills-notes-band'), 'Restore band gets live mark');
+    // Example 3: 12-item Undo -> twelve bold names, zero marks in the band.
+    const twelve = Array.from({ length: 12 }, (_, at) => [`take-${at}`, `skill-${at}`] as const);
+    await undoAdded('skills', new Map(twelve));
+    draw();
+    const twelveBand = findNode(rendered, el => el.classList.contains('band-done'));
+    assert.deepEqual([
+      all(twelveBand, el => el.tag === 'strong' && el.classList.contains('item-name')).length,
+      all(twelveBand, el => el.classList.contains('row-file-btn')).length,
+    ], [12, 0]);
+  } finally {
+    undoAddedImpl = undefined;
+    state.outcome = undefined;
+    historyEvents = [];
+  }
 });

@@ -1413,7 +1413,9 @@ export const undoAdded = (kind: PageKind, names: Map<string, string>, putBack = 
   const passed = result.passed.map(each => ({ item: names.get(each.id) ?? each.id, why: each.why })), notDone = result.results.filter(keptBack).map(entry => entry.message);
   const back = new Map([...names].flatMap(([id, name]) => (undid.has(id) ? [[undid.get(id)!, name] as const] : [])));
   const text = result.stopped ? `${undoneAddedWords([], [], putBack)} ${result.stopped}` : [undoneAddedWords(done, passed, putBack), ...notDone].join(' ');
-  tellWritten({ page, items: [...names.values()], band: true, settingsBand: true, warn: !!result.stopped || passed.length + notDone.length > 0, text,
+  const only = names.size === 1 ? state.history.data?.find(event => names.has(event.id)) : undefined;
+  const row = only && libraryEntry(only);
+  tellWritten({ page, items: [...names.values()], ...(row ? { rows: [row] } : {}), band: true, settingsBand: true, warn: !!result.stopped || passed.length + notDone.length > 0, text,
     act: !putBack && back.size ? { label: 'Restore', id: 'outcome-undo', run: () => void undoAdded(kind, back, true) } : undefined }, result.reloads, back.size > 0);
 });
 

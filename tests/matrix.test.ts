@@ -21,7 +21,7 @@ const { dispatch } = installDom({
 await import('../src/settingspage.ts');
 const { drawPage, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
-const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
+const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
 const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
 const { market } = await import('../src/pluginstate.ts');
 const app = state;
@@ -661,6 +661,35 @@ test('openKind with a key not yet in state.home awaits the owed home read and op
     assert.equal(findById(missing, 'open-skills-from-plugin'), undefined, 'From: Your own stays untouched when the owed read does not hold the requested row');
   } finally {
     nextRefresh = undefined;
+  }
+});
+
+test('Library header result for a single item keeps its bold name with no file mark', () => {
+  installFiveToolFixture();
+  const prevPage = app.page, prevOutcome = app.outcome, prevKind = app.libraryKind, prevView = app.libraryView;
+  try {
+    app.page = 'library';
+    app.libraryKind = 'skills';
+    app.libraryView = 'list';
+    app.outcome = { page: 'library', items: ['alpha'], rows: [{ kind: 'skills', key: 'alpha' }], band: true, text: 'alpha is off: no tool has it. Central Knot keeps it.' };
+    const header = listResult() as unknown as FakeNode[];
+    const bold = header.flatMap(node => findAll(node, el => el.tag === 'strong' && el.classList.contains('item-name')));
+    const marks = header.flatMap(node => findAll(node, el => el.classList.contains('row-file-btn')));
+    assert.deepEqual([bold.map(textOf), marks.length], [['alpha'], 0]);
+    // Passing a mark to outcomeBand attaches it once after the first bold occurrence with trailing punctuation kept together.
+    app.page = 'history';
+    app.outcome = { page: 'history', item: 'alpha', rows: [{ kind: 'skills', key: 'alpha' }], band: true, text: 'alpha: alpha is now current.' };
+    const markEl = document.createElement('button') as unknown as HTMLElement;
+    markEl.className = 'row-file-btn';
+    const band = outcomeBand(undefined, false, markEl) as unknown as FakeNode;
+    assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'alpha: alpha is now current.');
+    assert.equal(findAll(band, el => el.classList.contains('row-file-btn')).length, 1);
+    assert.equal(textOf(findNode(band, el => el.classList.contains('band-name-mark'))), 'alpha:');
+  } finally {
+    app.page = prevPage;
+    app.outcome = prevOutcome;
+    app.libraryKind = prevKind;
+    app.libraryView = prevView;
   }
 });
 
