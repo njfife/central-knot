@@ -381,3 +381,66 @@ test('Check all skips Copilot CLI cleanly while a sign-in is active (before star
   finishSignin({ signedIn: true });
   await flush();
 });
+
+test('MCP sign-in discards stale Copilot sign-in completion (Signed in or Try again) after Refresh discovers a new version while keeping live Stop until it ends', async () => {
+  const allTools: HarnessId[] = ['copilot-cli'];
+  const mkActual = (copilotVersion: string): HomeView => {
+    const kind = { tools: allTools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
+    return {
+      home: '/tmp/signin-stale-copilot', mode: 'actual', label: 'This computer’s home', readId: 1, syncOn: true,
+      snapshots: [{ harness: 'copilot-cli', probe: { state: 'ok', version: copilotVersion } }],
+      sync: { managed: allTools, present: allTools, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+      skills: kind, agents: kind,
+      mcp: {
+        ...kind,
+        items: [{
+          key: 'exp', name: 'exp', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http',
+          copies: { 'copilot-cli': { folder: 'exp', hash: 'e#1', transport: 'http', remoteUrl: true } },
+        }],
+        library: {},
+      },
+      pluginItems: [],
+    } as unknown as HomeView;
+  };
+  const flush = () => new Promise(done => setImmediate(done));
+
+  for (const outcome of [{ signedIn: true }, { unfinished: 'Copilot CLI reported that sign-in failed.' }] as const) {
+    const h114 = mkActual('1.0.114'), h115 = mkActual('1.0.115');
+    const [expRow] = signinRows(h114);
+    state.home = h114;
+    state.mcpSignin = {
+      home: h114.home,
+      copilotVersion: '1.0.114',
+      columns: {
+        'copilot-cli': {
+          at: '2026-11-29T10:00:00Z',
+          answer: { servers: { exp: { is: 'expired' } } },
+          asked: [cellKey(expRow, expRow.cells['copilot-cli']!)],
+          version: '1.0.114',
+        },
+      },
+    };
+    let finishSignin!: (end: unknown) => void;
+    startHandler = () => new Promise(resolve => { finishSignin = resolve; });
+    let page = draw();
+    assert.equal(textOf(findById(page, 'signin-act-copilot-cli-exp')), 'Sign in');
+    findById(page, 'signin-act-copilot-cli-exp')!.click();
+    page = rendered!;
+    assert.equal(textOf(findById(page, 'signin-act-copilot-cli-exp')), 'Stop');
+
+    // Refresh discovers a new Copilot CLI version while Sign in is still running: live Stop stays visible.
+    state.home = h115;
+    followView(state.mcpSignin, h115, { refresh: true });
+    page = draw();
+    assert.equal(textOf(findById(page, 'signin-act-copilot-cli-exp')), 'Stop');
+
+    // Once the stale sign-in completes, neither Signed in nor Try again nor the sign-in count is restored.
+    finishSignin(outcome);
+    await flush();
+    page = rendered!;
+    assert.equal(state.mcpSignin.signins?.[signinKey('copilot-cli', 'exp')], undefined);
+    assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), 'Not checked');
+    assert.equal(findById(page, 'signin-act-copilot-cli-exp'), undefined);
+    assert.equal(findById(page, 'signin-needed'), undefined);
+  }
+});

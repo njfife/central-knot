@@ -310,9 +310,11 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
   use: (session: CopilotSession, signal: AbortSignal, leftMs: () => number) => Promise<T>,
 ): Promise<(T | { fallback: true; reason: string } | { failed: 'missing' | 'timeout' | 'stopped' }) & { deleteUnconfirmed?: true }> {
   if (options.signal?.aborted) return { failed: 'stopped' };
+  const limitMs = options.limitMs ?? CHECK_LIMIT_MS;
+  if (limitMs <= 0) return { failed: 'timeout' };
 
   const folder = await mkdtemp(join(tmpdir(), 'ck-copilot-mcp-'));
-  const limitMs = options.limitMs ?? CHECK_LIMIT_MS, deadline = Date.now() + limitMs;
+  const deadline = Date.now() + limitMs;
   const leftMs = () => Math.max(0, deadline - Date.now());
   const graceMs = options.stopGraceMs ?? STOP_GRACE_MS, deleteMs = options.deleteTimeoutMs ?? DEFAULT_DELETE_MS;
   const timed = AbortSignal.timeout(limitMs);
@@ -456,32 +458,45 @@ const sleepUntil = (ms: number, signal: AbortSignal, setWake: (fn?: () => void) 
   signal.addEventListener('abort', end, { once: true });
 });
 
-/** Preflights version + effective scope, opens an isolated protocol-4 session, validates `session.mcp.list` against known scope, then runs `use`. */
+/** Preflights version + effective scope, opens an isolated protocol-4 session under one deadline, and passes a scoped `session.mcp.list` loader to `use`. */
 async function withScopedCopilotSession<T extends Record<string, unknown>>(
   options: Omit<CopilotSessionOptions, 'binary' | 'disabledMcpServers'> & { version?: string; binary?: string },
   names: string[] | undefined,
   emptyResult: T,
-  use: (session: CopilotSession, rows: Record<string, unknown>[], targets: string[], signal: AbortSignal, leftMs: () => number) => Promise<T>,
+  use: (
+    session: CopilotSession,
+    listServers: () => Promise<Record<string, unknown>[] | undefined>,
+    targets: string[],
+    signal: AbortSignal,
+    leftMs: () => number,
+  ) => Promise<T | { fallback: true; reason: string }>,
 ): Promise<(T | { fallback: true; reason: string } | { failed: 'missing' | 'timeout' | 'stopped' }) & { deleteUnconfirmed?: true }> {
   if (options.signal?.aborted) return { failed: 'stopped' };
+  const limitMs = options.limitMs ?? CHECK_LIMIT_MS, deadline = Date.now() + limitMs;
+  const remaining = () => Math.max(0, deadline - Date.now());
+  if (remaining() <= 0) return { failed: 'timeout' };
   if (!isSupportedCopilotVersion(options.version)) return { fallback: true, reason: 'unsupported-version' };
 
   const override = options.override ?? envOverride(harnesses['copilot-cli'], options.env);
   const scope = await copilotScope(options.home, override, names);
+  if (options.signal?.aborted) return { failed: 'stopped' };
   if ('fallback' in scope) return scope;
   if (!scope.targets.length) return emptyResult;
   if (!options.binary) return { failed: 'missing' };
+  if (remaining() <= 0) return { failed: 'timeout' };
 
   const known = new Set([...scope.targets, ...scope.disabled]);
-  return withCopilotSession(
-    { ...options, binary: options.binary, override, disabledMcpServers: scope.disabled },
+  return withCopilotSession<T | { fallback: true; reason: string }>(
+    { ...options, binary: options.binary, override, disabledMcpServers: scope.disabled, limitMs: remaining() },
     async (session, signal, leftMs) => {
-      const list = await session.rpc.call('session.mcp.list', { sessionId: session.sessionId }, leftMs(), signal);
-      const rows = Array.isArray(list?.servers) ? list.servers.map(record) : undefined;
-      if (!rows || rows.some(r => !r || typeof r.name !== 'string' || !known.has(r.name))) {
-        return { fallback: true as const, reason: 'unexpected-server' };
-      }
-      return use(session, rows as Record<string, unknown>[], scope.targets, signal, leftMs);
+      const listServers = async () => {
+        const list = await session.rpc.call('session.mcp.list', { sessionId: session.sessionId }, leftMs(), signal);
+        const rows = Array.isArray(list?.servers) ? list.servers.map(record) : undefined;
+        return !rows || rows.some(r => !r || typeof r.name !== 'string' || !known.has(r.name))
+          ? undefined
+          : (rows as Record<string, unknown>[]);
+      };
+      return use(session, listServers, scope.targets, signal, leftMs);
     },
   );
 }
@@ -493,9 +508,10 @@ export async function checkCopilotMcp(options: CopilotCheckOptions): Promise<Cop
     options,
     options.names,
     { servers: {} },
-    async ({ sessionId, rpc, onStatus }, rows, targets, signal, leftMs) => {
+    async ({ sessionId, rpc, onStatus }, listServers, targets, signal, leftMs) => {
       const live = new Map<string, { status: string; note?: string }>();
       let wake: (() => void) | undefined, settleUntil = 0;
+      // Subscribe before session.mcp.list so live events arriving during list are never dropped if the early replay buffer fills.
       const off = onStatus((name, status, note) => { live.set(name, { status, note }); wake?.(); });
 
       const waitWhile = async (cond: () => boolean) => {
@@ -506,6 +522,9 @@ export async function checkCopilotMcp(options: CopilotCheckOptions): Promise<Cop
       };
 
       try {
+        const rows = await listServers();
+        if (!rows) return { fallback: true, reason: 'unexpected-server' };
+
         for (const row of rows) {
           const name = row.name as string, rowStatus = text(row.status), current = live.get(name);
           if (!current || statusRank(rowStatus) > statusRank(current.status)) {
@@ -550,9 +569,17 @@ export async function signinCopilotMcp(options: CopilotSigninOptions): Promise<C
     { ...options, limitMs: options.limitMs ?? SIGNIN_LIMIT_MS, redactLogs: true },
     [options.serverName],
     { failed: 'ineligible' },
-    async ({ sessionId, rpc, onStatus }, _rows, _targets, signal, leftMs) => {
+    async ({ sessionId, rpc, onStatus }, listServers, _targets, signal, leftMs) => {
+      if (!(await listServers())) return { fallback: true, reason: 'unexpected-server' };
       let settled: LoginOutcome | undefined, wake: (() => void) | undefined, rpcClosed = false;
-      const finish = (next: LoginOutcome) => { if (!settled) { settled = next; wake?.(); } };
+      let failEarly!: (end: LoginOutcome) => void;
+      const failedEarly = new Promise<LoginOutcome>(done => { failEarly = done; });
+      const finish = (next: LoginOutcome) => {
+        if (settled) return;
+        settled = next;
+        wake?.();
+        if ('unfinished' in next) failEarly(next);
+      };
       // Subscribe live-only before oauth.login so creation-time replays cannot verify this attempt while early live events latch.
       const offStatus = onStatus((name, status) => {
         if (name !== options.serverName) return;
@@ -568,12 +595,22 @@ export async function signinCopilotMcp(options: CopilotSigninOptions): Promise<C
             sessionId, serverName: options.serverName, clientName: PRODUCT,
             callbackSuccessMessage: `Signed in. You can close this tab and go back to ${PRODUCT}.`,
           };
-          reply = await rpc.call('session.mcp.oauth.login', loginParams, leftMs(), signal);
+          const loginCall = rpc.call('session.mcp.oauth.login', loginParams, leftMs(), signal);
+          // Observe any later rejection if a matched early `failed` event settles before oauth.login replies.
+          loginCall.catch(() => undefined);
+          const got = await Promise.race([
+            loginCall.then(res => ({ reply: res })),
+            failedEarly.then(failed => ({ failed })),
+          ]);
+          if (signal.aborted || leftMs() <= 0) throw new Error(signal.aborted ? 'aborted' : 'timed out');
+          if ('failed' in got) return got.failed;
+          reply = got.reply;
         } catch (e) {
           if (signal.aborted || leftMs() <= 0) throw e;
           return { unfinished: rpcClosed ? 'Copilot CLI ended before sign-in finished.' : 'Copilot CLI could not start sign-in.' };
         }
         if (signal.aborted || leftMs() <= 0) throw new Error(signal.aborted ? 'aborted' : 'timed out');
+        if (settled && 'unfinished' in settled) return settled;
         const url = httpUrl(reply?.authorizationUrl);
         if (!url) return { unfinished: 'Copilot CLI returned an invalid sign-in address.' };
 

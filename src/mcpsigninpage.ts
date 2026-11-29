@@ -83,7 +83,8 @@ const signingIn = () => (Object.values(state.mcpSignin.signins ?? {}).some(run =
 /**
  * Starts `tool`'s own sign-in for `row`'s server (main.ts mcp-signin:start → mcpsigninrun.ts startSignin, given the row and the
  * copy the cell shows, never a name, command or path) and keeps it, with how it ended and when, in the checks of the home it was
- * started in (mcpsignin.ts SigninRun). A Copilot protocol/scope fallback replaces the column in one render after the home/Refresh/version fence.
+ * started in (mcpsignin.ts SigninRun). Any stale Copilot completion (home/Refresh/version fence) is discarded once it ends; a fresh
+ * Copilot protocol/scope fallback replaces the column in one render.
  */
 async function signIn(tool: HarnessId, row: SigninRow) {
   const checks = state.mcpSignin;
@@ -97,9 +98,10 @@ async function signIn(tool: HarnessId, row: SigninRow) {
   run.end = end;
   run.at = new Date().toISOString();
   if (state.mcpSignin !== checks) return;
-  if (tool === 'copilot-cli' && 'fallback' in end) {
-    if (!run.stale) applyCopilotFallback(checks, end, run.at, began, run.version);
-    else if (checks.signins?.[signinKey(tool, row.id)] === run) delete checks.signins[signinKey(tool, row.id)];
+  if (tool === 'copilot-cli' && run.stale) {
+    if (checks.signins?.[signinKey(tool, row.id)] === run) delete checks.signins[signinKey(tool, row.id)];
+  } else if (tool === 'copilot-cli' && 'fallback' in end) {
+    applyCopilotFallback(checks, end, run.at, began, run.version);
   }
   rerender();
 }

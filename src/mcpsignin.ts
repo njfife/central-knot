@@ -243,8 +243,10 @@ export interface ColumnCheck { at: string; answer: SigninAnswer; asked: string[]
  * (SigninChecks signins, signinKey), so one started there takes the place of the one before; its cell's copy (cellKey), and once
  * it ended, when and how. One under way is its row's, whatever became of the copy or of that tool's cell, so its Stop stays
  * (signinWaits). One ended is shown only in a cell of that very copy, and only while no view since it started was without that
- * copy on (`gone`: another copy, Off or gone) and no Check of its column was asked after it ended (ColumnCheck began): cellNow.
- * An ended one that is gone is forgotten at a view (followView); a new home's checks start with none.
+ * copy on (`gone`: another copy, Off or gone), no Check of its column was asked after it ended (ColumnCheck began), and it was
+ * not fenced (`stale`): cellNow. For Copilot CLI, `version` records the snapshot version when started and `stale` marks an
+ * in-flight run fenced by explicit Refresh or a version change so its live Stop stays until it ends and its completion is then
+ * discarded. An ended one that is gone is forgotten at a view (followView); a new home's checks start with none.
  */
 export interface SigninRun { tool: HarnessId; row: string; copy: string; at?: string; end?: SigninEnd; gone?: true; version?: string; stale?: true }
 /** A cell's place among the sign-ins kept: its tool and its row (SigninRun). */
@@ -298,7 +300,7 @@ export const checkedNames = (home: HomeView, tool: HarnessId) =>
 /** The cells a check of `tool` asks about now: each one not switched off and eligible for `tool`'s check. */
 export const askedNow = (home: HomeView, tool: HarnessId) =>
   signinRows(home).flatMap(row => (row.cells[tool] && !row.cells[tool]!.off && cellCheckable(tool, row) ? [cellKey(row, row.cells[tool]!)] : []));
-/** At each view taken (app.ts setHome): a cell gone, switched off or another copy now is held for no more, by a check done or under way. Explicit Refresh clears a Copilot fallback even at the same version; any changed Copilot version invalidates Copilot's stored check and fences an in-flight Copilot check. */
+/** At each view taken (app.ts setHome): a cell gone, switched off or another copy now is held for no more, by a check done or under way. Explicit Refresh clears a Copilot fallback even at the same version; any changed Copilot version invalidates Copilot's stored check and ended sign-ins, and Refresh or a version change fences an in-flight Copilot check or sign-in (`stale`). */
 export function followView(checks: SigninChecks, home: HomeView, { refresh = false }: { refresh?: boolean } = {}) {
   const still = (tool: HarnessId, asked: string[]) => { const now = new Set(askedNow(home, tool)); return asked.filter(key => now.has(key)); };
   for (const [tool, column] of Object.entries(checks.columns) as [HarnessId, ColumnCheck][]) column.asked = still(tool, column.asked);
@@ -467,8 +469,11 @@ export const shellLine = (binary: string, args: string[]) => [binary, ...args].m
 /**
  * Where Central Knot starts each tool's sign-in on a click, by platform (process.platform's names), said here alone; elsewhere,
  * and in every other tool, the cell keeps its Copy (or in-session help). Codex, Pi, OpenCode and Claude Code open the browser
- * themselves; Copilot CLI runs its headless OAuth flow on Linux actual homes when check-capable (canCheckSignin) and Central Knot
- * opens the returned URL directly in main. None on Windows.
+ * themselves: Codex (measured on Linux, Codex 0.172.0; offered on macOS too, where it is owed a measure before a release); Pi
+ * and OpenCode, on Linux alone (read in their code; who owns the browser they open on macOS isn't measured, and their sign-in
+ * on Linux is owed a measure with a real opener before a release); Claude Code, on Linux alone, in a terminal (measured on
+ * Linux, Claude Code 2.1.332; macOS's `script` isn't). Copilot CLI runs its headless OAuth flow on Linux actual homes when
+ * check-capable (canCheckSignin) and Central Knot opens the returned sign-in URL directly in main. None on Windows.
  */
 const STARTS_SIGNIN: Partial<Record<HarnessId, (platform: string) => boolean>> = {
   'claude-cli': platform => platform === 'linux', 'copilot-cli': platform => platform === 'linux', 'codex-cli': platform => platform !== 'win32', 'pi-cli': platform => platform === 'linux', 'opencode-cli': platform => platform === 'linux',
@@ -539,8 +544,9 @@ function endWords(tool: HarnessId, end: FailedSigninEnd): string {
 }
 /**
  * A cell as the page shows it, and whether it needs him: a sign-in under way there (Stop); else the newest that ended and still
- * shows there (SigninRun says which: Signed in, with its time when not already shown in the head; else what happened, Try again and either the terminal command to copy or Copilot's in-session help); else its
- * column's answer (cellSays), whose need of a sign-in offers Sign in where `offers`.
+ * shows there (SigninRun says which: Signed in, with its time when not already shown in the head; else what happened, Try again
+ * where offered and either the terminal command to copy or Copilot's in-session help); else its column's answer (cellSays),
+ * whose need of a sign-in offers Sign in where `offers`.
  */
 export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean): CellSays {
   if (signinWaits(checks, tool, row)) {
@@ -553,7 +559,7 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
   }
   const said = cellSays(tool, row, answerFor(checks, tool, row), checkable), cell = row.cells[tool]!, began = checks.columns[tool]?.began;
   const run = checks.signins?.[signinKey(tool, row.id)];
-  if (!checkable || !run?.end || 'fallback' in run.end || run.gone || run.copy !== cellKey(row, cell) || (began && began > run.at!)) {
+  if (!checkable || !run?.end || run.stale || 'fallback' in run.end || run.gone || run.copy !== cellKey(row, cell) || (began && began > run.at!)) {
     return (said.command || (tool === 'copilot-cli' && said.need)) && offers
       ? { words: said.words, tone: said.tone, act: { label: 'Sign in', ...(said.command ? { runs: said.command } : {}) }, heed: true, need: true } : said;
   }
@@ -562,12 +568,13 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
     const head = hidden ? undefined : ownTime(checks, tool) ?? (checks.all && timeOrDay(checks.all));
     return { words: SAID['signed-in'], ...(when === head ? {} : { when }), need: false };
   }
-  // The port's cell has nothing to copy: its command run in a terminal meets the same port; Copilot's shows its in-session command.
+  // The port's cell has nothing to copy: its command run in a terminal meets the same port; Copilot's shows its in-session command and gates Try again on `offers`.
   const command = signInCommand(tool, cell.name!), why = endWhy(tool, run.end);
   const line = !command ? IN_SESSION[tool]?.retry?.(cell.name!) : undefined;
   return {
     words: endWords(tool, run.end), tone: 'warning', ...(why ? { why } : {}), ...(line ? { line } : {}),
     ...(command && !('portInUse' in run.end) ? { command } : {}),
-    act: { label: 'Try again', ...(command ? { runs: command } : {}) }, heed: true, need: true,
+    ...(command || offers ? { act: { label: 'Try again', ...(command ? { runs: command } : {}) } } : {}),
+    heed: true, need: true,
   };
 }

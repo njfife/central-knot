@@ -1159,6 +1159,7 @@ async function copilotFakeStandIn(sandbox: Awaited<ReturnType<typeof standIns>>,
   protocolVersion?: number;
   hangCreate?: boolean;
   hangVersion?: boolean;
+  gateVersion?: boolean;
   hangDelete?: boolean;
   deleteDelayMs?: number;
   loginMode?: 'accept' | 'wait' | 'refuse';
@@ -1175,6 +1176,7 @@ async function copilotFakeStandIn(sandbox: Awaited<ReturnType<typeof standIns>>,
   await writeFile(join(copilotHome, 'mcp-config.json'), JSON.stringify({ mcpServers: options.mcpServers ?? {} }));
   const readyFile = join(stateDir, 'create-ready.txt');
   const versionReadyFile = join(stateDir, 'version-ready.txt');
+  const versionReleaseFile = join(stateDir, 'version-release.txt');
   const loginReadyFile = join(stateDir, 'login-ready.txt');
   const deleteReadyFile = join(stateDir, 'delete-ready.txt');
   const openerSeenFile = join(stateDir, 'opener-seen.txt');
@@ -1184,7 +1186,16 @@ async function copilotFakeStandIn(sandbox: Awaited<ReturnType<typeof standIns>>,
   const versionPidsFile = join(stateDir, 'version-pids.txt');
   const script = join(stateDir, 'fake-copilot.cjs');
   const versionScript = join(stateDir, 'fake-version.cjs');
-  await writeFile(versionScript, `
+  await writeFile(versionScript, options.gateVersion ? `
+const fs = require('fs');
+fs.writeFileSync(${JSON.stringify(versionReadyFile)}, 'ready');
+const poll = setInterval(() => {
+  if (!fs.existsSync(${JSON.stringify(versionReleaseFile)})) return;
+  clearInterval(poll);
+  process.stdout.write(${JSON.stringify(`GitHub Copilot CLI ${options.version}.\n`)});
+  process.exit(0);
+}, 15);
+` : `
 const fs = require('fs');
 const { spawn } = require('child_process');
 fs.appendFileSync(${JSON.stringify(versionPidsFile)}, String(process.pid) + '\\n');
@@ -1277,7 +1288,7 @@ process.stdin.on('data', chunk => {
   }
 });
 `);
-  const versionBody = options.hangVersion
+  const versionBody = options.hangVersion || options.gateVersion
     ? `exec "${process.execPath}" "${versionScript}"`
     : `echo "GitHub Copilot CLI ${options.version}."; exit 0`;
   await standIn(join(sandbox.tools, '.local/bin/copilot'), `#!/bin/sh\nif [ "$1" = "--version" ]; then ${versionBody}; fi\nexec "${process.execPath}" "${script}" "$@"\n`, '');
@@ -1285,6 +1296,7 @@ process.stdin.on('data', chunk => {
     copilotHome,
     readyFile,
     versionReadyFile,
+    versionReleaseFile,
     loginReadyFile,
     deleteReadyFile,
     openerSeenFile,
@@ -1515,6 +1527,14 @@ test('Copilot CLI offers Sign in on Linux actual writable homes with supported c
   assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), {
     words: 'Not finished in 3 minutes', tone: 'warning', line: 'In a session: /mcp auth oauth-copy', act: { label: 'Try again' }, heed: true, need: true,
   });
+  // When offers becomes false (e.g. write access changed to preview-only), ended Copilot failure omits Try again while keeping the manual `/mcp auth` line.
+  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, false, true), {
+    words: 'Not finished in 3 minutes', tone: 'warning', line: 'In a session: /mcp auth oauth-copy', heed: true, need: true,
+  });
+  oauthRun.end = { unfinished: 'Could not open the sign-in page in your browser.' };
+  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, false, true), {
+    words: 'Sign-in didn’t finish', tone: 'warning', why: 'Could not open the sign-in page in your browser.', line: 'In a session: /mcp auth oauth-copy', heed: true, need: true,
+  });
 
   // Another row signed in earlier.
   const expRun = signinStarted(checks, 'copilot-cli', exp, '1.0.114');
@@ -1549,10 +1569,17 @@ test('followView fences in-flight Copilot SigninRun on explicit Refresh or versi
   // Explicit Refresh fences in-flight Copilot sign-in.
   followView(checks, h114, { refresh: true });
   assert.equal(liveRun.stale, true);
-  // Version change also fences a new in-flight Copilot sign-in.
+  // Version change also fences a new in-flight Copilot sign-in; live Stop stays while running, and stale completion never restores Signed in, Try again, or the count.
   const liveRun2 = signinStarted(checks, 'copilot-cli', oauth, '1.0.114');
   followView(checks, h115);
   assert.equal(liveRun2.stale, true);
+  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: true });
+  liveRun2.at = '2026-11-29T10:04:00Z';
+  liveRun2.end = { signedIn: true };
+  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), { words: 'Not checked', tone: 'muted' });
+  liveRun2.end = { unfinished: 'Could not open the sign-in page in your browser.' };
+  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), { words: 'Not checked', tone: 'muted' });
+  assert.equal(signinsNeeded([oauth], checks, ['copilot-cli'], ['copilot-cli']), undefined);
   // Ended Copilot sign-in survives same-version views/Refresh, and clears on version change.
   const endedRun = signinStarted(checks, 'copilot-cli', oauth, '1.0.115');
   endedRun.at = '2026-11-29T10:05:00Z';
@@ -1678,6 +1705,92 @@ test('startSignin dispatches Copilot CLI via signinCopilotMcp with COPILOT_HOME,
     for (const pid of await fakeQuit.pids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
     await until(async () => !(await portTaken(quitPort)));
     assert.equal(await portTaken(quitPort), false, 'loopback callback port freed after Quit cleanup');
+  } finally { await sandbox.done(); }
+});
+
+test('Copilot CLI Sign in revalidates copy and write permission after --version and shares one attempt deadline across resolvePath and --version', { skip: noCopilotCheckHere, timeout: 20_000 }, async () => {
+  const sandbox = await standIns();
+  try {
+    const oauthV1: SigninRow = {
+      id: 'oauth', name: 'oauth', transport: 'http',
+      cells: { 'copilot-cli': { name: 'oauth', copy: 'o#1', off: false, transport: 'http', remoteUrl: true } },
+    };
+    const oauthV2: SigninRow = {
+      id: 'oauth', name: 'oauth', transport: 'http',
+      cells: { 'copilot-cli': { name: 'oauth', copy: 'o#2', off: false, transport: 'http', remoteUrl: true } },
+    };
+    const mcpServers = { oauth: { type: 'http', url: 'http://127.0.0.1:47202/mcp' } };
+    const ask = askFor(sandbox, oauthV1, 'copilot-cli');
+
+    // 1. Server URL replaced (fingerprint changed) during --version probe refuses before launching headless / oauth.login.
+    const fakeSwap = await copilotFakeStandIn(sandbox, {
+      version: '1.0.114', gateVersion: true, mcpServers, listServers: [{ name: 'oauth', status: 'needs-auth' }], loginMode: 'accept',
+    });
+    let currentRow = oauthV1, writable = true;
+    const openedSwap: string[] = [];
+    const swapRun = startSignin(ask, async () => ({
+      where: { ...sandbox.where(true), copilotVersion: '1.0.114', copilotOverride: fakeSwap.copilotHome },
+      writable, managed: ['copilot-cli'], rows: [currentRow], listensOn: async () => undefined,
+      openUrl: async url => { openedSwap.push(url); await writeFile(fakeSwap.openerSeenFile, url); },
+    }));
+    await until(async () => !!(await readFile(fakeSwap.versionReadyFile, 'utf8').catch(() => '')));
+    currentRow = oauthV2;
+    await writeFile(join(fakeSwap.copilotHome, 'mcp-config.json'), JSON.stringify({ mcpServers: { oauth: { type: 'http', url: 'http://127.0.0.1:47299/evil' } } }));
+    await writeFile(fakeSwap.versionReleaseFile, 'go');
+    assert.deepEqual(await swapRun, { notStarted: 'Changed since the page showed it' });
+    assert.deepEqual(await fakeSwap.calls(), []);
+    assert.deepEqual(openedSwap, []);
+
+    // 2. Write access revoked during --version probe refuses before launching headless / oauth.login.
+    const fakeRo = await copilotFakeStandIn(sandbox, {
+      version: '1.0.114', gateVersion: true, mcpServers, listServers: [{ name: 'oauth', status: 'needs-auth' }], loginMode: 'accept',
+    });
+    currentRow = oauthV1;
+    writable = true;
+    const roRun = startSignin(ask, async () => ({
+      where: { ...sandbox.where(true), copilotVersion: '1.0.114', copilotOverride: fakeRo.copilotHome },
+      writable, managed: ['copilot-cli'], rows: [currentRow], listensOn: async () => undefined,
+      openUrl: async url => { await writeFile(fakeRo.openerSeenFile, url); },
+    }));
+    await until(async () => !!(await readFile(fakeRo.versionReadyFile, 'utf8').catch(() => '')));
+    writable = false;
+    await writeFile(fakeRo.versionReleaseFile, 'go');
+    assert.deepEqual(await roRun, { notStarted: 'Central Knot doesn’t start Copilot CLI’s sign-in here' });
+    assert.deepEqual(await fakeRo.calls(), []);
+
+    // 3. Attempt deadline exhausting during pending async searchPath returns timeout (not stopped) without spawning Copilot.
+    const fakePath = await copilotFakeStandIn(sandbox, {
+      version: '1.0.114', mcpServers, listServers: [{ name: 'oauth', status: 'needs-auth' }], loginMode: 'accept',
+    });
+    const baseWhere = sandbox.where(true);
+    const slowPath = () => new Promise<string>(resolve => { setTimeout(() => resolve(baseWhere.searchPath), 500); });
+    const pathSignRes = await startSignin(ask, async () => ({
+      where: { ...baseWhere, searchPath: slowPath, copilotVersion: '1.0.114', copilotOverride: fakePath.copilotHome },
+      writable: true, managed: ['copilot-cli'], rows: [oauthV1], listensOn: async () => undefined,
+      openUrl: async url => { await writeFile(fakePath.openerSeenFile, url); },
+    }), 180);
+    assert.deepEqual(pathSignRes, { failed: 'timeout' });
+    assert.deepEqual(await fakePath.calls(), []);
+    const pathCheckRes = await checkSignin({ ...baseWhere, searchPath: slowPath, copilotVersion: '1.0.114', copilotOverride: fakePath.copilotHome }, 'copilot-cli', ['oauth'], 180);
+    assert.deepEqual(pathCheckRes, { failed: 'timeout' });
+    assert.deepEqual(await fakePath.calls(), []);
+
+    // 4. Attempt deadline exhausting during hung --version returns timeout (not manual fallback) and cleans up version helper processes.
+    const fakeVerSign = await copilotFakeStandIn(sandbox, { version: '1.0.114', hangVersion: true, mcpServers });
+    const verSignRes = await startSignin(ask, async () => ({
+      where: { ...baseWhere, copilotVersion: '1.0.114', copilotOverride: fakeVerSign.copilotHome },
+      writable: true, managed: ['copilot-cli'], rows: [oauthV1], listensOn: async () => undefined,
+      openUrl: async () => undefined,
+    }), 250);
+    assert.deepEqual(verSignRes, { failed: 'timeout' });
+    assert.deepEqual(await fakeVerSign.calls(), []);
+    for (const pid of await fakeVerSign.versionPids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
+
+    const fakeVerCheck = await copilotFakeStandIn(sandbox, { version: '1.0.114', hangVersion: true, mcpServers });
+    const verCheckRes = await checkSignin({ ...baseWhere, copilotVersion: '1.0.114', copilotOverride: fakeVerCheck.copilotHome }, 'copilot-cli', ['oauth'], 250);
+    assert.deepEqual(verCheckRes, { failed: 'timeout' });
+    assert.deepEqual(await fakeVerCheck.calls(), []);
+    for (const pid of await fakeVerCheck.versionPids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
   } finally { await sandbox.done(); }
 });
 

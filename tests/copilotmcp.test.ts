@@ -116,6 +116,7 @@ interface FakeScenario {
   deleteMode?: 'ok' | 'error' | 'hang';
   deleteErrorText?: string;
   loginMode?: 'ok' | 'rpc-error' | 'invalid-url' | 'hang';
+  loginReplyDelayMs?: number;
   loginUrl?: string;
   loginErrorText?: string;
   listenLoopback?: boolean;
@@ -251,15 +252,19 @@ process.stdin.on('data', (chunk) => {
           setTimeout(() => process.exit(1), scenario.eofAfterLoginMs);
         }
       };
-      if (scenario.listenLoopback) {
-        callbackServer = net.createServer().listen(0, '127.0.0.1', () => {
-          const port = callbackServer.address().port;
-          fs.writeFileSync(loopbackPortPath, String(port));
-          finishLogin((scenario.loginUrl ?? 'http://127.0.0.1:PORT/oauth?state=ok').replace('PORT', String(port)));
-        });
-      } else {
-        finishLogin(scenario.loginMode === 'invalid-url' ? (scenario.loginUrl ?? 'file:///etc/passwd') : (scenario.loginUrl ?? 'http://127.0.0.1:44444/oauth?state=ok'));
-      }
+      const sendLoginReply = () => {
+        if (scenario.listenLoopback) {
+          callbackServer = net.createServer().listen(0, '127.0.0.1', () => {
+            const port = callbackServer.address().port;
+            fs.writeFileSync(loopbackPortPath, String(port));
+            finishLogin((scenario.loginUrl ?? 'http://127.0.0.1:PORT/oauth?state=ok').replace('PORT', String(port)));
+          });
+        } else {
+          finishLogin(scenario.loginMode === 'invalid-url' ? (scenario.loginUrl ?? 'file:///etc/passwd') : (scenario.loginUrl ?? 'http://127.0.0.1:44444/oauth?state=ok'));
+        }
+      };
+      if (scenario.loginReplyDelayMs > 0) setTimeout(sendLoginReply, scenario.loginReplyDelayMs);
+      else sendLoginReply();
     } else if (msg.method === 'session.delete') {
       if (scenario.signalDeleteCalled) fs.writeFileSync(deleteCalledPath, 'called');
       if (scenario.deleteMode === 'hang') {
@@ -987,4 +992,101 @@ test('signinCopilotMcp handles browser denial timeout, Stop during create, Stop 
     assert.equal(await portFree(port), true, 'callback port rebound after hanging delete cleanup');
     assert.equal(await readFile(join(sbDelHang.copilotHome, 'mcp-config.json'), 'utf8'), beforeMcp);
   } finally { await sbDelHang.cleanup(); }
+});
+
+test('signinCopilotMcp settles pending oauth.login promptly on matched early failed event and never invokes openUrl', { timeout: 15_000 }, async () => {
+  // 1. Matched failed event before a withheld oauth.login reply settles promptly (not timeout) without calling openUrl.
+  const sbHang = await makeSandbox({
+    sessionId: 'sid-fail-hang',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginMode: 'hang',
+    eventsBeforeLoginReply: [{ nested: true, sessionId: 'sid-fail-hang', serverName: 'docs', status: 'failed', error: 'oauth denied' }],
+  }, { mcp: oneRemote });
+  try {
+    const opened: string[] = [], startAt = Date.now();
+    const res = await signinCopilotMcp({
+      home: sbHang.home, version: '1.0.116', serverName: 'docs', binary: sbHang.binary, env: sbHang.env,
+      limitMs: 3000, openUrl: async url => { opened.push(url); },
+    });
+    assert.ok(Date.now() - startAt < 2000, 'settled promptly instead of waiting for limitMs');
+    assert.ok('unfinished' in res, `expected unfinished, got ${JSON.stringify(res)}`);
+    assert.deepEqual(opened, []);
+    const deletes = (await sbHang.calls()).filter(e => e.method === 'session.delete');
+    assert.deepEqual(deletes.map(d => d.params), [{ sessionId: 'sid-fail-hang' }]);
+  } finally { await sbHang.cleanup(); }
+
+  // 2. Matched failed event followed by a delayed valid oauth.login reply settles without ever calling openUrl.
+  const sbDelayed = await makeSandbox({
+    sessionId: 'sid-fail-delayed',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginReplyDelayMs: 60,
+    loginUrl: 'https://auth.example.com/oauth?state=delayed',
+    eventsBeforeLoginReply: [{ nested: true, sessionId: 'sid-fail-delayed', serverName: 'docs', status: 'failed', error: 'oauth denied' }],
+  }, { mcp: oneRemote });
+  try {
+    const opened: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbDelayed.home, version: '1.0.116', serverName: 'docs', binary: sbDelayed.binary, env: sbDelayed.env,
+      openUrl: async url => { opened.push(url); },
+    });
+    assert.ok('unfinished' in res);
+    assert.deepEqual(opened, []);
+  } finally { await sbDelayed.cleanup(); }
+
+  // 3. Matched failed event immediately preceding a valid oauth.login reply in the same turn never invokes openUrl.
+  const sbImmediate = await makeSandbox({
+    sessionId: 'sid-fail-immediate',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginUrl: 'https://auth.example.com/oauth?state=immediate',
+    eventsBeforeLoginReply: [{ nested: true, sessionId: 'sid-fail-immediate', serverName: 'docs', status: 'failed', error: 'oauth denied' }],
+  }, { mcp: oneRemote });
+  try {
+    const opened: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbImmediate.home, version: '1.0.116', serverName: 'docs', binary: sbImmediate.binary, env: sbImmediate.env,
+      openUrl: async url => { opened.push(url); },
+    });
+    assert.ok('unfinished' in res);
+    assert.deepEqual(opened, []);
+  } finally { await sbImmediate.cleanup(); }
+});
+
+test('checkCopilotMcp subscribes before session.mcp.list so >1024 buffered pending events do not drop coalesced live connected', { timeout: 15_000 }, async () => {
+  const sb = await makeSandbox({
+    sessionId: 'sid-flood',
+    coalescedWithCreate: Array.from({ length: 1024 }, () => ({ nested: true, sessionId: 'sid-flood', serverName: 'docs', status: 'pending' })),
+    listServers: [{ name: 'docs', status: 'pending' }],
+    coalescedWithList: [{ nested: true, sessionId: 'sid-flood', serverName: 'docs', status: 'connected' }],
+  }, { mcp: oneRemote });
+  try {
+    const res = await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, settleMs: 150 });
+    assert.deepEqual(res, { servers: { docs: { is: 'connected' } } });
+  } finally { await sb.cleanup(); }
+});
+
+test('signinCopilotMcp live-only subscription ignores creation-time replay, wrong-session and wrong-server connected events when no live connected arrives', { timeout: 15_000 }, async () => {
+  const mcp = {
+    mcpServers: {
+      docs: { type: 'http', url: 'http://127.0.0.1:47201/mcp' },
+      otherRemote: { type: 'http', url: 'http://127.0.0.1:47202/mcp' },
+    },
+  };
+  const sb = await makeSandbox({
+    sessionId: 'sid-live-only',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    coalescedWithCreate: [{ nested: true, sessionId: 'sid-live-only', serverName: 'docs', status: 'connected' }],
+    eventsOnLogin: [
+      { delayMs: 10, nested: true, sessionId: 'other-session', serverName: 'docs', status: 'connected' },
+      { delayMs: 15, nested: false, sessionId: 'sid-live-only', serverName: 'otherRemote', status: 'connected' },
+      { delayMs: 20, nested: true, sessionId: 'sid-live-only', serverName: 'docs', status: 'needs-auth' },
+    ],
+  }, { mcp });
+  try {
+    const res = await signinCopilotMcp({
+      home: sb.home, version: '1.0.116', serverName: 'docs', binary: sb.binary, env: sb.env,
+      limitMs: 250, openUrl: async () => undefined,
+    });
+    assert.equal('signedIn' in res, false);
+    assert.deepEqual(res, { failed: 'timeout' });
+  } finally { await sb.cleanup(); }
 });
