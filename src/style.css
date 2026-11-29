@@ -1308,8 +1308,13 @@ span.ins-confirm { margin-top: 0; }
 .info-box-files strong { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--ink); }
 
 /* ---------- History ---------- */
-/* History's own Keep control (settingspage.ts historyWindowControl): sits above the list, empty state or no-managed state, sharing Settings' warning and outcomes. */
+/* History's top toolbar (Find by name, count, Keep history for) and Keep control above empty/no-managed states (settingspage.ts historyWindowControl). */
 .history-keep { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px var(--pad-end) 4px 16px; }
+.history-toolbar { padding: 6px 16px; }
+.history-toolbar > .history-keep-bar { display: flex; align-items: center; gap: 12px; width: 100%; }
+.history-toolbar .find { flex: 0 1 280px; min-width: 140px; }
+.history-toolbar .history-keep-row { margin-left: auto; flex: none; }
+.history-toolbar .result-count { font-size: 12.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .history-keep-row { display: inline-flex; align-items: center; gap: 8px; }
 .history-keep-label { font-size: 12.5px; font-weight: 500; color: var(--ink-soft); }
 .history-keep > .setting-message, .history-keep > .setting-confirm { margin-top: 0; }

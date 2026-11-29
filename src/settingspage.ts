@@ -298,12 +298,13 @@ const historySelect = (labelId: string): HTMLElement => h('span.select', {},
   icon('chevrons-up-down', 14));
 const historyNotice = (): RowMessage | undefined => (updatingHistory ? { text: 'Updating History…', tone: 'progress' } : undefined);
 
-/** History's own time control ("Keep history for [30 days ▾]"), sharing Settings' label, choices, warning, save and outcomes. */
-export function historyWindowControl(): HTMLElement {
+/** History's own time control ("Keep history for [30 days ▾]"), sharing Settings' label, choices, warning, save and outcomes; with `lead`, forms History's top toolbar. */
+export function historyWindowControl(...lead: Child[]): HTMLElement {
   const message = messages.get('history');
   const notice = historyNotice();
-  return h('div.history-keep', { id: 'history-keep' },
-    h('div.history-keep-row', {}, h('label.history-keep-label', { id: 'history-keep-label', for: 'history-days' }, HISTORY_KEEP_LABEL), historySelect('history-keep-label')),
+  const row = h('div.history-keep-row', {}, h('label.history-keep-label', { id: 'history-keep-label', for: 'history-days' }, HISTORY_KEEP_LABEL), historySelect('history-keep-label'));
+  return h(`div.history-keep${lead.length ? '.toolbar.history-toolbar' : ''}`, { id: 'history-keep' },
+    lead.length ? h('div.history-keep-bar', {}, ...lead, row) : row,
     message && messageLine(message, { id: 'setting-history-message' }),
     notice && messageLine(notice, { id: 'setting-history-notice', announce: true }),
     shortening && shortenConfirmation(shortening));

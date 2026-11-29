@@ -19713,10 +19713,8 @@ async function libraryFlow() {
     [farOpen860.inBands, farOpen860.scrollTop === farScrollBefore, farOpen860.preScrolls, farOpen860.rowsInSight >= 3, await o.run(CUT_OFF)],
     [true, true, true, true, []]);
   await historyShot('hh5-far-down-open-860-light', 'light');
-  // Expanding Reload steps while a long band file panel is open refits the panel instead of squeezing the list; collapsing restores it.
-  await o.run(`document.getElementById('outcome-reloads-toggle').focus()`);
-  await pressEnter(o);
-  const reloadOpen860 = await o.run(`(() => {
+  // Expanding Reload steps at 860 (where the pinned toolbar already clamps the long band file to the 120 px floor) keeps the floor, scroll, focus, and clips nothing; collapsing restores it.
+  const bandBoxMetrics = () => o.run(`(() => {
     const band = document.querySelector('[data-outcome]'), panel = document.getElementById('file-panel-history');
     const box = panel?.querySelector('.file-open-box'), scroll = document.getElementById('history-scroll');
     const sRect = scroll.getBoundingClientRect();
@@ -19735,30 +19733,38 @@ async function libraryFlow() {
       rowsInSight,
     };
   })()`);
-  const bandGrow = reloadOpen860.bandH - farOpen860.bandH;
-  check('expanding Reload steps while a long band file is open shrinks the panel to preserve list room',
-    reloadOpen860.panelH < farOpen860.panelH - 10 && reloadOpen860.scrollH >= farOpen860.scrollH - bandGrow + 10,
-    JSON.stringify({ before: { bandH: farOpen860.bandH, panelH: farOpen860.panelH, scrollH: farOpen860.scrollH }, after: reloadOpen860 }));
-  same('expanding Reload steps keeps the panel floor, list scroll, focus on the toggle, and clips nothing',
+  await o.run(`document.getElementById('outcome-reloads-toggle').focus()`);
+  await pressEnter(o);
+  const reloadOpen860 = await bandBoxMetrics();
+  same('at 860, expanding Reload steps keeps the 120 px panel floor, list scroll, focus on the toggle, and clips nothing',
     [reloadOpen860.open, reloadOpen860.focus, reloadOpen860.boxH >= 118, reloadOpen860.scrollTop === farScrollBefore, reloadOpen860.rowsInSight >= 2, await o.run(CUT_OFF)],
     [true, 'outcome-reloads-toggle', true, true, true, []]);
   await pressEnter(o);
-  const reloadClosed860 = await o.run(`(() => {
-    const panel = document.getElementById('file-panel-history'), scroll = document.getElementById('history-scroll');
-    return {
-      open: !!document.getElementById('outcome-reloads-fold')?.open,
-      focus: document.activeElement?.id ?? '',
-      panelH: Math.round(panel?.getBoundingClientRect().height ?? 0),
-      scrollH: Math.round(scroll?.getBoundingClientRect().height ?? 0),
-    };
-  })()`);
-  same('collapsing Reload steps restores the open band file panel height and keeps focus on the toggle',
+  const reloadClosed860 = await bandBoxMetrics();
+  same('at 860, collapsing Reload steps restores the open band file panel height and keeps focus on the toggle',
     [reloadClosed860.open, reloadClosed860.focus, Math.abs(reloadClosed860.panelH - farOpen860.panelH) <= 2, Math.abs(reloadClosed860.scrollH - farOpen860.scrollH) <= 2, await o.run(CUT_OFF)],
     [false, 'outcome-reloads-toggle', true, true, []]);
   await sizeTo(o, 1316, 819);
   await sidebarOpen();
   same('at 1316, History with band panel open from far down clips nothing', await o.run(CUT_OFF), []);
   await historyShot('hh5-far-down-open-1316-dark', 'dark');
+  // At 1316 (above the 120 px floor), expanding Reload steps actively refits the panel to preserve list room; collapsing restores it.
+  const farOpen1316 = await bandBoxMetrics();
+  await o.run(`document.getElementById('outcome-reloads-toggle').focus()`);
+  await pressEnter(o);
+  const reloadOpen1316 = await bandBoxMetrics();
+  const bandGrow1316 = reloadOpen1316.bandH - farOpen1316.bandH;
+  check('at 1316, expanding Reload steps while a long band file is open shrinks the panel to preserve list room',
+    reloadOpen1316.panelH < farOpen1316.panelH - 20 && reloadOpen1316.scrollH >= farOpen1316.scrollH - bandGrow1316 + 20,
+    JSON.stringify({ before: farOpen1316, after: reloadOpen1316 }));
+  same('at 1316, expanding Reload steps keeps the panel floor, focus on the toggle, and clips nothing',
+    [reloadOpen1316.open, reloadOpen1316.focus, reloadOpen1316.boxH >= 118, await o.run(CUT_OFF)],
+    [true, 'outcome-reloads-toggle', true, []]);
+  await pressEnter(o);
+  const reloadClosed1316 = await bandBoxMetrics();
+  same('at 1316, collapsing Reload steps restores the open band file panel height and keeps focus on the toggle',
+    [reloadClosed1316.open, reloadClosed1316.focus, Math.abs(reloadClosed1316.panelH - farOpen1316.panelH) <= 2, Math.abs(reloadClosed1316.scrollH - farOpen1316.scrollH) <= 2, await o.run(CUT_OFF)],
+    [false, 'outcome-reloads-toggle', true, true, []]);
   await sizeTo(o, ...SMALLEST);
   await sidebarOpen();
   await o.press('Escape');
@@ -19810,6 +19816,76 @@ async function libraryFlow() {
   const latestUnmanaged = await o.run(`(() => { const row = [...document.querySelectorAll('.history-row')].find(el => el.querySelector('.history-what strong')?.textContent === 'bench-runner'); return { about: row?.querySelector('.history-about')?.textContent?.trim(), act: row?.querySelector('.history-actions button')?.textContent?.trim() }; })()`);
   same('with OpenCode not managed, History entry omits OpenCode reads it too',
     [latestUnmanaged.about, latestUnmanaged.act], ['Turned on in Claude Code; kept out of every other tool.', 'Undo']);
+  // History Find bar: Find at left, Keep history for at right on one row at 860 (sidebar open) and 1316, staying pinned while
+  // the list scrolls; narrows live, Escape/Clear/Clear Find keep focus in the box, leaving History clears it; shots at 860 light and 1316 dark.
+  const hFind = async text => { await o.run(`(() => { const i = document.getElementById('history-find'); i.focus(); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await o.settle(); };
+  const barFit = () => o.run(`(() => {
+    const bar = document.querySelector('.history-toolbar'), box = bar?.querySelector('.find')?.getBoundingClientRect();
+    const keep = bar?.querySelector('.history-keep-row')?.getBoundingClientRect(), cnt = bar?.querySelector('#history-find-count')?.getBoundingClientRect();
+    const br = bar?.getBoundingClientRect();
+    return {
+      oneRow: !!(br && box && keep && br.height <= 52 && Math.abs(box.top - keep.top) <= 4 && box.right < keep.left),
+      countInline: !cnt || (!!box && !!keep && cnt.left >= box.right && cnt.right <= keep.left && Math.abs(cnt.top + cnt.height / 2 - (box.top + box.height / 2)) <= 4),
+      top: Math.round(br?.top ?? -1),
+      total: document.querySelectorAll('.history-row').length,
+    };
+  })()`);
+  await sizeTo(o, ...SMALLEST);
+  await sidebarOpen();
+  await o.run(`document.getElementById('history-scroll').scrollTop = 0; document.activeElement?.blur?.()`);
+  const bar860 = await barFit();
+  await historyShot('history-find-bar-860-light', 'light');
+  await o.run(`document.getElementById('history-scroll').scrollTop = 260`);
+  const scrolled860 = await o.run(`({ scrollTop: document.getElementById('history-scroll').scrollTop, top: Math.round(document.querySelector('.history-toolbar').getBoundingClientRect().top) })`);
+  await historyShot('history-find-scrolled-860-light', 'light');
+  same('at 860 with sidebar open, History Find and Keep sit on one row, nothing cut off, and stay pinned while the list scrolls',
+    [bar860.oneRow, await o.run(`document.getElementById('history-find')?.placeholder`), scrolled860.scrollTop > 0, scrolled860.top === bar860.top, await o.run(CUT_OFF)],
+    [true, 'Find by item name', true, true, []]);
+  await hFind('legacy');
+  const narrowed860 = await barFit();
+  const legacyNames = await o.all('.history-row .history-what strong', 'e.textContent');
+  same('at 860, History Find narrows to legacy rows with inline count and nothing cut off',
+    [narrowed860.oneRow, narrowed860.countInline, legacyNames.length > 0 && legacyNames.length < bar860.total && legacyNames.every(n => /legacy/i.test(n)),
+      await o.text('#history-find-count'), await o.run(CUT_OFF)],
+    [true, true, true, `${legacyNames.length} of ${bar860.total}`, []]);
+  await historyShot('history-find-narrowed-860-light', 'light');
+  await o.run(`document.getElementById('history-find').focus()`);
+  await o.press('Escape');
+  await o.settle();
+  const afterEsc = [await o.run(`document.getElementById('history-find')?.value`), (await barFit()).total, await o.run(`document.activeElement?.id`)];
+  await hFind('legacy');
+  await o.click('#history-find-clear');
+  const afterClear = [await o.run(`document.getElementById('history-find')?.value`), (await barFit()).total, await o.run(`document.activeElement?.id`)];
+  await hFind('zzz');
+  const empty860 = await barFit();
+  same('at 860, Escape and Clear restore the list and keep focus in Find, and zzz shows Nothing matches with Clear Find without clipping',
+    [afterEsc, afterClear, empty860.oneRow, empty860.countInline, await o.text('.empty-title'), await o.text('#history-find-clear-empty'), await o.run(CUT_OFF)],
+    [['', bar860.total, 'history-find'], ['', bar860.total, 'history-find'], true, true, 'Nothing matches', 'Clear Find', []]);
+  await historyShot('history-find-empty-860-light', 'light');
+  await o.click('#history-find-clear-empty');
+  same('Clear Find restores the list and focuses Find', [await o.run(`document.getElementById('history-find')?.value`), (await barFit()).total, await o.run(`document.activeElement?.id`)],
+    ['', bar860.total, 'history-find']);
+  await hFind('legacy');
+  await o.click('#nav-overview');
+  await o.click('#nav-history');
+  await until(() => o.exists('#history-find'));
+  same('leaving History and returning clears Find', [await o.run(`document.getElementById('history-find')?.value`), (await barFit()).total], ['', bar860.total]);
+  await sizeTo(o, 1316, 819);
+  await sidebarOpen();
+  await o.run(`document.getElementById('history-scroll').scrollTop = 0; document.activeElement?.blur?.()`);
+  const bar1316 = await barFit();
+  await historyShot('history-find-bar-1316-dark', 'dark');
+  await hFind('legacy');
+  const narrowed1316 = await barFit();
+  await historyShot('history-find-narrowed-1316-dark', 'dark');
+  await hFind('zzz');
+  const empty1316 = await barFit();
+  await historyShot('history-find-empty-1316-dark', 'dark');
+  same('at 1316 with sidebar open, History Find bar, narrowed list and Nothing matches stay on one row without clipping',
+    [bar1316.oneRow, narrowed1316.oneRow, narrowed1316.countInline, empty1316.oneRow, empty1316.countInline, await o.run(CUT_OFF)],
+    [true, true, true, true, true, []]);
+  await o.click('#history-find-clear-empty');
+  await fullSize(o);
   same('no page errors, 14a Off row one-tool checks', o.pageErrors, []);
   await o.quit();
 }

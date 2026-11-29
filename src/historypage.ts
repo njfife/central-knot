@@ -1,6 +1,6 @@
 // History: what Central Knot did, by itself (sync) or on a click (a switch, a profile switch, a Pull, …), newest first, with
 // Undo or Restore where kept content allows (CON-02, DEL-03), a collapsible version list under the row when two or more kept
-// versions can be made current (each with its file mark and Use), and History's Keep control (settingspage.ts historyWindowControl).
+// versions can be made current (each with its file mark and Use), and a top toolbar with Find by item name and Keep (settingspage.ts historyWindowControl).
 // Skills', MCP servers', agents' and Synchronize everything's entries are worded and decided by historyactions.ts; here are
 // profiles', base instructions', Manage switches' and pre-library entries, plus in-place folds for 3+ recorded tool lists (including all tools),
 // and the file mark after the name of an item Central Knot holds, its file opening under that row (historyFiles, fileMark: its
@@ -14,7 +14,7 @@ import { changeWords, entryTurns, NO_PROFILE, undoOffered, undoWords, wholeCount
 import { changePanel, outcomeBand, seeChangeLink } from './matrix.ts';
 import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices, whoseVersion } from './historyactions.ts';
 import { inLibrary, libraryWords } from './libraryrow.ts';
-import { button, emptyState, fold, h, icon, rereadBand, type Child } from './dom.ts';
+import { button, emptyState, findInput, fold, h, icon, rereadBand, type Child } from './dom.ts';
 import { bandMark, itemFile, keptFile, pagePlace, placePanel, versionFile, type FileMark } from './filepanel.ts';
 import type { IconName } from './icons.ts';
 import { askManage, manageLocked, manageQuestion, manageTool, resumeWords } from './managecard.ts';
@@ -22,13 +22,21 @@ import { historyWindowControl } from './settingspage.ts';
 import type { HarnessId, HistoryEvent } from './types.ts';
 
 const who = (tool?: string) => (tool ? toolName(tool) : 'Central Knot');
-/** Folded tool lists (`${event.id}-${index}`) and open version-choice lists (`event.id`) kept across redraws. */
+/** Folded tool lists (`${event.id}-${index}`), open version-choice lists (`event.id`) and Find text kept for the visit. */
 const openToolFolds = new Set<string>();
 const openVersionFolds = new Set<string>();
-/** Clears open History tool folds and version-choice lists on page leave or home switch (app.ts). */
+let find = '';
+/** Clears open History tool folds, version-choice lists and Find text on page leave or home switch (app.ts). */
 export function forgetHistoryFolds() {
   openToolFolds.clear();
   openVersionFolds.clear();
+  find = '';
+}
+function setFind(text: string, focus = false) {
+  find = text;
+  document.getElementById('history-scroll')?.scrollTo?.(0, 0);
+  rerender();
+  if (focus) document.getElementById('history-find')?.focus();
 }
 type ToolFormat = (touched: string[], inHome: string[]) => string;
 interface RowChoice { choice: { tool: HarnessId; tools: HarnessId[]; hash: string }; mark?: FileMark }
@@ -285,7 +293,9 @@ export function historyPage() {
   if (!events) return h('div.page', {}, h('div.toolbar'), h('div.scroll', {}, h('p.empty', {}, state.history.state === 'failed' ? 'History could not be read.' : 'Reading History…')));
   // Each row's marks (its name's and any shown kept versions'), and the one file open at one of them, are worked out before the list is drawn, an empty one too (placePanel).
   const ordered = [...events].reverse();
-  const rows = ordered.map(event => {
+  const needle = find.trim().toLowerCase();
+  const listed = needle ? ordered.filter(event => event.item.toLowerCase().includes(needle)) : ordered;
+  const rows = listed.map(event => {
     const entry = libraryEntry(event);
     const raw = entry ? versionChoices(event, itemOf(event)) : [];
     const showMarks = raw.length === 1 || (raw.length > 1 && openVersionFolds.has(event.id));
@@ -310,14 +320,27 @@ export function historyPage() {
       emptyState('history', 'No changes yet', 'Changes by sync and by you appear here, with Undo.')));
   }
   const bandRowId = showBand ? state.outcome?.undo?.id : undefined;
-  const times = timesApart(ordered.map(event => event.at));
+  const bar = historyWindowControl(
+    h('label.find', {}, icon('search', 16, 'find-glyph'),
+      findInput({ id: 'history-find', label: 'Find in History by name', placeholder: 'Find by item name', value: find, onInput: text => setFind(text), onKeydown: event => {
+        if (event.key !== 'Escape' || !find) return;
+        event.preventDefault();
+        setFind('', true);
+      } }),
+      find ? button({ variant: 'ghost', size: 'micro', icon: 'x', name: 'Clear', id: 'history-find-clear', onclick: () => setFind('', true) }) : null),
+    needle ? h('span.result-count', { id: 'history-find-count' }, `${listed.length} of ${ordered.length}`) : null);
+  const times = timesApart(listed.map(event => event.at));
   const latestManage = (tool: HarnessId) => ordered.find(other => other.kind === 'managing' && other.managing?.tool === tool)?.id;
-  return h('div.page', {}, bands, h('div.scroll', { id: 'history-scroll' }, historyWindowControl(), h('ul.history-list', {}, rows.flatMap(({ event, entry, choices, itemMark, marks }, index) => {
+  const empty = listed.length ? null : emptyState('search-x', 'Nothing matches', `“${find.trim()}”`,
+    button({ variant: 'outline', size: 'small', label: 'Clear Find', id: 'history-find-clear-empty', onclick: () => setFind('', true) }));
+  return h('div.page', {}, bar, bands,
+    h(`div.scroll${empty ? '.history-empty-scroll' : ''}`, { id: 'history-scroll' },
+      empty ?? h('ul.history-list', {}, rows.flatMap(({ event, entry, choices, itemMark, marks }, index) => {
     const about = rowAbout(event, choices.length > 0);
-    const heading = index === 0 || day(ordered[index - 1].at) !== day(event.at) ? h('li.history-day', { role: 'presentation' }, day(event.at)) : null;
+    const heading = index === 0 || day(listed[index - 1].at) !== day(event.at) ? h('li.history-day', { role: 'presentation' }, day(event.at)) : null;
     // The row the standing band describes is tinted like an open-file row; another newest row gets the brief highlight the tables use.
     const bandRow = event.id === bandRowId;
-    const fresh = !bandRow && index === 0 && Date.now() - Date.parse(event.at) < 8000;
+    const fresh = !bandRow && event.id === ordered[0]?.id && Date.now() - Date.parse(event.at) < 8000;
     const managed = event.kind === 'managing' && event.managing && latestManage(event.managing.tool) === event.id ? managingRow(event) : undefined;
     // The row its file is open under holds its panel, after See change's, and is marked as a table's is (.file-anchored).
     const panel = file && marks.includes(file.mark) ? file.panel : null, away = gone(event);
