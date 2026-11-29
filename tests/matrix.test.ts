@@ -12,16 +12,23 @@ import { findById, findNode, installDom, textOf, type FakeNode } from './domstub
 
 let nextRefresh: (() => Promise<HomeView | null>) | undefined;
 let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; rows: { id: string }[] }>) | undefined;
+let drawnTree: FakeNode | undefined;
 const { dispatch } = installDom({
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
   search: (text: string) => (nextSearch ? nextSearch(text) : Promise.resolve({ ready: false, home: '', rows: [] })),
+  skillFoundFile: async (key: string, tool?: string) => ({ files: ['SKILL.md'], text: `${key} skill in ${tool}` }),
+  agentFile: async (_home: string, key: string, tool?: string) => ({ files: [tool === 'codex-cli' ? `${key}.toml` : `${key}.md`], directory: `/home/.${tool}/agents`, text: `${key} agent in ${tool}` }),
+  serverEntry: async (_home: string, key: string, tool?: string) => ({ files: [tool === 'codex-cli' ? 'config.toml' : '.claude.json'], directory: '/home', holder: tool === 'codex-cli' ? 'mcp_servers' : 'mcpServers', text: `{ "server": "${key}", "tool": "${tool}" }` }),
   pluginItemTexts: async (_plugin: string, _market: string, kind: string, name: string) => [{ tool: 'claude-cli', text: kind === 'mcp' ? `{\n  "command": "${name}"\n}` : `Prompt for ${name}.` }],
-});
+}, { byId: id => (drawnTree ? findById(drawnTree, id) ?? null : null) });
+Object.assign(globalThis, { Node: class { static [Symbol.hasInstance](x: unknown) { return !!x && typeof x === 'object' && 'tag' in x; } } });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first, before matrix.ts.
 await import('../src/settingspage.ts');
 const { drawPage, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
+const { openWalkthrough } = await import('../src/firstsetup.ts');
+const { selecting, startSelecting, stopSelecting } = await import('../src/selection.ts');
 const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
 const { market } = await import('../src/pluginstate.ts');
 const app = state;
@@ -1091,6 +1098,162 @@ test('An opened plugin agent row in the Library has no Show its agent file link;
   findById(tree, `open-${skillRowId}`)!.click();
   tree = libraryTable() as unknown as FakeNode;
   assert.equal(textOf(findById(tree, `pfile-${skillRowId}`)), 'Show its SKILL.md');
+});
+
+test('Library copy question card marks open in place without closing the question, handle Escape/Select/row-mark switching, agents/MCP/3-tool shared cards, and walkthrough Skip/Leave', async () => {
+  const settle = () => new Promise(done => setImmediate(done));
+  const three: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const differs = { click: { wait: 'choice' as const, latest: 'h2' }, rule: { wait: 'choice' as const, latest: 'h2' } };
+  const skillFact = makeFact('review', {
+    copies: {
+      'claude-cli': { ...makeCopy('review', 'h1'), directory: '/home/.claude/skills/review' },
+      'copilot-cli': { ...makeCopy('review', 'h1'), directory: '/home/.copilot/skills/review' },
+      'codex-cli': { ...makeCopy('review', 'h2'), directory: '/home/.codex/skills/review' },
+    },
+    folderHashes: { '/home/.claude/skills/review': 'h1', '/home/.copilot/skills/review': 'h1', '/home/.codex/skills/review': 'h2' },
+    takeInAnswers: differs,
+  });
+  const agentFact = makeFact('scout', {
+    copies: {
+      'claude-cli': { hash: 'a1', directory: '/home/.claude/agents/scout.md', rootLabel: '', folder: 'scout', lines: 3, modified: OLD_AT, summary: 'Scout one.', writable: true },
+      'codex-cli': { hash: 'a2', directory: '/home/.codex/agents/scout.toml', rootLabel: '', folder: 'scout', lines: 3, modified: OLD_AT, summary: 'Scout two.', writable: true },
+    },
+    takeInAnswers: differs,
+  });
+  const mcpFact = makeFact('docs', {
+    copies: {
+      'claude-cli': { hash: 'm1', directory: '/home/.claude.json', rootLabel: '', folder: 'docs', lines: 0, modified: '', summary: 'HTTP · https://a.test', writable: true },
+      'codex-cli': { hash: 'm2', directory: '/home/.codex/config.toml', rootLabel: '', folder: 'docs', lines: 0, modified: '', summary: 'HTTP · https://b.test', writable: true },
+    },
+    namedIn: ['claude-cli', 'codex-cli'],
+    takeInAnswers: differs,
+  });
+  const kindBox = (items: LibraryFacts[]) => ({ tools: three, items, library: {}, access: { allowed: true }, gate: { state: 'ready' as const }, problems: [], notices: [], unread: [] });
+  state.home = {
+    home: '/tmp/matrix-copy-q1', label: 'Test', syncOn: true, mode: 'fixture', readId: 1,
+    snapshots: three.map(harness => ({ harness, skills: [{ folder: 'review', directory: `/home/.${harness.split('-')[0]}/skills/review`, realDirectory: `/home/.${harness.split('-')[0]}/skills/review`, rootLabel: `~/.${harness.split('-')[0]}/skills` }] })),
+    sync: { managed: three, present: three, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: false, caughtUp: [] },
+    skills: kindBox([skillFact]), agents: kindBox([agentFact]), mcp: kindBox([mcpFact]),
+    pluginItems: [], profiles: { profiles: [], plugins: [] },
+  } as unknown as HomeView;
+  Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 40, shownWhole: undefined, outcome: undefined });
+  const drawLib = () => { drawnTree = libraryTable() as unknown as FakeNode; return drawnTree; };
+  setRenderer(() => { drawLib(); });
+  openKind('all');
+  drawLib();
+
+  // Worked examples 2 & 5: 3 tools with 2 sharing a copy -> 2 cards; card mark opens in place while question stays open; skill keeps Read both copies; Escape refocuses mark.
+  findById(drawnTree, 'open-skills-review')!.click();
+  const qMarks = findAll(findNode(drawnTree, el => el.classList.contains('compare-block')), el => el.classList.contains('row-file-btn'));
+  assert.deepEqual(qMarks.map(el => el.attrs.id), ['file-skills-review-card-claude-cli', 'file-skills-review-card-codex-cli']);
+  assert.ok(findById(drawnTree, 'diff-skills-review'), 'skill in Library keeps Read both copies');
+  findById(drawnTree, 'file-skills-review-card-codex-cli')!.click();
+  await settle();
+  const qBlock = findNode(drawnTree, el => el.classList.contains('compare-block'));
+  assert.ok(qBlock, 'copy question stays open when a card mark opens');
+  assert.equal(findNode(drawnTree, el => el.classList.contains('file-to-details')), undefined, 'card mark does not replace details');
+  assert.deepEqual([
+    textOf(findNode(qBlock, el => el.classList.contains('file-open-item'))),
+    textOf(findNode(qBlock, el => el.classList.contains('file-open-now'))),
+    !!findNode(qBlock, el => el.tag === 'select'),
+    textOf(findNode(qBlock, el => el.tag === 'pre')),
+  ], ['review', 'Codex’s copy', false, 'review skill in codex-cli']);
+
+  // Switching from card mark to row's own mark closes the question and opens row file with chooser (no item name in ordinary row header); reopening and pressing Escape in Select mode closes file first, then exits Select.
+  findById(drawnTree, 'file-skills-review')!.click();
+  await settle();
+  assert.deepEqual([!!findNode(drawnTree, el => el.classList.contains('compare-block')), !!findNode(drawnTree, el => el.tag === 'select'), findNode(drawnTree, el => el.classList.contains('file-open-item'))], [false, true, undefined]);
+  findById(drawnTree, 'open-skills-review')!.click();
+  startSelecting();
+  drawLib();
+  findById(drawnTree, 'file-skills-review-card-claude-cli')!.click();
+  await settle();
+  assert.ok(findNode(drawnTree, el => el.classList.contains('file-open-box')), 'card mark works in Select mode');
+  dispatch('keydown', { key: 'Escape', target: {} });
+  assert.deepEqual([!!findNode(drawnTree, el => el.classList.contains('file-open-box')), !!findNode(drawnTree, el => el.classList.contains('compare-block')), selecting(), (document.activeElement as unknown as FakeNode | null)?.attrs.id],
+    [false, true, true, 'file-skills-review-card-claude-cli']);
+  dispatch('keydown', { key: 'Escape', target: {} });
+  assert.equal(selecting(), false, 'second Escape ends Select mode');
+  stopSelecting();
+
+  // Worked example 4: agent has card marks and NO parallel inline reader (Read both copies); MCP server has card marks opening its entry.
+  findById(drawnTree, 'open-agents-scout')!.click();
+  assert.equal(findById(drawnTree, 'diff-agents-scout'), undefined, 'agent inline reader link is gone');
+  findById(drawnTree, 'file-agents-scout-card-codex-cli')!.click();
+  await settle();
+  assert.deepEqual([textOf(findNode(drawnTree, el => el.classList.contains('file-open-now'))), textOf(findNode(drawnTree, el => el.tag === 'pre'))],
+    ['Codex’s copy', 'scout agent in codex-cli']);
+  findById(drawnTree, 'open-mcp-docs')!.click();
+  findById(drawnTree, 'file-mcp-docs-card-codex-cli')!.click();
+  await settle();
+  assert.deepEqual([textOf(findNode(drawnTree, el => el.classList.contains('file-open-now'))), textOf(findNode(drawnTree, el => el.tag === 'pre'))],
+    ['Codex’s copy', '{ "server": "docs", "tool": "codex-cli" }']);
+
+  // Worked example 6: walkthrough band has card marks, no Read both copies, opens inside band, and clears on Skip and Leave.
+  openWalkthrough();
+  const walk = () => findById(drawnTree, 'walkthrough');
+  assert.equal(findById(walk(), 'walk-diff-skills-review'), undefined, 'walkthrough omits Read both copies');
+  findById(walk(), 'file-skills-review-walk-codex-cli')!.click();
+  await settle();
+  assert.deepEqual([textOf(findNode(walk(), el => el.classList.contains('file-open-item'))), textOf(findNode(walk(), el => el.tag === 'pre'))],
+    ['review', 'review skill in codex-cli']);
+  findById(walk(), 'walk-skip')!.click();
+  assert.equal(findNode(drawnTree, el => el.classList.contains('file-open-box')), undefined, 'Skip clears open walk file');
+  findById(walk(), 'file-mcp-docs-walk-codex-cli')!.click();
+  await settle();
+  assert.equal(textOf(findNode(walk(), el => el.tag === 'pre')), '{ "server": "docs", "tool": "codex-cli" }');
+  findById(walk(), 'walk-leave')!.click();
+  assert.equal(findNode(drawnTree, el => el.classList.contains('file-open-box')), undefined, 'Leave clears open walk file');
+  drawnTree = undefined;
+});
+
+test('3-way copy question regrouping on Refresh closes a stale pinned card file in Library and walkthrough', async () => {
+  const settle = () => new Promise(done => setImmediate(done));
+  const three: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const differs = { click: { wait: 'choice' as const, latest: 'h2' }, rule: { wait: 'choice' as const, latest: 'h2' } };
+  const kindBox = (items: LibraryFacts[]) => ({ tools: three, items, library: {}, access: { allowed: true }, gate: { state: 'ready' as const }, problems: [], notices: [], unread: [] });
+  const triHome = (codexHash: string, readId: number): HomeView => ({
+    home: '/tmp/matrix-copy-q1-tri', label: 'Test', syncOn: true, mode: 'fixture', readId,
+    snapshots: three.map(harness => ({ harness, skills: [{ folder: 'review', directory: `/home/.${harness.split('-')[0]}/skills/review`, realDirectory: `/home/.${harness.split('-')[0]}/skills/review`, rootLabel: `~/.${harness.split('-')[0]}/skills` }] })),
+    sync: { managed: three, present: three, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: false, caughtUp: [] },
+    skills: kindBox([makeFact('review', {
+      copies: {
+        'claude-cli': { ...makeCopy('review', 'h1'), directory: '/home/.claude/skills/review' },
+        'copilot-cli': { ...makeCopy('review', 'h2'), directory: '/home/.copilot/skills/review' },
+        'codex-cli': { ...makeCopy('review', codexHash), directory: '/home/.codex/skills/review' },
+      },
+      folderHashes: { '/home/.claude/skills/review': 'h1', '/home/.copilot/skills/review': 'h2', '/home/.codex/skills/review': codexHash },
+      takeInAnswers: differs,
+    })]),
+    agents: kindBox([]), mcp: kindBox([]), pluginItems: [], profiles: { profiles: [], plugins: [] },
+  } as unknown as HomeView);
+  const drawLib = () => { drawnTree = libraryTable() as unknown as FakeNode; return drawnTree; };
+  setRenderer(() => { drawLib(); });
+  Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 41, shownWhole: undefined, outcome: undefined });
+  state.home = triHome('h3', 1);
+  openKind('all');
+  drawLib();
+  findById(drawnTree, 'open-skills-review')!.click();
+  findById(drawnTree, 'file-skills-review-card-codex-cli')!.click();
+  await settle();
+  assert.ok(findNode(drawnTree, el => el.classList.contains('file-open-box')), '3-way Codex card opens');
+  state.home = triHome('h1', 2);
+  drawLib();
+  assert.deepEqual([
+    findAll(findNode(drawnTree, el => el.classList.contains('compare-block')), el => el.classList.contains('row-file-btn')).map(el => el.attrs.id),
+    findNode(drawnTree, el => el.classList.contains('file-open-box')),
+  ], [['file-skills-review-card-claude-cli', 'file-skills-review-card-copilot-cli'], undefined]);
+  state.home = triHome('h3', 3);
+  openWalkthrough();
+  const walk = () => findById(drawnTree, 'walkthrough');
+  findById(walk(), 'file-skills-review-walk-codex-cli')!.click();
+  await settle();
+  assert.ok(findNode(walk(), el => el.classList.contains('file-open-box')), '3-way walk Codex card opens');
+  state.home = triHome('h1', 4);
+  drawLib();
+  assert.equal(findNode(walk(), el => el.classList.contains('file-open-box')), undefined, 'regrouping closes stale walk panel');
+  findById(walk(), 'walk-leave')!.click();
+  drawnTree = undefined;
 });
 
 test('A taken-in notice gives only a count in the header line and lists every name in the notices card', () => {

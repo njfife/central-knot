@@ -2776,15 +2776,17 @@ const copyQuestionMisfits = shape => `(() => {
     if (each.querySelector('.version-cta') && !near(box(each.querySelector('.version-cta')).right, use.right)) out.push(each.id + ' ends Use this copy at another edge');
     if (each.scrollWidth > each.clientWidth + 1) out.push('words spill out of ' + each.id);
   }
-  const copies = all('.compare-copies')[0], blocks = all('.compare-copies > .content-block').map(box);
-  if (copies && !(near(box(copies).left, list.left) && near(box(copies).right, list.right) && box(copies).top >= list.bottom)) out.push('the copies in full are not under the list, as wide as it');
-  if (!blocks.every(block => near(block.top, blocks[0].top)) && !blocks.every(block => near(block.left, blocks[0].left))) out.push('the copies in full sit some beside each other and some under');
-  // A copy's bordered box (.content) fills its share of the line (.content-block), and the last share on a line ends where the list does.
-  blocks.forEach((block, index) => {
-    const endsLine = !blocks.some(other => other.top < block.bottom && other.bottom > block.top && other.left >= block.right);
-    const short = (endsLine ? list.right : block.right) - box(all('.compare-copies .content')[index]).right;
-    if (!near(short, 0)) out.push('a copy in full stops ' + Math.round(short) + 'px short of ' + (endsLine ? 'the list’s edge' : 'the copy beside it'));
-  });
+  for (const choice of all('.compare-choice')) {
+    const mark = choice.querySelector(':scope > .row-file-btn'), btn = choice.querySelector(':scope > button.version'), head = btn?.querySelector('.version-head');
+    if (!mark || !btn || !head) { out.push('card missing sibling file mark'); continue; }
+    const mb = box(mark), bb = box(btn), hb = box(head);
+    if (mb.right > bb.left + 1) out.push(mark.id + ' overlaps its choice button');
+    else if (bb.left - mb.right < 8) out.push(mark.id + ' is ' + Math.round(bb.left - mb.right) + 'px from its choice button (need >= 8px)');
+    else if (mb.top >= 0 && mb.bottom <= innerHeight && document.elementFromPoint((mb.right + bb.left) / 2, (mb.top + mb.bottom) / 2)?.closest('.row-file-btn, button.version')) out.push(mark.id + ' gap between mark and choice button is clickable');
+    if (mb.left < list.left || Math.abs((mb.top + mb.bottom) / 2 - (hb.top + Math.min(hb.bottom, hb.top + 20)) / 2) > 8) out.push(mark.id + ' is not aligned to the tool name in the gutter');
+  }
+  const panel = all('.compare-block > .details-file-only .file-open-box')[0];
+  if (panel && !(near(box(panel).left, list.left) && near(box(panel).right, list.right) && box(panel).top >= list.bottom - 1)) out.push('the open copy is not under the list, as wide as it');
   const meets = (one, other) => one.left < other.right && one.right > other.left && one.top < other.bottom && one.bottom > other.top;
   if (close && (meets(question, close) || meets(list, close))) out.push('the close button is over the question or the list');
   return out;
@@ -2948,15 +2950,25 @@ async function agentCopiesUnderTheList(a, practice) {
     { quote: '“…change what someone sees. One line each. Say who asked.”', tinted: ['Say who asked.'], does: 'Replaces Claude Code’s copy and Codex’s copy.', under: 'edited 5 days ago' },
     { quote: '“…change what someone sees. One line each. Link the pull request.”', tinted: ['Link the pull request.'], does: 'Replaces Claude Code’s copy and Copilot CLI’s copy.', under: 'edited 2 days ago · Newest' },
   ]);
-  await a.click(`#${rowPart('diff', 'agents', 'changelog')}`);
-  check('Read every copy opens each of the three prompts in full', (await a.all('.compare-copies .content', 'e.textContent')).length === 3, await a.text('.details-differs'));
-  same('scrolled, the three copies stay where they were when a click elsewhere draws the page again', await placeThroughRedraw(a, '.compare-copies', () => a.click('#library-kind-agents')), [true, 40]);
-  for (const [width, height, shape, copies] of [[1280, 800, 'under', 'one under the other'], [1728, 1117, 'beside', 'one under the other'], [2560, 1440, 'beside', 'beside each other']]) {
+  same('an agent’s copy question has no parallel Read every copy link and gives each card its own file mark',
+    [await a.exists(`#${rowPart('diff', 'agents', 'changelog')}`), await a.all('.details-differs .compare-choice > .row-file-btn', 'e.id')],
+    [false, [rowPart('file', 'agents', 'changelog', 'card-claude-cli'), rowPart('file', 'agents', 'changelog', 'card-copilot-cli'), rowPart('file', 'agents', 'changelog', 'card-codex-cli')]]);
+  await a.click(`#${rowPart('file', 'agents', 'changelog', 'card-codex-cli')}`);
+  for (let tries = 0; tries < 40 && !(await a.text('.details-differs .file-open-box pre.content') ?? '').includes('Link the pull request.'); tries++) await wait(100);
+  same('pressing Codex’s card mark opens Codex’s whole agent file under the cards with head Codex’s copy, no chooser, and the question still open',
+    [await a.exists('.details-differs .compare-choices'), await a.all('.details-differs .file-open-now', 'e.textContent'), await a.exists('.details-differs .file-open-box select'),
+      (await a.text('.details-differs .file-open-box pre.content') ?? '').includes('developer_instructions')],
+    [true, ['Codex’s copy'], false, true]);
+  for (const [width, height, shape] of [[...SMALLEST, 'under'], [1280, 800, 'under'], [1728, 1117, 'beside'], [2560, 1440, 'beside']]) {
     await sizeTo(a, width, height);
-    same(`at ${width}×${height} an agent’s three copies in full are under the list and as wide as it, ${copies}, the list ${shape} the question`,
-      [...await a.run(copyQuestionMisfits(shape)), ...await a.run(CUT_OFF), await a.run(`new Set([...document.querySelectorAll('.compare-copies .content')].map(e => Math.round(e.getBoundingClientRect().top))).size`)], [copies === 'beside each other' ? 1 : 3]);
+    same(`at ${width}×${height} an agent’s open copy sits under the list and as wide as it, the list ${shape} the question, nothing cut off`,
+      [...await a.run(copyQuestionMisfits(shape)), ...await a.run(CUT_OFF)], []);
   }
   await fullSize(a);
+  await a.press('Escape');
+  same('Escape closes the agent copy and focuses Codex’s card mark, leaving the question open',
+    [await a.exists('.details-differs .file-open-box'), await a.exists('.details-differs .compare-choices'), await a.run(`document.activeElement?.id`)],
+    [false, true, rowPart('file', 'agents', 'changelog', 'card-codex-cli')]);
   await a.click(`#${rowPart('close', 'agents', 'changelog')}`);
   for (const [file] of files) rmSync(join(practice, file), { force: true });
   await a.click('#header-refresh');
@@ -2988,6 +3000,13 @@ async function blockedCopyKeepsItsRow(a, practice) {
     same(`at ${width}×${height} the three rows, one of them not to be chosen, share their columns, ${shape} the question`, [...await a.run(copyQuestionMisfits(shape)), ...await a.run(CUT_OFF)], []);
   }
   await fullSize(a);
+  // Even on a blocked choice, its sibling file mark stays live so the person can read why it was blocked.
+  await a.click(`#${rowPart('file', 'skills', 'loose', 'card-claude-cli')}`);
+  for (let tries = 0; tries < 40 && !(await a.text('.details-differs .file-open-box pre.content') ?? '').includes('No frontmatter here.'); tries++) await wait(100);
+  same('a blocked choice’s sibling file mark opens that copy whole without choosing',
+    [await a.all('.details-differs .file-open-now', 'e.textContent'), (await a.text('.details-differs .file-open-box pre.content') ?? '').includes('No frontmatter here.')],
+    [['Claude Code’s copy'], true]);
+  await a.press('Escape');
   await a.click(`#${rowPart('close', 'skills', 'loose')}`);
   for (const root of Object.keys(folders)) rmSync(join(practice, root, 'loose'), { recursive: true, force: true });
   await a.click('#header-refresh');
@@ -9765,12 +9784,32 @@ async function syncEverythingFlow() {
     await b.run(`document.getElementById('setting-waiting')?.scrollIntoView({ block: 'start' })`);
     await b.settle();
     same('at 860 with sidebar open, Choose copy opens the copy question, reads Close while open, with nothing cut off',
-      [await b.exists('.setting-waiting-list .compare-block'), await b.text('#setting-waiting-choose-skills-review'), await b.run(`document.getElementById('setting-waiting-choose-skills-review')?.getAttribute('aria-expanded')`), await b.run(CUT_OFF)],
-      [true, 'Close', 'true', []]);
+      [await b.exists('.setting-waiting-list .compare-block'), await b.text('#setting-waiting-choose-skills-review'), await b.run(`document.getElementById('setting-waiting-choose-skills-review')?.getAttribute('aria-expanded')`),
+        !(await b.text('#settings-scroll') ?? '').includes('Read both copies'), await b.run(CUT_OFF)],
+      [true, 'Close', 'true', true, []]);
     await b.shot('settings-waiting-choose-860-light');
+    // Worked examples 1 & 7: Codex's card mark opens Codex's copy under the cards at 860 light, head Codex’s copy, no chooser, nothing chosen, nothing cut off; Escape closes file first, then question.
+    await b.click('#file-skills-review-waiting-codex-cli');
+    for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Review hard.'); tries++) await wait(100);
+    await b.run(`document.querySelector('.setting-waiting-list .compare-block')?.scrollIntoView({ block: 'start' })`);
+    await b.settle();
+    const settingsGaps = `(() => [...document.querySelectorAll('.setting-waiting-list .compare-choice')].map(c => { const m = c.querySelector(':scope > .row-file-btn').getBoundingClientRect(), b = c.querySelector(':scope > button.version').getBoundingClientRect(), hit = document.elementFromPoint((m.right + b.left) / 2, (m.top + m.bottom) / 2); return b.left - m.right >= 8 && !hit?.closest('.row-file-btn, button.version'); }))()`;
+    same('at 860 light with sidebar open, Codex’s card mark opens Codex’s copy under the cards with head review · Codex’s copy, >= 8px dead gap, no chooser, nothing chosen, cards in sight and nothing cut off',
+      [await b.exists('.setting-waiting-list .compare-block #file-panel-settings'), await b.text('#file-panel-settings .file-open-item'), await b.all('#file-panel-settings .file-open-now', 'e.textContent'),
+        await b.exists('#file-panel-settings select'), (await b.text('#file-panel-settings pre.content') ?? '').includes('Review hard.'),
+        await b.text('#setting-waiting-toggle'), await b.run(settingsGaps),
+        await b.run(`(() => { const s = document.getElementById('settings-scroll').getBoundingClientRect(), c = document.querySelector('.setting-waiting-list .compare-choices').getBoundingClientRect(); return c.bottom > s.top && c.top < s.bottom; })()`),
+        await b.run(CUT_OFF)],
+      [true, 'review', ['Codex’s copy'], false, true, '2 found items wait for your choice of copy.', [true, true], true, []]);
+    await b.shot('settings-copy-860-light');
     await b.press('Escape');
     await b.settle();
-    same('at 860, Escape closes the waiting copy question back to Choose copy without writing',
+    same('at 860, first Escape closes the card copy back to Codex’s mark while keeping the copy question open',
+      [await b.exists('#file-panel-settings'), await b.exists('.setting-waiting-list .compare-block'), await b.run(`document.activeElement?.id`)],
+      [false, true, 'file-skills-review-waiting-codex-cli']);
+    await b.press('Escape');
+    await b.settle();
+    same('at 860, second Escape closes the waiting copy question back to Choose copy without writing',
       [await b.exists('.setting-waiting-list .compare-block'), await b.text('#setting-waiting-choose-skills-review'), await b.run(`document.activeElement?.id`), readNow(join(uCodex, 'review/SKILL.md'))],
       [false, 'Choose copy', 'setting-waiting-choose-skills-review', text('review', 'Review hard.')]);
   });
@@ -9792,6 +9831,15 @@ async function syncEverythingFlow() {
     await b.settle();
     same('at 1316 dark, waiting copy question open fits with nothing cut off', await b.run(CUT_OFF), []);
     await b.shot('settings-waiting-choose-1316-dark');
+    await b.click('#file-skills-review-waiting-codex-cli');
+    for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Review hard.'); tries++) await wait(100);
+    await b.run(`document.querySelector('.setting-waiting-list .compare-block')?.scrollIntoView({ block: 'start' })`);
+    await b.settle();
+    same('at 1316 dark, waiting copy question with Codex’s copy open keeps >= 8px dead gap and fits with nothing cut off',
+      [await b.exists('.setting-waiting-list .compare-block #file-panel-settings'),
+        await b.run(`(() => [...document.querySelectorAll('.setting-waiting-list .compare-choice')].map(c => { const m = c.querySelector(':scope > .row-file-btn').getBoundingClientRect(), b = c.querySelector(':scope > button.version').getBoundingClientRect(), hit = document.elementFromPoint((m.right + b.left) / 2, (m.top + m.bottom) / 2); return b.left - m.right >= 8 && !hit?.closest('.row-file-btn, button.version'); }))()`),
+        await b.run(CUT_OFF)], [true, [true, true], []]);
+    await b.shot('settings-copy-1316-dark');
     await b.run(`document.querySelector('.setting-waiting-list .compare-choices button.version[id$="claude-cli"]').click()`);
     for (let tries = 0; tries < 80 && readNow(join(uCodex, 'review/SKILL.md')) !== text('review', 'Review gently.'); tries++) await wait(100);
     await b.settle();
@@ -9997,20 +10045,44 @@ async function firstSetupFlow() {
   await a.shot('setup-walkthrough');
   // The row the walkthrough is at, which it opens: its copy question and the walkthrough's are drawn at once, their controls apart.
   same('with the row the walkthrough is at opened, its question and the walkthrough’s share no id', [await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'review')}"]`), await sharedIds(a)], [true, []]);
+  // Worked example 6: walkthrough card marks open the copy inside the band, with no Read both copies, and stay above the status bar.
+  same('the walkthrough band omits Read both copies and puts a card file mark on each choice',
+    [!(await a.text('#walkthrough') ?? '').includes('Read both copies'), await a.exists(`#${rowPart('file', 'skills', 'review', 'walk-codex-cli')}`)],
+    [true, true]);
+  await a.click(`#${rowPart('file', 'skills', 'review', 'walk-codex-cli')}`);
+  for (let tries = 0; tries < 40 && !(await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('Review hard.'); tries++) await wait(100);
+  same('pressing Codex’s card mark in the walkthrough opens Codex’s copy inside the band with head Codex’s copy and no chooser',
+    [await a.all('#walkthrough .file-open-now', 'e.textContent'), await a.exists('#walkthrough .file-open-box select'),
+      (await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('Review hard.')],
+    [['Codex’s copy'], false, true]);
+  await fitsAtMinimum(a, 'the walkthrough with a copy open inside the band');
+  await a.press('Escape');
+  same('Escape closes the walkthrough copy and focuses Codex’s walk mark',
+    [await a.exists('#walkthrough .file-open-box'), await a.run(`document.activeElement?.id`)],
+    [false, rowPart('file', 'skills', 'review', 'walk-codex-cli')]);
   await a.click(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')}`);
   same('a choice is the row’s own click: review is taken in with Codex’s copy, and the walkthrough goes on to docs on the same page, its row the one open',
     [readNow(join(claude, 'review/SKILL.md')), await a.all('.ov-row[aria-expanded="true"]', 'e.dataset.key')], [text('review', 'Review hard.'), [rowPart('', 'mcp', 'docs')]]);
   same('at docs, 2 of 2: its entries have no dates to go by, nothing is preselected, and Use the latest for the rest can’t be used',
     [await a.text('#walkthrough .walk-place'), await a.text('#walk-note'), await a.exists('#walkthrough .version-cta-main'), await a.run(`document.querySelector('#walk-use-latest').disabled`)], [' · 2 of 2', 'No dates to go by: choose one, or skip it. Skip changes no copy.', false, true]);
   await fitsAtMinimum(a, 'the walkthrough at an item with no dates');
+  await a.click(`#${rowPart('file', 'mcp', 'docs', 'walk-codex-cli')}`);
+  for (let tries = 0; tries < 40 && !(await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('docs.example.test/mcp/v2'); tries++) await wait(100);
+  same('an MCP card mark in the walkthrough opens that tool’s entry inside the band',
+    [await a.all('#walkthrough .file-open-now', 'e.textContent'), (await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('docs.example.test/mcp/v2')],
+    [['Codex’s copy'], true]);
   await a.click('#walk-skip');
+  same('Skip clears the open walkthrough copy panel', await a.exists('.file-open-box'), false);
   same('skipped, the last: the band says what still waits and where, and docs stays found, its entries as they were',
     [await a.text('#walkthrough .band-text'), (await sectionsNow(a, 'mcp')).find(([place]) => place === 'found')?.[1]], ['1 skipped item still waits for a choice, its copies as they are: docs. Each row in the Library still asks.', ['docs']]);
   await a.click('#nav-overview');
   same('the Overview’s line counts what waits and starts choosing again, the last item having been skipped', [await a.text('#setup-choosing'), await a.exists('#setup-question')], ['1 found item has copies that differ and waits for your choice. Choose copies', false]);
   await a.click('#setup-choose');
   same('which opens the walkthrough at docs again', [await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'mcp', 'docs', 'codex-cli')}`)], [' · 1 of 1', true]);
+  await a.click(`#${rowPart('file', 'mcp', 'docs', 'walk-codex-cli')}`);
+  for (let tries = 0; tries < 40 && !(await a.exists('#walkthrough .file-open-box')); tries++) await wait(100);
   await a.click('#walk-leave');
+  same('Leave clears the open walkthrough copy panel', await a.exists('.file-open-box'), false);
   await a.click('#nav-history');
   for (let tries = 0; tries < 30 && !(await a.exists('.history-row[data-kind="everything"]')); tries++) await wait(100);
   const ruleRow = '.history-row[data-kind="everything"]';
@@ -20306,6 +20378,16 @@ async function selectFlow() {
   same('opened differing row in Select mode: Use this copy dimmed with Done ends selecting; Read both copies live',
     [await controlInfo(clashUse), (await controlInfo(clashRead))?.disabled],
     [{ disabled: true, title: 'Done ends selecting' }, false]);
+  const clashCardMark = `#${rowPart('file', 'skills', 'clash', 'card-claude-cli')}`;
+  await a.click(clashCardMark);
+  for (let tries = 0; tries < 40 && !(await a.exists('.details-differs .file-open-box pre.content')); tries++) await wait(100);
+  same('card file mark works in Select mode without closing the question; Escape closes the file first, keeping Select mode on',
+    [await a.exists('.details-differs .compare-choices'), await a.exists('.details-differs .file-open-box'), await a.exists('#select-bar')],
+    [true, true, true]);
+  await a.press('Escape');
+  same('after Escape on a card file in Select mode: file closed, mark focused, Select mode still on',
+    [await a.exists('.details-differs .file-open-box'), await a.run(`document.activeElement?.id`), await a.exists('#select-bar')],
+    [false, rowPart('file', 'skills', 'clash', 'card-claude-cli'), true]);
   await a.run(`document.querySelector(${JSON.stringify(clashUse)})?.click()`);
   await a.settle();
   same('clicking dimmed Use this copy changes nothing', [allFolders(), historyBefore()], [beforeOpen, histOpen0]);
@@ -26290,10 +26372,41 @@ async function skillFileFlow() {
       if (wasRail40) await a.click('#sidebar-toggle');
       await fullSize(a);
 
-      // Divergent copies in two tools: first shown at once, chooser has both, choosing other switches and resets tab to SKILL.md.
+      // Divergent copies in two tools: card mark opens in place while question stays open (860 light & 1316 dark), Escape refocuses mark, then row's own file mark closes the question and opens the file alone with chooser.
       const splitBtn = `#${rowPart('file', 'skills', 'split-notes')}`;
+      const splitCardCopilot = `#${rowPart('file', 'skills', 'split-notes', 'card-copilot-cli')}`;
       await a.click(`#${rowPart('open', 'skills', 'split-notes')}`);
       const asked = await a.exists('.compare-block');
+      await a.click(splitCardCopilot);
+      await until(async () => (await a.text('.details-differs .file-open-box pre.content') ?? '').includes('Copilot copy of split-notes.'));
+      same('in the Library, a card’s file mark opens that copy under the cards with head split-notes · Copilot CLI’s copy, no chooser, and keeps the question open',
+        [await a.exists('.details-differs .compare-choices'), await a.exists('.file-to-details'),
+          await a.text('.details-differs .file-open-item'), await a.all('.details-differs .file-open-now', 'e.textContent'), await a.exists('.details-differs .file-open-box select')],
+        [true, false, 'split-notes', ['Copilot CLI’s copy'], false]);
+      for (const [tag, width, height, theme] of [['library-copy-860-light', ...SMALLEST, 'light'], ['library-copy-1316-dark', 1316, 819, 'dark']]) {
+        await withSidebarOpen(a, width, height, async () => {
+          await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+          await wait(80);
+          await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'split-notes')}"]')?.scrollIntoView({ block: 'start' }); document.querySelector('.details-differs .file-open-box')?.scrollIntoView({ block: 'nearest' })`);
+          await a.settle();
+          const inSight = await a.run(`(() => { const s = document.querySelector('.scroll.matrix').getBoundingClientRect(), c = document.querySelector('.details-differs .compare-choices').getBoundingClientRect(); return c.bottom > s.top && c.top < s.bottom; })()`);
+          same(`at ${width}×${height} ${theme} with sidebar open, Library copy question with open copy fits with cards in sight and nothing cut off`,
+            [inSight, ...await a.run(copyQuestionMisfits('under')), ...await a.run(CUT_OFF)], [true]);
+          if (shots && (!shotOnly || shotOnly.has('copy-q1'))) await a.shot(tag);
+        });
+      }
+      await a.run(`window.centralKnot.setAppearance('system')`);
+      await wait(80);
+      await fullSize(a);
+      await a.press('Escape');
+      same('in the Library, first Escape closes the card copy back to its mark with the question still open',
+        [await a.exists('.details-differs .file-open-box'), await a.exists('.details-differs .compare-choices'), await a.run(`document.activeElement?.id`)],
+        [false, true, rowPart('file', 'skills', 'split-notes', 'card-copilot-cli')]);
+      await a.press('Escape');
+      same('second Escape in the Library leaves the copy question as today', await a.exists('.details-differs .compare-choices'), true);
+      // From card mark to row's own file mark: closes the question and opens the row's file alone with chooser.
+      await a.click(splitCardCopilot);
+      await until(() => a.exists('.details-differs .file-open-box pre.content'));
       await a.click(splitBtn);
       await until(() => a.exists('.file-open-box pre.content'));
       same('on a row whose copy question is open, the file icon closes the question and opens the file alone, as before', [asked, await a.exists('.compare-block'), await a.exists('.file-to-details'),
