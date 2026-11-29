@@ -1727,10 +1727,15 @@ app.whenReady().then(async () => {
   // server's entry is read from that tool's settings when asked, for the port (mcpsignin.ts hasOwnPort, callbackPort: OpenCode's
   // alone). CK_SIGNIN_START_LIMIT_MS: an end-to-end run's shorter limit.
   const signinNow = async () => {
-    const shared = context(), managed = await managedNow(shared, await readFor(handoff.id));
+    const opened = current!, shared = context(), managed = await managedNow(shared, await readFor(handoff.id));
+    const copilotVersion = handoff.home === opened.home ? snapshotVersion(handoff, 'copilot-cli') : undefined;
+    const copilotOverride = overrideFor('copilot-cli');
     const listensOn = async (tool: HarnessId, name: string) => (hasOwnPort(tool) ? callbackPort((await readTool(shared, tool)).entries.find(entry => entry.name === name)?.extras) : undefined);
-    return { where: { home: current!.home, actual: current!.mode === 'actual', toolsHome: homedir(), searchPath: await searchPath() }, writable: (await writeAccess(shared)).allowed,
-      managed, rows: signinRows(await profileHome(managed)), listensOn };
+    return {
+      where: { home: opened.home, actual: opened.mode === 'actual', toolsHome: homedir(), searchPath, copilotOverride, copilotVersion },
+      writable: (await writeAccess(shared)).allowed, managed, rows: signinRows(await profileHome(managed)), listensOn,
+      openUrl: (url: string) => shell.openExternal(url),
+    };
   };
   handleNow('mcp-signin:start', async (tool, home, row, copy) => (current && isTool(tool) && typeof home === 'string' && typeof row === 'string' && typeof copy === 'string'
     ? startSignin({ tool, home, row, copy }, signinNow, Number(process.env.CK_SIGNIN_START_LIMIT_MS), log) : { notStarted: 'Changed since the page showed it' }));

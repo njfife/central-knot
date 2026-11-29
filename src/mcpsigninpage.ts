@@ -16,8 +16,8 @@ import { brandMark } from './brand.ts';
 import { button, emptyState, h, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { pin } from './itemrow.ts';
-import { askedNow, canCheckSignin, cannotRun, cellNow, cellTools, checkedNames, checkLine, connectedCard, grouped, IN_SESSION, LOCAL_CARD, offersSignin, ownTime, SAID,
-  signinRows, signinsNeeded, signinStarted, snapshotVersion, type CellSays, type SigninRow } from './mcpsignin.ts';
+import { applyCopilotFallback, askedNow, canCheckSignin, cannotRun, cellNow, cellTools, checkedNames, checkLine, connectedCard, grouped, IN_SESSION, LOCAL_CARD, offersSignin, ownTime, SAID,
+  signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, type CellSays, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { pluginTag } from './matrix.ts';
 import { timeOrDay } from './model.ts';
@@ -65,9 +65,12 @@ async function checkColumns(tools: HarnessId[], whole = false) {
       (checks.failed ??= {})[tool] = caught;
       if (tool === 'copilot-cli') checks.copilotVersion = checking.version;
     } else if (answer) {
-      const colVersion = checking.version ?? ('fallback' in answer ? answer.version : undefined);
-      checks.columns[tool] = { at: new Date().toISOString(), began, answer, asked: 'fallback' in answer ? [] : checking.asked, ...(colVersion ? { version: colVersion } : {}) };
-      delete checks.failed?.[tool];
+      if (tool === 'copilot-cli' && 'fallback' in answer) {
+        applyCopilotFallback(checks, answer, new Date().toISOString(), began, checking.version);
+      } else {
+        checks.columns[tool] = { at: new Date().toISOString(), began, answer, asked: checking.asked, ...(checking.version ? { version: checking.version } : {}) };
+        delete checks.failed?.[tool];
+      }
     } else allComplete = false;
     if (checks.checking === checking) checks.checking = undefined;
     rerender();
@@ -80,15 +83,24 @@ const signingIn = () => (Object.values(state.mcpSignin.signins ?? {}).some(run =
 /**
  * Starts `tool`'s own sign-in for `row`'s server (main.ts mcp-signin:start → mcpsigninrun.ts startSignin, given the row and the
  * copy the cell shows, never a name, command or path) and keeps it, with how it ended and when, in the checks of the home it was
- * started in (mcpsignin.ts SigninRun). A second press while one is under way does nothing.
+ * started in (mcpsignin.ts SigninRun). A Copilot protocol/scope fallback replaces the column in one render after the home/Refresh/version fence.
  */
 async function signIn(tool: HarnessId, row: SigninRow) {
   const checks = state.mcpSignin;
   if (signingIn() || state.mcpSignin.checking?.tool === 'copilot-cli') return;
-  const run = signinStarted(checks, tool, row);
+  const version = tool === 'copilot-cli' && state.home ? snapshotVersion(state.home, 'copilot-cli') : undefined;
+  const began = new Date().toISOString();
+  const run = signinStarted(checks, tool, row, version);
   rerender();
-  run.end = await window.centralKnot.startSignin(tool, checks.home, row.id, run.copy).catch((error: unknown) => ({ notStarted: String(error instanceof Error ? error.message : error) }));
+  const end = await window.centralKnot.startSignin(tool, checks.home, row.id, run.copy)
+    .catch((error: unknown) => ({ notStarted: String(error instanceof Error ? error.message : error) }));
+  run.end = end;
   run.at = new Date().toISOString();
+  if (state.mcpSignin !== checks) return;
+  if (tool === 'copilot-cli' && 'fallback' in end) {
+    if (!run.stale) applyCopilotFallback(checks, end, run.at, began, run.version);
+    else if (checks.signins?.[signinKey(tool, row.id)] === run) delete checks.signins[signinKey(tool, row.id)];
+  }
   rerender();
 }
 
@@ -153,10 +165,13 @@ const nameCell = (row: SigninRow, mark: Mark, file?: FileMark) => {
 
 /** Sign in or Try again, which starts the tool's own sign-in, or Stop: a cell's sign-in button (mcpsignin.ts CellSays act). */
 function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['act']>, id: string) {
-  const stop = act.label === 'Stop';
+  const stop = act.label === 'Stop', server = row.cells[tool]?.name ?? row.name;
   const busy = signingIn() || (state.mcpSignin.checking?.tool === 'copilot-cli' ? 'Waiting for Copilot CLI check to finish' : false);
-  return button({ size: 'micro', label: act.label, name: stop ? 'Stop the sign-in' : `${act.label}: ${act.runs}`, id, disabled: stop ? false : busy,
-    attrs: { title: stop ? 'Ends the sign-in. Closed the browser’s tab before finishing? Stop, then Try again.' : `Runs ${act.runs}; the sign-in opens in your browser` },
+  return button({ size: 'micro', label: act.label,
+    name: stop ? 'Stop the sign-in' : act.runs ? `${act.label}: ${act.runs}` : `${act.label}: ${toolNames[tool]} sign-in for ${server}`,
+    id, disabled: stop ? false : busy,
+    attrs: { title: stop ? 'Ends the sign-in. Closed the browser’s tab before finishing? Stop, then Try again.'
+      : act.runs ? `Runs ${act.runs}; the sign-in opens in your browser` : `Starts ${toolNames[tool]} in the background and opens the sign-in page in your browser` },
     onclick: () => void (stop ? window.centralKnot.stopSignin(state.mcpSignin.home) : signIn(tool, row)) });
 }
 
@@ -196,7 +211,7 @@ export function mcpSigninPage() {
   const runs = checked.filter(tool => !cannotRun(state.mcpSignin, home, tool));
   const openCode = home.snapshots.find(snapshot => snapshot.harness === 'opencode-cli')?.probe.version, line = checkLine(rows, runs, openCode);
   const all = state.mcpSignin.all, needed = signinsNeeded(rows, state.mcpSignin, runs, checked);
-  const offers = Object.fromEntries(tools.map(tool => [tool, offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform)]));
+  const offers = Object.fromEntries(tools.map(tool => [tool, offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform, { version: snapshotVersion(home, tool), checks: state.mcpSignin })]));
   return h('div.page', {}, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
     checked.length ? h('div.signin-top', {},
       h('span.signin-check-all', {},

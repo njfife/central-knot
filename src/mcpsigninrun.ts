@@ -19,8 +19,8 @@ import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { findCli } from './discovery.ts';
 import { envOverride, harnesses } from './harnesses.ts';
-import { checkCopilotMcp, type CopilotCheckResult } from './copilotmcp.ts';
-import { canCheckSignin, cellKey, CHECK_LIMIT_MS, isSupportedCopilotVersion, listCommand, offersSignin, readAnswer, shellLine, signInArgs, signinEnd, SIGNIN_LIMIT_MS, type SigninRow } from './mcpsignin.ts';
+import { checkCopilotMcp, signinCopilotMcp, type CopilotCheckResult } from './copilotmcp.ts';
+import { canCheckSignin, cellCheckable, cellKey, CHECK_LIMIT_MS, isSupportedCopilotVersion, listCommand, offersSignin, readAnswer, shellLine, signInArgs, signinEnd, SIGNIN_LIMIT_MS, type SigninRow } from './mcpsignin.ts';
 import { pathBeside } from './platform.ts';
 import { clearRunFolder, homeVariables, STOP_GRACE_MS } from './launch.ts';
 import { run } from './plugins.ts';
@@ -92,23 +92,31 @@ function adaptCopilotResult(result: CopilotCheckResult, version: string): Signin
   };
 }
 
+/** Probes the resolved Copilot CLI binary's `--version` under `signal` so Check and Sign in enforce the same version gate before spawning headless. */
+async function probeCopilotVersion(binary: string, env: NodeJS.ProcessEnv, limitMs: number, signal: AbortSignal): Promise<
+  { version: string } | { fallback: true; reason: string; version?: string } | { failed: 'missing' } | 'aborted'
+> {
+  const probed = await run(binary, ['--version'], {
+    cwd: tmpdir(), env, timeoutMs: Math.min(VERSION_PROBE_MS, limitMs), signal, group: true, drainMs: DRAIN_MS, maxBytes: 16 * 1024, input: '', catchStart: true,
+  });
+  if (signal.aborted || probed.reason === 'aborted') return 'aborted';
+  if (probed.code === 'missing') return { failed: 'missing' };
+  const version = probed.code === 0 ? probed.stdout.toString('utf8').trim().match(VERSION)?.[0] : undefined;
+  return isSupportedCopilotVersion(version) ? { version: version! } : { fallback: true, reason: 'unsupported-version', ...(version ? { version } : {}) };
+}
+
 async function runCopilotCheck(where: CheckWhere, names: string[], limitMs: number, signal: AbortSignal, log?: (line: string) => void): Promise<SigninAnswer | undefined> {
   const path = await resolvePath(where, signal);
   if (signal.aborted || path === undefined) return undefined;
   const binary = await findCli('copilot-cli', where.toolsHome, path);
   if (signal.aborted) return undefined;
   if (!binary) return { failed: 'missing' };
-  const env = ownEnv(where.home, binary);
-  const probed = await run(binary, ['--version'], {
-    cwd: tmpdir(), env, timeoutMs: Math.min(VERSION_PROBE_MS, limitMs), signal, group: true, drainMs: DRAIN_MS, maxBytes: 16 * 1024, input: '', catchStart: true,
-  });
-  if (signal.aborted || probed.reason === 'aborted') return undefined;
-  if (probed.code === 'missing') return { failed: 'missing' };
-  const version = probed.code === 0 ? probed.stdout.toString('utf8').trim().match(VERSION)?.[0] : undefined;
-  if (!isSupportedCopilotVersion(version)) return { fallback: true, reason: 'unsupported-version', ...(version ? { version } : {}) };
+  const env = ownEnv(where.home, binary), probed = await probeCopilotVersion(binary, env, limitMs, signal);
+  if (probed === 'aborted') return undefined;
+  if (!('version' in probed) || 'fallback' in probed) return probed;
   const override = 'copilotOverride' in where ? where.copilotOverride : envOverride(harnesses['copilot-cli'], process.env);
-  const result = await checkCopilotMcp({ home: where.home, override, version, names, binary, env, signal, limitMs, log });
-  return signal.aborted ? undefined : adaptCopilotResult(result, version!);
+  const result = await checkCopilotMcp({ home: where.home, override, version: probed.version, names, binary, env, signal, limitMs, log });
+  return signal.aborted ? undefined : adaptCopilotResult(result, probed.version);
 }
 
 /**
@@ -172,18 +180,18 @@ export interface SigninAsk { home: string; tool: HarnessId; row: string; copy: s
  * its name there, listens on for the browser's answer, where it is one of its own (mcpsignin.ts hasOwnPort, callbackPort: OpenCode's),
  * read when asked.
  */
-export interface SigninNow { where: CheckWhere; writable: boolean; managed: HarnessId[]; rows: SigninRow[]; listensOn: (tool: HarnessId, name: string) => Promise<number | undefined> }
+export interface SigninNow { where: CheckWhere; writable: boolean; managed: HarnessId[]; rows: SigninRow[]; listensOn: (tool: HarnessId, name: string) => Promise<number | undefined>; openUrl?: (url: string) => Promise<void> }
 /**
  * Why main starts nothing for `ask`, in the cell's words; none where it may start: the home open is the one asked for; it is this
  * computer's own, one it may write, and a cell of that tool offers Sign in on `platform` (mcpsignin.ts offersSignin); the tool is managed; and
- * the row's cell there is the very copy the page showed, on, and named by the tool.
+ * the row's cell there is the very copy the page showed, on, eligible, and named by the tool.
  */
-export function signinRefusal(ask: SigninAsk, now: SigninNow, platform: string = process.platform): string | undefined {
+export function signinRefusal(ask: SigninAsk, now: SigninNow, platform: string = now.where.platform ?? process.platform): string | undefined {
   if (ask.home !== now.where.home) return 'Another home is open';
-  if (!offersSignin(ask.tool, now.where.actual && now.writable, platform)) return `Central Knot doesn’t start ${toolNames[ask.tool]}’s sign-in here`;
+  if (!offersSignin(ask.tool, now.where.actual && now.writable, platform, { version: now.where.copilotVersion })) return `Central Knot doesn’t start ${toolNames[ask.tool]}’s sign-in here`;
   if (!now.managed.includes(ask.tool)) return `${toolNames[ask.tool]} isn’t managed here`;
   const row = now.rows.find(each => each.id === ask.row), cell = row?.cells[ask.tool];
-  return !row || !cell || cell.off || cell.name === undefined || cellKey(row, cell) !== ask.copy ? 'Changed since the page showed it' : undefined;
+  return !row || !cell || cell.off || cell.name === undefined || !cellCheckable(ask.tool, row, cell) || cellKey(row, cell) !== ask.copy ? 'Changed since the page showed it' : undefined;
 }
 
 /** The sign-in under way (startSignin). */
@@ -243,16 +251,35 @@ const portAnswers = (port: number, signal: AbortSignal) => new Promise<boolean>(
   probe.once('connect', () => answered(true)).once('error', () => answered(false));
 });
 
+/** Runs Copilot CLI's headless OAuth sign-in flow: probes the resolved binary's version, passes COPILOT_HOME, and opens the URL in main. */
+async function runCopilotSignin(now: SigninNow, binary: string, name: string, limitMs: number, signal: AbortSignal, log?: (line: string) => void): Promise<SigninEnd> {
+  const startedAt = Date.now(), env = ownEnv(now.where.home, binary);
+  const probed = await probeCopilotVersion(binary, env, limitMs, signal);
+  if (probed === 'aborted') return { failed: 'stopped' };
+  if (!('version' in probed) || 'fallback' in probed) return probed;
+  if (!now.openUrl) return { unfinished: 'Could not open the sign-in page in your browser.' };
+  const override = 'copilotOverride' in now.where ? now.where.copilotOverride : envOverride(harnesses['copilot-cli'], process.env);
+  const leftMs = Math.max(1, limitMs - (Date.now() - startedAt));
+  const result = await signinCopilotMcp({ home: now.where.home, override, version: probed.version, serverName: name, binary, env, openUrl: now.openUrl, signal, limitMs: leftMs, log });
+  if ('fallback' in result) return { fallback: true, reason: result.reason, version: probed.version };
+  if ('failed' in result) return result.failed === 'ineligible' ? { notStarted: 'Changed since the page showed it' } : { failed: result.failed };
+  return 'signedIn' in result ? { signedIn: true } : { unfinished: result.unfinished };
+}
+
 async function runSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs: number, signal: AbortSignal, log?: (line: string) => void): Promise<SigninEnd> {
   const first = await now(), refused = signinRefusal(ask, first);
   if (refused) return { notStarted: refused };
   const search = await resolvePath(first.where, signal);
   if (signal.aborted || search === undefined) return { failed: 'stopped' };
   const binary = await findCli(ask.tool, first.where.toolsHome, search);
+  if (signal.aborted) return { failed: 'stopped' };
   if (!binary) return { failed: 'missing' };
   const last = await now(), changed = signinRefusal(ask, last);
   if (changed) return { notStarted: changed };
-  const name = last.rows.find(row => row.id === ask.row)!.cells[ask.tool]!.name!, port = await last.listensOn(ask.tool, name);
+  if (signal.aborted) return { failed: 'stopped' };
+  const name = last.rows.find(row => row.id === ask.row)!.cells[ask.tool]!.name!;
+  if (ask.tool === 'copilot-cli') return runCopilotSignin(last, binary, name, limitMs, signal, log);
+  const port = await last.listensOn(ask.tool, name);
   // Stop wins: pressed before the port is asked, or while it is, nothing is started and the press ends Stopped.
   if (port !== undefined && !signal.aborted && await portAnswers(port, signal) && !signal.aborted) return { portInUse: port };
   // Claude Code signs in only in a terminal (2.1.332, measured): util-linux `script -qfec <line> /dev/null` gives it one, ends

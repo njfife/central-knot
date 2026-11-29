@@ -246,14 +246,36 @@ export interface ColumnCheck { at: string; answer: SigninAnswer; asked: string[]
  * copy on (`gone`: another copy, Off or gone) and no Check of its column was asked after it ended (ColumnCheck began): cellNow.
  * An ended one that is gone is forgotten at a view (followView); a new home's checks start with none.
  */
-export interface SigninRun { tool: HarnessId; row: string; copy: string; at?: string; end?: SigninEnd; gone?: true }
+export interface SigninRun { tool: HarnessId; row: string; copy: string; at?: string; end?: SigninEnd; gone?: true; version?: string; stale?: true }
 /** A cell's place among the sign-ins kept: its tool and its row (SigninRun). */
 export const signinKey = (tool: HarnessId, row: string) => `${tool} ${row}`;
 /** A sign-in started from `row`'s cell in `tool`, kept in `checks` in the place of any before it there (SigninRun). */
-export function signinStarted(checks: SigninChecks, tool: HarnessId, row: SigninRow): SigninRun {
-  const run: SigninRun = { tool, row: row.id, copy: cellKey(row, row.cells[tool]!) };
+export function signinStarted(checks: SigninChecks, tool: HarnessId, row: SigninRow, version?: string): SigninRun {
+  const run: SigninRun = { tool, row: row.id, copy: cellKey(row, row.cells[tool]!), ...(version ? { version } : {}) };
   (checks.signins ??= {})[signinKey(tool, row.id)] = run;
   return run;
+}
+/**
+ * Records a version-stamped Copilot CLI column fallback in one step, replacing stale Check results, column errors, and ended
+ * Copilot sign-in overlays so no Try again or old count survives the switch to manual.
+ */
+export function applyCopilotFallback(
+  checks: SigninChecks,
+  fallback: { fallback: true; reason: string; version?: string },
+  at: string,
+  began?: string,
+  version?: string,
+) {
+  const colVersion = version ?? fallback.version;
+  checks.columns['copilot-cli'] = {
+    at, ...(began ? { began } : {}),
+    answer: { fallback: true, reason: fallback.reason, ...(colVersion ? { version: colVersion } : {}) },
+    asked: [], ...(colVersion ? { version: colVersion } : {}),
+  };
+  delete checks.failed?.['copilot-cli'];
+  for (const [key, run] of Object.entries(checks.signins ?? {})) {
+    if (run.tool === 'copilot-cli' && run.end) delete checks.signins![key];
+  }
 }
 /** Whether a sign-in started from `row`'s cell in `tool` is under way (SigninRun). */
 export const signinWaits = (checks: SigninChecks, tool: HarnessId, row: SigninRow) => { const run = checks.signins?.[signinKey(tool, row.id)]; return !!run && !run.end; };
@@ -291,13 +313,19 @@ export function followView(checks: SigninChecks, home: HomeView, { refresh = fal
   for (const tool of Object.keys(checks.columns) as HarnessId[]) if (cannotRun(checks, home, tool) && found(tool)) delete checks.columns[tool];
   const copilotNow = snapshotVersion(home, 'copilot-cli');
   const copilotCol = checks.columns['copilot-cli'];
+  const versionChanged = 'copilotVersion' in checks && checks.copilotVersion !== copilotNow;
   if (copilotCol && ((copilotCol.version !== undefined && copilotNow !== copilotCol.version) || (refresh && 'fallback' in copilotCol.answer))) {
     delete checks.columns['copilot-cli'];
     delete checks.failed?.['copilot-cli'];
   }
-  if ('copilotVersion' in checks && checks.copilotVersion !== copilotNow) delete checks.failed?.['copilot-cli'];
+  if (versionChanged) delete checks.failed?.['copilot-cli'];
   checks.copilotVersion = copilotNow;
   if (checks.checking?.tool === 'copilot-cli' && (refresh || checks.checking.version !== copilotNow)) checks.checking.stale = true;
+  for (const [key, run] of Object.entries(checks.signins ?? {})) {
+    if (run.tool !== 'copilot-cli') continue;
+    if (!run.end && (refresh || run.version !== copilotNow)) run.stale = true;
+    else if (run.end && (versionChanged || (run.version !== undefined && run.version !== copilotNow))) delete checks.signins![key];
+  }
 }
 /** The answer a row's cell in `tool` is shown from: its column's last check, if that check holds for it. */
 export function answerFor(checks: SigninChecks, tool: HarnessId, row: SigninRow): SigninAnswer | undefined {
@@ -330,8 +358,12 @@ export interface CellSays { words: string; when?: string; tone?: 'muted' | 'warn
 export const SAID = { 'no-sign-in': 'No sign-in needed', 'signed-in': 'Signed in', connected: 'Connected' };
 const SESSION_MARKS = '• means the tool has the server; blank means it doesn’t.';
 /** Where each session-only tool's sign-in shows: its head's (?) card, and its mark's hover in a server's cell (Antigravity has no command known for it). */
-export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (server: string) => string }>> = {
-  'copilot-cli': { card: `Sign in inside a session with /mcp auth <name>. ${SESSION_MARKS}`, hover: server => `In Copilot CLI. Sign in inside a session: /mcp auth ${server}` },
+export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (server: string) => string; retry?: (server: string) => string }>> = {
+  'copilot-cli': {
+    card: `Sign in inside a session with /mcp auth <name>. ${SESSION_MARKS}`,
+    hover: server => `In Copilot CLI. Sign in inside a session: /mcp auth ${server}`,
+    retry: server => `In a session: /mcp auth ${server}`,
+  },
   'antigravity-cli': { card: `Sign-in shows only inside a session. ${SESSION_MARKS}`, hover: () => 'In Antigravity. Sign-in shows only inside a session.' },
 };
 
@@ -434,20 +466,20 @@ export const shellLine = (binary: string, args: string[]) => [binary, ...args].m
 
 /**
  * Where Central Knot starts each tool's sign-in on a click, by platform (process.platform's names), said here alone; elsewhere,
- * and in every other tool, the cell keeps its Copy. Each opens the browser itself: Codex (measured on Linux, Codex 0.172.0;
- * offered on macOS too, where it is owed a measure before a release); Pi and OpenCode, on Linux alone (read in their code; who
- * owns the browser they open on macOS isn't measured, and their sign-in on Linux is owed a measure with a real opener before a
- * release); Claude Code, on Linux alone, in a terminal (measured on Linux, Claude Code 2.1.332; macOS's `script` isn't). None on Windows.
+ * and in every other tool, the cell keeps its Copy (or in-session help). Codex, Pi, OpenCode and Claude Code open the browser
+ * themselves; Copilot CLI runs its headless OAuth flow on Linux actual homes when check-capable (canCheckSignin) and Central Knot
+ * opens the returned URL directly in main. None on Windows.
  */
 const STARTS_SIGNIN: Partial<Record<HarnessId, (platform: string) => boolean>> = {
-  'claude-cli': platform => platform === 'linux', 'codex-cli': platform => platform !== 'win32', 'pi-cli': platform => platform === 'linux', 'opencode-cli': platform => platform === 'linux',
+  'claude-cli': platform => platform === 'linux', 'copilot-cli': platform => platform === 'linux', 'codex-cli': platform => platform !== 'win32', 'pi-cli': platform => platform === 'linux', 'opencode-cli': platform => platform === 'linux',
 };
 /**
  * Whether a cell of `tool` offers Sign in, on `platform`, in a home that is this computer's own and one Central Knot may write
  * (`here`: not the Practice copy, another folder or a home it may only preview, as share.ts writeAccess says), as STARTS_SIGNIN
- * says. Main refuses a start by it too (mcpsigninrun.ts signinRefusal).
+ * and (for Copilot CLI) canCheckSignin say. Main refuses a start by it too (mcpsigninrun.ts signinRefusal).
  */
-export const offersSignin = (tool: HarnessId, here: boolean, platform: string) => here && !!STARTS_SIGNIN[tool]?.(platform);
+export const offersSignin = (tool: HarnessId, here: boolean, platform: string, copilot?: { version?: string; checks?: SigninChecks }) =>
+  here && !!STARTS_SIGNIN[tool]?.(platform) && (tool !== 'copilot-cli' || canCheckSignin(tool, { mode: 'actual', platform, ...copilot }));
 
 const address = (text: string) => { try { return new URL(text); } catch { return undefined; } };
 /** Whether `tool`'s sign-in listens on a port of its own for the browser's answer, the server's own (callbackPort): OpenCode's alone. */
@@ -494,11 +526,12 @@ export function signinEnd(tool: HarnessId, server: string, code: number | 'timeo
   const why = (own.failed && plain.flatMap(line => own.failed!.exec(line)?.[1] ?? []).at(-1)) || lastSaid(said);
   return { unfinished: cut(withoutAddress(why)) };
 }
+type FailedSigninEnd = Exclude<SigninEnd, { signedIn: true } | { fallback: true; reason: string; version?: string }>;
 /** What a sign-in's end says behind its (?): the line its tool said why, or whose its port in use is and what to do. */
-const endWhy = (tool: HarnessId, end: Exclude<SigninEnd, { signedIn: true }>) => ('unfinished' in end ? end.unfinished
+const endWhy = (tool: HarnessId, end: FailedSigninEnd) => ('unfinished' in end ? end.unfinished
   : 'portInUse' in end ? `${toolNames[tool]}’s sign-in listens on this port. Close what holds it, then Try again.` : undefined) || undefined;
 /** A sign-in's end in a cell's words, after its tool ended or was stopped, or main started nothing. */
-function endWords(tool: HarnessId, end: Exclude<SigninEnd, { signedIn: true }>): string {
+function endWords(tool: HarnessId, end: FailedSigninEnd): string {
   if ('notStarted' in end) return end.notStarted;
   if ('unfinished' in end) return 'Sign-in didn’t finish';
   if ('portInUse' in end) return `Port ${end.portInUse} is in use`;
@@ -506,8 +539,8 @@ function endWords(tool: HarnessId, end: Exclude<SigninEnd, { signedIn: true }>):
 }
 /**
  * A cell as the page shows it, and whether it needs him: a sign-in under way there (Stop); else the newest that ended and still
- * shows there (SigninRun says which: Signed in, with its time when not already shown in the head; else what happened, Try again and the command to copy); else its
- * column's answer (cellSays), whose need of a sign-in offers Sign in in place of Copy where `offers`.
+ * shows there (SigninRun says which: Signed in, with its time when not already shown in the head; else what happened, Try again and either the terminal command to copy or Copilot's in-session help); else its
+ * column's answer (cellSays), whose need of a sign-in offers Sign in where `offers`.
  */
 export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean): CellSays {
   if (signinWaits(checks, tool, row)) {
@@ -520,15 +553,21 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
   }
   const said = cellSays(tool, row, answerFor(checks, tool, row), checkable), cell = row.cells[tool]!, began = checks.columns[tool]?.began;
   const run = checks.signins?.[signinKey(tool, row.id)];
-  if (!run?.end || run.gone || run.copy !== cellKey(row, cell) || (began && began > run.at!)) {
-    return said.command && offers ? { words: said.words, tone: said.tone, act: { label: 'Sign in', runs: said.command }, heed: true, need: true } : said;
+  if (!checkable || !run?.end || 'fallback' in run.end || run.gone || run.copy !== cellKey(row, cell) || (began && began > run.at!)) {
+    return (said.command || (tool === 'copilot-cli' && said.need)) && offers
+      ? { words: said.words, tone: said.tone, act: { label: 'Sign in', ...(said.command ? { runs: said.command } : {}) }, heed: true, need: true } : said;
   }
   if ('signedIn' in run.end) {
     const when = timeOrDay(run.at!), hidden = checks.checking?.tool === tool || !!checks.failed?.[tool];
     const head = hidden ? undefined : ownTime(checks, tool) ?? (checks.all && timeOrDay(checks.all));
     return { words: SAID['signed-in'], ...(when === head ? {} : { when }), need: false };
   }
-  // The port's cell has nothing to copy: its command run in a terminal meets the same port.
-  const command = signInCommand(tool, cell.name!)!, why = endWhy(tool, run.end);
-  return { words: endWords(tool, run.end), tone: 'warning', ...(why ? { why } : {}), ...('portInUse' in run.end ? {} : { command }), act: { label: 'Try again', runs: command }, heed: true, need: true };
+  // The port's cell has nothing to copy: its command run in a terminal meets the same port; Copilot's shows its in-session command.
+  const command = signInCommand(tool, cell.name!), why = endWhy(tool, run.end);
+  const line = !command ? IN_SESSION[tool]?.retry?.(cell.name!) : undefined;
+  return {
+    words: endWords(tool, run.end), tone: 'warning', ...(why ? { why } : {}), ...(line ? { line } : {}),
+    ...(command && !('portInUse' in run.end) ? { command } : {}),
+    act: { label: 'Try again', ...(command ? { runs: command } : {}) }, heed: true, need: true,
+  };
 }
