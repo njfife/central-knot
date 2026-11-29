@@ -8364,11 +8364,13 @@ async function pluginRowsFitFlow() {
           const nightlyChip = document.querySelector(\`.plugin-row[data-plugin="${nightly}"] .plugin-chip\`);
           const vr = nightlyVer.getBoundingClientRect(), cr = nightlyChip.getBoundingClientRect();
           const chipOnVersionLine = cr.top < vr.bottom - 1 && cr.bottom > vr.top + 1;
-          const longAbout = document.querySelector(\`.plugin-row[data-plugin="${long}"] .plugin-row-about\`);
-          const longHolds = document.querySelector(\`.plugin-row[data-plugin="${long}"] .plugin-row-parts\`);
-          const aboutRects = (() => { const rg = document.createRange(); rg.selectNodeContents(longAbout); return [...rg.getClientRects()]; })();
-          const lastAbout = aboutRects.at(-1), hr = longHolds.getBoundingClientRect();
-          const holdsOnLastLine = !!lastAbout && hr.top < lastAbout.bottom + 2 && hr.bottom > lastAbout.top - 2;
+          const partsAlignedLeft = [${JSON.stringify(long)}, ${JSON.stringify(nightly)}, ${JSON.stringify(gone)}].every(name => {
+            const row = document.querySelector(\`.plugin-row[data-plugin="\${name}"]\`);
+            const cell = row.querySelector('.plugin-row-name').getBoundingClientRect();
+            const about = row.querySelector('.plugin-row-about');
+            const pr = row.querySelector('.plugin-row-parts').getBoundingClientRect();
+            return Math.abs(pr.left - cell.left) <= 1 && (!about || pr.top >= about.getBoundingClientRect().bottom - 1);
+          });
           const shorts = [...document.querySelectorAll('.plugin-table .plugin-tool-short')].filter(shown).map(el => el.getBoundingClientRect());
           const lastTwoGap = shorts.length >= 2 ? Math.round(shorts.at(-1).left - shorts.at(-2).right) : null;
           const goneTitle = document.querySelector(\`.plugin-row[data-plugin="${gone}"] .plugin-chip-gone\`)?.title ?? '';
@@ -8385,7 +8387,7 @@ async function pluginRowsFitFlow() {
             ],
             oneUpdateLine,
             chipOnVersionLine,
-            holdsOnLastLine,
+            partsAlignedLeft,
             lastTwoGap,
             goneTitle,
             suggestedWhole,
@@ -8397,7 +8399,7 @@ async function pluginRowsFitFlow() {
           nameRoomOk: measured.nameWidth >= 300,
           everyLabel: measured.everyLabel, heads: measured.heads, rows: measured.rows,
           chipOnVersionLine: measured.chipOnVersionLine,
-          holdsOnLastLine: measured.holdsOnLastLine,
+          partsAlignedLeft: measured.partsAlignedLeft,
           goneTitle: measured.goneTitle,
           suggestedWhole: measured.suggestedWhole,
           ...(!iconOnly ? { lastTwoGapOk: measured.lastTwoGap >= 10 } : {}),
@@ -8412,7 +8414,7 @@ async function pluginRowsFitFlow() {
             { about: true, holds: true, library: true, noOrphanSep: true },
           ],
           chipOnVersionLine: true,
-          holdsOnLastLine: true,
+          partsAlignedLeft: true,
           goneTitle: 'Stays installed as it is until you uninstall it.',
           suggestedWhole: true,
           ...(!iconOnly ? { lastTwoGapOk: true } : {}),
@@ -8519,6 +8521,43 @@ async function pluginRowsFitFlow() {
       await a.press('Escape');
       await a.press('Escape');
       await theme('light');
+
+      // Long parts list (> viewport height at 860×528): opening the first skill and scrolling to open the last skill each keep their chosen toggle and file visibly inside #plugins-scroll.
+      for (let i = 1; i <= 16; i++) {
+        const s = `z-skill-${String(i).padStart(2, '0')}`;
+        file(market, `plugins/${long}/skills/${s}/SKILL.md`, `---\nname: ${s}\ndescription: Sibling skill ${i}.\n---\n\nBody for ${s}.\n`);
+      }
+      await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
+      await a.click('#header-refresh');
+      for (let tries = 0; tries < 60 && (await a.text(`#pparts-0-${long}`)) !== '18 parts'; tries++) await wait(100);
+      await a.click(`#pparts-0-${long}`);
+      for (let tries = 0; tries < 40 && !(await a.exists(`#pfold-0-${long}-skills-z-skill-16`)); tries++) await wait(100);
+      const visiblePart = id => a.run(`(() => {
+        const box = document.getElementById('plugins-scroll').getBoundingClientRect();
+        const head = document.querySelector('.plugin-table .ov-head').getBoundingClientRect();
+        const top = Math.max(box.top, head.bottom);
+        const panel = document.getElementById('pparts-panel-0-${long}').getBoundingClientRect();
+        const btn = document.getElementById(${JSON.stringify(id)})?.getBoundingClientRect();
+        const pre = document.getElementById(${JSON.stringify(`${id}-text-0`)})?.getBoundingClientRect();
+        return {
+          exceedsViewport: panel.height > box.height,
+          toggleVisible: !!btn && btn.top >= top - 1 && btn.bottom <= box.bottom + 1,
+          fileVisible: !!pre && pre.top >= top - 1 && pre.top < box.bottom - 20 && pre.bottom > top + 20,
+        };
+      })()`);
+      const firstId = `pfold-0-${long}-skills-alerts`, lastId = `pfold-0-${long}-skills-z-skill-16`;
+      await a.click(`#${firstId}`);
+      await wait(80);
+      same('on a long parts list exceeding the viewport, opening the first skill keeps it and its file vertically visible', await visiblePart(firstId),
+        { exceedsViewport: true, toggleVisible: true, fileVisible: true });
+      await a.run(`document.getElementById(${JSON.stringify(lastId)})?.scrollIntoView({ block: 'end' })`);
+      await wait(40);
+      await a.click(`#${lastId}`);
+      await wait(80);
+      same('on a long parts list exceeding the viewport, opening a bottom skill keeps it and its file vertically visible without jumping to the top', await visiblePart(lastId),
+        { exceedsViewport: true, toggleVisible: true, fileVisible: true });
+      await a.press('Escape');
+      await a.press('Escape');
     }
     await fullSize(a);
   };

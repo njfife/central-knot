@@ -1694,19 +1694,17 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-row-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .plugin-chip { padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--ink-faint); }
 /*
- * Under the name: 1–2 line descriptions sit inline with counts/Library link so counts stay beside the description's end instead
- * of orphaning on their own line; descriptions past two lines clamp via .clamped (afterLayout) while meta stays unclamped below.
+ * Under the name: the description (clamped to two lines) above a consistent left-aligned action/meta strip holding the
+ * interactive parts disclosure and any Library link or unavailable note, so every row aligns its disclosure in one column.
  */
-.plugin-row-line { display: block; width: 100%; min-width: 0; min-height: 20px; line-height: 18px; }
-.plugin-row-about { display: inline; font-size: 12.5px; line-height: 18px; color: var(--ink-soft); white-space: normal; }
-.plugin-row-about:not(:last-child) { padding-right: 10px; }
-.plugin-row-about.clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-right: 0; margin-bottom: 2px; }
-.plugin-row-meta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; max-width: 100%; }
+.plugin-row-line { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; min-width: 0; min-height: 20px; line-height: 18px; }
+.plugin-row-about { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; font-size: 12.5px; line-height: 18px; color: var(--ink-soft); white-space: normal; }
+.plugin-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; max-width: 100%; }
 .plugin-row-holds { flex: 0 1 auto; max-width: 100%; font-size: 11.5px; line-height: 18px; color: var(--ink-faint); white-space: normal; overflow-wrap: anywhere; }
-.plugin-row-parts { all: unset; flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 11.5px; line-height: 18px; color: var(--ink-soft); white-space: nowrap; cursor: pointer; border-radius: 4px; }
-.plugin-row-parts:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.plugin-row-parts { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 7px; border: 1px solid color-mix(in oklab, var(--accent) 28%, var(--line)); border-radius: 5px; background: color-mix(in oklab, var(--accent) 6%, transparent); font-size: 11.5px; font-weight: 500; line-height: 16px; color: var(--accent-ink); white-space: nowrap; cursor: pointer; }
+.plugin-row-parts:hover { border-color: color-mix(in oklab, var(--accent) 52%, var(--line)); background: color-mix(in oklab, var(--accent) 13%, transparent); }
 .plugin-row-parts:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.plugin-row-parts[aria-expanded="true"] { color: var(--accent-ink); font-weight: 500; }
+.plugin-row-parts[aria-expanded="true"] { border-color: color-mix(in oklab, var(--accent) 58%, var(--line)); background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--accent-ink); }
 .plugin-row-parts[aria-expanded="true"] > .plugin-parts-chevron { transform: rotate(90deg); }
 .plugin-row.plugin-row-expanded, .plugin-row.plugin-row-expanded:hover, .plugin-row.plugin-row-expanded:has(:focus-visible) { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
 .plugin-fold-row { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--line); }

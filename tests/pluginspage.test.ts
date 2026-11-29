@@ -164,7 +164,7 @@ test('Disclosure button sits outside name button, stops propagation, opens sibli
   }
 });
 
-test('Provisional Parts updates to exact count, confirmed-empty suppresses disclosure, and uninstalled instruction-only plugin opens its instruction file', async () => {
+test('Provisional Parts updates to exact count, confirmed-empty suppresses disclosure, unreadable hooks stays visible with error, and uninstalled instruction-only plugin opens its instruction file', async () => {
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [
@@ -177,11 +177,15 @@ test('Provisional Parts updates to exact count, confirmed-empty suppresses discl
         components: { skills: 1, commands: 0, agents: 0, hooks: true, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: ['claude-cli'], startHooksIn: ['claude-cli'], promptHooksIn: [], sessionTextHooks: ['claude-cli'] },
       },
       {
+        name: 'broken-hooks', version: '1.0.0', description: 'Unreadable hooks file.', folder: 'plugins/broken-hooks',
+        components: { skills: 0, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
+      },
+      {
         name: 'truly-empty', version: '1.0.0', description: 'Nothing inside.', folder: 'plugins/truly-empty',
         components: { skills: 0, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
       },
     ],
-    states: { 'only-notes': {}, 'hook-kit': {}, 'truly-empty': {} },
+    states: { 'only-notes': {}, 'hook-kit': {}, 'broken-hooks': {}, 'truly-empty': {} },
   };
   const details: Record<string, PluginDetail> = {
     'only-notes': emptyDetail({ instructions: [{ name: 'CLAUDE.md', description: '', text: 'Copy these conventions.', path: 'CLAUDE.md' }], onlyInstructions: true }),
@@ -192,14 +196,16 @@ test('Provisional Parts updates to exact count, confirmed-empty suppresses discl
         { declaredIn: 'hooks/hooks.json', event: 'PreToolUse', at: 1, launch: { shell: 'echo 2' } },
       ],
     }),
+    'broken-hooks': emptyDetail({ hooksUnread: ['hooks/hooks.json'] }),
     'truly-empty': emptyDetail(),
   };
   api.pluginDetail = async (_source: unknown, name: unknown) => details[name as string] ?? null;
   try {
     const page = setup(makeView([entry]));
-    // All three start indeterminate: instruction-only (0 counted), hasHooks (boolean), truly-empty (unread 0 counted).
+    // All four start indeterminate: instruction-only (0 counted), hasHooks (boolean), broken-hooks, truly-empty.
     assert.equal(textOf(findById(page(), 'pparts-0-only-notes')), 'Parts');
     assert.equal(textOf(findById(page(), 'pparts-0-hook-kit')), 'Parts');
+    assert.equal(textOf(findById(page(), 'pparts-0-broken-hooks')), 'Parts');
     assert.equal(textOf(findById(page(), 'pparts-0-truly-empty')), 'Parts');
 
     // Uninstalled instruction-only plugin opens fold, updates to "1 part", and opens CLAUDE.md inline.
@@ -219,7 +225,15 @@ test('Provisional Parts updates to exact count, confirmed-empty suppresses discl
     await flush();
     assert.equal(textOf(findById(page(), 'pparts-0-hook-kit')), '3 parts');
 
-    // Confirmed-empty suppresses disclosure completely once detail confirms 0 parts.
+    // Unreadable hooks file with 0 parsed hooks is NOT confirmed empty: disclosure stays visible and shows the failure inline.
+    findById(page(), 'pparts-0-broken-hooks')!.click();
+    await flush();
+    assert.equal(textOf(findById(page(), 'pparts-0-broken-hooks')), 'Parts');
+    const brokenPanel = findById(page(), 'pparts-panel-0-broken-hooks')!;
+    assert.ok(brokenPanel, 'unreadable hooks panel stays open');
+    assert.ok(textOf(brokenPanel).includes('Couldn’t read hooks/hooks.json.'), `expected inline hooks failure, got: ${textOf(brokenPanel)}`);
+
+    // Confirmed-empty suppresses disclosure completely once detail confirms 0 parts and no unread hooks.
     findById(page(), 'pparts-0-truly-empty')!.click();
     await flush();
     assert.equal(findById(page(), 'pparts-0-truly-empty'), undefined, 'confirmed 0 parts suppresses disclosure');
@@ -335,5 +349,126 @@ test('Quieter words & accurate tooltips: add-box infoMark sits outside narrow-hi
     assert.ok(suggestion.attrs.title?.startsWith('For Claude Code and Copilot CLI'), `expected tool names in tooltip, got: ${suggestion.attrs.title}`);
   } finally {
     setRenderer(() => {});
+  }
+});
+
+test('An empty folder plugin invalidated by an ordinary non-fresh view can be opened again when it gains a skill or instruction file', async () => {
+  const zero = { skills: 0, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const view1 = makeView([{
+    source: '/markets/folder', origins: ['central-knot'], name: 'folder', kind: 'folder', sourceLabel: 'Folder: folder',
+    plugins: [
+      { name: 'growing-skill', version: '1.0.0', description: 'Starts empty then gains a skill.', folder: 'plugins/growing-skill', components: zero },
+      { name: 'growing-notes', version: '1.0.0', description: 'Starts empty then gains CLAUDE.md.', folder: 'plugins/growing-notes', components: zero },
+    ],
+    states: { 'growing-skill': {}, 'growing-notes': {} },
+  }]);
+  const view2 = makeView([{
+    source: '/markets/folder', origins: ['central-knot'], name: 'folder', kind: 'folder', sourceLabel: 'Folder: folder',
+    plugins: [
+      { name: 'growing-skill', version: '1.0.0', description: 'Starts empty then gains a skill.', folder: 'plugins/growing-skill', components: { ...zero, skills: 1 } },
+      { name: 'growing-notes', version: '1.0.0', description: 'Starts empty then gains CLAUDE.md.', folder: 'plugins/growing-notes', components: zero },
+    ],
+    states: { 'growing-skill': {}, 'growing-notes': {} },
+  }]);
+  let phase = 1;
+  let resolveNotes!: (detail: PluginDetail) => void;
+  api.plugins = async () => (phase === 1 ? view1 : view2);
+  api.pluginDetail = (_source: unknown, name: unknown) => {
+    if (phase === 1) return Promise.resolve(emptyDetail());
+    if (name === 'growing-notes') return new Promise(resolve => { resolveNotes = resolve; });
+    return Promise.resolve(emptyDetail({ skills: [{ name: 'fresh', description: 'Newly added.', text: '# Fresh', path: 'skills/fresh' }] }));
+  };
+  try {
+    const page = setup(view1);
+    // View 1: both are confirmed empty by current completed reads -> disclosure suppressed.
+    findById(page(), 'pparts-0-growing-skill')!.click();
+    await flush();
+    findById(page(), 'pparts-0-growing-notes')!.click();
+    await flush();
+    assert.equal(findById(page(), 'pparts-0-growing-skill'), undefined);
+    assert.equal(findById(page(), 'pparts-0-growing-notes'), undefined);
+
+    // View 2 via ordinary non-fresh reload: stale empty details move to market.previous and must NOT suppress disclosure.
+    phase = 2;
+    await loadPlugins(false);
+    await flush();
+    assert.ok(market.previous.has('/markets/folder\u0000growing-skill'), 'stale detail kept in market.previous');
+    assert.equal(textOf(findById(page(), 'pparts-0-growing-skill')), '1 part', 'skill row shows disclosure again from new view');
+    assert.equal(textOf(findById(page(), 'pparts-0-growing-notes')), 'Parts', 'instruction-only row shows provisional disclosure again');
+
+    // Opening growing-skill reads the newly added skill.
+    findById(page(), 'pparts-0-growing-skill')!.click();
+    await flush();
+    assert.ok(findById(page(), 'pfold-0-growing-skill-skills-fresh'));
+
+    // Opening growing-notes shows Loading… while re-reading over stale empty previous, then shows CLAUDE.md.
+    findById(page(), 'pparts-0-growing-notes')!.click();
+    assert.ok(textOf(findById(page(), 'pparts-panel-0-growing-notes')).includes('Loading…'));
+    resolveNotes(emptyDetail({ instructions: [{ name: 'CLAUDE.md', description: '', text: 'New notes.', path: 'CLAUDE.md' }], onlyInstructions: true }));
+    await flush();
+    assert.equal(textOf(findById(page(), 'pparts-0-growing-notes')), '1 part');
+    findById(page(), 'pfold-0-growing-notes-CLAUDE-md')!.click();
+    assert.ok(textOf(findById(page(), 'pfold-0-growing-notes-CLAUDE-md-text-0')).includes('New notes.'));
+  } finally {
+    setRenderer(() => {});
+    delete api.pluginDetail;
+    delete api.plugins;
+  }
+});
+
+test('Unpackaged bundled plugin hides disclosure when uninstalled, but keeps explanation and exposes fold when a tool has an installed copy', async () => {
+  const entry: MarketplaceView = {
+    source: '/markets/bundled', origins: ['bundle'], name: 'bundled', kind: 'folder', sourceLabel: 'Bundled',
+    bundled: {
+      app: 'Central Knot',
+      release: 'today',
+      unpackaged: [
+        { name: 'npm-uninstalled', reason: 'It comes from npm.' },
+        { name: 'npm-installed', reason: 'It comes from npm.' },
+      ],
+    },
+    plugins: [
+      { name: 'npm-uninstalled', version: '1.0.0', description: 'Not included and not installed.' },
+      { name: 'npm-installed', version: '1.0.0', description: 'Not included, but installed in Claude Code.' },
+    ],
+    states: {
+      'npm-uninstalled': {},
+      'npm-installed': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/h/.claude/cache/npm-installed' } },
+    },
+  };
+  api.pluginDetail = async (_source: unknown, name: unknown) => name === 'npm-installed'
+    ? emptyDetail({
+      offered: false,
+      installed: {
+        'claude-cli': {
+          version: '1.0.0',
+          skills: [{ name: 'local-tool', description: 'From installed copy.', text: '# Installed SKILL.md', path: 'skills/local-tool' }],
+          commands: [],
+          agents: [],
+          instructions: [],
+        },
+      },
+    })
+    : null;
+  try {
+    const page = setup(makeView([entry]));
+    // Uninstalled unpackaged plugin: keeps explanation, no disclosure button.
+    const uninstalledRow = findNode(page(), el => el.attrs['data-plugin'] === 'npm-uninstalled')!;
+    assert.ok(textOf(uninstalledRow).includes('Can’t be installed from Central Knot'));
+    assert.equal(findById(page(), 'pparts-0-npm-uninstalled'), undefined);
+
+    // Installed unpackaged plugin: keeps explanation AND exposes fold to inspect the installed copy.
+    const installedRow = findNode(page(), el => el.attrs['data-plugin'] === 'npm-installed')!;
+    assert.ok(textOf(installedRow).includes('Can’t be installed from Central Knot'));
+    const partsBtn = findById(page(), 'pparts-0-npm-installed')!;
+    assert.equal(textOf(partsBtn), 'Parts');
+    partsBtn.click();
+    await flush();
+    assert.equal(textOf(findById(page(), 'pparts-0-npm-installed')), '1 part');
+    findById(page(), 'pfold-0-npm-installed-skills-local-tool')!.click();
+    assert.ok(textOf(findById(page(), 'pfold-0-npm-installed-skills-local-tool-text-0')).includes('# Installed SKILL.md'));
+  } finally {
+    setRenderer(() => {});
+    delete api.pluginDetail;
   }
 });
