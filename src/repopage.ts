@@ -251,8 +251,11 @@ const kinds: Record<RepoChange['kind'], { glyph: IconName; label: string; a: str
 
 const when = (iso?: string) => (iso ? dayAndTime(iso) : undefined);
 
-/** A commit as people read it in a git client: short id, subject, when (real spaces between, so it reads and copies as one line). */
-const commitText = (commit: RepoCommit) => h('span.repo-commit', { title: `${commit.id}\n${commit.subject}` },
+/**
+ * A commit as people read it in a git client: short id, subject, when (real spaces between, so it reads and copies as one line).
+ * This computer's commit is drawn without `at`: Activity says when this computer pulled or pushed there.
+ */
+const commitText = (commit: Omit<RepoCommit, 'at'> & { at?: string }) => h('span.repo-commit', { title: `${commit.id}\n${commit.subject}` },
   h('span.mono.repo-sha', {}, commit.id.slice(0, 7)), commit.subject ? [' ', h('span.repo-subject', {}, commit.subject)] : null,
   commit.at ? [' ', h('span.tone-muted.repo-when', {}, when(commit.at))] : null);
 
@@ -417,28 +420,25 @@ function repoStateInfo(view: ConnectedRepoView, counts: Waiting, phase: RepoPhas
   return 'Push commits this computer’s Managed set to the repo; other files stay as they are. Nothing moves until you click Push.';
 }
 
-/** The state in one line: up to date, what waits each way, or that the repo couldn't be reached. */
+/** The state in one line: up to date, which way changes wait, or that the repo couldn't be reached. */
 function stateLine(view: ConnectedRepoView, counts: Waiting, phase: RepoPhase): HTMLElement {
   const part = (glyph: IconName, tone: string, text: string, muted = false) => h(`span.repo-state-part${muted ? '.tone-muted' : ''}`, {}, icon(glyph, 14, tone), h('span', {}, text));
   const words = waitingWords(counts);
   const stuck = [words.stuckIn, words.stuckOut].filter(Boolean).join(', ');
-  // While the repo can't be reached, the counts are what was last seen: said quietly, as neither button can act on them.
-  const quiet = phase === 'problem';
-  const moving = [counts.pull ? part('arrow-down-to-line', quiet ? 'tone-muted' : 'tone-accent', words.pull, quiet) : null,
-    // Push waiting on Pull: its count said quietly; the words beside its button say what it waits on.
-    counts.push ? part('arrow-up-from-line', view.pushBlocked || quiet ? 'tone-muted' : 'tone-accent', words.push, !!view.pushBlocked || quiet) : null,
-    counts.retry ? part('arrow-down-to-line', quiet ? 'tone-muted' : 'tone-accent', words.retry, quiet) : null];
+  // Changes waiting: which way only, as the status bar says it. Pull and Push carry the counts, and each list what can't move.
+  const pullable = counts.pull > 0 || counts.retry > 0;
+  const ways = andList([pullable ? 'pull' : '', counts.push ? 'push' : ''].filter(Boolean));
   const settled = phase === 'branch-gone' ? part('triangle-alert', 'tone-warning', 'The repo’s branch is gone')
     : phase === 'newer-commit' ? part('arrow-down-to-line', 'tone-accent', 'A newer commit to pull')
     : phase === 'stuck' ? part('circle-check', 'tone-muted', 'Nothing else to pull or push', true)
     : part('circle-check', 'tone-success', 'Up to date with the repo');
   const parts = repo.checking ? [part('refresh-cw', 'tone-muted spin', 'Checking the repo…')]
     : phase === 'held' ? [part('circle-alert', 'tone-danger', 'Pull and Push are held')]
-    // Unreachable: what can't move is said beside each list; the line keeps to the problem and the counts.
-    : phase === 'problem' ? [part('circle-alert', 'tone-danger', 'Couldn’t reach the repo'), ...moving]
-    // Nothing moves: what can't leads, in full ink, then the rest. Otherwise it follows the counts, quietly.
+    // Unreachable: the problem alone; the disabled buttons keep the counts last seen, and the note above the lists says why.
+    : phase === 'problem' ? [part('circle-alert', 'tone-danger', 'Couldn’t reach the repo')]
+    // Nothing moves: what can't leads, in full ink, then the rest.
     : phase !== 'moving' ? [stuck ? part('triangle-alert', 'tone-warning', stuck) : null, settled]
-    : [...moving, stuck ? part('triangle-alert', 'tone-warning', stuck, true) : null];
+    : [part(pullable ? 'arrow-down-to-line' : 'arrow-up-from-line', 'tone-accent', `Changes to ${ways}`)];
   // Focusable, so focus has somewhere to land when the button just used goes away (nothing left to pull or push).
   return h('span.repo-state-wrap', { 'data-info-block': true },
     h('span.repo-state', { id: 'repo-state', role: 'status', tabindex: '-1' }, parts),
@@ -447,7 +447,7 @@ function stateLine(view: ConnectedRepoView, counts: Waiting, phase: RepoPhase): 
 
 /**
  * What a check found, for the status bar: the state line's words, so the two never disagree; while something can move, only that
- * it can, as the state line and the buttons give the counts.
+ * it can, as the buttons give the counts.
  */
 function checkedText(view: ConnectedRepoView): string {
   const counts = waitingCounts(view);
@@ -548,7 +548,7 @@ function connectedPage(view: ConnectedRepoView) {
       h('section.repo-where', { 'aria-label': 'Repo' },
         h('div.repo-address', {}, icon('git-branch', 16, 'tone-muted'), h('span.repo-address-text', {}, h('span.mono.repo-url', {}, view.url), h('span.repo-branch', { title: 'Branch' }, view.branch))),
         h('dl.facts.repo-facts', {},
-          h('dt', {}, 'This computer is at'), h('dd', {}, view.base ? commitText(view.base) : h('span.tone-muted', {}, 'Nothing pulled or pushed yet')),
+          h('dt', {}, 'This computer is at'), h('dd', {}, view.base ? commitText({ ...view.base, at: undefined }) : h('span.tone-muted', {}, 'Nothing pulled or pushed yet')),
           h('dt', {}, view.problem ? 'Repo, last seen' : 'Repo’s latest'), h('dd', {}, view.branchGone ? h('span.tone-warning', {}, 'Gone') : !view.latest ? h('span.tone-muted', {}, 'The repo is empty') : latestDiffers ? h('span.repo-latest', {}, commitText(view.latest), h('span.repo-new', {}, 'not pulled yet')) : h('span.tone-muted', {}, sameCommitText(counts))),
           h('dt', {}, 'Activity'), h('dd', {}, h('span.repo-activity', {}, activity)))),
       phase === 'problem' ? h('p.repo-stale', { id: WAITING_ID }, icon('info', 12), `${view.latest ? 'These lists are from the last time the repo was reached' : 'The repo hasn’t been reached yet'}; Pull and Push wait until it can be.`) : null,
