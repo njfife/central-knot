@@ -132,7 +132,7 @@ test('Switched on in a home with found items: each it may take is taken in and O
     assert.deepEqual([docs.cause, libraryAction(docs, after.mcp.library.docs, settled)?.label, libraryAction(files, after.mcp.library.files, settled)?.label], ['sync-everything', 'Undo', 'Undo']);
     const mcpNotice = done.mcp.notices!.find(notice => notice.kind === 'taken-in')!;
     assert.equal(mcpNotice.kind === 'taken-in' && sentences(libraryWords.mcp).takenInWords(mcpNotice),
-      'Synchronize everything took in 2 MCP servers, found in Claude Code and Codex: docs and files. History can undo each.');
+      'Synchronize everything took in 2 MCP servers, found in Claude Code and Codex: docs and files.');
     assert.deepEqual(mcpNotice.kind === 'taken-in' ? mcpNotice.histories : undefined, [docs.id, files.id]);
     // One notice per pass of a kind: how many, by name and key, and where they were found. None for a key it left.
     assert.deepEqual(noticesOf(done).map(notice => notice.kind === 'taken-in' ? [notice.items, notice.keys, notice.from] : notice.kind),

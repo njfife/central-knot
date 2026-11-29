@@ -4769,9 +4769,9 @@ async function practiceFlow() {
   })()`);
   same('scrolled at 860×560, the plugin column header pins flush to the top, with no rows showing above it', pinned, { gap: 0, rowUnder: true });
   await a.send('Emulation.clearDeviceMetricsOverride');
-  check('a root-level entry counts only the skills it lists', (await a.text('[data-plugin="starter-skills"]')).includes('1 skill'), await a.text('[data-plugin="starter-skills"]'));
+  check('a root-level entry counts only the skills it lists', await a.run(`(() => { const b = document.querySelector('[data-plugin="starter-skills"] .plugin-row-parts'); return b?.textContent === '1 part' && b?.title === '1 skill'; })()`), await a.text('[data-plugin="starter-skills"]'));
   // Read ahead from its own repository when the network allows: what it holds; otherwise where it comes from.
-  check('a plugin elsewhere says what it holds, that it is reading it, or where it comes from', /From GitHub: github\/copilot-plugins\/plugins\/spark|Reading what it holds…|\d+ skills?/.test(await a.text('[data-plugin="spark"]')), await a.text('[data-plugin="spark"]'));
+  check('a plugin elsewhere says what it holds, that it is reading it, or where it comes from', /From GitHub: github\/copilot-plugins\/plugins\/spark|Reading what it holds…|\d+ parts?/.test(await a.text('[data-plugin="spark"]')), await a.text('[data-plugin="spark"]'));
   same('every tool column shows, none installed', await a.run(`[...document.querySelectorAll('[data-plugin="document-tools"] .cell-button')].map(cell => cell.dataset.state)`), ['absent', 'absent', 'absent']);
   // A tool that goes away while Plugins is open leaves its column on Refresh, and comes back with its folder.
   const codexKept = join(scratch, 'codex-kept');
@@ -7000,30 +7000,42 @@ async function sourcesFlow() {
   await a.press('Enter');
   await until(() => a.exists('#source-preview'));
   const offered = await a.text('.source-name[data-key="deslop"]') ?? '';
-  const lookFilesClosed = () => a.run(`(() => { const r = document.querySelector('#source-preview .source-name[data-key="deslop"]'), d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === false && f?.checkVisibility() === false && d.getBoundingClientRect().height <= s.getBoundingClientRect().height + 2 && s.textContent.trim() === '8 files' && !r?.innerText.includes('references/checklist.md'); })()`);
-  const lookFilesOpen = () => a.run(`(() => { const d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === true && f?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2 && /SKILL\\.md/.test(f.textContent ?? '') && /references\\/checklist\\.md/.test(f.textContent ?? ''); })()`);
-  check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with its branch/commit unfolded and its 8 files folded behind 8 files', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered) && await lookFilesClosed() && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
+  const lookLine = '#source-preview .source-name[data-key="deslop"]', lookMark = `${lookLine} .row-file-btn`;
+  check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with a 1-click file mark and no 8 files fold',
+    (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered)
+    && await a.exists(lookMark) && !(await a.exists(`${lookLine} details.fold`)) && !(await a.exists(`${lookLine} .source-files`))
+    && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
   same('a look keeps nothing and writes no tool', [record(), existsSync(join(home, roots['claude-cli'], 'deslop'))], [undefined, false]);
-  same('Look preview says Comes in, Off once with no standing .source-note and wires source-add to its (?) card', [
+  same('Look preview says Comes in, Off once with no standing .source-note, wires source-add to its (?) card, and puts (?) directly after Add before Cancel', [
     (await a.text('#source-preview .source-name[data-key="deslop"] .source-name-state'))?.trim(),
     await a.exists('#source-preview .source-note'),
     await a.run(`document.getElementById('source-add')?.getAttribute('aria-describedby')`),
-  ], ['Comes in, Off', false, 'source-add-info-card']);
-  await shotAt(a, 's4-look-860-light', [860, 560], 'light');
+    await a.all('#source-preview .source-preview-actions button[id]', 'e.id'),
+  ], ['Comes in, Off', false, 'source-add-info-card', ['source-add', 'source-add-info', 'source-cancel']]);
+  await shotAt(a, 's5-look-860-light', [860, 560], 'light');
   await checkCard(a, 'source-add-info', ADD_CARD, 'Look Add info card');
-  await a.click('#source-files-toggle-look-skill-deslop');
-  check('clicking 8 files in Look expands all 8 filenames', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
-  const pressEnter = async () => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); await a.settle(); };
-  await a.run(`document.getElementById('source-files-toggle-look-skill-deslop')?.focus()`);
-  await pressEnter();
-  check('pressing Enter on the 8 files disclosure closes it again', await lookFilesClosed(), await a.text('#source-files-look-skill-deslop'));
-  await a.press(' ', 'Space');
-  check('pressing Space on the 8 files disclosure reopens it', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
-  await pressEnter();
-  check('pressing Enter again closes the 8 files disclosure cleanly', await lookFilesClosed(), await a.text('#source-files-look-skill-deslop'));
+  await sizeTo(a, 860, 560);
+  await a.click(lookMark);
+  check('clicking deslop’s Look mark opens SKILL.md inline before Add with all 8 tabs, source version label, and no path footer',
+    await until(async () => /Remove slop\./.test(await a.text(`${lookLine} #file-panel-sources pre.content`) ?? ''))
+    && /the source’s version, not in Central Knot yet/.test(await a.text(`${lookLine} #file-panel-sources .file-open-head`) ?? '')
+    && (await a.all(`${lookLine} #file-panel-sources .file-open-tabs button`, 'e.textContent.trim()')).length === 8
+    && (await a.text(`${lookLine} #file-panel-sources .file-open-tabs button.is-active`))?.trim() === 'SKILL.md'
+    && !(await a.exists(`${lookLine} #file-panel-sources .file-open-foot`)),
+    await a.text(lookLine));
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  await shotAt(a, 's5-look-file-open-860-light', [860, 560], 'light');
+  await a.run(`[...document.querySelectorAll('${lookLine} #file-panel-sources .file-open-tabs button')].find(b => b.textContent.trim() === 'references/phrases.md')?.click()`);
+  check('clicking a sibling tab in Look shows that sibling file', await until(async () => /Phrases\./.test(await a.text(`${lookLine} #file-panel-sources pre.content`) ?? '')), await a.text(`${lookLine} #file-panel-sources`));
+  await a.press('Escape');
+  same('Escape closes the Look file panel and returns focus to the Look mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(lookMark)}) ?? false`)], [false, true]);
+  await fullSize(a);
   await a.shot('sources-look');
+  await a.click(lookMark);
+  await until(() => a.exists(`${lookLine} #file-panel-sources`));
   await a.click('#source-add');
   await until(() => a.exists('.source-row'));
+  same('Add closes an open Look file panel', await a.exists('#file-panel-sources'), false);
   check('Add says the skill deslop is in Central Knot, Off, and offers Turn it on on the band and row', /Added github\.com\/stephenturner\/skill-deslop \(main\)\. The skill deslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? '')
     && (await a.text('#source-turn-made-on'))?.trim() === 'Turn it on' && await a.exists('#source-open-library'), await a.text('.band-done'));
   same('in Central Knot, Off, in no tool', [record()?.on, Object.values(roots).some(root => existsSync(join(home, root, 'deslop')))], [false, false]);
@@ -7046,8 +7058,8 @@ async function sourcesFlow() {
     await a.text(deslopLine));
   const iconOffset = await a.run(`(() => { const i = document.querySelector('${deslopLine} .source-name-icon svg')?.getBoundingClientRect(), t = document.querySelector('${deslopLine} .source-name-text')?.getBoundingClientRect(); return i && t ? Math.abs((i.top + i.bottom) / 2 - (t.top + t.bottom) / 2) : null; })()`);
   check('deslop’s wand icon vertical centre aligns within 2 px of its name on a marked row', iconOffset !== null && iconOffset <= 2, iconOffset);
-  await shotAt(a, 's4-rows-860-light', [860, 560], 'light');
-  await shotAt(a, 's4-rows-1316-dark', [1316, 820], 'dark');
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  await shotAt(a, 's5-rows-1316-dark', [1316, 820], 'dark');
   await sizeTo(a, 860, 560);
   await a.click(deslopMark);
   check('deslop’s mark opens its SKILL.md inside its own line with all 8 file tabs and no standing inventory above, at 860×560',
@@ -7055,9 +7067,8 @@ async function sourcesFlow() {
     && (await a.all(`${deslopLine} #file-panel-sources .file-open-tabs button`, 'e.textContent.trim()')).length === 8
     && !(await a.exists(`${deslopLine} .source-files`)),
     await a.text(deslopLine));
-  await shotAt(a, 's4-file-open-860-light', [860, 560], 'light');
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
-  await shotAt(a, 's4-file-open-1316-dark', [1316, 820], 'dark');
+  await shotAt(a, 's5-file-open-1316-dark', [1316, 820], 'dark');
   await a.press('Escape');
   same('Escape closes deslop’s file and gives the focus back to its mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(deslopMark)}) ?? false`)], [false, true]);
   await fullSize(a);
@@ -7240,11 +7251,25 @@ async function sourcesFlow() {
   await a.click('#source-look');
   await until(() => a.exists('#source-preview'));
   const kitLook = await a.text('#source-preview') ?? '';
-  check('Look lists the skill, the agent and the server, each with its kind and where it sits, coming in Off, with no .source-files on single-file rows, and Add says all three', (await a.all('#source-preview .source-name', 'e.dataset.kind + " " + e.dataset.key')).join() === 'skill notes,agent reviewer,mcp relay'
+  check('Look lists the skill, the agent and the server, each with its kind, where it sits and a 1-click file mark, coming in Off, with no .source-files, and Add says all three', (await a.all('#source-preview .source-name', 'e.dataset.kind + " " + e.dataset.key')).join() === 'skill notes,agent reviewer,mcp relay'
     && /reviewer\s*agent, in the folder agents/.test(await a.text('#source-preview .source-name[data-kind="agent"]') ?? '')
     && /relay\s*MCP server, at the root of kit/.test(await a.text('#source-preview .source-name[data-kind="mcp"]') ?? '')
+    && (await a.all('#source-preview .source-name .row-file-btn')).length === 3
     && !(await a.exists('#source-preview .source-files')) && !(await a.exists('#source-preview details.fold'))
     && (await a.text('#source-add'))?.trim() === 'Add 1 skill, 1 agent and 1 MCP server', kitLook);
+  await a.click('#source-preview .source-name[data-kind="agent"] .row-file-btn');
+  check('agent Look mark opens reviewer.md before Add with no path footer',
+    await until(async () => /You review code\./.test(await a.text('#source-preview .source-name[data-kind="agent"] #file-panel-sources pre.content') ?? ''))
+    && (await a.text('#source-preview .source-name[data-kind="agent"] #file-panel-sources .file-open-name'))?.trim() === 'reviewer.md'
+    && !(await a.exists('#source-preview #file-panel-sources .file-open-foot')),
+    await a.text('#source-preview .source-name[data-kind="agent"]'));
+  await a.click('#source-preview .source-name[data-kind="mcp"] .row-file-btn');
+  check('MCP server Look mark opens its formatted entry under MCP entry before Add with no path footer',
+    await until(async () => /relay-mcp/.test(await a.text('#source-preview .source-name[data-kind="mcp"] #file-panel-sources pre.content') ?? ''))
+    && /"timeout": 30/.test(await a.text('#source-preview .source-name[data-kind="mcp"] #file-panel-sources pre.content') ?? '')
+    && (await a.text('#source-preview .source-name[data-kind="mcp"] #file-panel-sources .file-open-name'))?.trim() === 'MCP entry'
+    && !(await a.exists('#source-preview #file-panel-sources .file-open-foot')),
+    await a.text('#source-preview .source-name[data-kind="mcp"]'));
   await a.shot('sources-look-agent');
   const everyday = await a.run(`window.centralKnot.saveProfile({ name: 'Everyday', items: ['skill:deslop'] }, ${JSON.stringify(home)})`);
   await a.click('#source-add');
@@ -8296,7 +8321,13 @@ async function pluginRowsFitFlow() {
     { name: long, source: `./plugins/${long}`, version: '12.10.0-beta.3', category: 'observability', description: 'Dashboards, alerts and traces for the services a team runs, in one place.' },
     { name: nightly, source: `./plugins/${nightly}`, version: buildId, category: 'development', description: 'The latest build of the team’s tools, every night.' },
   ] }));
-  for (const plugin of [long, nightly]) file(market, `plugins/${plugin}/skills/dashboards/SKILL.md`, '---\nname: dashboards\ndescription: Builds a dashboard.\n---\n\nBuild it.\n');
+  const longSkill = ['---', 'name: dashboards', 'description: Builds a dashboard.', '---', '',
+    'Follow these steps to inspect dashboards and traces without leaving Plugin marketplaces:',
+    ...Array.from({ length: 24 }, (_, i) => `${i + 1}. Check endpoint https://dashboards.internal.example.test/services/observability/on-call/panel-${i + 1}-very-long-unbroken-segment-for-wrap-check`),
+  ].join('\n') + '\n';
+  file(market, `plugins/${long}/skills/dashboards/SKILL.md`, longSkill);
+  file(market, `plugins/${long}/skills/alerts/SKILL.md`, '---\nname: alerts\ndescription: Configures on-call alerts.\n---\n\nConfigure alert routing.\n');
+  file(market, `plugins/${nightly}/skills/dashboards/SKILL.md`, '---\nname: dashboards\ndescription: Builds a dashboard.\n---\n\nBuild it.\n');
   file(home, '.claude/plugins/known_marketplaces.json', JSON.stringify({ 'rows-fit': { source: { source: 'directory', path: market }, installLocation: market } }));
   writeClaudeInstall(home, 'rows-fit', gone, '1.0.0', { 'skills/ship/SKILL.md': '---\nname: ship\ndescription: Ships logs.\n---\n\nShip them.\n' });
   const copilotCopy = join(home, '.copilot/installed-plugins/rows-fit', nightly);
@@ -8403,7 +8434,7 @@ async function pluginRowsFitFlow() {
               || /^\\s*·|·\\s*$|·\\s*·/.test(lineEl?.innerText ?? '');
             return {
               about: hasAbout ? okEl('.plugin-row-about', 2) : !row.querySelector('.plugin-row-about'),
-              holds: !hasHolds || okEl('.plugin-row-holds', 2),
+              holds: !hasHolds || okEl('.plugin-row-parts', 2),
               library: !hasLibrary || okEl('.plugin-row-library', 1),
               noOrphanSep: !badSep,
             };
@@ -8416,15 +8447,18 @@ async function pluginRowsFitFlow() {
           const nightlyChip = document.querySelector(\`.plugin-row[data-plugin="${nightly}"] .plugin-chip\`);
           const vr = nightlyVer.getBoundingClientRect(), cr = nightlyChip.getBoundingClientRect();
           const chipOnVersionLine = cr.top < vr.bottom - 1 && cr.bottom > vr.top + 1;
-          const longAbout = document.querySelector(\`.plugin-row[data-plugin="${long}"] .plugin-row-about\`);
-          const longHolds = document.querySelector(\`.plugin-row[data-plugin="${long}"] .plugin-row-holds\`);
-          const aboutRects = (() => { const rg = document.createRange(); rg.selectNodeContents(longAbout); return [...rg.getClientRects()]; })();
-          const lastAbout = aboutRects.at(-1), hr = longHolds.getBoundingClientRect();
-          const holdsOnLastLine = !!lastAbout && hr.top < lastAbout.bottom + 2 && hr.bottom > lastAbout.top - 2;
+          const partsAlignedLeft = [${JSON.stringify(long)}, ${JSON.stringify(nightly)}, ${JSON.stringify(gone)}].every(name => {
+            const row = document.querySelector(\`.plugin-row[data-plugin="\${name}"]\`);
+            const cell = row.querySelector('.plugin-row-name').getBoundingClientRect();
+            const about = row.querySelector('.plugin-row-about');
+            const pr = row.querySelector('.plugin-row-parts').getBoundingClientRect();
+            return Math.abs(pr.left - cell.left) <= 1 && (!about || pr.top >= about.getBoundingClientRect().bottom - 1);
+          });
           const shorts = [...document.querySelectorAll('.plugin-table .plugin-tool-short')].filter(shown).map(el => el.getBoundingClientRect());
           const lastTwoGap = shorts.length >= 2 ? Math.round(shorts.at(-1).left - shorts.at(-2).right) : null;
           const goneTitle = document.querySelector(\`.plugin-row[data-plugin="${gone}"] .plugin-chip-gone\`)?.title ?? '';
           const suggestedWhole = [...document.querySelectorAll('.market-suggestion-meta')].filter(shown).every(el => el.scrollWidth <= el.clientWidth + 1);
+          const suggestedTooltips = [...document.querySelectorAll('.market-suggestion')].map(el => [el.querySelector('.market-suggestion-name')?.textContent ?? '', el.title ?? '', shown(el.querySelector('.market-suggestion-meta'))]);
           return {
             nameWidth,
             everyLabel: everyHead ? everyHead.getAttribute('aria-label') : null,
@@ -8432,14 +8466,15 @@ async function pluginRowsFitFlow() {
             rows: [
               wholeRow(${JSON.stringify(long)}, true, true, false),
               wholeRow(${JSON.stringify(nightly)}, true, true, true),
-              wholeRow(${JSON.stringify(gone)}, false, false, true),
+              wholeRow(${JSON.stringify(gone)}, false, true, true),
             ],
             oneUpdateLine,
             chipOnVersionLine,
-            holdsOnLastLine,
+            partsAlignedLeft,
             lastTwoGap,
             goneTitle,
             suggestedWhole,
+            suggestedTooltips,
           };
         })()`);
         if ([860, 940, 1000, 1190, 1280, 1316, 1728].includes(width)) console.log(`rows-fit 6 tools @ ${width}: nameWidth=${measured.nameWidth}px (${iconOnly ? 'icons' : 'names'}), lastTwoGap=${measured.lastTwoGap}px`);
@@ -8447,7 +8482,7 @@ async function pluginRowsFitFlow() {
           nameRoomOk: measured.nameWidth >= 300,
           everyLabel: measured.everyLabel, heads: measured.heads, rows: measured.rows,
           chipOnVersionLine: measured.chipOnVersionLine,
-          holdsOnLastLine: measured.holdsOnLastLine,
+          partsAlignedLeft: measured.partsAlignedLeft,
           goneTitle: measured.goneTitle,
           suggestedWhole: measured.suggestedWhole,
           ...(!iconOnly ? { lastTwoGapOk: measured.lastTwoGap >= 10 } : {}),
@@ -8462,12 +8497,16 @@ async function pluginRowsFitFlow() {
             { about: true, holds: true, library: true, noOrphanSep: true },
           ],
           chipOnVersionLine: true,
-          holdsOnLastLine: true,
+          partsAlignedLeft: true,
           goneTitle: 'Stays installed as it is until you uninstall it.',
           suggestedWhole: true,
           ...(!iconOnly ? { lastTwoGapOk: true } : {}),
           ...(width === 1316 ? { oneUpdateLine: true } : {}),
         });
+        if (width === 860 && measured.suggestedTooltips.length) {
+          check('under 880 px, hidden Suggested metadata still names its tools in the card tooltip',
+            measured.suggestedTooltips.every(([, tip, visible]) => !visible && /^For /.test(tip)), measured.suggestedTooltips);
+        }
         if ([860, 1000, 1280, 1316, 1728, 2560].includes(width)) await a.shot(`rows-fit-6-tools-${width}x${height}`);
       }
     }
@@ -8511,9 +8550,97 @@ async function pluginRowsFitFlow() {
       } else check('with 6 tools at 860×528, Every tool (?) info mark exists', false);
     }
     if (tools === 6) {
+      // MARKET-M2: add-box infoMark visible at 860 (no standing cross-page sentence), inline <N> parts fold with a long file (no horizontal clip, Escape closes file then fold), and name click still opens plugin page.
+      await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
+      await a.click('#open-add-marketplace');
+      same('at 860, the add-box infoMark stays visible outside the narrow-hidden header with no standing cross-page note', await a.run(`(() => {
+        const mark = document.getElementById('market-add-sources-info');
+        const r = mark?.getBoundingClientRect();
+        return { visible: !!mark && mark.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !!r && r.width >= 18 && r.height >= 18, standing: !!document.querySelector('.market-add-note'), cardHasSources: (document.getElementById('market-add-sources-info-card')?.textContent ?? '').includes('Library sources') };
+      })()`), { visible: true, standing: false, cardHasSources: true });
+      await a.shot('m2-rows-860-light');
+      await a.run(`document.getElementById('marketplace-source')?.focus()`);
+      await a.press('Escape');
+      await a.click(`#pparts-0-${long}`);
+      for (let tries = 0; tries < 40 && !(await a.exists(`#pfold-0-${long}-skills-dashboards`)); tries++) await wait(100);
+      await a.click(`#pfold-0-${long}-skills-dashboards`);
+      await wait(80);
+      same('at 860, opening the parts fold and a long SKILL.md stays on the list as a sibling full-width row with no horizontal clip', await a.run(`(() => {
+        const row = document.querySelector('.plugin-row[data-plugin="${long}"]');
+        const panel = row?.nextElementSibling;
+        const table = document.querySelector('.plugin-table').getBoundingClientRect();
+        const pre = document.getElementById('pfold-0-${long}-skills-dashboards-text-0');
+        const pr = pre?.getBoundingClientRect();
+        return {
+          stayedOnList: !document.getElementById('plugin-back'),
+          siblingRow: panel?.id === 'pparts-panel-0-${long}' && panel?.getAttribute('role') === 'row',
+          fullWidth: !!panel && Math.abs(panel.getBoundingClientRect().width - table.width) <= 2,
+          hasLongText: (pre?.textContent ?? '').includes('panel-24-very-long-unbroken-segment-for-wrap-check'),
+          noClip: !!pre && !!pr && pre.scrollWidth <= pre.clientWidth + 1 && pr.right <= table.right + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1,
+        };
+      })()`), { stayedOnList: true, siblingRow: true, fullWidth: true, hasLongText: true, noClip: true });
+      await a.shot('m2-parts-open-860-light');
+      await a.press('Escape');
+      same('first Escape closes only the open part file and restores focus to its toggle button', await a.run(`[!!document.getElementById('pfold-0-${long}-skills-dashboards-text-0'), !!document.getElementById('pparts-panel-0-${long}'), document.activeElement?.id]`),
+        [false, true, `pfold-0-${long}-skills-dashboards`]);
+      await a.press('Escape');
+      same('second Escape closes the fold and restores focus to its disclosure button', await a.run(`[!!document.getElementById('pparts-panel-0-${long}'), document.activeElement?.id]`),
+        [false, `pparts-0-${long}`]);
+      await a.click(`#popen-0-${long}`);
+      for (let tries = 0; tries < 40 && (await a.text('.crumb-here')) !== long; tries++) await wait(100);
+      same('clicking the plugin name still opens the plugin page', await a.text('.crumb-here'), long);
+      await a.click('#plugin-back');
+      for (let tries = 0; tries < 40 && !(await a.exists(`#pparts-0-${long}`)); tries++) await wait(100);
+
       await theme('dark');
-      await sizeTo(a, 1316, 819); await sidebarOpen(true); await parkPointer(); await a.shot('rows-fit-6-tools-1316x819-dark');
+      await sizeTo(a, 1316, 819); await sidebarOpen(true); await parkPointer();
+      await a.shot('rows-fit-6-tools-1316x819-dark');
+      await a.shot('m2-rows-1316-dark');
+      await a.click(`#pparts-0-${long}`);
+      for (let tries = 0; tries < 40 && !(await a.exists(`#pfold-0-${long}-skills-dashboards`)); tries++) await wait(100);
+      await a.click(`#pfold-0-${long}-skills-dashboards`);
+      await wait(80);
+      await a.shot('m2-parts-open-1316-dark');
+      await a.press('Escape');
+      await a.press('Escape');
       await theme('light');
+
+      // Long parts list (> viewport height at 860×528): opening the first skill and scrolling to open the last skill each keep their chosen toggle and file visibly inside #plugins-scroll.
+      for (let i = 1; i <= 16; i++) {
+        const s = `z-skill-${String(i).padStart(2, '0')}`;
+        file(market, `plugins/${long}/skills/${s}/SKILL.md`, `---\nname: ${s}\ndescription: Sibling skill ${i}.\n---\n\nBody for ${s}.\n`);
+      }
+      await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
+      await a.click('#header-refresh');
+      for (let tries = 0; tries < 60 && (await a.text(`#pparts-0-${long}`)) !== '18 parts'; tries++) await wait(100);
+      await a.click(`#pparts-0-${long}`);
+      for (let tries = 0; tries < 40 && !(await a.exists(`#pfold-0-${long}-skills-z-skill-16`)); tries++) await wait(100);
+      const visiblePart = id => a.run(`(() => {
+        const box = document.getElementById('plugins-scroll').getBoundingClientRect();
+        const head = document.querySelector('.plugin-table .ov-head').getBoundingClientRect();
+        const top = Math.max(box.top, head.bottom);
+        const panel = document.getElementById('pparts-panel-0-${long}').getBoundingClientRect();
+        const btn = document.getElementById(${JSON.stringify(id)})?.getBoundingClientRect();
+        const pre = document.getElementById(${JSON.stringify(`${id}-text-0`)})?.getBoundingClientRect();
+        return {
+          exceedsViewport: panel.height > box.height,
+          toggleVisible: !!btn && btn.top >= top - 1 && btn.bottom <= box.bottom + 1,
+          fileVisible: !!pre && pre.top >= top - 1 && pre.top < box.bottom - 20 && pre.bottom > top + 20,
+        };
+      })()`);
+      const firstId = `pfold-0-${long}-skills-alerts`, lastId = `pfold-0-${long}-skills-z-skill-16`;
+      await a.click(`#${firstId}`);
+      await wait(80);
+      same('on a long parts list exceeding the viewport, opening the first skill keeps it and its file vertically visible', await visiblePart(firstId),
+        { exceedsViewport: true, toggleVisible: true, fileVisible: true });
+      await a.run(`document.getElementById(${JSON.stringify(lastId)})?.scrollIntoView({ block: 'end' })`);
+      await wait(40);
+      await a.click(`#${lastId}`);
+      await wait(80);
+      same('on a long parts list exceeding the viewport, opening a bottom skill keeps it and its file vertically visible without jumping to the top', await visiblePart(lastId),
+        { exceedsViewport: true, toggleVisible: true, fileVisible: true });
+      await a.press('Escape');
+      await a.press('Escape');
     }
     await fullSize(a);
   };
@@ -9552,8 +9679,39 @@ async function syncEverythingFlow() {
   const notice = '.sync-notice[data-kind="taken-in"] .notice-text';
   await openNotices(a);
   same('one notice per pass says how many it took in, where they were found, and their names, in the notices’ card', await a.all(`#notices-card ${notice}`, 'e.textContent.replace(/ · .*$/, "")'),
-    ['Synchronize everything took in 1 skill, found in Claude Code: fresh. History can undo it.', 'Synchronize everything took in 1 skill, found in Claude Code: notes. History can undo it.']);
+    ['Synchronize everything took in 1 skill, found in Claude Code: fresh.', 'Synchronize everything took in 1 skill, found in Claude Code: notes.']);
   await closeNotices(a);
+  // In the card each name has its file mark and each notice its own Undo: at 860 notes's mark opens its text under its notice,
+  // nothing cut off, and Escape folds both; fresh's Undo takes it back there, its result in the notice's place, whose Restore puts it back.
+  const takenIn = name => `[...document.querySelectorAll('#notices-card .sync-notice[data-kind="taken-in"]')].find(p => p.querySelector('.notice-text')?.textContent.includes(': ${name}.'))`;
+  await sizeTo(a, ...SMALLEST);
+  await openNotices(a);
+  await a.click(`#${await a.run(`${takenIn('notes')}?.querySelector('.row-file-btn')?.id`)}`);
+  for (let tries = 0; tries < 40 && !(await a.run(`/Take notes\\./.test(${takenIn('notes')}?.querySelector('.file-open-box')?.textContent ?? '')`)); tries++) await wait(100);
+  await a.settle();
+  same('at 860, notes’s mark in the card opens its text under its notice, with nothing cut off',
+    [await a.run(`${takenIn('notes')}?.classList.contains('file-anchored')`), await a.run(`/Take notes\\./.test(${takenIn('notes')}?.querySelector('.file-open-box')?.textContent ?? '')`), await a.run(CUT_OFF)], [true, true, []]);
+  await a.shot('everything-notice-file-860');
+  await a.press('Escape');
+  await a.settle();
+  same('Escape folds the card and its open file together, the focus back on Notices', [await a.exists('#notices-card'), await a.run(`document.activeElement?.id`)], [false, 'notices']);
+  await fullSize(a);
+  await openNotices(a);
+  const freshUndo = `${takenIn('fresh')}?.querySelector('[id^="notice-undo-"]')`;
+  for (let tries = 0; tries < 40 && !(await a.run(`!!${freshUndo}`)); tries++) await wait(100);
+  same('fresh’s notice in the card has its own Undo, beside History', [await a.run(`${freshUndo}?.textContent`), await a.run(`!!${takenIn('fresh')}?.querySelector('[id^="notice-history-"]')`)], ['Undo', true]);
+  await a.run(`${freshUndo}.click()`);
+  for (let tries = 0; tries < 60 && existsSync(join(codex, 'fresh')); tries++) await wait(100);
+  for (let tries = 0; tries < 40 && !(await a.exists('#notices-card .notice-done #outcome-undo')); tries++) await wait(100);
+  same('its Undo takes fresh back in the card: Codex’s copy goes, Claude Code keeps its own, and the result says so in its place with Restore',
+    [existsSync(join(codex, 'fresh')), readNow(join(claude, 'fresh/SKILL.md')), (await a.text('#notices-card .notice-done'))?.startsWith('fresh is out of Central Knot again.'), await a.text('#notices-card .notice-done #outcome-undo'), await a.run(`!!${takenIn('fresh')}`)],
+    [false, text('fresh', 'Just saved.'), true, 'Restore', false]);
+  await a.click('#notices-card .notice-done #outcome-undo');
+  for (let tries = 0; tries < 60 && !existsSync(join(codex, 'fresh')); tries++) await wait(100);
+  same('and its Restore there puts fresh back in Codex, byte for byte', readNow(join(codex, 'fresh/SKILL.md')), text('fresh', 'Just saved.'));
+  await closeNotices(a);
+  // Its result let go, so the header's lines show the newest notice again.
+  await a.click('#outcome-dismiss');
   same('review’s row says why the rule leaves it: its copies differ, and opening it asks which', [await a.text(`#${rowPart('decide', 'skills', 'review')}`), await (async () => { await a.click(`#${rowPart('open', 'skills', 'review')}`); return a.exists('.details-differs'); })()], ['copies differ', true]);
   await fitsAtMinimum(a, 'Skills with Synchronize everything on');
   await a.shot('everything-skills');
@@ -12754,13 +12912,10 @@ fs.writeFileSync(record, JSON.stringify(now));
   // so its Off above left that copy where it is, and its On now finds it there: pluginstatus.ts cantUninstall.)
   const failNow = ['plug-04', 'plug-05', 'plug-17'];
   for (const name of failNow) writeFileSync(join(home, `fail-${name}`), '');
-  // 80 px clears sticky .ov-head (min-height 48 px with tool labels, 40 px icon-only) while keeping plug-17 in view; wait for the four switches to rest, enabled and uncovered.
-  await putAt(list, '[data-plugin="plug-04"]', 80);
-  const four = ['plug-04', 'plug-05', 'plug-17', 'plug-10'];
-  await a.run(`(async () => {
+  const waitVisible = names => a.run(`(async () => {
     let prev = '';
     for (let end = performance.now() + 1000; performance.now() < end; await new Promise(r => requestAnimationFrame(r))) {
-      const boxes = ${JSON.stringify(four)}.map(name => {
+      const boxes = ${JSON.stringify(names)}.map(name => {
         const sw = document.querySelector(\`#pswitch-0-\${name}\`), b = sw?.getBoundingClientRect();
         const at = b && document.elementFromPoint(Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2));
         return sw && !sw.disabled && sw.getAttribute('aria-disabled') !== 'true' && at && sw.contains(at) ? [b.left, b.top, b.width, b.height].map(Math.round) : null;
@@ -12788,19 +12943,28 @@ fs.writeFileSync(record, JSON.stringify(now));
       hasFocus: document.hasFocus(),
     };
   })()`);
-  const fourPoints = [];
-  for (const name of four) fourPoints.push([name, await middleOf(`#pswitch-0-${name}`)]);
-  // Another group's window can take the focus mid-press, ending a press with nothing clicked; confirm each row's note in order so the sentence keeps the expected order.
+  const four = ['plug-04', 'plug-05', 'plug-17', 'plug-10'];
   const seen = {};
-  for (const [name, point] of fourPoints) {
-    for (let tries = 0; tries < 5; tries++) {
-      const at = tries ? await middleOf(`#pswitch-0-${name}`) : point;
-      await clickAt(at);
-      await wait(150);
-      if (await a.exists(`[data-plugin="${name}"] .plugin-click`)) break;
-      if (tries === 4) seen[name] = await pressSeen(name, at);
+  // Another group's window can take the focus mid-press, ending a press with nothing clicked; confirm each row's note in order so the sentence keeps the expected order.
+  const pressGroup = async names => {
+    await waitVisible(names);
+    const groupPoints = [];
+    for (const name of names) groupPoints.push([name, await middleOf(`#pswitch-0-${name}`)]);
+    for (const [name, point] of groupPoints) {
+      for (let tries = 0; tries < 5; tries++) {
+        const at = tries ? await middleOf(`#pswitch-0-${name}`) : point;
+        await clickAt(at);
+        await wait(150);
+        if (await a.exists(`[data-plugin="${name}"] .plugin-click`)) break;
+        if (tries === 4) seen[name] = await pressSeen(name, at);
+      }
     }
-  }
+  };
+  // 80 px clears sticky .ov-head (48 px with tool labels, 40 px icon-only) for plug-04..-10; then scroll plug-17 cleanly into view within the same run.
+  await putAt(list, '[data-plugin="plug-04"]', 80);
+  await pressGroup(['plug-04', 'plug-05', 'plug-10']);
+  await putAt(list, '[data-plugin="plug-17"]', 300);
+  await pressGroup(['plug-17']);
   for (let tries = 0; tries < 150 && await a.exists('.plugin-click:not([data-click="ended"])'); tries++) await wait(100);
   await done();
   for (const name of failNow) rmSync(join(home, `fail-${name}`));
@@ -28445,6 +28609,55 @@ async function libraryToolbarFlow() {
     Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`).every(name => cardNoticeText?.includes(name)),
     true);
   await closeNotices(a);
+  // In the card the 14 have their own Undo beside History and a file mark after each name, nothing cut off at 860 light, nor
+  // at 1316 dark with workflow-03's file open under the notice.
+  const colorScheme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+  const taken = '#notices-card .sync-notice[data-kind="taken-in"]';
+  await withSidebarOpen(a, 860, 560, async () => {
+    await colorScheme('light');
+    await openNotices(a);
+    await until(() => a.exists(`${taken} [id^="notice-undo-"]`));
+    same('at 860 the card’s taken-in notice offers Undo all 14 beside History and a file mark after each name, pointing nowhere else, with nothing cut off',
+      [await a.text(`${taken} [id^="notice-undo-"]`), await a.exists(`${taken} [id^="notice-history-"]`), (await a.all(`${taken} .band-name-mark .row-file-btn`)).length, /History can undo/.test(await a.text(taken) ?? ''), await a.run(CUT_OFF)],
+      ['Undo all 14', true, 14, false, []]);
+    // At 860 no mark is parted from its name's last word; and a long name of several words (the DOM namesMarked draws for it:
+    // its words before the last, then its last word, mark and punctuation unbroken; set here, measured and put back before any
+    // redraw) wraps at its spaces, its mark after its last word and inside the card.
+    same('at 860 every mark stays on its name’s line, and a long multiword name wraps with its mark kept inside the card', await a.run(`(() => {
+      const rects = node => { const range = document.createRange(); range.selectNodeContents(node); return [...range.getClientRects()]; };
+      const beside = span => { const name = rects(span.firstChild).at(-1), mark = span.querySelector('.row-file-btn').getBoundingClientRect(); return Math.abs(mark.top + mark.height / 2 - (name.top + name.height / 2)) < 8 && mark.left >= name.right - 1; };
+      const spans = [...document.querySelectorAll('${taken} .band-name-mark')], each = spans.every(beside);
+      const span = spans[0], word = span.firstChild, was = word.textContent, head = document.createTextNode('quarterly incident review summary for the leadership team and every on call ');
+      span.before(head);
+      word.textContent = 'rotation';
+      const lines = new Set(rects(head).map(rect => Math.round(rect.top))).size, mark = span.querySelector('.row-file-btn').getBoundingClientRect();
+      const out = [each, lines > 1, beside(span), mark.right <= span.closest('.notice-text').getBoundingClientRect().right + 1];
+      head.remove();
+      word.textContent = was;
+      return out;
+    })()`), [true, true, true, true]);
+    await a.shot('notices-taken-in-860-light');
+    await closeNotices(a);
+  });
+  await sizeTo(a, 1316, 819);
+  await colorScheme('dark');
+  await openNotices(a);
+  await a.click(`${taken} .row-file-btn[id^="file-skills-workflow-03-"]`);
+  await until(() => a.run(`/Run workflow 3\\./.test(document.querySelector('${taken}.file-anchored .file-open-box')?.textContent ?? '')`));
+  await a.settle();
+  same('at 1316 workflow-03’s mark opens its file under the notice, in the card, with nothing cut off',
+    [await a.run(`/Run workflow 3\\./.test(document.querySelector('${taken}.file-anchored .file-open-box')?.textContent ?? '')`), await a.run(CUT_OFF)], [true, []]);
+  same('at 1316 its file shows whole, set in from the notice’s mark as See change is, and Undo all 14 sits under the words, not under the mark', await a.run(`(() => {
+    const p = document.querySelector('${taken}.file-anchored'), pre = p.querySelector('.file-open-box pre.content'), box = p.getBoundingClientRect();
+    const text = p.querySelector('.notice-text').getBoundingClientRect().left, undo = p.querySelector('[id^="notice-undo-"]').getBoundingClientRect().left;
+    const file = p.querySelector('.details-file-only').getBoundingClientRect();
+    return [pre.scrollHeight <= pre.clientHeight + 1, Math.abs(undo - text) <= 2, Math.round(file.left - box.left), Math.round(box.right - file.right)];
+  })()`), [true, true, 22, 26]);
+  await a.shot('notices-taken-in-file-1316-dark');
+  await a.press('Escape');
+  await a.settle();
+  await colorScheme('');
+  await fullSize(a);
 
   const measureBar = () => a.run(`(() => {
     const bar = document.querySelector('.ov-page .toolbar');

@@ -632,7 +632,7 @@ async function listSkillFiles(directory: string): Promise<string[] | undefined> 
   return files.includes('SKILL.md') ? ['SKILL.md', ...rest] : rest;
 }
 /** Lists a skill folder's regular files by name and reads one through share.ts shownText; refuses links, specials and unlisted names. */
-async function readSkillFile(directory: string, file: string): Promise<FileRead | undefined> {
+export async function readSkillFile(directory: string, file: string): Promise<FileRead | undefined> {
   const files = await listSkillFiles(directory);
   if (!files || !files.includes(file)) return undefined;
   const path = join(directory, file);

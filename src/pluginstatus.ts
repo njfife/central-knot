@@ -505,7 +505,7 @@ export function toolMark(view: PluginsView, entry: MarketplaceView, plugin: stri
     const how = [state.live ? 'loaded live from the marketplace folder' : '', state.directory ? 'from the Anthropic Directory' : '', stale ? 'which differs from the marketplace’s copy' : ''].filter(Boolean).join(', ');
     const words = `${name}: installed${version}${how ? `, ${how}` : ''}.`;
     if (unwanted) return { mark: 'stays', words: `${words}${unwanted}` };
-    return { mark: outdated ? 'outdated' : 'installed', words: outdated ? `${words} An update is offered: Update on its row.` : words };
+    return { mark: outdated ? 'outdated' : 'installed', words: outdated ? `${words} An update is offered.` : words };
   }
   if (owed.has === 'items') {
     const ready = entry.items?.[plugin]?.ready ? ' An update is ready: Update.' : '';

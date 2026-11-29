@@ -41,6 +41,11 @@ const { dispatch } = installDom({
   // The Git repo's copy at a commit (only review and docs are in it), and this computer's base instructions (baseText).
   repoItemFile: async (commit: string, key: string, file?: string) => (key === 'review' ? { files: ['SKILL.md', 'notes.md'], text: file === 'notes.md' ? 'the repo’s notes' : `review at ${commit.slice(0, 7)}` }
     : key === 'mcp:docs' ? { files: ['docs.json'], text: '{ "command": "repo-docs" }' } : null),
+  lookItemFile: async (_home: string, token: string, kind: string, key: string, file?: string) => (token !== 'tok-look-1' ? null
+    : kind === 'skill' && key === 'deslop' ? { files: ['SKILL.md', 'extra.md'], directory: '/should-never-show', text: file === 'extra.md' ? 'extra text' : 'Remove slop.' }
+    : kind === 'agent' && key === 'single' ? { files: ['single.md'], directory: '/should-never-show', text: 'Single agent.' }
+    : kind === 'agent' && key === 'grouped' ? { files: ['agents/grouped.md', '.codex/agents/grouped.toml'], text: file === '.codex/agents/grouped.toml' ? 'Codex copy.' : 'Claude copy.' }
+    : kind === 'mcp' && key === 'relay' ? { files: ['MCP entry'], directory: '/should-never-show', text: '{\n  "command": "relay-mcp"\n}' } : null),
   instructionBase: async () => ({ path: '/home/.central-knot/instructions/base.md', text: baseText ?? '', hash: baseText === undefined ? '' : 'b1', tools: [], versions: [], drafters: [] }),
   pluginItemTexts: async (plugin: string, _market: string, kind: string, name: string) => (name === 'missing' ? []
     : kind === 'mcp' ? [{ tool: 'claude-cli', text: `{\n  "command": "${plugin}-claude"\n}` }, { tool: 'codex-cli', text: `{\n  "command": "${plugin}-codex"\n}` }]
@@ -49,7 +54,7 @@ const { dispatch } = installDom({
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 await import('../src/settingspage.ts');
 const { setRenderer, state } = await import('../src/app.ts');
-const { bandMark, fileButton, filePanel, itemFile, keptFile, pagePlace, placePanel, repoFile, versionFile } = await import('../src/filepanel.ts');
+const { bandMark, fileButton, filePanel, itemFile, keptFile, lookFile, pagePlace, placePanel, repoFile, versionFile } = await import('../src/filepanel.ts');
 
 const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
 const kind = { tools, items: [], library: {}, notices: [], gate: { state: 'open' }, unread: [], problems: [], access: { allowed: true } };
@@ -634,4 +639,57 @@ test('a Git repo row’s mark opens the repo’s copy at the commit shown (tabs 
   assert.deepEqual(shown(await read('instructions:base', 'Base instructions', 'here')).slice(3), ['Its file couldn’t be read.', '', '']);
   drawRepo('instructions:base', 'Base instructions', 'here').mark.click();
   baseText = 'Be brief.\n';
+});
+
+test('lookFile opens a staged Look item on a storedOnly place with source version words, tabs for skills and multi-file agents, labels for single agents and MCP entries, and no path footer', async () => {
+  state.home = homeAt('/tmp/filepanel-look');
+  state.page = 'sources';
+  const storedPlace = pagePlace('sources', { storedOnly: true });
+  const drawLook = (of: 'skill' | 'agent' | 'mcp', key: string, name: string, token = 'tok-look-1') => {
+    const mark = lookFile(storedPlace, token, of, key, name, 'look');
+    return { mark: mark?.mark as unknown as FakeNode, panel: placePanel(storedPlace, [mark])?.panel as unknown as FakeNode | undefined };
+  };
+  const read = async (of: 'skill' | 'agent' | 'mcp', key: string, name: string, token = 'tok-look-1') => {
+    drawLook(of, key, name, token).mark.click();
+    await new Promise(resolve => setTimeout(resolve));
+    return drawLook(of, key, name, token).panel;
+  };
+  const shown = (panel?: FakeNode) => [
+    allOf(panel, el => el.classList.contains('file-open-now')).map(textOf),
+    allOf(panel, el => el.classList.contains('file-tab')).map(tab => `${textOf(tab)}${tab.classList.contains('is-active') ? '*' : ''}`),
+    textOf(findNode(panel, el => el.classList.contains('file-open-name'))),
+    textOf(findNode(panel, el => el.tag === 'pre' || el.classList.contains('file-open-state'))),
+    !!findNode(panel, el => el.classList.contains('file-open-foot')),
+    !!findNode(panel, el => el.classList.contains('path-text')),
+    !!findNode(panel, el => el.classList.contains('details-path-show')),
+  ];
+
+  // Skill: versionWords beats storedOnly, SKILL.md active + sibling tabs, no path footer even when mock includes directory.
+  assert.deepEqual([drawLook('skill', 'deslop', 'deslop').mark.attrs.title, drawLook('skill', 'deslop', 'deslop').mark.attrs['aria-label']],
+    ['Open the source’s version', 'Open the source’s version of deslop']);
+  assert.deepEqual(shown(await read('skill', 'deslop', 'deslop')),
+    [['the source’s version, not in Central Knot yet'], ['SKILL.md*', 'extra.md'], '', 'Remove slop.', false, false, false]);
+  allOf(drawLook('skill', 'deslop', 'deslop').panel, el => el.classList.contains('file-tab'))[1]!.click();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual(shown(drawLook('skill', 'deslop', 'deslop').panel).slice(1, 4), [['SKILL.md', 'extra.md*'], '', 'extra text']);
+  // Another token lets the open file go.
+  assert.equal(drawLook('skill', 'deslop', 'deslop', 'tok-look-2').panel, undefined);
+
+  // Single-file agent: plain label (no tabs), no path footer.
+  assert.deepEqual(shown(await read('agent', 'single', 'single')),
+    [['the source’s version, not in Central Knot yet'], [], 'single.md', 'Single agent.', false, false, false]);
+  // Grouped multi-file agent: tabs with exact relative paths, switches cleanly.
+  assert.deepEqual(shown(await read('agent', 'grouped', 'grouped')),
+    [['the source’s version, not in Central Knot yet'], ['agents/grouped.md*', '.codex/agents/grouped.toml'], '', 'Claude copy.', false, false, false]);
+  allOf(drawLook('agent', 'grouped', 'grouped').panel, el => el.classList.contains('file-tab'))[1]!.click();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual(shown(drawLook('agent', 'grouped', 'grouped').panel).slice(1, 4), [['agents/grouped.md', '.codex/agents/grouped.toml*'], '', 'Codex copy.']);
+  // MCP server: 'MCP entry' definition label, no tabs, no path footer.
+  const mcpPanel = await read('mcp', 'relay', 'relay');
+  assert.deepEqual(shown(mcpPanel),
+    [['the source’s version, not in Central Knot yet'], [], 'MCP entry', '{\n  "command": "relay-mcp"\n}', false, false, false]);
+  assert.equal(findNode(mcpPanel, el => el.classList.contains('file-open-name'))?.classList.contains('file-open-definition'), true);
+  // Missing read: says it couldn't be read from the source.
+  assert.deepEqual(shown(await read('skill', 'gone', 'gone')).slice(3), ['Its file couldn’t be read from the source.', false, false, false]);
+  state.page = 'history';
 });

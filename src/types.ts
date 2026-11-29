@@ -226,7 +226,7 @@ export interface DesktopApi {
   onUpdatesChanged(callback: (view: UpdateView) => void): void;
   /** `choice`: which overwritten edit to put back, for an event with several. */
   restore(eventId: string, home: string, choice?: string): Promise<ApplyResult>;
-  /** Batch Undo of one kind in one pass: Settings' added line (`added`) or Use the latest (`chosen`), or (`putBack`) its Restore (everything.ts undoAdded). */
+  /** Batch Undo of one kind in one pass: a taken-in notice's, on Settings or in the notices card (`added`), or Use the latest's (`chosen`), or (`putBack`) its Restore (everything.ts undoAdded). */
   undoAdded(kind: 'skills' | 'mcp' | 'agents', eventIds: string[], home: string, putBack: boolean, mode?: BatchUndo): Promise<UndoneAdded>;
   /** Each tool's own instruction file (INS-01). */
   instructions(readId?: number): Promise<InstructionFile[] | null>;
@@ -329,6 +329,8 @@ export interface DesktopApi {
   sources(): Promise<SourcesView | null>;
   /** Reads a link and says what Add would do, name by name; nothing is kept (sources.ts previewSource). */
   previewSource(link: string, home: string): Promise<SourcePreview>;
+  /** One file or MCP entry of a looked-at link before Add (`token`, `kind`, `key`, optional tab `file`: sources.ts lookItemFile). */
+  lookItemFile(home: string, token: string, kind: ItemKind, key: string, file?: string): Promise<FileRead | null>;
   /** Adds the source a preview read (`token`): what it holds comes into Central Knot, Off (sources.ts addSource). */
   addSource(token: string, home: string): Promise<SourceResult>;
   /** Reads a source again and carries out its table (sources.ts checkSource). */
@@ -1469,6 +1471,8 @@ export interface SourceName {
   why?: string;
   /** An item in Central Knot (not deleted): whether it is On. */
   on?: boolean;
+  /** In a Look preview (sources.ts previewSource), whether the staged copy has a safely readable file or entry before Add. */
+  preview?: true;
 }
 /**
  * What a link holds, read from its files (atlink.ts holdsAt): items of a kind a source brings (`items`), a plugin's own folder,
