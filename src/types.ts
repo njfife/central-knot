@@ -329,8 +329,8 @@ export interface DesktopApi {
   sources(): Promise<SourcesView | null>;
   /** Reads a link and says what Add would do, name by name; nothing is kept (sources.ts previewSource). */
   previewSource(link: string, home: string): Promise<SourcePreview>;
-  /** One file or MCP entry of a looked-at link before Add (`token`, `kind`, `key`, optional tab `file`: sources.ts lookFile). */
-  lookFile(home: string, token: string, kind: ItemKind, key: string, file?: string): Promise<FileRead | null>;
+  /** One file or MCP entry of a looked-at link before Add (`token`, `kind`, `key`, optional tab `file`: sources.ts lookItemFile). */
+  lookItemFile(home: string, token: string, kind: ItemKind, key: string, file?: string): Promise<FileRead | null>;
   /** Adds the source a preview read (`token`): what it holds comes into Central Knot, Off (sources.ts addSource). */
   addSource(token: string, home: string): Promise<SourceResult>;
   /** Reads a source again and carries out its table (sources.ts checkSource). */

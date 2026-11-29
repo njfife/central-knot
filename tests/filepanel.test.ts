@@ -41,7 +41,7 @@ const { dispatch } = installDom({
   // The Git repo's copy at a commit (only review and docs are in it), and this computer's base instructions (baseText).
   repoItemFile: async (commit: string, key: string, file?: string) => (key === 'review' ? { files: ['SKILL.md', 'notes.md'], text: file === 'notes.md' ? 'the repo’s notes' : `review at ${commit.slice(0, 7)}` }
     : key === 'mcp:docs' ? { files: ['docs.json'], text: '{ "command": "repo-docs" }' } : null),
-  lookFile: async (_home: string, token: string, kind: string, key: string, file?: string) => (token !== 'tok-look-1' ? null
+  lookItemFile: async (_home: string, token: string, kind: string, key: string, file?: string) => (token !== 'tok-look-1' ? null
     : kind === 'skill' && key === 'deslop' ? { files: ['SKILL.md', 'extra.md'], directory: '/should-never-show', text: file === 'extra.md' ? 'extra text' : 'Remove slop.' }
     : kind === 'agent' && key === 'single' ? { files: ['single.md'], directory: '/should-never-show', text: 'Single agent.' }
     : kind === 'agent' && key === 'grouped' ? { files: ['agents/grouped.md', '.codex/agents/grouped.toml'], text: file === '.codex/agents/grouped.toml' ? 'Codex copy.' : 'Claude copy.' }

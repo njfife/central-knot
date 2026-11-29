@@ -12,7 +12,7 @@ import { readHistory } from '../src/history.ts';
 import { libraryEntry } from '../src/historyactions.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { applySkills, restoreSkill, skillsView, skillVersionFile } from '../src/skills.ts';
-import { addSource, checkSource, lookFile, previewSource, rowClick, sourcesView } from '../src/sources.ts';
+import { addSource, checkSource, lookItemFile, previewSource, rowClick, sourcesView } from '../src/sources.ts';
 import type { Change, FileRead, HarnessId, HomeView, InstalledPlugin, Profile, SourceName, SourcePreview, SourceResult, SourcesView, SourceView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import { everywhere, folderOf, put, sandbox, skillText, type Box } from './skillclicks.ts';
@@ -61,7 +61,7 @@ const api = {
     return { reports: [{ tool: args[4] as HarnessId, outcome: (args[5] ? 'skill-on' : 'skill-off') as 'skill-on' | 'skill-off', changed: true, message: 'Switched.', runs: [] }] };
   },
   previewSource: async (link: string) => (previewSourceHook ? previewSourceHook(link) : previewSource(boxNow!.context, boxNow!.tools, link)),
-  lookFile: async (home: string, token: string, kind: string, key: string, file?: string) => (lookFileHook ? lookFileHook(home, token, kind, key, file) : (await lookFile(boxNow!.context, token, kind, key, file)) ?? null),
+  lookItemFile: async (home: string, token: string, kind: string, key: string, file?: string) => (lookFileHook ? lookFileHook(home, token, kind, key, file) : (await lookItemFile(boxNow!.context, token, kind, key, file)) ?? null),
   addSource: async (token: string) => (addSourceHook ? addSourceHook(token) : addSource(boxNow!.context, boxNow!.tools, token)),
   checkSource: async (id: string) => checkSource(boxNow!.context, async () => boxNow!.tools, id, work => work()),
   history: async () => ({ events: boxNow ? await readHistory(boxNow.context) : [], days: 30 }),

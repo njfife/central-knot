@@ -3,7 +3,7 @@
 // last version kept of a deleted item or a live item's kept version named by tool(s): KeptTarget; a left-out tool's own copy
 // of an item its Manage question names: LeftOutTarget; a Git repo row's copy: RepoTarget; or a looked-at source item before Add: LookTarget), the copies it offers (fileCopies, or the text Central Knot holds: storedOf), its mark
 // (fileButton), the read with its guard against a later one (setFile → skillFoundFile, skillPluginFile, pluginItemTexts, agentFile,
-// serverEntry, joiningFile, readRepo, lookFile; Central Knot's text by hash, readStored → skillVersionFile, agentVersion, serverStored), which version that text
+// serverEntry, joiningFile, readRepo, lookItemFile; Central Knot's text by hash, readStored → skillVersionFile, agentVersion, serverStored), which version that text
 // is (versionWords), the panel (filePanel: tabs or a label, the copy
 // choice, its close, the text, the path), its box's height (settleFileBox) and whether a place's open file stays at a draw
 // (keepOpenFile, asked by matrix.ts tableOf, matrix.ts headerNotices and placePanel). A mark may also pin one representative tool's copy (`pinTool` on
@@ -59,7 +59,7 @@ export type LeftOutTarget = { kind: 'left-out'; of: PartKind; key: string; name:
  * gitrepo.ts repoItemFile), or this computer's base instructions (`at`: 'here', instructionBase). Only this computer's has a path.
  */
 export type RepoTarget = { kind: 'repo'; key: string; name: string; at: string };
-/** A looked-at source item before Add (sourcespage.ts, lookFile), read by main (sources.ts lookFile): no path footer. */
+/** A looked-at source item before Add (sourcespage.ts, lookFile), read by main (sources.ts lookItemFile): no path footer. */
 export type LookTarget = { kind: 'look'; token: string; of: PartKind; key: string; name: string };
 export type FileTarget = ItemRow | PluginRow | CatalogTarget | KeptTarget | LeftOutTarget | RepoTarget | LookTarget;
 const isCatalogHit = (target: FileTarget): target is CatalogTarget => target.kind === 'catalog';
@@ -261,7 +261,7 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
   if (!next && refocus && prev) document.getElementById(t.markOf?.(prev.id) ?? markId(prev.id, prev.occurrenceId))?.focus();
   if (!next) return;
   const load: Promise<PanelRead | null> = isRepo(target) ? readRepo(target, file)
-    : isLook(target) ? (state.home ? window.centralKnot.lookFile(state.home.home, target.token, target.of, target.key, file || undefined) : Promise.resolve(null))
+    : isLook(target) ? (state.home ? window.centralKnot.lookItemFile(state.home.home, target.token, target.of, target.key, file || undefined) : Promise.resolve(null))
     : isKept(target) ? readStored(target.of, target.key, target.hash, file)
     : stored ? readStored((target as ItemRow).kind, (target as ItemRow).key, stored.hash, file)
     : isCatalogHit(target!) ? window.centralKnot.skillPluginFile({ marketName: catalog!.marketName, plugin: catalog!.plugin, part: catalog!.path!, from: 'marketplace', source: catalog!.source }, file)

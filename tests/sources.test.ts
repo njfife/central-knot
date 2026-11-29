@@ -10,7 +10,7 @@ import { pruneHistory, readHistory } from '../src/history.ts';
 import { doneWords, libraryAction, librarySentence } from '../src/historyactions.ts';
 import { asItIs, fromSourceWords, libraryWords } from '../src/libraryrow.ts';
 import { DAY_MS } from '../src/model.ts';
-import { addSource, checkDue, checkSource, lookFile, previewSource, removeSource, rowClick, SOURCE_CHECK_EVERY_MS, sourcesView } from '../src/sources.ts';
+import { addSource, checkDue, checkSource, lookItemFile, previewSource, removeSource, rowClick, SOURCE_CHECK_EVERY_MS, sourcesView } from '../src/sources.ts';
 import { lookOf } from '../src/sourcestore.ts';
 import { chooseTools } from '../src/toolchoice.ts';
 import type { SourcePreview } from '../src/types.ts';
@@ -1385,7 +1385,7 @@ test('The owner’s example, its SKILL.md stopped parsing at the source: one lin
   } finally { await box.cleanup(); }
 });
 
-test('lookFile reads skills (SKILL.md first + sibling tabs), grouped multi-file agents, ordinary & plugin MCP entries (including inline, external and leftOut), and differing rows before Add, with no directory', async () => {
+test('lookItemFile reads skills (SKILL.md first + sibling tabs), grouped multi-file agents, ordinary & plugin MCP entries (including inline, external and leftOut), and differing rows before Add, with no directory', async () => {
   const mixed = await repository(hosts, 'https://github.com/team/look-mixed');
   await mixed.commit({
     'skills/deslop/SKILL.md': skillMd('deslop', 'Remove slop.'),
@@ -1444,74 +1444,74 @@ test('lookFile reads skills (SKILL.md first + sibling tabs), grouped multi-file 
     ], [true, 'differs', true, 'unreadable', undefined, true, 'leftOut', true, true, 'leftOut', true, 'unreadable', undefined]);
 
     // Skill: SKILL.md first + sorted sibling tabs, sibling read works, no directory.
-    const deslop = await lookFile(box.context, look.token, 'skill', 'deslop');
+    const deslop = await lookItemFile(box.context, look.token, 'skill', 'deslop');
     assert.deepEqual(deslop?.files, ['SKILL.md', 'README.md', 'references/phrases.md']);
     assert.match(deslop?.text ?? '', /Remove slop\./);
     assert.equal(deslop?.directory, undefined);
-    const phrases = await lookFile(box.context, look.token, 'skill', 'deslop', 'references/phrases.md');
+    const phrases = await lookItemFile(box.context, look.token, 'skill', 'deslop', 'references/phrases.md');
     assert.equal(phrases?.text, 'Phrases.\n');
     // Differing skill opens the SOURCE's copy, not Central Knot's.
-    const notes = await lookFile(box.context, look.token, 'skill', 'notes');
+    const notes = await lookItemFile(box.context, look.token, 'skill', 'notes');
     assert.match(notes?.text ?? '', /The source’s notes\./);
     assert.doesNotMatch(notes?.text ?? '', /My own notes\./);
     // Unreadable skill & MCP entry return undefined.
-    assert.equal(await lookFile(box.context, look.token, 'skill', 'broken'), undefined);
-    assert.equal(await lookFile(box.context, look.token, 'mcp', 'empty'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'skill', 'broken'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'mcp', 'empty'), undefined);
 
     // Grouped multi-file agent (matching & differing leftOut): exact relative paths as tabs, no directory.
-    const rev1 = await lookFile(box.context, look.token, 'agent', 'reviewer');
+    const rev1 = await lookItemFile(box.context, look.token, 'agent', 'reviewer');
     assert.deepEqual(rev1?.files, ['agents/reviewer.md', '.codex/agents/reviewer.toml']);
     assert.match(rev1?.text ?? '', /tools: Read/);
     assert.equal(rev1?.directory, undefined);
-    const rev2 = await lookFile(box.context, look.token, 'agent', 'reviewer', '.codex/agents/reviewer.toml');
+    const rev2 = await lookItemFile(box.context, look.token, 'agent', 'reviewer', '.codex/agents/reviewer.toml');
     assert.match(rev2?.text ?? '', /developer_instructions = "Review carefully\."/);
-    const split = await lookFile(box.context, look.token, 'agent', 'split', '.codex/agents/split.toml');
+    const split = await lookItemFile(box.context, look.token, 'agent', 'split', '.codex/agents/split.toml');
     assert.match(split?.text ?? '', /Codex body\./);
 
     // Ordinary wrapped MCP entry (valid + leftOut): formatted original JSON preserving all fields/values, label 'MCP entry', no directory.
-    const relay = await lookFile(box.context, look.token, 'mcp', 'relay');
+    const relay = await lookItemFile(box.context, look.token, 'mcp', 'relay');
     assert.deepEqual(relay?.files, ['MCP entry']);
     assert.equal(relay?.directory, undefined);
     assert.deepEqual(JSON.parse(relay?.text ?? '{}'), { command: 'relay-mcp', args: ['--fast'], env: { API_TOKEN: 'keep-as-is' }, timeout: 45 });
-    const local = await lookFile(box.context, look.token, 'mcp', 'local');
+    const local = await lookItemFile(box.context, look.token, 'mcp', 'local');
     assert.deepEqual(local?.files, ['MCP entry']);
     assert.deepEqual(JSON.parse(local?.text ?? '{}'), { command: './bin/local-mcp', env: { KEY: 'val' } });
     // Unlisted tab names refused for all kinds.
-    assert.equal(await lookFile(box.context, look.token, 'skill', 'deslop', 'nope.md'), undefined);
-    assert.equal(await lookFile(box.context, look.token, 'agent', 'reviewer', '../.mcp.json'), undefined);
-    assert.equal(await lookFile(box.context, look.token, 'mcp', 'relay', 'other.json'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'skill', 'deslop', 'nope.md'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'agent', 'reviewer', '../.mcp.json'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'mcp', 'relay', 'other.json'), undefined);
 
     // Bare .mcp.json map.
     const bareLook = await previewSource(box.context, box.tools, 'https://github.com/team/look-bare-mcp') as Extract<SourcePreview, { token: string }>;
     // Replacement Look invalidated previous token!
-    assert.equal(await lookFile(box.context, look.token, 'skill', 'deslop'), undefined, 'previous Look token invalidated by new Look');
-    assert.equal(await lookFile(box.context, look.token, 'mcp', 'relay'), undefined, 'previous Look MCP token invalidated by new Look');
-    const bareEntry = await lookFile(box.context, bareLook.token, 'mcp', 'baresrv');
+    assert.equal(await lookItemFile(box.context, look.token, 'skill', 'deslop'), undefined, 'previous Look token invalidated by new Look');
+    assert.equal(await lookItemFile(box.context, look.token, 'mcp', 'relay'), undefined, 'previous Look MCP token invalidated by new Look');
+    const bareEntry = await lookItemFile(box.context, bareLook.token, 'mcp', 'baresrv');
     assert.deepEqual(JSON.parse(bareEntry?.text ?? '{}'), { url: 'https://mcp.example.test/sse', headers: { Authorization: 'Bearer abc' } });
 
     // Plugin's own folder: inline manifest MCP, external .mcp.json MCP, leftOut plugin MCP, plugin skill & agent.
     const plugLook = await previewSource(box.context, box.tools, 'https://github.com/team/look-plugin-mcp') as Extract<SourcePreview, { token: string }>;
-    const inlineEntry = await lookFile(box.context, plugLook.token, 'mcp', 'inlinesrv');
+    const inlineEntry = await lookItemFile(box.context, plugLook.token, 'mcp', 'inlinesrv');
     assert.deepEqual(JSON.parse(inlineEntry?.text ?? '{}'), { command: 'inline-mcp', env: { TOKEN: 'inline-secret' } });
-    const extEntry = await lookFile(box.context, plugLook.token, 'mcp', 'extsrv');
+    const extEntry = await lookItemFile(box.context, plugLook.token, 'mcp', 'extsrv');
     assert.deepEqual(JSON.parse(extEntry?.text ?? '{}'), { url: 'https://ext.example.test/mcp', customFlag: true });
-    const plugLocal = await lookFile(box.context, plugLook.token, 'mcp', 'pluglocal');
+    const plugLocal = await lookItemFile(box.context, plugLook.token, 'mcp', 'pluglocal');
     assert.deepEqual(JSON.parse(plugLocal?.text ?? '{}'), { command: '${CLAUDE_PLUGIN_ROOT}/bin/run' });
-    assert.match((await lookFile(box.context, plugLook.token, 'skill', 'pdf'))?.text ?? '', /Read PDFs\./);
-    assert.match((await lookFile(box.context, plugLook.token, 'agent', 'helper'))?.text ?? '', /Help\./);
+    assert.match((await lookItemFile(box.context, plugLook.token, 'skill', 'pdf'))?.text ?? '', /Read PDFs\./);
+    assert.match((await lookItemFile(box.context, plugLook.token, 'agent', 'helper'))?.text ?? '', /Help\./);
 
     // Over-1-MB MCP entry returns bounded over-limit note.
     const hugeLook = await previewSource(box.context, box.tools, 'https://github.com/team/look-huge-mcp') as Extract<SourcePreview, { token: string }>;
-    assert.deepEqual(await lookFile(box.context, hugeLook.token, 'mcp', 'giant'), { files: ['MCP entry'], note: 'Over 1 MB, so not shown here.' });
+    assert.deepEqual(await lookItemFile(box.context, hugeLook.token, 'mcp', 'giant'), { files: ['MCP entry'], note: 'Over 1 MB, so not shown here.' });
 
     // Stale token after Add returns undefined for all kinds including MCP.
     const fresh = await previewSource(box.context, box.tools, 'https://github.com/team/look-bare-mcp') as Extract<SourcePreview, { token: string }>;
     await addSource(box.context, box.tools, fresh.token);
-    assert.equal(await lookFile(box.context, fresh.token, 'mcp', 'baresrv'), undefined, 'Add invalidates look token even for MCP');
+    assert.equal(await lookItemFile(box.context, fresh.token, 'mcp', 'baresrv'), undefined, 'Add invalidates look token even for MCP');
   } finally { await box.cleanup(); }
 });
 
-test('lookFile refuses bad tokens/kinds, out-of-stage symlinks, and missing stage or sidecar', async () => {
+test('lookItemFile refuses bad tokens/kinds, out-of-stage symlinks, malformed sidecar JSON, post-Look extra skill files, missing stage or sidecar, and pruned tokens after refused replacement Look', async () => {
   const repo = await repository(hosts, 'https://github.com/team/look-safe');
   await repo.commit({
     'skills/safe/SKILL.md': skillMd('safe', 'Safe skill.'),
@@ -1527,24 +1527,33 @@ test('lookFile refuses bad tokens/kinds, out-of-stage symlinks, and missing stag
     const stage = lookOf(box.context.home, look.token);
 
     // Bad token shapes & unknown kinds.
-    assert.equal(await lookFile(box.context, '../escape', 'skill', 'safe'), undefined);
-    assert.equal(await lookFile(box.context, '------------------------------------', 'skill', 'safe'), undefined);
-    assert.equal(await lookFile(box.context, look.token, 'other', 'safe'), undefined);
+    assert.equal(await lookItemFile(box.context, '../escape', 'skill', 'safe'), undefined);
+    assert.equal(await lookItemFile(box.context, '------------------------------------', 'skill', 'safe'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'other', 'safe'), undefined);
 
     // Out-of-stage symlink dropped into skill folder is excluded from tabs and refused directly.
     await symlink(secretFile, join(stage, 'skills/safe/leak.md'));
-    const safeSkill = await lookFile(box.context, look.token, 'skill', 'safe');
+    // Extra regular file added to skill staging folder after Look is also excluded from manifest tabs and refused.
+    await writeFile(join(stage, 'skills/safe/after-look.md'), 'ADDED AFTER LOOK\n');
+    const safeSkill = await lookItemFile(box.context, look.token, 'skill', 'safe');
     assert.deepEqual(safeSkill?.files, ['SKILL.md']);
-    assert.equal(await lookFile(box.context, look.token, 'skill', 'safe', 'leak.md'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'skill', 'safe', 'leak.md'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'skill', 'safe', 'after-look.md'), undefined);
 
     // Out-of-stage symlink replacing an allowlisted agent file is refused.
     await rm(join(stage, 'agents/scout.md'));
     await symlink(secretFile, join(stage, 'agents/scout.md'));
-    assert.equal(await lookFile(box.context, look.token, 'agent', 'scout'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'agent', 'scout'), undefined);
 
     // Removing the stage directory invalidates MCP reads too even while sidecar remains.
     await rm(stage, { recursive: true, force: true });
-    assert.equal(await lookFile(box.context, look.token, 'mcp', 'ping'), undefined);
+    assert.equal(await lookItemFile(box.context, look.token, 'mcp', 'ping'), undefined);
+
+    // Malformed sidecar JSON returns undefined cleanly instead of rejecting.
+    const lookCorrupt = await previewSource(box.context, box.tools, 'https://github.com/team/look-safe') as Extract<SourcePreview, { token: string }>;
+    await writeFile(`${lookOf(box.context.home, lookCorrupt.token)}.json`, '{not valid json');
+    assert.equal(await lookItemFile(box.context, lookCorrupt.token, 'skill', 'safe'), undefined);
+    assert.equal(await lookItemFile(box.context, lookCorrupt.token, 'mcp', 'ping'), undefined);
 
     // Replacing sidecar with a symlink is refused even while a fresh stage directory exists.
     const look2 = await previewSource(box.context, box.tools, 'https://github.com/team/look-safe') as Extract<SourcePreview, { token: string }>;
@@ -1553,7 +1562,26 @@ test('lookFile refuses bad tokens/kinds, out-of-stage symlinks, and missing stag
     await writeFile(sidecarCopy, await readFile(`${stage2}.json`, 'utf8'));
     await rm(`${stage2}.json`);
     await symlink(sidecarCopy, `${stage2}.json`);
-    assert.equal(await lookFile(box.context, look2.token, 'skill', 'safe'), undefined);
-    assert.equal(await lookFile(box.context, look2.token, 'mcp', 'ping'), undefined);
+    assert.equal(await lookItemFile(box.context, look2.token, 'skill', 'safe'), undefined);
+    assert.equal(await lookItemFile(box.context, look2.token, 'mcp', 'ping'), undefined);
+
+    // Replacement Look refused on an invalid link prunes the prior look stage & sidecar.
+    const look3 = await previewSource(box.context, box.tools, 'https://github.com/team/look-safe') as Extract<SourcePreview, { token: string }>;
+    assert.ok(await lookItemFile(box.context, look3.token, 'skill', 'safe'));
+    const invalid = await previewSource(box.context, box.tools, 'not-a-valid-link');
+    assert.ok('refused' in invalid && !('token' in invalid));
+    assert.equal(await lookItemFile(box.context, look3.token, 'skill', 'safe'), undefined);
+    assert.equal(await lookItemFile(box.context, look3.token, 'mcp', 'ping'), undefined);
+
+    // Replacement Look refused on an already-recorded link also prunes the prior look stage & sidecar.
+    const recordedRepo = await repository(hosts, 'https://github.com/team/look-recorded');
+    await recordedRepo.commit({ 'SKILL.md': skillMd('rec', 'Recorded.') }, '2026-11-01T10:00:00Z');
+    await add(box, 'https://github.com/team/look-recorded');
+    const look4 = await previewSource(box.context, box.tools, 'https://github.com/team/look-safe') as Extract<SourcePreview, { token: string }>;
+    assert.ok(await lookItemFile(box.context, look4.token, 'mcp', 'ping'));
+    const dup = await previewSource(box.context, box.tools, 'https://github.com/team/look-recorded');
+    assert.ok('refused' in dup && !('token' in dup));
+    assert.equal(await lookItemFile(box.context, look4.token, 'skill', 'safe'), undefined);
+    assert.equal(await lookItemFile(box.context, look4.token, 'mcp', 'ping'), undefined);
   } finally { await rm(outside, { recursive: true, force: true }); await box.cleanup(); }
 });
