@@ -9501,8 +9501,8 @@ async function syncEverythingFlow() {
   await b.click('#sync-everything-on');
   await waitBand('true', 'Synchronize everything is on');
   same('with Automatic sync off, the band shows its second sentence and Undo without reloads, and no dead added line or Undo shows',
-    [await uBand(), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Nothing added yet: Automatic sync is off.', 'Undo', twoHelp, false, false], []]);
+    [await uBand(), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
+    [['Synchronize everything is on. Nothing added yet: Automatic sync is off.', 'Undo', twoHelp, false, false], [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -9554,7 +9554,7 @@ async function syncEverythingFlow() {
     await setTheme(b, 'light');
     await b.run(`document.getElementById('setting-sync-everything')?.scrollIntoView({ block: 'start' })`);
     await b.settle();
-    await b.shot('settings-s4-860-light');
+    await b.shot('settings-s5-860-light');
     wrapped = await b.run(`(() => {
       const lines = [...document.querySelectorAll('.setting-added .setting-message')];
       const twelveLine = lines.find(el => el.textContent.startsWith('Added 12 skills from Claude Code:'));
@@ -9577,14 +9577,24 @@ async function syncEverythingFlow() {
       }
       const marks = [...twelveLine.querySelectorAll('.row-file-btn')];
       const buttons = lines.map(el => el.querySelector('button[id$="-action"]')).filter(Boolean);
-      const allOutline = buttons.length > 0 && buttons.every(el => el.classList.contains('btn') && el.classList.contains('outline') && el.classList.contains('small') && !el.classList.contains('text-action'));
+      const isMicro = el => el.classList.contains('btn') && el.classList.contains('outline')
+        && el.classList.contains('micro') && !el.classList.contains('text-action')
+        && Math.round(el.getBoundingClientRect().height) === 24;
+      const allMicro = buttons.length > 0 && buttons.every(isMicro);
       const anyChangedSince = lines.some(el => el.textContent.includes('changed since'));
       const undos = ['Added 2 skills from Claude Code and Codex: lint and tidy.', 'Added 12 skills'].map(start => lines.find(el => el.textContent.startsWith(start))?.querySelector('button[id$="-action"]')?.textContent);
-      return { marks: marks.length, markStarts, punctStarts, undoBefore, undos, allOutline, anyChangedSince, thirdMark: marks[2]?.id };
+      const twelveBody = twelveLine.querySelector('.setting-message-body');
+      const twelveParts = [...twelveLine.querySelectorAll('.setting-added-name'), twelveLine.querySelector('button[id$="-action"]')].filter(Boolean);
+      const twelveRows = new Set(twelveParts.map(el => Math.round(el.getBoundingClientRect().top / 12))).size;
+      const twoLineH = Math.round(lines.find(el => el.textContent.startsWith('Added 2 skills'))?.getBoundingClientRect().height ?? 0);
+      return {
+        marks: marks.length, markStarts, punctStarts, undoBefore, undos, allMicro, anyChangedSince,
+        thirdMark: marks[2]?.id, twelveWidth: Math.round(twelveBody.getBoundingClientRect().width), twelveRows, twoLineH,
+      };
     })()`);
-    same('at 860 with sidebar open, added lines have no changed since, style Undo as small outline buttons, start no wrapped line with a mark or punctuation, and fit uncut',
-      [wrapped.marks, wrapped.markStarts, wrapped.punctStarts, wrapped.undoBefore, wrapped.undos, wrapped.allOutline, wrapped.anyChangedSince, await b.run(CUT_OFF)],
-      [12, 0, 0, 0, ['Undo tidy', 'Undo all 12'], true, false, []]);
+    same('at 860 with sidebar open, added lines have no changed since, style Undo as flush 24px micro outline buttons, start no wrapped line with a mark or punctuation, and fit uncut',
+      [wrapped.marks, wrapped.markStarts, wrapped.punctStarts, wrapped.undoBefore, wrapped.undos, wrapped.allMicro, wrapped.twoLineH, wrapped.anyChangedSince, await b.run(CUT_OFF)],
+      [12, 0, 0, 0, ['Undo tidy', 'Undo all 12'], true, 24, false, []]);
   });
   await openAdded(b, wrapped.thirdMark, 'Skill code-review.');
   await b.shot('settings-added-several-open-860-light');
@@ -9593,11 +9603,39 @@ async function syncEverythingFlow() {
     await setTheme(b, 'dark');
     await b.click('#sync-switch');
     for (let tries = 0; tries < 40 && !/^Paused: Automatic sync is off\./.test(await b.text('#setting-plugin-updates-notice .setting-message-text') ?? ''); tries++) await wait(100);
+    await b.run(`document.activeElement?.blur?.()`);
     await b.run(`document.getElementById('setting-sync-everything')?.scrollIntoView({ block: 'start' })`);
     await b.settle();
-    same('at 1316 dark with sidebar open, live outline Undo buttons and shortened paused plugin-update line fit with nothing cut off',
-      [/^Paused: Automatic sync is off\./.test(await b.text('#setting-plugin-updates-notice .setting-message-text') ?? ''), await b.run(CUT_OFF)], [true, []]);
-    await b.shot('settings-s4-1316-dark');
+    const wide = await b.run(`(() => {
+      const twelveLine = [...document.querySelectorAll('.setting-added .setting-message')].find(el => el.textContent.startsWith('Added 12 skills from Claude Code:'));
+      const undo12 = twelveLine?.querySelector('button[id$="-action"]');
+      const twelveBody = twelveLine?.querySelector('.setting-message-body');
+      const noticeBody = document.querySelector('#setting-sync-everything-notice .setting-message-body');
+      const syncNotice = document.querySelector('#setting-sync-everything-notice');
+      const twelveParts = twelveLine ? [...twelveLine.querySelectorAll('.setting-added-name'), undo12].filter(Boolean) : [];
+      const twelveRows = new Set(twelveParts.map(el => Math.round(el.getBoundingClientRect().top / 12))).size;
+      const undo12Styled = !!(undo12 && undo12.classList.contains('btn') && undo12.classList.contains('outline')
+        && undo12.classList.contains('micro') && !undo12.classList.contains('text-action')
+        && Math.round(undo12.getBoundingClientRect().height) === 24);
+      return {
+        syncPaused: syncNotice?.querySelector('.setting-message-text')?.textContent ?? '',
+        syncAttention: !!syncNotice?.classList.contains('setting-attention'),
+        pluginPaused: /^Paused: Automatic sync is off\./.test(document.querySelector('#setting-plugin-updates-notice .setting-message-text')?.textContent ?? ''),
+        undo12Label: undo12?.textContent ?? '',
+        undo12Styled,
+        twelveWidth: Math.round(twelveBody?.getBoundingClientRect().width ?? 0),
+        proseMax: Math.round(parseFloat(noticeBody ? getComputedStyle(noticeBody).maxWidth : '0')),
+        twelveRows,
+      };
+    })()`);
+    same('at 1316 dark with sidebar open, the 12-skill list uses wider width than 72ch, wraps onto fewer lines than at 860, styles Undo all 12 micro, aligns paused lines, and fits uncut',
+      [
+        wide.syncPaused, wide.syncAttention, wide.pluginPaused, wide.undo12Label, wide.undo12Styled,
+        wide.twelveWidth > wrapped.twelveWidth && wide.twelveWidth > wide.proseMax,
+        wide.twelveRows < wrapped.twelveRows, await b.run(CUT_OFF),
+      ],
+      ['Paused: Automatic sync is off.', true, true, 'Undo all 12', true, true, true, []]);
+    await b.shot('settings-s5-1316-dark');
     await b.click('#sync-switch');
     for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'true'; tries++) await wait(100);
   });
