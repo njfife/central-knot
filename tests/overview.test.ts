@@ -57,7 +57,7 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
   }
 });
 
-test('Yes with Automatic sync off: the band’s Sync once is the only one, and no lead sends him below; closing the band brings back the Overview’s own', async () => {
+test('Yes with Automatic sync off: the band’s Sync once is the only one, and no lead sends him below; that band said on Settings, or closed, leaves the Overview’s own', async () => {
   const base = await mkdtemp('/tmp/ck-overview-yes-');
   try {
     state.page = 'overview';
@@ -70,6 +70,9 @@ test('Yes with Automatic sync off: the band’s Sync once is the only one, and n
     assert.equal(state.outcome?.act?.id, 'outcome-sync-once');
     assert.equal(findById(rendered, 'overview-sync-off'), undefined);
     assert.doesNotMatch(textOf(rendered), /Open one below/);
+    state.outcome = { ...state.outcome!, page: 'settings' };
+    draw();
+    assert.ok(findById(rendered, 'overview-sync-now'));
     closeResult();
     assert.ok(findById(rendered, 'overview-sync-now'));
   } finally {

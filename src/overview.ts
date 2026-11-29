@@ -140,8 +140,8 @@ const arrivalLines = (home: HomeView) => home.sync.arrived.map(arrival => {
  * way to Settings, which says where the old file is (settingspage.ts settingsReset); first setup (after the problems when a kind is stopped; its question, Resume, or the way into choosing copies:
  * firstsetup.ts setupLead); an update to install (updateview.ts updateLine); why the home can't be written (readOnlyLine); each
  * kind's problems, each said once (but the stop said above: matrix.ts problemsBesideStop); found items whose copies differ
- * (differLines); Automatic sync off, but while the band offers Sync once (Yes with it off: app.ts switchSyncEverything), which
- * says it alone; then each tool that came under management by itself, until it is closed (arrivalLines).
+ * (differLines); Automatic sync off, but while this page's band offers Sync once (Yes with it off: app.ts switchSyncEverything),
+ * which says it alone; then each tool that came under management by itself, until it is closed (arrivalLines).
  */
 function needsYou(home: HomeView): HTMLElement | null {
   const empty = noToolManaged(), kinds = heldKinds(home), said = new Set<string>();
@@ -150,7 +150,8 @@ function needsYou(home: HomeView): HTMLElement | null {
     .map((problem, at) => line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', `${problem} `,
       link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind)))));
   const differ = empty ? [] : differLines(home, kinds);
-  const syncOff = empty || whyReadOnly(home) || home.syncOn || state.outcome?.act?.id === 'outcome-sync-once' ? null
+  const offered = state.outcome?.page === 'overview' && state.outcome.act?.id === 'outcome-sync-once';
+  const syncOff = empty || whyReadOnly(home) || home.syncOn || offered ? null
     : line('overview-sync-off', 'circle-minus', 'tone-warning', 'Automatic sync is off: edits wait until you turn it on or ',
       link('Sync once', 'overview-sync-now', () => void syncNow(), acting()), '.');
   const setup = empty ? null : setupLead(home);
