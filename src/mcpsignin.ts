@@ -243,12 +243,14 @@ export interface ColumnCheck { at: string; answer: SigninAnswer; asked: string[]
  * (SigninChecks signins, signinKey), so one started there takes the place of the one before; its cell's copy (cellKey), and once
  * it ended, when and how. One under way is its row's, whatever became of the copy or of that tool's cell, so its Stop stays
  * (signinWaits). One ended is shown only in a cell of that very copy, and only while no view since it started was without that
- * copy on (`gone`: another copy, Off or gone), no Check of its column was asked after it ended (ColumnCheck began), and it was
- * not fenced (`stale`): cellNow. For Copilot CLI, `version` records the snapshot version when started and `stale` marks an
- * in-flight run fenced by explicit Refresh or a version change so its live Stop stays until it ends and its completion is then
- * discarded. An ended one that is gone is forgotten at a view (followView); a new home's checks start with none.
+ * copy on (`gone`: another copy, Off or gone), no Check of its column was asked after it ended (ColumnCheck began), and its
+ * Copilot version did not change while running (`stale !== 'version'`): cellNow. For Copilot CLI, `version` records the snapshot
+ * version when started and `stale` marks an in-flight run fenced by explicit Refresh (`'refresh'`, discarding only a late
+ * fallback while preserving a same-version completion) or by a version change (`'version'`, discarding every completion once
+ * done) while keeping its live Stop until it ends. An ended one that is gone is forgotten at a view (followView); a new home's
+ * checks start with none.
  */
-export interface SigninRun { tool: HarnessId; row: string; copy: string; at?: string; end?: SigninEnd; gone?: true; version?: string; stale?: true }
+export interface SigninRun { tool: HarnessId; row: string; copy: string; at?: string; end?: SigninEnd; gone?: true; version?: string; stale?: 'refresh' | 'version' }
 /** A cell's place among the sign-ins kept: its tool and its row (SigninRun). */
 export const signinKey = (tool: HarnessId, row: string) => `${tool} ${row}`;
 /** A sign-in started from `row`'s cell in `tool`, kept in `checks` in the place of any before it there (SigninRun). */
@@ -325,8 +327,10 @@ export function followView(checks: SigninChecks, home: HomeView, { refresh = fal
   if (checks.checking?.tool === 'copilot-cli' && (refresh || checks.checking.version !== copilotNow)) checks.checking.stale = true;
   for (const [key, run] of Object.entries(checks.signins ?? {})) {
     if (run.tool !== 'copilot-cli') continue;
-    if (!run.end && (refresh || run.version !== copilotNow)) run.stale = true;
-    else if (run.end && (versionChanged || (run.version !== undefined && run.version !== copilotNow))) delete checks.signins![key];
+    if (!run.end) {
+      if (run.version !== copilotNow) run.stale = 'version';
+      else if (refresh && !run.stale) run.stale = 'refresh';
+    } else if (versionChanged || (run.version !== undefined && run.version !== copilotNow)) delete checks.signins![key];
   }
 }
 /** The answer a row's cell in `tool` is shown from: its column's last check, if that check holds for it. */
@@ -559,7 +563,7 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
   }
   const said = cellSays(tool, row, answerFor(checks, tool, row), checkable), cell = row.cells[tool]!, began = checks.columns[tool]?.began;
   const run = checks.signins?.[signinKey(tool, row.id)];
-  if (!checkable || !run?.end || run.stale || 'fallback' in run.end || run.gone || run.copy !== cellKey(row, cell) || (began && began > run.at!)) {
+  if (!checkable || !run?.end || run.stale === 'version' || 'fallback' in run.end || run.gone || run.copy !== cellKey(row, cell) || (began && began > run.at!)) {
     return (said.command || (tool === 'copilot-cli' && said.need)) && offers
       ? { words: said.words, tone: said.tone, act: { label: 'Sign in', ...(said.command ? { runs: said.command } : {}) }, heed: true, need: true } : said;
   }

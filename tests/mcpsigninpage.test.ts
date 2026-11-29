@@ -414,7 +414,7 @@ test('MCP sign-in discards stale Copilot sign-in completion (Signed in or Try ag
       columns: {
         'copilot-cli': {
           at: '2026-11-29T10:00:00Z',
-          answer: { servers: { exp: { is: 'expired' } } },
+          answer: { servers: { exp: { is: 'expired' as const } } },
           asked: [cellKey(expRow, expRow.cells['copilot-cli']!)],
           version: '1.0.114',
         },
@@ -442,5 +442,46 @@ test('MCP sign-in discards stale Copilot sign-in completion (Signed in or Try ag
     assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), 'Not checked');
     assert.equal(findById(page, 'signin-act-copilot-cli-exp'), undefined);
     assert.equal(findById(page, 'signin-needed'), undefined);
+  }
+
+  // Same-version Refresh preserves a non-fallback Signed in completion while still discarding a late fallback.
+  {
+    const h114 = mkActual('1.0.114');
+    const [expRow] = signinRows(h114);
+    const seedChecks = () => ({
+      home: h114.home,
+      copilotVersion: '1.0.114',
+      columns: {
+        'copilot-cli': {
+          at: '2026-11-29T10:00:00Z',
+          answer: { servers: { exp: { is: 'expired' as const } } },
+          asked: [cellKey(expRow, expRow.cells['copilot-cli']!)],
+          version: '1.0.114',
+        },
+      },
+    });
+    state.home = h114;
+    state.mcpSignin = seedChecks();
+    let finishSignin!: (end: unknown) => void;
+    startHandler = () => new Promise(resolve => { finishSignin = resolve; });
+    let page = draw();
+    findById(page, 'signin-act-copilot-cli-exp')!.click();
+    followView(state.mcpSignin, h114, { refresh: true });
+    finishSignin({ signedIn: true });
+    await flush();
+    page = rendered!;
+    assert.ok(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))).startsWith('Signed in'));
+    assert.equal(findById(page, 'signin-needed'), undefined);
+
+    state.mcpSignin = seedChecks();
+    startHandler = () => new Promise(resolve => { finishSignin = resolve; });
+    page = draw();
+    findById(page, 'signin-act-copilot-cli-exp')!.click();
+    followView(state.mcpSignin, h114, { refresh: true });
+    finishSignin({ fallback: true, reason: 'unexpected-server', version: '1.0.114' });
+    await flush();
+    page = rendered!;
+    assert.ok(findById(page, 'signin-check-copilot-cli'), 'late fallback after same-version Refresh does not revert column to manual');
+    assert.equal(state.mcpSignin.signins?.[signinKey('copilot-cli', 'exp')], undefined);
   }
 });

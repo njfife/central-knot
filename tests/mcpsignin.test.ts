@@ -1566,13 +1566,18 @@ test('followView fences in-flight Copilot SigninRun on explicit Refresh or versi
   // Same-version background view does not fence in-flight Copilot sign-in.
   followView(checks, h114);
   assert.equal(liveRun.stale, undefined);
-  // Explicit Refresh fences in-flight Copilot sign-in.
+  // Explicit Refresh at the same version fences fallback only (`refresh`), preserving a non-fallback completion such as Signed in.
   followView(checks, h114, { refresh: true });
-  assert.equal(liveRun.stale, true);
-  // Version change also fences a new in-flight Copilot sign-in; live Stop stays while running, and stale completion never restores Signed in, Try again, or the count.
+  assert.equal(liveRun.stale, 'refresh');
+  liveRun.at = '2026-11-29T10:03:00Z';
+  liveRun.end = { signedIn: true };
+  assert.equal(cellNow(checks, 'copilot-cli', oauth, true, true).words, 'Signed in');
+  // Version change fences all completions (`version`); live Stop stays while running, and stale completion never restores Signed in, Try again, or the count.
   const liveRun2 = signinStarted(checks, 'copilot-cli', oauth, '1.0.114');
   followView(checks, h115);
-  assert.equal(liveRun2.stale, true);
+  assert.equal(liveRun2.stale, 'version');
+  followView(checks, h115, { refresh: true });
+  assert.equal(liveRun2.stale, 'version');
   assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: true });
   liveRun2.at = '2026-11-29T10:04:00Z';
   liveRun2.end = { signedIn: true };
