@@ -642,8 +642,11 @@ async function backPlaceFlow() {
   writeFileSync(join(P.home, '.claude/CLAUDE.md'), lines(60, 'Follow project convention'));
   mkdirSync(join(P.home, '.copilot'), { recursive: true });
   writeFileSync(join(P.home, '.copilot/copilot-instructions.md'), lines(60, 'Follow project convention'));
-  // Enough tools for the Overview to scroll at 1316×819 too.
+  // Enough tools, and the Overview's line for an MCP server whose copies differ in Claude Code and Copilot CLI, for the Overview to
+  // scroll at 1316×819 too.
   for (const folder of ['.codex', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(P.home, folder), { recursive: true });
+  writeFileSync(join(P.home, '.claude.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' } } }));
+  writeFileSync(join(P.home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp/v2' } } }));
   // A folder marketplace of 30 plugins in two categories; pack-16, installed in Claude Code, brings 20 skills to the Library. pack-16's
   // and pack-17's pages hold those skills and a long README.
   const plugins = numbered('pack', 30), pluginSkills = Object.fromEntries(numbered('plugin-skill', 20).map(name => [`skills/${name}/SKILL.md`, text(name)]));
@@ -1801,7 +1804,7 @@ async function manageFlow() {
   same('first managed card after an unmanaged one carries the one Managed (?), and the left-out card carries its own (?)',
     await a.run(`[...document.querySelectorAll('.harness-manage .info-mark')].map(el => [el.id, el.closest('.harness-manage')?.querySelector('[role="switch"]')?.id, document.getElementById(el.id + '-card')?.textContent ?? ''])`),
     [
-      ['manage-claude-cli-info', 'manage-claude-cli', 'Central Knot doesn’t read or write Claude Code while it’s left out, so its copies and every item stay as they are. Its switch asks before managing it again.'],
+      ['manage-claude-cli-info', 'manage-claude-cli', 'Central Knot leaves Claude Code out of sync. Its switch asks before managing it again.'],
       ['manage-info', 'manage-copilot-cli', 'Turning a tool off keeps its copies. Central Knot stops writing to it until you turn it on again.'],
     ]);
   await manageAgain(a, 'claude-cli');
@@ -1814,7 +1817,7 @@ async function manageFlow() {
   const card = await a.text('#harness-card-codex-cli');
   check('its card says Not managed without repeating Left out, puts its explanation behind Not managed (?), opens nothing, and never says Not found or Install',
     card.includes('Not managed') && !card.includes('Left out') && !(await a.exists('#harness-card-codex-cli .harness-card-next'))
-    && (await a.text('#manage-codex-cli-info-card')) === 'Central Knot doesn’t read or write Codex while it’s left out, so its copies and every item stay as they are. Its switch asks before managing it again.'
+    && (await a.text('#manage-codex-cli-info-card')) === 'Central Knot leaves Codex out of sync. Its switch asks before managing it again.'
     && !/Not found|Install/.test(card) && !(await a.exists('#harness-codex-cli')), card);
   same('its card says nothing of what turning it on would do until the switch is pressed', await a.exists('#manage-codex-cli-text'), false);
   await shotAt(a, 'harnesses-left-out-860-light', SMALLEST, 'light');
@@ -1927,7 +1930,7 @@ async function manageFlow() {
       const panel = getComputedStyle(document.querySelector('#file-panel-harnesses > .file-open-box'));
       const lh = parseFloat(getComputedStyle(document.getElementById('manage-codex-cli-text')).lineHeight);
       const mark = document.getElementById('file-skills-standup'), ms = getComputedStyle(mark);
-      return [codex.includes('3px 0px 0px'), codex !== claude, panel.borderLeftWidth === '3px', panel.borderLeftColor !== panel.borderRightColor, lh >= Math.round(mark.getBoundingClientRect().height) + 2, parseFloat(ms.marginRight) >= 2];
+      return [codex.includes('3px 0px 0px'), codex !== claude, panel.borderLeftWidth === '3px', panel.borderLeftColor !== panel.borderRightColor, lh >= Math.round(mark.getBoundingClientRect().height) + 2, parseFloat(ms.marginLeft) >= 2 && parseFloat(ms.marginRight) <= 1];
     })()`), [true, true, true, true, true, true]);
   const open860 = await gridMetrics(a, ...SMALLEST);
   same('with the panel open at 860, nothing is cut off and card geometry stays unchanged', [open860.rects, await a.run(CUT_OFF)], [before860.rects, []]);
@@ -1938,6 +1941,21 @@ async function manageFlow() {
   const open1728 = await gridMetrics(a, 1728, 1117);
   same('with the panel open at 1728, nothing is cut off and card geometry stays unchanged', [open1728.rects, await a.run(CUT_OFF)], [before1728.rects, []]);
   await shotAt(a, 'question-panel-1728-light', [1728, 1117], 'light');
+  // Codex's own copy is one click from its name in the question, in the same panel; Central Knot's version's mark switches it.
+  const shownNow = () => a.run(`(() => { const box = document.getElementById('file-panel-harnesses');
+    return [box?.querySelector('.file-open-item')?.textContent, [...box?.querySelectorAll('.file-open-now') ?? []].map(el => el.textContent),
+      ...['file-left-out-skills-standup-codex-cli', 'file-skills-standup'].map(id => document.getElementById(id)?.getAttribute('aria-pressed'))]; })()`);
+  await sizeTo(a, ...SMALLEST);
+  await a.click('#file-left-out-skills-standup-codex-cli');
+  await waitHistory(a, () => a.run(`/Edited in Codex while it was left out/.test(document.querySelector('#file-panel-harnesses pre.content')?.textContent ?? '')`));
+  same('Codex’s copy’s mark opens Codex’s own text in the one panel, headed standup · Codex’s copy, nothing cut off at 860', [await shownNow(), await a.run(CUT_OFF)], [['standup', ['Codex’s copy'], 'true', 'false'], []]);
+  await shotAt(a, 'h4-codex-copy-860-light', SMALLEST, 'light');
+  await shotAt(a, 'h4-codex-copy-1316-dark', [1316, 819], 'dark');
+  await a.click('#file-skills-standup');
+  await waitHistory(a, () => a.run(`/Read the commits/.test(document.querySelector('#file-panel-harnesses pre.content')?.textContent ?? '')`));
+  same('Central Knot’s version’s mark switches that panel to Central Knot’s text', [await shownNow(), await a.run(`document.querySelector('#file-panel-harnesses pre.content').textContent.includes('Edited in Codex')`)],
+    [['standup', ['Central Knot’s version'], 'false', 'true'], false]);
+  await shotAt(a, 'h4-ck-version-1316-dark', [1316, 819], 'dark');
   await fullSize(a);
   await a.press('Escape');
   same('first Escape closes only the file panel and returns focus to its mark', [await a.exists('#file-panel-harnesses'), await a.exists('#manage-codex-cli-text'), await a.run(`document.activeElement?.id`)], [false, true, 'file-skills-standup']);
@@ -1945,6 +1963,12 @@ async function manageFlow() {
   same('second Escape closes the question and returns focus to the switch', [await a.exists('#manage-codex-cli-text'), await a.run(`document.activeElement?.id`)], [false, 'manage-codex-cli']);
   await a.click('#manage-codex-cli');
   await asking();
+  await a.click('#file-left-out-skills-standup-codex-cli');
+  await waitHistory(a, () => a.exists('#file-panel-harnesses'));
+  await a.click('#manage-codex-cli-cancel');
+  await a.click('#manage-codex-cli');
+  await asking();
+  same('Cancel lets Codex’s open copy go: asked again, the question opens with no panel', await a.exists('#file-panel-harnesses'), false);
   await a.click('#manage-codex-cli-confirm');
   same('turned on again, the band names what the pass did there, in the question’s words', await a.text('.band-done .band-text'),
     'Central Knot manages Codex now: Codex’s copy of standup is saved as a version (History can restore it), and Central Knot’s is written over it. Each change there is in History.');
@@ -6927,8 +6951,21 @@ async function sourcesFlow() {
   await a.press('Enter');
   await until(() => a.exists('#source-preview'));
   const offered = await a.text('.source-name[data-key="deslop"]') ?? '';
-  check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with its branch/commit unfolded and its files', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered) && /8 files/.test(offered) && /references\/checklist\.md/.test(offered) && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
+  const lookFilesClosed = () => a.run(`(() => { const r = document.querySelector('#source-preview .source-name[data-key="deslop"]'), d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === false && f?.checkVisibility() === false && d.getBoundingClientRect().height <= s.getBoundingClientRect().height + 2 && s.textContent.trim() === '8 files' && !r?.innerText.includes('references/checklist.md'); })()`);
+  const lookFilesOpen = () => a.run(`(() => { const d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === true && f?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2 && /SKILL\\.md/.test(f.textContent ?? '') && /references\\/checklist\\.md/.test(f.textContent ?? ''); })()`);
+  check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with its branch/commit unfolded and its 8 files folded behind 8 files', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered) && await lookFilesClosed() && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
   same('a look keeps nothing and writes no tool', [record(), existsSync(join(home, roots['claude-cli'], 'deslop'))], [undefined, false]);
+  await shotAt(a, 's3-look-860-light', [860, 560], 'light');
+  await a.click('#source-files-toggle-look-skill-deslop');
+  check('clicking 8 files in Look expands all 8 filenames', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
+  const pressEnter = async () => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); await a.settle(); };
+  await a.run(`document.getElementById('source-files-toggle-look-skill-deslop')?.focus()`);
+  await pressEnter();
+  check('pressing Enter on the 8 files disclosure closes it again', await lookFilesClosed(), await a.text('#source-files-look-skill-deslop'));
+  await a.press(' ', 'Space');
+  check('pressing Space on the 8 files disclosure reopens it', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
+  await pressEnter();
+  check('pressing Enter again closes the 8 files disclosure cleanly', await lookFilesClosed(), await a.text('#source-files-look-skill-deslop'));
   await a.shot('sources-look');
   await a.click('#source-add');
   await until(() => a.exists('.source-row'));
@@ -6949,12 +6986,20 @@ async function sourcesFlow() {
   // Rule 2 on Library sources: deslop's mark, beside its name, opens its text inside its own line; Escape closes it there and
   // gives the focus back to the mark.
   const deslopLine = '.source-row .source-name[data-key="deslop"]', deslopMark = `${deslopLine} .row-file-btn`;
-  await shotAt(a, 's2-rows-860-light', [860, 560], 'light');
+  check('after Add, deslop’s held row has its file mark and no .source-files inventory',
+    await a.exists(deslopMark) && !(await a.exists(`${deslopLine} .source-files`)) && !(await a.exists(`${deslopLine} details.fold`)),
+    await a.text(deslopLine));
+  await shotAt(a, 's3-rows-860-light', [860, 560], 'light');
   await sizeTo(a, 860, 560);
   await a.click(deslopMark);
-  check('deslop’s mark opens its SKILL.md inside its own line, at 860×560', await until(async () => /Remove slop\./.test(await a.text(`${deslopLine} #file-panel-sources pre.content`) ?? '')), await a.text('#file-panel-sources'));
-  await shotAt(a, 's2-file-open-860-light', [860, 560], 'light');
-  await shotAt(a, 's2-file-open-1316-dark', [1316, 820], 'dark');
+  check('deslop’s mark opens its SKILL.md inside its own line with all 8 file tabs and no standing inventory above, at 860×560',
+    await until(async () => /Remove slop\./.test(await a.text(`${deslopLine} #file-panel-sources pre.content`) ?? ''))
+    && (await a.all(`${deslopLine} #file-panel-sources .file-open-tabs button`, 'e.textContent.trim()')).length === 8
+    && !(await a.exists(`${deslopLine} .source-files`)),
+    await a.text(deslopLine));
+  await shotAt(a, 's3-file-open-860-light', [860, 560], 'light');
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  await shotAt(a, 's3-file-open-1316-dark', [1316, 820], 'dark');
   await a.press('Escape');
   same('Escape closes deslop’s file and gives the focus back to its mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(deslopMark)}) ?? false`)], [false, true]);
   await fullSize(a);
@@ -7137,9 +7182,10 @@ async function sourcesFlow() {
   await a.click('#source-look');
   await until(() => a.exists('#source-preview'));
   const kitLook = await a.text('#source-preview') ?? '';
-  check('Look lists the skill, the agent and the server, each with its kind and where it sits, coming in Off, and Add says all three', (await a.all('#source-preview .source-name', 'e.dataset.kind + " " + e.dataset.key')).join() === 'skill notes,agent reviewer,mcp relay'
-    && /reviewer\s*agent, in the folder agents/.test(await a.text('#source-preview .source-name[data-kind="agent"]') ?? '') && /1 file: reviewer\.md/.test(await a.text('#source-preview .source-name[data-kind="agent"]') ?? '')
-    && /relay\s*MCP server, at the root of kit/.test(await a.text('#source-preview .source-name[data-kind="mcp"]') ?? '') && /1 file: \.mcp\.json/.test(await a.text('#source-preview .source-name[data-kind="mcp"]') ?? '')
+  check('Look lists the skill, the agent and the server, each with its kind and where it sits, coming in Off, with no .source-files on single-file rows, and Add says all three', (await a.all('#source-preview .source-name', 'e.dataset.kind + " " + e.dataset.key')).join() === 'skill notes,agent reviewer,mcp relay'
+    && /reviewer\s*agent, in the folder agents/.test(await a.text('#source-preview .source-name[data-kind="agent"]') ?? '')
+    && /relay\s*MCP server, at the root of kit/.test(await a.text('#source-preview .source-name[data-kind="mcp"]') ?? '')
+    && !(await a.exists('#source-preview .source-files')) && !(await a.exists('#source-preview details.fold'))
     && (await a.text('#source-add'))?.trim() === 'Add 1 skill, 1 agent and 1 MCP server', kitLook);
   await a.shot('sources-look-agent');
   const everyday = await a.run(`window.centralKnot.saveProfile({ name: 'Everyday', items: ['skill:deslop'] }, ${JSON.stringify(home)})`);
@@ -9441,7 +9487,6 @@ async function syncEverythingFlow() {
   same('closing the band gives each take-in line its own Undo', await a.all('.setting-added .setting-message', 'e.textContent'),
     ['Added skill notes from Claude Code.Undo', 'Added skill fresh from Claude Code.Undo', 'Added MCP server files from Codex.Undo']);
   await a.click('#nav-overview');
-  same('the Overview’s foot is one sentence, where every change is kept: Automatic sync is the status bar’s to say', (await a.text('#overview-kept'))?.trim(), 'Every change Central Knot makes in your tools is kept in History, with Undo where it can be undone.');
   await openKind(a, 'skills');
   same('on the Library’s skills notes and fresh are On and review stays found', await sectionsNow(a, 'skills'), [['on', ['fresh', 'notes']], ['found', ['review']]]);
   same('the Found heading’s live line counts what waits for a choice',
@@ -9575,7 +9620,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('with Automatic sync off, the band shows its second sentence and Undo without reloads, and no dead added line or Undo shows',
     [await uBand(), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Nothing added yet: Automatic sync is off.', 'Undo', twoHelp, false, false], [], []]);
+    [['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -9587,7 +9632,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('turning it on again when already on shows no band Undo',
     [uRecord().syncEverything, await b.text('[data-outcome] .band-text'), await b.exists('#outcome-undo')],
-    [true, 'Synchronize everything is on. Nothing added yet: Automatic sync is off.', false]);
+    [true, 'Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', false]);
   if (b.inspect) {
     for (const name of ['s1', 's2', 's3', 's4']) settleOld([skill(uCodex, name, text(name, `Skill ${name}.`)), join(uCodex, `${name}/SKILL.md`)]);
     const menu = await mainHelpers(b.inspect);
@@ -10200,6 +10245,12 @@ async function firstSetupFlow() {
     const covers = selector => { const box = document.querySelector(selector).getBoundingClientRect(); return card.left < box.right && box.left < card.right && card.top < box.bottom && box.top < card.bottom; };
     return [scroll.offsetWidth > scroll.clientWidth && card.right + 8 <= scroll.getBoundingClientRect().left + scroll.clientWidth, covers('.setup-actions'), covers('#setup-undo-note')]; })()`), [true, false, false]);
   await a.click('#setup-question-info');
+  // The question's card has the edges of the cards' row under it: the left and right edges' distances from the row's.
+  const spansCards = () => a.run(`(() => { const card = document.querySelector('#setup-question').getBoundingClientRect(), row = document.querySelector('.kind-cards').getBoundingClientRect();
+    return [Math.round(card.left - row.left), Math.round(card.right - row.right)]; })()`);
+  same('at 860, the question’s card is as wide as the cards’ row under it', await spansCards(), [0, 0]);
+  await sizeTo(a, 1316, 819);
+  same('at 1316, the question’s card is as wide as the cards’ row under it', await spansCards(), [0, 0]);
   await fullSize(a);
   await a.shot('setup-question');
   await shotAt(a, '01-card-860-light', SMALLEST, 'light');
@@ -10352,7 +10403,7 @@ async function firstSetupFlow() {
   await d.click('#setup-yes');
   same('Yes with Automatic sync off: the band says when items are added and offers Sync once, the switch-on’s Undo beside it; nothing is written yet',
     [await d.text('[data-outcome] .band-text'), await d.all('[data-outcome] .band-actions button', 'e.id + " " + e.textContent'), existsSync(join(third.codex, 'notes'))],
-    ['Synchronize everything is on. Nothing added yet: Automatic sync is off.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
+    ['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
   await shotAt(d, '06-after-yes-sync-off-860-light', SMALLEST, 'light');
   // The Overview's result is a band above its cards, which stays until acted on or closed: past the header's 8 seconds.
   await wait(10000);

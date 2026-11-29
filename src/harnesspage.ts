@@ -199,7 +199,7 @@ function summaryCard(snapshot: Snapshot, home: HomeView, showManageInfo = false,
   const path = h('span.harness-card-path', {}, pathText(shownPath(snapshot.root), snapshot.root));
   const foot = (manage: HTMLElement) => h('div.harness-card-foot', {}, manage, path);
   if (installed && !here) return h(`div.card.harness-card.harness-card-out${file?.panel ? '.file-anchored' : ''}`, { id: `harness-card-${tool}`, 'aria-label': `${names[tool]}: not managed` },
-    h('div.harness-card-main', {}, head, status), foot(manageRow(home, tool, false, file?.mark)));
+    h('div.harness-card-main', {}, head, status), foot(manageRow(home, tool, false, file?.marks)));
   if (!here) return h('div.card.harness-card.harness-card-missing', { id: `harness-card-${tool}`, 'aria-label': `${names[tool]}: not found` },
     // When no tool at all was found, the note above already says to install one; each card need not repeat it.
     h('div.harness-card-main', {}, head, status, home.sync.present.length ? h('span.harness-card-next', {}, `Install ${names[tool]}, then Refresh.`) : null), path);

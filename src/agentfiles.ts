@@ -8,6 +8,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseDocument, stringify as stringifyYaml } from 'yaml';
+import { inside } from './catalogdetail.ts';
 import { configRoot, harnesses, writeRoot } from './harnesses.ts';
 import type { LibraryItem } from './library.ts';
 import { agentTools, agentsKeptIn, type AgentTool } from './presence.ts';
@@ -162,15 +163,16 @@ export async function readAgents(context: ShareContext, tool: AgentTool, record:
 
 /**
  * One agent's file in a tool, found by its key as readAgents finds it (fileIs), and its text as it is, for the file panel
- * (share.ts shownText): following a link as readAgents does. None when no file is there for the key. Where two whose names
+ * (share.ts shownText): following a link as readAgents does, unless `inFolder` (a left-out tool's: toolchoice.ts joiningFile) and it
+ * leads out of the folder. None when no file is there for the key. Where two whose names
  * differ only by case are (readAgents can't tell them apart either), a note saying so, with no folder: neither is shown.
  */
-export async function agentFile(context: ShareContext, tool: AgentTool, key: string, record: Record<string, LibraryItem>): Promise<FileRead | undefined> {
+export async function agentFile(context: ShareContext, tool: AgentTool, key: string, record: Record<string, LibraryItem>, inFolder = false): Promise<FileRead | undefined> {
   const directory = agentsFolder(context, tool);
   const isIt = (file: string) => { const is = fileIs(tool, file, record); return !!is && 'agent' in is && itemKey(is.agent) === key; };
   const named = (await readdir(directory).catch(() => [] as string[])).filter(isIt);
   if (named.length > 1) return { files: named, note: 'Two agent files here differ only in capitals, so neither is shown.' };
-  if (!named.length) return undefined;
+  if (!named.length || (inFolder && !await inside(directory, join(directory, named[0])))) return undefined;
   const info = await stat(join(directory, named[0])).catch(() => undefined);
   const shown = info?.isFile() ? await shownText(join(directory, named[0]), info.size) : undefined;
   return shown && { files: named, directory, ...shown };
