@@ -73,10 +73,11 @@ const openQuestion = (home: HomeView, tool: HarnessId, at: string) =>
  * left-out tool's copy has a mark of its own (filepanel.ts leftOutFile). Its open file goes with a new question and a Manage click.
  */
 const manageFiles = pagePlace('harnesses', { storedOnly: true });
-// The asking card's heading stays in sight: the panel comes in as far as it fits, then the card's top wins.
+// The asking card's heading stays in sight: the panel comes in as far as it fits, then the card's top wins, 12 px below the
+// list's top edge.
 manageFiles.reveal = () => requestAnimationFrame(() => {
   document.getElementById('file-panel-harnesses')?.scrollIntoView({ block: 'nearest' });
-  scrollIntoBox(document.querySelector('.harness-card.file-anchored'), 'nearest', 0);
+  scrollIntoBox(document.querySelector('.harness-card.file-anchored'), 'nearest', 12);
 });
 const letFileGo = () => { manageFiles.view.openFile = undefined; };
 /** A question's file marks, after the names they open: the tool's own copy (where it has one), and Central Knot's version. */
@@ -206,14 +207,14 @@ function oneChange(n: string, { name, does, saves }: JoinItem, restore: string, 
 }
 /**
  * `words` and the file `mark` after them as one target: a click on the words presses the mark, which stays the one control (as
- * with a label, its keyboard use and the accessible text are unchanged). Before a full stop (`stop`), the last word, the mark
- * and the stop keep to one line; the words before it still wrap. With no mark, the words alone.
+ * with a label, its keyboard use and the accessible text are unchanged). Before a full stop (`stop`), the words, the mark and
+ * the stop keep to one line, the stop outside the target: only short words end a sentence here (Central Knot’s version,
+ * <tool>’s copy), while an item's name, which can be long, never does. With no mark, the words alone.
  */
 function named(words: string, mark?: HTMLElement, stop = ''): Child {
   if (!mark) return `${words}${stop}`;
-  const cut = stop ? words.lastIndexOf(' ') + 1 : words.length;
-  return h('span.manage-question-named', { onclick: (event: MouseEvent) => { if (!mark.contains(event.target as Node)) mark.click(); } },
-    words.slice(0, cut) || null, stop ? h('span.manage-question-mark', {}, words.slice(cut), mark, stop) : mark);
+  const target = h('span.manage-question-named', { onclick: (event: MouseEvent) => { if (!mark.contains(event.target as Node)) mark.click(); } }, words, mark);
+  return stop ? h('span.manage-question-mark', {}, target, stop) : target;
 }
 
 /**

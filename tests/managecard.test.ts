@@ -281,25 +281,24 @@ test('The words before a file mark open it too: a click on Codex’s copy of sta
     walk(findById(rendered, 'manage-codex-cli-text'));
     return out;
   };
-  const together = (span: FakeNode) => { const kept = findNode(span, el => el.classList.contains('manage-question-mark')); return kept ? textOf(kept) : 'wraps freely'; };
+  const together = (span: FakeNode) => (span.parent?.classList.contains('manage-question-mark') ? textOf(span.parent) : 'wraps freely');
   const shown = () => named().map(span => [textOf(span), [copy, version].find(id => findById(span, id)), together(span), span.attrs.role ?? span.attrs.tabindex ?? 'not a control']);
   const pressed = () => [copy, version].map(id => findById(rendered, id)?.attrs['aria-pressed']);
   await ask(there('write', 1));
   assert.deepEqual([question(), shown()], ['Saves Codex’s copy of standup as a version, then replaces it in Codex with Central Knot’s version.', [
-    ['Codex’s copy of standup', copy, 'wraps freely', 'not a control'], ['Central Knot’s version.', version, 'version.', 'not a control']]]);
+    ['Codex’s copy of standup', copy, 'wraps freely', 'not a control'], ['Central Knot’s version', version, 'Central Knot’s version.', 'not a control']]]);
   const [copyWords, versionWords] = named();
   copyWords!.onclick!({ target: copyWords });
   await settle();
   assert.deepEqual([asked.at(-1)?.[0], pressed()], ['copy', ['true', 'false']], 'a click on Codex’s copy of standup opens Codex’s copy');
-  // The last word keeps to its mark and stop in a span of their own: a click there is still on the words.
-  versionWords!.onclick!({ target: findNode(versionWords, el => el.classList.contains('manage-question-mark')) });
+  versionWords!.onclick!({ target: versionWords });
   await settle();
   assert.deepEqual([asked.at(-1)?.[0], pressed()], ['stored', ['false', 'true']], 'a click on Central Knot’s version switches the panel to it');
   const before = asked.length;
   versionWords!.onclick!({ target: findById(versionWords, version) });
   assert.deepEqual([asked.length, pressed()], [before, ['false', 'true']], 'a click on the mark itself is the mark’s alone: not pressed twice');
   await ask(there('write'));
-  assert.deepEqual(shown().map(([words, mark, kept]) => [words, mark, kept]), [['Central Knot’s standup', version, 'wraps freely'], ['Codex’s copy.', copy, 'copy.']], 'a write with no copy saved: both phrases');
+  assert.deepEqual(shown().map(([words, mark, kept]) => [words, mark, kept]), [['Central Knot’s standup', version, 'wraps freely'], ['Codex’s copy', copy, 'Codex’s copy.']], 'a write with no copy saved: both phrases');
   await ask(there('remove'));
   assert.deepEqual(shown().map(([words, mark]) => [words, mark]), [['Codex’s copy of standup', copy], ['standup', version]], 'a removal: the copy and the item’s name');
 });

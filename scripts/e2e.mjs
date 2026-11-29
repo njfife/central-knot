@@ -1965,8 +1965,12 @@ async function manageFlow() {
   await waitHistory(a, () => a.run(`/Edited in Codex while it was left out/.test(document.querySelector('#file-panel-harnesses pre.content')?.textContent ?? '')`));
   same('a click on the words Codex’s copy of standup opens Codex’s own text in the one panel, as its mark does, headed standup · Codex’s copy, nothing cut off at 860',
     [copyWords?.text, await shownNow(), await a.run(CUT_OFF)], ['Codex’s copy of standup', ['standup', ['Codex’s copy'], 'true', 'false'], []]);
-  same('at 860 the asking card’s heading stays in sight above the panel it opened',
-    await a.run(`document.querySelector('#harness-card-codex-cli .harness-card-head').getBoundingClientRect().top >= document.getElementById('harnesses-scroll').getBoundingClientRect().top`), true);
+  same('at 860 the asking card’s heading stays in sight above the panel it opened, the card 12 px clear of the list’s top edge',
+    await a.run(`(() => {
+      const head = document.querySelector('#harness-card-codex-cli .harness-card-head').getBoundingClientRect(), scroll = document.getElementById('harnesses-scroll').getBoundingClientRect();
+      const card = document.getElementById('harness-card-codex-cli').getBoundingClientRect();
+      return { headTop: head.top >= scroll.top, headBottom: head.bottom <= scroll.bottom, gap: card.top - scroll.top >= 11.5 };
+    })()`), { headTop: true, headBottom: true, gap: true });
   await shotAt(a, 'h4-codex-copy-860-light', SMALLEST, 'light');
   await shotAt(a, 'h4-codex-copy-1316-dark', [1316, 819], 'dark');
   await a.click('#file-skills-standup');

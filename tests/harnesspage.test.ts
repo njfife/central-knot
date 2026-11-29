@@ -661,8 +661,8 @@ test('wrapper ids stay distinct from the managed heading id, Manage shares the f
   const claudeFoot = findNode(claudeCard, el => el.classList.contains('harness-card-foot'))!;
   assert.ok(findNode(claudeFoot, el => el.classList.contains('harness-manage')));
   // A managed card's switch says it all on its own hover: no (?) beside Managed, on the first managed card or any other.
-  assert.deepEqual(['claude-cli', 'pi-cli'].map(tool => findNode(findNode(findById(rendered, `harness-card-${tool}`), el => el.classList.contains('harness-manage')), el => el.classList.contains('info-mark'))?.attrs.id),
-    [undefined, undefined]);
+  const manageAreas = ['claude-cli', 'pi-cli'].map(tool => findNode(findById(rendered, `harness-card-${tool}`), el => el.classList.contains('harness-manage')));
+  assert.deepEqual(manageAreas.map(area => [!!area, findNode(area, el => el.classList.contains('info-mark'))?.attrs.id]), [[true, undefined], [true, undefined]]);
   const claudePath = findNode(claudeFoot, el => el.classList.contains('harness-card-path'))!;
   assert.equal(textOf(findNode(claudePath, el => el.classList.contains('middle-tail'))), '/.claude');
 
