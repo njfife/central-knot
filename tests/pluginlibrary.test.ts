@@ -16,7 +16,7 @@ import { readProfiles, saveProfile, switchProfile } from '../src/profiles.ts';
 import { homeItems, inUse, pluginLive } from '../src/profileplan.ts';
 import { createMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
 import { readPlugin } from '../src/pluginlibrary.ts';
-import { resultLines } from '../src/pluginplan.ts';
+import { notUndone, resultLines } from '../src/pluginplan.ts';
 import { itemsAllIn, itemsOnWords, notInWhy } from '../src/pluginstatus.ts';
 import { readHistory } from '../src/history.ts';
 import { homePass } from '../src/homepass.ts';
@@ -1303,6 +1303,7 @@ test('Header Undo of Use the plugin’s with Pi’s folder locked reports held w
     const lines = resultLines(undone.done, true);
     assert.ok(lines.some(line => !line.ok && line.text === 'Pi: maps: Couldn’t put Pi’s own copy back: it keeps the copy it has.'), JSON.stringify(lines));
     assert.equal(lines.some(line => line.ok && /Pi/.test(line.text)), false, JSON.stringify(lines));
+    assert.deepEqual(notUndone(took.back!, undone.done), [], 'held items-back is settled so Undo the rest is not offered');
     await applyServers(box.share, box.tools, [], { background: true });
     await applyServers(box.share, box.tools, [], { background: true });
     assert.equal(await readFile(box.pi('mcp.json'), 'utf8'), piBeforeUndo, 'Pi’s file stays unchanged');
