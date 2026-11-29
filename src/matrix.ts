@@ -1432,7 +1432,7 @@ export const backgroundProblems = () => standingBackgroundProblems().filter(({ p
 /**
  * What went wrong, under a result in the header (renderer.ts resultHere): its first line, on the header's second line, then
  * Show all; shown whole (`of`, their result: app.ts state.shownWhole), every line whole. A line given in parts is what leads it,
- * its item's name (`.item-name`), then what happened to it (the last part): folded, only the name gives way (style.css).
+ * its item's name (`.item-name`), then what happened to it (the last part): folded, the name stays whole and what follows gives way first (style.css).
  */
 export function problemLines(lines: (Child | Child[])[], of: typeof state.shownWhole, hasAdvice = false): HTMLElement {
   const whole = of !== undefined && state.shownWhole === of, shown = whole ? lines : lines.slice(0, 1);
@@ -1777,14 +1777,15 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
 }
 
 /**
- * Synchronize everything's notice for one pass (types.ts TakenInNotice): how many it took in, where it found them and their
- * names, with History (`whole`), where each one's own Undo is. Nothing to undo here: each item has its own entry.
+ * Synchronize everything's notice for one pass (types.ts TakenInNotice): in the header, how many it took in and where it
+ * found them; in the notices card (`whole`), their names too and History, where each one's own Undo is. Nothing to undo here:
+ * each item has its own entry.
  */
 function takenInNotice(t: Table, notice: TakenInNotice & Pick<Told, 'of' | 'once'>, whole: boolean) {
   const off = !!state.home && !state.home.syncOn, once = notice.once ?? off;
   markSeen(notice.history);
   return h('p.sync-notice', { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
-    h('span.notice-text', {}, once ? 'Synced once: ' : '', libraryPages[notice.of].say.takenInWords(notice), h('span.notice-age', {}, ` · ${age(notice.history)}`)),
+    h('span.notice-text', {}, once ? 'Synced once: ' : '', libraryPages[notice.of].say.takenInWords(notice, whole ? undefined : { lead: false, names: false, history: false }), h('span.notice-age', {}, ` · ${age(notice.history)}`)),
     whole ? h('span.notice-actions', {}, smallAction('History', `notice-history-${notice.history}`, () => showPage('history'))) : opensCard(),
     closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id: `notice-dismiss-${notice.history}`, label: 'Dismiss this notice of what Synchronize everything took in', title: 'Dismiss', look: '.notice-dismiss' }));
 }

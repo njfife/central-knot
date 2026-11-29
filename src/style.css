@@ -193,7 +193,8 @@ ul { list-style: none; }
 .home-row { height: 40px; font-weight: 500; }
 .home-row:disabled { opacity: 0.5; }
 .home-label { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
-.home-sub { font-size: 11px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-sub { font-size: 11px; color: var(--ink-faint); }
 
 /*
  * The sidebar's end, at the bottom left: the update control (updateview.ts sidebarEnd), a row like the pages' rows. Quiet while
@@ -314,15 +315,15 @@ ul { list-style: none; }
 #header:has(#result-whole):has(~ #page .harness-bar) > :is(#sidebar-toggle, #notices, .header-end) { margin-top: 8px; }
 #header:has(#result-whole):has(~ #page .harness-bar) > .page-title { margin-top: 12px; }
 #header:has(#result-whole):has(~ #page .harness-bar) > #result-whole { max-height: calc(100vh - 180px); }
-/* What went wrong (matrix.ts problemLines): a line each, Show all on the last. A line in parts gives way only at its item's name,
-   never wider than the name itself, and what follows (its tool, what failed) keeps all but 4em of the line, so a long name is
-   cut first and a short one leaves no gap. Folded, each part keeps its spaces. Shown, every line whole, with room between them. */
+/* What went wrong (matrix.ts problemLines): a line each, Show all on the last. A line in parts keeps its item's name whole (up to
+   all but 4em of the line) and lets what follows (its tool, what failed) give way first, with no gap after a short name. Folded,
+   each part keeps its spaces. Shown, every line whole, with room between them. */
 .problem-line { display: flex; gap: 6px; }
 .problem-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .problem-text:has(> .problem-rest) { display: flex; }
 .problem-text > :is(.item-name, .problem-rest) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.problem-text > .item-name { flex: 0 1000 auto; }
-.problem-rest { max-width: calc(100% - 4em); }
+.problem-text > .item-name { flex: 0 1 auto; max-width: calc(100% - 4em); }
+.problem-rest { flex: 0 1000000 auto; }
 .band-lines:not(.lines-whole) .problem-text > * { white-space: pre; }
 .band-lines.lines-whole { gap: 4px; }
 .lines-whole .problem-text { display: block; white-space: normal; overflow-wrap: anywhere; }
