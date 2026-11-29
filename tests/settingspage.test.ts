@@ -8,9 +8,10 @@ import { agentsView, applyAgents } from '../src/agents.ts';
 import { undoAdded as runUndoAdded } from '../src/everything.ts';
 import { readHistory } from '../src/history.ts';
 import { dayAndTime } from '../src/model.ts';
+import { resetPageData } from '../src/pagedata.ts';
 import type { ShareContext } from '../src/share.ts';
 import { applySkills, skillsView } from '../src/skills.ts';
-import type { AppPreferences, HarnessId, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, PluginTextView } from '../src/types.ts';
+import type { AppPreferences, HarnessId, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, PluginTextView, PluginUpdatesView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 let onPluginText: ((view: PluginTextView) => void) | undefined;
@@ -18,6 +19,7 @@ let rendered: FakeNode | undefined;
 let redraws = 0;
 let historyReads = 0;
 let saveHistoryImpl: (days: HistoryDays) => Promise<HistoryWindowSaved> = async days => ({ settings: { ...settings, historyDays: days }, pruned: 'done' });
+let checkPluginUpdatesImpl: () => Promise<PluginUpdatesView> = async () => pluginUpdates.view!;
 let historyEvents: HistoryEvent[] = [];
 /** History's read fails while this is true (main answers nothing). */
 let historyFails = false;
@@ -49,6 +51,7 @@ const api = {
   skillFoundFile: async (...call: unknown[]) => { fileReads.push(['found', ...call]); return { files: ['SKILL.md'], text: `Found ${call[0]} in ${call[1]}` }; },
   skillVersionFile: async (key: string, hash: string, ...rest: unknown[]) => { fileReads.push(['stored', key, hash, ...rest]); return { files: ['SKILL.md'], text: `${key}@${hash} body.` }; },
   undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return undoAddedImpl ? undoAddedImpl(...call) : { results: [] as unknown[], harnessWrites: 0, reloads: [] as unknown[], undid: [] as { id: string; by: string }[], passed: [] as { id: string; why: string }[] }; },
+  checkPluginUpdates: () => checkPluginUpdatesImpl(),
   pluginText: async (): Promise<PluginTextView> => ({ read: 0, of: 0, elsewhere: 0, reading: false, on: true }),
   onPluginTextChanged: (listener: (view: PluginTextView) => void) => { onPluginText = listener; },
   onUpdatesChanged() {},
@@ -64,7 +67,7 @@ const { dispatch } = installDom(api, { byId: id => (rendered ? findById(rendered
 
 const { loadHistory, loadHome, setRenderer, showPage, state, undoAdded } = await import('../src/app.ts');
 const { historyWindowControl, loadSettings, openHistoryWindow, settingsPage } = await import('../src/settingspage.ts');
-const { checkedWords, pluginUpdates } = await import('../src/pluginupdateview.ts');
+const { checkPluginsNow, checkedWords, pluginUpdates } = await import('../src/pluginupdateview.ts');
 
 const emptyKind = () => ({ tools: ['claude-cli', 'codex-cli'], items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] });
 const makeHome = (overrides: Record<string, unknown> = {}) => ({
@@ -201,6 +204,39 @@ test('Update plugins automatically card says its schedule only while true, notes
   await loadSettings();
 });
 
+test('Check now while Automatic sync is off announces what the check found while keeping the row’s Paused line', async () => {
+  const checkedAt = Date.UTC(2026, 10, 28, 12, 0, 0);
+  const expectedTime = dayAndTime(new Date(checkedAt).toISOString());
+  const pausedView: PluginUpdatesView = {
+    on: true, paused: true, checking: false,
+    checked: { at: checkedAt, updated: 0, failed: 0, unread: [] },
+    updated: [], failed: [], first: false,
+  };
+  const savedCheck = checkPluginUpdatesImpl;
+  try {
+    state.page = 'settings';
+    state.home = makeHome({ syncOn: false });
+    pluginUpdates.view = { on: true, paused: true, checking: false, updated: [], failed: [], first: false };
+    checkPluginUpdatesImpl = async () => pausedView;
+    draw();
+    await checkPluginsNow();
+    assert.equal(state.said.text, `Last checked ${expectedTime}. Nothing needed updating.`);
+    assert.equal(state.said.quiet, false);
+    assert.equal(textOf(findById(rendered, 'setting-plugin-updates-notice')), `Paused: Automatic sync is off. Last checked ${expectedTime}.`);
+
+    // Unpaused Check now still announces quietly since the row already shows the same words.
+    const activeView: PluginUpdatesView = { ...pausedView, paused: false };
+    checkPluginUpdatesImpl = async () => activeView;
+    await checkPluginsNow();
+    assert.equal(state.said.text, `Last checked ${expectedTime}. Nothing needed updating.`);
+    assert.equal(state.said.quiet, true);
+  } finally {
+    checkPluginUpdatesImpl = savedCheck;
+    pluginUpdates.view = undefined;
+    state.home = makeHome();
+  }
+});
+
 const takeFact = (key: string) => ({
   key, name: key, description: '', copies: {}, except: [], cannot: {}, edited: [],
   takeInAnswers: { click: { take: 'claude-cli' }, rule: { take: 'claude-cli' } },
@@ -224,7 +260,7 @@ const waitingSnaps = (keys: string[]) => [
 
 test('Synchronize everything moves the Automatic sync sentence into its card, drops the repeated hint, and keeps Update plugins automatically’s warning', () => {
   state.outcome = undefined;
-  state.history.data = undefined;
+  resetPageData(state.history);
   state.dismissed.clear();
   state.home = makeHome({
     skills: { ...emptyKind(), items: [takeFact('new-one'), deletedFact('old-one'), waitingFact('review')] },
@@ -234,7 +270,8 @@ test('Synchronize everything moves the Automatic sync sentence into its card, dr
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'],
     'setting-sync-everything-info-card setting-sync-everything-notice');
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-info-card')),
-    'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. Automatic sync in the status bar keeps what’s already in Central Knot in step.');
+    'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
+    + 'Automatic sync in the status bar keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
   assert.equal(textOf(findById(rendered, 'setting-plugin-updates-hint')), 'Updates can’t be undone.');
 
   // When read-only, the fault line still shows in the hint slot and aria-describedby points at it with no dangling id.
@@ -247,7 +284,7 @@ test('Synchronize everything moves the Automatic sync sentence into its card, dr
 test('Synchronize everything lists waiting items above removed rows with marks, Choose copy, and Use the latest copy for all N, while removed rows keep their kept-version marks and put Choose copy in Add’s column', async () => {
   const settle = () => new Promise(resolve => setImmediate(resolve));
   state.outcome = undefined;
-  state.history.data = undefined;
+  resetPageData(state.history);
   state.dismissed.clear();
   fileReads.length = 0;
   // Worked example 1 (rule on, 2 waiting skills): shut fold, marks, kind, Choose copy, Use the latest for all 2, no Choose copies link.
@@ -335,7 +372,7 @@ test('Synchronize everything copy questions read Close while open, close on Clos
     return event.defaultPrevented;
   };
   state.outcome = undefined;
-  state.history.data = undefined;
+  resetPageData(state.history);
   state.dismissed.clear();
   applySkillCalls.length = 0;
 
@@ -524,7 +561,7 @@ test('Use the latest copy on Settings replaces the History hover, shows live Und
     api.undoAdded = savedUndo;
     refreshHome = undefined;
     historyEvents = [];
-    state.history.data = undefined;
+    resetPageData(state.history);
     state.outcome = undefined;
   }
 });
@@ -654,7 +691,7 @@ test('Mixed-blocked real-file bulk Undo does not claim a blocked item went back 
     api.undoAdded = savedUndo;
     api.history = savedHistory;
     api.refresh = savedRefresh;
-    state.history.data = undefined;
+    resetPageData(state.history);
     state.outcome = undefined;
   }
 });
@@ -662,7 +699,7 @@ test('Mixed-blocked real-file bulk Undo does not claim a blocked item went back 
 test('Synchronize everything puts what was taken in before its notice and waiting fold, with no Choose copies link', () => {
   const notice = { kind: 'taken-in', items: ['notes'], keys: ['notes'], from: ['claude-cli'], history: 'take-notes', histories: ['take-notes'] };
   state.outcome = undefined;
-  state.history.data = undefined;
+  resetPageData(state.history);
   state.dismissed.clear();
   state.home = makeHome({
     syncOn: false,
@@ -677,8 +714,8 @@ test('Synchronize everything puts what was taken in before its notice and waitin
   const waitingIndex = rowKids.findIndex(child => child.attrs.id === 'setting-waiting');
   assert.ok(addedIndex >= 0 && noticeIndex > addedIndex && waitingIndex > noticeIndex,
     `expected .setting-added (${addedIndex}) before #setting-sync-everything-notice (${noticeIndex}) and #setting-waiting (${waitingIndex})`);
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')),
-    'Automatic sync is off, so it takes items in at Sync once.');
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), 'Paused: Automatic sync is off.');
+  assert.equal(findById(rendered, 'setting-sync-everything-notice')?.classList.contains('setting-attention'), true);
   assert.equal(textOf(findById(rendered, 'setting-waiting-toggle')), '1 found item waits for your choice of copy.');
 });
 
@@ -756,7 +793,7 @@ test('An added line has its own outline Undo once History is read, omits lines w
       assert.deepEqual([
         undoAll?.classList.contains('btn'),
         undoAll?.classList.contains('outline'),
-        undoAll?.classList.contains('small'),
+        undoAll?.classList.contains('micro'),
         undoAll?.classList.contains('text-action'),
         undoAll?.attrs.title,
       ], [true, true, true, false, 'Take notes and edited out of Central Knot again: the copies it put in tools go, and each tool they were found in keeps its own']);
@@ -764,7 +801,7 @@ test('An added line has its own outline Undo once History is read, omits lines w
   } finally {
     await new Promise(resolve => setImmediate(resolve));
     state.outcome = undefined;
-    state.history.data = undefined;
+    resetPageData(state.history);
     historyEvents = [];
   }
 });
@@ -778,18 +815,20 @@ test('A line of two, one changed since: its Undo names the other, Undo notes, an
   state.dismissed.clear();
   state.home = makeHome({ skills: { ...emptyKind(), library: { notes: live('notes', 'v1'), edited: live('edited', 'v2') },
     notices: [{ kind: 'taken-in', items: ['notes', 'edited'], keys: ['notes', 'edited'], from: ['claude-cli'], history: 'take-notes', histories: ['take-notes', 'take-edited'] }] } });
-  historyEvents = state.history.data = [take('notes'), take('edited')];
+  historyEvents = [take('notes'), take('edited')];
+  state.history.data = historyEvents;
+  state.history.state = 'ready';
   draw();
   await settle();
   draw();
   const undo = findById(rendered, 'setting-sync-everything-added-skills-take-notes-action');
-  assert.deepEqual([textOf(undo), undo?.attrs.title, undo?.classList.contains('btn'), undo?.classList.contains('outline'), undo?.classList.contains('small'), undo?.classList.contains('text-action')],
+  assert.deepEqual([textOf(undo), undo?.attrs.title, undo?.classList.contains('btn'), undo?.classList.contains('outline'), undo?.classList.contains('micro'), undo?.classList.contains('text-action')],
     ['Undo notes', 'Take notes out of Central Knot again: the copies it put in tools go, and each tool it was found in keeps its own', true, true, true, false]);
   undo!.click();
   for (let round = 0; round < 5; round++) await settle();
   assert.deepEqual(undoCalls.at(-1), ['skills', ['take-notes'], '/tmp/fake-settings-home', false, 'added']);
   state.outcome = undefined;
-  state.history.data = undefined;
+  resetPageData(state.history);
   historyEvents = [];
 });
 
@@ -813,7 +852,7 @@ test('An added line’s Undo comes back after a change of home and back, and aft
   historyFails = false;
   assert.equal(await undo(), 'Undo', 'a read that failed is asked again at the next draw');
   state.outcome = undefined;
-  state.history.data = undefined;
+  resetPageData(state.history);
   historyEvents = [];
 });
 
@@ -842,7 +881,7 @@ test('A line of two, the first undone in History: it names the other alone, wher
   state.outcome = undefined;
   draw();
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-added-skills-take-deploy')), 'Added skill lint from Codex.Undo');
-  state.history.data = undefined;
+  resetPageData(state.history);
   historyEvents = [];
 });
 
@@ -966,7 +1005,7 @@ test('Settings copy question cards have sibling file marks outside the choice bu
   };
   state.page = 'settings';
   state.outcome = undefined;
-  state.history.data = undefined;
+  resetPageData(state.history);
   state.dismissed.clear();
   applySkillCalls.length = 0;
   fileReads.length = 0;
@@ -1115,6 +1154,7 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
   } finally {
     undoAddedImpl = undefined;
     state.outcome = undefined;
+    resetPageData(state.history);
     historyEvents = [];
   }
 });

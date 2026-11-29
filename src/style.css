@@ -1935,6 +1935,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-message { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 6px; margin: -8px 0 0; }
 /* What Synchronize everything just took in, one line per notice (and its opened file beneath); minmax(0, 1fr) keeps wide files inside the row. */
 .setting-added { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
+/* Added-item lists are named file buttons and Undo, not running prose, so they use the full row width. */
+.setting-added .setting-message-body { max-width: none; }
 /* Lines holding a file mark take a taller line so stacked marks never touch; name+mark+punctuation and the History tail stay together when wrapping. */
 .setting-added > .setting-message:has(.row-file-btn) { line-height: 24px; }
 .setting-added > .setting-message:has(.row-file-btn) > .icon { margin-top: 5px; }
@@ -1968,7 +1970,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-attention { color: var(--ink); }
 .setting-attention .icon { color: var(--warning); }
 .setting-message .text-action { margin: -2px -4px; padding: 2px 4px; line-height: 16px; }
-.setting-message .btn { vertical-align: middle; }
 /* The found items taken out earlier, or waiting for a choice of copy: folds under the added lines (settingspage.ts syncFold). */
 .setting-row > .fold { grid-column: 1 / -1; margin: -8px 0 0; }
 /* One grid, its rows' parts in columns (name and mark, kind, act), so each Add or Choose copy starts where the others do; a head, panel or copy question spans it. */

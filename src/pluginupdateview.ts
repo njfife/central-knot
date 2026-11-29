@@ -67,7 +67,9 @@ export async function checkPluginsNow() {
   announce('Checking your marketplaces…', true);
   try {
     take(await window.centralKnot.checkPluginUpdates());
-    announce(checkedWords(pluginUpdates.view)?.text ?? '', true);
+    const view = pluginUpdates.view;
+    // While paused the Settings row keeps its Paused line, so announce what the check found visibly too.
+    announce(checkedWords(view ? { ...view, paused: false } : undefined)?.text ?? '', !view?.paused);
   } catch { announce('Couldn’t check your marketplaces. Try again; the log file says why.'); }
   finally {
     pluginUpdates.asked = false;
