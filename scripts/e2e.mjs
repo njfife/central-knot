@@ -23109,7 +23109,7 @@ async function profilePluginsFlow() {
   same('a plugin’s skill and server are rows with their boxes, from their plugin, and ticking saves them', [await a.all('.pf-row[data-item]', 'e.dataset.item'), await a.text(`${row(triageId)} .row-tag`),
     JSON.parse(readFileSync(join(home, '.central-knot/profiles.json'), 'utf8')).profiles.find(each => each.name === 'Work')?.items], [[triageId, issuesId], 'from issue-tracker', [triageId, issuesId]]);
   same('no kind’s head says a plugin’s skills stay on in Claude Code, which takes the plugin whole now; a ticked row with nothing to bring says nothing of it',
-    [await a.exists('#pf-note-skill'), await a.all(`${row(triageId)} .pf-note`, 'e.textContent'), await a.text(`${row(triageId)} .pf-state`), await a.exists('#pf-note-mcp')],
+    [await a.exists('#pf-kind-skill-info'), await a.all(`${row(triageId)} .pf-note`, 'e.textContent'), await a.text(`${row(triageId)} .pf-state`), await a.exists('#pf-kind-mcp-info')],
     [false, [], '', false]);
   check('no line says a profile doesn’t switch a plugin’s items yet', !(await a.exists('#profile-left-out')), await a.text('#profile-left-out'));
   same('with everything on, Work is in use with no redundant (?)', [(await a.text('#status-profile'))?.trim(), await a.text('.profile-header p'), await a.exists('#profile-preview-info')], ['Work', 'In use · 2 on', false]);
@@ -23479,17 +23479,17 @@ async function profilePluginsFlow() {
   const trackerRow = row('plugin:mcp:issue-tracker@ck-test-market/tracker');
   // issues names the skills of issue-tracker that come on with it in Claude Code; document-tools, of which Quiet ticks nothing, goes off there whole.
   const brings = await a.all(`${row(issuesId)} .pf-note`, 'e.textContent');
-  same('Copilot CLI’s found tracker shows the shared-name note on unticked tracker (not on ticked issues, whose note names what it brings on in Claude Code), and document-tools’s unread copy shows not known on pdf',
-    [[`Brings ${long} and triage on in Claude Code.`, `Brings triage and ${long} on in Claude Code.`].includes(brings[0]) && brings.length, await a.all(`${trackerRow} .pf-note`, 'e.textContent'), await a.all(`${row('plugin:skill:document-tools@ck-test-market/pdf')} .pf-note`, 'e.textContent')],
-    [1, ['Stays on in Copilot CLI, which runs the plugin’s “tracker” instead of yours (same name).'], ['Not known in Copilot CLI: its copy couldn’t be read.']]);
+  same('Copilot CLI’s found tracker shows the compact shared-name note on unticked tracker (not on ticked issues, whose note names what it brings on in Claude Code), and document-tools’s unread copy shows not known on pdf',
+    [[`Brings ${long} and triage on in Claude Code.`, `Brings triage and ${long} on in Claude Code.`].includes(brings[0]) && brings.length, await a.all(`${trackerRow} .pf-note`, 'e.innerText'), await a.all(`${row('plugin:skill:document-tools@ck-test-market/pdf')} .pf-note`, 'e.textContent')],
+    [1, ['Stays on in Copilot CLI · same name'], ['Not known in Copilot CLI: its copy couldn’t be read.']]);
   await picture('profile-plugin-held-unread', 1316, 819);
   // His tracker taken in for Copilot CLI alone, then Off: a profile that has it keeps the plugin's tracker on there (without holding), said on its row.
   for (const on of [true, false]) await a.run(`window.centralKnot.applyServers([{ key: 'tracker', on: ${on}, except: ['claude-cli', 'codex-cli', 'pi-cli'], ...(${on} ? {} : { seenOn: true }) }], false, ${JSON.stringify(home)})`);
   await a.click('#header-refresh');
   await newProfile(a, 'Mine');
   await a.click(byId('pf-mcp:tracker')); await done();
-  same('the plugin’s tracker, sharing its name with his tracker in Copilot CLI, shows the shared-name note while Codex turns it off', [await a.all(`${trackerRow} .pf-note`, 'e.textContent'), await a.run(`document.querySelector('${trackerRow} .pf-state').dataset.state`)],
-    [['Stays on in Copilot CLI, which runs the plugin’s “tracker” instead of yours (same name).'], 'Turns off in Codex']);
+  same('the plugin’s tracker, sharing its name with his tracker in Copilot CLI, shows the compact shared-name note while Codex turns it off', [await a.all(`${trackerRow} .pf-note`, 'e.innerText'), await a.run(`document.querySelector('${trackerRow} .pf-state').dataset.state`)],
+    [['Stays on in Copilot CLI · same name'], 'Turns off in Codex']);
   // A plugin installed in Claude Code holding a server and an agent: each opens its text under its row on Profiles, Escape closes it and refocuses its mark.
   const claudePluginDir = join(home, '.claude/plugins/cache/ck-test-market/issue-tracker/2.0.0');
   writeFileSync(join(claudePluginDir, '.mcp.json'), JSON.stringify({ mcpServers: { ...JSON.parse(servers).mcpServers, alerts: { command: 'npx', args: ['-y', 'alerts'] } } }));
@@ -23534,6 +23534,17 @@ async function profilePluginsFlow() {
     });
   }
   await fullSize(a);
+  // Copilot CLI plugin agent (no per-item switch): Agents section head holds the explanation behind (?), no standing .pf-kind-note bar, row stays concise.
+  mkdirSync(join(copilotCopy, 'agents'), { recursive: true });
+  writeFileSync(join(copilotCopy, 'agents/reviewer.md'), '---\nname: reviewer\ndescription: Reviews triage notes.\n---\n\nCheck each linked issue before closing.\n');
+  await a.click('#header-refresh');
+  for (let tries = 0; tries < 50 && !(await a.exists('#pf-kind-agent-info')); tries++) await wait(100);
+  await a.run(`document.getElementById('pf-kind-agent-info')?.scrollIntoView({ block: 'center' })`);
+  await a.settle();
+  same('Copilot CLI plugin agent puts no standing kind-note row under Agents and keeps the row note concise',
+    [await a.exists('.pf-kind-note'), await a.all(`${row(reviewerId)} .pf-note`, 'e.innerText')],
+    [false, ['Stays on in Copilot CLI.']]);
+  await checkCard(a, 'pf-kind-agent-info', 'Copilot CLI has no switch for a single agent of a plugin, so a plugin’s agents stay on there.', 'Agents section head (?) opens Copilot CLI explanation and closes on Escape');
   same('no page errors', a.pageErrors, []);
   await a.quit();
 
@@ -23757,21 +23768,28 @@ async function profilePluginsFlow() {
   await b.run(`window.centralKnot.saveProfile({ name: 'Quiet', items: ['skill:notes', ${JSON.stringify(triageId)}] }, ${JSON.stringify(oldHome)})`);
   await b.click('#header-refresh');
   await b.run(`[...document.querySelectorAll('.profile-row')].find(r => r.textContent.includes('Mine')).click()`); await b.settle();
-  const sharedRowNote = 'Stays on in Copilot CLI, which runs the plugin’s “issues” instead of yours (same name).';
-  const sharedRowTitle = 'To use yours there, rename one of the two or turn the plugin off in Copilot CLI.';
+  const sharedRowNote = 'Stays on in Copilot CLI · same name';
+  const sharedRowCard = 'Copilot CLI runs the plugin’s “issues” instead of yours (same name). To use yours there, rename one of the two or turn the plugin off in Copilot CLI.';
+  const sharedMarkId = `pf-same-${issuesId}-copilot-cli`;
   const sharedBoxTitle = 'Not in Mine: switching to it turns issues off in each tool that can switch it, except Copilot CLI (same name as yours). Click to put it in. issues is on now.';
-  same('Mine’s plugin server row shows the exact Copilot CLI shared-name sentence, hover title and unticked box tooltip',
-    [await b.all(`${row(issuesId)} .pf-note`, 'e.textContent'), await b.run(`document.querySelector('${row(issuesId)} .pf-note')?.title`),
-      await b.run(`document.querySelector('${row(issuesId)} .pf-tick')?.title`)],
-    [[sharedRowNote], sharedRowTitle, sharedBoxTitle]);
+  same('Mine’s plugin server row shows the compact Copilot CLI shared-name note, (?) card, no competing title, and unticked box tooltip',
+    [await b.all(`${row(issuesId)} .pf-note`, 'e.innerText'), await b.run(`document.querySelector('${row(issuesId)} .pf-note')?.title ?? ''`),
+      await b.text(byId(`${sharedMarkId}-card`)), await b.run(`document.querySelector('${row(issuesId)} .pf-tick')?.title`)],
+    [[sharedRowNote], '', sharedRowCard, sharedBoxTitle]);
+  await b.click(byId(sharedMarkId));
+  same('shared-name (?) card opens with nothing cut off and closes on Escape',
+    [await b.run(`!!document.getElementById(${JSON.stringify(`${sharedMarkId}-card`)})?.matches(':popover-open')`), ...await b.run(CUT_OFF)],
+    [true]);
+  await b.press('Escape');
+  same('Escape closes shared-name (?) card', await b.run(`!!document.getElementById(${JSON.stringify(`${sharedMarkId}-card`)})?.matches(':popover-open')`), false);
   // Standing disabledMcpServers while Claude Code & Codex are still on: "Turns on" row beside Switching column saying off in other tools.
   const copilotBeforeEx1 = { settings: readNow(oldCopilotSettings), mcp: readNow(oldCopilotMcp) };
   writeFileSync(oldCopilotSettings, `${JSON.stringify({ ...JSON.parse(copilotBeforeEx1.settings), disabledMcpServers: ['issues'] }, null, 2)}\n`);
   await b.click('#header-refresh');
-  same('standing rule on Mine shows Turns on note beside per-tool Switching column, and header/Changes agree when one row turns both ways',
-    [await b.all(`${row(issuesId)} .pf-note`, 'e.textContent'), await b.run(`document.querySelector('${row(issuesId)} .pf-state')?.dataset.state`),
+  same('standing rule on Mine shows Turns on compact note beside per-tool Switching column, and header/Changes agree when one row turns both ways',
+    [await b.all(`${row(issuesId)} .pf-note`, 'e.innerText'), await b.run(`document.querySelector('${row(issuesId)} .pf-state')?.dataset.state`),
       await b.text('.profile-header p'), await b.text('#profile-changes')],
-    [['Turns on in Copilot CLI, which runs the plugin’s “issues” instead of yours (same name).'], 'Turns on in Copilot CLI; turns off in Claude Code and Codex',
+    [['Turns on in Copilot CLI · same name'], 'Turns on in Copilot CLI; turns off in Claude Code and Codex',
       'Switching turns 1 on', 'Changes 1']);
   await b.click('#profile-changes');
   same('Changes lists the both-ways row once under Turns on, keeping its per-tool cell words and Switching head',
@@ -23798,7 +23816,7 @@ async function profilePluginsFlow() {
   same('example 1: Copilot CLI’s two files are untouched, Claude Code and Codex turn plugin’s issues off, Mine is in use and Now reads Off · on in Copilot CLI',
     [{ settings: readNow(oldCopilotSettings), mcp: readNow(oldCopilotMcp) }, (readNow(oldCodexCfg) ?? '').includes('[plugins."issue-tracker@ck-test-market".mcp_servers.issues]\nenabled = false'),
       JSON.parse(readNow(join(oldHome, '.claude/settings.json'))).deniedMcpServers, (await b.text('#status-profile'))?.trim(), (await b.text('.profile-header p'))?.startsWith('In use · '),
-      await b.all(`${row(issuesId)} .pf-note`, 'e.textContent'), await b.run(`document.querySelector('${row(issuesId)} .pf-state')?.dataset.state`)],
+      await b.all(`${row(issuesId)} .pf-note`, 'e.innerText'), await b.run(`document.querySelector('${row(issuesId)} .pf-state')?.dataset.state`)],
     [copilotBeforeEx1, true, [{ serverName: 'plugin:issue-tracker:issues' }], 'Mine', true, [sharedRowNote], 'Off · on in Copilot CLI']);
   await b.click('#status-profile');
   same('example 1: status bar menu marks Mine checked as In use',
@@ -24085,7 +24103,7 @@ async function heldWholeInstallsPage() {
  * In Claude Code a profile turns a plugin on or off whole (profileplan.ts takenWhole), there being no switch for one of its skills,
  * and the Profiles page says so plainly (profilespage.ts claudeBand). Three plugins installed there and on: writing-kit (brainstorm,
  * outline and write), solo (one skill) and tracker-kit (an MCP server and a hook). Mine ticks his notes alone: before the switch the
- * page says the rule once and names all three as turning off there, with what goes with each, the header and the status bar's menu
+ * page keeps the rule behind (?) and names all three as turning off there, with what goes with each, the header and the status bar's menu
  * count them; the switch turns them off, each said in the result. Writing ticks his notes and write: the page names writing-kit as
  * coming on with brainstorm and outline, set in beneath write saying what they come on with; the switch turns it on; its Undo
  * puts it back off. Pictures of each preview and result at 860 and 1316 wide, light and dark.
@@ -24108,7 +24126,7 @@ async function claudeWholeFlow() {
   const a = await launch(data, [], tools);
   const done = async () => { for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const id = name => `plugin:skill:writing-kit@ck-test-market/${name}`, row = name => `.pf-row[data-item="${id(name)}"]`, notes = async name => a.all(`${row(name)} .pf-note`, 'e.textContent');
-  const band = async () => [await a.text('#profile-claude .band-text'), await a.all('#profile-claude li', 'e.textContent')];
+  const band = async () => [await a.text('#profile-claude strong'), await a.text('#profile-claude-info-card'), await a.all('#profile-claude li', 'e.textContent')];
   const rule = 'Claude Code takes a plugin whole: it is on there while any of its items is ticked, and off while none is.';
   const pictures = async name => {
     if (!shots) return;
@@ -24124,13 +24142,14 @@ async function claudeWholeFlow() {
   await a.click('#header-refresh');
 
   await newProfile(a, 'Mine');
-  same('a new profile with nothing in it, which can’t be switched to, says the rule and lists nothing a switch would turn in Claude Code', [(await band())[0], await a.exists('#profile-switch')], [rule, false]);
+  same('a new profile with nothing in it, which can’t be switched to, hides #profile-claude and offers no Switch', [await a.exists('#profile-claude'), await a.exists('#profile-switch')], [false, false]);
   await a.click(byId('pf-skill:notes')); await done();
-  const [ruleShown, offLines] = await band();
-  same('before Mine (his own items alone), the page says the rule once and names each plugin turning off in Claude Code, the one-skill and the skill-less ones too, with what goes with each; the header and its (?) card count them',
-    [ruleShown.startsWith(rule), [...offLines].sort(), await a.text('.profile-header p'), await a.text('#profile-preview-info-card')],
-    [true, ['solo off, with its 1 skill and everything else it brings there', 'tracker-kit off, with its 1 MCP server and everything else it brings there', 'writing-kit off, with its 3 skills and everything else it brings there'],
+  const [headShown, cardShown, offLines] = await band();
+  same('before Mine (his own items alone), #profile-claude shows only active turns with the rule behind (?), naming each plugin turning off in Claude Code; the header and its (?) card count them',
+    [headShown, cardShown, (await a.run(`document.querySelector('#profile-claude .band-text')?.innerText ?? ''`)).includes('Claude Code takes a plugin whole'), [...offLines].sort(), await a.text('.profile-header p'), await a.text('#profile-preview-info-card')],
+    ['Switching turns, in Claude Code:', rule, false, ['solo off, with its 1 skill and everything else it brings there', 'tracker-kit off, with its 1 MCP server and everything else it brings there', 'writing-kit off, with its 3 skills and everything else it brings there'],
       'Switching turns 5 off', 'Switching turns 5 items off. Turns 3 plugins off in Claude Code']);
+  await checkCard(a, 'profile-claude-info', rule, 'Claude Code whole-plugin (?) card opens and closes on Escape');
   await a.click('#status-profile');
   same('the status bar’s menu counts them in one sentence', (await a.all('.pf-menu-preview', 'e.textContent')).includes('Switching turns 5 items off. Turns 3 plugins off in Claude Code'), true);
   await a.click('#status-profile');
@@ -24140,6 +24159,7 @@ async function claudeWholeFlow() {
   const mineSaid = await a.text('.band-done .band-text') ?? '';
   check('the switch turns all three off there, and its result names each', enabled().every(on => on === false) && mineSaid.startsWith('Switched to Mine: 5 items turned off.')
     && ['writing-kit', 'solo', 'tracker-kit'].every(plugin => mineSaid.includes(`Its whole plugin ${plugin} was turned off there`)), [enabled(), mineSaid]);
+  same('once Mine is in use (nothing turning in Claude Code), #profile-claude is hidden', await a.exists('#profile-claude'), false);
   await pictures('claude-whole-mine-result');
 
   await newProfile(a, 'Writing');
@@ -24148,7 +24168,7 @@ async function claudeWholeFlow() {
   same('before Writing: the page names writing-kit coming on with brainstorm and outline; write names them, each set in beneath it saying what it comes on with, its box its own; header, Changes and card agree',
     [await band(), await a.text('.profile-header p'), await a.text('#profile-changes'), await a.text('#profile-preview-info-card'), await a.all('.pf-row[data-item^="plugin:skill:writing-kit"]', 'e.dataset.item'), await a.all('.pf-row.pf-beneath', 'e.dataset.item'),
       await notes('write'), await notes('brainstorm'), await notes('outline'), await a.text(`${row('outline')} .pf-state`), await a.run(`document.querySelector('${row('outline')} input').checked`)],
-    [[rule + 'Switching turns, in Claude Code:writing-kit on, with brainstorm and outline too', ['writing-kit on, with brainstorm and outline too']], 'Switching turns 3 on', 'Changes 3', 'Switching turns 1 item on. Turns 1 plugin on in Claude Code',
+    [['Switching turns, in Claude Code:', rule, ['writing-kit on, with brainstorm and outline too']], 'Switching turns 3 on', 'Changes 3', 'Switching turns 1 item on. Turns 1 plugin on in Claude Code',
       [id('write'), id('brainstorm'), id('outline')], [id('brainstorm'), id('outline')], ['Brings brainstorm and outline on in Claude Code.'], [comes], [comes], 'Turns on', false]);
   await a.click('#profile-changes');
   same('Writing Changes view lists all 3 turning-on rows under Turns on 3',
