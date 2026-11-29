@@ -9,7 +9,7 @@
 // and sign-in said lives in app.ts state.mcpSignin for the home it was made in, until
 // Central Knot quits; nothing is stored. The rows keep the places they had when he came to the page (inPlace). The rows, which cells a check holds for, the
 // cells' words, which cells a row has (cellTools), the count, a column's own time, a session-only head, the line, the cards and the
-// commands are mcpsignin.ts's; the controls', `MCP server`, Local, `In the plugin …`, the marks' labels, a check's refusal and the
+// commands are mcpsignin.ts's; the controls', `MCP server`, Local, the marks' labels, a check's refusal and the
 // empty state are this file's.
 import { pinnedRows, rerender, state } from './app.ts';
 import { brandMark } from './brand.ts';
@@ -19,6 +19,7 @@ import { pin } from './itemrow.ts';
 import { askedNow, cannotRun, cellNow, cellTools, checkLine, connectedCard, grouped, IN_SESSION, listCommand, LOCAL_CARD, offersSignin, ownTime, SAID,
   SESSION_CARD, signinRows, signinsNeeded, signinStarted, type CellSays, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
+import { pluginTag } from './matrix.ts';
 import { timeOrDay } from './model.ts';
 import { copyButton, noToolsState, notRead } from './pages.ts';
 import { toolNames } from './words.ts';
@@ -121,7 +122,7 @@ const nameCell = (row: SigninRow, mark: Mark, file?: FileMark) => {
   return h('th.signin-name', { scope: 'row' },
     h('span.signin-server', {}, ...(file ? [row.name.slice(0, row.name.length - tail.length), h('span.signin-keep', {}, tail, file.mark)] : [row.name])),
     row.transport === 'stdio' ? h('span.signin-local', {}, 'Local', mark('local')) : null,
-    row.plugin ? h('span.signin-plugin', {}, `In the plugin ${row.plugin}`) : null);
+    row.plugin ? pluginTag(row.plugin, `From the plugin ${row.plugin}`) : null);
 };
 
 /** Sign in or Try again, which starts the tool's own sign-in, or Stop: a cell's sign-in button (mcpsignin.ts CellSays act). */
@@ -145,7 +146,8 @@ function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean) 
   const block = { 'data-info-block': '' };
   return h(`td.signin-cell${says.tone ? `.tone-${says.tone}` : ''}`, { id: `signin-cell-${id}`, title: says.title, ...(says.why ? block : {}) },
     h('span.signin-words', says.why ? {} : block, says.words === SAID.connected ? keep(says.words, mark('connected'))
-      : says.why ? keep(says.words, infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why)) : says.words, says.act ? null : copy),
+      : says.why ? keep(says.words, infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why)) : says.words,
+    says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
     says.act ? h('span.signin-acts', {}, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
     shown ? h('code.signin-command', {}, shown) : null);
 }
