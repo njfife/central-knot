@@ -893,6 +893,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .file-open-tabs { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .file-tab { appearance: none; max-width: 100%; overflow-wrap: anywhere; border: 1px solid transparent; border-radius: 6px; padding: 2px 8px; background: transparent; color: var(--ink-soft); font: 500 11.5px/16px var(--mono); cursor: pointer; }
 .file-tab.is-active { background: var(--surface); border-color: var(--control-line); color: var(--ink); box-shadow: var(--lift); }
+@media (prefers-color-scheme: dark) {
+  .file-tab.is-active { background: var(--selected-row); border-color: var(--cell-line); }
+  .file-open-close { color: var(--ink); }
+}
 /* An agent's one file, or its definition, named by a plain label (filepanel.ts filePanel): nothing there to press. */
 .file-open-name { min-width: 0; padding: 3px 0; color: var(--ink); font: 500 11.5px/16px var(--mono); overflow-wrap: anywhere; }
 .file-open-name.file-open-definition { font-family: inherit; font-size: 12px; }
@@ -1399,18 +1403,20 @@ span.ins-confirm { margin-top: 0; }
 .signin-table tbody tr:last-child > * { border-bottom: 0; }
 /* A server's name breaks at a hyphen or a space while it fits, or inside an unbroken word wider than its 16% column (inheriting overflow-wrap: anywhere) so neither the word nor its mark widens the column; 2px right padding leaves room for a 10-letter name + mark at 860. */
 .signin-table th.signin-name { width: 16%; padding-right: 2px; }
-.signin-table th.signin-head { width: 14%; }
+/* height: 1px lets .signin-head-box height: 100% fill the header row's actual height so tool names top-align and Check/session pin to the bottom. */
+.signin-table th.signin-head { width: 14%; height: 1px; vertical-align: top; }
 /* Sticky within the scroll area's top padding, which Chromium keeps: at its very top edge, so no row shows above the head. */
-.signin-table thead th { position: sticky; top: calc(-1 * var(--signin-pad-top)); z-index: 1; background: var(--surface); vertical-align: bottom; }
+.signin-table thead th { position: sticky; top: calc(-1 * var(--signin-pad-top)); z-index: 1; background: var(--surface); }
 .signin-table thead th:first-child { border-top-left-radius: 10px; }
 .signin-table thead th:last-child { border-top-right-radius: 10px; }
-.signin-table thead th.signin-name { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
-.signin-head > * { display: block; }
-.signin-head > * + * { margin-top: 6px; }
-/* A tool's name breaks only between its words; its mark goes above it first. */
-.signin-head > .signin-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; overflow-wrap: normal; font-weight: 600; color: var(--ink); }
-.signin-head > .signin-check { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 4px 8px; }
-.signin-when { font-size: 11.5px; color: var(--ink-soft); }
+.signin-table thead th.signin-name { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); vertical-align: bottom; }
+.signin-head-box { display: flex; flex-direction: column; gap: 6px; height: 100%; }
+.signin-head-box > .signin-check, .signin-head-box > .signin-when:last-child { margin-top: auto; }
+/* A tool's name breaks only between its words; its mark sits beside it when wide and stacks uniformly above every name when narrow. */
+.signin-head-box > .signin-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; overflow-wrap: normal; font-weight: 600; color: var(--ink); }
+.signin-head-box > .signin-check { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 4px 8px; }
+.signin-when, .signin-when-slot { font-size: 11.5px; color: var(--ink-soft); }
+.signin-when-slot { visibility: hidden; }
 .signin-server { display: block; font-weight: 600; color: var(--ink); }
 .signin-server .row-file-btn { width: 20px; height: 20px; margin-left: 2px; }
 /* Drop the 1px border so the left accent bar joins the panel row without a gap; 9px (8px + 1px) keeps the row's height unchanged. */
@@ -1433,6 +1439,10 @@ span.ins-confirm { margin-top: 0; }
 .signin-acts .btn { height: auto; max-width: 100%; padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .signin-acts .btn svg { display: none; }
 .signin-command { display: block; margin-top: 2px; font-family: var(--mono); font-size: 11px; line-height: 16px; color: var(--ink); }
+/* Stack every tool mark above its name before any column wraps, so all six tool names share one baseline at 860 (open & rail). */
+@container content (width < 920px) {
+  .signin-head-box > .signin-tool { flex-direction: column; align-items: flex-start; }
+}
 /* Narrow content (860px with the sidebar open): tighten tool cells so "Not checked" stays on one line without widening columns. */
 @container content (width < 760px) {
   .signin-table { font-size: 12px; }
@@ -2093,13 +2103,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .session-strip-head { display: flex; flex-direction: column; gap: 6px; }
 .session-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .session-title { font-size: 12.5px; font-weight: 600; }
+.info-mark.session-cant-cue { gap: 3px; width: auto; padding: 0 2px 0 5px; font: inherit; font-size: 12px; }
 .plugin-group .session-title { margin: 0; color: var(--ink); }
 .session-strip > .plugin-group-note { margin: 0; }
 /* A plugin run made from this strip, said under it (pluginspage.ts runBand): the band's look without its own frame inside the strip's. */
 .session-strip > .plugin-run { padding: 6px 0 0; border: 0; border-top: 1px solid var(--line); background: none; }
 .plugin-hook-as { margin-left: auto; }
 .session-run-warn { font-size: 12px; color: var(--ink); font-weight: 500; }
-.session-note { font-size: 12px; color: var(--ink-soft); }
 .session-cant-run { color: var(--ink); font-weight: 500; }
 .session-groups { display: flex; flex-direction: column; gap: 8px; }
 .session-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -2116,6 +2126,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .session-hooks { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 2px 16px; }
 .session-hooks.plugin-session-hooks { padding-left: 4px; }
 .session-hook { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; min-width: 0; }
+/* On a tool's card, a strip's rows share one grid (subgrids down to each row): the commands' column is as wide as the longest
+   command that fits, so every row's actions line up just after it, and the rest of the line, a source or a result span the strip. */
+.ins-card .session-groups { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); }
+.ins-card :is(.session-group, .session-hooks, .session-hook) { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: 8px; }
+.ins-card .session-group > :not(.session-hooks) { grid-column: 1 / -1; }
 .session-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .session-when { font-size: 12px; color: var(--ink-soft); }
 .session-command { min-width: 0; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
@@ -2182,6 +2197,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .base-legend-removed { color: var(--danger, #f85149); }
 .base-legend-added { color: var(--success, #3fb950); }
 .base-explain { margin: 0; font-size: 12.5px; color: var(--ink-soft); max-width: 90ch; }
+/* "or start from:" and its file buttons wrap as one group, so a narrow card never leaves one file alone on the next line. */
+.base-starts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .base-pill-warn { color: var(--ink); border-color: color-mix(in oklab, var(--warning, #d29922) 60%, transparent); }
 .base-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 24px; align-items: start; }
 .base-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -2611,6 +2628,8 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* A long name wraps, and its kind and change follow it rather than stay at the far edge. */
 .repo-row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .repo-row-name { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+/* A row’s mark keeps to the line’s own height, so a marked row is as tall as one without (20 px, as sign-in’s and plugin items’ marks). */
+.repo-row-line > .row-file-btn { width: 20px; height: 20px; align-self: center; }
 .repo-row-meta { display: inline-flex; align-items: baseline; gap: 8px; flex: none; white-space: nowrap; }
 .repo-row-kind { flex: none; font-size: 12px; line-height: 16px; color: var(--ink-faint); }
 .repo-row-note { display: flex; align-items: baseline; gap: 4px; max-width: 76ch; font-size: 12px; line-height: 16px; }
@@ -2634,7 +2653,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .repo-field-head { display: inline-flex; align-items: center; gap: 4px; min-height: 20px; }
 .band-danger #repo-try-again { margin-left: auto; height: 26px; padding: 0 10px; flex: none; color: var(--ink); }
 .repo-row-held .repo-row-name { color: var(--ink-soft); }
-/* A row's open file (repopage.ts localMark) spans the row, under its icon and text. */
+/* A row's open file (repopage.ts rowMark) spans the row, under its icon and text. */
 .repo-row > .details-file-only { grid-column: 1 / -1; min-width: 0; margin-top: 6px; }
 .repo-empty-side { margin: 0; padding: 10px 0; color: var(--ink-soft); }
 .repo-confirm .btn { flex: none; height: 24px; padding: 0 10px; }
@@ -2663,7 +2682,6 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .repo-field-hint { margin-left: 6px; font-weight: 400; color: var(--ink-faint); }
 .repo-connect-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .repo-start .btn { margin-top: 0; }
-.repo-connect-note { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .repo-layout { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 12px; line-height: 18px; }
 .repo-layout dt { color: var(--ink); }
 .repo-layout dd { margin: 0; color: var(--ink-soft); }
@@ -2864,6 +2882,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .source-name-icon { display: flex; padding-top: 2px; }
 .source-name-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .source-name-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.source-name-line > .row-file-btn { align-self: center; width: 20px; height: 20px; }
 .source-name-text { font-weight: 500; overflow-wrap: anywhere; }
 .source-name-where { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .source-name-state { font-size: 12px; line-height: 16px; }
@@ -2872,6 +2891,10 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .source-name > .details-file-only { grid-column: 2; margin-top: 6px; }
 .source-name[data-state='differs'] .source-name-state, .source-name[data-state='another'] .source-name-state, .source-name[data-state='deleted'] .source-name-state, .source-name[data-state='unreadable'] .source-name-state { color: var(--ink-soft); }
 .source-files { font-family: var(--mono); font-size: 11.5px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+/* Library sources' folds (Details · read …, N files) are quiet disclosures, as its ghost buttons are, chevron included. */
+.sources-page .fold > summary { color: var(--ink-soft); }
+.sources-page .fold > summary:hover { color: var(--ink); }
+.sources-page .fold-chevron { color: inherit; opacity: 1; }
 .source-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .source-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .source-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-width: 0; }
