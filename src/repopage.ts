@@ -1,8 +1,11 @@
 // Git repo: the Managed set kept in a git repo (GitHub, GitLab or any git server), with Pull to bring the repo's changes into the
 // tools and Push to send this computer's. The page says which repo and commit are in use, when it last pulled and pushed, and
-// what differs each way; nothing moves until Pull or Push is clicked.
+// what differs each way; nothing moves until Pull or Push is clicked. A row whose differing copy is this computer's opens that
+// copy under the row (localMark; the repo's own copy and the base instructions have no mark).
 import { acting, announce, busy, FADE_MS, rerender, setHome, setSync, showPage, state, tell } from './app.ts';
 import { button, closeButton, emptyState, fold, h, icon, infoCardId, infoMark } from './dom.ts';
+import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
+import { libraryKey } from './historyactions.ts';
 import type { IconName } from './icons.ts';
 import { outcomeBand } from './matrix.ts';
 import { dayAndTime, plural } from './model.ts';
@@ -216,7 +219,8 @@ function cancelDisconnect() {
   rerender();
   document.getElementById('repo-disconnect')?.focus();
 }
-document.addEventListener('keydown', event => { if (event.key === 'Escape' && repo.confirmDisconnect) cancelDisconnect(); });
+// Escape closes the question before an open file (filepanel.ts pagePlace hears it after the document).
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && repo.confirmDisconnect) { event.preventDefault(); cancelDisconnect(); } });
 
 /** After Pull or Push: if its button went away (nothing left to move), focus moves to the page's state line. */
 const keepFocus = (id: string) => { if (!document.getElementById(id)) document.getElementById('repo-state')?.focus(); };
@@ -283,20 +287,34 @@ function rowNote(change: RepoChange, side: 'in' | 'out'): { text: string | HTMLE
   return change.change === 'removed' ? plain('Pull deletes it from your tools. History can restore it.') : undefined;
 }
 
-/** What happened to one item on the side it comes from, and what Pull or Push will do about it. */
-function changeRow(change: RepoChange, side: 'in' | 'out') {
+/** The Git repo page as a file panel's place (filepanel.ts pagePlace): this computer's copy of an item, under the row naming it. */
+const repoFiles = pagePlace('repo');
+/**
+ * A row's file mark, where the copy that differs is this computer's: coming in, one the repo deleted; going, one New or Changed
+ * here. At each side's own occurrence, as an item may be listed both ways.
+ */
+function localMark(change: RepoChange, side: 'in' | 'out'): FileMark | undefined {
+  const local = side === 'in' ? change.change === 'removed' : change.change !== 'removed';
+  if (!local || change.kind === 'base') return undefined;
+  const at = libraryKey(change.kind, change.key);
+  return itemFile(repoFiles, at.kind, at.key, side);
+}
+
+/** What happened to one item on the side it comes from, and what Pull or Push will do about it; its file mark and open file. */
+function changeRow(change: RepoChange, side: 'in' | 'out', file?: { mark?: FileMark; panel?: HTMLElement }) {
   const kind = kinds[change.kind];
   const label = { added: 'New', changed: 'Changed', removed: 'Removed' }[change.change];
   const note = rowNote(change, side);
   // A row its button won't move is muted, change label and all.
   const quiet = stuckRow(change, side);
-  return h(`li.repo-row${quiet ? '.repo-row-held' : ''}`, { 'data-key': change.key },
+  return h(`li.repo-row${quiet ? '.repo-row-held' : ''}${file?.panel ? '.file-anchored' : ''}`, { 'data-key': change.key },
     h('span.repo-row-icon', { title: kind.label }, icon(kind.glyph, 14, 'tone-muted')),
     h('span.repo-row-main', {},
       // Kind and change stay together, so a long name that wraps carries them as one.
-      h('span.repo-row-line', {}, h('strong.repo-row-name', { title: change.name }, change.name), h('span.repo-row-meta', {}, h('span.repo-row-kind', {}, kind.label),
+      h('span.repo-row-line', {}, h('strong.repo-row-name', { title: change.name }, change.name), file?.mark?.mark, h('span.repo-row-meta', {}, h('span.repo-row-kind', {}, kind.label),
         h(`span.repo-row-change.repo-change-${quiet ? 'held' : change.change}`, {}, label))),
-      note ? h('span.repo-row-note.tone-muted', {}, icon(note.warns ? 'triangle-alert' : 'info', 12, note.warns ? 'tone-warning' : ''), h('span', {}, note.text, note.act ? [' ', note.act] : null)) : null));
+      note ? h('span.repo-row-note.tone-muted', {}, icon(note.warns ? 'triangle-alert' : 'info', 12, note.warns ? 'tone-warning' : ''), h('span', {}, note.text, note.act ? [' ', note.act] : null)) : null),
+    file?.panel ?? null);
 }
 
 /** An item its button won't move: held for good, or (coming in) waiting for Automatic sync. */
@@ -306,15 +324,15 @@ const stuckRow = (change: RepoChange, side: 'in' | 'out') => (side === 'in' ? ['
 interface SideNote { id?: string; text: string; warns: boolean; act?: HTMLElement }
 /**
  * One direction: its items, the button that moves them (`action`), what of them the button won't move (`stuck`, beside it, in the
- * state line's words), and a note under it.
+ * state line's words), a note under it, and each row's file mark and open file (`fileOf`).
  */
-function changeList({ id, title, changes, side, action, empty, stuck, note }: { id: string; title: string; changes: RepoChange[]; side: 'in' | 'out'; action: HTMLElement | null; empty: string; stuck: string; note?: SideNote }) {
+function changeList({ id, title, changes, side, action, empty, stuck, note, fileOf }: { id: string; title: string; changes: RepoChange[]; side: 'in' | 'out'; action: HTMLElement | null; empty: string; stuck: string; note?: SideNote; fileOf: (change: RepoChange) => { mark?: FileMark; panel?: HTMLElement } }) {
   return h('section.repo-side', { 'aria-labelledby': id },
     // Title, its button, then what it won't move: the button stays put whatever is held. With no button there, the rows just below say it.
     h('div.repo-side-head', {}, h('h2.eyebrow', { id }, title), action, stuck && action ? h('span.repo-stuck-count', {}, stuck) : null),
     note ? h('p.repo-side-note', { id: note.id }, icon(note.warns ? 'triangle-alert' : 'info', 12, note.warns ? 'tone-warning' : ''), h('span', {}, note.text, note.act ? [' ', note.act] : null)) : null,
     // What can't move comes last, so the list reads top-down as what the button does, then what stays.
-    changes.length ? h('ul.repo-list', {}, [...changes].sort((first, second) => Number(stuckRow(first, side)) - Number(stuckRow(second, side))).map(change => changeRow(change, side)))
+    changes.length ? h('ul.repo-list', {}, [...changes].sort((first, second) => Number(stuckRow(first, side)) - Number(stuckRow(second, side))).map(change => changeRow(change, side, fileOf(change))))
       : h('p.repo-empty-side', {}, empty));
 }
 
@@ -496,6 +514,10 @@ function connectedPage(view: ConnectedRepoView) {
   const movesNoneText = waitingNames.length ? `${PULL_MOVES_NONE} Turn on Automatic sync first, and Pull deletes ${andList(waitingNames)} too.` : PULL_MOVES_NONE;
   // The step it names, where the eye already is.
   const turnSyncOn = waitingNames.length ? syncOnButton('repo-sync-on') : undefined;
+  // Each row's mark, and the one file open at one of them, before the lists are drawn (placePanel); none while the lists are hidden.
+  const marks = new Map(phase === 'held' ? [] : [...view.incoming.map(change => [change, localMark(change, 'in')] as const), ...view.outgoing.map(change => [change, localMark(change, 'out')] as const)]);
+  const file = placePanel(repoFiles, [...marks.values()]);
+  const fileOf = (change: RepoChange) => ({ mark: marks.get(change), panel: file && file.mark === marks.get(change) ? file.panel : undefined });
   const latestDiffers = view.latest && view.latest.id !== view.base?.id;
   const inSync = !view.incoming.length && !view.outgoing.length;
   const checked = repo.checking ? 'checking now…' : `checked ${when(view.checkedAt) ?? 'not yet'}${view.problem ? ' (couldn’t reach it)' : ''}`;
@@ -523,16 +545,16 @@ function connectedPage(view: ConnectedRepoView) {
           h('dt', {}, 'Activity'), h('dd', {}, h('span.repo-activity', {}, activity)))),
       phase === 'problem' ? h('p.repo-stale', { id: WAITING_ID }, icon('info', 12), `${view.latest ? 'These lists are from the last time the repo was reached' : 'The repo hasn’t been reached yet'}; Pull and Push wait until it can be.`) : null,
       phase === 'held' ? null
-        : inSync && phase === 'branch-gone' ? h('div.repo-in-sync', {}, h('span', {}, `Nothing else differs. Push puts the branch ${view.branch} back in the repo.`), pushControl)
+        : inSync && phase === 'branch-gone' ? h('div.repo-in-sync', {}, h('span', {}, `Push puts the branch ${view.branch} back in the repo.`), pushControl)
         : inSync && phase === 'newer-commit' ? h('div.repo-in-sync', {}, h('span', {}, 'The repo has a newer commit that changes nothing in your Managed set. Pull to move to it.'), pullControl)
         : phase === 'up-to-date' ? h('div.repo-in-sync', {}, checkButton(locked || repo.checking), repo.checkedNote && !repo.checking ? h('span', { id: 'repo-checked-note' }, 'Checked just now: nothing new.') : null)
         : inSync ? null
         : h('div.repo-sides', {},
           // When Pull moves none of the rows, the note under it explains the list, so no count beside it.
-          changeList({ id: 'repo-incoming', title: 'From the repo', changes: view.incoming, side: 'in', action: pullControl,
+          changeList({ id: 'repo-incoming', title: 'From the repo', changes: view.incoming, side: 'in', action: pullControl, fileOf,
             empty: view.latest ? 'Nothing new in the repo.' : 'The repo is empty. Push to put your Managed set in it.', stuck: pullMovesNone ? '' : words.stuckIn,
             note: pullMovesNone && !view.problem ? { id: PULL_NOTE_ID, text: movesNoneText, warns: false, act: turnSyncOn } : undefined }),
-          changeList({ id: 'repo-outgoing', title: 'From this computer', changes: view.outgoing, side: 'out', action: pushControl,
+          changeList({ id: 'repo-outgoing', title: 'From this computer', changes: view.outgoing, side: 'out', action: pushControl, fileOf,
             empty: 'Nothing here that the repo doesn’t have.', stuck: words.stuckOut,
             note: counts.push && !view.problem && view.pushBlocked ? { id: 'repo-outgoing-blocked', text: view.pushBlocked, warns: true } : undefined }))));
 }
@@ -565,7 +587,7 @@ function problemBand(unreachable: string | undefined) {
 /** The repo's layout, folded before connecting so people can set one up by hand or know what Push will make. */
 const layout = () => h('dl.repo-layout', { 'aria-label': 'What goes where in the repo' },
   h('dt.mono', {}, 'skills/<folder>/'), h('dd', {}, 'one folder per skill, byte for byte'),
-  h('dt.mono', {}, 'mcp/<name>.json'), h('dd', {}, 'one MCP server, in Claude Code’s shape'),
+  h('dt.mono', {}, 'mcp/<name>.json'), h('dd', {}, 'one MCP server, in Claude Code’s format'),
   h('dt.mono', {}, 'agents/<name>.md'), h('dd', {}, 'one agent, in Claude Code’s format'),
   h('dt.mono', {}, 'instructions/base.md'), h('dd', {}, 'the base instructions'));
 
