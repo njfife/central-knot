@@ -17692,7 +17692,10 @@ async function libraryFlow() {
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
   await done(a);
   await a.click('#library-kind-mcp');
-  check('a click’s problem line stays in the header with another segment chosen', /notes \(Claude Code\)/.test(await a.text('#header .header-result') ?? ''), await a.text('#header'));
+  check('a click’s problem line stays in the header with another segment chosen',
+    /notes is off, but still in Claude Code\./.test(await a.text('#header [data-outcome] .band-text') ?? '')
+      && /Could not remove Claude Code’s copy yet\./.test(await a.text('#header .problem-text') ?? ''),
+    await a.text('#header'));
   chmodSync(A.claude, 0o755);
   await a.click('#library-kind-all');
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
