@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { PassThrough } from 'node:stream';
-import { checkCopilotMcp, copilotScope, createRpcClient, isSupportedCopilotVersion } from '../src/copilotmcp.ts';
+import { checkCopilotMcp, copilotScope, createRpcClient, isSupportedCopilotVersion, signinCopilotMcp } from '../src/copilotmcp.ts';
 
 const frame = (msg: unknown, extraHeader = '') => {
   const body = JSON.stringify(msg);
@@ -113,10 +114,24 @@ interface FakeScenario {
   sendServerRequestOnList?: boolean;
   fragmentResponses?: boolean;
   deleteMode?: 'ok' | 'error' | 'hang';
+  deleteErrorText?: string;
+  loginMode?: 'ok' | 'rpc-error' | 'invalid-url' | 'hang';
+  loginReplyDelayMs?: number;
+  loginUrl?: string;
+  loginErrorText?: string;
+  listenLoopback?: boolean;
+  stderrOnLogin?: string;
+  eventsBeforeLoginReply?: { nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
+  eventsOnLogin?: { delayMs: number; nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
+  eventsAfterOpener?: { nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
+  eofAfterLoginMs?: number;
+  signalLoginSent?: boolean;
+  signalDeleteCalled?: boolean;
 }
 
 const FAKE_SERVER_JS = String.raw`
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
@@ -127,6 +142,10 @@ const startedPath = path.join(stateDir, 'started.jsonl');
 const pidsPath = path.join(stateDir, 'pids.txt');
 const readyPath = path.join(stateDir, 'create-ready.txt');
 const listReadyPath = path.join(stateDir, 'list-ready.txt');
+const loginReadyPath = path.join(stateDir, 'login-ready.txt');
+const openerSeenPath = path.join(stateDir, 'opener-seen.txt');
+const loopbackPortPath = path.join(stateDir, 'loopback-port.txt');
+const deleteCalledPath = path.join(stateDir, 'delete-called.txt');
 const record = (entry) => fs.appendFileSync(logPath, JSON.stringify(entry) + '\n');
 fs.appendFileSync(pidsPath, String(process.pid) + '\n');
 record({ kind: 'spawn', argv: process.argv.slice(2), cwd: fs.realpathSync(process.cwd()), cwdEntries: fs.readdirSync('.'), home: process.env.HOME, copilotHome: process.env.COPILOT_HOME });
@@ -154,6 +173,7 @@ const spawnStubborn = () => {
 
 if (scenario.eofBeforeConnect) process.exit(0);
 
+let callbackServer;
 let buf = Buffer.alloc(0);
 process.stdin.on('data', (chunk) => {
   buf = Buffer.concat([buf, chunk]);
@@ -204,14 +224,57 @@ process.stdin.on('data', (chunk) => {
       for (const ev of (scenario.eventsOnProbe && scenario.eventsOnProbe[name]) || []) send(eventMsg(ev));
       const res = (scenario.probeByName && scenario.probeByName[name]) || { status: 'needs-auth', reason: 'initial' };
       send({ jsonrpc: '2.0', id: msg.id, result: res });
+    } else if (msg.method === 'session.mcp.oauth.login') {
+      if (scenario.stderrOnLogin) process.stderr.write(scenario.stderrOnLogin + '\n');
+      for (const ev of scenario.eventsBeforeLoginReply || []) send(eventMsg(ev));
+      if (scenario.loginMode === 'hang') {
+        if (scenario.signalLoginSent) fs.writeFileSync(loginReadyPath, 'waiting');
+        return;
+      }
+      if (scenario.loginMode === 'rpc-error') {
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32001, message: scenario.loginErrorText ?? 'oauth login failed' } });
+        return;
+      }
+      const finishLogin = (url) => {
+        send({ jsonrpc: '2.0', id: msg.id, result: { authorizationUrl: url } });
+        if (scenario.signalLoginSent) fs.writeFileSync(loginReadyPath, url ?? '');
+        for (const ev of scenario.eventsOnLogin || []) {
+          setTimeout(() => send(eventMsg(ev)), ev.delayMs);
+        }
+        if (scenario.eventsAfterOpener?.length) {
+          const poll = setInterval(() => {
+            if (!fs.existsSync(openerSeenPath)) return;
+            clearInterval(poll);
+            for (const ev of scenario.eventsAfterOpener) send(eventMsg(ev));
+          }, 15);
+        }
+        if (scenario.eofAfterLoginMs !== undefined) {
+          setTimeout(() => process.exit(1), scenario.eofAfterLoginMs);
+        }
+      };
+      const sendLoginReply = () => {
+        if (scenario.listenLoopback) {
+          callbackServer = net.createServer().listen(0, '127.0.0.1', () => {
+            const port = callbackServer.address().port;
+            fs.writeFileSync(loopbackPortPath, String(port));
+            finishLogin((scenario.loginUrl ?? 'http://127.0.0.1:PORT/oauth?state=ok').replace('PORT', String(port)));
+          });
+        } else {
+          finishLogin(scenario.loginMode === 'invalid-url' ? (scenario.loginUrl ?? 'file:///etc/passwd') : (scenario.loginUrl ?? 'http://127.0.0.1:44444/oauth?state=ok'));
+        }
+      };
+      if (scenario.loginReplyDelayMs > 0) setTimeout(sendLoginReply, scenario.loginReplyDelayMs);
+      else sendLoginReply();
     } else if (msg.method === 'session.delete') {
+      if (scenario.signalDeleteCalled) fs.writeFileSync(deleteCalledPath, 'called');
       if (scenario.deleteMode === 'hang') {
         if (scenario.spawnStubbornChild) spawnStubborn();
         process.on('SIGTERM', () => {});
         return;
       }
+      if (callbackServer) { try { callbackServer.close(); } catch {} }
       if (scenario.deleteMode === 'error') {
-        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'delete refused' } });
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: scenario.deleteErrorText ?? 'delete refused' } });
       } else {
         send({ jsonrpc: '2.0', id: msg.id, result: { deleted: true } });
       }
@@ -561,4 +624,469 @@ test('Abort and overall run deadline during settling return stopped/timeout whil
     const res = await checkCopilotMcp({ home: sbUnread.home, version: '1.0.116', binary: sbUnread.binary, env: sbUnread.env, settleMs: 60, limitMs: 5000 });
     assert.deepEqual(res, { servers: { docs: { is: 'unread' } } });
   } finally { await sbUnread.cleanup(); }
+});
+
+// ---------- Copilot CLI OAuth Sign in (SIGNIN-6) ----------
+
+const portFree = (port: number) => new Promise<boolean>(done => {
+  const probe = createServer().once('error', () => done(false)).listen(port, '127.0.0.1', () => probe.close(() => done(true)));
+});
+
+test('createRpcClient.onClose wakes registered listeners on stream EOF and invokes immediately once closed', async () => {
+  const input = new PassThrough(), output = new PassThrough();
+  const rpc = createRpcClient(input, output);
+  const reasons: string[] = [];
+  const offRemoved = rpc.onClose(e => reasons.push(`removed:${e.message}`));
+  const closed = new Promise<void>(done => { rpc.onClose(e => { reasons.push(e.message); done(); }); });
+  offRemoved();
+  input.end();
+  await closed;
+  assert.equal(reasons.length, 1);
+  assert.match(reasons[0], /closed/i);
+  let late = '';
+  rpc.onClose(e => { late = e.message; });
+  assert.match(late, /closed/i);
+});
+
+test('signinCopilotMcp isolates single target, ignores creation-time replay and wrong session/server/needs-auth events, invokes opener once, and frees loopback callback port', { timeout: 15_000 }, async () => {
+  const mcp = {
+    mcpServers: {
+      docs: { type: 'http', url: 'http://127.0.0.1:47201/mcp' },
+      otherRemote: { type: 'http', url: 'http://127.0.0.1:47202/mcp' },
+      stdioLocal: { type: 'stdio', command: 'node', args: ['s.js'] },
+      offRemote: { type: 'http', url: 'http://127.0.0.1:47203/mcp' },
+    },
+  };
+  const sb = await makeSandbox({
+    sessionId: 'sid-login-1',
+    listenLoopback: true,
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    // Creation-time connected event must NOT be replayed into the live-only login subscription.
+    coalescedWithCreate: [{ nested: true, sessionId: 'sid-login-1', serverName: 'docs', status: 'connected' }],
+    // Wrong session, wrong server name, and needs-auth must all be ignored.
+    eventsOnLogin: [
+      { delayMs: 10, nested: true, sessionId: 'other-session', serverName: 'docs', status: 'connected' },
+      { delayMs: 15, nested: false, sessionId: 'sid-login-1', serverName: 'otherRemote', status: 'connected' },
+      { delayMs: 20, nested: true, sessionId: 'sid-login-1', serverName: 'docs', status: 'needs-auth' },
+    ],
+    // Real live connected arrives only after the opener has been observed.
+    eventsAfterOpener: [{ nested: false, sessionId: 'sid-login-1', serverName: 'docs', status: 'connected' }],
+  }, { mcp, settings: { disabledMcpServers: ['offRemote'] } });
+  try {
+    const opened: string[] = [], logs: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sb.home,
+      version: '1.0.116',
+      serverName: 'docs',
+      binary: sb.binary,
+      env: sb.env,
+      openUrl: async url => {
+        opened.push(url);
+        await writeFile(join(sb.state, 'opener-seen.txt'), url);
+      },
+      log: line => logs.push(line),
+    });
+    assert.deepEqual(res, { signedIn: true });
+    assert.equal(opened.length, 1);
+    const port = Number(await readFile(join(sb.state, 'loopback-port.txt'), 'utf8'));
+    assert.equal(opened[0], `http://127.0.0.1:${port}/oauth?state=ok`);
+    assert.equal(JSON.stringify(res).includes('127.0.0.1'), false);
+    assert.equal(logs.join('\n').includes('127.0.0.1'), false);
+    const logged = await sb.calls();
+    const create = logged.find(e => e.method === 'session.create')!.params as Record<string, unknown>;
+    const disabled = create.disabledMcpServers as string[];
+    for (const mustDisable of ['otherRemote', 'stdioLocal', 'offRemote', 'github-mcp-server']) {
+      assert.ok(disabled.includes(mustDisable), `disabled includes ${mustDisable}`);
+    }
+    assert.deepEqual(await sb.started(), ['docs']);
+    const loginCall = logged.find(e => e.method === 'session.mcp.oauth.login')!.params as Record<string, unknown>;
+    assert.equal(loginCall.sessionId, 'sid-login-1');
+    assert.equal(loginCall.serverName, 'docs');
+    assert.equal(typeof loginCall.clientName, 'string');
+    assert.ok((loginCall.clientName as string).length > 0);
+    assert.equal(typeof loginCall.callbackSuccessMessage, 'string');
+    assert.ok((loginCall.callbackSuccessMessage as string).length > 0);
+    assert.deepEqual(logged.filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: 'sid-login-1' }]);
+    await until(async () => await portFree(port));
+    assert.equal(await portFree(port), true, 'loopback callback port can be rebound after cleanup');
+    for (const pid of await sb.pids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
+  } finally { await sb.cleanup(); }
+});
+
+test('signinCopilotMcp latches live connected arriving before login reply or while opener is pending (observing late opener rejection), while still requiring a valid login reply', { timeout: 15_000 }, async () => {
+  // 1. Live connected arrives before oauth.login replies: still validates reply, invokes opener once, and succeeds.
+  const sbBefore = await makeSandbox({
+    sessionId: 'sid-early-1',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginUrl: 'https://auth.example.com/oauth?cb=http%3A%2F%2F127.0.0.1%3A9999',
+    eventsBeforeLoginReply: [{ nested: true, sessionId: 'sid-early-1', serverName: 'docs', status: 'connected' }],
+  }, { mcp: oneRemote });
+  try {
+    const opened: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbBefore.home, version: '1.0.116', serverName: 'docs', binary: sbBefore.binary, env: sbBefore.env,
+      openUrl: async url => { opened.push(url); },
+    });
+    assert.deepEqual(res, { signedIn: true });
+    assert.deepEqual(opened, ['https://auth.example.com/oauth?cb=http%3A%2F%2F127.0.0.1%3A9999']);
+  } finally { await sbBefore.cleanup(); }
+
+  // 2. Live connected arrives before an invalid login reply: invalid reply still fails and opener is not called.
+  const sbBadReply = await makeSandbox({
+    sessionId: 'sid-early-bad',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginMode: 'invalid-url',
+    loginUrl: 'javascript:alert(1)',
+    eventsBeforeLoginReply: [{ nested: true, sessionId: 'sid-early-bad', serverName: 'docs', status: 'connected' }],
+  }, { mcp: oneRemote });
+  try {
+    const opened: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbBadReply.home, version: '1.0.116', serverName: 'docs', binary: sbBadReply.binary, env: sbBadReply.env,
+      openUrl: async url => { opened.push(url); },
+    });
+    assert.ok('unfinished' in res);
+    assert.deepEqual(opened, []);
+  } finally { await sbBadReply.cleanup(); }
+
+  // 3. Live connected arrives while openUrl is still pending; late rejection of openUrl is observed without unhandled rejection.
+  const sbPendingOpen = await makeSandbox({
+    sessionId: 'sid-pending-open',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    eventsAfterOpener: [{ nested: true, sessionId: 'sid-pending-open', serverName: 'docs', status: 'connected' }],
+  }, { mcp: oneRemote });
+  try {
+    let rejectOpener!: (err: Error) => void;
+    const opened: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbPendingOpen.home, version: '1.0.116', serverName: 'docs', binary: sbPendingOpen.binary, env: sbPendingOpen.env,
+      openUrl: url => {
+        opened.push(url);
+        void writeFile(join(sbPendingOpen.state, 'opener-seen.txt'), 'seen');
+        return new Promise<void>((_, reject) => { rejectOpener = reject; });
+      },
+    });
+    assert.deepEqual(res, { signedIn: true });
+    assert.equal(opened.length, 1);
+    rejectOpener(new Error(`late opener failure ${opened[0]}`));
+    await new Promise(r => setTimeout(r, 30));
+  } finally { await sbPendingOpen.cleanup(); }
+});
+
+test('signinCopilotMcp rejects invalid URLs, handles opener/RPC/failed-event/EOF errors promptly, and leaks zero URL into results or logs', { timeout: 15_000 }, async () => {
+  const secretUrl = 'http://127.0.0.1:44444/oauth?token=LEAK_SENTINEL_999';
+  const assertNoLeak = (label: string, res: unknown, logs: string[]) => {
+    assert.equal(JSON.stringify(res).includes('LEAK_SENTINEL_999'), false, `${label}: result contains no URL`);
+    assert.equal(JSON.stringify(res).includes('http://127.0.0.1:44444'), false, `${label}: result contains no URL host`);
+    assert.equal(logs.join('\n').includes('LEAK_SENTINEL_999'), false, `${label}: logs contain no URL`);
+    assert.equal(logs.join('\n').includes('http://127.0.0.1:44444'), false, `${label}: logs contain no URL host`);
+  };
+
+  // Invalid URLs (non-http/https, relative, empty) never call opener.
+  for (const badUrl of ['file:///etc/passwd', 'javascript:alert(1)', '/relative/path', '']) {
+    const sb = await makeSandbox({
+      sessionId: 'sid-bad-url', listServers: [{ name: 'docs', status: 'needs-auth' }], loginMode: 'invalid-url', loginUrl: badUrl,
+    }, { mcp: oneRemote });
+    try {
+      const opened: string[] = [], logs: string[] = [];
+      const res = await signinCopilotMcp({
+        home: sb.home, version: '1.0.116', serverName: 'docs', binary: sb.binary, env: sb.env,
+        openUrl: async url => { opened.push(url); }, log: line => logs.push(line),
+      });
+      assert.ok('unfinished' in res, badUrl);
+      assert.deepEqual(opened, [], badUrl);
+      assert.equal(JSON.stringify(res).includes(badUrl || 'file://'), false);
+    } finally { await sb.cleanup(); }
+  }
+
+  // Opener rejection + delete error echoing URL + stderr echoing URL.
+  const sbOpener = await makeSandbox({
+    sessionId: 'sid-opener-fail', listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginUrl: secretUrl, stderrOnLogin: `stderr echoed ${secretUrl}`, deleteMode: 'error', deleteErrorText: `delete echoed ${secretUrl}`,
+  }, { mcp: oneRemote });
+  try {
+    const logs: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbOpener.home, version: '1.0.116', serverName: 'docs', binary: sbOpener.binary, env: sbOpener.env,
+      openUrl: async url => { throw new Error(`xdg-open failed for ${url}`); }, log: line => logs.push(line),
+    });
+    assert.ok('unfinished' in res);
+    assert.equal(res.deleteUnconfirmed, true);
+    assert.ok(logs.some(line => /deletion could not be confirmed/i.test(line)));
+    assertNoLeak('opener-reject', res, logs);
+  } finally { await sbOpener.cleanup(); }
+
+  // RPC error on oauth.login echoing URL + stderr echoing URL.
+  const sbRpc = await makeSandbox({
+    sessionId: 'sid-rpc-fail', listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginMode: 'rpc-error', loginErrorText: `rpc failed for ${secretUrl}`, stderrOnLogin: `stderr ${secretUrl}`,
+  }, { mcp: oneRemote });
+  try {
+    const logs: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbRpc.home, version: '1.0.116', serverName: 'docs', binary: sbRpc.binary, env: sbRpc.env,
+      openUrl: async () => undefined, log: line => logs.push(line),
+    });
+    assert.ok('unfinished' in res);
+    assertNoLeak('rpc-error', res, logs);
+  } finally { await sbRpc.cleanup(); }
+
+  // Matched failed status event echoing URL.
+  const sbFailedEv = await makeSandbox({
+    sessionId: 'sid-failed-ev', listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginUrl: secretUrl, stderrOnLogin: `stderr ${secretUrl}`,
+    eventsAfterOpener: [{ nested: true, sessionId: 'sid-failed-ev', serverName: 'docs', status: 'failed', error: `denied at ${secretUrl}` }],
+  }, { mcp: oneRemote });
+  try {
+    const logs: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbFailedEv.home, version: '1.0.116', serverName: 'docs', binary: sbFailedEv.binary, env: sbFailedEv.env,
+      openUrl: async () => { await writeFile(join(sbFailedEv.state, 'opener-seen.txt'), 'seen'); }, log: line => logs.push(line),
+    });
+    assert.ok('unfinished' in res);
+    assertNoLeak('failed-event', res, logs);
+  } finally { await sbFailedEv.cleanup(); }
+
+  // EOF / exit while waiting wakes immediately via RPC onClose and leaks no URL.
+  const sbEof = await makeSandbox({
+    sessionId: 'sid-eof', listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginUrl: secretUrl, stderrOnLogin: `stderr ${secretUrl}`, eofAfterLoginMs: 60,
+  }, { mcp: oneRemote });
+  try {
+    const logs: string[] = [], startAt = Date.now();
+    const res = await signinCopilotMcp({
+      home: sbEof.home, version: '1.0.116', serverName: 'docs', binary: sbEof.binary, env: sbEof.env,
+      limitMs: 10_000, openUrl: async () => undefined, log: line => logs.push(line),
+    });
+    assert.ok(Date.now() - startAt < 4000, 'EOF woke event wait promptly');
+    assert.ok('unfinished' in res);
+    assert.equal(res.deleteUnconfirmed, true);
+    assertNoLeak('eof-waiting', res, logs);
+  } finally { await sbEof.cleanup(); }
+});
+
+test('signinCopilotMcp enforces version, scope, empty-target, protocol-4 and runtime-list guards before oauth.login', { timeout: 15_000 }, async () => {
+  // 1. Empty target set (stdio/missing server) refuses before spawning.
+  const sbEmpty = await makeSandbox({}, { mcp: { mcpServers: { local: { type: 'stdio', command: 'node', args: ['a.js'] } } } });
+  try {
+    const res = await signinCopilotMcp({
+      home: sbEmpty.home, version: '1.0.116', serverName: 'local', binary: sbEmpty.binary, env: sbEmpty.env, openUrl: async () => undefined,
+    });
+    assert.deepEqual(res, { failed: 'ineligible' });
+    assert.deepEqual(await sbEmpty.calls(), []);
+  } finally { await sbEmpty.cleanup(); }
+
+  // 2. Protocol 3 falls back without calling session.create.
+  const sbP3 = await makeSandbox({ protocolVersion: 3 }, { mcp: oneRemote });
+  try {
+    const res = await signinCopilotMcp({
+      home: sbP3.home, version: '1.0.116', serverName: 'docs', binary: sbP3.binary, env: sbP3.env, openUrl: async () => undefined,
+    });
+    assert.deepEqual(res, { fallback: true, reason: 'unsupported-protocol' });
+    assert.equal((await sbP3.calls()).some(e => e.method === 'session.create'), false);
+  } finally { await sbP3.cleanup(); }
+
+  // 3. Unexpected server in session.mcp.list falls back, deletes session, and never calls oauth.login or opener.
+  const sbRogue = await makeSandbox({
+    sessionId: 'sid-rogue-login',
+    listServers: [{ name: 'docs', status: 'needs-auth' }, { name: 'org-surprise', status: 'connected' }],
+  }, { mcp: oneRemote });
+  try {
+    const opened: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbRogue.home, version: '1.0.116', serverName: 'docs', binary: sbRogue.binary, env: sbRogue.env,
+      openUrl: async url => { opened.push(url); },
+    });
+    assert.deepEqual(res, { fallback: true, reason: 'unexpected-server' });
+    assert.deepEqual(opened, []);
+    const logged = await sbRogue.calls();
+    assert.equal(logged.some(e => e.method === 'session.mcp.oauth.login'), false);
+    assert.deepEqual(logged.filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: 'sid-rogue-login' }]);
+  } finally { await sbRogue.cleanup(); }
+});
+
+test('signinCopilotMcp handles browser denial timeout, Stop during create, Stop during waiting/opening, and Quit with delete hanging while freeing callback port', { timeout: 20_000 }, async () => {
+  // 1. Browser denial (only needs-auth, no connected) resolves at limitMs with session.delete and freed callback port.
+  const sbTimeout = await makeSandbox({
+    sessionId: 'sid-login-timeout', listenLoopback: true, listServers: [{ name: 'docs', status: 'needs-auth' }],
+    eventsOnLogin: [{ delayMs: 20, nested: true, sessionId: 'sid-login-timeout', serverName: 'docs', status: 'needs-auth' }],
+  }, { mcp: oneRemote });
+  try {
+    const res = await signinCopilotMcp({
+      home: sbTimeout.home, version: '1.0.116', serverName: 'docs', binary: sbTimeout.binary, env: sbTimeout.env,
+      limitMs: 300, openUrl: async () => undefined,
+    });
+    assert.deepEqual(res, { failed: 'timeout' });
+    const port = Number(await readFile(join(sbTimeout.state, 'loopback-port.txt'), 'utf8'));
+    assert.deepEqual((await sbTimeout.calls()).filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: 'sid-login-timeout' }]);
+    await until(async () => await portFree(port));
+    assert.equal(await portFree(port), true);
+  } finally { await sbTimeout.cleanup(); }
+
+  // 2. Stop during session.create logs unconfirmed deletion, sends no session.delete, kills stubborn child, leaves Copilot files untouched.
+  const sbCreateStop = await makeSandbox({ hangCreate: true, spawnStubbornChild: true }, { mcp: oneRemote });
+  try {
+    const beforeMcp = await readFile(join(sbCreateStop.copilotHome, 'mcp-config.json'), 'utf8');
+    const logs: string[] = [], abort = new AbortController();
+    const run = signinCopilotMcp({
+      home: sbCreateStop.home, version: '1.0.116', serverName: 'docs', binary: sbCreateStop.binary, env: sbCreateStop.env,
+      signal: abort.signal, stopGraceMs: 150, openUrl: async () => undefined, log: line => logs.push(line),
+    });
+    await until(async () => !!(await readFile(join(sbCreateStop.state, 'create-ready.txt'), 'utf8').catch(() => '')));
+    abort.abort();
+    assert.deepEqual(await run, { failed: 'stopped', deleteUnconfirmed: true });
+    assert.ok(logs.some(line => /deletion could not be confirmed/i.test(line)));
+    assert.deepEqual((await sbCreateStop.calls()).filter(e => e.method === 'session.delete'), []);
+    for (const pid of await sbCreateStop.pids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
+    assert.equal(await readFile(join(sbCreateStop.copilotHome, 'mcp-config.json'), 'utf8'), beforeMcp);
+  } finally { await sbCreateStop.cleanup(); }
+
+  // 3. Stop while opener is pending still attempts bounded session.delete, frees loopback port, and observes late opener rejection.
+  const sbOpenStop = await makeSandbox({
+    sessionId: 'sid-open-stop', listenLoopback: true, listServers: [{ name: 'docs', status: 'needs-auth' }], signalLoginSent: true,
+  }, { mcp: oneRemote });
+  try {
+    const abort = new AbortController();
+    let rejectOpener!: (err: Error) => void, openerCalled = false;
+    const run = signinCopilotMcp({
+      home: sbOpenStop.home, version: '1.0.116', serverName: 'docs', binary: sbOpenStop.binary, env: sbOpenStop.env,
+      signal: abort.signal, stopGraceMs: 150,
+      openUrl: () => { openerCalled = true; return new Promise<void>((_, reject) => { rejectOpener = reject; }); },
+    });
+    await until(async () => openerCalled);
+    const port = Number(await readFile(join(sbOpenStop.state, 'loopback-port.txt'), 'utf8'));
+    assert.equal(await portFree(port), false, 'loopback callback port held while waiting');
+    abort.abort();
+    assert.deepEqual(await run, { failed: 'stopped' });
+    assert.deepEqual((await sbOpenStop.calls()).filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: 'sid-open-stop' }]);
+    await until(async () => await portFree(port));
+    assert.equal(await portFree(port), true);
+    rejectOpener(new Error('late opener reject after Stop'));
+    await new Promise(r => setTimeout(r, 30));
+  } finally { await sbOpenStop.cleanup(); }
+
+  // 4. Quit / Stop with session.delete hanging: bounded delete timeout + group kill + temp dir gone + callback port freed + files untouched.
+  const sbDelHang = await makeSandbox({
+    sessionId: 'sid-del-hang', listenLoopback: true, listServers: [{ name: 'docs', status: 'needs-auth' }],
+    deleteMode: 'hang', spawnStubbornChild: true, signalLoginSent: true,
+  }, { mcp: oneRemote });
+  try {
+    const beforeMcp = await readFile(join(sbDelHang.copilotHome, 'mcp-config.json'), 'utf8');
+    const logs: string[] = [], abort = new AbortController();
+    const run = signinCopilotMcp({
+      home: sbDelHang.home, version: '1.0.116', serverName: 'docs', binary: sbDelHang.binary, env: sbDelHang.env,
+      signal: abort.signal, deleteTimeoutMs: 150, stopGraceMs: 150, openUrl: async () => undefined, log: line => logs.push(line),
+    });
+    await until(async () => !!(await readFile(join(sbDelHang.state, 'login-ready.txt'), 'utf8').catch(() => '')));
+    const port = Number(await readFile(join(sbDelHang.state, 'loopback-port.txt'), 'utf8'));
+    const startAt = Date.now();
+    abort.abort();
+    assert.deepEqual(await run, { failed: 'stopped', deleteUnconfirmed: true });
+    assert.ok(Date.now() - startAt < 4000, 'bounded cleanup on hanging session.delete');
+    assert.ok(logs.some(line => /deletion could not be confirmed/i.test(line)));
+    const logged = await sbDelHang.calls();
+    assert.deepEqual(logged.filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: 'sid-del-hang' }]);
+    await assert.rejects(readdir(logged.find(e => e.kind === 'spawn')!.cwd as string), { code: 'ENOENT' });
+    for (const pid of await sbDelHang.pids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
+    await until(async () => await portFree(port));
+    assert.equal(await portFree(port), true, 'callback port rebound after hanging delete cleanup');
+    assert.equal(await readFile(join(sbDelHang.copilotHome, 'mcp-config.json'), 'utf8'), beforeMcp);
+  } finally { await sbDelHang.cleanup(); }
+});
+
+test('signinCopilotMcp settles pending oauth.login promptly on matched early failed event and never invokes openUrl', { timeout: 15_000 }, async () => {
+  // 1. Matched failed event before a withheld oauth.login reply settles promptly (not timeout) without calling openUrl.
+  const sbHang = await makeSandbox({
+    sessionId: 'sid-fail-hang',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginMode: 'hang',
+    eventsBeforeLoginReply: [{ nested: true, sessionId: 'sid-fail-hang', serverName: 'docs', status: 'failed', error: 'oauth denied' }],
+  }, { mcp: oneRemote });
+  try {
+    const opened: string[] = [], startAt = Date.now();
+    const res = await signinCopilotMcp({
+      home: sbHang.home, version: '1.0.116', serverName: 'docs', binary: sbHang.binary, env: sbHang.env,
+      limitMs: 3000, openUrl: async url => { opened.push(url); },
+    });
+    assert.ok(Date.now() - startAt < 2000, 'settled promptly instead of waiting for limitMs');
+    assert.ok('unfinished' in res, `expected unfinished, got ${JSON.stringify(res)}`);
+    assert.deepEqual(opened, []);
+    const deletes = (await sbHang.calls()).filter(e => e.method === 'session.delete');
+    assert.deepEqual(deletes.map(d => d.params), [{ sessionId: 'sid-fail-hang' }]);
+  } finally { await sbHang.cleanup(); }
+
+  // 2. Matched failed event followed by a delayed valid oauth.login reply settles without ever calling openUrl.
+  const sbDelayed = await makeSandbox({
+    sessionId: 'sid-fail-delayed',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginReplyDelayMs: 60,
+    loginUrl: 'https://auth.example.com/oauth?state=delayed',
+    eventsBeforeLoginReply: [{ nested: true, sessionId: 'sid-fail-delayed', serverName: 'docs', status: 'failed', error: 'oauth denied' }],
+  }, { mcp: oneRemote });
+  try {
+    const opened: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbDelayed.home, version: '1.0.116', serverName: 'docs', binary: sbDelayed.binary, env: sbDelayed.env,
+      openUrl: async url => { opened.push(url); },
+    });
+    assert.ok('unfinished' in res);
+    assert.deepEqual(opened, []);
+  } finally { await sbDelayed.cleanup(); }
+
+  // 3. Matched failed event immediately preceding a valid oauth.login reply in the same turn never invokes openUrl.
+  const sbImmediate = await makeSandbox({
+    sessionId: 'sid-fail-immediate',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    loginUrl: 'https://auth.example.com/oauth?state=immediate',
+    eventsBeforeLoginReply: [{ nested: true, sessionId: 'sid-fail-immediate', serverName: 'docs', status: 'failed', error: 'oauth denied' }],
+  }, { mcp: oneRemote });
+  try {
+    const opened: string[] = [];
+    const res = await signinCopilotMcp({
+      home: sbImmediate.home, version: '1.0.116', serverName: 'docs', binary: sbImmediate.binary, env: sbImmediate.env,
+      openUrl: async url => { opened.push(url); },
+    });
+    assert.ok('unfinished' in res);
+    assert.deepEqual(opened, []);
+  } finally { await sbImmediate.cleanup(); }
+});
+
+test('checkCopilotMcp subscribes before session.mcp.list so >1024 buffered pending events do not drop coalesced live connected', { timeout: 15_000 }, async () => {
+  const sb = await makeSandbox({
+    sessionId: 'sid-flood',
+    coalescedWithCreate: Array.from({ length: 1024 }, () => ({ nested: true, sessionId: 'sid-flood', serverName: 'docs', status: 'pending' })),
+    listServers: [{ name: 'docs', status: 'pending' }],
+    coalescedWithList: [{ nested: true, sessionId: 'sid-flood', serverName: 'docs', status: 'connected' }],
+  }, { mcp: oneRemote });
+  try {
+    const res = await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, settleMs: 150 });
+    assert.deepEqual(res, { servers: { docs: { is: 'connected' } } });
+  } finally { await sb.cleanup(); }
+});
+
+test('signinCopilotMcp live-only subscription ignores creation-time replay, wrong-session and wrong-server connected events when no live connected arrives', { timeout: 15_000 }, async () => {
+  const mcp = {
+    mcpServers: {
+      docs: { type: 'http', url: 'http://127.0.0.1:47201/mcp' },
+      otherRemote: { type: 'http', url: 'http://127.0.0.1:47202/mcp' },
+    },
+  };
+  const sb = await makeSandbox({
+    sessionId: 'sid-live-only',
+    listServers: [{ name: 'docs', status: 'needs-auth' }],
+    coalescedWithCreate: [{ nested: true, sessionId: 'sid-live-only', serverName: 'docs', status: 'connected' }],
+    eventsOnLogin: [
+      { delayMs: 10, nested: true, sessionId: 'other-session', serverName: 'docs', status: 'connected' },
+      { delayMs: 15, nested: false, sessionId: 'sid-live-only', serverName: 'otherRemote', status: 'connected' },
+      { delayMs: 20, nested: true, sessionId: 'sid-live-only', serverName: 'docs', status: 'needs-auth' },
+    ],
+  }, { mcp });
+  try {
+    const res = await signinCopilotMcp({
+      home: sb.home, version: '1.0.116', serverName: 'docs', binary: sb.binary, env: sb.env,
+      limitMs: 250, openUrl: async () => undefined,
+    });
+    assert.equal('signedIn' in res, false);
+    assert.deepEqual(res, { failed: 'timeout' });
+  } finally { await sb.cleanup(); }
 });

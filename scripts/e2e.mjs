@@ -14497,16 +14497,22 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     if (mode === 'refuse') { console.error('Error: the server refused the sign-in'); process.exit(1); }
   }, 50);`)}
 `);
-  // Copilot CLI headless stand-in (SIGNIN-5b): speaks Content-Length JSON-RPC 2.0 on stdio from said/copilot.scenario.json,
-  // records every RPC call to said/copilot-rpc.jsonl and every configured server left enabled at session.create to said/copilot-started.log.
+  // Copilot CLI headless stand-in (SIGNIN-5b/6): speaks Content-Length JSON-RPC 2.0 on stdio from said/copilot.scenario.json,
+  // records every RPC call to said/copilot-rpc.jsonl, every enabled server at session.create to said/copilot-started.log, and
+  // binds a real loopback callback socket for session.mcp.oauth.login (observing xdg-open via said/copilot-opened.log).
   const copilotHeadlessScript = join(scratch, 'signin-copilot-headless.cjs');
+  const copilotOpenerDir = join(home, '.local/opener');
+  mkdirSync(copilotOpenerDir, { recursive: true });
+  const copilotOpenedLog = join(said, 'copilot-opened.log'), copilotCallbackFile = join(said, 'copilot-callback.txt');
+  writeFileSync(join(copilotOpenerDir, 'xdg-open'), `#!/bin/sh\necho "$1" >> ${copilotOpenedLog}\n`);
+  chmodSync(join(copilotOpenerDir, 'xdg-open'), 0o755);
   const copilotRpcLog = join(said, 'copilot-rpc.jsonl'), copilotStartedLog = join(said, 'copilot-started.log'), copilotScenarioFile = join(said, 'copilot.scenario.json');
-  writeFileSync(copilotHeadlessScript, `const fs = require('fs'), path = require('path');
+  writeFileSync(copilotHeadlessScript, `const fs = require('fs'), net = require('net'), path = require('path');
 const scenario = JSON.parse(fs.readFileSync(${JSON.stringify(copilotScenarioFile)}, 'utf8'));
 const record = entry => fs.appendFileSync(${JSON.stringify(copilotRpcLog)}, JSON.stringify(entry) + '\\n');
 record({ kind: 'spawn', argv: process.argv.slice(2), cwd: fs.realpathSync(process.cwd()), copilotHome: process.env.COPILOT_HOME });
 const send = msg => { const b = JSON.stringify(msg); process.stdout.write('Content-Length: ' + Buffer.byteLength(b, 'utf8') + '\\r\\n\\r\\n' + b); };
-let buf = Buffer.alloc(0);
+let cbServer, buf = Buffer.alloc(0);
 process.stdin.on('data', chunk => {
   buf = Buffer.concat([buf, chunk]);
   for (let sep; (sep = buf.indexOf('\\r\\n\\r\\n')) >= 0; ) {
@@ -14527,7 +14533,25 @@ process.stdin.on('data', chunk => {
       send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: scenario.sessionId ?? 'sid-e2e-1' } });
     } else if (msg.method === 'session.mcp.list') send({ jsonrpc: '2.0', id: msg.id, result: { servers: scenario.listServers ?? [] } });
     else if (msg.method === 'session.mcp.oauth.probe') send({ jsonrpc: '2.0', id: msg.id, result: (scenario.probeByName && scenario.probeByName[msg.params.serverName]) || { status: 'needs-auth', reason: 'initial' } });
-    else if (msg.method === 'session.delete') send({ jsonrpc: '2.0', id: msg.id, result: { deleted: true } });
+    else if (msg.method === 'session.mcp.oauth.login') {
+      const serverName = msg.params.serverName, sid = scenario.sessionId ?? 'sid-e2e-1';
+      cbServer = net.createServer().listen(0, '127.0.0.1', () => {
+        const port = cbServer.address().port, url = 'http://127.0.0.1:' + port + '/oauth/authorize?server=' + encodeURIComponent(serverName);
+        fs.writeFileSync(${JSON.stringify(copilotCallbackFile)}, port + ' ' + process.pid + ' ' + url);
+        send({ jsonrpc: '2.0', id: msg.id, result: { authorizationUrl: url } });
+        if (scenario.loginMode === 'accept') {
+          const poll = setInterval(() => {
+            const seen = fs.existsSync(${JSON.stringify(copilotOpenedLog)}) ? fs.readFileSync(${JSON.stringify(copilotOpenedLog)}, 'utf8') : '';
+            if (!seen.includes(url)) return;
+            clearInterval(poll);
+            send({ jsonrpc: '2.0', method: 'session.event', params: { sessionId: sid, event: { type: 'session.mcp_server_status_changed', data: { serverName, status: 'connected' } } } });
+          }, 25);
+        }
+      });
+    } else if (msg.method === 'session.delete') {
+      if (cbServer) { try { cbServer.close(); } catch {} }
+      send({ jsonrpc: '2.0', id: msg.id, result: { deleted: true } });
+    }
   }
 });
 `);
@@ -14551,8 +14575,15 @@ process.stdin.on('data', chunk => {
   const called = () => readNow(calls).split('\n').filter(Boolean).map(line => line.split('|'));
   const started = () => called().filter(([what]) => what === 'start');
   // A check's limit of 4 s here (main.ts CK_SIGNIN_LIMIT_MS), so "Didn’t answer" comes without waiting 70 s; a sign-in's of 6 s
-  // (CK_SIGNIN_START_LIMIT_MS), so "Not finished in 3 minutes" comes without waiting three minutes.
-  const a = await launch(join(scratch, 'signin-data'), [], home, { CK_TEST_HOME_ONLY: Object.keys(versions).join(','), COPILOT_HOME: join(home, copilotDir), CK_SIGNIN_LIMIT_MS: '4000', BROWSER: 'ck-browser', CK_SIGNIN_START_LIMIT_MS: '6000' });
+  // (CK_SIGNIN_START_LIMIT_MS), so "Not finished in 3 minutes" comes without waiting three minutes. Explicit PATH keeps fake xdg-open first and excludes any real copilot.
+  const a = await launch(join(scratch, 'signin-data'), [], home, {
+    CK_TEST_HOME_ONLY: Object.keys(versions).join(','),
+    COPILOT_HOME: join(home, copilotDir),
+    PATH: `${copilotOpenerDir}:${join(scratch, 'bin')}:/usr/bin:/bin`,
+    CK_SIGNIN_LIMIT_MS: '4000',
+    BROWSER: 'ck-browser',
+    CK_SIGNIN_START_LIMIT_MS: '6000',
+  });
   await a.click('#home-actual');
   /** The page as drawn: the tools' columns, and each row's name, plugin and cells' words (a mark and a Copy's label aside). */
   /** A cell's words, as the page's own expression: its text, a kept answer's and its time (a mark and a Copy's label aside). */
@@ -15471,6 +15502,81 @@ process.stdin.on('data', chunk => {
     same('after Refresh retry at same version, protocol-4 reports live statuses again',
       [(await column('copilot-cli')).plain, (await column('copilot-cli')).oauth, (await column('copilot-cli')).github],
       ['Connected', 'Needs sign-in', 'Sign-in expired']);
+
+    // Copilot CLI in-app Sign in (SIGNIN-6): Sign in on Needs sign-in & Sign-in expired, fake xdg-open observes loopback URL,
+    // live connected updates cell to Signed in, Stop frees callback listener and shows manual /mcp auth <name> without Copy,
+    // and protocol-3 during Sign in switches the whole column back to manual clearing ended overlays.
+    const copilotCell = async name => a.run(`(cell => [[...cell.querySelector('.signin-words').childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join(''),
+      ...['[id^="signin-act-"]', '[id^="signin-copy-"]', '.signin-command'].map(part => cell.querySelector(part)?.textContent ?? null)])(document.getElementById(${JSON.stringify(await cellId('copilot-cli', name))}))`);
+    const copilotAct = async name => byId(`signin-act-copilot-cli-${await rowIdOf(name)}`);
+    await a.click('#header-refresh');
+    same('Copilot Needs sign-in and Sign-in expired both offer Sign in with Copilot-specific accessible text and no Copy button',
+      [await copilotCell('oauth'), await copilotCell('github'),
+        await a.run(`(b => [b.getAttribute('aria-label'), b.title])(document.querySelector(${JSON.stringify(await copilotAct('oauth'))}))`),
+        await a.run(`(b => [b.getAttribute('aria-label'), b.title])(document.querySelector(${JSON.stringify(await copilotAct('github'))}))`)],
+      [['Needs sign-in', 'Sign in', null, null], ['Sign-in expired', 'Sign in', null, null],
+        ['Sign in: Copilot CLI sign-in for oauth', 'Starts Copilot CLI in the background and opens the sign-in page in your browser'],
+        ['Sign in: Copilot CLI sign-in for github', 'Starts Copilot CLI in the background and opens the sign-in page in your browser']]);
+    await copilotShot('s6-copilot-signin-860-light', SMALLEST, 'light');
+
+    // End-to-end Sign in success: fake xdg-open records loopback URL -> fake emits live connected -> cell becomes Signed in.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-ok', listServers: [{ name: 'oauth', status: 'needs-auth' }], loginMode: 'accept' }));
+    rmSync(copilotOpenedLog, { force: true });
+    rmSync(copilotCallbackFile, { force: true });
+    rmSync(copilotStartedLog, { force: true });
+    const rpcBeforeSign = copilotRpc().length;
+    await a.click(await copilotAct('oauth'));
+    await until(async () => (await copilotCell('oauth'))[0].startsWith('Signed in'), 'Copilot CLI sign-in on oauth');
+    const [okPortStr, okPidStr, okUrl] = readNow(copilotCallbackFile).trim().split(' ');
+    const signRpc = copilotRpc().slice(rpcBeforeSign), loginReq = signRpc.find(e => e.method === 'session.mcp.oauth.login')?.params;
+    await until(async () => !alive(Number(okPidStr)) && (await portFree(Number(okPortStr))), 'Copilot CLI sign-in cleanup');
+    same('Copilot Sign in opens returned loopback URL once via xdg-open, isolates target, deletes owned session, updates cell to Signed in without URL leak, and frees port',
+      [readNow(copilotOpenedLog).trim().split('\n').filter(Boolean), copilotStarted(),
+        [loginReq?.sessionId, loginReq?.serverName, typeof loginReq?.clientName, typeof loginReq?.callbackSuccessMessage],
+        signRpc.filter(e => e.method === 'session.delete').map(e => e.params),
+        (await copilotCell('oauth')).slice(1), (await copilotCell('oauth'))[0].includes('127.0.0.1'),
+        alive(Number(okPidStr)), await portFree(Number(okPortStr))],
+      [[okUrl], ['oauth'], ['sid-e2e-login-ok', 'oauth', 'string', 'string'], [{ sessionId: 'sid-e2e-login-ok' }],
+        [null, null, null], false, false, true]);
+    await copilotShot('s6-copilot-signedin-1316-dark', [1316, 819], 'dark');
+
+    // Stop while callback listener is open: disables Copilot Check while waiting, frees port & process on Stop, shows /mcp auth <name> without Copy or "Runs undefined".
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-stop', listServers: [{ name: 'github', status: 'needs-auth' }], loginMode: 'wait' }));
+    rmSync(copilotOpenedLog, { force: true });
+    rmSync(copilotCallbackFile, { force: true });
+    const rpcBeforeStop = copilotRpc().length;
+    await a.click(await copilotAct('github'));
+    await until(async () => (await copilotCell('github'))[0] === 'Finish in your browser…' && !!readNow(copilotCallbackFile).trim() && !!readNow(copilotOpenedLog).trim(), 'Copilot CLI sign-in waiting on github');
+    const [stopPortStr, stopPidStr] = readNow(copilotCallbackFile).trim().split(' ');
+    same('while Copilot Sign in waits, Copilot Check is disabled and callback port is held',
+      [await a.run(`document.getElementById('signin-check-copilot-cli').disabled`), await portFree(Number(stopPortStr))], [true, false]);
+    await a.click(await copilotAct('github'));
+    await until(async () => (await copilotCell('github'))[0] === 'Stopped', 'Copilot CLI sign-in stopped on github');
+    await until(async () => !alive(Number(stopPidStr)) && (await portFree(Number(stopPortStr))), 'Copilot CLI stop cleanup');
+    const stopRpc = copilotRpc().slice(rpcBeforeStop);
+    same('Stop ends Copilot Sign in, deletes session, frees callback port, and shows Try again + in-session /mcp auth github without Copy or Runs undefined',
+      [await copilotCell('github'),
+        await a.run(`(b => [b.getAttribute('aria-label'), b.title])(document.querySelector(${JSON.stringify(await copilotAct('github'))}))`),
+        stopRpc.filter(e => e.method === 'session.delete').map(e => e.params),
+        alive(Number(stopPidStr)), await portFree(Number(stopPortStr))],
+      [['Stopped', 'Try again', null, 'In a session: /mcp auth github'],
+        ['Try again: Copilot CLI sign-in for github', 'Starts Copilot CLI in the background and opens the sign-in page in your browser'],
+        [{ sessionId: 'sid-e2e-login-stop' }], false, true]);
+
+    // Protocol-3 fallback from Copilot Sign in switches column to manual in one render, clearing Signed in & Stopped/Try again overlays cleanly.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 3 }));
+    await a.click(await copilotAct('github'));
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot Sign in protocol-3 fallback');
+    same('protocol-3 fallback during Copilot Sign in clears head, Signed in and Try again overlays together',
+      [await a.exists('#signin-check-copilot-cli'), await a.exists('#signin-session-copilot-cli'),
+        (await copilotCell('oauth'))[0], (await copilotCell('github'))[0],
+        await a.run(`document.querySelectorAll('[id^="signin-act-copilot-cli-"]').length`)],
+      [false, true, '•', '•', 0]);
+    // Explicit Refresh clears fallback without resurrecting the old Stopped/Try again overlay.
+    await a.click('#header-refresh');
+    same('explicit Refresh after Sign in fallback restores Check with Not checked and no zombie Try again',
+      [await a.exists('#signin-check-copilot-cli'), (await copilotCell('github'))],
+      [true, ['Not checked', null, null, null]]);
 
     // Restore baseline Copilot 1.0.112 and files for the remaining flow checks.
     writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.112.\n');

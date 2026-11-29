@@ -1,6 +1,5 @@
-// Copilot CLI headless JSON-RPC 2.0 client, effective disabled-set isolation and main-side Check.
-// Wired into mcpsigninrun.ts, main.ts and mcpsigninpage.ts for Linux actual homes (mcpsignin.ts canCheckSignin);
-// createRpcClient, copilotScope and withCopilotSession are structured for reuse by Copilot OAuth sign-in.
+// Copilot CLI headless JSON-RPC 2.0 client, effective disabled-set isolation, and main-side Check & OAuth Sign in.
+// Wired into mcpsigninrun.ts, main.ts and mcpsigninpage.ts for Linux actual homes (mcpsignin.ts canCheckSignin, offersSignin).
 import { lstat, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -8,11 +7,11 @@ import { inside, readCapped } from './catalogdetail.ts';
 import { configRoot, envOverride, harnesses } from './harnesses.ts';
 import { clearRunFolder, start, STOP_GRACE_MS, stopGroup, stopTree } from './launch.ts';
 import { readTool } from './mcp.ts';
-import { CHECK_LIMIT_MS, COPILOT_MIN_VERSION, isSupportedCopilotVersion } from './mcpsignin.ts';
+import { CHECK_LIMIT_MS, COPILOT_MIN_VERSION, isSupportedCopilotVersion, SIGNIN_LIMIT_MS } from './mcpsignin.ts';
 import { copilotDisabledServers, readMcpSwitches } from './mcpswitch.ts';
 import { installedCopies, recordReadable } from './plugins.ts';
 import { errorCode } from './share.ts';
-import { jsonObject, record, text, withoutBom } from './values.ts';
+import { jsonObject, PRODUCT, record, text, withoutBom } from './values.ts';
 
 export { COPILOT_MIN_VERSION, isSupportedCopilotVersion };
 export const COPILOT_PROTOCOL = 4;
@@ -30,23 +29,33 @@ export type CopilotCheckResult = (
   | { fallback: true; reason: string }
   | { failed: 'missing' | 'timeout' | 'stopped' }
 ) & { deleteUnconfirmed?: true };
+export type CopilotSigninResult = (
+  | { signedIn: true }
+  | { unfinished: string }
+  | { fallback: true; reason: string }
+  | { failed: 'missing' | 'timeout' | 'stopped' | 'ineligible' }
+) & { deleteUnconfirmed?: true };
 
 export interface RpcClient {
   call<T = Record<string, unknown>>(method: string, params?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T>;
   onEvent(fn: (ev: Record<string, unknown>) => void): () => void;
+  onClose(fn: (err: Error) => void): () => void;
   close(err?: Error): void;
 }
 export interface CopilotSession {
   sessionId: string;
   rpc: RpcClient;
-  onStatus(fn: (name: string, status: string, note?: string) => void): () => void;
+  onStatus(fn: (name: string, status: string, note?: string) => void, replay?: boolean): () => void;
 }
 export interface CopilotSessionOptions {
   binary: string; home: string; override?: string; disabledMcpServers: string[]; env: NodeJS.ProcessEnv;
-  signal?: AbortSignal; limitMs?: number; deleteTimeoutMs?: number; stopGraceMs?: number; log?: (line: string) => void;
+  signal?: AbortSignal; limitMs?: number; deleteTimeoutMs?: number; stopGraceMs?: number; redactLogs?: boolean; log?: (line: string) => void;
 }
 export interface CopilotCheckOptions extends Omit<CopilotSessionOptions, 'binary' | 'disabledMcpServers'> {
   version?: string; names?: string[]; binary?: string; settleMs?: number;
+}
+export interface CopilotSigninOptions extends Omit<CopilotSessionOptions, 'binary' | 'disabledMcpServers'> {
+  version?: string; serverName: string; binary?: string; openUrl: (url: string) => Promise<void>;
 }
 
 const errNote = (r?: Record<string, unknown>): string | undefined =>
@@ -64,16 +73,20 @@ const statusRank = (status?: string): number =>
 
 /** Content-Length framed JSON-RPC 2.0 client: split/coalesced frames, -32601 on server requests, EOF/abort rejects pending calls. */
 export function createRpcClient(input: NodeJS.ReadableStream, output: NodeJS.WritableStream): RpcClient {
-  let buf: Buffer = Buffer.alloc(0), nextId = 0, closed = false;
+  let buf: Buffer = Buffer.alloc(0), nextId = 0, closed = false, closeErr: Error | undefined;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   const listeners = new Set<(ev: Record<string, unknown>) => void>();
+  const closeListeners = new Set<(err: Error) => void>();
 
   const close = (err = new Error('JSON-RPC stream closed')) => {
     if (closed) return;
     closed = true;
+    closeErr = err;
     for (const p of [...pending.values()]) p.reject(err);
     pending.clear();
     listeners.clear();
+    for (const fn of [...closeListeners]) fn(err);
+    closeListeners.clear();
   };
 
   const send = (msg: unknown) => {
@@ -142,7 +155,12 @@ export function createRpcClient(input: NodeJS.ReadableStream, output: NodeJS.Wri
     send({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
   });
 
-  return { call, onEvent: fn => (listeners.add(fn), () => { listeners.delete(fn); }), close };
+  const onClose: RpcClient['onClose'] = fn => {
+    if (closed) { fn(closeErr ?? new Error('JSON-RPC stream closed')); return () => {}; }
+    closeListeners.add(fn);
+    return () => { closeListeners.delete(fn); };
+  };
+  return { call, onEvent: fn => (listeners.add(fn), () => { listeners.delete(fn); }), onClose, close };
 }
 
 /** True when an inline `mcpServers` JSON object is malformed or declares at least one server. */
@@ -292,9 +310,11 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
   use: (session: CopilotSession, signal: AbortSignal, leftMs: () => number) => Promise<T>,
 ): Promise<(T | { fallback: true; reason: string } | { failed: 'missing' | 'timeout' | 'stopped' }) & { deleteUnconfirmed?: true }> {
   if (options.signal?.aborted) return { failed: 'stopped' };
+  const limitMs = options.limitMs ?? CHECK_LIMIT_MS;
+  if (limitMs <= 0) return { failed: 'timeout' };
 
   const folder = await mkdtemp(join(tmpdir(), 'ck-copilot-mcp-'));
-  const limitMs = options.limitMs ?? CHECK_LIMIT_MS, deadline = Date.now() + limitMs;
+  const deadline = Date.now() + limitMs;
   const leftMs = () => Math.max(0, deadline - Date.now());
   const graceMs = options.stopGraceMs ?? STOP_GRACE_MS, deleteMs = options.deleteTimeoutMs ?? DEFAULT_DELETE_MS;
   const timed = AbortSignal.timeout(limitMs);
@@ -374,9 +394,9 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
           const session: CopilotSession = {
             sessionId,
             rpc,
-            onStatus: fn => {
+            onStatus: (fn, replay = true) => {
               statusListeners.add(fn);
-              for (const ev of matchedEvents) fn(ev.name, ev.status, ev.note);
+              if (replay) for (const ev of matchedEvents) fn(ev.name, ev.status, ev.note);
               return () => { statusListeners.delete(fn); };
             },
           };
@@ -387,7 +407,7 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
       }
     } catch (e) {
       lastErr = e;
-      if (stderr.trim()) options.log?.(`Copilot CLI MCP stderr: ${stderr.trim().slice(0, 400)}`);
+      if (stderr.trim() && !options.redactLogs) options.log?.(`Copilot CLI MCP stderr: ${stderr.trim().slice(0, 400)}`);
       if (spawnMissing) outcome = { failed: 'missing' };
       else if (options.signal?.aborted) outcome = { failed: 'stopped' };
       else if (timed.aborted || leftMs() <= 0 || (e instanceof Error && e.message.includes('timed out'))) outcome = { failed: 'timeout' };
@@ -396,7 +416,10 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
       offEvents();
       statusListeners.clear();
       if (sessionId && child.exitCode === null && child.signalCode === null && !closedDone) {
-        await rpc.call('session.delete', { sessionId }, deleteMs).catch(e => failDelete(e instanceof Error ? e.message : String(e)));
+        await rpc.call('session.delete', { sessionId }, deleteMs).catch(e => {
+          const msg = e instanceof Error ? e.message : String(e);
+          failDelete(options.redactLogs ? (msg.includes('timed out') ? 'session.delete timed out' : 'session.delete failed') : msg);
+        });
       } else if (sessionId || (creating && (!(lastErr instanceof Error) || lastErr.name !== 'RpcError'))) {
         failDelete(creating ? 'session.create did not reply' : 'runtime exited before session.delete');
       }
@@ -417,57 +440,103 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
   }
 }
 
-/** Checks Copilot CLI's eligible remote MCP servers in an isolated headless protocol-4 session; falls back on unsupported builds, plugins or scope drift. */
-export async function checkCopilotMcp(options: CopilotCheckOptions): Promise<CopilotCheckResult> {
+/** Parses an absolute HTTP(S) sign-in URL returned by `session.mcp.oauth.login`; rejects other schemes, relative URLs and whitespace/control characters. */
+function httpUrl(value: unknown): string | undefined {
+  const raw = text(value);
+  if (!raw || /[\s\x00-\x1f\x7f]/.test(raw)) return undefined;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : undefined;
+  } catch { return undefined; }
+}
+
+/** Waits up to `ms` for either `signal` abort or an external `wake` callback, unregistering both listeners on exit. */
+const sleepUntil = (ms: number, signal: AbortSignal, setWake: (fn?: () => void) => void) => new Promise<void>(done => {
+  const end = () => { clearTimeout(t); setWake(undefined); signal.removeEventListener('abort', end); done(); };
+  const t = setTimeout(end, Math.max(1, ms));
+  setWake(end);
+  signal.addEventListener('abort', end, { once: true });
+});
+
+/** Preflights version + effective scope, opens an isolated protocol-4 session under one deadline, and passes a scoped `session.mcp.list` loader to `use`. */
+async function withScopedCopilotSession<T extends Record<string, unknown>>(
+  options: Omit<CopilotSessionOptions, 'binary' | 'disabledMcpServers'> & { version?: string; binary?: string },
+  names: string[] | undefined,
+  emptyResult: T,
+  use: (
+    session: CopilotSession,
+    listServers: () => Promise<Record<string, unknown>[] | undefined>,
+    targets: string[],
+    signal: AbortSignal,
+    leftMs: () => number,
+  ) => Promise<T | { fallback: true; reason: string }>,
+): Promise<(T | { fallback: true; reason: string } | { failed: 'missing' | 'timeout' | 'stopped' }) & { deleteUnconfirmed?: true }> {
   if (options.signal?.aborted) return { failed: 'stopped' };
+  const limitMs = options.limitMs ?? CHECK_LIMIT_MS, deadline = Date.now() + limitMs;
+  const remaining = () => Math.max(0, deadline - Date.now());
+  if (remaining() <= 0) return { failed: 'timeout' };
   if (!isSupportedCopilotVersion(options.version)) return { fallback: true, reason: 'unsupported-version' };
 
   const override = options.override ?? envOverride(harnesses['copilot-cli'], options.env);
-  const scope = await copilotScope(options.home, override, options.names);
+  const scope = await copilotScope(options.home, override, names);
+  if (options.signal?.aborted) return { failed: 'stopped' };
   if ('fallback' in scope) return scope;
-  if (!scope.targets.length) return { servers: {} };
+  if (!scope.targets.length) return emptyResult;
   if (!options.binary) return { failed: 'missing' };
+  if (remaining() <= 0) return { failed: 'timeout' };
 
   const known = new Set([...scope.targets, ...scope.disabled]);
-  const settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
+  return withCopilotSession<T | { fallback: true; reason: string }>(
+    { ...options, binary: options.binary, override, disabledMcpServers: scope.disabled, limitMs: remaining() },
+    async (session, signal, leftMs) => {
+      const listServers = async () => {
+        const list = await session.rpc.call('session.mcp.list', { sessionId: session.sessionId }, leftMs(), signal);
+        const rows = Array.isArray(list?.servers) ? list.servers.map(record) : undefined;
+        return !rows || rows.some(r => !r || typeof r.name !== 'string' || !known.has(r.name))
+          ? undefined
+          : (rows as Record<string, unknown>[]);
+      };
+      return use(session, listServers, scope.targets, signal, leftMs);
+    },
+  );
+}
 
-  return withCopilotSession(
-    { ...options, binary: options.binary, override, disabledMcpServers: scope.disabled },
-    async ({ sessionId, rpc, onStatus }, signal, leftMs) => {
+/** Checks Copilot CLI's eligible remote MCP servers in an isolated headless protocol-4 session; falls back on unsupported builds, plugins or scope drift. */
+export async function checkCopilotMcp(options: CopilotCheckOptions): Promise<CopilotCheckResult> {
+  const settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
+  return withScopedCopilotSession<{ servers: Record<string, CopilotServerState> }>(
+    options,
+    options.names,
+    { servers: {} },
+    async ({ sessionId, rpc, onStatus }, listServers, targets, signal, leftMs) => {
       const live = new Map<string, { status: string; note?: string }>();
       let wake: (() => void) | undefined, settleUntil = 0;
+      // Subscribe before session.mcp.list so live events arriving during list are never dropped if the early replay buffer fills.
       const off = onStatus((name, status, note) => { live.set(name, { status, note }); wake?.(); });
 
       const waitWhile = async (cond: () => boolean) => {
         while (!signal.aborted && cond() && Date.now() < settleUntil && leftMs() > 0) {
-          await new Promise<void>(done => {
-            const end = () => { clearTimeout(t); wake = undefined; signal.removeEventListener('abort', end); done(); };
-            const t = setTimeout(end, Math.max(1, Math.min(settleUntil - Date.now(), leftMs())));
-            wake = end;
-            signal.addEventListener('abort', end, { once: true });
-          });
+          await sleepUntil(Math.min(settleUntil - Date.now(), leftMs()), signal, fn => { wake = fn; });
         }
         if (signal.aborted || leftMs() <= 0) throw new Error(signal.aborted ? 'aborted' : 'timed out');
       };
 
       try {
-        const list = await rpc.call('session.mcp.list', { sessionId }, leftMs(), signal);
-        const rows = Array.isArray(list?.servers) ? list.servers.map(record) : undefined;
-        if (!rows || rows.some(r => !r || typeof r.name !== 'string' || !known.has(r.name))) {
-          return { fallback: true as const, reason: 'unexpected-server' };
-        }
+        const rows = await listServers();
+        if (!rows) return { fallback: true, reason: 'unexpected-server' };
+
         for (const row of rows) {
-          const name = row!.name as string, rowStatus = text(row!.status), current = live.get(name);
+          const name = row.name as string, rowStatus = text(row.status), current = live.get(name);
           if (!current || statusRank(rowStatus) > statusRank(current.status)) {
             live.set(name, { status: rowStatus, note: errNote(row) });
           }
         }
 
         settleUntil = Date.now() + settleMs;
-        await waitWhile(() => scope.targets.some(n => live.get(n)?.status === 'pending'));
+        await waitWhile(() => targets.some(n => live.get(n)?.status === 'pending'));
 
         const servers: Record<string, CopilotServerState> = {};
-        for (const name of scope.targets) {
+        for (const name of targets) {
           if (signal.aborted || leftMs() <= 0) throw new Error(signal.aborted ? 'aborted' : 'timed out');
           let cur = live.get(name), probe: Record<string, unknown> | undefined;
           if (cur?.status === 'needs-auth') {
@@ -489,6 +558,74 @@ export async function checkCopilotMcp(options: CopilotCheckOptions): Promise<Cop
         }
         return { servers };
       } finally { off(); wake?.(); }
+    },
+  );
+}
+
+/** Runs OAuth sign-in for one eligible Copilot CLI remote MCP server in an isolated protocol-4 session and opens its loopback-backed URL via `openUrl`. */
+export async function signinCopilotMcp(options: CopilotSigninOptions): Promise<CopilotSigninResult> {
+  type LoginOutcome = { signedIn: true } | { unfinished: string } | { failed: 'ineligible' };
+  return withScopedCopilotSession<LoginOutcome>(
+    { ...options, limitMs: options.limitMs ?? SIGNIN_LIMIT_MS, redactLogs: true },
+    [options.serverName],
+    { failed: 'ineligible' },
+    async ({ sessionId, rpc, onStatus }, listServers, _targets, signal, leftMs) => {
+      if (!(await listServers())) return { fallback: true, reason: 'unexpected-server' };
+      let settled: LoginOutcome | undefined, wake: (() => void) | undefined, rpcClosed = false;
+      let failEarly!: (end: LoginOutcome) => void;
+      const failedEarly = new Promise<LoginOutcome>(done => { failEarly = done; });
+      const finish = (next: LoginOutcome) => {
+        if (settled) return;
+        settled = next;
+        wake?.();
+        if ('unfinished' in next) failEarly(next);
+      };
+      // Subscribe live-only before oauth.login so creation-time replays cannot verify this attempt while early live events latch.
+      const offStatus = onStatus((name, status) => {
+        if (name !== options.serverName) return;
+        if (status === 'connected') finish({ signedIn: true });
+        else if (status === 'failed') finish({ unfinished: 'Copilot CLI reported that sign-in failed.' });
+      }, false);
+      const offClose = rpc.onClose(() => { rpcClosed = true; finish({ unfinished: 'Copilot CLI ended before sign-in finished.' }); });
+
+      try {
+        let reply: Record<string, unknown>;
+        try {
+          const loginParams = {
+            sessionId, serverName: options.serverName, clientName: PRODUCT,
+            callbackSuccessMessage: `Signed in. You can close this tab and go back to ${PRODUCT}.`,
+          };
+          const loginCall = rpc.call('session.mcp.oauth.login', loginParams, leftMs(), signal);
+          // Observe any later rejection if a matched early `failed` event settles before oauth.login replies.
+          loginCall.catch(() => undefined);
+          const got = await Promise.race([
+            loginCall.then(res => ({ reply: res })),
+            failedEarly.then(failed => ({ failed })),
+          ]);
+          if (signal.aborted || leftMs() <= 0) throw new Error(signal.aborted ? 'aborted' : 'timed out');
+          if ('failed' in got) return got.failed;
+          reply = got.reply;
+        } catch (e) {
+          if (signal.aborted || leftMs() <= 0) throw e;
+          return { unfinished: rpcClosed ? 'Copilot CLI ended before sign-in finished.' : 'Copilot CLI could not start sign-in.' };
+        }
+        if (signal.aborted || leftMs() <= 0) throw new Error(signal.aborted ? 'aborted' : 'timed out');
+        if (settled && 'unfinished' in settled) return settled;
+        const url = httpUrl(reply?.authorizationUrl);
+        if (!url) return { unfinished: 'Copilot CLI returned an invalid sign-in address.' };
+
+        // Invoke opener once; observe any late rejection so abort, timeout or early connected never triggers an unhandled rejection.
+        let opened: Promise<void>;
+        try { opened = Promise.resolve(options.openUrl(url)); }
+        catch { finish({ unfinished: 'Could not open the sign-in page in your browser.' }); opened = Promise.resolve(); }
+        opened.then(() => undefined, () => { finish({ unfinished: 'Could not open the sign-in page in your browser.' }); });
+
+        while (!settled && !signal.aborted && leftMs() > 0) {
+          await sleepUntil(leftMs(), signal, fn => { wake = fn; });
+        }
+        if (signal.aborted || (!settled && leftMs() <= 0)) throw new Error(signal.aborted ? 'aborted' : 'timed out');
+        return settled!;
+      } finally { offStatus(); offClose(); wake?.(); }
     },
   );
 }
