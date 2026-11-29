@@ -19699,6 +19699,7 @@ async function libraryFlow() {
     return {
       inBands: !!(band && panel && panel.parentElement?.classList.contains('bands') && band.nextElementSibling === panel && !scroll.contains(panel)),
       scrollTop: scroll.scrollTop,
+      bandH: Math.round(band?.getBoundingClientRect().height ?? 0),
       scrollH: Math.round(sRect.height),
       panelH: Math.round(panel?.getBoundingClientRect().height ?? 0),
       preScrolls: !!(pre && pre.scrollHeight > pre.clientHeight),
@@ -19709,6 +19710,48 @@ async function libraryFlow() {
     [farOpen860.inBands, farOpen860.scrollTop === farScrollBefore, farOpen860.preScrolls, farOpen860.rowsInSight >= 3, await o.run(CUT_OFF)],
     [true, true, true, true, []]);
   await historyShot('hh5-far-down-open-860-light', 'light');
+  // Expanding Reload steps while a long band file panel is open refits the panel instead of squeezing the list; collapsing restores it.
+  await o.run(`document.getElementById('outcome-reloads-toggle').focus()`);
+  await pressEnter(o);
+  const reloadOpen860 = await o.run(`(() => {
+    const band = document.querySelector('[data-outcome]'), panel = document.getElementById('file-panel-history');
+    const box = panel?.querySelector('.file-open-box'), scroll = document.getElementById('history-scroll');
+    const sRect = scroll.getBoundingClientRect();
+    const rowsInSight = [...scroll.querySelectorAll('.history-row')].filter(row => {
+      const r = row.getBoundingClientRect();
+      return Math.min(r.bottom, sRect.bottom) - Math.max(r.top, sRect.top) >= 24;
+    }).length;
+    return {
+      open: !!document.getElementById('outcome-reloads-fold')?.open,
+      focus: document.activeElement?.id ?? '',
+      bandH: Math.round(band?.getBoundingClientRect().height ?? 0),
+      panelH: Math.round(panel?.getBoundingClientRect().height ?? 0),
+      boxH: Math.round(box?.getBoundingClientRect().height ?? 0),
+      scrollH: Math.round(sRect.height),
+      scrollTop: scroll.scrollTop,
+      rowsInSight,
+    };
+  })()`);
+  const bandGrow = reloadOpen860.bandH - farOpen860.bandH;
+  check('expanding Reload steps while a long band file is open shrinks the panel to preserve list room',
+    reloadOpen860.panelH < farOpen860.panelH - 10 && reloadOpen860.scrollH >= farOpen860.scrollH - bandGrow + 10,
+    JSON.stringify({ before: { bandH: farOpen860.bandH, panelH: farOpen860.panelH, scrollH: farOpen860.scrollH }, after: reloadOpen860 }));
+  same('expanding Reload steps keeps the panel floor, list scroll, focus on the toggle, and clips nothing',
+    [reloadOpen860.open, reloadOpen860.focus, reloadOpen860.boxH >= 118, reloadOpen860.scrollTop === farScrollBefore, reloadOpen860.rowsInSight >= 2, await o.run(CUT_OFF)],
+    [true, 'outcome-reloads-toggle', true, true, true, []]);
+  await pressEnter(o);
+  const reloadClosed860 = await o.run(`(() => {
+    const panel = document.getElementById('file-panel-history'), scroll = document.getElementById('history-scroll');
+    return {
+      open: !!document.getElementById('outcome-reloads-fold')?.open,
+      focus: document.activeElement?.id ?? '',
+      panelH: Math.round(panel?.getBoundingClientRect().height ?? 0),
+      scrollH: Math.round(scroll?.getBoundingClientRect().height ?? 0),
+    };
+  })()`);
+  same('collapsing Reload steps restores the open band file panel height and keeps focus on the toggle',
+    [reloadClosed860.open, reloadClosed860.focus, Math.abs(reloadClosed860.panelH - farOpen860.panelH) <= 2, Math.abs(reloadClosed860.scrollH - farOpen860.scrollH) <= 2, await o.run(CUT_OFF)],
+    [false, 'outcome-reloads-toggle', true, true, []]);
   await sizeTo(o, 1316, 819);
   await sidebarOpen();
   same('at 1316, History with band panel open from far down clips nothing', await o.run(CUT_OFF), []);

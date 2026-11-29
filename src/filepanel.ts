@@ -336,6 +336,7 @@ export function pagePlace(page: Page, options: Pick<PagePlace, 'foundAndPlugins'
   if (boxRoom) boxRooms.set(panelId(page), boxRoom);
   const place: PagePlace = { page, ...placeOptions, view: {}, named: true, markOf: id => markId(id, place.occurrenceId),
     reveal: () => requestAnimationFrame(() => {
+      // A panel in .bands sits outside .scroll at the top of .page; scrollIntoView could only shift body (overflow: hidden) if a tall band overflows.
       const el = document.getElementById(panelId(page));
       if (el && !el.closest('.bands')) el.scrollIntoView({ block: 'nearest' });
     }) };
@@ -404,7 +405,11 @@ export function placePanel(place: PagePlace, shown: readonly (FileMark | undefin
   panel.setAttribute('id', panelId(place.page));
   return { mark, panel };
 }
-/** Room for a panel drawn in `.bands` above a page's scroll: measures against `.page`, keeping the list in sight (at least three rows at 860×560). */
+/**
+ * Room for a panel drawn in `.bands` above a page's scroll: measures against `.page`, keeping the list in sight (at least
+ * three History rows at 860×560 when the band is short) while leaving at least 120 px for the panel itself.
+ * 232 px holds ~3 rows on History at 860×560; 0.48 keeps roughly half of taller windows for the list; 120 px is the box floor.
+ */
 function bandBoxRoom(box: HTMLElement): BoxRoom | undefined {
   const page = box.closest('.bands')?.closest<HTMLElement>('.page');
   if (!page) return undefined;
@@ -424,14 +429,14 @@ function bandBoxRoom(box: HTMLElement): BoxRoom | undefined {
  * its own height. It is measured before the page puts its scroll back (renderer.ts renderWindow), so where it is then may not be
  * where it is drawn. A place's reveal (FilePlace) brings it into view.
  */
-function settleFileBox(): void {
+export function settleFileBox(): void {
   const box = document.querySelector<HTMLElement>('.file-open-box');
   if (!box) return;
   const custom = (box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined) ?? bandBoxRoom(box);
   const scroller = custom?.scroller ?? box.closest<HTMLElement>('.scroll');
   if (!scroller) return;
   const sides = scroller.getBoundingClientRect(), top = box.getBoundingClientRect().top, before = box.parentElement?.previousElementSibling;
-  const row = before?.matches('.ov-row') ? before : box.closest('.bands') ? null : scroller.querySelector('.file-anchored');
+  const row = before?.matches('.ov-row') ? before : scroller.querySelector('.file-anchored');
   const sticky = custom?.sticky ?? 0, from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
   // A page's panel leaves its scroll margin under it (style.css: a row's height), so the next row shows below its box.
   const end = Math.max(8, parseFloat(getComputedStyle(scroller).paddingBottom) + (custom?.padding ?? 0))
