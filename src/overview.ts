@@ -5,13 +5,13 @@
 // a card per kind (kindCard: its counts and whether it is in sync, then what the usage reading says of it, its most used each
 // with its file opening under the card: kindCards, cardFiles, a place of filepanel.ts's); the usage strip (usageStrip, with one
 // link to everything unused); a row per managed tool (toolsTable: its version, what it has of each kind and of plugins, its
-// sessions in the last 30 days); and where every change is kept. Nothing is written, and opening it reads nothing more than the
-// home's view; what it keeps between draws is the file open under a card (cardFiles), for its home and visit. The figures come
-// from that view, the usage reading on show and its sum (matrix.ts usageOnShow, usageSums, unusedCount: usagerow.ts
-// usageSummary), Harnesses' counts (harnesspage.ts tally, pluginstatus.ts pluginsInstalled) and the update state
-// (updateview.ts updateLine). While a home's first reading runs (matrix.ts firstReadingRuns) every place a reading fills is
-// drawn at its final size, so nothing moves when it lands. The Library opens through matrix.ts openKind. Not here: the empty
-// states every page shares (pages.ts noToolsLead, notRead, previewReason) and first setup's question (firstsetup.ts setupLead).
+// sessions in the last 30 days). Nothing is written, and opening it reads nothing more than the home's view; what it keeps
+// between draws is the file open under a card (cardFiles), for its home and visit. The figures come from that view, the usage
+// reading on show and its sum (matrix.ts usageOnShow, usageSums, unusedCount: usagerow.ts usageSummary), Harnesses' counts
+// (harnesspage.ts tally, pluginstatus.ts pluginsInstalled) and the update state (updateview.ts updateLine). While a home's first
+// reading runs (matrix.ts firstReadingRuns) every place a reading fills is drawn at its final size, so nothing moves when it
+// lands. The Library opens through matrix.ts openKind. Not here: the empty states every page shares (pages.ts noToolsLead,
+// notRead, previewReason) and first setup's question (firstsetup.ts setupLead).
 import { absentKinds, collectUsage, homeTools, loadHome, noToolManaged, practiceNoteOpen, realHomeName, rerender, setPracticeNote } from './app.ts';
 import { acting, showPage, state, syncNow, whyReadOnly, type PageKind } from './app.ts';
 import { brandMark } from './brand.ts';
@@ -60,16 +60,15 @@ function leadSentence(home: HomeView): string {
 }
 
 /**
- * The lead's next step, only where it can be taken: with two tools or more, turn something on; with one tool there is nothing to
- * keep in step, so it says how a second one joins. Nothing is found only where no card counts anything (a plugin's items are rows
- * too: pluginrows.ts rowCount).
+ * The lead's next step, only where the page can't show it: with one tool there is nothing to keep in step, so it says how a
+ * second one joins; with two tools or more the cards below are the step. Nothing is found only where no card counts anything (a
+ * plugin's items are rows too: pluginrows.ts rowCount).
  */
 function nextStep(home: HomeView): string {
   if (!heldKinds(home).some(kind => rowCount(home, kind))) return ' Nothing found in this home yet.';
   // A tool left out is named under the tools table, with where its switch is.
-  if (homeTools().length === 1) return home.sync.present.length > 1 ? ''
-    : ' When a second tool is installed, or its folder appears here, Central Knot finds it on its own; then manage what you want the same in both.';
-  return !whyReadOnly(home) ? ' Open one below and turn on what you want the same in every tool.' : '';
+  return homeTools().length === 1 && home.sync.present.length < 2
+    ? ' When a second tool is installed, or its folder appears here, Central Knot finds it on its own; then manage what you want the same in both.' : '';
 }
 
 /** The practice copy explains itself the first times it opens: what it is, that it is safe, and how to move to the real thing. */
@@ -141,8 +140,8 @@ const arrivalLines = (home: HomeView) => home.sync.arrived.map(arrival => {
  * way to Settings, which says where the old file is (settingspage.ts settingsReset); first setup (after the problems when a kind is stopped; its question, Resume, or the way into choosing copies:
  * firstsetup.ts setupLead); an update to install (updateview.ts updateLine); why the home can't be written (readOnlyLine); each
  * kind's problems, each said once (but the stop said above: matrix.ts problemsBesideStop); found items whose copies differ
- * (differLines); Automatic sync off; then each tool
- * that came under management by itself, until it is closed (arrivalLines).
+ * (differLines); Automatic sync off, but while the band offers Sync once (Yes with it off: app.ts switchSyncEverything), which
+ * says it alone; then each tool that came under management by itself, until it is closed (arrivalLines).
  */
 function needsYou(home: HomeView): HTMLElement | null {
   const empty = noToolManaged(), kinds = heldKinds(home), said = new Set<string>();
@@ -151,8 +150,9 @@ function needsYou(home: HomeView): HTMLElement | null {
     .map((problem, at) => line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', `${problem} `,
       link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind)))));
   const differ = empty ? [] : differLines(home, kinds);
-  const syncOff = empty || whyReadOnly(home) || home.syncOn ? null : line('overview-sync-off', 'circle-minus', 'tone-warning', 'Automatic sync is off: edits wait until you turn it on or ',
-    link('Sync once', 'overview-sync-now', () => void syncNow(), acting()), '.');
+  const syncOff = empty || whyReadOnly(home) || home.syncOn || state.outcome?.act?.id === 'outcome-sync-once' ? null
+    : line('overview-sync-off', 'circle-minus', 'tone-warning', 'Automatic sync is off: edits wait until you turn it on or ',
+      link('Sync once', 'overview-sync-now', () => void syncNow(), acting()), '.');
   const setup = empty ? null : setupLead(home);
   const setupAfterStop = asksNow(home) === 'question' && kinds.some(kind => home[kind].gate.state === 'stopped');
   const reset = home.settingsUnread ? line('overview-settings-kept', 'circle-alert', 'tone-warning', `${settingsReset} `, link('Open Settings', 'overview-settings-kept-open', () => showPage('settings'))) : null;
@@ -163,10 +163,10 @@ function needsYou(home: HomeView): HTMLElement | null {
 
 // ---------- A card per kind ----------
 
-/** How many of a kind were used in USAGE_DAYS: "…" while the first reading runs, "can't say" where no row has a figure (KindUsage figured). */
+/** How many of a kind were used in USAGE_DAYS: "…" while the first reading runs, nothing where no row has a figure (KindUsage figured). */
 function usedWords(total: number, sum: KindUsage | undefined): string {
-  if (!total || (!sum && !firstReadingRuns())) return '';
-  return `Used in the last ${USAGE_DAYS} days: ${!sum ? '…' : sum.figured ? sum.used.length : 'can’t say'}`;
+  if (!total || (!sum && !firstReadingRuns()) || (sum && !sum.figured)) return '';
+  return `Used in the last ${USAGE_DAYS} days: ${sum ? sum.used.length : '…'}`;
 }
 
 /**
@@ -182,19 +182,17 @@ type TopRow = ReturnType<typeof topRows>[number];
 
 /**
  * What the usage reading says of a kind: how many were used (usedWords), with Most used at that line's end where there are any,
- * a link to the Library in that order (its kept Sort left as it was); then either why no tool can tell or the three most used
- * (`top`), each a link to its row, its name cut at its end only where the count leaves no room, its hover saying where it goes,
- * then its file mark (topRows: its file opens under the card, cardFiles). Its four lines' room is held by
- * style.css (.kind-card-usage), so the card is as high before a reading lands as after.
+ * a link to the Library in that order (its kept Sort left as it was); then the three most used (`top`), each a link to its row,
+ * its name cut at its end only where the count leaves no room, its hover saying where it goes, then its file mark (topRows: its
+ * file opens under the card, cardFiles). Its four lines' room is held by style.css (.kind-card-usage), so the card is as high
+ * before a reading lands as after.
  */
 function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, top: TopRow[]) {
   const used = usedWords(total, sum);
-  const cant = total && sum && !sum.figured ? 'No tool that has them on can tell.' : null;
   const sorted = top.length ? h('button.kind-card-link.kind-card-sorted', { type: 'button', id: `overview-${kind}-most-used`, title: 'Opens the Library sorted by most used',
     onclick: () => openKind(kind, { order: 'most-used' }) }, 'Most used', icon('arrow-right', 12)) : null;
   return h('div.kind-card-usage', { id: `overview-${kind}-usage` },
     used ? h('p.kind-card-line', {}, used, sorted) : null,
-    cant ? h('p.kind-card-line', {}, cant) : null,
     top.map((each, at) => h('p.kind-card-top-row', {},
       h('span.kind-card-top-item', {}, h('button.kind-card-link.kind-card-top-name', { type: 'button', id: `overview-${kind}-top-${at}`,
         title: `${each.name}: open its row in the Library`, onclick: () => openKind(kind, { key: each.key }) }, each.name),
@@ -349,8 +347,5 @@ export function overviewPage() {
       empty ? null : usageStrip(kinds),
       empty ? null : toolsTable(home),
       h('div.overview-more', {},
-        absent.length && !empty ? line('overview-absent', 'info', 'tone-muted', `No tool here holds ${orList(absent.map(kind => kindNames[kind]))}.`) : null,
-        // Automatic sync's state is the status bar's; what it did is History's.
-        line('overview-kept', 'history', 'tone-muted', 'Every change Central Knot makes in your tools is kept in ', link('History', 'overview-history', () => showPage('history')),
-          ', with Undo where it can be undone.'))));
+        absent.length && !empty ? line('overview-absent', 'info', 'tone-muted', `No tool here holds ${orList(absent.map(kind => kindNames[kind]))}.`) : null)));
 }

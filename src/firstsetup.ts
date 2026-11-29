@@ -49,8 +49,11 @@ export function setupLead(home: HomeView): HTMLElement | null {
       : button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough }));
 }
 
-/** What the question's (?) says: where Yes puts each item, and what its one Undo covers, a chosen copy only where one may be chosen. */
-const yesInfo = (choosing: boolean) => `Each item goes to the tools that lack it and can take it. ${oneUndoCovers('Undo', choosing)}`;
+/**
+ * What the question's (?) says: where Yes puts what it adds ("It" for one, as the question says "the 1 item"), and what its one
+ * Undo covers, a chosen copy only where one may be chosen.
+ */
+const yesInfo = (takes: number, choosing: boolean) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it. ${oneUndoCovers('Undo', choosing)}`;
 
 /**
  * The question, one line: what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row new to Central
@@ -71,7 +74,7 @@ function question(home: HomeView) {
   const waits = stopped.length ? `Found ${andList(stopped)} wait until their record can be used.` : '';
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
-    h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(choosing > 0))),
+    h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0))),
     waits ? h('p.setup-text', {}, waits) : null,
     h('div.setup-actions', {},
       button({ variant: 'primary', label: 'Synchronize everything', id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),

@@ -9381,7 +9381,6 @@ async function syncEverythingFlow() {
   same('closing the band gives each take-in line its own Undo', await a.all('.setting-added .setting-message', 'e.textContent'),
     ['Added skill notes from Claude Code.Undo', 'Added skill fresh from Claude Code.Undo', 'Added MCP server files from Codex.Undo']);
   await a.click('#nav-overview');
-  same('the Overview’s foot is one sentence, where every change is kept: Automatic sync is the status bar’s to say', (await a.text('#overview-kept'))?.trim(), 'Every change Central Knot makes in your tools is kept in History, with Undo where it can be undone.');
   await openKind(a, 'skills');
   same('on the Library’s skills notes and fresh are On and review stays found', await sectionsNow(a, 'skills'), [['on', ['fresh', 'notes']], ['found', ['review']]]);
   same('the Found heading’s live line counts what waits for a choice',
@@ -9515,7 +9514,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('with Automatic sync off, the band shows its second sentence and Undo without reloads, and no dead added line or Undo shows',
     [await uBand(), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Nothing added yet: Automatic sync is off.', 'Undo', twoHelp, false, false], [], []]);
+    [['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -9527,7 +9526,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('turning it on again when already on shows no band Undo',
     [uRecord().syncEverything, await b.text('[data-outcome] .band-text'), await b.exists('#outcome-undo')],
-    [true, 'Synchronize everything is on. Nothing added yet: Automatic sync is off.', false]);
+    [true, 'Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', false]);
   if (b.inspect) {
     for (const name of ['s1', 's2', 's3', 's4']) settleOld([skill(uCodex, name, text(name, `Skill ${name}.`)), join(uCodex, `${name}/SKILL.md`)]);
     const menu = await mainHelpers(b.inspect);
@@ -10140,6 +10139,12 @@ async function firstSetupFlow() {
     const covers = selector => { const box = document.querySelector(selector).getBoundingClientRect(); return card.left < box.right && box.left < card.right && card.top < box.bottom && box.top < card.bottom; };
     return [scroll.offsetWidth > scroll.clientWidth && card.right + 8 <= scroll.getBoundingClientRect().left + scroll.clientWidth, covers('.setup-actions'), covers('#setup-undo-note')]; })()`), [true, false, false]);
   await a.click('#setup-question-info');
+  // The question's card has the edges of the cards' row under it: the left and right edges' distances from the row's.
+  const spansCards = () => a.run(`(() => { const card = document.querySelector('#setup-question').getBoundingClientRect(), row = document.querySelector('.kind-cards').getBoundingClientRect();
+    return [Math.round(card.left - row.left), Math.round(card.right - row.right)]; })()`);
+  same('at 860, the question’s card is as wide as the cards’ row under it', await spansCards(), [0, 0]);
+  await sizeTo(a, 1316, 819);
+  same('at 1316, the question’s card is as wide as the cards’ row under it', await spansCards(), [0, 0]);
   await fullSize(a);
   await a.shot('setup-question');
   await shotAt(a, '01-card-860-light', SMALLEST, 'light');
@@ -10292,7 +10297,7 @@ async function firstSetupFlow() {
   await d.click('#setup-yes');
   same('Yes with Automatic sync off: the band says when items are added and offers Sync once, the switch-on’s Undo beside it; nothing is written yet',
     [await d.text('[data-outcome] .band-text'), await d.all('[data-outcome] .band-actions button', 'e.id + " " + e.textContent'), existsSync(join(third.codex, 'notes'))],
-    ['Synchronize everything is on. Nothing added yet: Automatic sync is off.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
+    ['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
   await shotAt(d, '06-after-yes-sync-off-860-light', SMALLEST, 'light');
   // The Overview's result is a band above its cards, which stays until acted on or closed: past the header's 8 seconds.
   await wait(10000);
