@@ -1,17 +1,19 @@
 // A tool's Manage switch, on its card on the Harnesses list, and what both it and History's Manage entries (historypage.ts
-// managingRow) share: the switch (with one Managed (?) card on the first managed tool); the question before a tool left out is
-// managed again (askManage, manageQuestion, joiningWords; a card's single named item opens the tool's own copy and Central
-// Knot's version, in one panel under its card's row, via manageCardFile and filepanel.ts); the click (manageTool); and the band after a click (doneWords). The engine
-// is toolchoice.ts: chooseTools turns it, and what turning a left-out tool on would do there is its whatJoiningDoes, read for
-// the question (main.ts `tools:joining`, a look and no pass) and again for the click, which turns nothing and asks again where
-// that changed. The band says what the pass after the click did (main.ts `tools:manage`, `did`). Cards are harnesspage.ts's.
+// managingRow) share: the switch; the question before a tool left out is managed again (askManage, manageQuestion, joiningWords;
+// a card's single named item opens the tool's own copy and Central Knot's version, by its mark or the words before it (named),
+// in one panel under its card's row, via manageCardFile and filepanel.ts); the click (manageTool); and the band after a click
+// (doneWords). The engine is toolchoice.ts: chooseTools turns it, and what turning a left-out tool on would do there is its
+// whatJoiningDoes, read for the question (main.ts `tools:joining`, a look and no pass) and again for the click, which turns
+// nothing and asks again where that changed. The band says what the pass after the click did (main.ts `tools:manage`, `did`).
+// Cards are harnesspage.ts's.
 import { acting, busy, clickResumes, focusWhenDone, putHistory, rerender, setHome, state, tell } from './app.ts';
-import { button, h, infoMark, toggle, type Child } from './dom.ts';
+import { button, h, infoMark, scrollIntoBox, toggle, type Child } from './dom.ts';
 import { itemFile, leftOutFile, pagePlace, placePanel } from './filepanel.ts';
+import type { ItemKind } from './library.ts';
 import { plural } from './model.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import type { DestinationResult, HarnessId, HomeView, JoinCounts, JoinItem } from './types.ts';
-import { andList, kindNames, toolNames as names } from './words.ts';
+import { andList, kindNames, kindNouns, toolNames as names } from './words.ts';
 
 /**
  * Why no switch can be turned in this home, if so: preview only, or its record stops every write. Said
@@ -25,17 +27,16 @@ export function manageLocked(home: HomeView): string | undefined {
 }
 
 /**
- * The switch and its status for an installed tool's card: Managed (with one `(?)` card on the first managed card) or Not
+ * The switch and its status for an installed tool's card: Managed (its switch's hover says what turning it off does) or Not
  * managed (with its own `(?)` card explaining why no rows show and that the switch asks first, in the card via askManage).
  * Every switch keeps its tool-named accessible label even when locked; the lock's reason comes from toggle's whyOff (title
  * and aria-description), with no card or question.
  */
-export function manageRow(home: HomeView, tool: HarnessId, showInfo = false, fileMarks?: QuestionMarks): HTMLElement {
+export function manageRow(home: HomeView, tool: HarnessId, fileMarks?: QuestionMarks): HTMLElement {
   const on = home.sync.managed.includes(tool), why = manageLocked(home), name = names[tool];
   const label = on ? `Manage ${name}: on. Click to leave ${name} out: Central Knot then writes nothing there until you turn it on again. Its copies stay, and every item stays as it is.`
     : `Manage ${name}: off. ${leftOutInfo(name)}`;
-  const mark = why ? null : on ? (showInfo ? infoMark('manage-info', 'Managed', MANAGE_INFO) : null)
-    : infoMark(`manage-${tool}-info`, `${name} left out`, leftOutInfo(name));
+  const mark = why || on ? null : infoMark(`manage-${tool}-info`, `${name} left out`, leftOutInfo(name));
   return h('div.harness-manage', {},
     h('span.harness-manage-head', mark ? { 'data-info-block': true } : {},
       toggle({ on, label, id: `manage-${tool}`, disabled: why ?? acting(), onchange: next => void (next ? askManage(tool, CARD) : manageTool(tool, false, home.home)) }),
@@ -44,8 +45,6 @@ export function manageRow(home: HomeView, tool: HarnessId, showInfo = false, fil
     on ? null : manageQuestion(home, tool, CARD, fileMarks));
 }
 
-/** Said behind Managed (?) on the first managed card. */
-const MANAGE_INFO = 'Turning a tool off keeps its copies. Central Knot stops writing to it until you turn it on again.';
 /** Said behind Not managed (?) and on its switch hover for a left-out tool: that it is out of sync (so no rows), and that the switch asks first. */
 const leftOutInfo = (name: string) => `Central Knot leaves ${name} out of sync. Its switch asks before managing it again.`;
 /** With Automatic sync off, what brings a tool turned on into line (a click's pass is about its own item: librarypass.ts PassOptions only). */
@@ -74,6 +73,12 @@ const openQuestion = (home: HomeView, tool: HarnessId, at: string) =>
  * left-out tool's copy has a mark of its own (filepanel.ts leftOutFile). Its open file goes with a new question and a Manage click.
  */
 const manageFiles = pagePlace('harnesses', { storedOnly: true });
+// The asking card's heading stays in sight: the panel comes in as far as it fits, then the card's top wins, 12 px below the
+// list's top edge.
+manageFiles.reveal = () => requestAnimationFrame(() => {
+  document.getElementById('file-panel-harnesses')?.scrollIntoView({ block: 'nearest' });
+  scrollIntoBox(document.querySelector('.harness-card.file-anchored'), 'nearest', 12);
+});
 const letFileGo = () => { manageFiles.view.openFile = undefined; };
 /** A question's file marks, after the names they open: the tool's own copy (where it has one), and Central Knot's version. */
 type QuestionMarks = { copy?: HTMLElement; version?: HTMLElement };
@@ -169,14 +174,19 @@ function joiningWords(home: HomeView, tool: HarnessId, { counts, plugins }: Fore
   const n = names[tool], { written, kept, removed, found, takenIn, unread } = counts;
   const restore = (them: boolean) => (onHistory ? ` (${them ? 'they' : 'it'} can be restored here)` : '');
   const one = namedItem(counts), any = !!(one || kept || written || removed);
+  // What it keeps, by kind: "other" only for a kind it named or counted an item of before.
+  const before = new Set(counts.changing.map(item => item.kind));
+  const keeps = (Object.entries(found) as [ItemKind, number][]).map(([kind, count]) => {
+    const nouns = kindNouns[pageOfPart[kind]], other = before.has(kind) ? 'other ' : '';
+    return plural(count, `${other}${nouns.one}`, `${other}${nouns.many}`);
+  });
   const rest = [
     !one && kept ? `Saves ${kept} of ${n}’s copies as ${kept === 1 ? 'a version' : 'versions'}${restore(kept > 1)}.` : '',
     !one && written ? `Writes Central Knot’s version of ${plural(written, 'item')} in ${n}.` : '',
     !one && removed ? `Removes ${n}’s ${removed === 1 ? 'copy of 1 item that is off' : `copies of ${removed} items that are off`}.` : '',
     any || unread.length ? '' : `Changes no item in ${n}.`,
     takenIn ? `Takes ${takenIn} of ${n}’s items into the Library (Synchronize everything is on).` : '',
-    // "Other" only after an item named or counted before it.
-    found ? `${n} keeps ${plural(found, any || takenIn ? 'other item' : 'item')} as its own.` : '',
+    keeps.length ? `${n} keeps ${andList(keeps)} as its own.` : '',
     unread.length ? `${n}’s ${andList(unread.map(kind => kindNames[pageOfPart[kind]]))} couldn’t be read, so what it does to them isn’t known.` : '',
     plugins ? `${n} also gets each plugin that is on and not kept out of it.` : '', home.syncOn ? '' : SYNC_OFF,
   ].filter(Boolean).join(' ');
@@ -184,18 +194,27 @@ function joiningWords(home: HomeView, tool: HarnessId, { counts, plugins }: Fore
 }
 /**
  * What it does to the one item it changes in tool `n`, by the name its plan gave (JoinCounts changing), one copy saved at most;
- * each mark after what it opens (`copy`: the tool's, `version`: Central Knot's). A copy written over that Central Knot keeps
- * already is said where its mark is (on History no mark is drawn: it says the write).
+ * each mark after the words naming what it opens (`copy`: the tool's, `version`: Central Knot's), which open it too (named). A
+ * copy written over that Central Knot keeps already is said where its mark is (on History no mark is drawn: it says the write).
  */
 function oneChange(n: string, { name, does, saves }: JoinItem, restore: string, { copy, version }: QuestionMarks = {}): Child[] {
-  const saved = [`Saves ${n}’s copy of ${name}`, copy ?? null, ` as a version${restore}`];
-  // A mark before a sentence's full stop keeps the word and the stop with it.
-  const last = (word: string, mark?: HTMLElement) => (mark ? h('span.manage-question-mark', {}, word, mark, '.') : `${word}.`);
-  if (does === 'write') return saves ? [...saved, `, then replaces it in ${n} with Central Knot’s `, last('version', version)]
-    : [`Writes Central Knot’s ${name}`, version ?? null, ...(copy ? [` over ${n}’s `, last('copy', copy)] : [` in ${n}.`])];
-  if (does === 'remove') return saves ? [...saved, `, then removes it: ${name}`, version ?? null, ' is off.']
-    : copy ? [`Removes ${n}’s copy of ${name}`, copy, `: ${name}`, version ?? null, ' is off.'] : [`Removes ${name}`, version ?? null, ` from ${n}: it is off.`];
+  const saved = ['Saves ', named(`${n}’s copy of ${name}`, copy), ` as a version${restore}`];
+  if (does === 'write') return saves ? [...saved, `, then replaces it in ${n} with `, named('Central Knot’s version', version, '.')]
+    : ['Writes ', named(`Central Knot’s ${name}`, version), ...(copy ? [' over ', named(`${n}’s copy`, copy, '.')] : [` in ${n}.`])];
+  if (does === 'remove') return saves ? [...saved, ', then removes it: ', named(name, version), ' is off.']
+    : copy ? ['Removes ', named(`${n}’s copy of ${name}`, copy), ': ', named(name, version), ' is off.'] : ['Removes ', named(name, version), ` from ${n}: it is off.`];
   return [...saved, '.'];
+}
+/**
+ * `words` and the file `mark` after them as one target: a click on the words presses the mark, which stays the one control (as
+ * with a label, its keyboard use and the accessible text are unchanged). Before a full stop (`stop`), the words, the mark and
+ * the stop keep to one line, the stop outside the target: only short words end a sentence here (Central Knot’s version,
+ * <tool>’s copy), while an item's name, which can be long, never does. With no mark, the words alone.
+ */
+function named(words: string, mark?: HTMLElement, stop = ''): Child {
+  if (!mark) return `${words}${stop}`;
+  const target = h('span.manage-question-named', { onclick: (event: MouseEvent) => { if (!mark.contains(event.target as Node)) mark.click(); } }, words, mark);
+  return stop ? h('span.manage-question-mark', {}, target, stop) : target;
 }
 
 /**
