@@ -3215,7 +3215,7 @@ if (wanted('overview')) {
   renameSync(join(HOME, '.claude/projects-away'), join(HOME, '.claude/projects'));
   renameSync(join(HOME, '.pi/agent/sessions-away'), join(HOME, '.pi/agent/sessions'));
   await a.click('#overview-collect-usage');
-  await must(`/Used in the last/.test(document.querySelector('#overview-mcp-usage')?.textContent ?? '') && /Usage collected/.test(document.querySelector('#overview-usage .overview-usage-text:not(.band-unshown)')?.textContent ?? '')`, 30000, 'the history back');
+  await must(`/Used in 30 days/.test(document.querySelector('#overview-mcp-usage')?.textContent ?? '') && /Usage collected/.test(document.querySelector('#overview-usage .overview-usage-text:not(.band-unshown)')?.textContent ?? '')`, 30000, 'the history back');
   // A problem waiting: Copilot CLI's MCP file can't be read; and Claude Code's own record of its plugins can't either.
   writeFileSync(join(HOME, '.copilot/mcp-config.json'), '{ "mcpServers": { "github": ');
   const installed = join(HOME, '.claude/plugins/installed_plugins.json'), installedText = readFileSync(installed, 'utf8');

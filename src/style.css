@@ -262,7 +262,7 @@ ul { list-style: none; }
 .result-reloads > .result-copies { display: contents; }
 .result-reloads .btn.micro, .reload-list .btn.micro { height: 20px; padding: 0 7px; font-size: 11.5px; line-height: 16px; }
 .reload-chip { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; background: color-mix(in oklab, var(--ink) 7%, transparent); color: var(--ink-soft); font-size: 11.5px; line-height: 16px; white-space: nowrap; }
-.inline-link.reload-more { flex: none; color: var(--accent-ink); font-size: 11.5px; line-height: 16px; white-space: nowrap; }
+.inline-link.reload-more { flex: none; font-size: 11.5px; line-height: 16px; white-space: nowrap; }
 .btn.is-copied { border-color: var(--success); color: var(--success); }
 .header-result:not(.result-whole):has(.result-reloads, .band-profile) { gap: 1px; }
 .header-result:not(.result-whole):has(.result-reloads, .band-profile) :is(.band-done > .band-text, .toolbar-result-text) { -webkit-line-clamp: 1; }
@@ -458,7 +458,7 @@ ul { list-style: none; }
 .text-action.text-danger-quiet { color: var(--ink-soft); }
 .text-action.text-danger-quiet:hover, .text-action.text-danger-quiet:focus-visible { color: var(--danger); }
 .text-action:disabled { color: var(--ink-faint); cursor: default; background: none; }
-.inline-link { all: unset; cursor: pointer; color: var(--accent); }
+.inline-link { all: unset; cursor: pointer; color: var(--accent-ink); }
 .inline-link:hover { text-decoration: underline; }
 .inline-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .band-dismiss { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--ink-faint); cursor: pointer; }
@@ -727,10 +727,14 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-row.open:not(.ov-file-anchored) .ov-name-fit > .ov-name-main { height: 28px; }
 .ov-row.open:not(.ov-file-anchored) .ov-name-fit > .row-tag { flex: 0 1 auto; line-height: 18px; white-space: normal; }
 .row-open { display: grid; place-items: center; width: 18px; height: 18px; margin-left: -6px; flex: none; border: 0; background: none; border-radius: 4px; cursor: pointer; color: inherit; }
-.row-open:hover, .row-file-btn:hover, .file-tab:hover { background: var(--press); color: var(--ink); }
-/* Open file mark right after a skill's name (filepanel.ts fileButton). */
-.row-file-btn { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; margin-left: -4px; padding: 0; border: 1px solid var(--cell-line); border-radius: 5px; background: var(--surface); box-shadow: var(--lift); color: var(--ink-soft); cursor: pointer; }
-.row-file-btn[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); border-color: color-mix(in oklab, var(--accent) 42%, transparent); color: var(--accent-ink); }
+.row-open:hover, .file-tab:hover { background: var(--press); color: var(--ink); }
+/*
+ * Open file mark right after a skill's name (filepanel.ts fileButton). Drawn in the action colour every link has, in an accent
+ * edge, so it reads as a button and not as the grey brand squares beside it; pressed (its file open), filled with a solid edge.
+ */
+.row-file-btn { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; margin-left: -4px; padding: 0; border: 1px solid color-mix(in oklab, var(--accent-ink) 55%, transparent); border-radius: 5px; background: var(--surface); box-shadow: var(--lift); color: var(--accent-ink); cursor: pointer; }
+.row-file-btn:hover { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); }
+.row-file-btn[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); border-color: var(--accent); color: var(--accent-ink); }
 .row-tag { flex: none; font-size: 11.5px; color: var(--ink); white-space: nowrap; }
 .ov-managed { display: flex; justify-content: center; }
 .ov-cell { position: relative; display: flex; justify-content: center; align-items: center; gap: 6px; }
@@ -948,6 +952,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .compare-choice { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; border-bottom: 1px solid var(--line); }
 .compare-choice:last-child { border-bottom: 0; }
 .compare-choice > .row-file-btn { grid-column: mark; justify-self: start; margin: calc(var(--row-top) - 3px) 10px 0 10px; }
+/* Its word (matrix.ts cardMark: Open, or Close while its copy is open) follows the glyph, as high as the mark alone; icon-only in a narrow list. */
+.compare-choice > .row-file-btn:has(.row-file-word) { width: auto; grid-auto-flow: column; gap: 4px; padding: 0 7px 0 5px; font: 500 11.5px/1 var(--sans); }
+@container compare (width < 560px) { .row-file-word { display: none; } }
 .compare-choice > .version { grid-column: who / -1; column-gap: 20px; padding-left: 0; border-bottom: 0; }
 .text-action.compare-read { grid-area: read; justify-self: start; margin: 8px 0 0 -6px; font-size: 12.5px; }
 .compare-block > .details-file-only { grid-area: copies; min-width: 0; margin-top: 8px; }
@@ -1152,7 +1159,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .overview-update-text > .btn { height: auto; padding: 0 2px; }
 /*
  * The kind cards share the content width in equal columns, one per card (two or three, data-count), once each has room for
- * its usage lines whole; in narrower content they stack in one column, each card with its usage beside its counts.
+ * its usage lines whole: from 780 px of content, where a card's inside is about 200 px and "Used in 30 days: 12" with
+ * Most used → at its end needs about 190 (so at 860 with the sidebar a rail, 804 px of content, the three stand side by side);
+ * in narrower content they stack in one column, each card with its usage beside its counts.
  */
 /* A card's file panel (overview.ts kindCards) spans the row after its card: dense, the cards after it fill the row it left. */
 .kind-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row dense; gap: 12px; }
@@ -1160,7 +1169,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .kind-cards[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .kind-cards[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
 .kind-card { position: relative; display: flex; flex-direction: column; align-items: stretch; padding-bottom: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); text-align: left; }
-@container content (width < 900px) {
+@container content (width < 780px) {
   .kind-cards, .kind-cards[data-count="2"] { grid-template-columns: minmax(0, 1fr); }
   .kind-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 }
@@ -2633,7 +2642,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .repo-side-note > svg { flex: none; align-self: flex-start; margin-top: 2px; }
 .repo-activity { color: var(--ink); }
 .repo-activity-part { white-space: nowrap; }
-.repo-stuck-count { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--ink-soft); text-transform: none; letter-spacing: 0; }
+.repo-stuck-count, .repo-push-waits { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--ink-soft); text-transform: none; letter-spacing: 0; }
 .repo-stale { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .repo-stale > svg { flex: none; align-self: flex-start; margin-top: 2px; }
 /* The state line takes focus only so a keyboard user keeps their place; it isn't a control, so it doesn't look like one. */
@@ -2753,7 +2762,6 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
    rows' above (past a switch's 32px and its gap) and the only thing on it that acts; its heading wraps its notes at 860;
    "Show 10 more"; the reading's line under "Nothing matches". */
 .ov-row.ov-catalog-row { grid-template-columns: minmax(0, 1fr); padding: 0 8px 0 60px; cursor: default; }
-.ov-catalog-row .ov-name-text { color: var(--accent); }
 .ov-more { padding: 6px 8px 6px 52px; box-shadow: inset 0 -1px 0 var(--line); }
 .catalog-head .ov-section-label { flex-wrap: wrap; row-gap: 2px; }
 .catalog-none { margin: 0; padding: 10px 16px; font-size: 12px; color: var(--ink-soft); }

@@ -103,6 +103,19 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
   }
 });
 
+test('while the first usage reading runs, a kind’s card holds its usage line in its short words, the figure still to come', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-used-');
+  try {
+    state.page = 'overview';
+    state.home = await homeWithNotes(base);
+    state.usage = { state: 'reading', gen: 0 };
+    draw();
+    assert.equal(textOf(findById(rendered, 'overview-skills-usage')), 'Used in 30 days: …');
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 test('Yes with Automatic sync off: the band’s Sync once is the only one, and no lead stands above what needs doing; that band said on Settings, or closed, leaves the Overview’s own', async () => {
   const base = await mkdtemp('/tmp/ck-overview-yes-');
   try {
@@ -176,6 +189,18 @@ test('Choose copies on the Overview: the walkthrough takes the line’s place, a
   // The last chosen: the draw after its click ends the walk, and what it finished still moves the focus.
   await choose('walk-use-skills-tidy-codex-cli');
   assert.deepEqual([band(), findById(rendered, 'setup-choosing'), focused()], [undefined, undefined, 'nav-overview']);
+}));
+
+test('Choose copies on the Overview: a card’s mark says in a word what a press does, Open, then Close while its copy is open in the question, and Open once it is closed', () => onCopies(async () => {
+  press('setup-choose');
+  const mark = () => findById(band(), 'file-skills-review-walk-codex-cli');
+  assert.deepEqual([textOf(mark()), mark()?.attrs['aria-pressed']], ['Open', 'false']);
+  mark()!.click();
+  await settle();
+  assert.deepEqual([textOf(mark()), mark()?.attrs['aria-pressed']], ['Close', 'true']);
+  mark()!.click();
+  await settle();
+  assert.deepEqual([textOf(mark()), mark()?.attrs['aria-pressed']], ['Open', 'false']);
 }));
 
 test('Choose copies, Skip, then the last chosen: the walk ends, the line counts the skipped item, and its Choose copies has the focus', () => onCopies(async () => {
