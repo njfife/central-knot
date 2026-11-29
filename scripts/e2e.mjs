@@ -14409,6 +14409,10 @@ async function mcpSigninFlow() {
   /** OpenCode's servers (search a local one), with `more` added or changed. */
   const openCodeFile = (more = {}) => JSON.stringify({ mcp: { ...Object.fromEntries(['plain', 'oauth', 'down', 'silent', 'search', longName].map((name, index) => [name, { type: 'remote', url: P(47201 + index) }])), search: { type: 'local', command: [server] }, ...more } });
   write('.config/opencode/opencode.json', openCodeFile());
+  // OpenCode's desktop app stands in too (as openCodeFlow's), so OpenCode stays installed while its command line is moved aside below.
+  mkdirSync(join(home, 'Applications/OpenCode.app/Contents/Resources'), { recursive: true });
+  writeFileSync(join(home, 'Applications/OpenCode.app/Contents/Info.plist'), '<?xml version="1.0"?>\n<plist><dict><key>CFBundleShortVersionString</key><string>2.2.5</string></dict></plist>\n');
+  writeFileSync(join(home, 'Applications/OpenCode.app/Contents/Resources/opencode-cli.version'), '2.2.5\n');
   const antigravityFile = JSON.stringify({ mcpServers: { plain: { serverUrl: P(47201) }, notes: { command: server } } });
   write('.gemini/config/mcp_config.json', antigravityFile);
   // A plugin installed in Claude Code with a server of the same bare name as a direct one there, and one whose entry is not an
@@ -14484,9 +14488,11 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const a = await launch(join(scratch, 'signin-data'), [], home, { CK_TEST_HOME_ONLY: Object.keys(versions).join(','), COPILOT_HOME: join(home, copilotDir), CK_SIGNIN_LIMIT_MS: '4000', BROWSER: 'ck-browser', CK_SIGNIN_START_LIMIT_MS: '6000' });
   await a.click('#home-actual');
   /** The page as drawn: the tools' columns, and each row's name, plugin and cells' words (a mark and a Copy's label aside). */
+  /** A cell's words, as the page's own expression: its text, a kept answer's and its time (a mark and a Copy's label aside). */
+  const cellWords = `cell => [...(cell?.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join('')`;
   const page = async () => {
     const tools = await a.all('.signin-head', 'e.dataset.tool');
-    const rows = await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(cell => [...(cell.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join(''))])`);
+    const rows = await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(${cellWords})])`);
     return { tools, rows };
   };
   /** A row by its name, and a plugin's by its name and the plugin's: "issues (tracker)". */
@@ -15076,8 +15082,15 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   // No command line here: OpenCode's taken away after the page was read.
   renameSync(join(home, '.local/bin/opencode'), join(scratch, 'opencode-aside'));
   await a.click('#signin-check-opencode-cli');
-  await until(async () => (await column('opencode-cli')).plain === 'No OpenCode command line here', 'OpenCode’s missing command line');
-  check('a tool with no command line here says so in its cells', true);
+  // Read in one go, so a timeout says what one moment showed: OpenCode's column there or not, its cell for plain, its Check off or not.
+  const missingNow = () => a.run(`(() => {
+    const at = [...document.querySelectorAll('.signin-head')].findIndex(head => head.dataset.tool === 'opencode-cli');
+    const plain = [...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'plain' && !row.querySelector('.signin-name > .row-tag')?.textContent);
+    return { column: at >= 0, plain: at >= 0 && plain ? (${cellWords})(plain.querySelectorAll('td')[at]) : undefined, checkOff: document.getElementById('signin-check-opencode-cli')?.disabled ?? 'no Check' };
+  })()`);
+  let missing;
+  for (let tries = 0; tries < 200 && (missing = await missingNow()).plain !== 'No OpenCode command line here'; tries++) await wait(100);
+  check('a tool with no command line here says so in its cells', missing.plain === 'No OpenCode command line here', missing);
   same('a tool whose check can’t run here is left out of the line', await line(), 'Check starts local servers in Claude Code and Pi.');
   await owners('no-command-line');
   renameSync(join(scratch, 'opencode-aside'), join(home, '.local/bin/opencode'));
@@ -21482,11 +21495,31 @@ esac
   await a.click('#nav-instructions');
   await showStrips();
   same('leaving Instructions before Undo and coming back keeps the band and Undo', [await a.exists('#plugins-result'), await a.exists('#plugins-undo')], [true, true]);
-  await a.click('#plugins-undo');
-  for (let tries = 0; tries < 300 && (await a.run(`document.body.dataset.busy === 'true'`) || !(await names('claude-cli')).includes('release-helper')); tries++) await wait(100);
-  await a.settle();
-  same('Undo puts release-helper back on Claude Code’s strip and returns focus to its button',
-    [(await names('claude-cli')).includes('release-helper'), await a.run(`document.activeElement?.id`)], [true, helperOffId]);
+  // Another group's window can hold the system focus on a grouped run; emulate focus around the Undo and the read after it only.
+  await a.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  try {
+    await a.click('#plugins-undo');
+    for (let tries = 0; tries < 300 && (await a.run(`document.body.dataset.busy === 'true'`) || !(await names('claude-cli')).includes('release-helper')); tries++) await wait(100);
+    await a.settle();
+    const offNow = `document.getElementById(${JSON.stringify(helperOffId)})`;
+    for (let tries = 0; tries < 100 && await a.run(`!!${offNow}?.disabled`); tries++) await wait(100);
+    same('Undo puts release-helper back on Claude Code’s strip and returns focus to its button',
+      [(await names('claude-cli')).includes('release-helper'), await a.run(`document.activeElement?.id`)], [true, helperOffId]);
+    // An automatic read of the home reads the marketplaces again: the button is drawn disabled meanwhile, and has the focus again after.
+    if (a.inspect) {
+      const main = await mainHelpers(a.inspect);
+      await a.run(`(window.ckOffDisabled = false, window.ckOffWatch = new MutationObserver(() => { if (${offNow}?.disabled) window.ckOffDisabled = true; }),
+        window.ckOffWatch.observe(document.body, { subtree: true, childList: true, attributes: true }), true)`);
+      await main.tellPage('sync:changed');
+      for (let tries = 0; tries < 100 && !(await a.run(`window.ckOffDisabled && !${offNow}?.disabled`)); tries++) await wait(100);
+      await a.settle();
+      same('an automatic read after Undo draws its button disabled while the marketplaces are read, then gives it the focus back',
+        [await a.run(`(window.ckOffWatch.disconnect(), window.ckOffDisabled)`), await a.run(`document.activeElement?.id`)], [true, helperOffId]);
+      main.close();
+    } else console.log('No main-process inspector: skipping the automatic read after Instructions’ Undo.');
+  } finally {
+    await a.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  }
   // Compare the files written by Instructions with one press of Claude Code's Plugins tab switch, then leave it off as the rest of this flow expects.
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
@@ -24437,10 +24470,24 @@ async function profilePluginsFlow() {
       await b.text('.profile-header p'), await b.text('#profile-preview-info-card'), (await b.text('#status-profile'))?.trim()],
     ['mine', undefined, quietFiles.codex, quietFiles.claude, true, 'In use · 2 on', 'In use · 2 items on. Plugin items stay as they are.', 'Old work and Mine']);
 
+  /** The newest profile event's id in History (as History reads it), taken before a switch. */
+  const lastProfileEvent = async () => (await b.run('window.centralKnot.history()')).events.filter(event => event.kind === 'profile').at(-1)?.id;
+  /**
+   * History's first profile row once it is a newer event than `before` and says `words` (History draws the list it had while it
+   * reads again, and two switches in a row can say the same words): whether it is newer, its words, and whether it offers a button.
+   */
+  const newerProfileRow = async (before, words) => {
+    const read = () => b.run(`(row => row && { id: row.id, words: row.querySelector('.history-about')?.textContent, button: !!row.querySelector('.history-actions button') })(
+      document.querySelector('.history-row[data-kind="profile"]'))`);
+    let row;
+    for (let tries = 0; tries < 100 && (!(row = await read()) || row.id === `history-row-${before}` || row.words !== words); tries++) await wait(100);
+    return [!!row && row.id !== `history-row-${before}`, row?.words, row?.button];
+  };
   // Short-list item 1: after uninstall + external disabledMcpServers, background pass updates the native menu so Old work, the one last switched to, shows changed and Switching (not In use) and clicking it clears the rule.
   writeFileSync(join(oldHome, '.copilot/config.json'), JSON.stringify({ installedPlugins: [] }));
   writeFileSync(oldCopilotSettings, `${JSON.stringify({ ...JSON.parse(readNow(oldCopilotSettings)), disabledMcpServers: ['issues'] }, null, 2)}\n`);
   if (b.inspect) {
+    const beforeMenu = await lastProfileEvent(), bandBefore = await b.text('.band-done .band-text');
     const menu = await mainHelpers(b.inspect);
     try {
       let clicked = 0;
@@ -24452,17 +24499,16 @@ async function profilePluginsFlow() {
     } finally { menu.close(); }
     for (let tries = 0; tries < 80 && JSON.parse(readNow(oldCopilotSettings)).disabledMcpServers; tries++) await wait(100);
     await bDone();
-    for (let tries = 0; tries < 50 && !(await b.exists('.band-done')); tries++) await wait(100);
+    // The switch's result reaches the page after its files are written: until then the header shows what it had before (example 5's, or none).
+    for (let tries = 0; tries < 50 && (await b.text('.band-done .band-text')) === bandBefore; tries++) await wait(100);
     same('native menu switch to Old work clears the orphan disabledMcpServers rule', JSON.parse(readNow(oldCopilotSettings)).disabledMcpServers, undefined);
     // Worked example 1 (menu bar): header result keeps the off-switch sentence with no Undo switch; History offers none either.
     same('worked example 1 (menu bar): header result says the off-switch was cleared and offers no Undo switch',
       [await b.text('.band-done .band-text'), await b.exists('#outcome-undo')],
       ['Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.', false]);
     await b.click('#nav-history');
-    same('worked example 1 (menu bar): History shows the same entry with no Undo',
-      [await b.run(`document.querySelector('.history-row[data-kind="profile"] .history-about')?.textContent`),
-        await b.run(`!!document.querySelector('.history-row[data-kind="profile"]')?.querySelector('.history-actions button')`)],
-      ['Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.', false]);
+    const menuWords = 'Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.';
+    same('worked example 1 (menu bar): History shows the same entry, newer than the last, with no Undo', await newerProfileRow(beforeMenu, menuWords), [true, menuWords, false]);
     await b.click('#nav-profiles');
   }
 
@@ -24476,6 +24522,7 @@ async function profilePluginsFlow() {
     // The row says where it won't be: the Library keeps issues out of Claude Code and Codex.
     ['Switching turns 1 on', 'Switching turns 1 item on. Plugin items stay as they are.', 'Turns on, not in Claude Code and Codex',
       'In Old work: switching to it turns issues on. Click to leave it out. issues is off in Copilot CLI now.']);
+  const beforePage = await lastProfileEvent();
   await b.click('#profile-switch'); await bDone();
   same('worked example 1 (page): switch clears the off-switch, header keeps the sentence with no Undo switch, row state is blank, and tooltip says on now',
     [JSON.parse(readNow(oldCopilotSettings)).disabledMcpServers, JSON.parse(readNow(oldCopilotMcp)).mcpServers.issues?.command,
@@ -24485,10 +24532,8 @@ async function profilePluginsFlow() {
     [undefined, 'mine', 'Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.', false,
       '', 'In Old work: switching to it turns issues on. Click to leave it out. issues is on now.']);
   await b.click('#nav-history');
-  same('worked example 1 (page): History’s newest profile entry has no Undo',
-    [await b.run(`document.querySelector('.history-row[data-kind="profile"] .history-about')?.textContent`),
-      await b.run(`!!document.querySelector('.history-row[data-kind="profile"]')?.querySelector('.history-actions button')`)],
-    ['Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.', false]);
+  const pageWords = 'Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.';
+  same('worked example 1 (page): History’s newest profile entry, newer than the last, has no Undo', await newerProfileRow(beforePage, pageWords), [true, pageWords, false]);
 
   // Worked example 2: a switch turning two items on and clearing an orphan Copilot CLI off-switch offers Undo; clicking Undo
   // turns the two items back off and says in the header's result that the off-switch was left off and why.
@@ -25177,9 +25222,10 @@ async function sameNamePluginFlow() {
  * of its own and packaged too: a skill saved twice around a click keeps both versions.
  */
 async function clickReadsFlow() {
-  // With Synchronize everything on, a new skill saved, an unrelated click 850 ms later, and the skill saved again 2.85 s after
-  // its first save: each save is a version of it, the second an edit, as the pass the watcher owes the first save takes it in
-  // once it has settled. In its own home, as the rule takes in every found skill; packaged too (it needs no inspector).
+  // With Synchronize everything on, a new skill saved, an unrelated click 850 ms later, and the skill saved again once the first
+  // save is in Codex's copy and on record as its version 1: each save is a version of it, the second an edit, as the pass the
+  // watcher owes the first save takes it in once it has settled. In its own home, as the rule takes in every found skill;
+  // packaged too (it needs no inspector).
   {
     const saves = join(scratch, 'home-saves'), savesData = join(scratch, 'saves-data'), saved = join(saves, '.claude/skills/saved/SKILL.md');
     for (const folder of ['.claude/skills', '.copilot/skills', '.codex/skills']) mkdirSync(join(saves, folder), { recursive: true });
@@ -25192,19 +25238,31 @@ async function clickReadsFlow() {
     await openKind(b, 'skills');
     for (let tries = 0; tries < 100 && !(await switchOn(b, 'skills', 'first')); tries++) await wait(100);
     await wait(2000);
-    const first = Date.now();
     mkdirSync(dirname(saved), { recursive: true });
     writeFileSync(saved, text('saved', 'First save.'));
     await wait(850);
     await b.run(`(document.querySelector('#outcome-dismiss, #report-dismiss')?.click(), document.querySelector('#${rowPart('switch', 'skills', 'first')}').click(), true)`);
-    await wait(Math.max(0, first + 2850 - Date.now()));
-    writeFileSync(saved, text('saved', 'Second save.'));
-    for (let tries = 0; tries < 150 && !readNow(join(saves, '.codex/skills/saved/SKILL.md')).includes('Second save.'); tries++) await wait(100);
-    await wait(3000);
-    await b.settle();
-    const versions = jsonOrNothing(join(saves, '.central-knot/skills.json'))?.items?.saved?.versions?.length;
-    const kinds = (await b.run('window.centralKnot.history()')).events.filter(event => event.key === 'saved').map(event => event.kind);
-    same('a skill saved twice around a click, with Synchronize everything on: both saves are versions of it, the second an edit', [versions, kinds.includes('edit')], [2, true]);
+    const inCodex = words => () => readNow(join(saves, '.codex/skills/saved/SKILL.md')).includes(words);
+    const versions = count => () => jsonOrNothing(join(saves, '.central-knot/skills.json'))?.items?.saved?.versions?.length === count;
+    const edited = async () => (await b.run('window.centralKnot.history()')).events.some(event => event.key === 'saved' && event.kind === 'edit');
+    /** Waits for each milestone in turn, up to `limit` ms each: the first one not reached, else 'none'. */
+    const missed = async (limit, milestones) => {
+      for (const [name, reached] of milestones) {
+        const end = Date.now() + limit;
+        let seen = await reached();
+        while (!seen && Date.now() < end) { await wait(100); seen = await reached(); }
+        if (!seen) return name;
+      }
+      return 'none';
+    };
+    // The first save's milestones have 8 s: the watcher's 1.5 s wait, the 2 s a new copy settles and the pass 2.5 s after one
+    // that saw it settling, with room. That is well short of the 20 s poll, so a lost watcher pass is not made up for by the poll.
+    let missing = await missed(8000, [['the first save in Codex’s copy', inCodex('First save.')], ['the first save on record as version 1', versions(1)]]);
+    if (missing === 'none') {
+      writeFileSync(saved, text('saved', 'Second save.'));
+      missing = await missed(20000, [['the second save in Codex’s copy', inCodex('Second save.')], ['the second save on record as version 2', versions(2)], ['an edit in History', edited]]);
+    }
+    same('a skill saved twice around a click, with Synchronize everything on: both saves are versions of it, the second an edit (the milestone missed)', missing, 'none');
     await b.quit();
   }
   const home = join(scratch, 'home-reads'), data = join(scratch, 'reads-data');

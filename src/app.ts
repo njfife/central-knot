@@ -210,11 +210,37 @@ export const unpin = () => { state.pinned = noPins(); };
 
 let render = () => {};
 export const setRenderer = (next: () => void) => { render = next; };
-/** Draws, then puts focus back on the control that had it, found by id and without scrolling to it: a control drawn again is a new element. */
+/** The place drawn, home included (places.ts placeDrawn, handed in by renderer.ts): where a waiting focus belongs. */
+let placeDrawn = () => '';
+export const setPlaceDrawn = (place: () => string) => { placeDrawn = place; };
+/**
+ * A control that was to have the focus but is drawn disabled for now (a strip's Turn off on Instructions while the marketplaces
+ * are read again after its Undo): the next draw that enables it gives it the focus, in the same place (placeDrawn), while the
+ * focus is still on the body before and after that draw. A disabled control takes no focus, so without this the focus would
+ * stay on the body.
+ */
+let waitingFocus: { id: string; place: string } | undefined;
+/** Whether nothing has the focus. */
+const focusOnBody = () => !document.activeElement || document.activeElement === document.body;
+/** Focuses the control; one drawn disabled is kept as waitingFocus. */
+const giveFocus = (control: HTMLElement | null, preventScroll: boolean) => {
+  control?.focus({ preventScroll });
+  const disabled = control && document.activeElement !== control && (control as HTMLButtonElement).disabled;
+  waitingFocus = disabled ? { id: control.id, place: placeDrawn() } : undefined;
+};
+/** Draws, then puts focus back on the control that had it (or waitingFocus), found by id and without scrolling to it: a control drawn again is a new element. */
 export const keepingFocus = (draw: () => void) => {
-  const focused = document.activeElement?.id;
+  const active = document.activeElement;
+  const wait = waitingFocus;
+  const samePlace = wait?.place === placeDrawn();
+  const waited = focusOnBody() && samePlace ? wait!.id : undefined;
+  const focused = active?.id || waited;
+  waitingFocus = undefined;
   draw();
-  if (focused && document.activeElement?.id !== focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  if (!focused || document.activeElement?.id === focused) return;
+  // A waiting focus never takes over from a control the draw itself focused.
+  if (focused === waited && !focusOnBody()) return;
+  giveFocus(document.getElementById(focused), true);
 };
 /** Re-renders (renderer.ts render, which keeps the focus where it was). */
 export const rerender = () => render();
@@ -432,7 +458,7 @@ export async function busy(message: string, work: (page: Page) => Promise<void>)
   rerender();
   // Back on the control that had it without scrolling to it; a control the work put in its place is scrolled to.
   const next = [focusAfterBusy, focused].map(id => (id ? document.getElementById(id) : null)).find(Boolean);
-  next?.focus({ preventScroll: next.id === focused });
+  if (next) giveFocus(next, next.id === focused);
   focusAfterBusy = undefined;
   // Any change may change what differs from the git repo.
   afterActing();
