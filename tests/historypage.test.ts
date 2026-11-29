@@ -134,21 +134,27 @@ test('History version fold: shared-tool line, file mark per kept version, 1-choi
     { ...base, id: 'c1', kind: 'conflict', winner: { tool: 'codex-cli', hash: 'w' }, previous: 'p', losers: [{ tool: 'pi-cli', hash: 'y' }] },
     { ...base, id: 'on-one', kind: 'on', cause: 'switch', losers: [{ tool: 'claude-cli', hash: 'x' }], tookFrom: [{ tool: 'claude-cli', hash: 'x' }] },
     { ...base, id: 'on-pair', kind: 'on', cause: 'switch', losers: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'x' }], tookFrom: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'x' }] },
+    { ...base, id: 'on-two', kind: 'on', cause: 'switch', losers: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'y' }], tookFrom: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'y' }] },
   ];
 
   let page = draw();
-  // 1-choice row has link + file mark beside it and omits kept-versions clause; on rows explain the overwritten copy on hover while other rows keep their hover.
+  // 1-choice conflict row omits kept-versions clause; on rows keep the overwritten-copy clause on the row and use the plain hover on Use.
   const row1 = findById(page, 'history-row-c1')!;
+  const onOneRow = findById(page, 'history-row-on-one')!;
   assert.deepEqual([
     textOf(findById(row1, 'history-c1-pi-cli')),
     findById(row1, 'history-c1-pi-cli')?.attrs.title,
     findNode(findNode(row1, el => el.classList.contains('history-choice-one')), el => el.classList.contains('row-file-btn'))?.attrs.title,
     textOf(findNode(row1, el => el.classList.contains('history-about'))),
+    textOf(findNode(onOneRow, el => el.classList.contains('history-about'))),
     findById(page, 'history-on-one-claude-cli')?.attrs.title,
     findById(page, 'history-on-pair-copilot-cli')?.attrs.title,
   ], ['Use Pi’s version', 'Make Pi’s version of reviewer the current one', 'Read Pi’s version', 'Codex’s edit was the latest, so it became the current version.',
-    'Claude Code’s own copy was written over and kept as a version. Make it current again.',
-    'Copilot CLI and Pi’s own copies were written over and kept as a version. Make it current again.']);
+    'Turned on: put in Claude Code. Claude Code’s own copy was written over and kept as a version.',
+    'Make Claude Code’s version of reviewer the current one',
+    'Make Copilot CLI and Pi’s version of reviewer the current one']);
+  page = openFold(page, 'history-versions-fold-on-two');
+  assert.equal(findById(page, 'history-on-two-copilot-cli')?.attrs.title, 'Use Copilot CLI’s version');
 
   // Shared hash shares one line with combined name, file mark, and Use (accessible name + hover).
   page = openFold(page, 'history-versions-fold-c-dup');
@@ -279,7 +285,7 @@ test('History: a deleted item restored while its last version kept is open under
   assert.deepEqual([!!inRow('gone-deleted', 'details-file-only'), inRow('gone-deleted', 'row-file-btn')?.attrs.id], [false, 'file-skills-gone-gone-deleted']);
 });
 
-test('History result band naming one item marks its bold name, opens its text first in the scroll under the band, and closes when the band goes', async () => {
+test('History result band naming one item marks its bold name, tints the row it describes, opens its text in .bands under the band, and closes when the band goes', async () => {
   forgetHistoryFolds();
   state.page = 'history';
   state.home = makeHome(six, six);
@@ -295,24 +301,29 @@ test('History result band naming one item marks its bold name, opens its text fi
   assert.ok(mark, 'single-item History band carries the item’s file mark');
   assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'active-skill: Copilot CLI’s version is now current.');
   assert.equal(textOf(findById(band, 'outcome-undo')), 'Undo');
+  assert.equal(findById(page, 'history-row-ev-use')?.classList.contains('history-band-row'), true, 'band tints the row it describes');
+  assert.equal(findById(page, 'history-row-ev-use')?.classList.contains('file-anchored'), false);
   mark.click();
   await new Promise(resolve => setImmediate(resolve));
   page = draw();
-  const scroll = findById(page, 'history-scroll')!;
-  const firstChild = scroll.children.find((child): child is FakeNode => !!child && typeof child === 'object');
-  assert.equal(firstChild?.attrs.id, 'file-panel-history', 'band panel opens first in #history-scroll, under the band');
-  assert.equal(textOf(findNode(firstChild, el => el.tag === 'pre')), 'active-skill@v-copilot current text.');
+  const bands = findNode(page, el => el.classList.contains('bands'))!;
+  const bandChildren = bands.children.filter((child): child is FakeNode => !!child && typeof child === 'object');
+  const panel = bandChildren.at(-1);
+  assert.equal(panel?.attrs.id, 'file-panel-history', 'band panel opens in .bands, under the band');
+  assert.equal(findById(findById(page, 'history-scroll'), 'file-panel-history'), undefined, 'scroll does not hold the band’s panel');
+  assert.equal(textOf(findNode(panel, el => el.tag === 'pre')), 'active-skill@v-copilot current text.');
   assert.equal(findNode(findById(page, 'history-row-ev-use'), el => el.classList.contains('details-file-only')), undefined, 'row does not hold the band’s panel');
-  // Closing the band closes its open panel.
+  // Closing the band closes its open panel and clears the row tint.
   findById(page, 'outcome-dismiss')!.click();
   page = draw();
-  assert.equal(findById(page, 'file-panel-history'), undefined);
-  // A status-bar-only outcome (no band shown) also closes an open band panel.
+  assert.deepEqual([findById(page, 'file-panel-history'), findById(page, 'history-row-ev-use')?.classList.contains('history-band-row')], [undefined, false]);
+  // A status-bar-only outcome (no band shown) also closes an open band panel and clears the row tint.
   state.outcome = { page: 'history', item: 'active-skill', rows: [{ kind: 'skills', key: 'active-skill' }], historyBand: true, undo: { id: 'ev-use', label: 'Undo' }, text: 'active-skill: Copilot CLI’s version is now current.' };
   findById(draw(), 'file-skills-active-skill-band')!.click();
   assert.ok(findById(draw(), 'file-panel-history'));
-  state.outcome = { page: 'history', item: 'active-skill', rows: [{ kind: 'skills', key: 'active-skill' }], text: 'active-skill: undone.' };
-  assert.equal(findById(draw(), 'file-panel-history'), undefined);
+  state.outcome = { page: 'history', item: 'active-skill', rows: [{ kind: 'skills', key: 'active-skill' }], undo: { id: 'ev-use', label: 'Undo' }, text: 'active-skill: undone.' };
+  page = draw();
+  assert.deepEqual([findById(page, 'file-panel-history'), findById(page, 'history-row-ev-use')?.classList.contains('history-band-row')], [undefined, false]);
   state.outcome = undefined;
 });
 
@@ -355,7 +366,8 @@ test('History band after Use names the pressed version choice with Undo, groups 
   let page = await clickUse('history-c1-copilot-cli');
   assert.equal(textOf(findNode(page, el => el.classList.contains('band-text'))), 'active-skill: Copilot CLI’s version is now current.');
   assert.equal(textOf(findById(page, 'outcome-undo')), 'Undo');
-  assert.match(textOf(findNode(findById(page, 'history-row-made-1'), el => el.classList.contains('history-about'))), /^The version edited in Copilot CLI \(.*\) was made current, in Claude Code and Codex\.$/);
+  assert.equal(findById(page, 'history-row-made-1')?.classList.contains('history-band-row'), true);
+  assert.match(textOf(findNode(findById(page, 'history-row-made-1'), el => el.classList.contains('history-about'))), /^Copilot CLI’s version \(.*\) was made current, in Claude Code and Codex\.$/);
 
   state.home.skills.library['active-skill']!.hash = 'w';
   draw();
@@ -529,7 +541,7 @@ test('History Find narrows by item name across days, clears on Escape/Clear/Clea
   assert.equal(restored, 1);
   assert.ok(findNode(page, el => el.classList.contains('band-done')));
   findById(page, 'file-skills-legacy-skill-band')!.click();
-  assert.ok(findById(draw(), 'file-panel-history'));
+  assert.ok(findById(findNode(draw(), el => el.classList.contains('bands')), 'file-panel-history'));
   assert.equal((findById(rendered!, 'history-find') as unknown as { value?: string })?.value, 'legacy');
   assert.equal(textOf(findById(rendered!, 'history-find-count')), '7 of 41');
   assert.equal(rowsIn(rendered!)[0]?.attrs.id, 'history-row-leg-undone');

@@ -281,7 +281,7 @@
 //                                       (TAKEN BACK)
 //
 // TAKEN BACK (`takenBack`, the one place it is decided): a version this same plugin gave earlier, other than the one it last gave
-// (`seen`), made current again (History's Undo or Go back before this, Versions' Make current), is no change here. It is what
+// (`seen`), made current again (History's Undo or Use the version before this, Versions' Make current), is no change here. It is what
 // the item is compared with in place of
 // `seen`, which stays at what the plugin last gave, and nothing else is stored. So the item stays the plugin's; while the
 // plugin still gives `seen` (the version he took back from), only a click on the plugin's Update makes it current again, once
