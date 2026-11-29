@@ -3206,10 +3206,10 @@ export function flipInHarness(kind: PageKind, key: string, name: string, tool: s
   more: { still?: () => Promise<boolean>; said?: Click['said'] } = {}) {
   void applyClick(async () => {
     setHome(await window.centralKnot.look());
+    // Always run `still` (a plugin's page reads its plugins again) so own-copy clashes and box counts refresh even on a refusal.
+    const still = more.still ? await more.still() : true;
     const row = rowByKey(kind, key), item = row && inLibrary(itemOf(row)), now = row && switchDrawn(row, item, tool), out = !drawn.out;
-    // The home first, so a refusal is said at once; `still` (a plugin's page reads its plugins again) only where it stands there as drawn.
-    const stands = !!item?.on && !!state.home?.[kind].tools.includes(tool as HarnessId) && now?.at === drawn.at && now.is === drawn.is && now.out === drawn.out
-      && (await (more.still?.() ?? true));
+    const stands = !!item?.on && !!state.home?.[kind].tools.includes(tool as HarnessId) && now?.at === drawn.at && now.is === drawn.is && now.out === drawn.out && still;
     if (!row || !item || !stands) return { page: state.page, item: name, warn: true, band: true, refused: true, text: `${name} changed since the page was read. Nothing was changed.` };
     return { kind, items: [name], rows: [{ kind, key }], changes: [rowClicks.inHarness(row, item, tool, out)], ...(more.said ? { undoSentence: true } : {}),
       said: more.said ?? ((notIn: HarnessId[]) => libraryPages[kind].say.said.inHarness(name, tool, out, notIn.includes(tool as HarnessId))) };
