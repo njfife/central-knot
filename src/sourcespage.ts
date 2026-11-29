@@ -59,6 +59,8 @@ export const sources = {
   confirmRemove: undefined as string | undefined,
   /** Saved sources whose branch/folder/commit fold is open on this visit. */
   openWhere: new Set<string>(),
+  /** Non-held multi-file rows whose file list fold is open on this visit. */
+  openFiles: new Set<string>(),
 };
 
 /** Leaving the page or the home: its questions, open folds, and (another home) its view and look, belong to it alone. */
@@ -66,8 +68,10 @@ export function forgetSourcePrompts(homeChanged = false): void {
   sources.problem = undefined;
   sources.confirmRemove = undefined;
   sources.openWhere.clear();
+  sources.openFiles.clear();
   if (homeChanged) { sources.view = undefined; sources.preview = undefined; sources.draft = ''; }
 }
+const clearLookFiles = () => { for (const key of sources.openFiles) if (key.startsWith('look-')) sources.openFiles.delete(key); };
 
 /** Reads the sources (no network: each one's last read), and redraws. */
 export async function loadSources(): Promise<void> {
@@ -112,12 +116,13 @@ async function settle(result: SourceResult, said: Said | undefined, sourceId?: s
 const look = () => busy('Reading the link…', async () => {
   sources.preview = await api().previewSource(sources.draft, state.home!.home);
   sources.problem = undefined;
+  clearLookFiles();
   if (!('token' in sources.preview)) announce(sources.preview.refused, true);
 });
 
 const add = (token: string, link: string, label: string) => busy('Adding the source…', async () => {
   const result = await api().addSource(token, state.home!.home);
-  if (!result.stopped) { sources.preview = undefined; sources.draft = ''; }
+  if (!result.stopped) { sources.preview = undefined; sources.draft = ''; clearLookFiles(); }
   const said = whatItDid(result, label);
   await settle(result, { ...said, text: `Added ${label}. ${said.text}` }, undefined, link);
 });
@@ -357,13 +362,13 @@ function notComingLine(left: NotComing | undefined, id: string) {
     h('span.source-not-coming', {}, words, ' ', infoMark(id, 'Not brought in', NOT_COMING_INFO))) : null;
 }
 
-/** An item's files, the first few by path; every one in the tooltip. */
-const FILES_SHOWN = 10;
-function filesLine(files: string[]) {
-  if (!files.length) return null;
-  const shown = files.slice(0, FILES_SHOWN), more = files.length - shown.length;
-  return h('span.source-files', { title: files.join('\n') }, h('span.source-files-count', {}, `${plural(files.length, 'file')}:`), ' ',
-    ...shown.flatMap((file, index) => [index ? ', ' : '', h('span.mono', {}, file)]), more ? `, and ${more} more…` : '');
+/** A non-held multi-file item's paths, folded behind its count until opened. */
+function filesLine(files: string[], slot: string) {
+  return files.length < 2 ? null : fold({
+    id: `source-files-${slot}`, toggleId: `source-files-toggle-${slot}`, label: plural(files.length, 'file'),
+    open: sources.openFiles.has(slot), bodyClass: 'source-files',
+    onToggle: open => { if (open) sources.openFiles.add(slot); else sources.openFiles.delete(slot); },
+  }, files.join(', '));
 }
 /** Where an item sits at the source: at the root of its repository, or in its folder. */
 const whereAt = ({ folder, folderName }: NonNullable<SourceName['there']>) => (folder ? `in the folder ${folder}` : `at the root of ${folderName}`);
@@ -390,21 +395,21 @@ function fileMark(kind: ItemKind, key: string, at: string, deleted = false) {
 }
 
 /**
- * One item at a source: its name and file mark, its kind and where it sits there, what it is to the library, its files, and its
- * own Add. `at`: where the line is drawn, its source's id or 'look'.
+ * One item at a source: its name and file mark, its kind and where it sits there, what it is to the library, its own Add, and
+ * (when it has no file mark and more than one file) a fold of its file paths. `at`: where the line is drawn, its source's id or 'look'.
  */
 function nameRow(name: SourceName, preview: boolean, at: string, action?: HTMLElement | null, waitInfoId?: string) {
   const said = stateWords(name, preview);
   const held = !NO_TEXT.includes(name.state) && (name.state !== 'leftOut' || name.on !== undefined);
+  const file = held ? fileMark(name.kind, name.key, at, name.state === 'deleted') : null;
   const mark = said.info && waitInfoId ? infoMark(waitInfoId, said.text, said.info) : null;
   return h('li.source-name', { 'data-key': name.key, 'data-kind': name.kind, 'data-state': name.state },
     h('span.source-name-icon', {}, icon(said.warns ? 'triangle-alert' : name.state === 'nothing' && name.on ? 'circle-check' : 'wand-sparkles', 14, said.warns ? 'tone-warning' : 'tone-muted')),
     h('span.source-name-main', {},
-      h('span.source-name-line', {}, h('strong.source-name-text', {}, name.name ?? name.there?.folderName ?? name.key),
-        held ? fileMark(name.kind, name.key, at, name.state === 'deleted') : null,
+      h('span.source-name-line', {}, h('strong.source-name-text', {}, name.name ?? name.there?.folderName ?? name.key), file,
         h('span.source-name-where.tone-muted', {}, `${nouns(name.kind).one}, ${name.there ? whereAt(name.there) : 'not in its last read'}`)),
       h('span.source-name-state', { ...(mark ? { 'data-info-block': true } : {}) }, said.text, mark ? [' ', mark] : null, action ? [' ', action] : null),
-      filesLine(name.there?.files ?? [])));
+      file ? null : filesLine(name.there?.files ?? [], `${at}-${name.kind}-${name.key}`)));
 }
 
 /** Turn it on, on an In Central Knot, Off or removed item's line. */
@@ -449,7 +454,7 @@ function handOffPanel(preview: Extract<SourcePreview, { token: string }>, handed
 
 /** The look's panel: where it read, what Add does with each item, and Add, or why it can't be added. */
 function previewPanel(preview: SourcePreview) {
-  const cancel = button({ variant: 'ghost', size: 'small', label: 'Cancel', id: 'source-cancel', disabled: !!state.busy, onclick: () => { sources.preview = undefined; rerender(); } });
+  const cancel = button({ variant: 'ghost', size: 'small', label: 'Cancel', id: 'source-cancel', disabled: !!state.busy, onclick: () => { sources.preview = undefined; clearLookFiles(); rerender(); } });
   if (!('token' in preview)) return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': 'What the link holds' },
     sayLine('circle-alert', 'tone-danger', preview.refused), h('div.source-preview-actions', {}, cancel));
   if (preview.toPlugins) return handOffPanel(preview, preview.toPlugins, cancel);

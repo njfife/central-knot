@@ -2061,8 +2061,8 @@ export async function everythingSwitchedOn(event: string | undefined, home: stri
  * Synchronize everything, the open home's standing rule, on or off: Settings' switch, first setup's Yes (`answering`: refused once
  * the home has an answer, everything.ts setSyncEverything) and the band after its No. Turned on, main's next pass adds what is
  * found now: at once with Automatic sync on, at Sync once (or once it is turned on) with it off. One band says it, on the page
- * clicked on: what it added, or that nothing is added yet (with Sync once), and the switch-on's Undo (everythingSwitchedOn). Answers why
- * not, if it couldn't be set.
+ * clicked on: what it added, or when it will add (with Sync once, the Overview's own then unsaid: overview.ts needsYou), and the
+ * switch-on's Undo (everythingSwitchedOn). Answers why not, if it couldn't be set.
  */
 export const switchSyncEverything = (on: boolean, answering = false) => busy(on ? 'Turning on Synchronize everything…' : 'Turning off Synchronize everything…', async page => {
   const home = state.home!.home;
@@ -2077,7 +2077,7 @@ export const switchSyncEverything = (on: boolean, answering = false) => busy(on 
     return;
   }
   const { added, undo } = await everythingSwitchedOn(set.event, home), syncOn = !!state.home?.syncOn;
-  const text = !syncOn ? 'Synchronize everything is on. Nothing added yet: Automatic sync is off.'
+  const text = !syncOn ? 'Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.'
     : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.`;
   const once = { label: 'Sync once', id: 'outcome-sync-once', title: 'Add what is found now; Automatic sync stays off', run: () => void syncNow() };
   tellWritten({ page, band: true, settingsBand: true, ...(undo && set.event ? { everythingUndo: set.event } : {}), text, ...(syncOn ? { act: undo } : { act: once, next: undo }) }, syncOn ? set.reloads : [], !!set.event);
