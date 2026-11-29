@@ -31,7 +31,7 @@ const { dispatch } = installDom({
 Object.assign(globalThis, { Node: class { static [Symbol.hasInstance](x: unknown) { return !!x && typeof x === 'object' && 'tag' in x; } } });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first, before matrix.ts.
 await import('../src/settingspage.ts');
-const { drawPage, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
+const { drawPage, forgetHistoryReads, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
@@ -1299,7 +1299,9 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   const group = { kind: 'taken-in' as const, items: names, keys: names, from: ['claude-cli' as HarnessId], history: 'take-group', histories: names.map(name => `h-${name}`) };
   home.skills.notices = [group];
   historyEvents = names.map(take);
+  // A new home's History, as app.ts accept starts it: not read yet, for any take-in.
   resetPageData(state.history);
+  forgetHistoryReads();
   state.home = home;
   Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 34, shownWhole: undefined, outcome: undefined });
   openKind('all');
@@ -1351,6 +1353,7 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   const line = headerNotices(false)?.lines;
   assert.deepEqual([findById(line, 'notice-undo-take-one'), findNode(line, el => el.classList.contains('row-file-btn'))], [undefined, undefined]);
   resetPageData(state.history);
+  forgetHistoryReads();
   historyEvents = [];
 });
 

@@ -9501,6 +9501,8 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 60 && !existsSync(join(codex, 'fresh')); tries++) await wait(100);
   same('and its Restore there puts fresh back in Codex, byte for byte', readNow(join(codex, 'fresh/SKILL.md')), text('fresh', 'Just saved.'));
   await closeNotices(a);
+  // Its result let go, so the header's lines show the newest notice again.
+  await a.click('#outcome-dismiss');
   same('review’s row says why the rule leaves it: its copies differ, and opening it asks which', [await a.text(`#${rowPart('decide', 'skills', 'review')}`), await (async () => { await a.click(`#${rowPart('open', 'skills', 'review')}`); return a.exists('.details-differs'); })()], ['copies differ', true]);
   await fitsAtMinimum(a, 'Skills with Synchronize everything on');
   await a.shot('everything-skills');
@@ -28275,6 +28277,33 @@ async function libraryToolbarFlow() {
     Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`).every(name => cardNoticeText?.includes(name)),
     true);
   await closeNotices(a);
+  // In the card the 14 have their own Undo beside History and a file mark after each name, nothing cut off at 860 light, nor
+  // at 1316 dark with workflow-03's file open under the notice.
+  const colorScheme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+  const taken = '#notices-card .sync-notice[data-kind="taken-in"]';
+  await withSidebarOpen(a, 860, 560, async () => {
+    await colorScheme('light');
+    await openNotices(a);
+    await until(() => a.exists(`${taken} [id^="notice-undo-"]`));
+    same('at 860 the card’s taken-in notice offers Undo all 14 beside History and a file mark after each name, pointing nowhere else, with nothing cut off',
+      [await a.text(`${taken} [id^="notice-undo-"]`), await a.exists(`${taken} [id^="notice-history-"]`), (await a.all(`${taken} .band-name-mark .row-file-btn`)).length, /History can undo/.test(await a.text(taken) ?? ''), await a.run(CUT_OFF)],
+      ['Undo all 14', true, 14, false, []]);
+    await a.shot('notices-taken-in-860-light');
+    await closeNotices(a);
+  });
+  await sizeTo(a, 1316, 819);
+  await colorScheme('dark');
+  await openNotices(a);
+  await a.click(`${taken} .row-file-btn[id^="file-skills-workflow-03-"]`);
+  await until(() => a.run(`/Run workflow 3\\./.test(document.querySelector('${taken}.file-anchored .file-open-box')?.textContent ?? '')`));
+  await a.settle();
+  same('at 1316 workflow-03’s mark opens its file under the notice, in the card, with nothing cut off',
+    [await a.run(`/Run workflow 3\\./.test(document.querySelector('${taken}.file-anchored .file-open-box')?.textContent ?? '')`), await a.run(CUT_OFF)], [true, []]);
+  await a.shot('notices-taken-in-file-1316-dark');
+  await a.press('Escape');
+  await a.settle();
+  await colorScheme('');
+  await fullSize(a);
 
   const measureBar = () => a.run(`(() => {
     const bar = document.querySelector('.ov-page .toolbar');
