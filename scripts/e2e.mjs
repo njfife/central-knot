@@ -11168,6 +11168,11 @@ esac
   await a.click('#outcome-copy-claude-cli');
   same('Example 4: clicking Claude Code plugin skill chip copies /reload-plugins', await a.run(`window.__copied`), ['/reload-plugins']);
   same('the home records it On, kept out of nothing', [entry()?.on, entry()?.except], [true, []]);
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  same('Plugin marketplaces keeps the 900px title threshold on the 860 rail with a header result',
+    await a.run(`[document.querySelector('.page-title')?.textContent, document.querySelector('.page-title')?.offsetWidth === 0]`), ['Plugin marketplaces', true]);
+  await fullSize(a);
   if (shots) {
     const pShots = async (name, size, railMode) => {
       await sizeTo(a, ...size);
@@ -17700,7 +17705,10 @@ async function libraryFlow() {
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
   await done(a);
   await a.click('#library-kind-mcp');
-  check('a click’s problem line stays in the header with another segment chosen', /notes \(Claude Code\)/.test(await a.text('#header .header-result') ?? ''), await a.text('#header'));
+  check('a click’s problem line stays in the header with another segment chosen',
+    /notes is off, but still in Claude Code\./.test(await a.text('#header [data-outcome] .band-text') ?? '')
+      && /Could not remove Claude Code’s copy yet\./.test(await a.text('#header .problem-text') ?? ''),
+    await a.text('#header'));
   chmodSync(A.claude, 0o755);
   await a.click('#library-kind-all');
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
@@ -18150,9 +18158,9 @@ async function libraryFlow() {
     [came?.[0]?.[0], carried?.[0]?.[1] - came?.[0]?.[1] >= 15, await arriving()], ['notice-arrives', true, []]);
   /** The colour of what the app does by itself (style.css --accent-ink), as a page element shows it. */
   const accentInk = () => tb.run(`(probe => { probe.style.color = 'var(--accent-ink)'; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; })(document.createElement('i'))`);
-  same('…led by its mark and “Automatic change:” in the colour of what the app does by itself, on a fill of it, with a chevron for the card it opens',
-    await tb.run(`(([line, lead]) => [!!lead.querySelector('svg'), getComputedStyle(lead).color, getComputedStyle(line).backgroundColor !== 'rgba(0, 0, 0, 0)', !!line.querySelector('.notice-opens')])(['#header .header-notice', '#header .header-notice .notice-source'].map(id => document.querySelector(id)))`),
-    [true, await accentInk(), true, true]);
+  same('…led by its compact automatic-change mark in the colour of what the app does by itself, on a fill of it, with a chevron for the card it opens',
+    await tb.run(`(([line, lead]) => [!!lead.querySelector('svg'), lead.textContent.trim(), lead.title, lead.getAttribute('aria-label'), getComputedStyle(lead).color, getComputedStyle(line).backgroundColor !== 'rgba(0, 0, 0, 0)', !!line.querySelector('.notice-opens')])(['#header .header-notice', '#header .header-notice .notice-source'].map(id => document.querySelector(id)))`),
+    [true, '', 'Automatic change', 'Automatic change', await accentInk(), true, true]);
   // Seen only in his sight: alpha edited with the window hidden (closed to the menu bar) is drawn in the lines but stays unseen
   // through redraws (Refresh, three times); shown and focused again, the window is drawn, the arrival starts then, and it is seen.
   if (tb.inspect) {
@@ -18175,8 +18183,8 @@ async function libraryFlow() {
     await wait(2600);
   }
   await tb.send('Emulation.setEmulatedMedia', { features: [] });
-  same('said as an automatic change, with no result’s check; Notices counts it, unmarked: drawn in the lines, it is seen; the header 48px',
-    [(await noticeInLines(tb))?.startsWith('Automatic change'), await tb.run(`document.querySelector('#header .header-notice .sync-notice')?.firstElementChild?.className`), await control(), await header48()], [true, 'notice-source', ['1', false], 48]);
+  same('said as an automatic change via its accessible icon lead, with no result’s check; Notices counts it, unmarked: drawn in the lines, it is seen; the header 48px',
+    [await tb.run(`(lead => [lead?.title, lead?.getAttribute('aria-label'), lead?.textContent.trim()])(document.querySelector('#header .header-notice .notice-source'))`), await tb.run(`document.querySelector('#header .header-notice .sync-notice')?.firstElementChild?.className`), await control(), await header48()], [['Automatic change', 'Automatic change', ''], 'notice-source', ['1', false], 48]);
   same('Notices is a button when closed: a border as Refresh has, its count on a fill of its own', await tb.run(`(([control, refresh, count]) => [getComputedStyle(control).borderTopColor === getComputedStyle(refresh).borderTopColor, getComputedStyle(control).borderTopWidth, !!count && getComputedStyle(count).backgroundColor !== 'rgba(0, 0, 0, 0)'])(['#notices', '#header-refresh', '#notices .notices-count'].map(id => document.querySelector(id)))`), [true, '1px', true]);
   await noticePictures('one-in-lines');
   await tb.run(`document.getElementById('sidebar-toggle').focus()`);
@@ -18199,6 +18207,28 @@ async function libraryFlow() {
   await tb.settle();
   same('the card open on Files closes when Back leaves it, and Forward doesn’t bring it back', [cardOnFiles, afterBack, [await tb.exists('#skill-detail'), await tb.exists('#notices-card')]], [true, [false, false], [true, false]]);
   await tb.click('#files-back');
+  // Occurrence-specific file mark on folded and open syncNotice opens inside Notices even when the row is filtered out, with no duplicate IDs, and closes on Escape or segment change.
+  const dupIds = () => tb.run(`(() => { const seen = new Set(), dups = []; for (const el of document.querySelectorAll('[id]')) { if (seen.has(el.id)) dups.push(el.id); else seen.add(el.id); } return dups; })()`);
+  const foldedMarkId = await tb.run(`document.querySelector('#header .header-notice .row-file-btn')?.id ?? null`);
+  same('folded syncNotice carries an occurrence-specific file mark distinct from the row’s mark with no duplicate DOM IDs',
+    [/^file-skills-alpha-notice-/.test(foldedMarkId ?? ''), foldedMarkId !== 'file-skills-alpha', await dupIds()], [true, true, []]);
+  await find(tb, 'zzzz-no-match');
+  await tb.click(`#${foldedMarkId}`);
+  await until(() => tb.run(`/Edited by hand/.test(document.querySelector('#notices-card .file-open-box')?.textContent ?? '')`));
+  same('pressing syncNotice’s file mark while alpha is filtered out opens alpha’s file inside Notices with no duplicate IDs and nothing cut off',
+    [await tb.exists(`.ov-row[data-key="${rowPart('', 'skills', 'alpha')}"]`), await tb.exists('#notices-card .file-open-box'), /Edited by hand/.test(await tb.text('#notices-card .file-open-box') ?? ''), await dupIds(), await tb.run(CUT_OFF)],
+    [false, true, true, [], []]);
+  await keyed('Escape', 27);
+  same('Escape closes the notice file and Notices card cleanly, returning focus to Notices',
+    [await tb.exists('#notices-card'), await tb.exists('.file-open-box'), await tb.run(`document.activeElement?.id`)], [false, false, 'notices']);
+  await openNotices(tb);
+  await tb.click(`#notices-card #${foldedMarkId}`);
+  await until(() => tb.exists('#notices-card .file-open-box'));
+  await tb.click('#library-kind-agents');
+  same('switching Library segment closes Notices and its open notice file cleanly',
+    [await tb.exists('#notices-card'), await tb.exists('.file-open-box')], [false, false]);
+  await tb.click('#library-kind-all');
+  await find(tb, '');
   await pressIf('#header .header-notice .notice-text');
   same('a click on the notice in the lines opens the card, as tall as its one notice', [await tb.exists('#notices-card'), (await cardTall()) < 140], [true, true]);
   await noticePictures('card-one', () => openNotices(tb));
@@ -22324,14 +22354,14 @@ async function headerResultFlow() {
   same('every skill of the run back on', await a.run(`${JSON.stringify(names.slice(0, 6).map(switchOf))}.map(selector => document.querySelector(selector).getAttribute('aria-checked'))`), Array(6).fill('true'));
   await dismiss();
 
-  // One click with a long unbroken name, Claude Code's folder read-only, at 860×600: its first words say what wasn't done, its
-  // reason keeps the name first while what failed gives way, and opened, every word can be read.
+  // One click with a long unbroken name, Claude Code's folder read-only, at 860×600: single partial Off drops the generic prefix, keeps-it tail, and repeated item+tool prefix on line 2, drawing one warning icon.
   await dismiss();
   chmodSync(claude, 0o555);
   await a.click(switchOf(unbroken));
   await done();
-  same('one click a tool refused, its name long and unbroken: the sentence says first that it didn’t go through, the reason keeps the name first',
-    [(await a.text(sentence))?.startsWith('Didn’t go through in every tool: '), await reasonShows('indiaquarterly')], [true, true]);
+  same('one partial Off refusal, its name long and unbroken: concise line 1, single warning icon, clean reason without repeated prefix',
+    [await a.text(sentence), await a.run(`document.querySelectorAll('#header .header-result .tone-warning').length`), await a.text('#header .problem-text')],
+    [`${unbroken} is off, but still in Claude Code.`, 1, 'Could not remove Claude Code’s copy yet. Central Knot will try again.']);
   await pictures('one-click-long-name', [860, 600]);
   await pressOn('#problems-show-all');
   same('opened, every word of it can be read: the long name wraps', await hidden(), []);
@@ -27987,16 +28017,18 @@ async function libraryToolbarFlow() {
   await until(() => a.exists(`#${rowPart('switch', 'skills', 'workflow-01')}`));
   await until(() => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`));
   await withFilter(a, () => until(() => a.exists('#chip-unused')));
-  // Header notice gives count with no names and fits uncut at 860×560 with the sidebar open; its chevron card lists all 14.
+  // Header notice gives count with compact accessible icon lead, no names, and fits uncut at 860×560 with the sidebar open; its chevron card lists all 14.
   await withSidebarOpen(a, 860, 560, async () => {
     const foldedNotice = await a.run(`(() => {
       const el = document.querySelector('#header .header-notice .sync-notice[data-kind="taken-in"] .notice-text');
-      if (!el) return null;
+      const lead = document.querySelector('#header .header-notice .notice-source');
+      if (!el || !lead) return null;
       const text = el.textContent.replace(/ · .*$/, '');
-      return { text, hasName: /workflow-/.test(text), hasSource: text.includes('from Claude Code.'), fitH: el.scrollHeight <= el.clientHeight, fitW: el.scrollWidth <= el.clientWidth };
+      const leadSync = !!lead.querySelector('svg')?.innerHTML.includes('M21 3v5h-5');
+      return { text, leadText: lead.textContent.trim(), leadTitle: lead.title, leadAria: lead.getAttribute('aria-label'), leadSync, hasName: /workflow-/.test(text), hasSource: text.includes('from Claude Code.'), fitH: el.scrollHeight <= el.clientHeight, fitW: el.scrollWidth <= el.clientWidth };
     })()`);
-    same('header taken-in notice gives count with source tool, names none, and fits uncut at 860×560 with sidebar open',
-      foldedNotice, { text: 'Added 14 skills from Claude Code.', hasName: false, hasSource: true, fitH: true, fitW: true });
+    same('header taken-in notice gives count with compact sync icon lead, names none, and fits uncut at 860×560 with sidebar open',
+      foldedNotice, { text: 'Added 14 skills from Claude Code.', leadText: '', leadTitle: 'Automatic change', leadAria: 'Automatic change', leadSync: true, hasName: false, hasSource: true, fitH: true, fitW: true });
   });
   await openNotices(a);
   const cardNoticeText = await a.text('#notices-card .sync-notice[data-kind="taken-in"] .notice-text');
@@ -28329,31 +28361,52 @@ async function libraryToolbarFlow() {
     let b1316, b860;
     await withSidebarOpen(a, 1316, 819, async () => {
       b1316 = await measureBar();
+      const failed1316 = await a.run(`(() => {
+        const l1 = document.querySelector('#header [data-outcome] .band-text'), l2 = document.querySelector('#header .problem-text'), more = document.querySelector('#problems-show-all');
+        return {
+          l1: l1?.textContent ?? null,
+          warns: document.querySelectorAll('#header .header-result .tone-warning').length,
+          l2: l2?.textContent ?? null,
+          showAllHidden: !!more?.hidden,
+        };
+      })()`);
+      same('failed Turn off at 1316 shows concise line 1, single warning icon, clean reason without repeated prefix on line 2, and hides Show all when uncut',
+        failed1316, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', showAllHidden: true });
       same('busiest 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
     await withSidebarOpen(a, 860, 528, async () => {
       b860 = await measureBar();
       const failedAt860 = await a.run(`(() => {
-        const name = document.querySelector('#header .problem-text .item-name'), rest = document.querySelector('#header .problem-text .problem-rest');
-        if (!name || !rest) return null;
+        const l1 = document.querySelector('#header [data-outcome] .band-text'), l2 = document.querySelector('#header .problem-text');
+        if (!l1 || !l2) return null;
         return {
-          name: name.textContent,
-          nameWhole: name.scrollWidth <= name.clientWidth + 1,
-          restEllipsis: getComputedStyle(rest).textOverflow === 'ellipsis',
-          restCut: rest.scrollWidth > rest.clientWidth + 1,
+          l1: l1.textContent,
+          warns: document.querySelectorAll('#header .header-result .tone-warning').length,
+          l2: l2.textContent,
+          noRepeatPrefix: !l2.textContent.includes('workflow-02 (Claude Code):'),
+          l2Ellipsis: getComputedStyle(l2).textOverflow === 'ellipsis',
+          titleHidden: document.querySelector('.page-title')?.offsetWidth === 0,
         };
       })()`);
-      same('failed switch at 860 keeps workflow-02 whole while its message elides',
-        failedAt860, { name: 'workflow-02', nameWhole: true, restEllipsis: true, restCut: true });
-      await a.click('#problems-show-all');
-      const wholeProblem = await a.run(`(() => {
-        const text = document.querySelector('#result-whole .problem-text');
-        return { shown: !!text, includes: !!text?.textContent?.includes('workflow-02 (Claude Code): Could not remove'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
-      })()`);
-      same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
-      await a.click('#problems-show-all');
+      same('failed switch at 860 keeps concise line 1, single warning, clean reason on line 2 without repeated prefix, and hides title with sidebar open',
+        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', noRepeatPrefix: true, l2Ellipsis: true, titleHidden: true });
+      if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
+        await a.click('#problems-show-all');
+        const wholeProblem = await a.run(`(() => {
+          const text = document.querySelector('#result-whole .problem-text');
+          return { shown: !!text, includes: !!text?.textContent?.includes('Could not remove Claude Code’s copy yet.'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
+        })()`);
+        same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
+        await a.click('#problems-show-all');
+      }
       same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
+    // Library keeps its .page-title on the default 860×560 rail with a header result/notice.
+    await sizeTo(a, 860, 560);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    same('Library at 860×560 default rail keeps its page title beside a header result with nothing cut off',
+      [await a.run(`[document.querySelector('.page-title')?.textContent, (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0]`), await a.run(CUT_OFF)],
+      [['Library', true], []]);
     console.log(`l2b busiest 1316=${JSON.stringify(b1316)} 860=${JSON.stringify(b860)}`);
     same('busiest 1316 (sidebar open): 1 row, Find >= 140, short waiting, Put in order in words, no overflow/overlaps',
       [b1316.rows, b1316.overflows, b1316.overlaps, b1316.findWidth >= 140, b1316.waitingText, b1316.sortCaption],
@@ -28370,6 +28423,16 @@ async function libraryToolbarFlow() {
       const afterPut = await measureBar();
       same('clicking Put in order restores Sort with identical order-slot width', [afterPut.sortCaption, afterPut.orderSlotWidth], ['Sort', slotHeld]);
     });
+    // Harnesses keeps the 900px title threshold on the 860×560 rail when a header notice/result is shown.
+    await sizeTo(a, 860, 560);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    await a.click('#nav-harnesses');
+    await a.click('#harness-claude-cli');
+    await a.click('#harness-tab-skills');
+    same('Harnesses at 860×560 rail hides its wider title beside a header notice (keeps 900px threshold)',
+      await a.run(`[!!document.querySelector('#header .header-notice, #header .header-result'), document.querySelector('.page-title')?.offsetWidth === 0]`),
+      [true, true]);
+    await openKind(a, 'all');
   } finally {
     chmodSync(H.claude, 0o755);
   }

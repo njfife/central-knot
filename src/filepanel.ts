@@ -5,10 +5,11 @@
 // serverEntry; Central Knot's text by hash, readStored → skillVersionFile, agentVersion, serverStored), which version that text
 // is (versionWords), the panel (filePanel: tabs or a label, the copy
 // choice, its close, the text, the path), its box's height (settleFileBox) and whether a place's open file stays at a draw
-// (keepOpenFile, asked by matrix.ts tableOf and placePanel). A mark may also pin one representative tool's copy (`pinTool` on
+// (keepOpenFile, asked by matrix.ts tableOf, matrix.ts headerNotices and placePanel). A mark may also pin one representative tool's copy (`pinTool` on
 // fileButton, itemFile and nameMark, resolved before skill deduplication): it suppresses the chooser, names the item and copy in the
 // head, and closes if that copy disappears rather than falling back to another tool's. Where a panel is drawn is its caller's, a FilePlace: a table
 // (matrix.ts Table: under a closed row, or in an open row's details' place, matrix.ts openedPart; Escape there is matrix.ts's),
+// a header sync notice inside the Notices card (matrix.ts noticeFiles; closes with the card, Escape or a table file opening),
 // or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, Harnesses' Manage
 // question), in three calls: pagePlace once, for its place and its Escape; itemFile at each name, for the Library's mark there,
 // at that name's occurrence where the page names an item more than once (a name that may be of an item Central Knot deleted: `itemFile(…) ?? keptFile(…)`, its last version kept;
@@ -142,14 +143,15 @@ function syncOpenFile(t: FilePlace, target: FileTarget, open: OpenFile) {
     return;
   }
   const offered = storedOf(t, target), copies = fileCopies(t, target);
+  const occ = open.occurrenceId !== undefined ? { occurrenceId: open.occurrenceId } : undefined;
   // Its stored text shown (no copy chosen, or none left to show), or a marketplace hit's copy.
   if ((offered && !(open.copy && copies.length)) || isCatalogHit(target)) {
-    if (open.copy || (offered ? offered.hash : copyToken()) !== open.token) setFile(t, target, open.file, false, undefined, false);
+    if (open.copy || (offered ? offered.hash : copyToken()) !== open.token) setFile(t, target, open.file, false, undefined, false, undefined, occ);
     return;
   }
   const matched = open.copy && copies.find(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel);
   const nextCopy = matched ?? copies[0]!;
-  if (!matched || copyToken(nextCopy) !== open.token) setFile(t, target, matched ? open.file : undefined, false, undefined, false, nextCopy);
+  if (!matched || copyToken(nextCopy) !== open.token) setFile(t, target, matched ? open.file : undefined, false, undefined, false, nextCopy, occ);
 }
 /** A tool's copy, as a file panel names it (its chooser; a server's or plugin part's one label). */
 const copyName = (tool: HarnessId) => `${toolNames[tool]}’s copy`;
@@ -193,17 +195,18 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { versi
  * no tool has an entry), or a kept version's, or closes the file, refocusing its mark when asked. An agent has one file, its
  * holder's (or its definition), so `asked` is not read for it; nor for a kept agent or server (its definition).
  * The place is told as a file opens (FilePlace opening: a table closes the row's copy question unless opened at a card's occurrence) and
- * once one newly opened is read (FilePlace reveal).
+ * once one newly opened is read (FilePlace reveal). `pin` may set `pinned: true` to lock to one tool's copy with no fallback,
+ * or pass `occurrenceId` alone to scope an unpinned open file to one occurrence (such as a notice) while keeping its copy chooser.
  */
-export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refocus = false, event?: Event, draw = true, copy?: FileCopy, pin?: { pinned: true; occurrenceId?: string }) {
+export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refocus = false, event?: Event, draw = true, copy?: FileCopy, pin?: { pinned?: true; occurrenceId?: string }) {
   event?.stopPropagation();
   const prev = t.view.openFile;
   const id = target && fileTargetId(target);
   const offered = storedOf(t, target);
   const catalog = target && isCatalogHit(target) ? target.hit.item : undefined;
   // A copy is shown (the one chosen, else the first offered) unless the stored text is asked for (a server's chooser) or none is offered; a pinned mark never falls back.
-  const chosen = target && !catalog && !(offered && asked === DEFINITION) ? (copy ?? (pin ? undefined : fileCopies(t, target)[0])) : undefined;
-  const stored = chosen || pin ? undefined : offered;
+  const chosen = target && !catalog && !(offered && asked === DEFINITION) ? (copy ?? (pin?.pinned ? undefined : fileCopies(t, target)[0])) : undefined;
+  const stored = chosen || pin?.pinned ? undefined : offered;
   // An agent has one file, named as the chosen tool has it; a server or plugin part, its copy in the chosen tool; a skill opens SKILL.md first.
   const first = isAgentRow(target) ? (chosen ? fileName(target.paths![chosen.tool]!) : DEFINITION)
     : isServerRow(target) ? (chosen ? copyName(chosen.tool) : DEFINITION)
@@ -215,7 +218,8 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
   const next: OpenFile | undefined = id && (stored || catalog || chosen)
     ? { id, token: stored ? stored.hash : copyToken(chosen), file,
       ...(chosen ? { copy: { tool: chosen.tool, ...(chosen.rootLabel !== undefined ? { rootLabel: chosen.rootLabel } : {}) } } : {}),
-      ...(pin ? { pinned: true, ...(pin.occurrenceId !== undefined ? { occurrenceId: pin.occurrenceId } : {}) } : {}),
+      ...(pin?.pinned ? { pinned: true } : {}),
+      ...(pin?.occurrenceId !== undefined ? { occurrenceId: pin.occurrenceId } : {}),
       directory: sameHolder ? prev.directory : undefined,
       files: sameHolder ? prev.files : undefined, loaded: sameFile ? prev.loaded : undefined }
     : undefined;
@@ -251,13 +255,13 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
 /** A file mark: its id, its hover, whether its file is open, what a press does (a table's: fileButton; a page's: itemFile). */
 const markButton = (target: FileTarget, id: string, title: string, open: boolean, onclick: (event: Event) => void, namedCopy = false) => h('button.row-file-btn',
   { type: 'button', id, title, 'aria-label': (isKept(target) && target.tool) || namedCopy ? `${title} of ${fileTargetName(target)}` : `Open file: ${fileTargetName(target)}`, 'aria-pressed': String(open), onclick }, icon('file-text', 14));
-/** Open file mark right after a row's name, or pinned to one tool's copy on a copy-question card (Library list, Find hits, tool tabs, walk band). */
+/** Open file mark right after a row's name, an occurrence (e.g. a header notice), or pinned to one tool's copy on a copy-question card. */
 export function fileButton(t: FilePlace, target: FileTarget, occurrenceId?: string, pinTool?: HarnessId) {
   const copy = pinTool ? copyForTool(t, target, pinTool) : undefined;
   if (pinTool ? !copy : !hasFile(t, target)) return null;
-  const id = fileTargetId(target), open = t.view.openFile?.id === id && t.view.openFile.occurrenceId === (pinTool ? occurrenceId : undefined);
+  const id = fileTargetId(target), open = t.view.openFile?.id === id && t.view.openFile.occurrenceId === occurrenceId;
   const title = pinTool ? versionWords(t, target, false, { shown: copyName(pinTool) }).open : 'Open file';
-  const pin = pinTool ? { pinned: true as const, occurrenceId } : undefined;
+  const pin = pinTool ? { pinned: true as const, occurrenceId } : occurrenceId !== undefined ? { occurrenceId } : undefined;
   return markButton(target, markId(id, occurrenceId), title, open, event => setFile(t, open ? undefined : target, undefined, false, event, true, copy, pin), !!pinTool);
 }
 /**
@@ -288,17 +292,17 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const note = open.loaded ? open.loaded.note : missing;
   // The stored text is the last choice where copies are offered too (a server's definition, after each tool's entry).
   const choices = [...copies.map(copyLabel), ...(offered && copies.length ? [DEFINITION] : [])], shownAt = stored ? copies.length : copies.indexOf(active!);
+  const occ = open.pinned ? { pinned: true as const, occurrenceId: open.occurrenceId } : open.occurrenceId !== undefined ? { occurrenceId: open.occurrenceId } : undefined;
   const chooseCopy = (event: Event) => {
     const picked = copies[Number((event.target as HTMLSelectElement).value)];
-    setFile(t, target, picked ? undefined : DEFINITION, false, undefined, true, picked);
+    setFile(t, target, picked ? undefined : DEFINITION, false, undefined, true, picked, occ);
   };
   const chooser = !open.pinned && choices.length > 1 ? h('span.select.file-copy-select', {},
     h('select', { id: partId('file-holder', id), 'aria-label': target.kind === 'mcp' ? 'Entry to show' : 'Copy to show', title: choices[shownAt], onchange: chooseCopy },
       choices.map((label, index) => h('option', { value: String(index), selected: index === shownAt }, label))),
     icon('chevrons-up-down', 14)) : null;
-  const pin = open.pinned ? { pinned: true as const, occurrenceId: open.occurrenceId } : undefined;
   const tab = (file: string) => h(`button.file-tab${file === open.file ? '.is-active' : ''}`, { type: 'button', role: 'tab',
-    'aria-selected': String(file === open.file), onclick: () => { if (file !== open.file) setFile(t, target, file, false, undefined, true, active, pin); } }, file);
+    'aria-selected': String(file === open.file), onclick: () => { if (file !== open.file) setFile(t, target, file, false, undefined, true, active, occ); } }, file);
   // In its details' place the file has no × of its own: Back to details, its icon and Escape close it, the dock's × the dock.
   const close = back ? null : closeButton(() => setFile(t, undefined, undefined, true),
     { id: partId('file-close', id), label: `Close file for ${name}`, title: 'Close', look: '.file-open-close' });
@@ -461,23 +465,26 @@ export function settleFileBox(): void {
   const box = document.querySelector<HTMLElement>('.file-open-box');
   if (!box) return;
   const custom = (box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined) ?? bandBoxRoom(box);
-  const scroller = custom?.scroller ?? box.closest<HTMLElement>('.scroll, .page');
+  const scroller = custom?.scroller ?? box.closest<HTMLElement>('#notices-card, .scroll, .page');
   if (!scroller) return;
+  const inNotices = !custom && scroller.id === 'notices-card';
   const band = !custom && !box.closest('.scroll') ? box.closest<HTMLElement>('.band-walk') : null;
   const sides = scroller.getBoundingClientRect(), top = box.getBoundingClientRect().top, before = box.parentElement?.previousElementSibling;
   const row = before?.matches('.ov-row') ? before : scroller.querySelector('.file-anchored');
-  const sticky = custom?.sticky ?? 0, from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
+  const sticky = custom?.sticky ?? (inNotices ? (scroller.querySelector<HTMLElement>('.notices-head')?.offsetHeight ?? 0) + 8 : 0);
+  const from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
   // A page's panel leaves its scroll margin under it (style.css: a row's height); inside the walkthrough band, also leave its
   // bottom padding plus 1px bottom border so the panel stays inside .page, capping to `under` when at least 110px remain (header,
-  // footer and a few lines) and otherwise letting .band-walk scroll.
+  // footer and a few lines) and otherwise letting .band-walk scroll. Inside #notices-card, clamp to at least 160px so a tall
+  // sibling (such as an open See change diff) scrolls the card instead of collapsing the file box.
   const end = Math.max(8, parseFloat(getComputedStyle(band ?? scroller).paddingBottom) + (custom?.padding ?? (band ? 1 : 0)))
     + (parseFloat(getComputedStyle(box.parentElement!).scrollMarginBottom) || 0);
   const room = Math.floor(sides.height - sticky - (top - from) - end), under = Math.floor(sides.bottom - top - end);
-  const limit = band && under >= 110 ? Math.min(room, under) : room;
+  const limit = band && under >= 110 ? Math.min(room, under) : inNotices ? Math.max(160, room) : room;
   const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
   const least = !pre || !text ? box.scrollHeight + box.offsetHeight - box.clientHeight
     : box.offsetHeight - pre.offsetHeight + 8 * parseFloat(text.lineHeight) + parseFloat(text.paddingTop) + parseFloat(text.paddingBottom);
-  const floor = !pre || !text ? least : custom || band ? Math.min(least, Math.max(0, limit)) : least;
+  const floor = !pre || !text ? least : custom || band || inNotices ? Math.min(least, Math.max(0, limit)) : least;
   box.style.maxHeight = `${Math.ceil(Math.max(floor, under >= floor ? Math.min(under, limit) : limit))}px`;
 }
 afterLayout(settleFileBox);

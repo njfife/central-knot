@@ -482,7 +482,7 @@ function flip(name: string, on: boolean, made = () => {}, kind: PageKind = 'skil
   const id = rowId(kind, name), seen = wantedOn(kind, name) ?? onNow.get(id) ?? true;
   queueClick({ kind, key: name, on }, name, () => {
     made();
-    return { kind, items: [name], rows: [{ kind, key: name }], changes: [{ key: name, on, except: [], seenOn: seen }], said: (notIn: HarnessId[]) => `${name} is ${on ? 'on' : 'off'}${notIn.length ? ', but still in Claude Code' : ''}.` };
+    return { kind, items: [name], rows: [{ kind, key: name }], changes: [{ key: name, on, except: [], seenOn: seen }], offClick: !on, said: (notIn: HarnessId[], _wrote: HarnessId[], _recorded?: unknown, brief = false) => `${name} is ${on ? 'on' : 'off'}${notIn.length ? `, but still in Claude Code${brief ? '' : '. Central Knot keeps it'}` : ''}.` };
   }, () => onNow.get(id) ?? true);
 }
 /** What main did of one click on `kind`'s row: the item written or removed in Claude Code, or the click refused as a whole, or a write that failed. */
@@ -692,12 +692,17 @@ test('A click that failed is said first as not gone through in every tool, and n
 // Off in Central Knot and in Codex, but Claude Code's folder couldn't be written: the click did part of its work.
 const partly = (name: string): PassResult => { onNow.set(rowId('skills', name), false); return { results: [{ item: name, harness: 'codex-cli', outcome: 'removed', message: '' }, { item: name, harness: 'claude-cli', outcome: 'failed', message: 'Its folder couldn’t be written.' }], writes: 1, reloads: [] }; };
 
-test('One click that left something undone says so first, before its name can take the header’s room', async () => {
+test('One click that left something undone says so first for On failures, while a partial Off refusal keeps its concise "still in" sentence', async () => {
   onLibrary();
   flip('a', false);
   await settled();
   await main.pass(failedWrite('a'));
-  assert.deepEqual([app.outcome?.text, app.outcome?.warn], ['Didn’t go through in every tool: a is off, but still in Claude Code.', true]);
+  assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.namesShortfall], ['a is off, but still in Claude Code.', true, true]);
+  closeResult();
+  flip('b', true);
+  await settled();
+  await main.pass(failedWrite('b'));
+  assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.namesShortfall], ['Didn’t go through in every tool: b is on, but still in Claude Code. Central Knot keeps it.', true, undefined]);
 });
 
 test('A row clicked again after its click failed is said as its last click left it: no lead, no reason and no problem line left from before', async () => {
