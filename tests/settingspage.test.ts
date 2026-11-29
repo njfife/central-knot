@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { agentsView, applyAgents } from '../src/agents.ts';
 import { undoAdded as runUndoAdded } from '../src/everything.ts';
 import { readHistory } from '../src/history.ts';
+import { dayAndTime } from '../src/model.ts';
 import type { ShareContext } from '../src/share.ts';
 import { applySkills, skillsView } from '../src/skills.ts';
 import type { AppPreferences, HarnessId, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, PluginTextView } from '../src/types.ts';
@@ -151,9 +152,14 @@ test('plugin text reading state transitions redraw once on each change and stay 
   assert.equal(redraws, drawsBefore + 3);
 });
 
-test('Update plugins automatically card says its schedule only while true and checkedWords drops the first-check tail', async () => {
+test('Update plugins automatically card says its schedule only while true, notes Check now while paused, and checkedWords uses the short paused line', async () => {
   assert.deepEqual(checkedWords({ on: true, paused: false, checking: false, updated: [], failed: [], first: true }),
     { text: 'Not checked yet in this home.', tone: 'info' });
+  const checkedAt = Date.UTC(2026, 10, 28, 12, 0, 0);
+  assert.deepEqual(checkedWords({ on: true, paused: true, checking: false, updated: [], failed: [], first: true }),
+    { text: 'Paused: Automatic sync is off.', tone: 'attention', note: false });
+  assert.deepEqual(checkedWords({ on: true, paused: true, checking: false, checked: { at: checkedAt, updated: 0, failed: 0, unread: [] }, updated: [], failed: [], first: false }),
+    { text: `Paused: Automatic sync is off. Last checked ${dayAndTime(new Date(checkedAt).toISOString())}.`, tone: 'attention', note: false });
 
   const setPrefs = async (patch: Partial<AppPreferences>) => {
     settings = { ...settings, ...patch };
@@ -177,10 +183,10 @@ test('Update plugins automatically card says its schedule only while true and ch
   assert.equal(await setPrefs({ pluginUpdates: false, tray: false }),
     'When on, checks every four hours (soon after opening when one is due) while this window stays open. A plugin you turned off stays off.');
 
-  // Automatic sync off: when on, the page already shows the paused line so the card says only what stays off; when off, the card says it waits while Automatic sync is off.
+  // Automatic sync off: when on, the page shows the short paused line and the card notes Check now; when off, the card says it waits while Automatic sync is off.
   pluginUpdates.view = { on: true, paused: true, checking: false, updated: [], failed: [], first: true };
   assert.equal(await setPrefs({ pluginUpdates: true, tray: true }),
-    'A plugin you turned off stays off.');
+    'Check now still updates what is behind. A plugin you turned off stays off.');
   assert.equal(await setPrefs({ pluginUpdates: false, tray: true }),
     'When on, checks every four hours (soon after opening when one is due), window closed too. It waits while Automatic sync is off. A plugin you turned off stays off.');
   assert.equal(await setPrefs({ pluginUpdates: false, tray: false }),
@@ -188,7 +194,7 @@ test('Update plugins automatically card says its schedule only while true and ch
   pluginUpdates.view = undefined;
   state.home = makeHome({ syncOn: false });
   assert.equal(await setPrefs({ pluginUpdates: true, tray: true }),
-    'A plugin you turned off stays off.');
+    'Check now still updates what is behind. A plugin you turned off stays off.');
 
   state.home = makeHome();
   settings = { ...settings, pluginUpdates: true, tray: true };
@@ -676,7 +682,7 @@ test('Synchronize everything puts what was taken in before its notice and waitin
   assert.equal(textOf(findById(rendered, 'setting-waiting-toggle')), '1 found item waits for your choice of copy.');
 });
 
-test('An added line has its own Undo once History is read, where one of its take-ins still offers it, and none on a line the band’s Undo takes back as items stand now', () => {
+test('An added line has its own outline Undo once History is read, omits lines with no Undo left, and hides Undo while the band covers it', async () => {
   const oldNotice = { kind: 'taken-in' as const, items: ['early'], keys: ['early'], from: ['claude-cli' as const], history: 'take-early', histories: ['take-early'] };
   const notesNotice = { kind: 'taken-in' as const, items: ['notes'], keys: ['notes'], from: ['claude-cli' as const], history: 'take-notes', histories: ['take-notes'] };
   const editedNotice = { kind: 'taken-in' as const, items: ['edited'], keys: ['edited'], from: ['claude-cli' as const], history: 'take-edited', histories: ['take-edited'] };
@@ -693,8 +699,8 @@ test('An added line has its own Undo once History is read, where one of its take
   });
   const addedLines = () => (findById(rendered, 'setting-sync-everything')?.querySelector('.setting-added')?.children ?? [])
     .filter((child): child is FakeNode => !!child && typeof child === 'object' && 'tag' in child);
-  // What each line has in its Undo's place: the Undo, why there is none, or nothing.
-  const undos = () => addedLines().map(line => textOf(line.querySelector('.text-action') ?? line.querySelector('.setting-added-why') ?? undefined));
+  // What each line has in its Undo's place: the action button's label, or nothing.
+  const undos = () => addedLines().map(line => textOf(findById(line, `${line.attrs.id}-action`)));
 
   state.dismissed.clear();
   state.home = makeHome({
@@ -708,7 +714,7 @@ test('An added line has its own Undo once History is read, where one of its take
   });
 
   // Switch on -> take-early -> off -> switch on again (sw2) -> take-notes, take-edited, take-files.
-  state.history.data = [
+  historyEvents = state.history.data = [
     ev('sw1', 'everything', { everything: { ruleOn: true } }),
     takeEv('take-early', 'skill', 'early', 'claude-cli'),
     ev('sw-off', 'everything', { everything: { ruleOn: false } }),
@@ -717,37 +723,50 @@ test('An added line has its own Undo once History is read, where one of its take
     takeEv('take-edited', 'skill', 'edited', 'claude-cli'),
     takeEv('take-files', 'mcp', 'files', 'codex-cli'),
   ];
-  state.outcome = { page: 'settings', band: true, settingsBand: true, everythingUndo: 'sw2', text: 'Synchronize everything is on: it added 3 items.', act: { label: 'Undo', id: 'outcome-undo', run() {} } };
-  // While History is being read (the read the first draw asked for), a line names what it added and offers nothing yet.
-  state.history.state = 'reading';
-  draw();
-  draw();
-  assert.deepEqual([addedLines().map(textOf), undos()], [
-    ['Added skill early from Claude Code.', 'Added skill notes from Claude Code.', 'Added skill edited from Claude Code.', 'Added MCP server files from Codex.'], ['', '', '', '']]);
-  state.history.state = 'ready';
-  draw();
-  assert.deepEqual(undos(), ['Undo', '', '', ''], 'only early, which the band’s Undo doesn’t take back, has its own');
-  // Two lines of one kind each have their own ids, so a redraw puts the focus back on the line it was on.
-  assert.deepEqual(addedLines().map(line => line.attrs.id), ['take-early', 'take-notes', 'take-edited', 'take-files'].map((id, at) => `setting-sync-everything-added-${at < 3 ? 'skills' : 'mcp'}-${id}`));
-  assert.equal(findById(rendered, 'setting-sync-everything-added-skills-take-early-action')?.attrs.title, 'Take early out of Central Knot again: the copies it put in tools go, and each tool it was found in keeps its own');
-
-  // Edit `edited` in its tool while the band stands: the band's Undo leaves it in, and its own action is Turn it off now, so its
-  // line says why it has no Undo, in Undo's place, with what an Undo would cost on its hover.
-  state.home.skills.library.edited = live('edited', 'v2') as never;
-  draw();
-  assert.deepEqual(undos(), ['Undo', '', 'changed since', '']);
-  assert.equal(addedLines()[2].querySelector('.setting-added-why')?.attrs.title, 'Changed since it was added, so an Undo would lose that change.');
-
-  // No band, or a band holding no switch-on's Undo: every line whose take-ins offer it has its own Undo; of several, all of them.
-  state.home.skills.library.edited = live('edited', 'v1') as never;
-  state.home.skills.notices = [oldNotice, { ...notesNotice, items: ['notes', 'edited'], keys: ['notes', 'edited'], histories: ['take-notes', 'take-edited'] }];
-  for (const outcome of [undefined, { page: 'settings' as const, band: true, settingsBand: true, text: 'Other Undo.', act: { label: 'Undo', id: 'outcome-undo', run() {} } }]) {
-    state.outcome = outcome;
+  try {
+    state.outcome = { page: 'settings', band: true, settingsBand: true, everythingUndo: 'sw2', text: 'Synchronize everything is on: it added 3 items.', act: { label: 'Undo', id: 'outcome-undo', run() {} } };
+    // While History is being read (the read the first draw asked for), a line names what it added and offers nothing yet.
+    state.history.state = 'reading';
     draw();
-    assert.deepEqual(undos(), ['Undo', 'Undo all 2', 'Undo'], `${outcome?.text}`);
+    draw();
+    assert.deepEqual([addedLines().map(textOf), undos()], [
+      ['Added skill early from Claude Code.', 'Added skill notes from Claude Code.', 'Added skill edited from Claude Code.', 'Added MCP server files from Codex.'], ['', '', '', '']]);
+    state.history.state = 'ready';
+    draw();
+    assert.deepEqual(undos(), ['Undo', '', '', ''], 'only early, which the band’s Undo doesn’t take back, has its own');
+    // Two lines of one kind each have their own ids, so a redraw puts the focus back on the line it was on.
+    assert.deepEqual(addedLines().map(line => line.attrs.id), ['take-early', 'take-notes', 'take-edited', 'take-files'].map((id, at) => `setting-sync-everything-added-${at < 3 ? 'skills' : 'mcp'}-${id}`));
+    assert.equal(findById(rendered, 'setting-sync-everything-added-skills-take-early-action')?.attrs.title, 'Take early out of Central Knot again: the copies it put in tools go, and each tool it was found in keeps its own');
+
+    // Edit `edited` in its tool once History is ready: it has no Undo left, so its dead line is omitted while live/covered lines stay.
+    state.home.skills.library.edited = live('edited', 'v2') as never;
+    draw();
+    assert.deepEqual(addedLines().map(line => line.attrs.id), ['setting-sync-everything-added-skills-take-early', 'setting-sync-everything-added-skills-take-notes', 'setting-sync-everything-added-mcp-take-files']);
+    assert.deepEqual(undos(), ['Undo', '', '']);
+    assert.equal(findById(rendered, 'setting-sync-everything-added-skills-take-edited'), undefined);
+
+    // No band, or a band holding no switch-on's Undo: every line whose take-ins offer it has its own outline Undo button; of several, all of them.
+    state.home.skills.library.edited = live('edited', 'v1') as never;
+    state.home.skills.notices = [oldNotice, { ...notesNotice, items: ['notes', 'edited'], keys: ['notes', 'edited'], histories: ['take-notes', 'take-edited'] }];
+    for (const outcome of [undefined, { page: 'settings' as const, band: true, settingsBand: true, text: 'Other Undo.', act: { label: 'Undo', id: 'outcome-undo', run() {} } }]) {
+      state.outcome = outcome;
+      draw();
+      assert.deepEqual(undos(), ['Undo', 'Undo all 2', 'Undo'], `${outcome?.text}`);
+      const undoAll = findById(rendered, 'setting-sync-everything-added-skills-take-notes-action');
+      assert.deepEqual([
+        undoAll?.classList.contains('btn'),
+        undoAll?.classList.contains('outline'),
+        undoAll?.classList.contains('small'),
+        undoAll?.classList.contains('text-action'),
+        undoAll?.attrs.title,
+      ], [true, true, true, false, 'Take notes and edited out of Central Knot again: the copies it put in tools go, and each tool they were found in keeps its own']);
+    }
+  } finally {
+    await new Promise(resolve => setImmediate(resolve));
+    state.outcome = undefined;
+    state.history.data = undefined;
+    historyEvents = [];
   }
-  state.outcome = undefined;
-  state.history.data = undefined;
 });
 
 test('A line of two, one changed since: its Undo names the other, Undo notes, and its press sends that one alone', async () => {
@@ -764,7 +783,8 @@ test('A line of two, one changed since: its Undo names the other, Undo notes, an
   await settle();
   draw();
   const undo = findById(rendered, 'setting-sync-everything-added-skills-take-notes-action');
-  assert.deepEqual([textOf(undo), undo?.attrs.title], ['Undo notes', 'Take notes out of Central Knot again: the copies it put in tools go, and each tool it was found in keeps its own']);
+  assert.deepEqual([textOf(undo), undo?.attrs.title, undo?.classList.contains('btn'), undo?.classList.contains('outline'), undo?.classList.contains('small'), undo?.classList.contains('text-action')],
+    ['Undo notes', 'Take notes out of Central Knot again: the copies it put in tools go, and each tool it was found in keeps its own', true, true, true, false]);
   undo!.click();
   for (let round = 0; round < 5; round++) await settle();
   assert.deepEqual(undoCalls.at(-1), ['skills', ['take-notes'], '/tmp/fake-settings-home', false, 'added']);
@@ -818,7 +838,7 @@ test('A line of two, the first undone in History: it names the other alone, wher
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(historyReads - reads, 1, 'a line naming take-ins History wasn’t read for in this visit reads it, once');
   const line = findById(rendered, 'setting-sync-everything-added-skills-take-deploy');
-  assert.deepEqual([textOf(line), !!findById(rendered, 'file-skills-lint-take-deploy'), !!line?.querySelector('.text-action')], ['Added skill lint from Codex.', true, false]);
+  assert.deepEqual([textOf(line), !!findById(rendered, 'file-skills-lint-take-deploy'), !!findById(line, 'setting-sync-everything-added-skills-take-deploy-action')], ['Added skill lint from Codex.', true, false]);
   state.outcome = undefined;
   draw();
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-added-skills-take-deploy')), 'Added skill lint from Codex.Undo');

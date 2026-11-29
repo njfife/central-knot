@@ -1967,6 +1967,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-attention { color: var(--ink); }
 .setting-attention .icon { color: var(--warning); }
 .setting-message .text-action { margin: -2px -4px; padding: 2px 4px; line-height: 16px; }
+.setting-message .btn { vertical-align: middle; }
 /* The found items taken out earlier, or waiting for a choice of copy: folds under the added lines (settingspage.ts syncFold). */
 .setting-row > .fold { grid-column: 1 / -1; margin: -8px 0 0; }
 /* One grid, its rows' parts in columns (name and mark, kind, act), so each Add or Choose copy starts where the others do; a head, panel or copy question spans it. */
@@ -1977,9 +1978,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-fold-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .setting-fold-act .btn[aria-expanded="true"] { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); border-color: color-mix(in oklab, var(--accent) 42%, transparent); color: var(--accent-ink); box-shadow: none; }
 .setting-fold-list > :not(.setting-fold-row) { grid-column: 1 / -1; min-width: 0; }
-/* Why an added line has no Undo, in its place: quiet, its hover the reason's cost. */
-.setting-added-why { white-space: nowrap; color: var(--ink-faint); }
-.setting-added-why[title] { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .setting-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 /* The log under its row (Show log): as tall as its lines, so the page scrolls, never the block; a long line wraps; its text can
    be selected and copied (the body's is not). */
