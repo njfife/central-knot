@@ -6907,7 +6907,7 @@ async function sourcesFlow() {
   await a.click('#nav-plugins');
   same('the Plugins page’s title says Plugin marketplaces', await a.text('.page-title'), 'Plugin marketplaces');
   const LINK_CARD = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
-  const SYNC_CARD = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn on to put them back.';
+  const SYNC_CARD = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
   const WAIT_CARD = 'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.\nReplace mine: takes the source’s version and keeps yours as a version (with Undo).\nKeep mine: leaves yours current and keeps the source’s as a version (with Undo); waits again only if the source changes further.';
   const EMPTY_CARD = 'A link that skills, agents and MCP servers are read from. Each arrives Off.';
   const NOT_COMING_CARD = 'A whole plugin installs only from a marketplace that lists it.';
@@ -6932,7 +6932,7 @@ async function sourcesFlow() {
   await a.shot('sources-look');
   await a.click('#source-add');
   await until(() => a.exists('.source-row'));
-  check('Add says deslop is in Central Knot, Off, and offers Turn it on on the band and row', /Added github\.com\/stephenturner\/skill-deslop \(main\)\. deslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? '')
+  check('Add says the skill deslop is in Central Knot, Off, and offers Turn it on on the band and row', /Added github\.com\/stephenturner\/skill-deslop \(main\)\. The skill deslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? '')
     && (await a.text('#source-turn-made-on'))?.trim() === 'Turn it on' && await a.exists('#source-open-library'), await a.text('.band-done'));
   same('in Central Knot, Off, in no tool', [record()?.on, Object.values(roots).some(root => existsSync(join(home, root, 'deslop')))], [false, false]);
   const id = await a.run(`document.querySelector('.source-row').dataset.source`);
@@ -6946,6 +6946,18 @@ async function sourcesFlow() {
     && await a.run(`(() => { const d = document.getElementById('source-where-${id}'), s = document.getElementById('source-where-toggle-${id}'), w = d?.querySelector('.source-where'); return d?.open === false && w?.checkVisibility() === false && d.getBoundingClientRect().height <= s.getBoundingClientRect().height + 2; })()`)
     && /^Details · read /.test((await a.text(`#source-where-toggle-${id}`) ?? '').trim()), rowText);
   await checkCard(a, `source-sync-info-${id}`, SYNC_CARD, 'first Sync this source info card');
+  // Rule 2 on Library sources: deslop's mark, beside its name, opens its text inside its own line; Escape closes it there and
+  // gives the focus back to the mark.
+  const deslopLine = '.source-row .source-name[data-key="deslop"]', deslopMark = `${deslopLine} .row-file-btn`;
+  await shotAt(a, 's2-rows-860-light', [860, 560], 'light');
+  await sizeTo(a, 860, 560);
+  await a.click(deslopMark);
+  check('deslop’s mark opens its SKILL.md inside its own line, at 860×560', await until(async () => /Remove slop\./.test(await a.text(`${deslopLine} #file-panel-sources pre.content`) ?? '')), await a.text('#file-panel-sources'));
+  await shotAt(a, 's2-file-open-860-light', [860, 560], 'light');
+  await shotAt(a, 's2-file-open-1316-dark', [1316, 820], 'dark');
+  await a.press('Escape');
+  same('Escape closes deslop’s file and gives the focus back to its mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(deslopMark)}) ?? false`)], [false, true]);
+  await fullSize(a);
   await a.click(`#source-turn-on-${id}-skill-deslop`);
   check('Turn it on from an Off line turns deslop on in every tool, updates the row, and Undo puts it back Off',
     await until(() => Object.values(roots).every(root => existsSync(join(home, root, 'deslop/SKILL.md'))))

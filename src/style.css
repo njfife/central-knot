@@ -2857,6 +2857,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .source-name-state { font-size: 12px; line-height: 16px; }
 .source-name-state .info-wrap, .source-not-coming .info-wrap { vertical-align: middle; }
 .source-name-actions { display: inline-flex; gap: 4px; white-space: nowrap; }
+.source-name > .details-file-only { grid-column: 2; margin-top: 6px; }
 .source-name[data-state='differs'] .source-name-state, .source-name[data-state='another'] .source-name-state, .source-name[data-state='deleted'] .source-name-state, .source-name[data-state='unreadable'] .source-name-state { color: var(--ink-soft); }
 .source-files { font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .source-files .mono { font-size: 11.5px; color: var(--ink); }
