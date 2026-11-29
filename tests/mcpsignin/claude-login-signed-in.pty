@@ -1,0 +1,8 @@
+Starting authentication for "oauthy"…
+If the browser didn't open, visit:
+  ]8;;http://127.0.0.1:47202/authorize?response_type=code&client_id=standin-client-1acbaf7d&code_challenge=B8p468lYnl1-yG2SXVPMSZYu14xsG5uX96XB_dg9Xjk&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A58973%2Fcallback&state=vvX5pwUncpAamdK1FHPS9sCopXe9DI5I4V7Q97FGGxs&resource=http%3A%2F%2F127.0.0.1%3A47202%2Fmcp[94mhttp://127.0.0.1:47202/authorize?response_type=code&client_id=standin-client-1acbaf7d&code_challenge=B8p468lYnl1-yG2SXVPMSZYu14xsG5uX96XB_dg9Xjk&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A58973%2Fcallback&state=vvX5pwUncpAamdK1FHPS9sCopXe9DI5I4V7Q97FGGxs&resource=http%3A%2F%2F127.0.0.1%3A47202%2Fmcp[39m]8;;
+
+Waiting for authorization… (^C to cancel)
+[1G[0JOr paste the redirect URL here: [33G
+Authenticated with "oauthy". Its tools are now available in Claude Code.
+[?25h

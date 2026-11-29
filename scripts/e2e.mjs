@@ -15383,8 +15383,9 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
  * a setting: sign in (with their own words), refuse, or wait. Pi takes a server named `--help` as its help, as Pi does, and its
  * stand-in leaves a helper that ignores TERM and listens on a port; OpenCode's ignores TERM itself and listens on its server's
  * callback port (its `oauth.callbackPort`, else 19876), unless something already answers there, as OpenCode does. Claude Code's
- * refuses without a terminal, as Claude Code does, calls its BROWSER itself, says why not through a terminal link (OSC 8) and leaves a
- * helper that ignores TERM and listens: Central Knot runs it in util-linux script (its Stop, limit and Quit end it whole).
+ * refuses without a terminal, as Claude Code does, calls its BROWSER itself, prints what Claude Code 2.1.332 prints (the address in
+ * a terminal link, its reason on the paste prompt's line) and, while it waits, leaves a helper deaf to TERM and HUP that listens:
+ * Central Knot runs it in util-linux script (its Stop, limit and Quit end the terminal's session whole).
  * On Linux a cell that needs a sign-in offers Sign in; a double press starts the tool's own command once, the name one
  * argument (a space and a quote, and `--help`); the tool opens the browser, once; no list runs after; Signed in only where the
  * tool says so; a refusal says the tool's line behind the (?); every ending (signed in, refused, Stop, the limit, another home,
@@ -15440,13 +15441,16 @@ const go = () => {
 };
 const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destroy(); go(); }).once('error', () => net.createServer().listen(port, '127.0.0.1', go));
 `);
-  // Claude Code: without a terminal, its refusal (exit 1); in one, its BROWSER called (apart from its group, as the stand-ins above:
-  // how Claude Code's own opener stands is not measured), a helper of its own that ignores TERM and listens, then its own line, or
-  // why not with a terminal link (the address in the escape).
+  // Claude Code: without a terminal, its refusal (exit 1); in one, its words as 2.1.332 prints them (tests/mcpsignin/claude-login-*.pty):
+  // the address in a terminal link, the paste prompt with no line's end, then its own line, or why not on the prompt's line in red.
+  // Its BROWSER called apart from its group, as the stand-ins above (how Claude Code's own opener stands is not measured); while it
+  // waits, a helper of its own in the terminal's session, deaf to TERM and HUP, listening.
   writeFileSync(at('claude-login.cjs'), `${shared('claude')}if (!process.stdin.isTTY || !process.stdout.isTTY) { console.error("Error: this isn't an interactive terminal"); process.exit(1); }
+process.stdout.write('Starting authentication for "' + name + '"…\\nIf the browser didn\\'t open, visit:\\n  \\x1b]8;;' + url + '\\x07\\x1b[94m' + url + '\\x1b[39m\\x1b]8;;\\x07\\n\\nWaiting for authorization… (^C to cancel)\\n\\x1b[1G\\x1b[0JOr paste the redirect URL here: \\x1b[33G');
 browse(process.env.BROWSER);
-spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); const s = require("net").createServer().listen(0, "127.0.0.1", () => require("fs").writeFileSync(${JSON.stringify(at('claude.helper'))}, s.address().port + " " + process.pid));'], { stdio: ['ignore', 'inherit', 'inherit'] });
-then(() => { if (mode === 'accept') { console.log('Authenticated with "' + name + '"'); process.exit(0); } console.log('Error: \\x1b]8;;' + url + '\\x07the sign-in page\\x1b]8;;\\x07 refused access'); process.exit(1); });
+if (mode === 'wait') spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); process.on("SIGHUP", () => {}); const s = require("net").createServer().listen(0, "127.0.0.1", () => require("fs").writeFileSync(${JSON.stringify(at('claude.helper'))}, s.address().port + " " + process.pid));'], { stdio: ['ignore', 'inherit', 'inherit'] });
+then(() => { if (mode === 'accept') { console.log('\\nAuthenticated with "' + name + '". Its tools are now available in Claude Code.'); process.exit(0); }
+  console.log('\\x1b[0m\\x1b[31m\\x1b[31mCouldn\\'t complete authentication for "' + name + '": OAuth error: access_denied - The user refused\\x1b[39m\\x1b[0m'); process.exit(1); });
 `);
   const versions = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', copilot: 'GitHub Copilot CLI 1.0.114.', pi: '1.7.0', opencode: '1.19.6', agy: '1.5.14' };
   for (const [tool, version] of Object.entries(versions)) {
@@ -15633,15 +15637,15 @@ then(() => { if (mode === 'accept') { console.log('Authenticated with "' + name 
     [lines(calls).slice(claudeFrom), lines(logins).at(-1), lines(opened).slice(claudeOpened), await leftOf('claude'), browserLives()],
     [[`claude|mcp login ${team}`], JSON.stringify(['claude', 'mcp', 'login', team]), ['http://127.0.0.1:1/authorize?state=team\'s%20docs'], [], true]);
   await picture('claude', SMALLEST, 'light', 'claude-cli', 'oauth');
-  // Refused: its reason without the address its terminal link held; Try again and Copy back.
+  // Refused: its reason without the paste prompt before it or the address its terminal link held; Try again and Copy back.
   await press('claude-cli', 'oauth', 'refuse');
   await ended('claude-cli', 'oauth');
   const claudeCard = await cardAt860('claude-cli', 'oauth');
   await claudeCard.close();
-  same('refused: Claude Code’s line behind the (?), the address of its link left out; Try again and Copy command; nothing of its left',
-    [await cell('claude-cli', 'oauth'), claudeCard.words, await leftOf('claude')], [['Sign-in didn’t finish', 'Try again', 'Copy command', null], 'Error: the sign-in page refused access', []]);
+  same('refused: Claude Code’s reason behind the (?), its paste prompt and the address of its link left out; Try again and Copy command; nothing of its left',
+    [await cell('claude-cli', 'oauth'), claudeCard.words, await leftOf('claude')], [['Sign-in didn’t finish', 'Try again', 'Copy command', null], 'Couldn\'t complete authentication for "oauth": OAuth error: access_denied - The user refused', []]);
   await picture('claude', [1316, 819], 'dark', 'claude-cli', 'oauth');
-  // Stop and the limit end script, which ends Claude Code; its helper, which ignores TERM, goes with the terminal.
+  // Stop and the limit end script, which ends Claude Code, and what is left in its terminal's session: its helper, deaf to TERM and HUP.
   await press('claude-cli', 'oauth', 'wait');
   await waiting('claude-cli', 'oauth');
   await a.click(await id('act', 'claude-cli', 'oauth'));
@@ -15664,7 +15668,7 @@ then(() => { if (mode === 'accept') { console.log('Authenticated with "' + name 
   await waiting('pi-cli', 'oauth');
   await a.quit();
   same('Quit: nothing of Pi’s left, its helper’s port free', await leftOf('pi'), []);
-  // Quit while Claude Code waits in its terminal, its helper ignoring TERM: the same.
+  // Quit while Claude Code waits in its terminal, its helper deaf to TERM and HUP: the same.
   a = await launch(join(scratch, 'pio-data'), [], home, env);
   await opening();
   await press('claude-cli', 'oauth', 'wait');

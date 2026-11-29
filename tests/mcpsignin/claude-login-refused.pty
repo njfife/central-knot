@@ -1,0 +1,8 @@
+Starting authentication for "oauthy"…
+If the browser didn't open, visit:
+  ]8;;http://127.0.0.1:47202/authorize?response_type=code&client_id=standin-client-068bd2d6&code_challenge=4UgZz0djV4YxUIXcbeItsEytkS359xR69SAvErYch24&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A57508%2Fcallback&state=BwBo7YsC8AzzHOCEVqoSqTgp6rN4XnzKO-gcFjlldCw&resource=http%3A%2F%2F127.0.0.1%3A47202%2Fmcp[94mhttp://127.0.0.1:47202/authorize?response_type=code&client_id=standin-client-068bd2d6&code_challenge=4UgZz0djV4YxUIXcbeItsEytkS359xR69SAvErYch24&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A57508%2Fcallback&state=BwBo7YsC8AzzHOCEVqoSqTgp6rN4XnzKO-gcFjlldCw&resource=http%3A%2F%2F127.0.0.1%3A47202%2Fmcp[39m]8;;
+
+Waiting for authorization… (^C to cancel)
+[1G[0JOr paste the redirect URL here: [33G[0m[31m[31mCouldn't complete authentication for "oauthy": OAuth error: access_denied - The user refused[39m[0m
+
+[?25h

@@ -36,6 +36,14 @@ const lines = (text: string) => text.replace(/\r/g, '').split('\n');
 const json = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
 /** A terminal's escapes: colours and the like (CSI), links and titles (OSC, ended by BEL or ESC \), and character sets. */
 const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]/g;
+/** A terminal link (OSC 8), the spaces before it: where it goes, then its words up to the link's end, over more than one line where they wrap. */
+const LINK = /([ \t]*)\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)([\s\S]*?)\x1b\]8;;(?:\x07|\x1b\\)/g;
+/**
+ * Text as a terminal shows it, its escapes left out; a link whose words are an address left out whole, wrapped or not, with the
+ * spaces before it; a link's other words kept.
+ */
+const unescaped = (text: string) => text
+  .replace(LINK, (_, spaces: string, words: string) => (/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(words.replace(ESCAPES, '')) ? '' : spaces + words)).replace(ESCAPES, '');
 /** A server's state kept as its own member whatever its name (`__proto__` too). */
 const put = (servers: Servers, name: string, said: SigninSaid) => Object.defineProperty(servers, name, { value: said, enumerable: true, writable: true, configurable: true });
 /** The server, of `names`, whose name a line gives before `after`: the longest first, so `foo: bar`'s line is never `foo`'s. */
@@ -89,7 +97,7 @@ function fromPi(stdout: string): Servers | undefined {
 // A server's line in another state is its unread line.
 const OPENCODE = new Map<string, (why: string) => SigninSaid>([['connected', () => ({ is: 'connected' })], ['needs authentication', () => ({ is: 'needs-sign-in' })], ['failed', why => ({ is: 'unreachable', why: why || 'failed' })]]);
 function fromOpenCode(stdout: string, names: string[]): Servers | undefined {
-  const text = lines(stdout.replace(ESCAPES, '')).map(line => line.trim()), servers: Servers = {};
+  const text = lines(unescaped(stdout)).map(line => line.trim()), servers: Servers = {};
   if (!text.some(line => /^└\s+\d+ server\(s\)$/.test(line) || line.endsWith('No MCP servers configured'))) return undefined;
   text.forEach((line, at) => {
     const listed = /^●\s+\S+\s+(.*)$/.exec(line)?.[1] ?? '', name = whose(listed, names, ' ');
@@ -108,13 +116,13 @@ function cut(line: string): string {
 }
 /** The first line a tool printed that says something (its colours, frame and heading left out), cut. */
 function firstLine(text: string): string | undefined {
-  const line = lines(text.replace(ESCAPES, '')).map(each => each.replace(/^[┌│└●\s]+/, '').trim()).find(each => each && !/^(Checking MCP server health|MCP Servers$)/.test(each));
+  const line = lines(unescaped(text)).map(each => each.replace(/^[┌│└●\s]+/, '').trim()).find(each => each && !/^(Checking MCP server health|MCP Servers$)/.test(each));
   return line && cut(line);
 }
 /** Every control character but a line's end. */
 const CONTROL = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/g;
 /** The last line a tool printed (`output`: both streams) that says something, as text: its colours and every other control character left out, cut. */
-export const lastSaid = (output: string) => cut(lines(output.replace(ESCAPES, '').replace(CONTROL, '')).map(each => each.trim()).filter(Boolean).at(-1) ?? '');
+export const lastSaid = (output: string) => cut(lines(unescaped(output).replace(CONTROL, '')).map(each => each.trim()).filter(Boolean).at(-1) ?? '');
 
 /**
  * What a tool's command said of the servers asked about (`names`, as it names them), read from what it printed on its standard
@@ -387,12 +395,14 @@ export function callbackPort(extras: Record<string, unknown> | undefined): numbe
  * Where a tool's exit code alone doesn't say it signed in, the line that does, as its tool prints it (its colours left out),
  * whole: Pi 1.7.0 ends 0 after its help where a server's name is `--help` or `-h`; OpenCode 1.19.6 ends 0 and `└  Done` whether
  * it signed in or not, and says why not on its last line marked an error, its `Authentication failed` aside (`failed`; read
- * in their code); Claude Code 2.1.332 says `Authenticated with "<name>"` (measured), and its words where none is needed aren't.
+ * in their code); Claude Code 2.1.332 says `Authenticated with "<server>". Its tools are now available in Claude Code.` on a line
+ * of its own, that server's alone, and why not from `Couldn't complete authentication` on, on the line of its paste prompt
+ * (measured: tests/mcpsignin/claude-login-*.pty).
  */
-const SAYS_IT: Partial<Record<HarnessId, { signedIn: RegExp; failed?: RegExp }>> = {
-  'claude-cli': { signedIn: /^Authenticated with / },
-  'pi-cli': { signedIn: /^(?:Already s|S)igned in to MCP server "/ },
-  'opencode-cli': { signedIn: /^◇\s+Authentication successful!$/, failed: /^[■▲]\s+(?!Authentication failed$)(.+)$/ },
+const SAYS_IT: Partial<Record<HarnessId, { signedIn: (line: string, server: string) => boolean; failed?: RegExp }>> = {
+  'claude-cli': { signedIn: (line, server) => line.startsWith(`Authenticated with "${server}".`), failed: /(Couldn['’]t complete authentication .+)$/ },
+  'pi-cli': { signedIn: line => /^(?:Already s|S)igned in to MCP server "/.test(line) },
+  'opencode-cli': { signedIn: line => /^◇\s+Authentication successful!$/.test(line), failed: /^[■▲]\s+(?!Authentication failed$)(.+)$/ },
 };
 /**
  * The words of a reason a tool gave, each address in them taken out with the space before it, up to the punctuation that ends
@@ -400,14 +410,14 @@ const SAYS_IT: Partial<Record<HarnessId, { signedIn: RegExp; failed?: RegExp }>>
  */
 const withoutAddress = (line: string) => line.replace(/\s*[a-z][a-z0-9+.-]*:\/\/\S+?(?=[,.;:)]*(?:\s|$))/gi, '').trim();
 /**
- * How a sign-in ended, its tool having ended with `code` after printing `said` (both streams, by arrival): Signed in on exit 0
- * and its own line where it has one (SAYS_IT), first; else, where its tool listens on a port of its own (`port`) and said that
- * port was in use (EADDRINUSE), that; else why: Codex's last line (lastSaid), Pi's and OpenCode's line that says why, or their
- * last line, its address taken out (withoutAddress).
+ * How a sign-in to `server` (as its tool names it) ended, its tool having ended with `code` after printing `said` (both streams,
+ * by arrival): Signed in on exit 0 and its own line where it has one (SAYS_IT), first; else, where its tool listens on a port of
+ * its own (`port`) and said that port was in use (EADDRINUSE), that; else why: Codex's last line (lastSaid), Claude Code's, Pi's
+ * and OpenCode's line that says why, or their last line, its address taken out (withoutAddress).
  */
-export function signinEnd(tool: HarnessId, code: number | 'timeout' | 'missing', said: string, port?: number): SigninEnd {
-  const own = SAYS_IT[tool], plain = lines(said.replace(ESCAPES, '')).map(line => line.trim());
-  if (code === 0 && (!own || plain.some(line => own.signedIn.test(line)))) return { signedIn: true };
+export function signinEnd(tool: HarnessId, server: string, code: number | 'timeout' | 'missing', said: string, port?: number): SigninEnd {
+  const own = SAYS_IT[tool], plain = lines(unescaped(said)).map(line => line.trim());
+  if (code === 0 && (!own || plain.some(line => own.signedIn(line, server)))) return { signedIn: true };
   if (port !== undefined && plain.some(line => line.includes('EADDRINUSE'))) return { portInUse: port };
   if (!own) return { unfinished: lastSaid(said) };
   const why = (own.failed && plain.flatMap(line => own.failed!.exec(line)?.[1] ?? []).at(-1)) || lastSaid(said);

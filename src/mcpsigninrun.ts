@@ -13,8 +13,8 @@
 import { mkdtemp } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { accessSync, constants } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { accessSync, constants, statSync } from 'node:fs';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { findCli } from './discovery.ts';
 import { cellKey, CHECK_LIMIT_MS, listCommand, offersSignin, readAnswer, shellLine, signInArgs, signinEnd, SIGNIN_LIMIT_MS, type SigninRow } from './mcpsignin.ts';
 import { pathBeside } from './platform.ts';
@@ -73,7 +73,7 @@ async function runCheck(where: CheckWhere, tool: HarnessId, args: string[], name
  * `binary` run with `args` for `where`'s home, from an empty folder made for it and removed after, in a process group of its own;
  * undefined where it was stopped while the folder was made, and so never started. `what` names it in the app's log.
  */
-async function runIn(where: CheckWhere, binary: string, args: string[], options: { timeoutMs: number; signal: AbortSignal; graceMs?: number; drainMs?: number; input?: string; inOrder?: boolean; env?: NodeJS.ProcessEnv },
+async function runIn(where: CheckWhere, binary: string, args: string[], options: { timeoutMs: number; signal: AbortSignal; graceMs?: number; drainMs?: number; input?: string; inOrder?: boolean; env?: NodeJS.ProcessEnv; terminal?: boolean },
   what: string, log?: (line: string) => void) {
   const folder = await mkdtemp(join(tmpdir(), 'ck-mcp-signin-'));
   const env = { ...(where.actual ? { ...process.env, HOME: where.home, PATH: pathBeside(binary) } : ownEnv(where.home, binary)), ...options.env };
@@ -137,9 +137,9 @@ export async function startSignin(ask: SigninAsk, now: () => Promise<SigninNow>,
   try { return await ended; } finally { underWay.delete(stop); signing = undefined; }
 }
 
-/** The program `command` names (a path, or a name looked for in `path`), where it is one that can be run. */
-const runnable = (command: string, path: string) => (command.includes('/') ? [command] : path.split(delimiter).map(folder => join(folder, command)))
-  .find(file => { try { accessSync(file, constants.X_OK); return true; } catch { return false; } });
+/** The program `command` names (a path, or a name looked for in `path`'s absolute folders), where it is a file that can be run. */
+const runnable = (command: string, path: string) => (command.includes('/') ? [command] : path.split(delimiter).filter(folder => isAbsolute(folder)).map(folder => join(folder, command)))
+  .find(file => { try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; } });
 /**
  * Codex opens the browser itself (webbrowser 1.2.4: the first command of $BROWSER found on its path, else the default browser's
  * own command or xdg-open), spawned as its own child in the process group every ending signals: a browser it started so was
@@ -180,15 +180,18 @@ async function runSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs:
   // Stop wins: pressed before the port is asked, or while it is, nothing is started and the press ends Stopped.
   if (port !== undefined && !signal.aborted && await portAnswers(port, signal) && !signal.aborted) return { portInUse: port };
   // Claude Code signs in only in a terminal (2.1.332, measured): util-linux `script -qfec <line> /dev/null` gives it one, ends
-  // with its exit code and ends it when asked to end. `script -c` hands the line to $SHELL, so /bin/sh, whatever his own; the
-  // PATH stays Claude Code's. Looked for where that PATH finds it; with none, nothing is started.
+  // with its exit code and ends it when asked to end; a stop ends what is left in that terminal's session too (plugins.ts
+  // RunOptions terminal). `script -c` hands the line to $SHELL, so /bin/sh, whatever his own; the PATH stays Claude Code's.
+  // Looked for where that PATH finds it; with none, nothing is started (Stop meanwhile: Stopped).
   const args = signInArgs(ask.tool, name)!, path = pathBeside(binary), script = ask.tool === 'claude-cli' ? runnable('script', path) : undefined;
-  if (ask.tool === 'claude-cli' && !script) return { notStarted: 'No script command here' };
+  if (ask.tool === 'claude-cli' && !script) return signal.aborted ? { failed: 'stopped' } : { notStarted: 'No script command here' };
   const [command, given, env] = script ? [script, ['-qfec', shellLine(binary, args), '/dev/null'], { PATH: path, SHELL: '/bin/sh' }]
     : [binary, args, ask.tool === 'codex-cli' ? browserApart(path) : undefined];
   const result = signal.aborted ? undefined : await runIn(last.where, command, given,
-    { timeoutMs: limitMs, signal, graceMs: STOP_GRACE_MS, drainMs: DRAIN_MS, input: '', inOrder: true, env }, `sign-in in ${toolNames[ask.tool]}`, log);
+    { timeoutMs: limitMs, signal, graceMs: STOP_GRACE_MS, drainMs: DRAIN_MS, input: '', inOrder: true, env, terminal: !!script }, `sign-in in ${toolNames[ask.tool]}`, log);
+  // A stopped run reads Stopped whatever its exit code (script's is 0 after it ends Claude Code), as a run with a drainMs is
+  // stopped by its reason (plugins.ts run).
   if (!result || result.reason === 'aborted') return { failed: 'stopped' };
   if (result.reason === 'timeout' || result.code === 'missing') return { failed: result.reason === 'timeout' ? 'timeout' : 'missing' };
-  return signinEnd(ask.tool, result.code, result.inOrder ?? result.output, port);
+  return signinEnd(ask.tool, name, result.code, result.inOrder ?? result.output, port);
 }
