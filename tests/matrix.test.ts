@@ -1393,7 +1393,7 @@ test('settleFileBox inside #notices-card clamps to a 160px minimum when a tall S
   doc.querySelector = (sel: string) => (sel === '.file-open-box' ? box : null);
   globalThis.getComputedStyle = ((el: unknown) => (el === pre
     ? { lineHeight: '18px', paddingTop: '8px', paddingBottom: '8px' }
-    : { paddingBottom: '8px', scrollMarginBottom: '0px' })) as typeof getComputedStyle;
+    : { paddingBottom: '8px', scrollMarginBottom: '0px' })) as unknown as typeof getComputedStyle;
   try {
     settleFileBox();
     assert.equal(box.style.maxHeight, '160px', 'tall See change sibling leaves a readable 160px file box instead of 0px');
