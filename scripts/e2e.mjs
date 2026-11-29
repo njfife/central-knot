@@ -6364,7 +6364,7 @@ async function practiceFlow() {
   await a.click(`#${rowPart('switch', 'skills', 'standup')}`);
   same('own-copy line stays whole and an Off row’s Codex switch still works',
     [copilotOwnLine, codexSwitchedOn],
-    ['Has a copy Central Knot didn’t put there. It is left alone while the skill is off; before it is written over, a copy Central Knot doesn’t have yet is kept as a version.', true]);
+    ['Has a copy of its own. It is left alone while the skill is off; before it is written over, a copy Central Knot doesn’t have yet is kept as a version.', true]);
   // A row whose copies differ shows no description in its details, so it keeps its line after the name while open.
   skill(join(practice, '.claude/skills'), 'diff-about', text('diff-about', 'Claude body.'));
   skill(join(practice, '.copilot/skills'), 'diff-about', text('diff-about', 'Copilot body.'));
@@ -8012,7 +8012,7 @@ async function openCodeFlow() {
   await p.click(`#${rowPart('switch', 'skills', 'oc-only')}`);
   same('Off, OpenCode keeps the copy it was found with, and the result and the tag say so, as its mark does',
     [existsSync(join(practice, '.claude/skills/oc-only')), existsSync(join(mine, 'skills/oc-only/SKILL.md')), await cellState(p, 'skills', 'oc-only', 'opencode-cli'),
-      /^oc-only is off, but OpenCode has a copy Central Knot didn’t put there\./.test(await p.text('.band-done') ?? ''), await p.text(`.ov-row[data-key="${rowPart('', 'skills', 'oc-only')}"] .row-tag`)],
+      /^oc-only is off, but OpenCode has a copy of its own\./.test(await p.text('.band-done') ?? ''), await p.text(`.ov-row[data-key="${rowPart('', 'skills', 'oc-only')}"] .row-tag`)],
     [false, true, 'own-copy', true, 'in Central Knot and OpenCode']);
   await pictures(p, 'opencode-off-own-copy');
   await p.click('#outcome-undo');
@@ -9953,6 +9953,60 @@ async function syncEverythingFlow() {
     [await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'), readNow(join(uClaude, 'c-one/SKILL.md')), readNow(join(uClaude, 'c-two/SKILL.md')), readNow(join(uClaude, 'c-three/SKILL.md'))],
     ['c-one and c-three are out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Not taken back: c-two (changed since).',
       'Restore all 2', text('c-one', 'c-one old.'), text('c-two', 'c-two edited.'), text('c-three', 'c-three old.')]);
+
+  // Blocked give-back on History's Undo (worked example 5): Claude Code's agents folder read-only at Undo, then unlocked and synced twice.
+  if (process.platform !== 'win32' && process.getuid() !== 0) {
+    await b.click('#sync-switch');
+    for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'true'; tries++) await wait(100);
+    await b.settle();
+    const claudeAgents = join(uHome, '.claude/agents'), codexAgents = join(uHome, '.codex/agents');
+    const claudeWriter = join(claudeAgents, 'writer.md'), codexWriter = join(codexAgents, 'writer.toml');
+    mkdirSync(claudeAgents, { recursive: true });
+    mkdirSync(codexAgents, { recursive: true });
+    writeFileSync(claudeWriter, '---\nname: writer\ndescription: Drafts notes.\n---\n\nDraft short notes.\n');
+    writeFileSync(codexWriter, 'name = "writer"\ndescription = "Drafts notes."\ndeveloper_instructions = """\nDraft detailed notes.\n"""\n');
+    stamp([skill(uClaude, 'alpha', text('alpha', 'Older alpha.')), join(uClaude, 'alpha/SKILL.md'), claudeWriter], twoHoursAgo);
+    stamp([skill(uCodex, 'alpha', text('alpha', 'Newer alpha.')), join(uCodex, 'alpha/SKILL.md'), codexWriter], tenMinAgo);
+    await b.click('#header-refresh');
+    for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '2 found items wait for your choice of copy.'; tries++) await wait(100);
+    if (!await b.run(`document.querySelector('#setting-waiting')?.open`)) await b.click('#setting-waiting-toggle');
+    await b.click('#setting-waiting-latest');
+    for (let tries = 0; tries < 80 && !readNow(claudeWriter).includes('Draft detailed notes.'); tries++) await wait(100);
+    await b.settle();
+    const chosenClaudeWriter = readFileSync(claudeWriter, 'utf8'), chosenCodexWriter = readFileSync(codexWriter, 'utf8');
+    await b.click('#nav-history');
+    const writerUndo = `[...document.querySelectorAll('.history-row[data-kind="chosen"]')].find(row => row.querySelector('.history-what strong')?.textContent === 'writer')?.querySelector('.history-actions button')`;
+    for (let tries = 0; tries < 80 && !await b.run(`!!${writerUndo}`); tries++) await wait(100);
+    chmodSync(claudeAgents, 0o555);
+    chmodSync(claudeWriter, 0o444);
+    try {
+      await b.run(`${writerUndo}.click()`);
+      for (let tries = 0; tries < 80 && !(await b.text('.band-done .band-text') ?? '').includes('Couldn’t put Claude Code’s own copy back'); tries++) await wait(100);
+      await b.settle();
+      await withSidebarOpen(b, 1316, 819, async () => {
+        await setTheme(b, 'dark');
+        await b.settle();
+        const bandText = await b.text('.band-done .band-text') ?? '';
+        same('History Undo with Claude Code’s agents folder locked warns, names Claude Code keeping its copy, keeps Restore, and fits at 1316×819',
+          [await b.exists('.band-done .tone-warning'), bandText, await b.text('#outcome-undo'), await b.run(CUT_OFF)],
+          [true, 'writer: undone: taken out of Central Knot again; Codex keeps its own copy, as before. History keeps it. Couldn’t put Claude Code’s own copy back: it keeps the copy it has.', 'Restore', []]);
+        await b.shot('undo-blocked-band-1316-dark');
+      });
+    } finally {
+      chmodSync(claudeAgents, 0o755);
+      chmodSync(claudeWriter, 0o644);
+    }
+    await b.click('#header-refresh');
+    await b.click('#header-refresh');
+    const histEvents = JSON.parse(readFileSync(join(uHome, '.central-knot/history.json'), 'utf8')).events ?? [];
+    const agentsRec = JSON.parse(readFileSync(join(uHome, '.central-knot/agents.json'), 'utf8')).items?.writer;
+    await openKind(b, 'agents');
+    same('after unlocking and two syncs, Claude Code’s writer file survives unchanged with no removal logged and writer is found with Add',
+      [existsSync(claudeWriter), readNow(claudeWriter), readNow(codexWriter),
+        histEvents.some(event => event.item === 'writer' && event.cause === 'in-line' && event.kind === 'deleted'),
+        !!agentsRec?.deleted, agentsRec?.applied?.['claude-cli'], agentsRec?.versions?.length, await b.exists(`#${rowPart('add', 'agents', 'writer')}`)],
+      [true, chosenClaudeWriter, chosenCodexWriter, false, true, undefined, 2, true]);
+  }
   await setTheme(b, '');
   await fullSize(b);
   same('no page errors, Settings inline Undo', b.pageErrors, []);

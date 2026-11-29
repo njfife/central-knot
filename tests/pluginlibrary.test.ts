@@ -16,6 +16,7 @@ import { readProfiles, saveProfile, switchProfile } from '../src/profiles.ts';
 import { homeItems, inUse, pluginLive } from '../src/profileplan.ts';
 import { createMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
 import { readPlugin } from '../src/pluginlibrary.ts';
+import { notUndone, resultLines } from '../src/pluginplan.ts';
 import { itemsAllIn, itemsOnWords, notInWhy } from '../src/pluginstatus.ts';
 import { readHistory } from '../src/history.ts';
 import { homePass } from '../src/homepass.ts';
@@ -28,6 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { connectRepo, pushRepo } from '../src/gitrepo.ts';
 import { addSource, previewSource } from '../src/sources.ts';
 import { repository, standInHosts } from './sourcerepo.ts';
+import { lockSkip, withLock } from './fslock.ts';
 import { slashPath } from './wincompat.ts';
 
 const put = async (path: string, text: string) => { await mkdir(dirname(path), { recursive: true }); await writeFile(path, text); };
@@ -1177,6 +1179,28 @@ test('Pi’s own copy written over by the take, then the plugin Off: History’s
   } finally { await box.cleanup(); }
 });
 
+test('Plugin take’s Undo with Pi’s folder locked leaves Pi’s entry unchanged through later syncs, with no removal logged and no every-tool claim', { skip: lockSkip }, async () => {
+  const box = await mapsHome();
+  try {
+    await applyServers(box.share, box.tools, [{ key: 'maps', on: true, except: ['pi-cli'] }]);
+    await put(box.pi('mcp.json'), `${JSON.stringify({ mcpServers: { maps: { command: 'npx', args: ['pi-independent'] } } }, null, 2)}\n`);
+    await box.turn('let-in', 'pi-cli');
+    await box.take('mcp', 'maps');
+    const [taken] = await box.taken();
+    const piBeforeUndo = await readFile(box.pi('mcp.json'), 'utf8');
+    const undone = await withLock(dirname(box.pi('mcp.json')), 'dir-readonly', () => restoreServer(box.share, box.tools, taken!.id));
+    assert.deepEqual(undone.results.filter(entry => entry.harness === 'pi-cli'), [
+      { item: 'maps', harness: 'pi-cli', outcome: 'held', message: 'Couldn’t put Pi’s own copy back: it keeps the copy it has.' },
+    ]);
+    const entry = (await readHistory(box.share)).find(event => event.id === undone.made?.[0])!;
+    assert.equal(librarySentence(entry, libraryWords.mcp, box.tools)?.text, 'Undone: maps is yours again.');
+    await applyServers(box.share, box.tools, [], { background: true });
+    await applyServers(box.share, box.tools, [], { background: true });
+    assert.equal(await readFile(box.pi('mcp.json'), 'utf8'), piBeforeUndo, 'Pi’s file stays unchanged');
+    assert.equal((await readHistory(box.share)).some(event => event.key === 'mcp:maps' && event.cause === 'in-line'), false, 'no removal logged');
+  } finally { await box.cleanup(); }
+});
+
 test('The click brings in its item alone: another item’s update waits for Update, and the header’s Undo leaves Pi as before the click; the box counts 1 of its 2 items on in Pi', async () => {
   const box = await mapsHome();
   try {
@@ -1259,8 +1283,31 @@ test('The same through the header’s Undo: his OpenCode copy edited since stays
     const edited = `${JSON.stringify({ mcp: { maps: { type: 'local', command: ['npx', 'edited-in-opencode'] } } }, null, 2)}\n`;
     await put(join(box.home, '.config/opencode/opencode.json'), edited);
     const undone = await box.undo(took);
-    assert.deepEqual([(await box.toolFiles())['opencode/opencode.json'], undone.done.find(step => step.tool === 'opencode-cli')?.report.message],
-      [edited, 'Its items are as they were in OpenCode. maps: OpenCode’s copy was changed since, so it stays as it is, kept out.']);
+    const openCode = undone.done.find(step => step.tool === 'opencode-cli')?.report;
+    assert.deepEqual([(await box.toolFiles())['opencode/opencode.json'], openCode?.outcome, openCode?.message],
+      [edited, 'held', 'maps: OpenCode’s copy was changed since, so it stays as it is, kept out.']);
+  } finally { await box.cleanup(); }
+});
+
+test('Header Undo of Use the plugin’s with Pi’s folder locked reports held without claiming Pi’s items are as they were, surfaces it in resultLines, and keeps Pi’s copy through later syncs', { skip: lockSkip }, async () => {
+  const box = await mapsHome();
+  try {
+    await applyServers(box.share, box.tools, [{ key: 'maps', on: true, except: ['pi-cli'] }]);
+    await put(box.pi('mcp.json'), `${JSON.stringify({ mcpServers: { maps: { command: 'npx', args: ['pi-independent'] } } }, null, 2)}\n`);
+    await box.turn('let-in', 'pi-cli');
+    const took = await box.take('mcp', 'maps');
+    const piBeforeUndo = await readFile(box.pi('mcp.json'), 'utf8');
+    const undone = await withLock(dirname(box.pi('mcp.json')), 'dir-readonly', () => box.undo(took));
+    const pi = undone.done.find(step => step.tool === 'pi-cli')?.report;
+    assert.deepEqual([pi?.outcome, pi?.message], ['held', 'maps: Couldn’t put Pi’s own copy back: it keeps the copy it has.']);
+    const lines = resultLines(undone.done, true);
+    assert.ok(lines.some(line => !line.ok && line.text === 'Pi: maps: Couldn’t put Pi’s own copy back: it keeps the copy it has.'), JSON.stringify(lines));
+    assert.equal(lines.some(line => line.ok && /Pi/.test(line.text)), false, JSON.stringify(lines));
+    assert.deepEqual(notUndone(took.back!, undone.done), [], 'held items-back is settled so Undo the rest is not offered');
+    await applyServers(box.share, box.tools, [], { background: true });
+    await applyServers(box.share, box.tools, [], { background: true });
+    assert.equal(await readFile(box.pi('mcp.json'), 'utf8'), piBeforeUndo, 'Pi’s file stays unchanged');
+    assert.equal((await readHistory(box.share)).some(event => event.key === 'mcp:maps' && event.cause === 'in-line'), false, 'no removal logged');
   } finally { await box.cleanup(); }
 });
 
