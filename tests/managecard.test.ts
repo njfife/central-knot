@@ -14,7 +14,8 @@ const answers: { read?: unknown; manage?: unknown; copy?: unknown } = {};
 const { dispatch } = installDom({
   whatJoiningDoes: async (...args: unknown[]) => { asked.push(['read', ...args]); return answers.read; },
   manageTool: async (...args: unknown[]) => { asked.push(['manage', ...args]); return answers.manage; },
-  joiningFile: async (...args: unknown[]) => { asked.push(['copy', ...args]); return answers.copy; },
+  // A copy's notes.md is listed, and gone by the time its tab is pressed.
+  joiningFile: async (...args: unknown[]) => { asked.push(['copy', ...args]); return args[4] === 'notes.md' ? null : answers.copy; },
   skillVersionFile: async (...args: unknown[]) => { asked.push(['stored', ...args]); return { files: ['SKILL.md'], text: 'Central Knot’s standup.' }; },
 }, { byId: id => findById(rendered, id) ?? null });
 
@@ -224,13 +225,17 @@ test('Codex’s copy and Central Knot’s version each open in one click under t
   const panel = () => { const box = findById(rendered, 'file-panel-harnesses'), said = box?.querySelector('.file-open-state');
     return box && [...box.querySelectorAll('.file-open-now').map(textOf), said ? textOf(said) : box.querySelector('.path-text')?.attrs.title]; };
   const marks = (...ids: string[]) => ids.map(id => [findById(rendered, id)?.attrs['aria-label'], findById(rendered, id)?.attrs['aria-pressed']]);
-  answers.copy = { files: ['SKILL.md'], directory: '/home/.codex/skills/standup', text: 'Codex’s own standup.' };
+  answers.copy = { files: ['SKILL.md', 'notes.md'], directory: '/home/.codex/skills/standup', text: 'Codex’s own standup.' };
   await ask(there('write', 1));
   assert.deepEqual([question(), marks(copy, version)], ['Saves Codex’s copy of standup as a version, then replaces it in Codex with Central Knot’s version.',
     [['Open Codex’s copy of standup', 'false'], ['Open Central Knot’s version of standup', 'false']]]);
   await press(copy);
   assert.deepEqual([asked.at(-1), panel(), marks(copy, version).map(mark => mark[1])], [['copy', 'codex-cli', '/home', 'skill', 'standup', 'SKILL.md'], ['Codex’s copy', '/home/.codex/skills/standup/SKILL.md'], ['true', 'false']]);
   assert.match(textOf(findById(rendered, 'file-panel-harnesses')!), /standup.*Codex’s own standup\./);
+  const tab = (active = false) => findNode(findById(rendered, 'file-panel-harnesses'), el => el.classList.contains('file-tab') && (!active || el.classList.contains('is-active')) && (active || textOf(el) === 'notes.md'));
+  tab()!.click();
+  await settle();
+  assert.deepEqual([asked.at(-1)?.[5], textOf(tab(true)!), panel()], ['notes.md', 'notes.md', ['Codex’s copy', 'Its file couldn’t be read.']], 'a tab whose file went says so, with no other file instead');
   await press(version);
   assert.deepEqual([asked.at(-1), panel()?.[0], marks(copy, version).map(mark => mark[1])], [['stored', 'standup', 'h1', 'SKILL.md'], 'Central Knot’s version', ['false', 'true']], 'the other mark switches the one panel');
   await press(version);

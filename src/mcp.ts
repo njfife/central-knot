@@ -17,7 +17,7 @@
 import { record, withoutBom } from './values.ts';
 import { lstat, mkdir, readFile, readlink, realpath, rmdir, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { entryTransport, PLUGIN_ONLY } from './catalogdetail.ts';
+import { entryTransport, inside, PLUGIN_ONLY } from './catalogdetail.ts';
 import { configRoot, harnesses, openCodeSettings } from './harnesses.ts';
 import { errorCode, exists, itemKey, plainError, recoverParked, sha256, shownText, writeFileChecked, type ShareContext } from './share.ts';
 import { inlineMembers, memberAt, ownEnd, readJsonc, readTomlTables, setJsonMember, setTomlTable, tomlHeader, tomlValue, type TomlValue } from './textedit.ts';
@@ -274,10 +274,11 @@ const TWO_ENTRIES = 'Two entries here have its name, so neither is shown.', NOT_
  * One server's entry as `tool`'s settings file has it now, for the file panel (servers.ts serverEntry), with the file read and the
  * keys holding it (`holder`): the file read once, at most 1 MB (share.ts shownText), parsed whole as the tool reads it (jsonServers;
  * Codex's TOML: codexEntry), the server found by its key, and its member cut from the file's bytes (from its line's start where only
- * its indent is before it). A note where the file doesn't parse, two entries have its name or none does; nothing where it can't be read.
+ * its indent is before it). A note where the file doesn't parse, two entries have its name or none does; nothing where it can't be read,
+ * or where `inFolder` (a left-out tool's: toolchoice.ts joiningFile) and the file is a link out of its folder.
  */
-export async function entryText(context: ShareContext, tool: HarnessId, key: string): Promise<FileRead | undefined> {
-  const file = mcpFile(context, tool), info = await stat(file).catch(() => undefined);
+export async function entryText(context: ShareContext, tool: HarnessId, key: string, inFolder = false): Promise<FileRead | undefined> {
+  const file = mcpFile(context, tool), out = inFolder && !await inside(dirname(file), file), info = out ? undefined : await stat(file).catch(() => undefined);
   const shown = info?.isFile() ? await shownText(file, info.size) : undefined;
   const read = { files: [basename(file)], directory: dirname(file) };
   if (!shown || 'note' in shown) return shown && { ...read, note: shown.note };

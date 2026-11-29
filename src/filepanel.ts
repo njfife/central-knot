@@ -38,7 +38,7 @@ export interface OpenFile { id: string; token: string; file: string; copy?: { to
  * Where a file panel is drawn: the file open there (`view.openFile`), the tool whose copy it offers first (`tool`: a tool's tab's),
  * whether its panels begin with the item's name and say which version it is (`named`: a page's, pagePlace; versionWords),
  * whether a held item's mark opens only the version Central Knot stores (`storedOnly`: Harnesses' Manage question, no tool's
- * copy, chooser or path), what the place does as a file opens for an item (`opening`) and once one newly opened is read
+ * copy, chooser or path; its LeftOutTarget brings its own one tool's copy), what the place does as a file opens for an item (`opening`) and once one newly opened is read
  * (`reveal`). A table's say what a table does (matrix.ts fileHooks). `markOf`: the id of the mark its open file was opened at,
  * where it isn't the item's own (a page's).
  */
@@ -107,7 +107,8 @@ function rawCopies(t: FilePlace, target: FileTarget): FileCopy[] {
  * The copies a target's panel offers, in column order (tab's tool first): an agent's in each tool with a file for it, a server's
  * in each tool with its entry, each read by itself (one shared hash doesn't
  * make two files the same bytes); a found skill's or a plugin item's, collapsed by real folder, or by hash (found) / version (plugin); none
- * of a library skill's, a kept version's or any target on a `storedOnly` place (its stored version instead: storedOf).
+ * of a library skill's, a kept version's or any other target on a `storedOnly` place (its stored version instead: storedOf); a
+ * LeftOutTarget's one, its tool's, on any place.
  */
 function fileCopies(t: FilePlace, target: FileTarget): FileCopy[] {
   const unique: FileCopy[] = [];
@@ -249,7 +250,8 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
     : window.centralKnot.skillFoundFile(target!.key, chosen!.tool, chosen!.rootLabel, file);
   void load.catch(() => null).then(found => {
     if (t.view.openFile !== next) return;
-    if (!found && file !== first) return setFile(t, target, first, false, undefined, true, chosen, pin);
+    // A tab whose file went opens the first file, but on a left-out copy it says so: the question names that tool's copy.
+    if (!found && file !== first && !isLeftOut(target)) return setFile(t, target, first, false, undefined, true, chosen, pin);
     const loaded = found ? { text: found.text, blocks: found.blocks, note: found.note, parts: found.parts, holder: found.holder } : null;
     const unchanged = sameFile && JSON.stringify(next.loaded) === JSON.stringify(loaded)
       && (!found || (JSON.stringify(next.files) === JSON.stringify(found.files) && next.directory === found.directory));

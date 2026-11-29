@@ -4,7 +4,7 @@
 // as main.ts runs them (homepass.ts homePass with the managed tools of the moment). Codex is the tool switched.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { withLock } from './fslock.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -654,21 +654,23 @@ test('A tool left out shows its own copy of an item its question names, read onl
     await chooseTools(b.context, 'codex-cli', false);
     await writeFile(join(b.home, CODEX.skill), skillText('Codex’s own notes.'));
     await writeFile(join(b.home, '.codex/skills/notes/extra.md'), 'Extra.\n');
-    // A link from Codex's skills and agents folders to a folder outside them, and a skill in both of Codex's skill roots.
+    // A link from Codex's skills and agents folders to a folder outside them; a skill in Codex's own folder and the shared one
+    // it also reads, and one in the shared one only (Codex's own copy is the one its question names and acts on).
     await mkdir(join(b.base, 'outside/away'), { recursive: true });
     await writeFile(join(b.base, 'outside/away/SKILL.md'), '---\nname: away\ndescription: Away.\n---\n\nOutside.\n');
     await writeFile(join(b.base, 'outside/spy.toml'), codexAgentText('Outside.'));
     await symlink(join(b.base, 'outside/away'), join(b.home, '.codex/skills/away'));
     await symlink(join(b.base, 'outside/spy.toml'), join(b.home, '.codex/agents/spy.toml'));
-    for (const root of ['.codex/skills/twice', '.agents/skills/twice']) {
+    for (const [root, body] of [['.codex/skills/twice', 'Codex’s twice.'], ['.agents/skills/twice', 'Shared twice.'], ['.agents/skills/shared', 'Shared only.']]) {
       await mkdir(join(b.home, root), { recursive: true });
-      await writeFile(join(b.home, root, 'SKILL.md'), '---\nname: twice\ndescription: Twice.\n---\n\nTwice.\n');
+      await writeFile(join(b.home, root, 'SKILL.md'), `---\nname: twice\ndescription: Twice.\n---\n\n${body}\n`);
     }
     const snapshots = await b.context.read(), before = await b.toolFiles();
     const file = (tool: HarnessId, kind: unknown, key: unknown, name?: unknown, home: unknown = b.home) => joiningFile(b.context, snapshots, home, tool, kind, key, name);
     const skill = await file('codex-cli', 'skill', 'notes');
     assert.deepEqual([skill?.text, skill?.files, skill?.directory], [skillText('Codex’s own notes.'), ['SKILL.md', 'extra.md'], join(b.home, '.codex/skills/notes')], 'SKILL.md first, with its folder');
     assert.equal((await file('codex-cli', 'skill', 'notes', 'extra.md'))?.text, 'Extra.\n', 'another file, by the name its tabs list');
+    assert.match((await file('codex-cli', 'skill', 'twice'))?.text ?? '', /Codex’s twice\./, 'Codex’s own copy, though the shared folder has one too');
     const agent = await file('codex-cli', 'agent', 'reviewer'), entry = await file('codex-cli', 'mcp', 'docs');
     assert.deepEqual([agent?.text, agent?.files, entry?.files, entry?.directory], [codexAgentText('Review code.'), ['reviewer.toml'], ['config.toml'], join(b.home, '.codex')]);
     assert.match(entry?.blocks?.join('\n') ?? '', /docs-server/, 'Codex’s entry, in its blocks');
@@ -676,10 +678,25 @@ test('A tool left out shows its own copy of an item its question names, read onl
       file('codex-cli', 'skill', 'notes', undefined, '/another/home'), file('claude-cli', 'skill', 'notes'), file('pi-cli', 'skill', 'notes'),
       file('codex-cli', 'skill', 'notes', '../../../.claude/skills/notes/SKILL.md'), file('codex-cli', 'skill', 'notes', join(b.home, CODEX.skill)),
       file('codex-cli', 'agent', 'reviewer', 'reviewer.toml'), file('codex-cli', 'mcp', 'docs', 'config.toml'), file('codex-cli', 'plugin', 'notes'), file('codex-cli', 'skill', ''),
-      file('codex-cli', 'skill', 'away'), file('codex-cli', 'agent', 'spy'), file('codex-cli', 'skill', 'twice'),
-    ]), Array(12).fill(undefined), 'another home; a managed or absent tool; a path out of the folder; a file named for an agent or a server; no such kind or key; a link out of its folders; two copies');
+      file('codex-cli', 'skill', 'away'), file('codex-cli', 'agent', 'spy'), file('codex-cli', 'skill', 'shared'),
+    ]), Array(12).fill(undefined), 'another home; a managed or absent tool; a path out of the folder; a file named for an agent or a server; no such kind or key; a link out of its folders; none in its own folder');
     await chooseTools(b.context, 'codex-cli', true);
     assert.equal(await file('codex-cli', 'skill', 'notes'), undefined, 'managed again, it is no longer read here');
     assert.deepEqual((await b.toolFiles()).sha256, before.sha256, 'nothing written in any tool');
+  } finally { await b.cleanup(); }
+});
+
+test('A left-out agent’s or server’s file is checked against its folder before it is read, and only Pi’s agents open the agents record', async () => {
+  const b = await box();
+  try {
+    await b.turnOn();
+    await chooseTools(b.context, 'codex-cli', false);
+    // An agents record from before the library whose migration can't run (a copy on it is no object): opening it throws.
+    await writeFile(join(b.home, '.central-knot/agents.json'), JSON.stringify({ formatVersion: 2, items: { x: { name: 'x', state: 'shared', off: [], hash: 'h', copies: [null] } } }));
+    const snapshots = await b.context.read(), file = (kind: string, key: string) => joiningFile(b.context, snapshots, b.home, 'codex-cli', kind, key, undefined);
+    assert.equal((await file('agent', 'reviewer'))?.text, codexAgentText('Review code.'), 'Codex’s agent is found without the record (no migration reads every tool’s agents)');
+    await rename(join(b.home, CODEX.config), join(b.base, 'outside.toml'));
+    await symlink(join(b.base, 'outside.toml'), join(b.home, CODEX.config));
+    assert.equal(await file('mcp', 'docs'), undefined, 'Codex’s settings file a link out of its folder');
   } finally { await b.cleanup(); }
 });

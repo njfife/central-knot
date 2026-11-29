@@ -7,16 +7,14 @@
 // queue and reads the home again after it, which is the pass that brings a tool turned on into line. The card, its switch and
 // shared click are managecard.ts's; the switch's History entry and its in-row button are historypage.ts's.
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 import { agentFile, isAgentTool } from './agentfiles.ts';
 import { agentKind } from './agents.ts';
 import { openLibrary } from './agentstore.ts';
-import { inside } from './catalogdetail.ts';
 import { harnessIds } from './harnesses.ts';
 import { appendHistory } from './history.ts';
 import { forgetFolders, joinCounts } from './librarypass.ts';
 import { entryText } from './mcp.ts';
-import { holds, presentTools } from './presence.ts';
+import { agentsKeptIn, holds, presentTools } from './presence.ts';
 import { serverKind } from './servers.ts';
 import { leftOutNow, libraryGate, saveRecord, syncGate, writeAccess, type ShareContext } from './share.ts';
 import { leftOutSkillFile, skillKind } from './skills.ts';
@@ -91,17 +89,17 @@ export const sameJoin = (now: JoinCounts, shown: unknown) => JSON.stringify(now)
  * A left-out tool's own copy of one item its question names, for that question's file mark (main.ts `tools:joining-file`,
  * filepanel.ts LeftOutTarget): only for the home open (`home`, as the page names it), a tool present in its last read
  * (`snapshots`) and left out there before and after the read, found by `key` as each kind's reader finds it: a skill's `file`
- * among its listed files (SKILL.md when none: skills.ts leftOutSkillFile), an agent's file (Pi's told apart by the record) or a
- * server's entry, with no `file` named; and an agent's or server's file only where it resolves inside its folder. Read only.
+ * among its listed files (SKILL.md when none) in its own skills folder (skills.ts leftOutSkillFile), an agent's file (Pi's told
+ * apart by the record) or a server's entry, with no `file` named; each only where it resolves inside its folder, checked before
+ * it is read. Read only.
  */
 export async function joiningFile(context: ShareContext, snapshots: Snapshot[], home: unknown, tool: HarnessId, kind: unknown, key: unknown, file: unknown): Promise<FileRead | undefined> {
   const leftOut = async () => (await leftOutNow(context)).includes(tool);
   if (home !== context.home || !presentTools(snapshots).includes(tool) || typeof key !== 'string' || !key || !(await leftOut())) return undefined;
   const read = kind === 'skill' ? (file === undefined || typeof file === 'string' ? await leftOutSkillFile(context, key, tool, file ?? 'SKILL.md') : undefined)
     : file !== undefined ? undefined
-    : kind === 'agent' && isAgentTool(tool) ? await agentFile(context, tool, key, (await openLibrary(context)).library.items)
-    : kind === 'mcp' && holds(tool, 'mcp') ? await entryText(context, tool, key) : undefined;
-  // A skill's folder was checked against its roots as it was found; an agent's or a server's one file is checked here.
-  const inScope = kind === 'skill' || !read?.directory || await inside(read.directory, join(read.directory, read.files[0]!));
-  return inScope && await leftOut() ? read : undefined;
+    // Only agents kept in a skills folder (Pi's) are told apart by the record; opening it may migrate an older one, which reads every tool's agents.
+    : kind === 'agent' && isAgentTool(tool) ? await agentFile(context, tool, key, agentsKeptIn[tool] === 'skills folder' ? (await openLibrary(context)).library.items : {}, true)
+    : kind === 'mcp' && holds(tool, 'mcp') ? await entryText(context, tool, key, true) : undefined;
+  return read && await leftOut() ? read : undefined;
 }
