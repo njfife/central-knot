@@ -878,6 +878,9 @@ async function harnessFlow() {
   check('Harnesses sums up each tool found with actual unsynced counts and no standing introductions or zero-count filler',
     ['Claude Code', 'Copilot CLI', 'Codex'].every(name => list.includes(name)) && /\d+ not synced/.test(list)
     && !/none synced|all synced|none yet|none installed|Each AI coding tool and what it has\./.test(list), list.slice(0, 400));
+  const modeMark = await a.run(`(() => { const el = document.getElementById('tools-mode-info'), r = el?.getBoundingClientRect(); return [el && r ? Math.round(r.width) >= 20 && Math.round(r.height) >= 20 : false, !!document.getElementById('tools-open-real')]; })()`);
+  same('Practice copy note uses compact (?) mark with measurable hit target and no standing link', modeMark, [true, false]);
+  await checkCard(a, 'tools-mode-info', /^Installed apps aren’t checked here\. Switch to This (Mac|computer)’s home in the sidebar to see their versions\.$/, 'Practice copy (?) card');
   // A managed card's main part is a plain div and its heading is the button that opens the tool; no button sits inside another.
   const cardShape = await a.run(`(() => {
     const card = document.querySelector('.harness-card:has(#harness-claude-cli)');
@@ -1079,6 +1082,16 @@ async function harnessFlow() {
       same(`six-tool Harnesses has nothing cut off at ${w}×${h}`, await s.run(CUT_OFF), []);
       const copLines = await s.run(`(() => { const note = [...document.querySelectorAll('#harness-card-copilot-cli .harness-count-note')].find(n => n.textContent === 'copilot-instructions.md'); const btn = note?.querySelector('#harness-copilot-cli-instructions'); if (!note || !note.classList.contains('harness-count-span') || !btn?.firstChild) return -1; const r = document.createRange(); r.selectNodeContents(btn.firstChild); return new Set([...r.getClientRects()].map(box => Math.round(box.top))).size; })()`);
       same(`copilot-instructions.md spans value+note on one line at ${w}×${h}`, copLines, 1);
+      const pathTails = await s.run(`(() => {
+        const expected = { 'claude-cli': '/.claude', 'copilot-cli': '/.copilot', 'codex-cli': '/.codex', 'pi-cli': '/.pi/agent', 'opencode-cli': '/.config/opencode', 'antigravity-cli': '/.gemini/config' };
+        return Object.entries(expected).map(([tool, suffix]) => {
+          const p = document.querySelector('#harness-card-' + tool + ' .harness-card-path .path-text');
+          const tail = p?.querySelector('.middle-tail');
+          return [tool, !!p && p.textContent.endsWith(suffix), !!tail && tail.scrollWidth <= tail.clientWidth && !tail.textContent.includes('…')];
+        });
+      })()`);
+      same(`all six card path tails stay uncut at ${w}×${h}`, pathTails,
+        [['claude-cli', true, true], ['copilot-cli', true, true], ['codex-cli', true, true], ['pi-cli', true, true], ['opencode-cli', true, true], ['antigravity-cli', true, true]]);
       if (w === 1316) {
         const fold = await s.run(`(() => { const top = document.getElementById('status').getBoundingClientRect().top; const sw = [...document.querySelectorAll('[id^="manage-"][role="switch"]')]; const partsWhole = [...document.querySelectorAll('.harness-count-part')].every(el => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size <= 1; }); return { count: sw.length, allAboveFold: sw.every(el => el.getBoundingClientRect().bottom <= top + 1), inFoot: sw.every(el => !!el.closest('.harness-card-foot')), partsWhole }; })()`);
         same('at 1316×822 all six Manage switches sit in compact footers above the fold and no note phrase splits across lines', fold, { count: 6, allAboveFold: true, inFoot: true, partsWhole: true });
@@ -1792,8 +1805,8 @@ async function manageFlow() {
   check('the band says Codex is left out and its copies stay', (await a.text('.band-done .band-text') ?? '').startsWith('Codex is left out: Central Knot writes nothing there now.'), await a.text('.band-done'));
   same('turning it off wrote nothing in Codex', codex(), before);
   const card = await a.text('#harness-card-codex-cli');
-  check('its card says only Left out, puts its explanation behind Not managed (?), opens nothing, and never says Not found or Install',
-    card.includes('Not managed') && (await a.text('#harness-card-codex-cli .harness-card-next')) === 'Left out'
+  check('its card says Not managed without repeating Left out, puts its explanation behind Not managed (?), opens nothing, and never says Not found or Install',
+    card.includes('Not managed') && !card.includes('Left out') && !(await a.exists('#harness-card-codex-cli .harness-card-next'))
     && (await a.text('#manage-codex-cli-info-card')) === 'Central Knot doesn’t read or write Codex while it’s left out, so its copies and every item stay as they are. Its switch asks before managing it again.'
     && !/Not found|Install/.test(card) && !(await a.exists('#harness-codex-cli')), card);
   same('its card says nothing of what turning it on would do until the switch is pressed', await a.exists('#manage-codex-cli-text'), false);
@@ -1804,13 +1817,13 @@ async function manageFlow() {
   const asking = () => waitHistory(a, () => a.run(`!!document.getElementById('manage-codex-cli-confirm') || /couldn’t|no longer/.test(document.getElementById('manage-codex-cli-text')?.textContent ?? '')`));
   await a.click('#manage-codex-cli');
   await asking();
-  const nothingYet = 'Changes no item in Codex. 2 items stay Codex’s own: they will show under Found in the Library.';
+  const nothingYet = 'Changes no item in Codex. Codex keeps 2 items as its own.';
   same('pressed, the switch asks in the card, Cancel focused, and turns nothing yet', [
     await a.text('#manage-codex-cli-text'), await a.all('#harness-card-codex-cli .manage-question button', 'e.textContent'), await a.run(`document.activeElement?.id`),
     await a.run(`document.getElementById('manage-codex-cli').getAttribute('aria-checked')`), codex(),
   ], [nothingYet, ['Cancel', 'Manage Codex'], 'manage-codex-cli-cancel', 'false', before]);
   await sizeTo(a, 1316, 822);
-  same('left-out card’s open Manage question sits full width above its path with nothing cut off at 1316×822', [await a.run(CUT_OFF), await a.run(`(() => { const q = document.querySelector('#harness-card-codex-cli .manage-question').getBoundingClientRect(), path = document.querySelector('#harness-card-codex-cli .harness-card-path').getBoundingClientRect(); return q.bottom <= path.top + 1; })()`)], [[], true]);
+  same('left-out card’s open Manage question sits full width above its right-aligned path with nothing cut off at 1316×822', [await a.run(CUT_OFF), await a.run(`(() => { const q = document.querySelector('#harness-card-codex-cli .manage-question').getBoundingClientRect(), path = document.querySelector('#harness-card-codex-cli .harness-card-path').getBoundingClientRect(); return q.bottom <= path.top + 1 && Math.abs(path.right - q.right) <= 2; })()`)], [[], true]);
   await fullSize(a);
   await shotAt(a, 'question-860-light', SMALLEST, 'light');
   await shotAt(a, 'question-1316-dark', [1316, 819], 'dark');
@@ -1847,8 +1860,8 @@ async function manageFlow() {
   await wait(2500);
   await a.click('#manage-codex-cli-confirm');
   await asking();
-  const overwrite = (restore) => `Saves Codex’s copy of standup as a version (${restore}), then replaces it in Codex with Central Knot’s version. 2 other items stay Codex’s own: they will show under Found in the Library.`;
-  const counted = overwrite('History can restore it');
+  const overwrite = (restore) => `Saves Codex’s copy of standup as a version${restore ? ` (${restore})` : ''}, then replaces it in Codex with Central Knot’s version. Codex keeps 2 other items as its own.`;
+  const counted = overwrite('');
   same('Manage Codex after the hand edit turns nothing and asks again with what managing it does now', [
     await a.text('#manage-codex-cli-text'), await a.run(`document.getElementById('manage-codex-cli').getAttribute('aria-checked')`), codex(), await a.run(`document.activeElement?.id`),
   ], [`Changed since this was read; nothing was written. ${counted}`, 'false', editedOnCard, 'manage-codex-cli-cancel']);
@@ -11155,6 +11168,11 @@ esac
   await a.click('#outcome-copy-claude-cli');
   same('Example 4: clicking Claude Code plugin skill chip copies /reload-plugins', await a.run(`window.__copied`), ['/reload-plugins']);
   same('the home records it On, kept out of nothing', [entry()?.on, entry()?.except], [true, []]);
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  same('Plugin marketplaces keeps the 900px title threshold on the 860 rail with a header result',
+    await a.run(`[document.querySelector('.page-title')?.textContent, document.querySelector('.page-title')?.offsetWidth === 0]`), ['Plugin marketplaces', true]);
+  await fullSize(a);
   if (shots) {
     const pShots = async (name, size, railMode) => {
       await sizeTo(a, ...size);
@@ -17705,7 +17723,10 @@ async function libraryFlow() {
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
   await done(a);
   await a.click('#library-kind-mcp');
-  check('a click’s problem line stays in the header with another segment chosen', /notes \(Claude Code\)/.test(await a.text('#header .header-result') ?? ''), await a.text('#header'));
+  check('a click’s problem line stays in the header with another segment chosen',
+    /notes is off, but still in Claude Code\./.test(await a.text('#header [data-outcome] .band-text') ?? '')
+      && /Could not remove Claude Code’s copy yet\./.test(await a.text('#header .problem-text') ?? ''),
+    await a.text('#header'));
   chmodSync(A.claude, 0o755);
   await a.click('#library-kind-all');
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
@@ -18155,9 +18176,9 @@ async function libraryFlow() {
     [came?.[0]?.[0], carried?.[0]?.[1] - came?.[0]?.[1] >= 15, await arriving()], ['notice-arrives', true, []]);
   /** The colour of what the app does by itself (style.css --accent-ink), as a page element shows it. */
   const accentInk = () => tb.run(`(probe => { probe.style.color = 'var(--accent-ink)'; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; })(document.createElement('i'))`);
-  same('…led by its mark and “Automatic change:” in the colour of what the app does by itself, on a fill of it, with a chevron for the card it opens',
-    await tb.run(`(([line, lead]) => [!!lead.querySelector('svg'), getComputedStyle(lead).color, getComputedStyle(line).backgroundColor !== 'rgba(0, 0, 0, 0)', !!line.querySelector('.notice-opens')])(['#header .header-notice', '#header .header-notice .notice-source'].map(id => document.querySelector(id)))`),
-    [true, await accentInk(), true, true]);
+  same('…led by its compact automatic-change mark in the colour of what the app does by itself, on a fill of it, with a chevron for the card it opens',
+    await tb.run(`(([line, lead]) => [!!lead.querySelector('svg'), lead.textContent.trim(), lead.title, lead.getAttribute('aria-label'), getComputedStyle(lead).color, getComputedStyle(line).backgroundColor !== 'rgba(0, 0, 0, 0)', !!line.querySelector('.notice-opens')])(['#header .header-notice', '#header .header-notice .notice-source'].map(id => document.querySelector(id)))`),
+    [true, '', 'Automatic change', 'Automatic change', await accentInk(), true, true]);
   // Seen only in his sight: alpha edited with the window hidden (closed to the menu bar) is drawn in the lines but stays unseen
   // through redraws (Refresh, three times); shown and focused again, the window is drawn, the arrival starts then, and it is seen.
   if (tb.inspect) {
@@ -18180,8 +18201,8 @@ async function libraryFlow() {
     await wait(2600);
   }
   await tb.send('Emulation.setEmulatedMedia', { features: [] });
-  same('said as an automatic change, with no result’s check; Notices counts it, unmarked: drawn in the lines, it is seen; the header 48px',
-    [(await noticeInLines(tb))?.startsWith('Automatic change'), await tb.run(`document.querySelector('#header .header-notice .sync-notice')?.firstElementChild?.className`), await control(), await header48()], [true, 'notice-source', ['1', false], 48]);
+  same('said as an automatic change via its accessible icon lead, with no result’s check; Notices counts it, unmarked: drawn in the lines, it is seen; the header 48px',
+    [await tb.run(`(lead => [lead?.title, lead?.getAttribute('aria-label'), lead?.textContent.trim()])(document.querySelector('#header .header-notice .notice-source'))`), await tb.run(`document.querySelector('#header .header-notice .sync-notice')?.firstElementChild?.className`), await control(), await header48()], [['Automatic change', 'Automatic change', ''], 'notice-source', ['1', false], 48]);
   same('Notices is a button when closed: a border as Refresh has, its count on a fill of its own', await tb.run(`(([control, refresh, count]) => [getComputedStyle(control).borderTopColor === getComputedStyle(refresh).borderTopColor, getComputedStyle(control).borderTopWidth, !!count && getComputedStyle(count).backgroundColor !== 'rgba(0, 0, 0, 0)'])(['#notices', '#header-refresh', '#notices .notices-count'].map(id => document.querySelector(id)))`), [true, '1px', true]);
   await noticePictures('one-in-lines');
   await tb.run(`document.getElementById('sidebar-toggle').focus()`);
@@ -18204,6 +18225,28 @@ async function libraryFlow() {
   await tb.settle();
   same('the card open on Files closes when Back leaves it, and Forward doesn’t bring it back', [cardOnFiles, afterBack, [await tb.exists('#skill-detail'), await tb.exists('#notices-card')]], [true, [false, false], [true, false]]);
   await tb.click('#files-back');
+  // Occurrence-specific file mark on folded and open syncNotice opens inside Notices even when the row is filtered out, with no duplicate IDs, and closes on Escape or segment change.
+  const dupIds = () => tb.run(`(() => { const seen = new Set(), dups = []; for (const el of document.querySelectorAll('[id]')) { if (seen.has(el.id)) dups.push(el.id); else seen.add(el.id); } return dups; })()`);
+  const foldedMarkId = await tb.run(`document.querySelector('#header .header-notice .row-file-btn')?.id ?? null`);
+  same('folded syncNotice carries an occurrence-specific file mark distinct from the row’s mark with no duplicate DOM IDs',
+    [/^file-skills-alpha-notice-/.test(foldedMarkId ?? ''), foldedMarkId !== 'file-skills-alpha', await dupIds()], [true, true, []]);
+  await find(tb, 'zzzz-no-match');
+  await tb.click(`#${foldedMarkId}`);
+  await until(() => tb.run(`/Edited by hand/.test(document.querySelector('#notices-card .file-open-box')?.textContent ?? '')`));
+  same('pressing syncNotice’s file mark while alpha is filtered out opens alpha’s file inside Notices with no duplicate IDs and nothing cut off',
+    [await tb.exists(`.ov-row[data-key="${rowPart('', 'skills', 'alpha')}"]`), await tb.exists('#notices-card .file-open-box'), /Edited by hand/.test(await tb.text('#notices-card .file-open-box') ?? ''), await dupIds(), await tb.run(CUT_OFF)],
+    [false, true, true, [], []]);
+  await keyed('Escape', 27);
+  same('Escape closes the notice file and Notices card cleanly, returning focus to Notices',
+    [await tb.exists('#notices-card'), await tb.exists('.file-open-box'), await tb.run(`document.activeElement?.id`)], [false, false, 'notices']);
+  await openNotices(tb);
+  await tb.click(`#notices-card #${foldedMarkId}`);
+  await until(() => tb.exists('#notices-card .file-open-box'));
+  await tb.click('#library-kind-agents');
+  same('switching Library segment closes Notices and its open notice file cleanly',
+    [await tb.exists('#notices-card'), await tb.exists('.file-open-box')], [false, false]);
+  await tb.click('#library-kind-all');
+  await find(tb, '');
   await pressIf('#header .header-notice .notice-text');
   same('a click on the notice in the lines opens the card, as tall as its one notice', [await tb.exists('#notices-card'), (await cardTall()) < 140], [true, true]);
   await noticePictures('card-one', () => openNotices(tb));
@@ -22329,14 +22372,14 @@ async function headerResultFlow() {
   same('every skill of the run back on', await a.run(`${JSON.stringify(names.slice(0, 6).map(switchOf))}.map(selector => document.querySelector(selector).getAttribute('aria-checked'))`), Array(6).fill('true'));
   await dismiss();
 
-  // One click with a long unbroken name, Claude Code's folder read-only, at 860×600: its first words say what wasn't done, its
-  // reason keeps the name first while what failed gives way, and opened, every word can be read.
+  // One click with a long unbroken name, Claude Code's folder read-only, at 860×600: single partial Off drops the generic prefix, keeps-it tail, and repeated item+tool prefix on line 2, drawing one warning icon.
   await dismiss();
   chmodSync(claude, 0o555);
   await a.click(switchOf(unbroken));
   await done();
-  same('one click a tool refused, its name long and unbroken: the sentence says first that it didn’t go through, the reason keeps the name first',
-    [(await a.text(sentence))?.startsWith('Didn’t go through in every tool: '), await reasonShows('indiaquarterly')], [true, true]);
+  same('one partial Off refusal, its name long and unbroken: concise line 1, single warning icon, clean reason without repeated prefix',
+    [await a.text(sentence), await a.run(`document.querySelectorAll('#header .header-result .tone-warning').length`), await a.text('#header .problem-text')],
+    [`${unbroken} is off, but still in Claude Code.`, 1, 'Could not remove Claude Code’s copy yet. Central Knot will try again.']);
   await pictures('one-click-long-name', [860, 600]);
   await pressOn('#problems-show-all');
   same('opened, every word of it can be read: the long name wraps', await hidden(), []);
@@ -27992,16 +28035,18 @@ async function libraryToolbarFlow() {
   await until(() => a.exists(`#${rowPart('switch', 'skills', 'workflow-01')}`));
   await until(() => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`));
   await withFilter(a, () => until(() => a.exists('#chip-unused')));
-  // Header notice gives count with no names and fits uncut at 860×560 with the sidebar open; its chevron card lists all 14.
+  // Header notice gives count with compact accessible icon lead, no names, and fits uncut at 860×560 with the sidebar open; its chevron card lists all 14.
   await withSidebarOpen(a, 860, 560, async () => {
     const foldedNotice = await a.run(`(() => {
       const el = document.querySelector('#header .header-notice .sync-notice[data-kind="taken-in"] .notice-text');
-      if (!el) return null;
+      const lead = document.querySelector('#header .header-notice .notice-source');
+      if (!el || !lead) return null;
       const text = el.textContent.replace(/ · .*$/, '');
-      return { text, hasName: /workflow-/.test(text), hasSource: text.includes('from Claude Code.'), fitH: el.scrollHeight <= el.clientHeight, fitW: el.scrollWidth <= el.clientWidth };
+      const leadSync = !!lead.querySelector('svg')?.innerHTML.includes('M21 3v5h-5');
+      return { text, leadText: lead.textContent.trim(), leadTitle: lead.title, leadAria: lead.getAttribute('aria-label'), leadSync, hasName: /workflow-/.test(text), hasSource: text.includes('from Claude Code.'), fitH: el.scrollHeight <= el.clientHeight, fitW: el.scrollWidth <= el.clientWidth };
     })()`);
-    same('header taken-in notice gives count with source tool, names none, and fits uncut at 860×560 with sidebar open',
-      foldedNotice, { text: 'Added 14 skills from Claude Code.', hasName: false, hasSource: true, fitH: true, fitW: true });
+    same('header taken-in notice gives count with compact sync icon lead, names none, and fits uncut at 860×560 with sidebar open',
+      foldedNotice, { text: 'Added 14 skills from Claude Code.', leadText: '', leadTitle: 'Automatic change', leadAria: 'Automatic change', leadSync: true, hasName: false, hasSource: true, fitH: true, fitW: true });
   });
   await openNotices(a);
   const cardNoticeText = await a.text('#notices-card .sync-notice[data-kind="taken-in"] .notice-text');
@@ -28334,31 +28379,52 @@ async function libraryToolbarFlow() {
     let b1316, b860;
     await withSidebarOpen(a, 1316, 819, async () => {
       b1316 = await measureBar();
+      const failed1316 = await a.run(`(() => {
+        const l1 = document.querySelector('#header [data-outcome] .band-text'), l2 = document.querySelector('#header .problem-text'), more = document.querySelector('#problems-show-all');
+        return {
+          l1: l1?.textContent ?? null,
+          warns: document.querySelectorAll('#header .header-result .tone-warning').length,
+          l2: l2?.textContent ?? null,
+          showAllHidden: !!more?.hidden,
+        };
+      })()`);
+      same('failed Turn off at 1316 shows concise line 1, single warning icon, clean reason without repeated prefix on line 2, and hides Show all when uncut',
+        failed1316, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', showAllHidden: true });
       same('busiest 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
     await withSidebarOpen(a, 860, 528, async () => {
       b860 = await measureBar();
       const failedAt860 = await a.run(`(() => {
-        const name = document.querySelector('#header .problem-text .item-name'), rest = document.querySelector('#header .problem-text .problem-rest');
-        if (!name || !rest) return null;
+        const l1 = document.querySelector('#header [data-outcome] .band-text'), l2 = document.querySelector('#header .problem-text');
+        if (!l1 || !l2) return null;
         return {
-          name: name.textContent,
-          nameWhole: name.scrollWidth <= name.clientWidth + 1,
-          restEllipsis: getComputedStyle(rest).textOverflow === 'ellipsis',
-          restCut: rest.scrollWidth > rest.clientWidth + 1,
+          l1: l1.textContent,
+          warns: document.querySelectorAll('#header .header-result .tone-warning').length,
+          l2: l2.textContent,
+          noRepeatPrefix: !l2.textContent.includes('workflow-02 (Claude Code):'),
+          l2Ellipsis: getComputedStyle(l2).textOverflow === 'ellipsis',
+          titleHidden: document.querySelector('.page-title')?.offsetWidth === 0,
         };
       })()`);
-      same('failed switch at 860 keeps workflow-02 whole while its message elides',
-        failedAt860, { name: 'workflow-02', nameWhole: true, restEllipsis: true, restCut: true });
-      await a.click('#problems-show-all');
-      const wholeProblem = await a.run(`(() => {
-        const text = document.querySelector('#result-whole .problem-text');
-        return { shown: !!text, includes: !!text?.textContent?.includes('workflow-02 (Claude Code): Could not remove'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
-      })()`);
-      same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
-      await a.click('#problems-show-all');
+      same('failed switch at 860 keeps concise line 1, single warning, clean reason on line 2 without repeated prefix, and hides title with sidebar open',
+        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', noRepeatPrefix: true, l2Ellipsis: true, titleHidden: true });
+      if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
+        await a.click('#problems-show-all');
+        const wholeProblem = await a.run(`(() => {
+          const text = document.querySelector('#result-whole .problem-text');
+          return { shown: !!text, includes: !!text?.textContent?.includes('Could not remove Claude Code’s copy yet.'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
+        })()`);
+        same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
+        await a.click('#problems-show-all');
+      }
       same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
+    // Library keeps its .page-title on the default 860×560 rail with a header result/notice.
+    await sizeTo(a, 860, 560);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    same('Library at 860×560 default rail keeps its page title beside a header result with nothing cut off',
+      [await a.run(`[document.querySelector('.page-title')?.textContent, (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0]`), await a.run(CUT_OFF)],
+      [['Library', true], []]);
     console.log(`l2b busiest 1316=${JSON.stringify(b1316)} 860=${JSON.stringify(b860)}`);
     same('busiest 1316 (sidebar open): 1 row, Find >= 140, short waiting, Put in order in words, no overflow/overlaps',
       [b1316.rows, b1316.overflows, b1316.overlaps, b1316.findWidth >= 140, b1316.waitingText, b1316.sortCaption],
@@ -28375,6 +28441,16 @@ async function libraryToolbarFlow() {
       const afterPut = await measureBar();
       same('clicking Put in order restores Sort with identical order-slot width', [afterPut.sortCaption, afterPut.orderSlotWidth], ['Sort', slotHeld]);
     });
+    // Harnesses keeps the 900px title threshold on the 860×560 rail when a header notice/result is shown.
+    await sizeTo(a, 860, 560);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    await a.click('#nav-harnesses');
+    await a.click('#harness-claude-cli');
+    await a.click('#harness-tab-skills');
+    same('Harnesses at 860×560 rail hides its wider title beside a header notice (keeps 900px threshold)',
+      await a.run(`[!!document.querySelector('#header .header-notice, #header .header-result'), document.querySelector('.page-title')?.offsetWidth === 0]`),
+      [true, true]);
+    await openKind(a, 'all');
   } finally {
     chmodSync(H.claude, 0o755);
   }
