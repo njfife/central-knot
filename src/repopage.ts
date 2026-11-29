@@ -1,10 +1,10 @@
 // Git repo: the Managed set kept in a git repo (GitHub, GitLab or any git server), with Pull to bring the repo's changes into the
 // tools and Push to send this computer's. The page says which repo and commit are in use, when it last pulled and pushed, and
-// what differs each way; nothing moves until Pull or Push is clicked. A row whose differing copy is this computer's opens that
-// copy under the row (localMark; the repo's own copy and the base instructions have no mark).
+// what differs each way; nothing moves until Pull or Push is clicked. Every row's mark opens the copy that differs under the row
+// (rowMark): this computer's, or the repo's own at the commit the page shows (filepanel.ts RepoTarget, gitrepo.ts repoItemFile).
 import { acting, announce, busy, FADE_MS, rerender, setHome, setSync, showPage, state, tell } from './app.ts';
 import { button, closeButton, emptyState, fold, h, icon, infoCardId, infoMark } from './dom.ts';
-import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
+import { itemFile, pagePlace, placePanel, repoFile, type FileMark } from './filepanel.ts';
 import { libraryKey } from './historyactions.ts';
 import type { IconName } from './icons.ts';
 import { outcomeBand } from './matrix.ts';
@@ -263,7 +263,7 @@ const pullState = (change: RepoChange): PullState => change.pull ?? 'moves';
 /** A row's note: what Pull or Push will do with it, or why it can't; `warns` when the reader should look twice. */
 function rowNote(change: RepoChange, side: 'in' | 'out'): { text: string | HTMLElement; warns: boolean; act?: HTMLElement } | undefined {
   // What can't happen leads in warning colour; the why follows in the note's soft ink, as one wrapping sentence.
-  const lead = (first: string, rest: string) => ({ text: h('span', {}, h('span.tone-warning', {}, first), ` ${rest}`), warns: true });
+  const lead = (first: string, rest?: string) => ({ text: h('span', {}, h('span.tone-warning', {}, first), rest ? ` ${rest}` : null), warns: true });
   const plain = (text: string, warns = false) => ({ text, warns });
   if (side === 'out') {
     if (change.held) return lead('Stays out of the repo.', change.held);
@@ -275,27 +275,30 @@ function rowNote(change: RepoChange, side: 'in' | 'out'): { text: string | HTMLE
   const notYet = change.change === 'removed' ? 'Not deleted here yet.' : 'Didn’t come in yet.';
   // Before Pull, the note under the list says what turning sync on does (with its button); after, the row carries the button.
   if (state === 'waits') return change.retry ? { ...lead(notYet, 'It waits for Automatic sync: turn it on, then Pull again.'), act: syncOnButton(`repo-sync-on-${change.key}`) }
-    : lead('Waits for Automatic sync.', 'History can restore it once it is deleted.');
+    : lead('Waits for Automatic sync.');
   // Waited for sync at the last Pull, and sync is on now: only the click is left.
-  if (change.sync === 'ready') return plain('Automatic sync is on now: Pull again deletes it from your tools. History can restore it.');
+  if (change.sync === 'ready') return plain('Automatic sync is on now: Pull again deletes it from your tools.');
   if (state === 'again') return lead(notYet, change.held!);
   if (state === 'stuck') return lead('Can’t come in.', `${change.held} Push leaves it in the repo as it is.`);
   if (change.alsoHere === 'removed') return plain('Removed here, or no longer Managed, but changed in the repo, so Pull brings it back.', true);
   if (change.alsoHere === 'unmanaged') return plain(`${kinds[change.kind].a} named ${change.name} is already in your tools, not Managed. Pull replaces it; yours stays in History.`, true);
   if (change.alsoHere) return plain('Changed here too. Pull uses the repo’s version; yours stays in History.', true);
-  if (change.change === 'removed' && change.kind === 'base') return plain('Pull empties the base instructions and takes them out of the tools that get them. History can undo it.');
-  return change.change === 'removed' ? plain('Pull deletes it from your tools. History can restore it.') : undefined;
+  // That History can undo it is the Pull result's to say (pullSummary), once, not every removal row's.
+  if (change.change === 'removed' && change.kind === 'base') return plain('Pull empties the base instructions and takes them out of the tools that get them.');
+  return change.change === 'removed' ? plain('Pull deletes it from your tools.') : undefined;
 }
 
-/** The Git repo page as a file panel's place (filepanel.ts pagePlace): this computer's copy of an item, under the row naming it. */
+/** The Git repo page as a file panel's place (filepanel.ts pagePlace): a row's copy that differs, under the row naming it. */
 const repoFiles = pagePlace('repo');
 /**
- * A row's file mark, where the copy that differs is this computer's: coming in, one the repo deleted; going, one New or Changed
- * here. At each side's own occurrence, as an item may be listed both ways.
+ * A row's file mark, at its side's occurrence. Where the copy that differs is this computer's (coming in, one the repo deleted;
+ * going, one New or Changed here): the Library's (itemFile), or the base instructions' here (repoFile 'here'). Elsewhere the
+ * repo's own, read-only, at the commit the page shows (repoFile), none before the repo has a commit.
  */
-function localMark(change: RepoChange, side: 'in' | 'out'): FileMark | undefined {
+function rowMark(view: ConnectedRepoView, change: RepoChange, side: 'in' | 'out'): FileMark | undefined {
   const local = side === 'in' ? change.change === 'removed' : change.change !== 'removed';
-  if (!local || change.kind === 'base') return undefined;
+  if (!local) return view.latest && repoFile(repoFiles, change.key, change.name, view.latest.id, side);
+  if (change.kind === 'base') return repoFile(repoFiles, change.key, change.name, 'here', side);
   const at = libraryKey(change.kind, change.key);
   return itemFile(repoFiles, at.kind, at.key, side);
 }
@@ -482,11 +485,11 @@ function pullButton(view: ConnectedRepoView, { pull: pullable, retry: retryable 
 /** Push: shown when something here can go, or the branch is gone from the repo (Push puts it back with nothing else to send). */
 function pushButton(view: ConnectedRepoView, pushable: number, moving: boolean) {
   if (!pushable && !view.branchGone) return null;
-  const describedBy = view.problem ? WAITING_ID : view.pushBlocked ? 'repo-outgoing-blocked' : undefined;
   return button({
     variant: view.pushBlocked || view.problem ? 'outline' : 'primary', size: 'small', icon: 'arrow-up-from-line', id: 'repo-push', disabled: moving || !!view.pushBlocked,
     label: pushable ? `Push ${pushable}` : 'Push',
-    attrs: describedBy ? { 'aria-describedby': describedBy } : { title: `Commit the Managed set as it is here to ${view.branch} and push it.` },
+    // Waiting on Pull, its hover says why (the state line already says "after Pull").
+    attrs: view.problem ? { 'aria-describedby': WAITING_ID } : { title: view.pushBlocked ?? `Commit the Managed set as it is here to ${view.branch} and push it.` },
     onclick: (event: MouseEvent) => push(event.detail === 0),
   });
 }
@@ -515,7 +518,7 @@ function connectedPage(view: ConnectedRepoView) {
   // The step it names, where the eye already is.
   const turnSyncOn = waitingNames.length ? syncOnButton('repo-sync-on') : undefined;
   // Each row's mark, and the one file open at one of them, before the lists are drawn (placePanel); none while the lists are hidden.
-  const marks = new Map(phase === 'held' ? [] : [...view.incoming.map(change => [change, localMark(change, 'in')] as const), ...view.outgoing.map(change => [change, localMark(change, 'out')] as const)]);
+  const marks = new Map(phase === 'held' ? [] : [...view.incoming.map(change => [change, rowMark(view, change, 'in')] as const), ...view.outgoing.map(change => [change, rowMark(view, change, 'out')] as const)]);
   const file = placePanel(repoFiles, [...marks.values()]);
   const fileOf = (change: RepoChange) => ({ mark: marks.get(change), panel: file && file.mark === marks.get(change) ? file.panel : undefined });
   const latestDiffers = view.latest && view.latest.id !== view.base?.id;
@@ -541,7 +544,7 @@ function connectedPage(view: ConnectedRepoView) {
         h('div.repo-address', {}, icon('git-branch', 16, 'tone-muted'), h('span.repo-address-text', {}, h('span.mono.repo-url', {}, view.url), h('span.repo-branch', { title: 'Branch' }, view.branch))),
         h('dl.facts.repo-facts', {},
           h('dt', {}, 'This computer is at'), h('dd', {}, view.base ? commitText(view.base) : h('span.tone-muted', {}, 'Nothing pulled or pushed yet')),
-          h('dt', {}, view.problem ? 'Repo, last seen' : 'Repo’s latest'), h('dd', {}, view.branchGone ? h('span.tone-warning', {}, `The repo no longer has the branch ${view.branch}.`) : !view.latest ? h('span.tone-muted', {}, 'The repo is empty') : latestDiffers ? h('span.repo-latest', {}, commitText(view.latest), h('span.repo-new', {}, 'not pulled yet')) : h('span.tone-muted', {}, sameCommitText(counts))),
+          h('dt', {}, view.problem ? 'Repo, last seen' : 'Repo’s latest'), h('dd', {}, view.branchGone ? h('span.tone-warning', {}, 'Gone') : !view.latest ? h('span.tone-muted', {}, 'The repo is empty') : latestDiffers ? h('span.repo-latest', {}, commitText(view.latest), h('span.repo-new', {}, 'not pulled yet')) : h('span.tone-muted', {}, sameCommitText(counts))),
           h('dt', {}, 'Activity'), h('dd', {}, h('span.repo-activity', {}, activity)))),
       phase === 'problem' ? h('p.repo-stale', { id: WAITING_ID }, icon('info', 12), `${view.latest ? 'These lists are from the last time the repo was reached' : 'The repo hasn’t been reached yet'}; Pull and Push wait until it can be.`) : null,
       phase === 'held' ? null
@@ -555,8 +558,7 @@ function connectedPage(view: ConnectedRepoView) {
             empty: view.latest ? 'Nothing new in the repo.' : 'The repo is empty. Push to put your Managed set in it.', stuck: pullMovesNone ? '' : words.stuckIn,
             note: pullMovesNone && !view.problem ? { id: PULL_NOTE_ID, text: movesNoneText, warns: false, act: turnSyncOn } : undefined }),
           changeList({ id: 'repo-outgoing', title: 'From this computer', changes: view.outgoing, side: 'out', action: pushControl, fileOf,
-            empty: 'Nothing here that the repo doesn’t have.', stuck: words.stuckOut,
-            note: counts.push && !view.problem && view.pushBlocked ? { id: 'repo-outgoing-blocked', text: view.pushBlocked, warns: true } : undefined }))));
+            empty: 'Nothing here that the repo doesn’t have.', stuck: words.stuckOut }))));
 }
 
 /** Turns Automatic sync on, beside the words that ask for it (none while it is already on). */
@@ -613,12 +615,13 @@ function connectForm(allowed: boolean) {
       field('repo-branch', 'Branch', 'Default branch', repo.draftBranch, text => { repo.draftBranch = text; }, { hint: 'optional' })),
     h('div.repo-connect-actions', {},
       button({ variant: 'primary', size: 'small', icon: 'git-branch', label: 'Connect', id: 'repo-connect', disabled: !ready(), onclick: go,
-        attrs: { title: 'Connecting changes nothing in your tools. You choose when to Pull or Push.' } }),
-      h('span.repo-connect-note', {}, 'Connecting changes nothing in your tools.')));
+        attrs: { title: 'Connecting changes nothing in your tools. You choose when to Pull or Push.' } })));
 }
 
 export function repoPage(): HTMLElement {
   const view = repo.view;
+  // While no rows are drawn (reading, never read, not connected) the open file is let go: connecting again never reopens it.
+  if (!view?.connected) placePanel(repoFiles, []);
   // Not read yet: said so. Never read because reading failed: the reason, and Disconnect (which needs no reading) as a way out.
   if (!view && !lastReadFailure) return h('div.page', {}, h('div.toolbar'), h('div.scroll', {}, h('p.empty', {}, 'Reading…')));
   if (!view) return h('div.page.repo-page', {}, h('div.toolbar.repo-toolbar', {}, h('span.toolbar-spacer'), repo.confirmDisconnect ? null : disconnectButton(!!acting())),

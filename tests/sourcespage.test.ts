@@ -704,3 +704,27 @@ test('Held multi-file rows draw no .source-files inventory; non-held single-file
     assert.equal(hasFiles(sameRow), false, 'held same row draws no .source-files line or disclosure');
   } finally { await box.cleanup(); }
 });
+
+test('Look says Comes in, Off once, moves the source write policy behind Add’s (?) card, hides it when refused, and omits redundant its root folder', async () => {
+  const box = await sandbox();
+  try {
+    await openOnBox(box);
+    const item: SourceName = { kind: 'skill', key: 'deslop', name: 'deslop', state: 'make', there: { folder: '', folderName: 'skill-deslop', files: ['SKILL.md'] } };
+    const found = { link: 'https://github.com/team/deslop', repository: 'https://github.com/team/deslop', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'items' as const, names: [item] };
+    sources.preview = { ...found, token: 'tok1' };
+    sources.view = { ...sources.view!, sources: [sourceViewOf('s1', found.link, [item])] };
+    draw();
+    const preview = findById(rendered, 'source-preview');
+    assert.equal(textOf(findNode(preview, el => el.classList.contains('source-name-state'))), 'Comes in, Off');
+    assert.equal(findNode(preview, el => el.classList.contains('source-note')), undefined, 'Look preview has no standing .source-note');
+    assert.equal(findById(preview, 'source-add')?.attrs['aria-describedby'], 'source-add-info-card');
+    assert.equal(textOf(findById(preview, 'source-add-info-card')), 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.');
+    assert.match(textOf(findNode(preview, el => el.classList.contains('source-where'))), /^Branch main · commit abcdef1$/);
+    assert.equal(textOf(findNode(findById(rendered, 'source-s1'), el => el.classList.contains('source-name-state'))), 'Comes in, Off, at the next Sync this source');
+
+    sources.preview = { ...found, token: 'tok2', refused: 'Already added.' };
+    draw();
+    assert.equal(findById(rendered, 'source-add'), undefined);
+    assert.equal(findById(rendered, 'source-add-info'), undefined);
+  } finally { await box.cleanup(); }
+});
