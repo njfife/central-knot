@@ -385,3 +385,9 @@ test('uninstallFacts falls back to what the view knows when detail lacks the too
   assert.equal(uninstallAsk('issue-tracker', 'claude-cli', { ...none, cannot: 'gone' }),
     'Uninstall issue-tracker from Claude Code? It is no longer offered, so it can’t be installed again: there is no Undo. Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether its saved options will be deleted.');
 });
+
+test('An outdated plugin’s mark words say “An update is offered.” without “on its row”', () => {
+  const outdatedMark = toolMark(view, entry, 'p', 'claude-cli', owedTo(undefined, 'claude-cli', toolNow(view, entry, 'p', 'claude-cli', undefined, false), view.tools), { outdated: true });
+  assert.equal(outdatedMark.mark, 'outdated');
+  assert.equal(outdatedMark.words, 'Claude Code: installed. An update is offered.');
+});

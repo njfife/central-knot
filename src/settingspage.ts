@@ -9,22 +9,22 @@
 // (sessionkeep.ts). Help's Log row also shows Central Knot's own log under it (Show log: its
 // last lines, read by main.ts readLog, never stored); the log is written by main.ts log. A settings file that couldn't be read at
 // launch is said in a note at the top (keptNote) until it is closed, and first on the Overview (overview.ts needsYou).
-import { acting, addTakenOut, announce, keepingBusy, loadHistory, machine, rerender, switchSessionCosts, switchSyncEverything, showPage, state, undoAdded, whyKindReadOnly, whyReadOnly } from './app.ts';
+import { acting, addTakenOut, announce, forgetHistoryReads, historyReadFor, keepingBusy, loadHistory, machine, rerender, switchSessionCosts, switchSyncEverything, showPage, state, undoAdded, whyKindReadOnly, whyReadOnly } from './app.ts';
 import { libraryCopyQuestion, outcomeBand } from './matrix.ts';
 import { button, fold, h, icon, infoCardId, infoMark, toggle, type Child } from './dom.ts';
-import { bandMark, itemFile, keptFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
+import { bandMark, itemFile, keptFile, namesMarked, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import type { IconName } from './icons.ts';
 import { DAY_MS, defaultHistoryDays, historyDayChoices } from './model.ts';
 import { useLatest } from './firstsetup.ts';
 import { bulkUndoNote, takenOutEarlier, waitingForChoice, whatYesDoes, type TakenOut, type Waiting } from './setupcounts.ts';
 import { plural } from './model.ts';
 import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextView, SignInPlace } from './types.ts';
-import { canUndoBatch, entriesNow, everythingPlan, stillAdded } from './historyactions.ts';
+import { addedUndo, entriesNow, everythingPlan } from './historyactions.ts';
 import { libraryWords, sentences } from './libraryrow.ts';
 import { buildWords, releasesPage, tagWords, updateStatus } from './updates.ts';
 import { checkNow, settingUpdateButton, unsavedWork, updates } from './updateview.ts';
 import { checkPluginsNow, checkedWords, pluginUpdates } from './pluginupdateview.ts';
-import { andList, kindNouns, pageNames } from './words.ts';
+import { kindNouns, pageNames } from './words.ts';
 
 /** Settings as a file panel's place (filepanel.ts pagePlace): an added item's file opens under its line; a band's opens in .bands under the band. */
 const settingsFiles = pagePlace('settings');
@@ -112,7 +112,7 @@ export function openSettings() {
   shortening = undefined;
   Object.assign(foldOpen, { 'taken-out': false, waiting: false });
   choosingCopy = undefined;
-  readFor.clear();
+  forgetHistoryReads();
   logAsked++;
   shownLog = undefined;
   // An action still running from the last visit keeps its effect (a save still saves) but no longer speaks for its row, except
@@ -556,10 +556,6 @@ document.addEventListener('keydown', event => {
   event.preventDefault();
   setCopyQuestion(undefined, choosingCopy);
 });
-/** The added lines' take-ins History was read for in this visit: a line naming another reads it once (a pass may come with any view). */
-const readFor = new Set<string>();
-/** What was read for no longer stands: History's slot was reset (another home) or its read failed (app.ts accept, loadHistory). */
-export const forgetAddedReads = () => readFor.clear();
 
 type FoldRow = { kind: 'skills' | 'mcp' | 'agents'; key: string; name: string; differs: boolean; tag?: boolean };
 /**
@@ -635,33 +631,17 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
   // What it added comes first, each line naming what History hasn't seen undone. Once History is read, a line stays only while
   // it has its own Undo, the standing band's Undo takes back all it names, or the home is read-only / waiting for Resume.
   // Each held item's name gets its file mark (filepanel.ts itemFile), keyed by the notice's id so two lines naming one item keep their own.
-  const LEADING_PUNCT = /^[,.;:]/;
   const entries = addedNotices(home).flatMap(({ kind, told }) => {
-    const { named, words } = stillAdded(told, state.history.data);
+    const { named, words, takes, label, title } = addedUndo(told, state.history.data, about);
     if (!named.length) return [];
     const covered = !!takenBack && named.every(each => takenBack.has(each.id));
-    const known = state.history.state === 'ready' && named.every(each => readFor.has(each.id)) && !covered && !cannot;
-    const takes = known ? named.filter(each => each.entry && canUndoBatch(each.entry, about)) : [];
-    if (known && !takes.length) return [];
+    const known = historyReadFor(named.map(each => each.id)) && !covered && !cannot;
+    if (known && !takes.size) return [];
     const marks = named.map(each => itemFile(settingsFiles, kind, each.key, told.history));
-    const parts = sentences(libraryWords[kind]).takenInParts(words, { history: false, lead: false });
-    // Keep each name with its mark and trailing punctuation, so wrapping leaves none alone.
-    const text = parts.map<Child>((part, at) => {
-      if (typeof part !== 'string') {
-        const next = parts[at + 1], punct = typeof next === 'string' && LEADING_PUNCT.test(next) ? next[0] : '';
-        const mark = marks[part.index]?.mark;
-        return mark ? h('span.setting-added-name', {}, part.name, mark, punct) : `${part.name}${punct}`;
-      }
-      const prev = parts[at - 1];
-      return prev && typeof prev !== 'string' && LEADING_PUNCT.test(part) ? part.slice(1) : part;
-    });
-    const one = takes.length === 1, label = named.length === 1 ? 'Undo' : takes.length === named.length ? `Undo all ${takes.length}` : one ? `Undo ${takes[0].name}` : `Undo ${takes.length}`;
-    const undo = takes.length ? { label, disabled: !!acting(), title: `Take ${andList(takes.map(each => each.name))} out of Central Knot again: the copies it put in tools go, and each tool ${one ? 'it was' : 'they were'} found in keeps its own`,
-      run: () => void undoAdded(kind, new Map(takes.map(each => [each.id, each.name]))) } : undefined;
-    return [{ kind, id: told.history, marks, text, undo, ids: named.map(each => each.id) }];
+    const text = namesMarked(sentences(libraryWords[kind]).takenInParts(words, { lead: false }), at => marks[at]?.mark, 'span.setting-added-name');
+    const undo = known && takes.size ? { label, disabled: !!acting(), title, run: () => void undoAdded(kind, takes) } : undefined;
+    return [{ kind, id: told.history, marks, text, undo }];
   });
-  const unread = entries.flatMap(entry => entry.ids).filter(id => !readFor.has(id));
-  if (unread.length) { for (const id of unread) readFor.add(id); queueMicrotask(() => void loadHistory()); }
   const outMarks = out.map(item => itemFile(settingsFiles, item.kind, item.key, 'taken-out') ?? keptFile(settingsFiles, item.kind, item.key, 'taken-out'));
   const waitMarks = waiting.map(item => itemFile(settingsFiles, item.kind, item.key, 'waiting', true));
   const questionOf = (foldKind: 'waiting' | 'taken-out', list: readonly { kind: 'skills' | 'mcp' | 'agents'; key: string }[]) => {

@@ -815,27 +815,25 @@ test('showsPlaceTag hides routine Found and Off tags under their own headings, k
   }
 });
 
-test('takenInWords keeps History and lead by default, drops either when asked for Settings, and gives a count alone for the header', () => {
+test('takenInWords keeps the lead by default, drops it for Settings, gives a count alone for the header, and never points to History', () => {
   const { takenInParts, takenInWords } = sentences(libraryWords.skills);
   const one = { items: ['notes'], from: ['claude-cli' as HarnessId] };
   const two = { items: ['notes', 'lint'], from: ['claude-cli' as HarnessId, 'codex-cli' as HarnessId] };
   const three = { items: ['alpha', 'beta', 'gamma'], from: ['claude-cli' as HarnessId] };
   const fourteen = { items: Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`), from: ['claude-cli' as HarnessId] };
   const withPi = { items: ['found-one'], from: ['claude-cli' as HarnessId], settingsChanged: ['+skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.'] };
-  assert.equal(takenInWords(one), 'Synchronize everything took in 1 skill, found in Claude Code: notes. History can undo it.');
-  assert.equal(takenInWords(two), 'Synchronize everything took in 2 skills, found in Claude Code and Codex: notes and lint. History can undo each.');
-  assert.equal(takenInWords(one, { lead: false, names: false, history: false }), 'Added 1 skill from Claude Code.');
-  assert.equal(takenInWords(fourteen, { lead: false, names: false, history: false }), 'Added 14 skills from Claude Code.');
-  assert.equal(takenInWords(withPi, { lead: false, names: false, history: false }), 'Added 1 skill from Claude Code.');
-  assert.equal(takenInWords(withPi), 'Synchronize everything took in 1 skill, found in Claude Code: found-one. +skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out. History can undo it.');
-  assert.equal(takenInWords(withPi, { history: false, lead: false }), 'Added skill found-one from Claude Code. +skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.');
-  assert.equal(takenInWords(one, { history: false, lead: false }), 'Added skill notes from Claude Code.');
-  assert.equal(takenInWords(two, { history: false, lead: false }), 'Added 2 skills from Claude Code and Codex: notes and lint.');
-  assert.equal(takenInWords(one, { history: true, lead: false }), 'Added skill notes from Claude Code. History can undo it.');
-  assert.equal(takenInWords(two, { history: true, lead: false }), 'Added 2 skills from Claude Code and Codex: notes and lint. History can undo each.');
-  assert.deepEqual(takenInParts(one, { history: false, lead: false }), ['Added skill ', { index: 0, name: 'notes' }, ' from Claude Code.']);
-  assert.deepEqual(takenInParts(three, { history: true, lead: false }), ['Added 3 skills from Claude Code: ', { index: 0, name: 'alpha' }, ', ', { index: 1, name: 'beta' }, ' and ', { index: 2, name: 'gamma' }, '.', ' History can undo each.']);
-  assert.deepEqual(takenInParts(two), ['Synchronize everything took in 2 skills, found in Claude Code and Codex: ', { index: 0, name: 'notes' }, ' and ', { index: 1, name: 'lint' }, '.', ' History can undo each.']);
+  assert.equal(takenInWords(one), 'Synchronize everything took in 1 skill, found in Claude Code: notes.');
+  assert.equal(takenInWords(two), 'Synchronize everything took in 2 skills, found in Claude Code and Codex: notes and lint.');
+  assert.equal(takenInWords(one, { lead: false, names: false }), 'Added 1 skill from Claude Code.');
+  assert.equal(takenInWords(fourteen, { lead: false, names: false }), 'Added 14 skills from Claude Code.');
+  assert.equal(takenInWords(withPi, { lead: false, names: false }), 'Added 1 skill from Claude Code.');
+  assert.equal(takenInWords(withPi), 'Synchronize everything took in 1 skill, found in Claude Code: found-one. +skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.');
+  assert.equal(takenInWords(withPi, { lead: false }), 'Added skill found-one from Claude Code. +skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.');
+  assert.equal(takenInWords(one, { lead: false }), 'Added skill notes from Claude Code.');
+  assert.equal(takenInWords(two, { lead: false }), 'Added 2 skills from Claude Code and Codex: notes and lint.');
+  assert.deepEqual(takenInParts(one, { lead: false }), ['Added skill ', { index: 0, name: 'notes' }, ' from Claude Code.']);
+  assert.deepEqual(takenInParts(three, { lead: false }), ['Added 3 skills from Claude Code: ', { index: 0, name: 'alpha' }, ', ', { index: 1, name: 'beta' }, ' and ', { index: 2, name: 'gamma' }, '.']);
+  assert.deepEqual(takenInParts(two), ['Synchronize everything took in 2 skills, found in Claude Code and Codex: ', { index: 0, name: 'notes' }, ' and ', { index: 1, name: 'lint' }, '.']);
 });
 
 test('said.off drops the copy-restoration tail only for brief partial Off refusals, never for unseen copies or clean Off', () => {

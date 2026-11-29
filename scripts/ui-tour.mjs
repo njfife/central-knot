@@ -1154,7 +1154,7 @@ if (wanted('sync-everything')) {
   await atEverySize('skills-on-review', 'Opened review, left found: its copies differ, so it asks which copy every tool uses, as Add would; the row and its question are one block, its bar the warning colour', false, '.ov-row.open', 'start');
   await closeRow('skills', 'review');
   await openKind(a, 'mcp');
-  await atEverySize('mcp-on', 'Opened MCP servers: its notice names the servers it took in and where, and that History can undo each; Claude Code has them too', true);
+  await atEverySize('mcp-on', 'Opened MCP servers: its notice says how many servers it took in and where, the names and their file marks in the card it opens; Claude Code has them too', true);
   await openKind(a, 'agents');
   await atEverySize('agents-on', 'Opened Agents: its notice names the agents it took in and where they were found');
   await a.click('#nav-history');
@@ -2663,7 +2663,7 @@ if (wanted('sources')) {
   await lookAt(`https://github.com/stephenturner/skill-deslop/blob/main/SKILL.md`);
   await atEverySize('look-file-link', 'Pasted the link to the skill’s own SKILL.md (…/blob/main/SKILL.md) and clicked Look: it reads the folder that holds the file, the repository’s root, on branch main, and offers deslop as the folder link does', false, '#source-preview');
   await lookAt(DESLOP);
-  await atEverySize('look', `Pasted the owner’s link, ${DESLOP}, and clicked Look: where it read (branch main and the commit), one skill, deslop, named by its SKILL.md, at the root of skill-deslop; it comes in Off, with its 8 files folded behind 8 files. Add 1 skill, Cancel, and (?) saying what comes in is Off and nothing is written to the source`, true, '#source-preview');
+  await atEverySize('look', `Pasted the owner’s link, ${DESLOP}, and clicked Look: where it read (branch main and the commit), one skill, deslop, named by its SKILL.md, at the root of skill-deslop; it comes in Off, with its file mark opening SKILL.md before Add. Add 1 skill, (?) saying what comes in is Off and nothing is written to the source, and Cancel`, true, '#source-preview');
   await a.size(860, 560); await focusOn('#source-add'); await shot(a, 'look-focus-860', 'Tabbed to Add 1 skill at 860×560: its focus ring'); await a.run('document.activeElement?.blur()'); await a.size(1280, 800);
   await a.click('#source-add'); await busyDone(); await a.settle();
   await atEverySize('source-row', 'Clicked Add 1 skill: the band says deslop is in Central Knot and is off, to turn on in the Library, with Open in the Library; the source’s row: its link, branch, folder, commit and when it was read, the line saying what Check now can do in your tools, Check now and Remove…, and deslop, at the root of skill-deslop, In Central Knot, Off', true, '.source-row');
