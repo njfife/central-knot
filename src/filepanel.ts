@@ -11,8 +11,9 @@
 // head, and closes if that copy disappears rather than falling back to another tool's. Where a panel is drawn is its caller's, a FilePlace: a table
 // (matrix.ts Table: under a closed row, or in an open row's details' place, matrix.ts openedPart; Escape there is matrix.ts's),
 // a header sync notice inside the Notices card (matrix.ts noticeFiles; closes with the card, Escape or a table file opening),
-// or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, Harnesses' Manage
-// question), in three calls: pagePlace once, for its place and its Escape; itemFile at each name, for the Library's mark there,
+// or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, the sources page's lines
+// and Add band (sourcespage.ts sourceFiles), Harnesses' Manage question), in three calls: pagePlace once, for its place and its
+// Escape; itemFile at each name, for the Library's mark there,
 // at that name's occurrence where the page names an item more than once (a name that may be of an item Central Knot deleted: `itemFile(…) ?? keptFile(…)`, its last version kept;
 // itemFile gives a deleted item nothing where the place opens no found rows; `versionFile` for a live item's kept version by hash and tool(s); and `bandMark` for a result band naming one to four items); then placePanel with those marks, for the one
 // open and its panel, which the page puts under that name's row, marking the row .file-anchored (its tint on History;

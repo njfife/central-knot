@@ -359,11 +359,11 @@ test('limitsIn returns non-working outcomes most serious first (fails, ignored, 
   const mixed: Components = { ...base, commands: 1, agents: 1, mcp: 1, mcpRootVariable: true, hooks: true, hooksIn: ['claude-cli', 'copilot-cli', 'codex-cli'], startHooksIn: ['claude-cli', 'copilot-cli', 'codex-cli'], sessionTextHooks: ['claude-cli', 'copilot-cli', 'codex-cli'] };
   assert.deepEqual([limitsIn('claude-cli', mixed).length, limitsIn('copilot-cli', mixed).map(o => o.result), limitsIn('codex-cli', mixed).map(o => o.result)],
     [0, ['limited', 'limited', 'limited'], ['fails', 'ignored', 'limited', 'limited', 'limited']]);
-  assert.equal(limitNote(limitsIn('codex-cli', mixed)), 'MCP servers won’t start +4');
+  assert.equal(limitNote(limitsIn('codex-cli', mixed)), 'MCP servers won’t start, and 4 more');
   // Without a failing MCP server (unknown instead), ignored leads ahead of limited and unknown.
   const noFail: Components = { ...mixed, mcpRootVariable: false };
   assert.deepEqual(limitsIn('codex-cli', noFail).map(o => o.result), ['ignored', 'limited', 'limited', 'limited', 'unknown']);
-  assert.equal(limitNote(limitsIn('codex-cli', noFail)), 'Agents are ignored +4');
+  assert.equal(limitNote(limitsIn('codex-cli', noFail)), 'Agents are ignored, and 4 more');
 });
 
 test('A hooks file that is there but can’t be read as JSON is named, so its hooks read as unknown, never as none', async () => {
