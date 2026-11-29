@@ -1342,7 +1342,7 @@ test('folded header notices share the sync icon lead and syncNotice opens its oc
   const foldedEdit = headerNotices(false);
   const lead = findNode(foldedEdit?.lines, el => el.classList.contains('notice-source'));
   assert.deepEqual([textOf(lead), lead?.attrs.title, lead?.attrs['aria-label']], ['', 'Automatic change', 'Automatic change']);
-  assert.ok(findNode(lead, el => el.tag === 'svg')?.attrs['data-svg']?.includes(icons['refresh-cw']), 'folded syncNotice lead uses refresh-cw sync glyph');
+  assert.ok(((findNode(lead, el => el.tag === 'svg') as unknown as { innerHTML?: string })?.innerHTML ?? '').includes(icons['refresh-cw']), 'folded syncNotice lead uses refresh-cw sync glyph');
   const mark = findById(foldedEdit?.lines, 'file-skills-alpha-notice-ev-alpha-l3');
   assert.ok(mark, 'folded syncNotice draws occurrence-specific file mark');
   mark!.click();
@@ -1360,12 +1360,13 @@ test('folded header notices share the sync icon lead and syncNotice opens its oc
   assert.ok(findNode(headerNotices(false)?.lines, el => el.classList.contains('file-open-box')));
   openKind('skills');
   assert.equal(findNode(headerNotices(false)?.lines, el => el.classList.contains('file-open-box')), undefined);
+  state.shownWhole = undefined;
   openKind('all');
   home.skills.notices = [{ kind: 'taken-in', items: ['alpha'], keys: ['alpha'], from: ['claude-cli'], history: 'ev-take-l3-2', histories: ['h-alpha'] }];
   const foldedTaken = headerNotices(false);
   const takenLead = findNode(foldedTaken?.lines, el => el.classList.contains('notice-source'));
   assert.deepEqual([textOf(takenLead), takenLead?.attrs.title, takenLead?.attrs['aria-label']], ['', 'Automatic change', 'Automatic change']);
-  assert.ok(findNode(takenLead, el => el.tag === 'svg')?.attrs['data-svg']?.includes(icons['refresh-cw']), 'folded takenInNotice lead uses refresh-cw sync glyph');
+  assert.ok(((findNode(takenLead, el => el.tag === 'svg') as unknown as { innerHTML?: string })?.innerHTML ?? '').includes(icons['refresh-cw']), 'folded takenInNotice lead uses refresh-cw sync glyph');
   assert.equal(findNode(foldedTaken?.lines, el => el.classList.contains('row-file-btn')), undefined, 'takenInNotice has no file mark');
 });
 

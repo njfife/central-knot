@@ -147,7 +147,7 @@ export const makeElement = (tag = 'div'): FakeNode => {
       set(html: string) {
         const svg = makeElement('svg');
         svg.className = /class="([^"]*)"/.exec(html)?.[1] ?? '';
-        svg.attrs['data-svg'] = html;
+        Object.defineProperty(svg, 'innerHTML', { value: html });
         node.content.firstElementChild = svg;
       },
     });
