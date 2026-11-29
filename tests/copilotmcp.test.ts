@@ -77,7 +77,7 @@ test('Coalesced frames in one chunk dispatch session.event (both shapes), answer
   rpc.close();
 });
 
-test('Per-call timeout rejects one call while stream continues, and EOF rejects all pending calls', async () => {
+test('Per-call timeout rejects one call while stream continues, EOF rejects all pending calls, and >64 KiB complete headers are rejected', async () => {
   const input = new PassThrough(), output = new PassThrough();
   const rpc = createRpcClient(input, output);
   await assert.rejects(() => rpc.call('slow', {}, 30), /timed out/i);
@@ -85,6 +85,14 @@ test('Per-call timeout rejects one call while stream continues, and EOF rejects 
   input.end();
   await assert.rejects(() => first, /closed/i);
   await assert.rejects(() => second, /closed/i);
+
+  // Oversized complete header (with \r\n\r\n terminator in a single chunk) must still enforce the 64 KiB cap.
+  const bigIn = new PassThrough(), bigOut = new PassThrough();
+  const bigRpc = createRpcClient(bigIn, bigOut);
+  const bigCall = bigRpc.call('ping', {}, 5000);
+  bigIn.write(Buffer.from(`X-Pad: ${'a'.repeat(70_000)}\r\nContent-Length: 2\r\n\r\n{}`, 'utf8'));
+  await assert.rejects(() => bigCall, /header too large/i);
+  bigRpc.close();
 });
 
 // ---------- Fake Copilot CLI sandbox ----------
@@ -98,7 +106,10 @@ interface FakeScenario {
   listServers?: { name: string; status: string; error?: string }[];
   probeByName?: Record<string, { status: string; reason?: string; error?: string }>;
   eventsAfterList?: { delayMs: number; nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
+  coalescedWithCreate?: { nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
+  coalescedWithList?: { nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
   eventsOnProbe?: Record<string, { sessionId: string; serverName: string; status: string; nested?: boolean }[]>;
+  signalListSent?: boolean;
   sendServerRequestOnList?: boolean;
   fragmentResponses?: boolean;
   deleteMode?: 'ok' | 'error' | 'hang';
@@ -115,13 +126,21 @@ const logPath = path.join(stateDir, 'calls.jsonl');
 const startedPath = path.join(stateDir, 'started.jsonl');
 const pidsPath = path.join(stateDir, 'pids.txt');
 const readyPath = path.join(stateDir, 'create-ready.txt');
+const listReadyPath = path.join(stateDir, 'list-ready.txt');
 const record = (entry) => fs.appendFileSync(logPath, JSON.stringify(entry) + '\n');
 fs.appendFileSync(pidsPath, String(process.pid) + '\n');
 record({ kind: 'spawn', argv: process.argv.slice(2), cwd: fs.realpathSync(process.cwd()), cwdEntries: fs.readdirSync('.'), home: process.env.HOME, copilotHome: process.env.COPILOT_HOME });
 
-const send = (msg) => {
+const encode = (msg) => {
   const body = JSON.stringify(msg);
-  const raw = Buffer.from('Content-Length: ' + Buffer.byteLength(body, 'utf8') + '\r\n\r\n' + body, 'utf8');
+  return Buffer.from('Content-Length: ' + Buffer.byteLength(body, 'utf8') + '\r\n\r\n' + body, 'utf8');
+};
+const eventMsg = (ev) => {
+  const payload = { type: 'session.mcp_server_status_changed', data: { serverName: ev.serverName, status: ev.status, ...(ev.error ? { error: ev.error } : {}) } };
+  return { jsonrpc: '2.0', method: 'session.event', params: ev.nested ? { sessionId: ev.sessionId, event: payload } : { sessionId: ev.sessionId, ...payload } };
+};
+const send = (msg) => {
+  const raw = encode(msg);
   if (!scenario.fragmentResponses) return process.stdout.write(raw);
   process.stdout.write(raw.subarray(0, 10));
   process.stdout.write(raw.subarray(10, 22));
@@ -162,22 +181,27 @@ process.stdin.on('data', (chunk) => {
         fs.writeFileSync(readyPath, 'waiting');
         return;
       }
-      send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: scenario.sessionId ?? 'sid-owned-1' } });
+      const reply = { jsonrpc: '2.0', id: msg.id, result: { sessionId: scenario.sessionId ?? 'sid-owned-1' } };
+      if (scenario.coalescedWithCreate?.length) {
+        process.stdout.write(Buffer.concat([encode(reply), ...scenario.coalescedWithCreate.map(ev => encode(eventMsg(ev)))]));
+      } else {
+        send(reply);
+      }
     } else if (msg.method === 'session.mcp.list') {
       if (scenario.sendServerRequestOnList) send({ jsonrpc: '2.0', id: 505, method: 'runtime/unsupported', params: {} });
-      send({ jsonrpc: '2.0', id: msg.id, result: { servers: scenario.listServers ?? [] } });
+      const reply = { jsonrpc: '2.0', id: msg.id, result: { servers: scenario.listServers ?? [] } };
+      if (scenario.coalescedWithList?.length) {
+        process.stdout.write(Buffer.concat([encode(reply), ...scenario.coalescedWithList.map(ev => encode(eventMsg(ev)))]));
+      } else {
+        send(reply);
+      }
+      if (scenario.signalListSent) fs.writeFileSync(listReadyPath, 'sent');
       for (const ev of scenario.eventsAfterList || []) {
-        setTimeout(() => {
-          const payload = { type: 'session.mcp_server_status_changed', data: { serverName: ev.serverName, status: ev.status, ...(ev.error ? { error: ev.error } : {}) } };
-          send({ jsonrpc: '2.0', method: 'session.event', params: ev.nested ? { sessionId: ev.sessionId, event: payload } : { sessionId: ev.sessionId, ...payload } });
-        }, ev.delayMs);
+        setTimeout(() => send(eventMsg(ev)), ev.delayMs);
       }
     } else if (msg.method === 'session.mcp.oauth.probe') {
       const name = msg.params?.serverName;
-      for (const ev of (scenario.eventsOnProbe && scenario.eventsOnProbe[name]) || []) {
-        const payload = { type: 'session.mcp_server_status_changed', data: { serverName: ev.serverName, status: ev.status } };
-        send({ jsonrpc: '2.0', method: 'session.event', params: ev.nested ? { sessionId: ev.sessionId, event: payload } : { sessionId: ev.sessionId, ...payload } });
-      }
+      for (const ev of (scenario.eventsOnProbe && scenario.eventsOnProbe[name]) || []) send(eventMsg(ev));
       const res = (scenario.probeByName && scenario.probeByName[name]) || { status: 'needs-auth', reason: 'initial' };
       send({ jsonrpc: '2.0', id: msg.id, result: res });
     } else if (msg.method === 'session.delete') {
@@ -248,24 +272,42 @@ test('Protocol 3, protocol 5, and premature EOF return manual fallback without c
   }
 });
 
-test('Installed Copilot plugin with MCP servers returns manual fallback without spawning; skill-only plugin is allowed', { timeout: 15_000 }, async () => {
+test('Installed Copilot plugin with MCP servers (native or Claude layouts) or unreadable manifest/MCP/config falls back without spawning; skill-only plugin is allowed', { timeout: 15_000 }, async () => {
   const sb = await makeSandbox({ listServers: [{ name: 'docs', status: 'connected' }] }, { mcp: oneRemote });
   try {
-    const pluginDir = join(sb.base, 'plugin-with-mcp');
-    await mkdir(pluginDir, { recursive: true });
-    await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({ mcpServers: { tracker: { type: 'http', url: 'http://127.0.0.1:47209/mcp' } } }));
-    await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({ installedPlugins: [{ name: 'tracker', marketplace: 'team', cache_path: pluginDir }] }));
-    assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'plugin-mcp' });
-    assert.deepEqual(await sb.calls(), [], 'never spawned when plugin has MCP servers');
-    // Corrupt mcp-config.json also falls back without spawning.
+    const serverJson = JSON.stringify({ mcpServers: { tracker: { type: 'http', url: 'http://127.0.0.1:47209/mcp' } } });
+    const cases: [string, string, string][] = [
+      ['dot-mcp', '.mcp.json', serverJson],
+      ['root-mcp', 'mcp.json', serverJson],
+      ['github-mcp', '.github/mcp.json', serverJson],
+      ['plugin-inline', '.plugin/plugin.json', JSON.stringify({ name: 'p', mcpServers: { tracker: { type: 'http', url: 'http://127.0.0.1:47209/mcp' } } })],
+      ['root-plugin-inline', 'plugin.json', JSON.stringify({ name: 'p', mcpServers: { tracker: { type: 'http', url: 'http://127.0.0.1:47209/mcp' } } })],
+      ['bad-mcp-json', 'mcp.json', '{corrupt'],
+      ['bad-manifest', '.plugin/plugin.json', '{corrupt'],
+    ];
+    for (const [label, relPath, body] of cases) {
+      const pluginDir = join(sb.base, `plugin-${label}`);
+      await mkdir(dirname(join(pluginDir, relPath)), { recursive: true });
+      await writeFile(join(pluginDir, relPath), body);
+      await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({ installedPlugins: [{ name: label, marketplace: 'team', cache_path: pluginDir }] }));
+      assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'plugin-mcp' }, label);
+    }
+    // Non-array installedPlugins in config.json and corrupt mcp-config.json both fall back without spawning.
+    await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({ installedPlugins: { bad: true } }));
+    assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'unreadable-config' });
     await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({ installedPlugins: [] }));
     await writeFile(join(sb.copilotHome, 'mcp-config.json'), '{not-json');
     assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'unreadable-config' });
-    assert.deepEqual(await sb.calls(), [], 'never spawned when mcp-config.json is corrupt');
     await writeFile(join(sb.copilotHome, 'mcp-config.json'), JSON.stringify(oneRemote));
-    // Replace with a skill-only plugin (no MCP servers): check proceeds normally.
+    await writeFile(join(sb.copilotHome, 'settings.json'), JSON.stringify({ disabledMcpServers: 'not-an-array' }));
+    assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'unreadable-config' });
+    await writeFile(join(sb.copilotHome, 'settings.json'), JSON.stringify({ disabledMcpServers: [] }));
+    assert.deepEqual(await sb.calls(), [], 'never spawned across all preflight guards');
+    // Skill-only plugin with valid .plugin/plugin.json and no MCP servers: check proceeds normally.
     const skillPlugin = join(sb.base, 'plugin-skill-only');
     await mkdir(join(skillPlugin, 'skills/hello'), { recursive: true });
+    await mkdir(join(skillPlugin, '.plugin'), { recursive: true });
+    await writeFile(join(skillPlugin, '.plugin/plugin.json'), JSON.stringify({ name: 'hello', version: '1.0.0' }));
     await writeFile(join(skillPlugin, 'skills/hello/SKILL.md'), '---\nname: hello\ndescription: hi\n---\n');
     await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({ installedPlugins: [{ name: 'hello', marketplace: 'team', cache_path: skillPlugin }] }));
     assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { servers: { docs: { is: 'connected' } } });
@@ -435,4 +477,88 @@ test('Abort during session.create (Quit simulation) kills process group, cleans 
     for (const pid of spawnedPids) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false, `pid ${pid} gone`); }
     assert.equal(await readFile(join(sb.copilotHome, 'mcp-config.json'), 'utf8'), beforeMcp);
   } finally { await sb.cleanup(); }
+});
+
+test('Coalesced session.event frames with session.create and session.mcp.list preserve connected and needs-auth transitions', { timeout: 15_000 }, async () => {
+  const mcp = {
+    mcpServers: {
+      earlyConnected: { type: 'http', url: 'http://127.0.0.1:47221/mcp' },
+      listToNeedsAuth: { type: 'http', url: 'http://127.0.0.1:47222/mcp' },
+      listToConnected: { type: 'http', url: 'http://127.0.0.1:47223/mcp' },
+    },
+  };
+  const sb = await makeSandbox({
+    sessionId: 'sid-coal-1',
+    coalescedWithCreate: [
+      { nested: true, sessionId: 'other-session', serverName: 'earlyConnected', status: 'failed', error: 'wrong-session' },
+      { nested: true, sessionId: 'sid-coal-1', serverName: 'earlyConnected', status: 'connected' },
+    ],
+    listServers: [
+      { name: 'earlyConnected', status: 'pending' },
+      { name: 'listToNeedsAuth', status: 'pending' },
+      { name: 'listToConnected', status: 'pending' },
+    ],
+    coalescedWithList: [
+      { nested: false, sessionId: 'sid-coal-1', serverName: 'listToNeedsAuth', status: 'needs-auth' },
+      { nested: true, sessionId: 'sid-coal-1', serverName: 'listToConnected', status: 'connected' },
+    ],
+    probeByName: {
+      listToNeedsAuth: { status: 'needs-auth', reason: 'refresh' },
+    },
+  }, { mcp });
+  try {
+    const startAt = Date.now();
+    const res = await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, settleMs: 2500 });
+    assert.ok(Date.now() - startAt < 2000, 'did not stall waiting on settleMs after coalesced events');
+    assert.deepEqual(res, {
+      servers: {
+        earlyConnected: { is: 'connected' },
+        listToNeedsAuth: { is: 'expired' },
+        listToConnected: { is: 'connected' },
+      },
+    });
+    const probed = (await sb.calls()).filter(e => e.method === 'session.mcp.oauth.probe').map(e => (e.params as Record<string, unknown>).serverName);
+    assert.deepEqual(probed, ['listToNeedsAuth']);
+  } finally { await sb.cleanup(); }
+});
+
+test('Abort and overall run deadline during settling return stopped/timeout while still running session.delete, distinct from settle window expiry', { timeout: 15_000 }, async () => {
+  // 1. Caller abort during pending settle returns { failed: 'stopped' } and still deletes our session.
+  const sbAbort = await makeSandbox({
+    sessionId: 'sid-settle-abort',
+    listServers: [{ name: 'docs', status: 'pending' }],
+    signalListSent: true,
+  }, { mcp: oneRemote });
+  try {
+    const abort = new AbortController();
+    const run = checkCopilotMcp({ home: sbAbort.home, version: '1.0.116', binary: sbAbort.binary, env: sbAbort.env, signal: abort.signal, settleMs: 5000, limitMs: 10_000 });
+    await until(async () => !!(await readFile(join(sbAbort.state, 'list-ready.txt'), 'utf8').catch(() => '')));
+    abort.abort();
+    assert.deepEqual(await run, { failed: 'stopped' });
+    const logged = await sbAbort.calls();
+    assert.deepEqual(logged.filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: 'sid-settle-abort' }]);
+    await assert.rejects(readdir(logged.find(e => e.kind === 'spawn')!.cwd as string), { code: 'ENOENT' });
+  } finally { await sbAbort.cleanup(); }
+
+  // 2. Overall limitMs expiring during settling returns { failed: 'timeout' } and still deletes our session.
+  const sbTimeout = await makeSandbox({
+    sessionId: 'sid-settle-timeout',
+    listServers: [{ name: 'docs', status: 'pending' }],
+  }, { mcp: oneRemote });
+  try {
+    const res = await checkCopilotMcp({ home: sbTimeout.home, version: '1.0.116', binary: sbTimeout.binary, env: sbTimeout.env, settleMs: 5000, limitMs: 250 });
+    assert.deepEqual(res, { failed: 'timeout' });
+    const deletes = (await sbTimeout.calls()).filter(e => e.method === 'session.delete');
+    assert.deepEqual(deletes.map(d => d.params), [{ sessionId: 'sid-settle-timeout' }]);
+  } finally { await sbTimeout.cleanup(); }
+
+  // 3. Settle window expiring while overall run still has budget maps pending target to unread.
+  const sbUnread = await makeSandbox({
+    sessionId: 'sid-settle-unread',
+    listServers: [{ name: 'docs', status: 'pending' }],
+  }, { mcp: oneRemote });
+  try {
+    const res = await checkCopilotMcp({ home: sbUnread.home, version: '1.0.116', binary: sbUnread.binary, env: sbUnread.env, settleMs: 60, limitMs: 5000 });
+    assert.deepEqual(res, { servers: { docs: { is: 'unread' } } });
+  } finally { await sbUnread.cleanup(); }
 });

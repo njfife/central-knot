@@ -3,12 +3,14 @@
 // start a .cmd or .bat without a shell (since April 2024), and most of the tools' commands there are one (npm installs a
 // command as a .cmd): such a file is run through cmd.exe with each argument encoded so that it arrives as it was given
 // (through npm's own .cmd every argument does; see launchCommand for what another .cmd takes).
-// Its callers (plugins.ts run, draftbase.ts run, discovery.ts askVersion) keep their own output, limits and timer. On macOS
-// and Linux how a program and what it started are stopped is theirs (a process group of its own). On Windows plugins.ts run
-// (git's runs, the plugin commands, the MCP sign-in check) and draftbase.ts run ask a program and all it started to stop
-// through stopTree and end as stopRun says; what a stop could not end is said in the app's log. askVersion's probe is ended
-// by execFile's timeout alone. A draft's or a sign-in check's folder is removed by clearRunFolder where it can be, else said
-// in the log. Where a tool's command is found is platform.ts's. The app's other programs are started where they are used, as
+// Its callers (plugins.ts run, draftbase.ts run, copilotmcp.ts withCopilotSession, and discovery.ts askVersion via launchCommand)
+// keep their own output, limits and timer. On macOS and Linux, plugins.ts run and copilotmcp.ts withCopilotSession share
+// stopGroup (SIGTERM to the process group, then SIGKILL after grace, e.g. STOP_GRACE_MS), while draftbase.ts run kills its own
+// process group directly. On Windows plugins.ts run (git's runs, the plugin commands, the MCP sign-in check) and draftbase.ts run
+// ask a program and all it started to stop through stopTree and end as stopRun says (copilotmcp.ts withCopilotSession uses
+// stopTree directly); what a stop could not end is said in the app's log. askVersion's probe is ended by execFile's timeout
+// alone. A draft's, sign-in check's or Copilot MCP session's folder is removed by clearRunFolder where it can be, else said in
+// the log. Where a tool's command is found is platform.ts's. The app's other programs are started where they are used, as
 // asked: git and tar are .exe files on Windows, and the login shell, D-Bus, lsappinfo and codesign run only on macOS or Linux.
 import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -78,6 +80,8 @@ export function start(file: string, args: string[], options: SpawnOptionsWithout
 const TREE_STOP_MS = 2000;
 /** How long a run waits for its output to close once its tool has ended (draftbase.ts run) or its stop has answered (stopRun): a helper can hold it open. */
 export const CLOSE_GRACE_MS = 1500;
+/** How long a stopped process group is given after SIGTERM before SIGKILL (stopGroup, used by mcpsigninrun.ts and copilotmcp.ts). */
+export const STOP_GRACE_MS = 3000;
 /** What the app's log says of a run whose stop was not known to end everything it started (clearRunFolder, plugins.ts native). */
 export const NOT_ALL_STOPPED = 'not everything it started could be stopped';
 /** Each child's one stop (stopTree), kept by the child itself: a later child may have the same process id, never the same object. */
