@@ -397,7 +397,7 @@ const messageLook: Record<RowMessage['tone'], { glyph: IconName; role: 'status' 
 function messageLine({ text, detail, tone, action }: Omit<RowMessage, 'text'> & { text: Child | Child[] }, { id, announce = true, anchored = false, outline = false }: { id: string; announce?: boolean; anchored?: boolean; outline?: boolean }): HTMLElement {
   const { glyph, role } = messageLook[tone];
   const act = action && (outline
-    ? button({ variant: 'outline', size: 'small', label: action.label, id: `${id}-action`, disabled: action.disabled, onclick: action.run, attrs: { title: action.title } })
+    ? button({ variant: 'outline', size: 'micro', label: action.label, id: `${id}-action`, disabled: action.disabled, onclick: action.run, attrs: { title: action.title } })
     : h('button.text-action', { type: 'button', id: `${id}-action`, title: action.title, disabled: action.disabled, onclick: action.run }, action.label));
   return h(`p.setting-message.setting-${tone}${anchored ? '.file-anchored' : ''}`, { id, role: announce ? role : undefined }, icon(glyph, 14),
     h('span.setting-message-body', {}, h('span.setting-message-text', {}, text, detail && [' ', h('span.setting-message-detail', {}, detail)]), act));
@@ -626,21 +626,21 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
   const out = takenOutEarlier(home);
   const waiting = waitingForChoice(home);
   const adds = !on ? (takes ? `Turning it on puts the ${plural(takes, 'item')} found in your tools into every tool Central Knot manages now.` : out.length ? '' : 'Nothing found in your tools now would be added.') : '';
-  const later = on && !home.syncOn ? 'Automatic sync is off, so it takes items in at Sync once.' : '';
+  const later = on && !home.syncOn ? 'Paused: Automatic sync is off.' : '';
   const text = [adds, later].filter(Boolean).join(' ');
-  const notice: RowMessage | undefined = text ? { text, tone: 'info' } : undefined;
+  const notice: RowMessage | undefined = text ? { text, tone: later ? 'attention' : 'info' } : undefined;
   const undoEvent = bandUndo(), about = entriesNow(home);
   const switchOn = undoEvent ? state.history.data?.find(entry => entry.id === undoEvent) : undefined;
   const takenBack = switchOn && state.history.data ? new Set(everythingPlan(switchOn, state.history.data, about).takeBack.map(entry => entry.id)) : undefined;
   // What it added comes first, each line naming what History hasn't seen undone. Once History is read, a line stays only while
-  // it has its own Undo (or the standing band's Undo takes back all it names).
+  // it has its own Undo, the standing band's Undo takes back all it names, or the home is read-only / waiting for Resume.
   // Each held item's name gets its file mark (filepanel.ts itemFile), keyed by the notice's id so two lines naming one item keep their own.
   const LEADING_PUNCT = /^[,.;:]/;
   const entries = addedNotices(home).flatMap(({ kind, told }) => {
     const { named, words } = stillAdded(told, state.history.data);
     if (!named.length) return [];
     const covered = !!takenBack && named.every(each => takenBack.has(each.id));
-    const known = state.history.state === 'ready' && !!state.history.data && named.every(each => readFor.has(each.id)) && !covered && !cannot;
+    const known = state.history.state === 'ready' && named.every(each => readFor.has(each.id)) && !covered && !cannot;
     const takes = known ? named.filter(each => each.entry && canUndoBatch(each.entry, about)) : [];
     if (known && !takes.length) return [];
     const marks = named.map(each => itemFile(settingsFiles, kind, each.key, told.history));
@@ -682,7 +682,8 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
     toggle({ on, label: 'Synchronize everything', onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file, openQuestion), takenOutFold(home, out, outMarks, file, openQuestion)],
-    'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. Automatic sync in the status bar keeps what’s already in Central Knot in step.');
+    'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
+      + 'Automatic sync in the status bar keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
   return { row, bandPanel: file && band.includes(file.mark) ? file.panel : null };
 }
 
