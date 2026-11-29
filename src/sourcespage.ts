@@ -304,7 +304,7 @@ function mergeWords(kind: ItemKind, name: string, merge: MergeDone, into: Harnes
 // ---------- Words ----------
 
 const LINK_INFO = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
-const SYNC_INFO = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
+const SYNC_INFO = `Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with ${turnIt(true)} to put them back.`;
 const WAIT_INFO = [
   'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.',
   'Replace mine: takes the source’s version and keeps yours as a version (with Undo).',
