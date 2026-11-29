@@ -2781,6 +2781,8 @@ const copyQuestionMisfits = shape => `(() => {
     if (!mark || !btn || !head) { out.push('card missing sibling file mark'); continue; }
     const mb = box(mark), bb = box(btn), hb = box(head);
     if (mb.right > bb.left + 1) out.push(mark.id + ' overlaps its choice button');
+    else if (bb.left - mb.right < 8) out.push(mark.id + ' is ' + Math.round(bb.left - mb.right) + 'px from its choice button (need >= 8px)');
+    else if (mb.top >= 0 && mb.bottom <= innerHeight && document.elementFromPoint((mb.right + bb.left) / 2, (mb.top + mb.bottom) / 2)?.closest('.row-file-btn, button.version')) out.push(mark.id + ' gap between mark and choice button is clickable');
     if (mb.left < list.left || Math.abs((mb.top + mb.bottom) / 2 - (hb.top + Math.min(hb.bottom, hb.top + 20)) / 2) > 8) out.push(mark.id + ' is not aligned to the tool name in the gutter');
   }
   const panel = all('.compare-block > .details-file-only .file-open-box')[0];
@@ -9786,13 +9788,14 @@ async function syncEverythingFlow() {
     for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Review hard.'); tries++) await wait(100);
     await b.run(`document.querySelector('.setting-waiting-list .compare-block')?.scrollIntoView({ block: 'start' })`);
     await b.settle();
-    same('at 860 light with sidebar open, Codex’s card mark opens Codex’s copy under the cards with head Codex’s copy, no chooser, nothing chosen, cards in sight and nothing cut off',
-      [await b.exists('.setting-waiting-list .compare-block #file-panel-settings'), await b.all('#file-panel-settings .file-open-now', 'e.textContent'),
+    const settingsGaps = `(() => [...document.querySelectorAll('.setting-waiting-list .compare-choice')].map(c => { const m = c.querySelector(':scope > .row-file-btn').getBoundingClientRect(), b = c.querySelector(':scope > button.version').getBoundingClientRect(), hit = document.elementFromPoint((m.right + b.left) / 2, (m.top + m.bottom) / 2); return b.left - m.right >= 8 && !hit?.closest('.row-file-btn, button.version'); }))()`;
+    same('at 860 light with sidebar open, Codex’s card mark opens Codex’s copy under the cards with head review · Codex’s copy, >= 8px dead gap, no chooser, nothing chosen, cards in sight and nothing cut off',
+      [await b.exists('.setting-waiting-list .compare-block #file-panel-settings'), await b.text('#file-panel-settings .file-open-item'), await b.all('#file-panel-settings .file-open-now', 'e.textContent'),
         await b.exists('#file-panel-settings select'), (await b.text('#file-panel-settings pre.content') ?? '').includes('Review hard.'),
-        await b.text('#setting-waiting-toggle'),
+        await b.text('#setting-waiting-toggle'), await b.run(settingsGaps),
         await b.run(`(() => { const s = document.getElementById('settings-scroll').getBoundingClientRect(), c = document.querySelector('.setting-waiting-list .compare-choices').getBoundingClientRect(); return c.bottom > s.top && c.top < s.bottom; })()`),
         await b.run(CUT_OFF)],
-      [true, ['Codex’s copy'], false, true, '2 found items wait for your choice of copy.', true, []]);
+      [true, 'review', ['Codex’s copy'], false, true, '2 found items wait for your choice of copy.', [true, true], true, []]);
     await b.shot('settings-copy-860-light');
     await b.press('Escape');
     await b.settle();
@@ -9827,8 +9830,10 @@ async function syncEverythingFlow() {
     for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Review hard.'); tries++) await wait(100);
     await b.run(`document.querySelector('.setting-waiting-list .compare-block')?.scrollIntoView({ block: 'start' })`);
     await b.settle();
-    same('at 1316 dark, waiting copy question with Codex’s copy open fits with nothing cut off',
-      [await b.exists('.setting-waiting-list .compare-block #file-panel-settings'), await b.run(CUT_OFF)], [true, []]);
+    same('at 1316 dark, waiting copy question with Codex’s copy open keeps >= 8px dead gap and fits with nothing cut off',
+      [await b.exists('.setting-waiting-list .compare-block #file-panel-settings'),
+        await b.run(`(() => [...document.querySelectorAll('.setting-waiting-list .compare-choice')].map(c => { const m = c.querySelector(':scope > .row-file-btn').getBoundingClientRect(), b = c.querySelector(':scope > button.version').getBoundingClientRect(), hit = document.elementFromPoint((m.right + b.left) / 2, (m.top + m.bottom) / 2); return b.left - m.right >= 8 && !hit?.closest('.row-file-btn, button.version'); }))()`),
+        await b.run(CUT_OFF)], [true, [true, true], []]);
     await b.shot('settings-copy-1316-dark');
     await b.run(`document.querySelector('.setting-waiting-list .compare-choices button.version[id$="claude-cli"]').click()`);
     for (let tries = 0; tries < 80 && readNow(join(uCodex, 'review/SKILL.md')) !== text('review', 'Review gently.'); tries++) await wait(100);
@@ -26068,10 +26073,10 @@ async function skillFileFlow() {
       const asked = await a.exists('.compare-block');
       await a.click(splitCardCopilot);
       await until(async () => (await a.text('.details-differs .file-open-box pre.content') ?? '').includes('Copilot copy of split-notes.'));
-      same('in the Library, a card’s file mark opens that copy under the cards with head Copilot CLI’s copy, no chooser, and keeps the question open',
+      same('in the Library, a card’s file mark opens that copy under the cards with head split-notes · Copilot CLI’s copy, no chooser, and keeps the question open',
         [await a.exists('.details-differs .compare-choices'), await a.exists('.file-to-details'),
-          await a.all('.details-differs .file-open-now', 'e.textContent'), await a.exists('.details-differs .file-open-box select')],
-        [true, false, ['Copilot CLI’s copy'], false]);
+          await a.text('.details-differs .file-open-item'), await a.all('.details-differs .file-open-now', 'e.textContent'), await a.exists('.details-differs .file-open-box select')],
+        [true, false, 'split-notes', ['Copilot CLI’s copy'], false]);
       for (const [tag, width, height, theme] of [['library-copy-860-light', ...SMALLEST, 'light'], ['library-copy-1316-dark', 1316, 819, 'dark']]) {
         await withSidebarOpen(a, width, height, async () => {
           await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);

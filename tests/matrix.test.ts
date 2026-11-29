@@ -1145,15 +1145,16 @@ test('Library copy question card marks open in place without closing the questio
   assert.ok(qBlock, 'copy question stays open when a card mark opens');
   assert.equal(findNode(drawnTree, el => el.classList.contains('file-to-details')), undefined, 'card mark does not replace details');
   assert.deepEqual([
+    textOf(findNode(qBlock, el => el.classList.contains('file-open-item'))),
     textOf(findNode(qBlock, el => el.classList.contains('file-open-now'))),
     !!findNode(qBlock, el => el.tag === 'select'),
     textOf(findNode(qBlock, el => el.tag === 'pre')),
-  ], ['Codex’s copy', false, 'review skill in codex-cli']);
+  ], ['review', 'Codex’s copy', false, 'review skill in codex-cli']);
 
-  // Switching from card mark to row's own mark closes the question and opens row file with chooser; reopening and pressing Escape in Select mode closes file first, then exits Select.
+  // Switching from card mark to row's own mark closes the question and opens row file with chooser (no item name in ordinary row header); reopening and pressing Escape in Select mode closes file first, then exits Select.
   findById(drawnTree, 'file-skills-review')!.click();
   await settle();
-  assert.deepEqual([!!findNode(drawnTree, el => el.classList.contains('compare-block')), !!findNode(drawnTree, el => el.tag === 'select')], [false, true]);
+  assert.deepEqual([!!findNode(drawnTree, el => el.classList.contains('compare-block')), !!findNode(drawnTree, el => el.tag === 'select'), findNode(drawnTree, el => el.classList.contains('file-open-item'))], [false, true, undefined]);
   findById(drawnTree, 'open-skills-review')!.click();
   startSelecting();
   drawLib();
@@ -1186,7 +1187,8 @@ test('Library copy question card marks open in place without closing the questio
   assert.equal(findById(walk(), 'walk-diff-skills-review'), undefined, 'walkthrough omits Read both copies');
   findById(walk(), 'file-skills-review-walk-codex-cli')!.click();
   await settle();
-  assert.equal(textOf(findNode(walk(), el => el.tag === 'pre')), 'review skill in codex-cli');
+  assert.deepEqual([textOf(findNode(walk(), el => el.classList.contains('file-open-item'))), textOf(findNode(walk(), el => el.tag === 'pre'))],
+    ['review', 'review skill in codex-cli']);
   findById(walk(), 'walk-skip')!.click();
   assert.equal(findNode(drawnTree, el => el.classList.contains('file-open-box')), undefined, 'Skip clears open walk file');
   findById(walk(), 'file-mcp-docs-walk-codex-cli')!.click();
@@ -1194,5 +1196,54 @@ test('Library copy question card marks open in place without closing the questio
   assert.equal(textOf(findNode(walk(), el => el.tag === 'pre')), '{ "server": "docs", "tool": "codex-cli" }');
   findById(walk(), 'walk-leave')!.click();
   assert.equal(findNode(drawnTree, el => el.classList.contains('file-open-box')), undefined, 'Leave clears open walk file');
+  drawnTree = undefined;
+});
+
+test('3-way copy question regrouping on Refresh closes a stale pinned card file in Library and walkthrough', async () => {
+  const settle = () => new Promise(done => setImmediate(done));
+  const three: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const differs = { click: { wait: 'choice' as const, latest: 'h2' }, rule: { wait: 'choice' as const, latest: 'h2' } };
+  const kindBox = (items: LibraryFacts[]) => ({ tools: three, items, library: {}, access: { allowed: true }, gate: { state: 'ready' as const }, problems: [], notices: [], unread: [] });
+  const triHome = (codexHash: string, readId: number): HomeView => ({
+    home: '/tmp/matrix-copy-q1-tri', label: 'Test', syncOn: true, mode: 'fixture', readId,
+    snapshots: three.map(harness => ({ harness, skills: [{ folder: 'review', directory: `/home/.${harness.split('-')[0]}/skills/review`, realDirectory: `/home/.${harness.split('-')[0]}/skills/review`, rootLabel: `~/.${harness.split('-')[0]}/skills` }] })),
+    sync: { managed: three, present: three, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: false, caughtUp: [] },
+    skills: kindBox([makeFact('review', {
+      copies: {
+        'claude-cli': { ...makeCopy('review', 'h1'), directory: '/home/.claude/skills/review' },
+        'copilot-cli': { ...makeCopy('review', 'h2'), directory: '/home/.copilot/skills/review' },
+        'codex-cli': { ...makeCopy('review', codexHash), directory: '/home/.codex/skills/review' },
+      },
+      folderHashes: { '/home/.claude/skills/review': 'h1', '/home/.copilot/skills/review': 'h2', '/home/.codex/skills/review': codexHash },
+      takeInAnswers: differs,
+    })]),
+    agents: kindBox([]), mcp: kindBox([]), pluginItems: [], profiles: { profiles: [], plugins: [] },
+  } as unknown as HomeView);
+  const drawLib = () => { drawnTree = libraryTable() as unknown as FakeNode; return drawnTree; };
+  setRenderer(() => { drawLib(); });
+  Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 41, shownWhole: undefined, outcome: undefined });
+  state.home = triHome('h3', 1);
+  openKind('all');
+  drawLib();
+  findById(drawnTree, 'open-skills-review')!.click();
+  findById(drawnTree, 'file-skills-review-card-codex-cli')!.click();
+  await settle();
+  assert.ok(findNode(drawnTree, el => el.classList.contains('file-open-box')), '3-way Codex card opens');
+  state.home = triHome('h1', 2);
+  drawLib();
+  assert.deepEqual([
+    findAll(findNode(drawnTree, el => el.classList.contains('compare-block')), el => el.classList.contains('row-file-btn')).map(el => el.attrs.id),
+    findNode(drawnTree, el => el.classList.contains('file-open-box')),
+  ], [['file-skills-review-card-claude-cli', 'file-skills-review-card-copilot-cli'], undefined]);
+  state.home = triHome('h3', 3);
+  openWalkthrough();
+  const walk = () => findById(drawnTree, 'walkthrough');
+  findById(walk(), 'file-skills-review-walk-codex-cli')!.click();
+  await settle();
+  assert.ok(findNode(walk(), el => el.classList.contains('file-open-box')), '3-way walk Codex card opens');
+  state.home = triHome('h1', 4);
+  drawLib();
+  assert.equal(findNode(walk(), el => el.classList.contains('file-open-box')), undefined, 'regrouping closes stale walk panel');
+  findById(walk(), 'walk-leave')!.click();
   drawnTree = undefined;
 });

@@ -571,7 +571,7 @@ function syncFold(home: HomeView, kind: 'taken-out' | 'waiting', label: string, 
   const onToggle = (open: boolean) => {
     foldOpen[kind] = open;
     if (!open && choosingCopy?.startsWith(`${prefix}-`)) setCopyQuestion();
-    if (!open && (settingsFiles.occurrenceId === kind || settingsFiles.occurrenceId?.startsWith(`${kind}-`)) && settingsFiles.view.openFile) setFile(settingsFiles, undefined);
+    if (!open && settingsFiles.occurrenceId === kind && settingsFiles.view.openFile) setFile(settingsFiles, undefined);
   };
   return fold({ id: prefix, toggleId, label, open: foldOpen[kind], onToggle, bodyClass: `setting-fold-list.${prefix}-list` }, head ?? null,
     items.flatMap((item, at) => {

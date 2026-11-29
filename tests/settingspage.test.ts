@@ -721,7 +721,6 @@ test('Settings copy question cards have sibling file marks outside the choice bu
   const codexChoice = findById(block, 'walk-use-skills-review-codex-cli');
   assert.ok(claudeMark && codexMark && codexChoice, 'each card has a file mark and choice button');
   assert.equal(codexMark.closest('button.version'), null, 'file mark is outside the choice button');
-  assert.equal(findById(codexChoice, 'file-skills-review-waiting-codex-cli'), undefined, 'choice button does not wrap file mark');
 
   // Press Codex's mark: opens Codex's copy inside the question with head Codex’s copy, no chooser, nothing chosen.
   codexMark.click();

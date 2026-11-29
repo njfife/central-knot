@@ -48,8 +48,9 @@ export interface RowWords {
   /** After a harness's line, what of its copy stays that harness's own (`names`: its own part's, types.ts ToolCopy ownPart; at least one). */
   own(names: readonly string[]): string;
   /**
-   * The part of a copy the copy question compares and shows side by side (types.ts ToolCopy body), as its heading names it
-   * ("Prompt"). A kind without one (skills, MCP servers) quotes each copy's summary; skills compare theirs in the Files view.
+   * The part of a copy the copy question quotes (types.ts ToolCopy body), as its heading names it
+   * ("Prompt"). A kind without one (skills, MCP servers) quotes each copy's summary; each card's file mark opens its copy in
+   * place, and skills also compare theirs in the Files view.
    */
   body?: string;
   /**

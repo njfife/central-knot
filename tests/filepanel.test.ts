@@ -328,6 +328,7 @@ test('a found item whose copies differ names the copy shown in the panel head wi
     before.mark.click();
     await new Promise(resolve => setTimeout(resolve));
     const panel = drawHere().panel;
+    assert.equal(settingsLike.view.openFile?.occurrenceId, undefined, `${kind} non-pinned page open leaves OpenFile.occurrenceId unset`);
     const select = findNode(panel, el => el.tag === 'select') as unknown as { onchange?: (event: unknown) => void } | undefined;
     assert.deepEqual([allOf(panel, el => el.classList.contains('file-open-now')).map(textOf), !!select], [['Claude Code’s copy'], true], kind);
     select!.onchange?.({ target: { value: '1' } });
@@ -534,7 +535,7 @@ test('a pinned tool mark opens that tool’s copy with no chooser, resolves befo
   await new Promise(resolve => setTimeout(resolve));
   assert.equal(textOf(findNode(dedupDraw().panel, el => el.tag === 'pre')), 'review in codex-cli (SKILL.md)');
 
-  // Table place: pinned mark shows Codex’s copy in head without named:true, keeps pinned across secondary tab clicks, and closes when copy disappears.
+  // Table place: pinned mark shows item name and Codex’s copy in head without named:true, keeps pinned across secondary tab clicks, and closes when copy disappears.
   state.home = makePinnedHome(true);
   const tablePlace: { view: { openFile?: import('../src/filepanel.ts').OpenFile } } = { view: {} };
   const target = rowOf('skills', 'review')!;
@@ -542,8 +543,12 @@ test('a pinned tool mark opens that tool’s copy with no chooser, resolves befo
   cardBtn.click();
   await new Promise(resolve => setTimeout(resolve));
   const skillPanel = filePanel(tablePlace, target, tablePlace.view.openFile!, true) as unknown as FakeNode;
-  assert.deepEqual([allOf(skillPanel, el => el.classList.contains('file-open-now')).map(textOf), !!findNode(skillPanel, el => el.tag === 'select'), textOf(findNode(skillPanel, el => el.tag === 'pre'))],
-    [['Codex’s copy'], false, 'review in codex-cli (SKILL.md)']);
+  assert.deepEqual([
+    textOf(findNode(skillPanel, el => el.classList.contains('file-open-item'))),
+    allOf(skillPanel, el => el.classList.contains('file-open-now')).map(textOf),
+    !!findNode(skillPanel, el => el.tag === 'select'),
+    textOf(findNode(skillPanel, el => el.tag === 'pre')),
+  ], ['review', ['Codex’s copy'], false, 'review in codex-cli (SKILL.md)']);
   const extraTab = allOf(skillPanel, el => el.classList.contains('file-tab')).find(el => textOf(el) === 'extra.md')!;
   extraTab.click();
   await new Promise(resolve => setTimeout(resolve));
@@ -553,9 +558,7 @@ test('a pinned tool mark opens that tool’s copy with no chooser, resolves befo
 
   // Copy disappears on next read: pinned panel closes instead of falling back to Claude Code's copy.
   state.home = makePinnedHome(false);
-  assert.equal(placePanel(settingsLike, [itemFile(settingsLike, 'skills', 'review', 'waiting-codex-cli', true, 'codex-cli')]), undefined);
-  assert.equal(settingsLike.view.openFile, undefined);
+  assert.deepEqual([placePanel(settingsLike, [itemFile(settingsLike, 'skills', 'review', 'waiting-codex-cli', true, 'codex-cli')]), settingsLike.view.openFile], [undefined, undefined]);
   const { keepOpenFile } = await import('../src/filepanel.ts');
-  assert.equal(keepOpenFile(tablePlace, [rowOf('skills', 'review')!]), undefined);
-  assert.equal(tablePlace.view.openFile, undefined);
+  assert.deepEqual([keepOpenFile(tablePlace, [rowOf('skills', 'review')!]), tablePlace.view.openFile], [undefined, undefined]);
 });

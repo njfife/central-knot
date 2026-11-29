@@ -559,7 +559,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tool-mark.mark-blank { visibility: hidden; }
 
 /* ---------- Bands under the toolbar ---------- */
-.bands { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.bands { display: flex; flex-direction: column; }
+.bands:has(> .walk-asking) { flex: 0 1 auto; min-height: 0; }
 .band { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 16px; min-width: 0; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 12px; line-height: 16px; }
 /* A band that only informs about the page's own read (dom.ts rereadBand): softer than one that asks for something. */
 .band-quiet { color: var(--ink-soft); background: var(--chrome); }
@@ -924,11 +925,11 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .compare-note { grid-area: note; margin: -4px 0 8px; font-size: 12px; color: var(--ink-soft); text-wrap: pretty; }
 /* The name column is as wide as its longest name, up to two fifths of the list, so the quote keeps the larger part. */
 .compare-choices { grid-area: choices; display: grid; grid-template-columns: [who] fit-content(40%) [says] minmax(0, 1fr) [use] max-content; column-gap: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.compare-choices.compare-marked { grid-template-columns: [mark] 34px [who] fit-content(40%) [says] minmax(0, 1fr) [use] max-content; column-gap: 0; }
+.compare-choices.compare-marked { grid-template-columns: [mark] max-content [who] fit-content(40%) [says] minmax(0, 1fr) [use] max-content; column-gap: 0; }
 .compare-choice { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; border-bottom: 1px solid var(--line); }
 .compare-choice:last-child { border-bottom: 0; }
-.compare-choice > .row-file-btn { grid-column: mark; justify-self: end; margin: calc(var(--row-top) - 3px) 0 0 10px; }
-.compare-choice > .version { grid-column: who / -1; column-gap: 20px; padding-left: 8px; border-bottom: 0; }
+.compare-choice > .row-file-btn { grid-column: mark; justify-self: start; margin: calc(var(--row-top) - 3px) 10px 0 10px; }
+.compare-choice > .version { grid-column: who / -1; column-gap: 20px; padding-left: 0; border-bottom: 0; }
 .text-action.compare-read { grid-area: read; justify-self: start; margin: 8px 0 0 -6px; font-size: 12.5px; }
 .compare-block > .details-file-only { grid-area: copies; min-width: 0; margin-top: 8px; }
 /*
@@ -968,7 +969,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* Narrow: two columns, whose copy and Use this copy; what it says takes a second line across both. */
 @container compare (width < 560px) {
   .compare-choices { grid-template-columns: [who] minmax(0, 1fr) [use] max-content; }
-  .compare-choices.compare-marked { grid-template-columns: [mark] 34px [who] minmax(0, 1fr) [use] max-content; }
+  .compare-choices.compare-marked { grid-template-columns: [mark] max-content [who] minmax(0, 1fr) [use] max-content; }
   .version { row-gap: 4px; }
   .compare-choice > .version { column-gap: 12px; }
   .version-says { grid-column: 1 / -1; grid-row: 2; }
