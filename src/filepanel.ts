@@ -5,7 +5,7 @@
 // serverEntry; Central Knot's text by hash, readStored → skillVersionFile, agentVersion, serverStored), which version that text
 // is (versionWords), the panel (filePanel: tabs or a label, the copy
 // choice, its close, the text, the path), its box's height (settleFileBox) and whether a place's open file stays at a draw
-// (keepOpenFile, asked by matrix.ts tableOf and placePanel). A mark may also pin one representative tool's copy (`pinTool` on
+// (keepOpenFile, asked by matrix.ts tableOf, matrix.ts headerNotices and placePanel). A mark may also pin one representative tool's copy (`pinTool` on
 // fileButton, itemFile and nameMark, resolved before skill deduplication): it suppresses the chooser, names the item and copy in the
 // head, and closes if that copy disappears rather than falling back to another tool's. Where a panel is drawn is its caller's, a FilePlace: a table
 // (matrix.ts Table: under a closed row, or in an open row's details' place, matrix.ts openedPart; Escape there is matrix.ts's),

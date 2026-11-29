@@ -31,7 +31,7 @@
 // cantTurn, alreadyAs and cantDelete; writing controls on an opened row (and Resume, Turn these off) dim via app.ts writeOff. It goes
 // by the rows drawn, in their order on screen (drawTable: Table selectable), which holds a pinned row the chip dropped too.
 // Every skill's, agent's and MCP server's row (library, found or plugin) also opens its file (filepanel.ts, a
-// table its place: fileHooks): alone under a closed row, or, the row open, in its details' place (openedPart) under "‹ Back to details".
+// table its place: fileHooks; a header sync notice inside the Notices card: noticeFiles): alone under a closed row, or, the row open, in its details' place (openedPart) under "‹ Back to details".
 import { brandMark } from './brand.ts';
 import { caughtUpNames, clockTime, dayAndTime, dayWords, defaultHistoryDays, groupBy, holdingBuild, noticeNames, plural } from './model.ts';
 import { cantUse, choiceEffect, nearestLine, shortQuote } from './copywords.ts';
@@ -1078,7 +1078,10 @@ function revealUnderRow(id: string) {
  * file alone; a card's mark (`occurrenceId`) keeps the question open and reveals the panel under its cards.
  */
 const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'reveal'> => ({
-  opening: (id, occurrenceId) => { if (!occurrenceId && t.view.comparing === id && asksCopy(t, id)) t.view.comparing = undefined; },
+  opening: (id, occurrenceId) => {
+    clearNoticeFile();
+    if (!occurrenceId && t.view.comparing === id && asksCopy(t, id)) t.view.comparing = undefined;
+  },
   reveal: (id, occurrenceId) => {
     if (occurrenceId) requestAnimationFrame(() => document.querySelector(`.${occurrenceId.startsWith('walk-') ? 'band-walk' : 'details-differs'} .file-open-box`)?.scrollIntoView({ block: 'nearest' }));
     else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(id);
