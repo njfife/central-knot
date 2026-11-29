@@ -905,7 +905,6 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .file-tab.is-active { background: var(--surface); border-color: var(--control-line); color: var(--ink); box-shadow: var(--lift); }
 @media (prefers-color-scheme: dark) {
   .band-dismiss { color: var(--ink-soft); }
-  .row-file-btn { color: var(--ink); }
   .file-tab.is-active { background: var(--selected-row); border-color: var(--cell-line); }
   .file-open-close { color: var(--ink); }
 }
