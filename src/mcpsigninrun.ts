@@ -15,16 +15,18 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
-import { findCli } from './discovery.ts';
-import { cellKey, CHECK_LIMIT_MS, listCommand, offersSignin, readAnswer, shellLine, signInArgs, signinEnd, SIGNIN_LIMIT_MS, type SigninRow } from './mcpsignin.ts';
+import { findCli, probeVersion } from './discovery.ts';
+import { envOverride, harnesses } from './harnesses.ts';
+import { checkCopilotMcp, type CopilotCheckResult } from './copilotmcp.ts';
+import { canCheckSignin, cellKey, CHECK_LIMIT_MS, isSupportedCopilotVersion, listCommand, offersSignin, readAnswer, shellLine, signInArgs, signinEnd, SIGNIN_LIMIT_MS, type SigninRow } from './mcpsignin.ts';
 import { pathBeside } from './platform.ts';
 import { clearRunFolder, homeVariables, STOP_GRACE_MS } from './launch.ts';
 import { run } from './plugins.ts';
 import { toolNames } from './words.ts';
-import type { HarnessId, SigninAnswer, SigninEnd } from './types.ts';
+import type { HarnessId, SigninAnswer, SigninEnd, SigninSaid } from './types.ts';
 
-/** Where a check runs: the home on screen, whether it is this computer's own, and where this computer's tools are looked for. */
-export interface CheckWhere { home: string; actual: boolean; toolsHome: string; searchPath: string }
+/** Where a check runs: the home on screen, whether it is this computer's own, where this computer's tools are looked for, and Copilot CLI's config override and discovered version. */
+export interface CheckWhere { home: string; actual: boolean; toolsHome: string; searchPath: string; copilotOverride?: string; copilotVersion?: string; platform?: string }
 
 /**
  * What a check of a home other than this computer's runs with: what a command line needs to start (its PATH, the home, the
@@ -47,15 +49,58 @@ const shortened = (asked: number, most: number) => (asked > 0 && asked < most ? 
 /** A check's limit: a shorter one asked for, else CHECK_LIMIT_MS. */
 export const checkLimit = (asked: number) => shortened(asked, CHECK_LIMIT_MS);
 
+/** The Copilot CLI headless check under way (reserved synchronously before async lookup, held until cleanup completes). */
+let copilotChecking: AbortController | undefined;
+/** Stops the Copilot CLI headless check under way, if one is (called from main.ts selectHome alongside stopSignin). */
+export const stopCopilotCheck = () => copilotChecking?.abort();
+
+/** Maps CopilotCheckResult to SigninAnswer, preserving own keys (`__proto__`), renaming `note` → `why`, supplying `unread.line`, and discarding `stopped`. */
+function adaptCopilotResult(result: CopilotCheckResult, version: string): SigninAnswer | undefined {
+  if ('fallback' in result) return { fallback: true, reason: result.reason, version };
+  if ('failed' in result) return result.failed === 'stopped' ? undefined : { failed: result.failed };
+  const servers: Record<string, SigninSaid> = {};
+  for (const name of Object.keys(result.servers)) {
+    const state = result.servers[name]!;
+    const said: SigninSaid = state.is === 'unreachable'
+      ? { is: 'unreachable', why: state.note }
+      : state.is === 'unread'
+        ? { is: 'unread', line: 'Copilot CLI returned an unrecognized MCP server state' }
+        : { is: state.is };
+    Object.defineProperty(servers, name, { value: said, enumerable: true, writable: true, configurable: true });
+  }
+  return { servers };
+}
+
+async function runCopilotCheck(where: CheckWhere, names: string[], limitMs: number, signal: AbortSignal, log?: (line: string) => void): Promise<SigninAnswer | undefined> {
+  const binary = await findCli('copilot-cli', where.toolsHome, where.searchPath);
+  if (signal.aborted) return undefined;
+  if (!binary) return { failed: 'missing' };
+  const probed = await probeVersion(binary);
+  if (signal.aborted) return undefined;
+  if (probed.state === 'missing') return { failed: 'missing' };
+  const version = probed.state === 'ok' ? probed.version : undefined;
+  if (!isSupportedCopilotVersion(version)) return { fallback: true, reason: 'unsupported-version', ...(version ? { version } : {}) };
+  const override = 'copilotOverride' in where ? where.copilotOverride : envOverride(harnesses['copilot-cli'], process.env);
+  const result = await checkCopilotMcp({ home: where.home, override, version, names, binary, env: ownEnv(where.home, binary), signal, limitMs, log });
+  return signal.aborted ? undefined : adaptCopilotResult(result, version!);
+}
+
 /**
- * One tool's check of the servers named `names` (as that tool names them): its answer; undefined for a tool with no command that
- * reports (Copilot CLI) and once Quit has begun, which run nothing. It is under way, and Quit stops it, from its first step.
- * A folder of its that can't be removed is said to `log`.
+ * One tool's check of the servers named `names` (as that tool names them): its answer; undefined for a tool that cannot check
+ * here and once Quit has begun, which run nothing. Copilot CLI checks reserve synchronously, mutually exclude active sign-ins,
+ * and register in `underWay` through cleanup so Quit and home switches stop them cleanly.
  */
 export async function checkSignin(where: CheckWhere, tool: HarnessId, names: string[], limitMs = CHECK_LIMIT_MS, log?: (line: string) => void): Promise<SigninAnswer | undefined> {
+  const copilot = tool === 'copilot-cli';
+  if (copilot && !canCheckSignin(tool, { mode: where.actual ? 'actual' : 'custom', platform: where.platform ?? process.platform, version: where.copilotVersion })) return undefined;
   const args = listCommand[tool];
-  if (!args || quitting) return undefined;
-  const stop = new AbortController(), check = runCheck(where, tool, args, names, checkLimit(limitMs), stop.signal, log);
+  if ((!copilot && !args) || quitting) return undefined;
+  if (copilot && signing) throw new Error('Another sign-in is running');
+  if (copilot && copilotChecking) throw new Error('A Copilot CLI check is already running');
+  const stop = new AbortController();
+  if (copilot) copilotChecking = stop;
+  const check = (copilot ? runCopilotCheck(where, names, checkLimit(limitMs), stop.signal, log) : runCheck(where, tool, args!, names, checkLimit(limitMs), stop.signal, log))
+    .finally(() => { if (copilot && copilotChecking === stop) copilotChecking = undefined; });
   underWay.set(stop, check.catch(() => undefined));
   try { return await check; } finally { underWay.delete(stop); }
 }
@@ -131,6 +176,7 @@ export const stopSignin = () => signing?.abort();
  */
 export async function startSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs = SIGNIN_LIMIT_MS, log?: (line: string) => void): Promise<SigninEnd> {
   if (signing) return { notStarted: 'Another sign-in is running' };
+  if (copilotChecking) return { notStarted: 'A Copilot CLI check is running' };
   if (quitting) return { failed: 'stopped' };
   const stop = signing = new AbortController(), ended = runSignin(ask, now, shortened(limitMs, SIGNIN_LIMIT_MS), stop.signal, log);
   underWay.set(stop, ended.catch(() => undefined));

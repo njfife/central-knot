@@ -14466,15 +14466,51 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     if (mode === 'refuse') { console.error('Error: the server refused the sign-in'); process.exit(1); }
   }, 50);`)}
 `);
-  const versions = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', copilot: 'GitHub Copilot CLI 1.0.114.', pi: '1.6.0', opencode: '1.19.6', agy: '1.5.14' };
+  // Copilot CLI headless stand-in (SIGNIN-5b): speaks Content-Length JSON-RPC 2.0 on stdio from said/copilot.scenario.json,
+  // records every RPC call to said/copilot-rpc.jsonl and every configured server left enabled at session.create to said/copilot-started.log.
+  const copilotHeadlessScript = join(scratch, 'signin-copilot-headless.cjs');
+  const copilotRpcLog = join(said, 'copilot-rpc.jsonl'), copilotStartedLog = join(said, 'copilot-started.log'), copilotScenarioFile = join(said, 'copilot.scenario.json');
+  writeFileSync(copilotHeadlessScript, `const fs = require('fs'), path = require('path');
+const scenario = JSON.parse(fs.readFileSync(${JSON.stringify(copilotScenarioFile)}, 'utf8'));
+const record = entry => fs.appendFileSync(${JSON.stringify(copilotRpcLog)}, JSON.stringify(entry) + '\\n');
+record({ kind: 'spawn', argv: process.argv.slice(2), cwd: fs.realpathSync(process.cwd()), copilotHome: process.env.COPILOT_HOME });
+const send = msg => { const b = JSON.stringify(msg); process.stdout.write('Content-Length: ' + Buffer.byteLength(b, 'utf8') + '\\r\\n\\r\\n' + b); };
+let buf = Buffer.alloc(0);
+process.stdin.on('data', chunk => {
+  buf = Buffer.concat([buf, chunk]);
+  for (let sep; (sep = buf.indexOf('\\r\\n\\r\\n')) >= 0; ) {
+    const len = Number(/content-length:\\s*(\\d+)/i.exec(buf.subarray(0, sep).toString('ascii'))?.[1]);
+    if (!Number.isSafeInteger(len) || buf.length < sep + 4 + len) return;
+    const msg = JSON.parse(buf.subarray(sep + 4, sep + 4 + len).toString('utf8'));
+    buf = buf.subarray(sep + 4 + len);
+    if (!msg.method) continue;
+    record({ kind: 'rpc', method: msg.method, params: msg.params });
+    if (msg.method === 'connect') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: scenario.protocolVersion ?? 4 } });
+    else if (msg.method === 'session.create') {
+      const mcpPath = path.join(process.env.COPILOT_HOME || path.join(process.env.HOME, '.copilot'), 'mcp-config.json');
+      if (fs.existsSync(mcpPath)) {
+        const cfg = JSON.parse(fs.readFileSync(mcpPath, 'utf8')).mcpServers || {};
+        const disabled = new Set(msg.params?.disabledMcpServers || []);
+        for (const name of Object.keys(cfg)) if (!disabled.has(name)) fs.appendFileSync(${JSON.stringify(copilotStartedLog)}, name + '\\n');
+      }
+      send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: scenario.sessionId ?? 'sid-e2e-1' } });
+    } else if (msg.method === 'session.mcp.list') send({ jsonrpc: '2.0', id: msg.id, result: { servers: scenario.listServers ?? [] } });
+    else if (msg.method === 'session.mcp.oauth.probe') send({ jsonrpc: '2.0', id: msg.id, result: (scenario.probeByName && scenario.probeByName[msg.params.serverName]) || { status: 'needs-auth', reason: 'initial' } });
+    else if (msg.method === 'session.delete') send({ jsonrpc: '2.0', id: msg.id, result: { deleted: true } });
+  }
+});
+`);
+  // Start Copilot CLI on unsupported 1.0.112 so baseline manual-header assertions verify unsupported builds before Refresh upgrades it below.
+  const versions = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', copilot: 'GitHub Copilot CLI 1.0.112.', pi: '1.6.0', opencode: '1.19.6', agy: '1.5.14' };
   for (const [binary, version] of Object.entries(versions)) {
     if (outputs[binary]) writeFileSync(join(said, binary), outputs[binary]);
-    // What it answers to --version, from a file of its own (OpenCode's is changed below).
+    // What it answers to --version, from a file of its own (OpenCode's and Copilot's are changed below).
     writeFileSync(join(said, `${binary}.version`), `${version}\n`);
     // Every call but --version is recorded as it starts and as it ends: the tool, the folder it ran in, how many entries that held, its arguments, its process.
     writeFileSync(join(home, '.local/bin', binary), [`#!/bin/sh`, `[ "$1" = "--version" ] && cat ${said}/${binary}.version && exit 0`,
       `echo "start|${binary}|$(pwd)|$(ls -A | wc -l | tr -d ' ')|$*|$$" >> ${calls}`,
       ...(binary === 'codex' ? [`[ "$1 $2" = "mcp login" ] && exec "${process.execPath}" ${loginScript} "$@"`] : []),
+      ...(binary === 'copilot' ? [`[ "$1" = "--headless" ] && exec "${process.execPath}" ${copilotHeadlessScript} "$@"`] : []),
       // <binary>.linger: a helper in a session of its own holds the tool's output open that many seconds after the tool is stopped.
       `[ -f ${said}/${binary}.linger ] && "${process.execPath}" -e ${JSON.stringify(`require('node:child_process').spawn('sleep', [process.argv[1]], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }).unref()`)} "$(cat ${said}/${binary}.linger)"`,
       `[ -f ${said}/${binary}.wait ] && sleep "$(cat ${said}/${binary}.wait)"`,
@@ -15293,6 +15329,124 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   await owners('local-off');
   write('.pi/agent/mcp.json', piFile());
   await a.click('#header-refresh');
+
+  // Copilot CLI session Check (SIGNIN-5b, Linux actual home >= 1.0.113): protocol-4 reports Connected / Needs sign-in / Sign-in expired
+  // with stdio, Off and hidden/invalid servers disabled and never started; protocol-3 reverts head, cells, count, Connected card and
+  // Check all together to In a session (?) + • without calling session.create; explicit Refresh retries even at the same version.
+  if (process.platform === 'linux') {
+    const copilotLiveFile = JSON.stringify({
+      mcpServers: {
+        ...Object.fromEntries(Object.entries(remote(['plain', 'oauth', 'github', 'calendar', 'off-remote'])).map(([name, entry]) => [name, { ...entry, tools: ['*'] }])),
+        notes: { type: 'stdio', command: server, tools: ['*'] },
+        'hidden-broken': null,
+      },
+    });
+    const copilotSettingsPath = `${copilotDir}/settings.json`;
+    const copilotRpc = () => readNow(copilotRpcLog).split('\n').filter(Boolean).map(line => JSON.parse(line));
+    const copilotStarted = () => readNow(copilotStartedLog).split('\n').filter(Boolean);
+    write(copilotPath, copilotLiveFile);
+    write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'] }));
+    writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.114.\n');
+    await a.click('#header-refresh');
+    same('Copilot CLI 1.0.114 on Linux actual home gains Check; eligible remotes say Not checked, stdio stays • (Local server.), Off stays Off',
+      [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await a.exists('#signin-session-copilot-cli'),
+        (await column('copilot-cli')).plain, (await column('copilot-cli')).notes, await hover('copilot-cli', 'notes'), (await column('copilot-cli'))['off-remote']],
+      [true, 'Copilot CLI\nCheck', false, 'Not checked', '•', 'In Copilot CLI. Local server.', 'Off in Copilot CLI']);
+    same('checkLine and Copilot Check hover include Copilot CLI’s remote contact, brief start and process log/lock wording even alongside local starts',
+      [await line(), await a.run(`document.getElementById('signin-check-copilot-cli').title`)],
+      ['Check starts local servers in Claude Code, Pi and OpenCode; Copilot CLI starts briefly to contact remote servers and keeps a small process log and lock; OpenCode adds $schema to its config files.',
+        'Check contacts remote servers in Copilot CLI; Copilot CLI starts briefly and keeps a small process log and lock.']);
+
+    // Protocol-4 check: Connected, Needs sign-in, Sign-in expired; disabled stdio, Off, hidden/invalid and github-mcp-server never start.
+    const p4Scenario = {
+      protocolVersion: 4,
+      sessionId: 'sid-e2e-p4',
+      listServers: [
+        { name: 'plain', status: 'connected' },
+        { name: 'calendar', status: 'connected' },
+        { name: 'oauth', status: 'needs-auth' },
+        { name: 'github', status: 'needs-auth' },
+      ],
+      probeByName: {
+        oauth: { status: 'needs-auth', reason: 'initial' },
+        github: { status: 'needs-auth', reason: 'refresh' },
+      },
+    };
+    writeFileSync(copilotScenarioFile, JSON.stringify(p4Scenario));
+    rmSync(copilotRpcLog, { force: true });
+    rmSync(copilotStartedLog, { force: true });
+    await a.click('#signin-check-copilot-cli');
+    await checked('copilot-cli');
+    const copilotP4 = await column('copilot-cli');
+    same('Copilot protocol-4 reports Connected, Needs sign-in and Sign-in expired while keeping stdio manual and Off untouched',
+      [copilotP4.plain, copilotP4.calendar, copilotP4.oauth, copilotP4.github, copilotP4.notes, copilotP4['off-remote']],
+      ['Connected', 'Connected', 'Needs sign-in', 'Sign-in expired', '•', 'Off in Copilot CLI']);
+    same('Copilot Needs sign-in and Sign-in expired are warning tone, counted in N sign-ins needed, and Connected card names Copilot CLI',
+      [await a.run(`document.getElementById(${JSON.stringify(await cellId('copilot-cli', 'github'))}).classList.contains('tone-warning')`),
+        await a.run(`document.getElementById(${JSON.stringify(await cellId('copilot-cli', 'oauth'))}).classList.contains('tone-warning')`),
+        await needed(), await card('signin-connected-mark', 'copilot-connected-card')],
+      [true, true, ['2 sign-ins needed', 'At least 2: still to check Claude Code, Codex, Pi and OpenCode'],
+        'The server answered. Claude Code, Copilot CLI, Pi and OpenCode don’t say whether it needed a sign-in.']);
+    const p4Rpc = copilotRpc(), p4Create = p4Rpc.find(e => e.method === 'session.create');
+    const p4Disabled = p4Create?.params?.disabledMcpServers ?? [];
+    same('Copilot session.create disables stdio, Off, hidden/invalid and github-mcp-server; only eligible remotes start; session.delete cleans our id',
+      [['notes', 'off-remote', 'hidden-broken', 'github-mcp-server'].every(n => p4Disabled.includes(n)),
+        copilotStarted().sort(), existsSync(marker), p4Rpc.filter(e => e.method === 'session.delete').map(e => e.params)],
+      [true, ['calendar', 'github', 'oauth', 'plain'], false, [{ sessionId: 'sid-e2e-p4' }]]);
+    // Refresh re-groups Sign-in expired (github) and Needs sign-in (oauth) to the top of the table.
+    await a.click('#header-refresh');
+    same('on Refresh, Sign-in expired and Needs sign-in rows group before Connected rows', (await order()).slice(0, 2), ['github', 'oauth']);
+    const copilotShot = async (name, [width, height], theme) => {
+      await sizeTo(a, width, height); await shape(false);
+      await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
+      same(`Copilot layout clean at ${width}×${height} (${name})`, [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT), await namesAligned(), await checksAligned()], [true, true]);
+      if (shots) {
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300);
+        await a.shot(name);
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      }
+      await fullSize(a);
+    };
+    await copilotShot('s5b-copilot-checked-860-light', SMALLEST, 'light');
+    await copilotShot('s5b-copilot-checked-1316-dark', [1316, 819], 'dark');
+
+    // Protocol-3 fallback: reverts head, cells, count, checkLine, Connected card and Check all together; never calls session.create.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 3 }));
+    const rpcBeforeP3 = copilotRpc().length;
+    await a.click('#signin-check-copilot-cli');
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot protocol-3 fallback');
+    const p3Rpc = copilotRpc().slice(rpcBeforeP3), copilotP3 = await column('copilot-cli');
+    same('protocol-3 fallback reverts head, cells, count and line together and never calls session.create',
+      [await a.exists('#signin-check-copilot-cli'), await a.exists('#signin-session-copilot-cli'),
+        copilotP3.plain, copilotP3.oauth, copilotP3.github, copilotP3['off-remote'],
+        await a.exists('#signin-needed'), (await line())?.includes('Copilot CLI'),
+        p3Rpc.some(e => e.method === 'connect'), p3Rpc.some(e => e.method === 'session.create')],
+      [false, true, '•', '•', '•', 'Off in Copilot CLI', false, false, true, false]);
+    await copilotShot('s5b-copilot-fallback-860-light', SMALLEST, 'light');
+    // Check all after fallback omits a second Copilot spawn, and Connected card stops naming Copilot CLI.
+    const rpcBeforeAll = copilotRpc().length, allCallsBefore = called().length;
+    await a.click('#signin-check-all');
+    await until(async () => called().slice(allCallsBefore).filter(([what]) => what === 'end').length === 4 && !(await a.run(`document.querySelector('#signin-check-all').disabled`)), 'Check all after Copilot fallback');
+    same('Check all after fallback omits Copilot CLI (no second spawn) and Connected card stops naming Copilot CLI',
+      [copilotRpc().length - rpcBeforeAll, await card('signin-connected-mark', 'copilot-fallback-connected-card')],
+      [0, 'The server answered. Claude Code, Pi and OpenCode don’t say whether it needed a sign-in.']);
+
+    // Same-version Refresh clears fallback and retries protocol 4 cleanly.
+    writeFileSync(copilotScenarioFile, JSON.stringify(p4Scenario));
+    await a.click('#header-refresh');
+    same('explicit Refresh clears Copilot fallback even at the same version 1.0.114', await a.exists('#signin-check-copilot-cli'), true);
+    await a.click('#signin-check-copilot-cli');
+    await checked('copilot-cli');
+    same('after Refresh retry at same version, protocol-4 reports live statuses again',
+      [(await column('copilot-cli')).plain, (await column('copilot-cli')).oauth, (await column('copilot-cli')).github],
+      ['Connected', 'Needs sign-in', 'Sign-in expired']);
+
+    // Restore baseline Copilot 1.0.112 and files for the remaining flow checks.
+    writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.112.\n');
+    write(copilotPath, copilotFile);
+    rmSync(join(home, copilotSettingsPath), { force: true });
+    await a.click('#header-refresh');
+  }
 
   // What a check does follows OpenCode's version, as its --version answers on Refresh: 2.x leaves a service running, 1.x adds
   // $schema (above), and one whose version isn't known may do either; it stays among those that start local servers.

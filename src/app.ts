@@ -368,8 +368,8 @@ export function paintStatusMessage() {
  * page follows: a page whose kind is no longer here gives way to the Overview, saying why, and a page with its own data
  * reads it again (unless `reload` is false: the caller reads it itself).
  */
-export function setHome(view: HomeView | null | undefined, { reload = true, say, background = false, sayNews = true }: {
-  reload?: boolean; say?: (view: HomeView) => void; background?: boolean; sayNews?: boolean;
+export function setHome(view: HomeView | null | undefined, { reload = true, say, background = false, sayNews = true, refresh = false }: {
+  reload?: boolean; say?: (view: HomeView) => void; background?: boolean; sayNews?: boolean; refresh?: boolean;
 } = {}): void {
   if (!view) return;
   const held = setAside?.home === view.home ? setAside : undefined;
@@ -383,7 +383,7 @@ export function setHome(view: HomeView | null | undefined, { reload = true, say,
   for (const [, notices] of noticesByKind(view)) for (const notice of notices) noticeArrived(notice.history);
   state.home = keepUnshown(state.home, view);
   // A cell an MCP sign-in check was asked about that this view shows gone, switched off or as another copy is held for no more.
-  followView(state.mcpSignin, view);
+  followView(state.mcpSignin, view, { refresh });
   if (news && !acting() && sayNews) sayBackgroundNews();
   // A closed background problem stays closed while it still stands, and is forgotten once it doesn't (matrix.ts standingBackgroundProblems).
   const standing = new Set(standingBackgroundProblems().map(({ problem }) => problemKey(problem)));
@@ -1189,7 +1189,7 @@ export async function readAgain() {
     resetHookSources(true);
     state.skillsResult = undefined;
     // Said first, so a page that leaves (setHome) adds its reason after what was read.
-    setHome(view, { reload: false, say: taken => announce(readFound(taken)) });
+    setHome(view, { reload: false, say: taken => announce(readFound(taken)), refresh: true });
     read = true;
   });
   // Only a new read goes on to the page's own data: after a failure its message stays, and the page keeps what it showed.

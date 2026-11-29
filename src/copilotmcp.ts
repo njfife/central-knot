@@ -1,5 +1,5 @@
 // Copilot CLI headless JSON-RPC 2.0 client, effective disabled-set isolation and main-side Check.
-// Not yet wired into main.ts or the MCP sign-in page (Copilot CLI remains manual on screen until wired);
+// Wired into mcpsigninrun.ts, main.ts and mcpsigninpage.ts for Linux actual homes (mcpsignin.ts canCheckSignin);
 // createRpcClient, copilotScope and withCopilotSession are structured for reuse by Copilot OAuth sign-in.
 import { lstat, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,18 +8,17 @@ import { inside, readCapped } from './catalogdetail.ts';
 import { configRoot, envOverride, harnesses } from './harnesses.ts';
 import { clearRunFolder, start, STOP_GRACE_MS, stopGroup, stopTree } from './launch.ts';
 import { readTool } from './mcp.ts';
-import { CHECK_LIMIT_MS } from './mcpsignin.ts';
+import { CHECK_LIMIT_MS, COPILOT_MIN_VERSION, isSupportedCopilotVersion } from './mcpsignin.ts';
 import { copilotDisabledServers, readMcpSwitches } from './mcpswitch.ts';
 import { installedCopies, recordReadable } from './plugins.ts';
 import { errorCode } from './share.ts';
-import { compareVersions, jsonObject, record, text, withoutBom } from './values.ts';
+import { jsonObject, record, text, withoutBom } from './values.ts';
 
-export const COPILOT_MIN_VERSION = '1.0.113';
+export { COPILOT_MIN_VERSION, isSupportedCopilotVersion };
 export const COPILOT_PROTOCOL = 4;
 
 const COPILOT_ARGS = ['--headless', '--no-auto-update', '--stdio', '--no-auto-login', '--log-level', 'error'];
 const BUILTIN_SERVER = 'github-mcp-server';
-const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 const STDERR_MAX = 8192, HEADER_MAX = 64 * 1024, FRAME_MAX = 16 * 1024 * 1024;
 const DEFAULT_SETTLE_MS = 3000, DEFAULT_DELETE_MS = 2000, EARLY_EVENTS_MAX = 1024;
 const PLUGIN_MANIFEST_FILES = ['plugin.json', '.plugin/plugin.json', '.claude-plugin/plugin.json', '.github/plugin/plugin.json'];
@@ -49,10 +48,6 @@ export interface CopilotSessionOptions {
 export interface CopilotCheckOptions extends Omit<CopilotSessionOptions, 'binary' | 'disabledMcpServers'> {
   version?: string; names?: string[]; binary?: string; settleMs?: number;
 }
-
-/** True when `version` is a recognizable semantic version at or above COPILOT_MIN_VERSION. */
-export const isSupportedCopilotVersion = (version?: string): boolean =>
-  !!version && SEMVER.test(version) && compareVersions(version, COPILOT_MIN_VERSION) >= 0;
 
 const errNote = (r?: Record<string, unknown>): string | undefined =>
   text(r?.error) || text(r?.message) || text(r?.reason) || undefined;
