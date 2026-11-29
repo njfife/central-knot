@@ -9474,8 +9474,8 @@ async function syncEverythingFlow() {
   same('History records the same Undo sentence and marks the switch-on Undone',
     [await b.text('.history-row[data-kind="everything"] .history-about'), await b.all('.history-row[data-kind="everything"] .history-done')],
     [twoUndone, ['Undone']]);
-  // A later automatic addition edited on disk while Settings stays open: its line restores History even before Undo is clicked,
-  // while the untouched take-in still hides History; then inline Undo leaves the edited one in and clears the untouched line.
+  // A later automatic addition edited on disk while Settings stays open: once History is read and it has no Undo left, its dead
+  // line disappears while the untouched take-in stays covered by the band; inline Undo then leaves the edited one in and clears the untouched line.
   await b.click('#nav-settings');
   for (let tries = 0; tries < 30 && !(await b.exists('#sync-everything-on')); tries++) await wait(100);
   settleOld([skill(uClaude, 'later', text('later', 'Later skill.')), join(uClaude, 'later/SKILL.md')]);
@@ -9485,23 +9485,23 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 100 && (readNow(join(uCodex, 'edited/SKILL.md')) !== text('edited', 'Original.') || (await b.all('.setting-added .setting-message')).length < 2); tries++) await wait(100);
   writeFileSync(join(uClaude, 'edited/SKILL.md'), text('edited', 'Edited by hand.'));
   for (let tries = 0; tries < 80 && readNow(join(uCodex, 'edited/SKILL.md')) !== text('edited', 'Edited by hand.'); tries++) await wait(100);
-  for (let tries = 0; tries < 80 && !(await b.all('.setting-added .setting-message', 'e.textContent')).includes('Added skill edited from Claude Code. changed since'); tries++) await wait(100);
+  for (let tries = 0; tries < 80 && (await b.all('.setting-added .setting-message', 'e.textContent')).some(line => line.includes('edited')); tries++) await wait(100);
   await b.settle();
-  same('a taken-in skill edited in its tool gets no Undo of its own on its line but says why, and the untouched one stays covered by the band',
+  same('a taken-in skill edited in its tool has its dead line omitted with no changed since tag, while the untouched one stays covered by the band',
     await b.all('.setting-added .setting-message', 'e.textContent'),
-    ['Added skill later from Claude Code.', 'Added skill edited from Claude Code. changed since']);
+    ['Added skill later from Claude Code.']);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
-  same('inline Undo takes back the untouched take-in, clears its line, and keeps the later edited addition and its line',
+  same('inline Undo takes back the untouched take-in, clears its line, and leaves the edited skill in without keeping a dead line',
     [uRecord().syncEverything, existsSync(join(uCodex, 'later')), readNow(join(uClaude, 'edited/SKILL.md')), await b.text('[data-outcome] .band-text'), await b.all('.setting-added .setting-message', 'e.textContent')],
-    [false, false, text('edited', 'Edited by hand.'), 'Undone: switched off, and 1 item it took in is out of Central Knot again, each tool it was found in keeping its own copy. Left in: edited (changed since).', ['Added skill edited from Claude Code. changed since']]);
+    [false, false, text('edited', 'Edited by hand.'), 'Undone: switched off, and 1 item it took in is out of Central Knot again, each tool it was found in keeping its own copy. Left in: edited (changed since).', []]);
   // Automatic sync off: band shows without reloads, carries the second sentence, and Undo switches the rule off.
   await b.click('#sync-switch');
   for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'false'; tries++) await wait(100);
   await b.click('#sync-everything-on');
   await waitBand('true', 'Synchronize everything is on');
-  same('with Automatic sync off, the band shows its second sentence and Undo without reloads, and the older edited take-in’s line still has no Undo of its own',
-    [await uBand(), await b.all('.setting-added .text-action')],
+  same('with Automatic sync off, the band shows its second sentence and Undo without reloads, and no dead added line or Undo shows',
+    [await uBand(), await b.all('.setting-added button[id$="-action"]')],
     [['Synchronize everything is on. Nothing added yet: Automatic sync is off.', 'Undo', twoHelp, false, false], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
@@ -9538,9 +9538,9 @@ async function syncEverythingFlow() {
   // lint edited in Claude Code since: the line's Undo takes tidy alone, and says so.
   writeFileSync(join(uClaude, 'lint/SKILL.md'), text('lint', 'Lint harder.'));
   const twoLine = `[...document.querySelectorAll('.setting-added .setting-message')].find(el => el.textContent.startsWith('Added 2 skills from Claude Code and Codex: lint and tidy.'))`;
-  for (let tries = 0; tries < 100 && await b.run(`${twoLine}?.querySelector('.text-action')?.textContent`) !== 'Undo tidy'; tries++) await wait(100);
+  for (let tries = 0; tries < 100 && await b.run(`${twoLine}?.querySelector('button[id$="-action"]')?.textContent`) !== 'Undo tidy'; tries++) await wait(100);
   await b.settle();
-  same('a line one of whose two take-ins was edited since has Undo tidy, its hover naming it', await b.run(`[${twoLine}.querySelector('.text-action').textContent, ${twoLine}.querySelector('.text-action').title]`),
+  same('a line one of whose two take-ins was edited since has Undo tidy, its hover naming it', await b.run(`[${twoLine}.querySelector('button[id$="-action"]').textContent, ${twoLine}.querySelector('button[id$="-action"]').title]`),
     ['Undo tidy', 'Take tidy out of Central Knot again: the copies it put in tools go, and each tool it was found in keeps its own']);
   await b.shot('settings-added-undo-some-860-light');
   const twelve = ['audit-logs', 'bench-run', 'code-review', 'deploy', 'doc-syncs', 'migrate-db', 'plan-work', 'release-cut', 'schema-diff', 'test-smoke', 'trace-req', 'watch-ci'];
@@ -9549,50 +9549,65 @@ async function syncEverythingFlow() {
   settleOld(twelve.flatMap(name => [skill(uClaude, name, text(name, `Skill ${name}.`)), join(uClaude, `${name}/SKILL.md`)]));
   await b.click('#sync-switch');
   for (let tries = 0; tries < 80 && !(await b.all('.setting-added .setting-message', 'e.textContent')).some(line => line.startsWith('Added 12 skills from Claude Code:')); tries++) await wait(100);
-  await b.run(`document.getElementById('setting-sync-everything')?.scrollIntoView({ block: 'start' })`);
-  await b.settle();
-  await b.shot('settings-added-twelve-items-860-light');
-  const wrapped = await b.run(`(() => {
-    const lines = [...document.querySelectorAll('.setting-added .setting-message')];
-    const twelveLine = lines.find(el => el.textContent.startsWith('Added 12 skills from Claude Code:'));
-    let markStarts = 0, punctStarts = 0, undoBefore = 0;
-    for (const line of lines) {
-      const body = line.querySelector('.setting-message-body'), bodyLeft = body.getBoundingClientRect().left;
-      for (const btn of line.querySelectorAll('.row-file-btn')) if (btn.getBoundingClientRect().left <= bodyLeft + 2) markStarts++;
-      const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-        if (n.parentElement.closest('button') || !n.nodeValue) continue;
-        for (let i = 0; i < n.nodeValue.length; i++) {
-          if (!/[,.;:]/.test(n.nodeValue[i])) continue;
-          const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1);
-          if (r.getBoundingClientRect().left <= bodyLeft + 2) punctStarts++;
+  let wrapped;
+  await withSidebarOpen(b, ...SMALLEST, async () => {
+    await setTheme(b, 'light');
+    await b.run(`document.getElementById('setting-sync-everything')?.scrollIntoView({ block: 'start' })`);
+    await b.settle();
+    await b.shot('settings-s4-860-light');
+    wrapped = await b.run(`(() => {
+      const lines = [...document.querySelectorAll('.setting-added .setting-message')];
+      const twelveLine = lines.find(el => el.textContent.startsWith('Added 12 skills from Claude Code:'));
+      let markStarts = 0, punctStarts = 0, undoBefore = 0;
+      for (const line of lines) {
+        const body = line.querySelector('.setting-message-body'), bodyLeft = body.getBoundingClientRect().left;
+        for (const btn of line.querySelectorAll('.row-file-btn')) if (btn.getBoundingClientRect().left <= bodyLeft + 2) markStarts++;
+        const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          if (n.parentElement.closest('button') || !n.nodeValue) continue;
+          for (let i = 0; i < n.nodeValue.length; i++) {
+            if (!/[,.;:]/.test(n.nodeValue[i])) continue;
+            const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1);
+            if (r.getBoundingClientRect().left <= bodyLeft + 2) punctStarts++;
+          }
         }
+        // The line's Undo is its action, after its words as every Settings line's action is (Choose copies): never above their last line.
+        const undo = line.querySelector('button[id$="-action"]'), words = line.querySelector('.setting-message-text');
+        if (undo && undo.getBoundingClientRect().bottom < words.getBoundingClientRect().bottom - 4) undoBefore++;
       }
-      // The line's Undo is its action, after its words as every Settings line's action is (Choose copies): never above their last line.
-      const undo = line.querySelector('.text-action'), words = line.querySelector('.setting-message-text');
-      if (undo && undo.getBoundingClientRect().bottom < words.getBoundingClientRect().bottom - 4) undoBefore++;
-    }
-    const marks = [...twelveLine.querySelectorAll('.row-file-btn')];
-    const undos = ['Added 2 skills from Claude Code and Codex: lint and tidy.', 'Added 12 skills'].map(start => lines.find(el => el.textContent.startsWith(start))?.querySelector('.text-action')?.textContent);
-    return { marks: marks.length, markStarts, punctStarts, undoBefore, undos, thirdMark: marks[2]?.id };
-  })()`);
-  same('at 860, added lines (including a twelve-item line) start no wrapped line with a mark or punctuation, and each has its Undo after its last name',
-    [wrapped.marks, wrapped.markStarts, wrapped.punctStarts, wrapped.undoBefore, wrapped.undos, await b.run(CUT_OFF)], [12, 0, 0, 0, ['Undo tidy', 'Undo all 12'], []]);
+      const marks = [...twelveLine.querySelectorAll('.row-file-btn')];
+      const buttons = lines.map(el => el.querySelector('button[id$="-action"]')).filter(Boolean);
+      const allOutline = buttons.length > 0 && buttons.every(el => el.classList.contains('btn') && el.classList.contains('outline') && el.classList.contains('small') && !el.classList.contains('text-action'));
+      const anyChangedSince = lines.some(el => el.textContent.includes('changed since'));
+      const undos = ['Added 2 skills from Claude Code and Codex: lint and tidy.', 'Added 12 skills'].map(start => lines.find(el => el.textContent.startsWith(start))?.querySelector('button[id$="-action"]')?.textContent);
+      return { marks: marks.length, markStarts, punctStarts, undoBefore, undos, allOutline, anyChangedSince, thirdMark: marks[2]?.id };
+    })()`);
+    same('at 860 with sidebar open, added lines have no changed since, style Undo as small outline buttons, start no wrapped line with a mark or punctuation, and fit uncut',
+      [wrapped.marks, wrapped.markStarts, wrapped.punctStarts, wrapped.undoBefore, wrapped.undos, wrapped.allOutline, wrapped.anyChangedSince, await b.run(CUT_OFF)],
+      [12, 0, 0, 0, ['Undo tidy', 'Undo all 12'], true, false, []]);
+  });
   await openAdded(b, wrapped.thirdMark, 'Skill code-review.');
   await b.shot('settings-added-several-open-860-light');
   await b.press('Escape');
-  await sizeTo(b, 1316, 819);
-  await setTheme(b, 'dark');
-  await b.run(`document.getElementById('setting-sync-everything')?.scrollIntoView({ block: 'start' })`);
-  await b.settle();
-  await b.shot('settings-added-undo-1316-dark');
+  await withSidebarOpen(b, 1316, 819, async () => {
+    await setTheme(b, 'dark');
+    await b.click('#sync-switch');
+    for (let tries = 0; tries < 40 && !/^Paused: Automatic sync is off\./.test(await b.text('#setting-plugin-updates-notice .setting-message-text') ?? ''); tries++) await wait(100);
+    await b.run(`document.getElementById('setting-sync-everything')?.scrollIntoView({ block: 'start' })`);
+    await b.settle();
+    same('at 1316 dark with sidebar open, live outline Undo buttons and shortened paused plugin-update line fit with nothing cut off',
+      [/^Paused: Automatic sync is off\./.test(await b.text('#setting-plugin-updates-notice .setting-message-text') ?? ''), await b.run(CUT_OFF)], [true, []]);
+    await b.shot('settings-s4-1316-dark');
+    await b.click('#sync-switch');
+    for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'true'; tries++) await wait(100);
+  });
   // The twelve-item line's own Undo: one press, one result in Settings' band with its Restore, the line gone, the fold up by twelve;
   // each Codex copy Central Knot put there goes, and Claude Code keeps its own byte for byte.
   await sizeTo(b, ...SMALLEST);
   await setTheme(b, 'light');
   const takenOut = async () => Number((await b.text('#setting-taken-out-toggle'))?.match(/^\d+/)?.[0] ?? 0);
   const outBefore = await takenOut(), twelveLine = `[...document.querySelectorAll('.setting-added .setting-message')].find(el => el.textContent.startsWith('Added 12 skills'))`;
-  await b.run(`${twelveLine}.querySelector('.text-action').click()`);
+  await b.run(`${twelveLine}.querySelector('button[id$="-action"]').click()`);
   for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').startsWith('audit-logs'); tries++) await wait(100);
   await b.settle();
   same('the twelve-item line’s Undo says in Settings’ band what is out again, with Restore, and the line goes; the fold counts them',
@@ -9695,7 +9710,7 @@ async function syncEverythingFlow() {
     [readNow(join(uCodex, 'later/SKILL.md')), !!(await b.text('[data-outcome] .band-text')), await b.all('.setting-taken-out-row', 'e.textContent'), await b.run(`document.activeElement?.id`)],
     [text('later', 'Later skill.'), true, ['files MCP serverAdd'], 'setting-taken-out-toggle']);
   // One-item Undo on Settings (Undo tidy) takes tidy out: its band marks tidy and opens its kept version; Restore brings back the live mark.
-  await b.run(`${twoLine}.querySelector('.text-action').click()`);
+  await b.run(`${twoLine}.querySelector('button[id$="-action"]').click()`);
   for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').startsWith('tidy is out of Central Knot again.'); tries++) await wait(100);
   await b.settle();
   const undoKeptMarkId = await b.run(`document.querySelector('[data-outcome] .row-file-btn')?.id ?? ''`);
@@ -12872,7 +12887,8 @@ esac
   await a.click('#nav-settings');
   await a.click('#plugin-updates-on');
   await wait(6000);
-  check('turned on with Automatic sync off, it is paused and says so; nothing runs', calls().length === whileOff && versions()['issue-tracker'] === '2.0.0' && /Paused while Automatic sync is off: nothing is updated by itself\. Check now still updates what is behind\./.test(await a.text('#setting-plugin-updates-notice') ?? ''), [calls(), await a.text('#setting-plugin-updates')]);
+  check('turned on with Automatic sync off, it is paused and says so; nothing runs', calls().length === whileOff && versions()['issue-tracker'] === '2.0.0' && /^Paused: Automatic sync is off\.( Last checked .+\.)?$/.test(await a.text('#setting-plugin-updates-notice .setting-message-text') ?? ''), [calls(), await a.text('#setting-plugin-updates')]);
+  await checkCard(a, 'setting-plugin-updates-info', /Check now still updates what is behind\./, 'Update plugins automatically card while paused');
   await a.run(`window.centralKnot.setSync(true).then(() => true)`);
   check('with Automatic sync on again, the update that failed goes through by itself, and its note goes', await until(() => versions()['issue-tracker'] === '3.0.0' && noted().failures?.length === 0) && noted().updated.some(line => line.plugin === 'issue-tracker' && /updated to 3\.0\.0 in Claude Code/.test(line.text)), JSON.stringify([versions(), noted()]));
   await a.run(`(document.querySelector('#nav-plugins').click(), true)`);

@@ -19,7 +19,7 @@ import { useLatest } from './firstsetup.ts';
 import { bulkUndoNote, takenOutEarlier, waitingForChoice, whatYesDoes, type TakenOut, type Waiting } from './setupcounts.ts';
 import { plural } from './model.ts';
 import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextView, SignInPlace } from './types.ts';
-import { canUndoBatch, entriesNow, everythingPlan, heldSaid, stillAdded, takeInHeld } from './historyactions.ts';
+import { canUndoBatch, entriesNow, everythingPlan, stillAdded } from './historyactions.ts';
 import { libraryWords, sentences } from './libraryrow.ts';
 import { buildWords, releasesPage, tagWords, updateStatus } from './updates.ts';
 import { checkNow, settingUpdateButton, unsavedWork, updates } from './updateview.ts';
@@ -394,11 +394,13 @@ const messageLook: Record<RowMessage['tone'], { glyph: IconName; role: 'status' 
  * One line beneath a row, its action after the text. `id` (from the row) also names the action, so focus on it survives a
  * redraw. `announce` false for a line that describes the row's state rather than news to announce.
  */
-function messageLine({ text, detail, tone, action }: Omit<RowMessage, 'text'> & { text: Child | Child[] }, { id, announce = true, anchored = false }: { id: string; announce?: boolean; anchored?: boolean }): HTMLElement {
+function messageLine({ text, detail, tone, action }: Omit<RowMessage, 'text'> & { text: Child | Child[] }, { id, announce = true, anchored = false, outline = false }: { id: string; announce?: boolean; anchored?: boolean; outline?: boolean }): HTMLElement {
   const { glyph, role } = messageLook[tone];
+  const act = action && (outline
+    ? button({ variant: 'outline', size: 'small', label: action.label, id: `${id}-action`, disabled: action.disabled, onclick: action.run, attrs: { title: action.title } })
+    : h('button.text-action', { type: 'button', id: `${id}-action`, title: action.title, disabled: action.disabled, onclick: action.run }, action.label));
   return h(`p.setting-message.setting-${tone}${anchored ? '.file-anchored' : ''}`, { id, role: announce ? role : undefined }, icon(glyph, 14),
-    h('span.setting-message-body', {}, h('span.setting-message-text', {}, text, detail && [' ', h('span.setting-message-detail', {}, detail)]),
-      action && h('button.text-action', { type: 'button', id: `${id}-action`, title: action.title, disabled: action.disabled, onclick: action.run }, action.label)));
+    h('span.setting-message-body', {}, h('span.setting-message-text', {}, text, detail && [' ', h('span.setting-message-detail', {}, detail)]), act));
 }
 
 /**
@@ -450,10 +452,10 @@ async function choosePluginUpdates(on: boolean): Promise<void> {
   if (await save('plugin-updates', () => window.centralKnot.setPluginUpdates(on), kept)) announce(on ? 'Plugins are updated automatically from now on.' : 'Plugins are updated only when you choose Update.', true);
 }
 
-/** What the plugin-updates card says: only claims the four-hour schedule while true, "window closed too" only with a tray, and never repeats the paused line on the page. */
+/** What the plugin-updates card says: only claims the four-hour schedule while true, "window closed too" only with a tray, and while paused notes Check now without repeating the paused line. */
 function pluginUpdatesCard(on: boolean, paused: boolean, hasTray: boolean): string {
   const staysOff = 'A plugin you turned off stays off.';
-  if (on && paused) return staysOff;
+  if (on && paused) return `Check now still updates what is behind. ${staysOff}`;
   const when = hasTray ? ', window closed too' : ' while this window stays open';
   const schedule = `every four hours (soon after opening when one is due)${when}.`;
   return `${on ? 'Checks' : 'When on, checks'} ${schedule}${paused ? ' It waits while Automatic sync is off.' : ''} ${staysOff}`;
@@ -630,17 +632,17 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
   const undoEvent = bandUndo(), about = entriesNow(home);
   const switchOn = undoEvent ? state.history.data?.find(entry => entry.id === undoEvent) : undefined;
   const takenBack = switchOn && state.history.data ? new Set(everythingPlan(switchOn, state.history.data, about).takeBack.map(entry => entry.id)) : undefined;
-  // What it added comes first, each line naming what History hasn't seen undone. Once History is read, a line has its own Undo of
-  // those of its take-ins that still offer it, or says why none does, but where the standing band's Undo takes back all it names.
+  // What it added comes first, each line naming what History hasn't seen undone. Once History is read, a line stays only while
+  // it has its own Undo (or the standing band's Undo takes back all it names).
   // Each held item's name gets its file mark (filepanel.ts itemFile), keyed by the notice's id so two lines naming one item keep their own.
   const LEADING_PUNCT = /^[,.;:]/;
   const entries = addedNotices(home).flatMap(({ kind, told }) => {
     const { named, words } = stillAdded(told, state.history.data);
     if (!named.length) return [];
     const covered = !!takenBack && named.every(each => takenBack.has(each.id));
-    const known = state.history.state === 'ready' && named.every(each => readFor.has(each.id)) && !covered && !cannot;
+    const known = state.history.state === 'ready' && !!state.history.data && named.every(each => readFor.has(each.id)) && !covered && !cannot;
     const takes = known ? named.filter(each => each.entry && canUndoBatch(each.entry, about)) : [];
-    const held = known && !takes.length ? named.map(each => each.entry && takeInHeld(each.entry, about(each.entry).item, about(each.entry).now)).find(Boolean) : undefined;
+    if (known && !takes.length) return [];
     const marks = named.map(each => itemFile(settingsFiles, kind, each.key, told.history));
     const parts = sentences(libraryWords[kind]).takenInParts(words, { history: false, lead: false });
     // Keep each name with its mark and trailing punctuation, so wrapping leaves none alone.
@@ -653,7 +655,6 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
       const prev = parts[at - 1];
       return prev && typeof prev !== 'string' && LEADING_PUNCT.test(part) ? part.slice(1) : part;
     });
-    if (held) text.push(' ', h('span.setting-added-why', { title: heldSaid(held).help }, heldSaid(held).tag));
     const one = takes.length === 1, label = named.length === 1 ? 'Undo' : takes.length === named.length ? `Undo all ${takes.length}` : one ? `Undo ${takes[0].name}` : `Undo ${takes.length}`;
     const undo = takes.length ? { label, disabled: !!acting(), title: `Take ${andList(takes.map(each => each.name))} out of Central Knot again: the copies it put in tools go, and each tool ${one ? 'it was' : 'they were'} found in keeps its own`,
       run: () => void undoAdded(kind, new Map(takes.map(each => [each.id, each.name]))) } : undefined;
@@ -673,7 +674,7 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
   if (file && openQuestion?.marks.includes(file.mark)) openQuestion.block.append(file.panel);
   const added = entries.flatMap(({ kind, id, marks, text, undo }) => {
     const panel = file && marks.includes(file.mark) ? file.panel : null;
-    const line = messageLine({ text, tone: 'done', action: undo }, { id: `setting-sync-everything-added-${kind}-${id}`, anchored: !!panel });
+    const line = messageLine({ text, tone: 'done', action: undo }, { id: `setting-sync-everything-added-${kind}-${id}`, anchored: !!panel, outline: true });
     return panel ? [line, panel] : [line];
   });
   const described = [cannot ? 'setting-sync-everything-hint' : infoCardId('setting-sync-everything-info'), notice && 'setting-sync-everything-notice'].filter(Boolean).join(' ');
