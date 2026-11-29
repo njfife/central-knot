@@ -1,12 +1,13 @@
 // The Overview, the page the app opens on (app.ts state.page starts on it; nothing remembers another page across a launch).
 // Top to bottom: what the last action did (matrix.ts outcomeBand) and the Practice copy's note; the lead, only while nothing is
-// on and first setup's question isn't asking; what needs you (needsYou: one function, one order, nothing when nothing does; a
+// on, first setup's question isn't asking and it has a next step to say (nextStep); what needs you (needsYou: one function, one
+// order, nothing when nothing does; first setup's walkthrough in the place of its line, firstsetup.ts copiesLine; a
 // tool that came under management by itself last, until closed: arrivalLines, the one thing here kept for a home, by main.ts);
 // a card per kind (kindCard: its counts and whether it is in sync, then what the usage reading says of it, its most used each
 // with its file opening under the card: kindCards, cardFiles, a place of filepanel.ts's); the usage strip (usageStrip, with one
 // link to everything unused); a row per managed tool (toolsTable: its version, what it has of each kind and of plugins, its
 // sessions in the last 30 days). Nothing is written, and opening it reads nothing more than the home's view; what it keeps
-// between draws is the file open under a card (cardFiles), for its home and visit. The figures come from that view, the usage
+// between draws is the file open under a card or in the walkthrough's question (cardFiles), for its home and visit. The figures come from that view, the usage
 // reading on show and its sum (matrix.ts usageOnShow, usageSums, unusedCount: usagerow.ts usageSummary), Harnesses' counts
 // (harnesspage.ts tally, pluginstatus.ts pluginsInstalled) and the update state (updateview.ts updateLine). While a home's first
 // reading runs (matrix.ts firstReadingRuns) every place a reading fills is drawn at its final size, so nothing moves when it
@@ -16,12 +17,12 @@ import { absentKinds, collectUsage, homeTools, loadHome, noToolManaged, practice
 import { acting, showPage, state, syncNow, whyReadOnly, type PageKind } from './app.ts';
 import { brandMark } from './brand.ts';
 import { button, h, icon } from './dom.ts';
-import { itemFile, pagePlace, placePanel } from './filepanel.ts';
-import { setupLead } from './firstsetup.ts';
+import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
+import { copiesLine, setupLead } from './firstsetup.ts';
 import { goHarness, tally } from './harnesspage.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { asksWhichCopy, waitsForSync } from './libraryrow.ts';
-import { firstReadingRuns, kindGlyph, openKind, outcomeBand, problemsBesideStop, unusedCount, usageOnShow, usageSums } from './matrix.ts';
+import { firstReadingRuns, kindGlyph, libraryCopyQuestion, openKind, outcomeBand, problemsBesideStop, unusedCount, usageOnShow, usageSums } from './matrix.ts';
 import { dayAndTime, dayWords, plural } from './model.ts';
 import { noToolsLead, notRead, previewReason } from './pages.ts';
 import { rowCount } from './pluginrows.ts';
@@ -87,28 +88,15 @@ function practiceBanner() {
 // ---------- What needs you ----------
 
 /**
- * Whether first setup speaks of found items whose copies differ: with Synchronize everything on, its line leads into choosing them
- * (where the home can be written: firstsetup.ts setupLead). Otherwise differLines says them, so they are said once.
+ * First setup's walkthrough on the Overview (firstsetup.ts copiesLine): the copy question the Library asks (matrix.ts
+ * libraryCopyQuestion, surface `walk`), and its card marks, for kindCards' one placePanel call (`marks`; `block`, where its panel goes).
  */
-const setupSpeaksOfCopies = (home: HomeView) => home.sync.syncEverything === true && !whyReadOnly(home);
-
-/**
- * The found items whose copies differ, each kind by its page's "Copies differ" count, where first setup doesn't speak of them:
- * while its question asks, one line for every kind (what Yes leaves as it is), its Show them opening that kind, or All; else a
- * line per kind.
- */
-function differLines(home: HomeView, kinds: PageKind[]): HTMLElement[] {
-  if (setupSpeaksOfCopies(home)) return [];
-  const differing = kinds.map(kind => ({ kind, count: kindSource(home, kind).facts.filter(asksWhichCopy).length })).filter(({ count }) => count);
-  const found = (kind: PageKind, count: number) => plural(count, `found ${kindNouns[kind].one}`, `found ${kindNouns[kind].many}`);
-  if (asksNow(home) !== 'question') return differing.map(({ kind, count }) => line(`overview-${kind}-differ-line`, 'diff', 'tone-warning',
-    `${found(kind, count)} ${count === 1 ? 'has' : 'have'} copies that differ. `, link('Show them', `overview-${kind}-differ`, () => openKind(kind, { filter: 'attention' }))));
-  if (!differing.length) return [];
-  const total = differing.reduce((sum, { count }) => sum + count, 0), only = differing.length === 1 ? differing[0].kind : undefined;
-  const words = `${only ? found(only, total) : plural(total, 'found item')} ${total === 1 ? 'has copies that differ and stays as it is' : 'have copies that differ and stay as they are'} until you choose. `;
-  const show = () => (only ? openKind(only, { filter: 'attention' }) : openKind('all', { filter: 'attention' }));
-  return [line('overview-differ-line', 'diff', 'tone-warning', words, link('Show them', 'overview-differ', show))];
-}
+type Asked = { block?: HTMLElement; marks: (FileMark | undefined)[] };
+const askedHere = (asked: Asked) => (kind: PageKind, key: string, then: () => void) => {
+  const built = libraryCopyQuestion(kind, key, then, cardFiles, 'walk');
+  if (built) Object.assign(asked, built);
+  return built?.block ?? null;
+};
 
 /** Why the home can't be written (app.ts whyReadOnly): preview only, or a record that stops every write; with no tool managed too. */
 function readOnlyLine(home: HomeView): HTMLElement | null {
@@ -137,19 +125,21 @@ const arrivalLines = (home: HomeView) => home.sync.arrived.map(arrival => {
 
 /**
  * What needs the person, before any figure, in this order: that Central Knot's settings file couldn't be read at launch, with the
- * way to Settings, which says where the old file is (settingspage.ts settingsReset); first setup (after the problems when a kind is stopped; its question, Resume, or the way into choosing copies:
- * firstsetup.ts setupLead); an update to install (updateview.ts updateLine); why the home can't be written (readOnlyLine); each
- * kind's problems, each said once (but the stop said above: matrix.ts problemsBesideStop); found items whose copies differ
- * (differLines); Automatic sync off, but while this page's band offers Sync once (Yes with it off: app.ts switchSyncEverything),
- * which says it alone; then each tool that came under management by itself, until it is closed (arrivalLines).
+ * way to Settings, which says where the old file is (settingspage.ts settingsReset); first setup (after the problems when a kind is
+ * stopped; its question, or Resume: firstsetup.ts setupLead); an update to install (updateview.ts updateLine); why the home can't
+ * be written (readOnlyLine); each kind's problems, each said once (but the stop said above: matrix.ts problemsBesideStop); found
+ * items whose copies differ, or the walkthrough choosing them (firstsetup.ts copiesLine, asking with `asked`); Automatic sync off,
+ * but while this page's band offers Sync once (Yes with it off: app.ts switchSyncEverything), which says it alone; then each tool
+ * that came under management by itself, until it is closed (arrivalLines).
  */
-function needsYou(home: HomeView): HTMLElement | null {
+function needsYou(home: HomeView, asked: Asked): HTMLElement | null {
   const empty = noToolManaged(), kinds = heldKinds(home), said = new Set<string>();
   const problems = empty ? [] : kinds.flatMap(kind => problemsBesideStop(home[kind].problems, home.sync.gate)
     .filter(problem => !said.has(problem) && said.add(problem))
     .map((problem, at) => line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', `${problem} `,
       link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind)))));
-  const differ = empty ? [] : differLines(home, kinds);
+  // Drawn even with no tool managed (it draws nothing then), so an open walk ends.
+  const copies = copiesLine(home, askedHere(asked));
   const offered = state.outcome?.page === 'overview' && state.outcome.act?.id === 'outcome-sync-once';
   const syncOff = empty || whyReadOnly(home) || home.syncOn || offered ? null
     : line('overview-sync-off', 'circle-minus', 'tone-warning', 'Automatic sync is off: edits wait until you turn it on or ',
@@ -157,7 +147,7 @@ function needsYou(home: HomeView): HTMLElement | null {
   const setup = empty ? null : setupLead(home);
   const setupAfterStop = asksNow(home) === 'question' && kinds.some(kind => home[kind].gate.state === 'stopped');
   const reset = home.settingsUnread ? line('overview-settings-kept', 'circle-alert', 'tone-warning', `${settingsReset} `, link('Open Settings', 'overview-settings-kept-open', () => showPage('settings'))) : null;
-  const lines = [reset, setupAfterStop ? null : setup, updateLine(), readOnlyLine(home), ...problems, setupAfterStop ? setup : null, ...differ, syncOff, ...arrivalLines(home)]
+  const lines = [reset, setupAfterStop ? null : setup, updateLine(), readOnlyLine(home), ...problems, setupAfterStop ? setup : null, copies, syncOff, ...arrivalLines(home)]
     .filter((each): each is HTMLElement => !!each);
   return lines.length ? h('div.overview-needs', { id: 'overview-needs' }, lines) : null;
 }
@@ -242,12 +232,14 @@ const cardFiles = pagePlace('overview', { foundAndPlugins: true });
 
 /**
  * The cards, each followed by its file panel where the file open here is one of the items it names (topRows), kept or let go
- * as every page's is (filepanel.ts placePanel). A panel spans the cards' row (style.css .kind-cards): under its card in one
- * column, under all three in three.
+ * as every page's is (filepanel.ts placePanel), in one call with the walkthrough's question's marks (`asked`, drawn first): a
+ * panel of those goes inside that question, under its copies (style.css "The copy question"). A card's panel spans the cards'
+ * row (style.css .kind-cards): under its card in one column, under all three in three.
  */
-function kindCards(home: HomeView, kinds: PageKind[]) {
+function kindCards(home: HomeView, kinds: PageKind[], asked: Asked) {
   const tops = kinds.map(kind => ({ kind, top: topRows(home, kind) }));
-  const open = placePanel(cardFiles, tops.flatMap(({ top }) => top.map(each => each.file)));
+  const open = placePanel(cardFiles, [...asked.marks, ...tops.flatMap(({ top }) => top.map(each => each.file))]);
+  if (open && asked.marks.includes(open.mark)) asked.block?.append(open.panel);
   const filed = open && tops.find(({ top }) => top.some(each => each.file === open.mark))?.kind;
   return h('div.kind-cards', { 'data-count': String(kinds.length) }, tops.flatMap(({ kind, top }) => [kindCard(kind, home, top, kind === filed), kind === filed ? open?.panel : null]));
 }
@@ -335,18 +327,17 @@ function toolsTable(home: HomeView) {
 export function overviewPage() {
   const home = state.home;
   if (!home) return notRead();
-  const empty = noToolManaged(), absent = absentKinds(), band = outcomeBand(), kinds = heldKinds(home);
+  const empty = noToolManaged(), absent = absentKinds(), band = outcomeBand(), kinds = heldKinds(home), next = nextStep(home), asked: Asked = { marks: [] };
   return h('div.page', {},
     band ? h('div.bands', {}, band) : null,
     h('div.scroll.overview-scroll', { id: 'overview-scroll' },
       practiceBanner(),
-      // Until something is on, the lead says what Central Knot does (first setup's question, while it asks); after, the cards and
-      // the tools say it in figures.
-      empty ? noToolsLead('overview') : !anyOn(home) && asksNow(home) !== 'question' ? h('p.overview-lead', {}, leadSentence(home), nextStep(home)) : null,
-      needsYou(home),
-      empty ? null : kindCards(home, kinds),
+      // Until something is on, and only where the page can't show the next step (nextStep), the lead says what Central Knot does
+      // (first setup's question, while it asks); otherwise the cards and the tools say it in figures.
+      empty ? noToolsLead('overview') : !anyOn(home) && asksNow(home) !== 'question' && next ? h('p.overview-lead', {}, leadSentence(home), next) : null,
+      needsYou(home, asked),
+      empty ? null : kindCards(home, kinds, asked),
       empty ? null : usageStrip(kinds),
       empty ? null : toolsTable(home),
-      h('div.overview-more', {},
-        absent.length && !empty ? line('overview-absent', 'info', 'tone-muted', `No tool here holds ${orList(absent.map(kind => kindNames[kind]))}.`) : null)));
+      absent.length && !empty ? h('div.overview-more', {}, line('overview-absent', 'info', 'tone-muted', `No tool here holds ${orList(absent.map(kind => kindNames[kind]))}.`)) : null));
 }

@@ -42,7 +42,7 @@ import { record, withoutBom } from './values.ts';
 export interface SwitchFile { tool: HarnessId; path: string; text: string; exists: boolean; problem?: SwitchProblem; parsed?: ParsedSwitches }
 
 /** The file that holds a tool's skill switches. */
-export const switchPath = (context: ShareContext, tool: HarnessId) => (tool === 'opencode-cli' ? openCodeSettings(toolConfigRoot(context, tool))
+export const switchPath = (context: Pick<ShareContext, 'home' | 'overrides'>, tool: HarnessId) => (tool === 'opencode-cli' ? openCodeSettings(toolConfigRoot(context, tool))
   : join(toolConfigRoot(context, tool), tool === 'codex-cli' ? 'config.toml' : tool === 'antigravity-cli' ? 'skills.json' : 'settings.json'));
 
 /** Reads a tool's switch file. A file that can't be read, or isn't the JSON or TOML expected, is reported and never written. */

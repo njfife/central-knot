@@ -28,7 +28,7 @@ import type { HarnessId } from './types.ts';
  * config.toml (beside its skill switches, and its servers), and Pi's mcp.json, OpenCode's settings file and Antigravity's
  * mcp_config.json (each server's own entry).
  */
-export function mcpSwitchPath(context: ShareContext, tool: HarnessId): string {
+export function mcpSwitchPath(context: Pick<ShareContext, 'home' | 'overrides'>, tool: HarnessId): string {
   return tool === 'pi-cli' || tool === 'opencode-cli' || tool === 'antigravity-cli' ? mcpFile(context, tool) : switchPath(context, tool);
 }
 
@@ -42,7 +42,7 @@ const jsonOf = (text: string): Record<string, unknown> => {
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 /** One tool's MCP switch file as read ('' when there is none yet), or why it can't be used: never written then. */
-async function readMcpSwitchFile(context: ShareContext, tool: HarnessId): Promise<SwitchFile> {
+async function readMcpSwitchFile(context: Pick<ShareContext, 'home' | 'overrides'>, tool: HarnessId): Promise<SwitchFile> {
   const path = mcpSwitchPath(context, tool);
   let text: string;
   try { text = await readFile(path, 'utf8'); } catch (error) {
@@ -54,8 +54,15 @@ async function readMcpSwitchFile(context: ShareContext, tool: HarnessId): Promis
 }
 
 /** Each tool's MCP switch file as read, or why it can't be used. */
-export async function readMcpSwitches(context: ShareContext, tools: HarnessId[]): Promise<Map<HarnessId, SwitchFile>> {
+export async function readMcpSwitches(context: Pick<ShareContext, 'home' | 'overrides'>, tools: HarnessId[]): Promise<Map<HarnessId, SwitchFile>> {
   return new Map(await Promise.all(tools.map(async tool => [tool, await readMcpSwitchFile(context, tool)] as const)));
+}
+
+/** Copilot CLI's `disabledMcpServers` from its settings.json text; undefined when the field is present and not a list (throws on invalid JSON). */
+export function copilotDisabledServers(text: string): string[] | undefined {
+  const raw = jsonOf(text).disabledMcpServers;
+  if (raw !== undefined && !Array.isArray(raw)) return undefined;
+  return list(raw).filter((name): name is string => typeof name === 'string');
 }
 
 const deniesByName = (entry: unknown, name: string) => record(entry)?.serverName === name;

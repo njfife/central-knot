@@ -36,9 +36,9 @@ const isDisabled = (el: FakeNode) => 'disabled' in el.attrs;
 const canFocus = (el: FakeNode) => !isDisabled(el) && (['button', 'input', 'textarea', 'select', 'summary', 'a'].includes(el.tag) || 'tabindex' in el.attrs || el.tabIndex !== undefined);
 
 const matchesSimple = (el: FakeNode, raw: string): boolean => {
-  const notDisabled = raw.includes(':not(:disabled)');
-  const sel = raw.replace(':not(:disabled)', '');
-  if (notDisabled && isDisabled(el)) return false;
+  const nots = [...raw.matchAll(/:not\(([^)]*)\)/g)].map(match => match[1]!);
+  const sel = raw.replace(/:not\([^)]*\)/g, '');
+  if (nots.some(not => (not === ':disabled' ? isDisabled(el) : matchesSimple(el, not)))) return false;
   if (sel === '[tabindex="0"]') return el.attrs.tabindex === '0';
   if (sel.startsWith('#')) return el.attrs.id === sel.slice(1);
   if (sel.startsWith('.')) return el.className.split(/\s+/).includes(sel.slice(1));

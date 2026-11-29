@@ -248,6 +248,20 @@ test('Base matching fold puts its chevron after the label without tone-faint, an
   assert.match(piRestore.attrs.title, /Shows the change first, keeps the replaced text under Earlier versions, and can be undone\./);
 });
 
+test('An empty base reads Base instructions with its sentence behind a (?), and keeps "or start from:" with its file buttons in one group', () => {
+  const own = (tool: HarnessId) => makeFile(tool, 'same', { base: { chosen: false, state: 'same', own: 'Own line.\n', copy: undefined, leftPlain: false } });
+  const files = [own('claude-cli'), own('codex-cli')];
+  setupBase(files);
+  app.base!.text = '';
+  rendered = baseCard(files) as unknown as FakeNode;
+  assert.equal(textOf(findAll(rendered, el => el.className.includes('tool-title'))[0]), 'Base instructions');
+  assert.equal(textOf(findById(rendered, 'base-info-card')), 'Written once, added to each tool you choose, below its own text.');
+  assert.equal(findAll(rendered, el => el.className.includes('ins-readers')).length, 0, 'no standing sentence under the head');
+  const starts = findAll(rendered, el => el.className.includes('base-starts'));
+  assert.equal(starts.length, 1);
+  assert.deepEqual((starts[0]!.children as FakeNode[]).map(el => el.attrs?.id ?? textOf(el)), ['or start from:', 'base-from-claude-cli', 'base-from-codex-cli']);
+});
+
 test('scrollIntoBox scrolls only its enclosing .scroll box for start, center, and nearest', () => {
   const box = makeElement('div');
   box.className = 'scroll';

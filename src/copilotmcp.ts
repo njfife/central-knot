@@ -1,0 +1,499 @@
+// Copilot CLI headless JSON-RPC 2.0 client, effective disabled-set isolation and main-side Check.
+// Not yet wired into main.ts or the MCP sign-in page (Copilot CLI remains manual on screen until wired);
+// createRpcClient, copilotScope and withCopilotSession are structured for reuse by Copilot OAuth sign-in.
+import { lstat, mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { inside, readCapped } from './catalogdetail.ts';
+import { configRoot, envOverride, harnesses } from './harnesses.ts';
+import { clearRunFolder, start, STOP_GRACE_MS, stopGroup, stopTree } from './launch.ts';
+import { readTool } from './mcp.ts';
+import { CHECK_LIMIT_MS } from './mcpsignin.ts';
+import { copilotDisabledServers, readMcpSwitches } from './mcpswitch.ts';
+import { installedCopies, recordReadable } from './plugins.ts';
+import { errorCode } from './share.ts';
+import { compareVersions, jsonObject, record, text, withoutBom } from './values.ts';
+
+export const COPILOT_MIN_VERSION = '1.0.113';
+export const COPILOT_PROTOCOL = 4;
+
+const COPILOT_ARGS = ['--headless', '--no-auto-update', '--stdio', '--no-auto-login', '--log-level', 'error'];
+const BUILTIN_SERVER = 'github-mcp-server';
+const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+const STDERR_MAX = 8192, HEADER_MAX = 64 * 1024, FRAME_MAX = 16 * 1024 * 1024;
+const DEFAULT_SETTLE_MS = 3000, DEFAULT_DELETE_MS = 2000, EARLY_EVENTS_MAX = 1024;
+const PLUGIN_MANIFEST_FILES = ['plugin.json', '.plugin/plugin.json', '.claude-plugin/plugin.json', '.github/plugin/plugin.json'];
+const PLUGIN_MCP_FILES = ['.mcp.json', 'mcp.json', '.github/mcp.json'];
+
+export type CopilotServerState = { is: 'connected' | 'needs-sign-in' | 'expired' | 'unread' } | { is: 'unreachable'; note: string };
+export type CopilotCheckResult = (
+  | { servers: Record<string, CopilotServerState> }
+  | { fallback: true; reason: string }
+  | { failed: 'missing' | 'timeout' | 'stopped' }
+) & { deleteUnconfirmed?: true };
+
+export interface RpcClient {
+  call<T = Record<string, unknown>>(method: string, params?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T>;
+  onEvent(fn: (ev: Record<string, unknown>) => void): () => void;
+  close(err?: Error): void;
+}
+export interface CopilotSession {
+  sessionId: string;
+  rpc: RpcClient;
+  onStatus(fn: (name: string, status: string, note?: string) => void): () => void;
+}
+export interface CopilotSessionOptions {
+  binary: string; home: string; override?: string; disabledMcpServers: string[]; env: NodeJS.ProcessEnv;
+  signal?: AbortSignal; limitMs?: number; deleteTimeoutMs?: number; stopGraceMs?: number; log?: (line: string) => void;
+}
+export interface CopilotCheckOptions extends Omit<CopilotSessionOptions, 'binary' | 'disabledMcpServers'> {
+  version?: string; names?: string[]; binary?: string; settleMs?: number;
+}
+
+/** True when `version` is a recognizable semantic version at or above COPILOT_MIN_VERSION. */
+export const isSupportedCopilotVersion = (version?: string): boolean =>
+  !!version && SEMVER.test(version) && compareVersions(version, COPILOT_MIN_VERSION) >= 0;
+
+const errNote = (r?: Record<string, unknown>): string | undefined =>
+  text(r?.error) || text(r?.message) || text(r?.reason) || undefined;
+
+const mapStatus = (status?: string, note?: string): CopilotServerState | undefined =>
+  status === 'connected' || status === 'authenticated'
+    ? { is: 'connected' }
+    : status === 'failed'
+      ? { is: 'unreachable', note: note || 'failed' }
+      : undefined;
+
+const statusRank = (status?: string): number =>
+  status === 'connected' || status === 'failed' ? 3 : status === 'needs-auth' ? 2 : status === 'pending' ? 1 : 0;
+
+/** Content-Length framed JSON-RPC 2.0 client: split/coalesced frames, -32601 on server requests, EOF/abort rejects pending calls. */
+export function createRpcClient(input: NodeJS.ReadableStream, output: NodeJS.WritableStream): RpcClient {
+  let buf: Buffer = Buffer.alloc(0), nextId = 0, closed = false;
+  const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  const listeners = new Set<(ev: Record<string, unknown>) => void>();
+
+  const close = (err = new Error('JSON-RPC stream closed')) => {
+    if (closed) return;
+    closed = true;
+    for (const p of [...pending.values()]) p.reject(err);
+    pending.clear();
+    listeners.clear();
+  };
+
+  const send = (msg: unknown) => {
+    if (closed) return;
+    const body = JSON.stringify(msg);
+    try { output.write(`Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`); }
+    catch (e) { close(e instanceof Error ? e : new Error(String(e))); }
+  };
+
+  const dispatch = (msg: Record<string, unknown>) => {
+    if (typeof msg.id === 'number' && typeof msg.method !== 'string') {
+      const p = pending.get(msg.id);
+      if (!p) return;
+      const err = record(msg.error);
+      if (err) p.reject(Object.assign(new Error(`${err.code ?? 'RPC'} ${text(err.message) || 'error'}`), { name: 'RpcError' }));
+      else p.resolve(msg.result);
+      return;
+    }
+    if (msg.id != null && typeof msg.method === 'string') {
+      send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
+      return;
+    }
+    if (msg.method !== 'session.event') return;
+    const params = record(msg.params), inner = record(params?.event) ?? params;
+    if (!inner) return;
+    const sid = text(inner.sessionId) || text(params?.sessionId) || text(record(inner.data)?.sessionId);
+    const ev = sid && !inner.sessionId ? { ...inner, sessionId: sid } : inner;
+    for (const fn of [...listeners]) fn(ev);
+  };
+
+  input.on('data', (chunk: Buffer | string) => {
+    if (closed) return;
+    const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    buf = buf.length ? Buffer.concat([buf, part]) : part;
+    for (let sep; (sep = buf.indexOf('\r\n\r\n')) >= 0; ) {
+      if (sep > HEADER_MAX) return close(new Error('JSON-RPC header too large'));
+      const header = buf.subarray(0, sep).toString('ascii');
+      const len = Number(/(?:^|\r\n)content-length\s*:\s*(\d+)\s*(?:\r\n|$)/i.exec(header)?.[1]);
+      if (!Number.isSafeInteger(len) || len > FRAME_MAX) return close(new Error('Invalid Content-Length frame'));
+      if (buf.length < sep + 4 + len) return;
+      const body = buf.subarray(sep + 4, sep + 4 + len).toString('utf8');
+      buf = buf.subarray(sep + 4 + len);
+      const msg = jsonObject(body);
+      if (!msg) return close(new Error('Invalid JSON-RPC frame'));
+      dispatch(msg);
+    }
+    if (buf.length > HEADER_MAX) close(new Error('JSON-RPC header too large'));
+  });
+
+  for (const ev of ['end', 'close', 'error'] as const) {
+    input.on(ev, (e?: Error) => close(e instanceof Error ? e : new Error('JSON-RPC stream closed')));
+  }
+  output.on('error', (e?: Error) => close(e instanceof Error ? e : new Error('JSON-RPC output error')));
+
+  const call: RpcClient['call'] = (method, params, timeoutMs, signal) => new Promise((resolve, reject) => {
+    if (closed || signal?.aborted) return reject(new Error(signal?.aborted ? 'aborted' : 'JSON-RPC stream closed'));
+    if (timeoutMs !== undefined && timeoutMs <= 0) return reject(new Error(`RPC ${method} timed out`));
+    const id = ++nextId;
+    const done = (fn: () => void) => { pending.delete(id); clearTimeout(timer); signal?.removeEventListener('abort', onAbort); fn(); };
+    const onAbort = () => done(() => reject(new Error('aborted')));
+    const timer = timeoutMs !== undefined
+      ? setTimeout(() => done(() => reject(new Error(`RPC ${method} timed out`))), timeoutMs)
+      : undefined;
+    signal?.addEventListener('abort', onAbort, { once: true });
+    pending.set(id, { resolve: v => done(() => resolve(v as never)), reject: e => done(() => reject(e)) });
+    send({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
+  });
+
+  return { call, onEvent: fn => (listeners.add(fn), () => { listeners.delete(fn); }), close };
+}
+
+/** True when an inline `mcpServers` JSON object is malformed or declares at least one server. */
+function inlineHasOrInvalidMcp(value: Record<string, unknown>): boolean {
+  if ('mcpServers' in value) {
+    const inner = record(value.mcpServers);
+    return !inner || Object.keys(inner).length > 0;
+  }
+  return Object.keys(value).length > 0;
+}
+
+/** Inspects a manifest or marketplace entry's `mcpServers` field; returns true if MCP exists or is malformed, else records referenced files. */
+function inspectMcpField(value: unknown, extraFiles: string[]): boolean {
+  if (value === undefined) return false;
+  for (const item of Array.isArray(value) ? value : [value]) {
+    if (typeof item === 'string') {
+      if (!item.trim()) return true;
+      extraFiles.push(item);
+    } else {
+      const obj = record(item);
+      if (!obj || inlineHasOrInvalidMcp(obj)) return true;
+    }
+  }
+  return false;
+}
+
+/** Reads a JSON file inside `root`: `'missing'` when absent, `'bad'` when outside/unreadable/truncated/invalid JSON, else the object. */
+async function readPluginJson(root: string, file: string): Promise<'missing' | 'bad' | Record<string, unknown>> {
+  try { await lstat(file); } catch (err) {
+    const code = errorCode(err);
+    return code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'bad';
+  }
+  if (!(await inside(root, file))) return 'bad';
+  const read = await readCapped(file);
+  if (!read?.whole) return 'bad';
+  return jsonObject(withoutBom(read.bytes.toString('utf8'))) ?? 'bad';
+}
+
+/** True when an installed Copilot plugin folder declares MCP servers in any native or Claude layout, or has unreadable/malformed files. */
+async function pluginHasOrUnknownMcp(folder: string, entry?: Record<string, unknown>): Promise<boolean> {
+  try { await readdir(folder); } catch { return true; }
+  const extraFiles: string[] = [];
+  if (entry && inspectMcpField(entry.mcpServers, extraFiles)) return true;
+  for (const rel of PLUGIN_MANIFEST_FILES) {
+    const manifest = await readPluginJson(folder, join(folder, rel));
+    if (manifest !== 'missing' && (manifest === 'bad' || inspectMcpField(manifest.mcpServers, extraFiles))) return true;
+  }
+  for (const rel of PLUGIN_MCP_FILES) {
+    const mcp = await readPluginJson(folder, join(folder, rel));
+    if (mcp !== 'missing' && (mcp === 'bad' || inlineHasOrInvalidMcp(mcp))) return true;
+  }
+  for (const rel of extraFiles) {
+    const mcp = await readPluginJson(folder, resolve(folder, rel));
+    if (mcp === 'missing' || mcp === 'bad' || inlineHasOrInvalidMcp(mcp)) return true;
+  }
+  return false;
+}
+
+/** Checks Copilot's plugin records and inspects every installed plugin root across all documented manifest and MCP layouts. */
+async function checkPluginMcpScope(
+  home: string,
+  override: string | undefined,
+  settingsText: string,
+): Promise<{ fallback: true; reason: string } | undefined> {
+  const overrides = override ? { 'copilot-cli': override } : undefined;
+  const root = configRoot(harnesses['copilot-cli'], home, override);
+  const pctx = { home, dataDir: '', binaries: {}, overrides, reads: new Map() };
+  if (!(await recordReadable(pctx, 'copilot-cli'))) return { fallback: true, reason: 'unreadable-config' };
+
+  const roots = new Map<string, Record<string, unknown> | undefined>();
+  const configIds = new Set<string>();
+  const configRaw = await readFile(join(root, 'config.json'), 'utf8').catch(e => (errorCode(e) === 'ENOENT' ? null : undefined));
+  if (configRaw === undefined) return { fallback: true, reason: 'unreadable-config' };
+  if (configRaw !== null) {
+    const config = jsonObject(withoutBom(configRaw).replace(/^\s*\/\/.*$/gm, ''));
+    if (!config) return { fallback: true, reason: 'unreadable-config' };
+    if (config.installedPlugins !== undefined) {
+      if (!Array.isArray(config.installedPlugins)) return { fallback: true, reason: 'unreadable-config' };
+      for (const item of config.installedPlugins) {
+        const entry = record(item), cachePath = text(entry?.cache_path);
+        if (!entry || !cachePath) return { fallback: true, reason: 'plugin-mcp' };
+        roots.set(cachePath, undefined);
+        const name = text(entry.name), marketplace = text(entry.marketplace);
+        if (name && marketplace) configIds.add(`${name}@${marketplace}`);
+      }
+    }
+  }
+
+  const installedIds = new Set<string>();
+  for (const copy of await installedCopies(pctx, 'copilot-cli')) {
+    if (copy.state.state === 'not-known') return { fallback: true, reason: 'plugin-mcp' };
+    if (copy.state.state === 'installed') {
+      if (!copy.contents || copy.contents.mcpServers.length > 0) return { fallback: true, reason: 'plugin-mcp' };
+      installedIds.add(`${copy.plugin}@${copy.marketplace}`);
+      roots.set(copy.state.path, copy.entry);
+    }
+  }
+
+  const settings = settingsText.trim() ? jsonObject(withoutBom(settingsText)) : {};
+  if (settings && settings.enabledPlugins !== undefined) {
+    const enabled = record(settings.enabledPlugins);
+    if (!enabled) return { fallback: true, reason: 'unreadable-config' };
+    for (const [id, flag] of Object.entries(enabled)) {
+      if (flag !== false && !configIds.has(id) && !installedIds.has(id)) return { fallback: true, reason: 'plugin-mcp' };
+    }
+  }
+
+  for (const [folder, entry] of roots) {
+    if (await pluginHasOrUnknownMcp(folder, entry)) return { fallback: true, reason: 'plugin-mcp' };
+  }
+  return undefined;
+}
+
+/** Derives eligible remote targets and the complete disabled set from Copilot's effective config; falls back on unreadable config or plugin MCP servers. */
+export async function copilotScope(
+  home: string,
+  override?: string,
+  names?: string[],
+): Promise<{ targets: string[]; disabled: string[] } | { fallback: true; reason: string }> {
+  const overrides = override ? { 'copilot-cli': override } : undefined;
+  const switchFile = (await readMcpSwitches({ home, overrides }, ['copilot-cli'])).get('copilot-cli')!;
+  if (switchFile.problem) return { fallback: true, reason: 'unreadable-config' };
+  const offList = copilotDisabledServers(switchFile.text);
+  if (!offList) return { fallback: true, reason: 'unreadable-config' };
+
+  const pluginProblem = await checkPluginMcpScope(home, override, switchFile.text);
+  if (pluginProblem) return pluginProblem;
+
+  const mcp = await readTool({ home, overrides }, 'copilot-cli');
+  if (mcp.problem) return { fallback: true, reason: 'unreadable-config' };
+
+  const off = new Set(offList);
+  const eligible = mcp.entries
+    .filter(e => e.name && e.name !== BUILTIN_SERVER && !off.has(e.name)
+      && (e.server.transport === 'http' || e.server.transport === 'sse') && !!e.server.url?.trim() && !e.server.command)
+    .map(e => e.name);
+  const targets = names ? eligible.filter(n => names.includes(n)) : eligible;
+  const targetSet = new Set(targets);
+  const disabled = [...new Set([...mcp.entries.map(e => e.name), ...(mcp.invalid ?? []), ...offList, BUILTIN_SERVER])]
+    .filter(n => !targetSet.has(n));
+  return { targets, disabled };
+}
+
+/** Runs `use` in an owned protocol-4 headless Copilot session; attempts bounded session.delete (our id only), stops the group and clears temp dir. */
+export async function withCopilotSession<T extends Record<string, unknown>>(
+  options: CopilotSessionOptions,
+  use: (session: CopilotSession, signal: AbortSignal, leftMs: () => number) => Promise<T>,
+): Promise<(T | { fallback: true; reason: string } | { failed: 'missing' | 'timeout' | 'stopped' }) & { deleteUnconfirmed?: true }> {
+  if (options.signal?.aborted) return { failed: 'stopped' };
+
+  const folder = await mkdtemp(join(tmpdir(), 'ck-copilot-mcp-'));
+  const limitMs = options.limitMs ?? CHECK_LIMIT_MS, deadline = Date.now() + limitMs;
+  const leftMs = () => Math.max(0, deadline - Date.now());
+  const graceMs = options.stopGraceMs ?? STOP_GRACE_MS, deleteMs = options.deleteTimeoutMs ?? DEFAULT_DELETE_MS;
+  const timed = AbortSignal.timeout(limitMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, timed]) : timed;
+
+  let leftRunning: boolean | undefined, sessionId: string | undefined, creating = false;
+  let deleteUnconfirmed: true | undefined, lastErr: unknown;
+  const failDelete = (why: string) => {
+    deleteUnconfirmed = true;
+    options.log?.(`Copilot CLI MCP session deletion could not be confirmed: ${why}`);
+  };
+
+  try {
+    if (signal.aborted) return { failed: options.signal?.aborted ? 'stopped' : 'timeout' };
+    const group = process.platform !== 'win32';
+    const env: NodeJS.ProcessEnv = { ...options.env, HOME: options.home, ...(options.override ? { COPILOT_HOME: options.override } : {}) };
+    let child: ReturnType<typeof start>;
+    try { child = start(options.binary, COPILOT_ARGS, { cwd: folder, env, windowsHide: true, detached: group }); }
+    catch { return { failed: 'missing' }; }
+
+    let stderr = '', closedDone = false, spawnMissing = false;
+    child.stderr.on('error', () => undefined);
+    child.stderr.on('data', (c: Buffer) => { if (stderr.length < STDERR_MAX) stderr += c.toString('utf8').slice(0, STDERR_MAX - stderr.length); });
+
+    const rpc = createRpcClient(child.stdout, child.stdin);
+    const stopper = group ? stopGroup(child, true, graceMs) : undefined;
+    const closed = new Promise<void>(done => {
+      const finish = () => { closedDone = true; stopper?.clear(); rpc.close(new Error('Copilot runtime closed')); done(); };
+      child.once('exit', () => rpc.close(new Error('Copilot runtime exited')));
+      child.once('error', e => { if (errorCode(e) === 'ENOENT') spawnMissing = true; finish(); });
+      child.once('close', finish);
+    });
+
+    // Buffer session.event notifications from before session.create so events coalesced with session.create are never dropped.
+    const earlyEvents: { sessionId: string; name: string; status: string; note?: string }[] = [];
+    const matchedEvents: { name: string; status: string; note?: string }[] = [];
+    const statusListeners = new Set<(name: string, status: string, note?: string) => void>();
+    const offEvents = rpc.onEvent(ev => {
+      if (ev.type !== 'session.mcp_server_status_changed') return;
+      const evSid = text(ev.sessionId), data = record(ev.data), name = text(data?.serverName), status = text(data?.status);
+      if (!evSid || !name || !status) return;
+      const note = errNote(data);
+      if (!sessionId) {
+        if (earlyEvents.length < EARLY_EVENTS_MAX) earlyEvents.push({ sessionId: evSid, name, status, note });
+        return;
+      }
+      if (evSid !== sessionId) return;
+      if (matchedEvents.length < EARLY_EVENTS_MAX) matchedEvents.push({ name, status, note });
+      for (const listen of [...statusListeners]) listen(name, status, note);
+    });
+
+    let outcome: T | { fallback: true; reason: string } | { failed: 'missing' | 'timeout' | 'stopped' };
+    try {
+      const connected = await rpc.call('connect', { supportedTaskKinds: [] }, leftMs(), signal);
+      if (connected?.protocolVersion !== COPILOT_PROTOCOL) {
+        outcome = { fallback: true, reason: 'unsupported-protocol' };
+      } else {
+        creating = true;
+        const created = await rpc.call(
+          'session.create',
+          { workingDirectory: folder, disabledMcpServers: options.disabledMcpServers, requestPermission: false, envValueMode: 'direct' },
+          leftMs(),
+          signal,
+        );
+        sessionId = text(created?.sessionId) || undefined;
+        creating = false;
+        if (!sessionId) {
+          failDelete('session.create returned no sessionId');
+          outcome = { fallback: true, reason: 'runtime-error' };
+        } else {
+          for (const ev of earlyEvents) {
+            if (ev.sessionId === sessionId && matchedEvents.length < EARLY_EVENTS_MAX) {
+              matchedEvents.push({ name: ev.name, status: ev.status, note: ev.note });
+            }
+          }
+          earlyEvents.length = 0;
+          const session: CopilotSession = {
+            sessionId,
+            rpc,
+            onStatus: fn => {
+              statusListeners.add(fn);
+              for (const ev of matchedEvents) fn(ev.name, ev.status, ev.note);
+              return () => { statusListeners.delete(fn); };
+            },
+          };
+          outcome = await use(session, signal, leftMs);
+          if (options.signal?.aborted) outcome = { failed: 'stopped' };
+          else if (timed.aborted || leftMs() <= 0) outcome = { failed: 'timeout' };
+        }
+      }
+    } catch (e) {
+      lastErr = e;
+      if (stderr.trim()) options.log?.(`Copilot CLI MCP stderr: ${stderr.trim().slice(0, 400)}`);
+      if (spawnMissing) outcome = { failed: 'missing' };
+      else if (options.signal?.aborted) outcome = { failed: 'stopped' };
+      else if (timed.aborted || leftMs() <= 0 || (e instanceof Error && e.message.includes('timed out'))) outcome = { failed: 'timeout' };
+      else outcome = { fallback: true, reason: 'runtime-error' };
+    } finally {
+      offEvents();
+      statusListeners.clear();
+      if (sessionId && child.exitCode === null && child.signalCode === null && !closedDone) {
+        await rpc.call('session.delete', { sessionId }, deleteMs).catch(e => failDelete(e instanceof Error ? e.message : String(e)));
+      } else if (sessionId || (creating && (!(lastErr instanceof Error) || lastErr.name !== 'RpcError'))) {
+        failDelete(creating ? 'session.create did not reply' : 'runtime exited before session.delete');
+      }
+      rpc.close(new Error('Copilot session ended'));
+      try { child.stdin.end(); } catch { /* already closed */ }
+      if (!closedDone) {
+        if (process.platform === 'win32') leftRunning = !(await stopTree(child));
+        else stopper!.stop();
+      }
+      await Promise.race([closed, new Promise<void>(done => { const t = setTimeout(done, graceMs + 500); closed.then(() => clearTimeout(t)); })]);
+      stopper?.kill();
+      child.stdout.destroy();
+      child.stderr.destroy();
+    }
+    return deleteUnconfirmed ? { ...outcome, deleteUnconfirmed } : outcome;
+  } finally {
+    await clearRunFolder(folder, 'Copilot CLI MCP session', leftRunning, options.log);
+  }
+}
+
+/** Checks Copilot CLI's eligible remote MCP servers in an isolated headless protocol-4 session; falls back on unsupported builds, plugins or scope drift. */
+export async function checkCopilotMcp(options: CopilotCheckOptions): Promise<CopilotCheckResult> {
+  if (options.signal?.aborted) return { failed: 'stopped' };
+  if (!isSupportedCopilotVersion(options.version)) return { fallback: true, reason: 'unsupported-version' };
+
+  const override = options.override ?? envOverride(harnesses['copilot-cli'], options.env);
+  const scope = await copilotScope(options.home, override, options.names);
+  if ('fallback' in scope) return scope;
+  if (!scope.targets.length) return { servers: {} };
+  if (!options.binary) return { failed: 'missing' };
+
+  const known = new Set([...scope.targets, ...scope.disabled]);
+  const settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
+
+  return withCopilotSession(
+    { ...options, binary: options.binary, override, disabledMcpServers: scope.disabled },
+    async ({ sessionId, rpc, onStatus }, signal, leftMs) => {
+      const live = new Map<string, { status: string; note?: string }>();
+      let wake: (() => void) | undefined, settleUntil = 0;
+      const off = onStatus((name, status, note) => { live.set(name, { status, note }); wake?.(); });
+
+      const waitWhile = async (cond: () => boolean) => {
+        while (!signal.aborted && cond() && Date.now() < settleUntil && leftMs() > 0) {
+          await new Promise<void>(done => {
+            const end = () => { clearTimeout(t); wake = undefined; signal.removeEventListener('abort', end); done(); };
+            const t = setTimeout(end, Math.max(1, Math.min(settleUntil - Date.now(), leftMs())));
+            wake = end;
+            signal.addEventListener('abort', end, { once: true });
+          });
+        }
+        if (signal.aborted || leftMs() <= 0) throw new Error(signal.aborted ? 'aborted' : 'timed out');
+      };
+
+      try {
+        const list = await rpc.call('session.mcp.list', { sessionId }, leftMs(), signal);
+        const rows = Array.isArray(list?.servers) ? list.servers.map(record) : undefined;
+        if (!rows || rows.some(r => !r || typeof r.name !== 'string' || !known.has(r.name))) {
+          return { fallback: true as const, reason: 'unexpected-server' };
+        }
+        for (const row of rows) {
+          const name = row!.name as string, rowStatus = text(row!.status), current = live.get(name);
+          if (!current || statusRank(rowStatus) > statusRank(current.status)) {
+            live.set(name, { status: rowStatus, note: errNote(row) });
+          }
+        }
+
+        settleUntil = Date.now() + settleMs;
+        await waitWhile(() => scope.targets.some(n => live.get(n)?.status === 'pending'));
+
+        const servers: Record<string, CopilotServerState> = {};
+        for (const name of scope.targets) {
+          if (signal.aborted || leftMs() <= 0) throw new Error(signal.aborted ? 'aborted' : 'timed out');
+          let cur = live.get(name), probe: Record<string, unknown> | undefined;
+          if (cur?.status === 'needs-auth') {
+            probe = await rpc.call('session.mcp.oauth.probe', { sessionId, serverName: name }, leftMs(), signal).catch(e => {
+              if (e instanceof Error && e.name === 'RpcError') return undefined;
+              throw e;
+            });
+            if (probe?.status === 'pending') await waitWhile(() => live.get(name)?.status === 'needs-auth');
+            cur = live.get(name);
+          }
+          const state: CopilotServerState = mapStatus(cur?.status, cur?.note)
+            ?? mapStatus(text(probe?.status), errNote(probe))
+            ?? (probe?.status === 'needs-auth' && probe.reason === 'initial'
+              ? { is: 'needs-sign-in' }
+              : probe?.status === 'needs-auth' && probe.reason === 'refresh'
+                ? { is: 'expired' }
+                : { is: 'unread' });
+          Object.defineProperty(servers, name, { value: state, enumerable: true, writable: true, configurable: true });
+        }
+        return { servers };
+      } finally { off(); wake?.(); }
+    },
+  );
+}

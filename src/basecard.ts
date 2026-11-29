@@ -11,7 +11,7 @@
 import { acting, applyBaseChange, closeDraftPick, draftFile, startDraft, draftStale, draftable, openDraftPick, savingOff, startTakeOut, stopDraft, baseDraftTyped, baseSaveDoesSomething, loadBaseVersion, ownText, rerender, showPage, toolDraftTyped, shownPath, startBaseEdit, state, type BaseEdit, type DraftPick } from './app.ts';
 import { baseAction, draftedOwn, fileWithBase, linesNotCarried, readersOfFile, sameBase, splitBase } from './basetext.ts';
 import { lineDiff } from './diff.ts';
-import { button, checkbox, h, icon, lockAttrs as lockAttrsFor, pathText, scrollIntoBox } from './dom.ts';
+import { button, checkbox, h, icon, infoMark, lockAttrs as lockAttrsFor, pathText, scrollIntoBox } from './dom.ts';
 import { changeCounts, diffView, discardConfirm, escapeTo, keys, legend, previewBlock, versionsList, type Stage } from './editparts.ts';
 import { brandMark } from './matrix.ts';
 import { fileName, lineCount, toolList, toolNames } from './words.ts';
@@ -366,11 +366,10 @@ export function baseCard(files: InstructionFile[]) {
       actions: h('div.ins-actions.base-start', {},
         draftButton(),
         button({ variant: 'outline', size: 'small', label: 'Write base instructions', id: 'base-write', disabled: locked, attrs: lockAttrs, onclick: () => startBaseEdit({ text: '', tools: files.map(file => file.tool) }) }),
-        starts.length ? h('span.base-explain', {}, 'or start from:') : null,
-        starts.map(file => button({ variant: 'outline', size: 'small', label: starts.some(other => other !== file && fileName(other.path) === fileName(file.path)) ? `${toolNames[file.tool]}’s ${fileName(file.path)}` : fileName(file.path), id: `base-from-${file.tool}`, disabled: locked, attrs: lockAttrs ?? { title: `${toolNames[file.tool]}’s instructions move into the base, and the tools you choose get them too` },
-          onclick: () => startBaseEdit({ text: ownText(file), tools: files.map(entry => entry.tool), source: { kind: 'own', tool: file.tool } }) })),
+        starts.length ? h('span.base-starts', {}, h('span.base-explain', {}, 'or start from:'), starts.map(file => button({ variant: 'outline', size: 'small', label: starts.some(other => other !== file && fileName(other.path) === fileName(file.path)) ? `${toolNames[file.tool]}’s ${fileName(file.path)}` : fileName(file.path), id: `base-from-${file.tool}`, disabled: locked, attrs: lockAttrs ?? { title: `${toolNames[file.tool]}’s instructions move into the base, and the tools you choose get them too` },
+          onclick: () => startBaseEdit({ text: ownText(file), tools: files.map(entry => entry.tool), source: { kind: 'own', tool: file.tool } }) }))) : null,
         lockedWhy ? h('span.ins-locked', {}, lockedWhy) : null),
-      body: [h('p.ins-readers', {}, 'Written once, added to each tool you choose, below its own text.')],
+      body: [],
     } : {
       actions: h('div.ins-actions', {},
         button({ variant: 'outline', size: 'small', label: 'Edit text or tools', id: 'base-edit', disabled: locked, attrs: lockAttrs, onclick: () => startBaseEdit({ text: base.text, tools: base.tools }) }),
@@ -405,7 +404,8 @@ export function baseCard(files: InstructionFile[]) {
   // While a draft is set up or written, its panel takes the actions' place, under the text, which stays as it is.
   const pick = edit ? undefined : state.draftPick;
   const head = h('header.ins-head', { id: 'base-head' },
-    h('div.ins-title', {}, icon('layers', 18, 'tone-muted'), h('h2.tool-title', {}, 'Base instructions, for every tool'),
+    h('div.ins-title', {}, icon('layers', 18, 'tone-muted'), h('h2.tool-title', {}, 'Base instructions'),
+      infoMark('base-info', 'Base instructions', 'Written once, added to each tool you choose, below its own text.'),
       hasBase || edit ? pathText(shownPath(base.path), base.path) : null,
       !edit && hasBase ? h(`span.ins-missing${edited.length ? '.base-pill-warn' : ''}`, {}, (chosenTools ? `In ${plural(chosenTools, 'tool')}` : 'In no tool') + (edited.length ? ` · ${plural(edited.length, 'edited copy', 'edited copies')}` : '')) : null),
     pick ? null : stage.actions);

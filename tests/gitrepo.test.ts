@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { connectRepo, pullRepo, pushRepo, repoView, undoSettingsChange } from '../src/gitrepo.ts';
+import { connectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoSettingsChange } from '../src/gitrepo.ts';
 import { readHistory } from '../src/history.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { agentsView, applyAgents, restoreAgent } from '../src/agents.ts';
-import { tools, git, world, skill, live, rows, seedServerAndAgent, serverAndAgentOnTwo, edit, applySkillsIn, skillRows, restoreIn } from './gitrepo-world.ts';
+import { tools, git, world, skill, skillText, live, rows, seedServerAndAgent, serverAndAgentOnTwo, edit, applySkillsIn, skillRows, restoreIn } from './gitrepo-world.ts';
 
 test('Push puts the Managed set in the repo’s layout; another computer pulls it into its tools, Managed, and is then up to date', async () => {
   const box = await world();
@@ -127,5 +127,75 @@ test('Push sends every server in Central Knot, On or Off, with Claude Code’s o
     await pushRepo(first);
     assert.deepEqual(git(box.remote, 'ls-tree', '-r', '--name-only', 'main').split('\n').filter(path => path.startsWith('mcp/')), ['mcp/docs.json', 'mcp/off.json']);
     assert.deepEqual(JSON.parse(git(box.remote, 'show', 'main:mcp/docs.json')), { type: 'stdio', command: 'docs-server', timeout: 30 });
+  } finally { await box.cleanup(); }
+});
+
+test('The repo’s own copy of an item is read at the commit the page shows, its paths from that commit: a skill’s files with SKILL.md first, a server’s JSON, an agent’s file, the base instructions; never a submodule, a tag or tree, or a name the commit doesn’t hold', async () => {
+  const box = await world();
+  try {
+    const author = join(box.base, 'author');
+    const files: Record<string, string | Buffer> = {
+      'skills/review/SKILL.md': skillText('review'), 'skills/review/README.md': 'Read me.\n', 'skills/review/notes/usage.md': 'How to use it.\n',
+      'skills/review/logo.png': Buffer.from([0x89, 0x50, 0, 1]), 'skills/review/big.txt': 'x'.repeat(1024 * 1024 + 1), 'skills/review/empty.md': '',
+      'mcp/docs.json': '{ "command": "docs-server" }\n', 'agents/planner.md': '---\nname: planner\ndescription: Plans work.\n---\n\nPlan carefully.\n', 'instructions/base.md': 'Be brief.\n',
+    };
+    for (const [path, bytes] of Object.entries(files)) { await mkdir(join(author, path, '..'), { recursive: true }); await writeFile(join(author, path), bytes); }
+    const commit = (message: string) => git(author, '-c', 'user.name=a', '-c', 'user.email=a@b', 'commit', '--quiet', '-m', message);
+    git(author, 'init', '--quiet', '--initial-branch=main');
+    git(author, 'add', '-A');
+    // A submodule inside a skill, and a skill that is one: neither has a file to show.
+    for (const path of ['skills/review/vendor', 'skills/vendored']) git(author, 'update-index', '--add', '--cacheinfo', `160000,${'a'.repeat(40)},${path}`);
+    commit('start');
+    git(author, '-c', 'user.name=a', '-c', 'user.email=a@b', 'tag', '-a', '-m', 'one', 'v1');
+    git(author, 'push', '--quiet', box.remote, 'HEAD:main', 'refs/tags/v1');
+    const here = await box.home('here');
+    const at = live((await connectRepo(here, box.remote, '')).view).latest!.id;
+    const read = (key: string, file?: string, id = at) => repoItemFile(here, id, key, file);
+    const reviewFiles = ['SKILL.md', 'README.md', 'big.txt', 'empty.md', 'logo.png', 'notes/usage.md'];
+    assert.deepEqual(await read('review'), { files: reviewFiles, text: skillText('review') });
+    assert.deepEqual(await Promise.all(['notes/usage.md', 'empty.md', 'logo.png'].map(file => read('review', file))), [
+      { files: reviewFiles, text: 'How to use it.\n' }, { files: reviewFiles, text: '' }, { files: reviewFiles, note: 'Not a text file.' }]);
+    // A file over 1 MB is said to be one from its size alone: its bytes are never read into memory (git's own trace of what ran).
+    const trace = join(box.base, 'git-trace.log');
+    process.env.GIT_TRACE = trace;
+    try { assert.deepEqual(await read('review', 'big.txt'), { files: reviewFiles, note: 'Over 1 MB, so not shown here.' }); } finally { delete process.env.GIT_TRACE; }
+    assert.doesNotMatch(await readFile(trace, 'utf8'), /cat-file --batch/);
+    assert.deepEqual(await Promise.all(['mcp:docs', 'agent:planner', 'instructions:base'].map(key => read(key))), [
+      { files: ['docs.json'], text: files['mcp/docs.json'] }, { files: ['planner.md'], text: files['agents/planner.md'] }, { files: ['base.md'], text: 'Be brief.\n' }]);
+    // Nothing for a submodule, a path the page makes up, a key the commit doesn't hold, or an id that isn't this full commit's.
+    assert.deepEqual(await Promise.all([read('review', 'vendor'), read('review', '../../mcp/docs.json'), read('vendored'), read('skills/review/SKILL.md'), read('nope'),
+      read('review', undefined, at.slice(0, 7)), read('review', undefined, at.toUpperCase()), read('review', undefined, 'f'.repeat(40)),
+      read('review', undefined, git(author, 'rev-parse', 'v1')), read('review', undefined, git(author, 'rev-parse', 'HEAD^{tree}'))]), Array(10).fill(undefined));
+    // A later commit is read at its own id; the one the page showed before still reads as it was.
+    await writeFile(join(author, 'skills/review/SKILL.md'), skillText('review', 'Changed.'));
+    git(author, 'add', '-A');
+    commit('change');
+    git(author, 'push', '--quiet', box.remote, 'HEAD:main');
+    const later = live(await repoView(here, { check: true })).latest!.id;
+    assert.deepEqual([(await read('review', undefined, later))?.text, (await read('review'))?.text], [skillText('review', 'Changed.'), skillText('review')]);
+  } finally { await box.cleanup(); }
+});
+
+test('A submodule whose commit is in the clone, named as a skill’s SKILL.md or a server’s file, never runs into the items read beside it: the skill is held, the server’s file left as it is', async () => {
+  const box = await world();
+  try {
+    const author = join(box.base, 'author');
+    const commit = (message: string) => { git(author, 'add', '-A'); git(author, '-c', 'user.name=a', '-c', 'user.email=a@b', 'commit', '--quiet', '-m', message); };
+    await mkdir(join(author, 'mcp'), { recursive: true });
+    await mkdir(join(author, 'skills/tidy'), { recursive: true });
+    await writeFile(join(author, 'skills/tidy/SKILL.md'), skillText('tidy'));
+    await writeFile(join(author, 'mcp/docs.json'), '{ "command": "docs-server" }\n');
+    git(author, 'init', '--quiet', '--initial-branch=main');
+    commit('start');
+    // Each points at the first commit, which the clone holds: read as a file, its bytes would run into the next item's.
+    const first = git(author, 'rev-parse', 'HEAD');
+    for (const path of ['skills/sub/SKILL.md', 'mcp/aaa.json']) git(author, 'update-index', '--add', '--cacheinfo', `160000,${first},${path}`);
+    git(author, '-c', 'user.name=a', '-c', 'user.email=a@b', 'commit', '--quiet', '-m', 'submodules');
+    git(author, 'push', '--quiet', box.remote, 'HEAD:main');
+    const here = await box.home('here');
+    const view = live((await connectRepo(here, box.remote, '')).view);
+    // mcp/aaa.json, a submodule, lists no row.
+    assert.deepEqual(view.incoming.map(row => [row.name, row.held ?? '']).sort(), [
+      ['docs', ''], ['sub', 'It contains a submodule (skills/sub/SKILL.md), which Central Knot does not put in your tools.'], ['tidy', '']]);
   } finally { await box.cleanup(); }
 });
