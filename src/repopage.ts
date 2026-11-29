@@ -326,13 +326,18 @@ const stuckRow = (change: RepoChange, side: 'in' | 'out') => (side === 'in' ? ['
 /** A note under a list's head: why its button can't run, or what it does when it moves none of the rows. */
 interface SideNote { id?: string; text: string; warns: boolean; act?: HTMLElement }
 /**
- * One direction: its items, the button that moves them (`action`), what of them the button won't move (`stuck`, beside it, in the
- * state line's words), a note under it, and each row's file mark and open file (`fileOf`).
+ * One direction: its items, the button that moves them (`action`), what it waits on before it can run (`waits`, beside it: Push's
+ * "after Pull"), what of them the button won't move (`stuck`, beside it, in the state line's words), a note under it, and each
+ * row's file mark and open file (`fileOf`).
  */
-function changeList({ id, title, changes, side, action, empty, stuck, note, fileOf }: { id: string; title: string; changes: RepoChange[]; side: 'in' | 'out'; action: HTMLElement | null; empty: string; stuck: string; note?: SideNote; fileOf: (change: RepoChange) => { mark?: FileMark; panel?: HTMLElement } }) {
+function changeList({ id, title, changes, side, action, waits, empty, stuck, note, fileOf }: {
+  id: string; title: string; changes: RepoChange[]; side: 'in' | 'out'; action: HTMLElement | null; waits?: string; empty: string; stuck: string; note?: SideNote;
+  fileOf: (change: RepoChange) => { mark?: FileMark; panel?: HTMLElement };
+}) {
   return h('section.repo-side', { 'aria-labelledby': id },
-    // Title, its button, then what it won't move: the button stays put whatever is held. With no button there, the rows just below say it.
-    h('div.repo-side-head', {}, h('h2.eyebrow', { id }, title), action, stuck && action ? h('span.repo-stuck-count', {}, stuck) : null),
+    // Title, its button, what it waits on, then what it won't move: the button stays put whatever is held. With no button there, the rows just below say it.
+    h('div.repo-side-head', {}, h('h2.eyebrow', { id }, title), action, waits && action ? h('span.repo-push-waits', {}, waits) : null,
+      stuck && action ? h('span.repo-stuck-count', {}, stuck) : null),
     note ? h('p.repo-side-note', { id: note.id }, icon(note.warns ? 'triangle-alert' : 'info', 12, note.warns ? 'tone-warning' : ''), h('span', {}, note.text, note.act ? [' ', note.act] : null)) : null,
     // What can't move comes last, so the list reads top-down as what the button does, then what stays.
     changes.length ? h('ul.repo-list', {}, [...changes].sort((first, second) => Number(stuckRow(first, side)) - Number(stuckRow(second, side))).map(change => changeRow(change, side, fileOf(change))))
@@ -349,8 +354,8 @@ export function waitingCounts(view: ConnectedRepoView): Waiting {
 }
 
 /**
- * The same counts in words, said alike by the state line, the status bar, the sidebar and the facts: what Pull and Push will move,
- * and what neither will (coming in, then going).
+ * The same counts in words, said alike by the state line, the status bar (what neither will move), the sidebar and the facts: what
+ * Pull and Push will move, and what neither will (coming in, then going).
  */
 export function waitingWords(counts: Waiting) {
   const said = (count: number, text: string) => (count ? `${count} ${text}` : '');
@@ -368,9 +373,6 @@ function sameCommitText(counts: Waiting): string {
   const left = [words.retry, words.stuckIn].filter(Boolean).join(', ');
   return left ? `The same commit. ${left.charAt(0).toUpperCase()}${left.slice(1)}.` : 'The same commit';
 }
-
-/** Push's count as the toolbar says it: waiting on Pull when Push can't run yet. */
-const pushCountText = (view: ConnectedRepoView, count: number) => (view.pushBlocked ? `${count} to push after Pull` : `${count} to push`);
 
 type RepoPhase = 'held' | 'problem' | 'moving' | 'branch-gone' | 'newer-commit' | 'stuck' | 'up-to-date';
 
@@ -423,7 +425,8 @@ function stateLine(view: ConnectedRepoView, counts: Waiting, phase: RepoPhase): 
   // While the repo can't be reached, the counts are what was last seen: said quietly, as neither button can act on them.
   const quiet = phase === 'problem';
   const moving = [counts.pull ? part('arrow-down-to-line', quiet ? 'tone-muted' : 'tone-accent', words.pull, quiet) : null,
-    counts.push ? part('arrow-up-from-line', view.pushBlocked || quiet ? 'tone-muted' : 'tone-accent', pushCountText(view, counts.push), !!view.pushBlocked || quiet) : null,
+    // Push waiting on Pull: its count said quietly; the words beside its button say what it waits on.
+    counts.push ? part('arrow-up-from-line', view.pushBlocked || quiet ? 'tone-muted' : 'tone-accent', words.push, !!view.pushBlocked || quiet) : null,
     counts.retry ? part('arrow-down-to-line', quiet ? 'tone-muted' : 'tone-accent', words.retry, quiet) : null];
   const settled = phase === 'branch-gone' ? part('triangle-alert', 'tone-warning', 'The repo’s branch is gone')
     : phase === 'newer-commit' ? part('arrow-down-to-line', 'tone-accent', 'A newer commit to pull')
@@ -442,15 +445,17 @@ function stateLine(view: ConnectedRepoView, counts: Waiting, phase: RepoPhase): 
     infoMark('repo-state-info', 'Git repo', repoStateInfo(view, counts, phase)));
 }
 
-/** What a check found, for the status bar: the state line's words, so the two never disagree. */
+/**
+ * What a check found, for the status bar: the state line's words, so the two never disagree; while something can move, only that
+ * it can, as the state line and the buttons give the counts.
+ */
 function checkedText(view: ConnectedRepoView): string {
   const counts = waitingCounts(view);
   const phase = repoPhase(view, counts);
   if (phase === 'held' || phase === 'problem') return phase === 'held' ? 'Pull and Push are held.' : 'Couldn’t reach the repo.';
+  if (phase === 'moving') return 'Checked the repo: changes to pull or push.';
   const words = waitingWords(counts);
-  const moving = [words.pull, words.push, words.retry].filter(Boolean).join(', ');
   const stuck = [words.stuckIn, words.stuckOut].filter(Boolean).join(', ');
-  if (phase === 'moving') return `Checked the repo: ${[moving, stuck].filter(Boolean).join(', ')}.`;
   const rest = phase === 'branch-gone' ? 'its branch is gone' : phase === 'newer-commit' ? 'a newer commit to pull' : phase === 'stuck' ? 'nothing else to pull or push' : 'up to date';
   return `Checked the repo: ${[stuck, rest].filter(Boolean).join('; ')}.`;
 }
@@ -488,7 +493,7 @@ function pushButton(view: ConnectedRepoView, pushable: number, moving: boolean) 
   return button({
     variant: view.pushBlocked || view.problem ? 'outline' : 'primary', size: 'small', icon: 'arrow-up-from-line', id: 'repo-push', disabled: moving || !!view.pushBlocked,
     label: pushable ? `Push ${pushable}` : 'Push',
-    // Waiting on Pull, its hover says why (the state line already says "after Pull").
+    // Waiting on Pull, its hover says why (the words beside it say "after Pull").
     attrs: view.problem ? { 'aria-describedby': WAITING_ID } : { title: view.pushBlocked ?? `Commit the Managed set as it is here to ${view.branch} and push it.` },
     onclick: (event: MouseEvent) => push(event.detail === 0),
   });
@@ -558,7 +563,7 @@ function connectedPage(view: ConnectedRepoView) {
             empty: view.latest ? 'Nothing new in the repo.' : 'The repo is empty. Push to put your Managed set in it.', stuck: pullMovesNone ? '' : words.stuckIn,
             note: pullMovesNone && !view.problem ? { id: PULL_NOTE_ID, text: movesNoneText, warns: false, act: turnSyncOn } : undefined }),
           changeList({ id: 'repo-outgoing', title: 'From this computer', changes: view.outgoing, side: 'out', action: pushControl, fileOf,
-            empty: 'Nothing here that the repo doesn’t have.', stuck: words.stuckOut }))));
+            waits: view.pushBlocked && !view.problem ? 'after Pull' : undefined, empty: 'Nothing here that the repo doesn’t have.', stuck: words.stuckOut }))));
 }
 
 /** Turns Automatic sync on, beside the words that ask for it (none while it is already on). */
