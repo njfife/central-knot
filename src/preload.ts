@@ -106,6 +106,7 @@ const api: DesktopApi = {
   pullRepo: home => ipcRenderer.invoke('repo:pull', home),
   pushRepo: home => ipcRenderer.invoke('repo:push', home),
   disconnectRepo: home => ipcRenderer.invoke('repo:disconnect', home),
+  repoFile: (commit, key, file) => ipcRenderer.invoke('repo:file', commit, key, file),
   sources: () => ipcRenderer.invoke('sources:view'),
   previewSource: (link, home) => ipcRenderer.invoke('sources:preview', link, home),
   addSource: (token, home) => ipcRenderer.invoke('sources:add', token, home),

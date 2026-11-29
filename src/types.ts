@@ -323,6 +323,8 @@ export interface DesktopApi {
   pullRepo(home: string): Promise<RepoResult>;
   pushRepo(home: string): Promise<RepoResult>;
   disconnectRepo(home: string): Promise<RepoResult>;
+  /** The repo's own copy of one item at a full commit id the page shows (gitrepo.ts repoItemFile): a skill's `file` (SKILL.md when none), else its one file. */
+  repoFile(commit: string, key: string, file?: string): Promise<FileRead | null>;
   /** The home's sources, each as its last read found it (sources.ts sourcesView). */
   sources(): Promise<SourcesView | null>;
   /** Reads a link and says what Add would do, name by name; nothing is kept (sources.ts previewSource). */

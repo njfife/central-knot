@@ -1,9 +1,9 @@
 // A file panel: an item's file, read and drawn where the item is named. What it reads (FileTarget: a library, found or plugin
 // skill's, agent's or MCP server's row, a marketplace skill Find found, or a kept version in Central Knot—the
-// last version kept of a deleted item or a live item's kept version named by tool(s): KeptTarget; or a left-out tool's own copy
-// of an item its Manage question names: LeftOutTarget), the copies it offers (fileCopies, or the text Central Knot holds: storedOf), its mark
+// last version kept of a deleted item or a live item's kept version named by tool(s): KeptTarget; a left-out tool's own copy
+// of an item its Manage question names: LeftOutTarget; or a Git repo row's copy: RepoTarget), the copies it offers (fileCopies, or the text Central Knot holds: storedOf), its mark
 // (fileButton), the read with its guard against a later one (setFile → skillFoundFile, skillPluginFile, pluginItemTexts, agentFile,
-// serverEntry, joiningFile; Central Knot's text by hash, readStored → skillVersionFile, agentVersion, serverStored), which version that text
+// serverEntry, joiningFile, readRepo; Central Knot's text by hash, readStored → skillVersionFile, agentVersion, serverStored), which version that text
 // is (versionWords), the panel (filePanel: tabs or a label, the copy
 // choice, its close, the text, the path), its box's height (settleFileBox) and whether a place's open file stays at a draw
 // (keepOpenFile, asked by matrix.ts tableOf, matrix.ts headerNotices and placePanel). A mark may also pin one representative tool's copy (`pinTool` on
@@ -12,10 +12,10 @@
 // (matrix.ts Table: under a closed row, or in an open row's details' place, matrix.ts openedPart; Escape there is matrix.ts's),
 // a header sync notice inside the Notices card (matrix.ts noticeFiles; closes with the card, Escape or a table file opening),
 // or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, the sources page's lines
-// and Add band (sourcespage.ts sourceFiles), Harnesses' Manage question), in three calls: pagePlace once, for its place and its
+// and Add band (sourcespage.ts sourceFiles), Harnesses' Manage question, the Git repo's rows), in three calls: pagePlace once, for its place and its
 // Escape; itemFile at each name, for the Library's mark there,
 // at that name's occurrence where the page names an item more than once (a name that may be of an item Central Knot deleted: `itemFile(…) ?? keptFile(…)`, its last version kept;
-// itemFile gives a deleted item nothing where the place opens no found rows; `versionFile` for a live item's kept version by hash and tool(s); and `bandMark` for a result band naming one to four items); then placePanel with those marks, for the one
+// itemFile gives a deleted item nothing where the place opens no found rows; `versionFile` for a live item's kept version by hash and tool(s); `repoFile` for a Git repo row's; and `bandMark` for a result band naming one to four items); then placePanel with those marks, for the one
 // open and its panel, which the page puts under that name's row, marking the row .file-anchored (its tint on History;
 // settleFileBox measures from it). Two rows naming one item need an occurrenceId each: two names that would share a mark in one
 // draw get one, the first's.
@@ -54,14 +54,20 @@ export type CatalogTarget = { kind: 'catalog'; hit: SearchHit };
 export type KeptTarget = { kind: 'kept'; of: PageKind; key: string; hash: string; name: string; tool?: HarnessId | readonly HarnessId[] };
 /** A left-out tool's own copy of an item its Manage question names (managecard.ts, leftOutFile), read by main (toolchoice.ts joiningFile): its one copy, offered on a storedOnly place too. */
 export type LeftOutTarget = { kind: 'left-out'; of: PartKind; key: string; name: string; tool: HarnessId };
-export type FileTarget = ItemRow | PluginRow | CatalogTarget | KeptTarget | LeftOutTarget;
+/**
+ * A Git repo row's copy (repopage.ts rowMark), by its key: the repo's own, read-only, at the full commit id the page shows (`at`;
+ * gitrepo.ts repoItemFile), or this computer's base instructions (`at`: 'here', instructionBase). Only this computer's has a path.
+ */
+export type RepoTarget = { kind: 'repo'; key: string; name: string; at: string };
+export type FileTarget = ItemRow | PluginRow | CatalogTarget | KeptTarget | LeftOutTarget | RepoTarget;
 const isCatalogHit = (target: FileTarget): target is CatalogTarget => target.kind === 'catalog';
 const isKept = (target?: FileTarget): target is KeptTarget => target?.kind === 'kept';
 const isLeftOut = (target?: FileTarget): target is LeftOutTarget => target?.kind === 'left-out';
+const isRepo = (target?: FileTarget): target is RepoTarget => target?.kind === 'repo';
 /** A left-out copy of an agent or a server: one file, named as the read found it. */
 const leftOutDefinition = (target?: FileTarget) => isLeftOut(target) && target.of !== 'skill';
 /** A found item whose tools' copies differ (libraryrow.ts asksWhichCopy): no copy is a current version. */
-const isFoundDiffering = (target: FileTarget) => !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isPluginRow(target) && asksWhichCopy(target);
+const isFoundDiffering = (target: FileTarget) => !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isRepo(target) && !isPluginRow(target) && asksWhichCopy(target);
 /** A kept agent's or server's version: one file, its definition, under a label as a row's definition is. */
 const keptDefinition = (target?: FileTarget) => isKept(target) && target.of !== 'skills';
 /** An ordinary agent's row (in Central Knot or found). A Find hit (CatalogTarget) has no file mark. */
@@ -72,11 +78,12 @@ const isServerRow = (target?: FileTarget): target is ItemRow & { kind: 'mcp' } =
 const isPluginPart = (target?: FileTarget): target is PluginRow & { kind: 'agent' | 'mcp' } => !!target && 'marketName' in target && target.kind !== 'skill';
 /** The tools whose settings file has a server's entry: one taken in (its copy's path) or not (LibraryFacts namedIn). */
 const entryTools = (row: ItemRow) => [...Object.keys(row.paths ?? {}) as HarnessId[], ...row.namedIn ?? []];
-/** A target's id: a row's (kind and key), a hit's, a kept version's kind, key and hash (its item's current version has the row's), a left-out copy's kind, key and tool. */
+/** A target's id: a row's (kind and key), a hit's, a kept version's kind, key and hash (its item's current version has the row's), a left-out copy's kind, key and tool, a repo row's key and commit. */
 const fileTargetId = (target: FileTarget) => (isCatalogHit(target) ? target.hit.id
   : isKept(target) ? partId('kept', rowId(target.of, target.key), target.hash)
-  : isLeftOut(target) ? partId('left-out', rowId(pageOfPart[target.of], target.key), target.tool) : idOf(target));
-const fileTargetName = (target: FileTarget) => (isCatalogHit(target) ? target.hit.item!.name : isKept(target) || isLeftOut(target) || isPluginRow(target) ? target.name : target.name ?? target.key);
+  : isLeftOut(target) ? partId('left-out', rowId(pageOfPart[target.of], target.key), target.tool)
+  : isRepo(target) ? partId('repo', target.key, target.at) : idOf(target));
+const fileTargetName = (target: FileTarget) => (isCatalogHit(target) ? target.hit.item!.name : isKept(target) || isLeftOut(target) || isRepo(target) || isPluginRow(target) ? target.name : target.name ?? target.key);
 /** An agent's or a server's current version as Central Knot holds it (storedOf): an agent's parts Read shows (readDefinition), a server's stored file. */
 const DEFINITION = 'Central Knot’s definition';
 /**
@@ -123,17 +130,19 @@ function fileCopies(t: FilePlace, target: FileTarget): FileCopy[] {
 /** Resolves a representative tool's copy before skill deduplication (preferring the tool's active path where several roots hold one key). */
 const copyForTool = (t: FilePlace, target: FileTarget, pinTool: HarnessId): FileCopy | undefined => {
   const raw = rawCopies(t, target).filter(copy => copy.tool === pinTool);
-  const dir = !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isPluginRow(target) ? target.paths?.[pinTool] : undefined;
+  const dir = !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isRepo(target) && !isPluginRow(target) ? target.paths?.[pinTool] : undefined;
   return (dir ? raw.find(copy => copy.directory === dir) : undefined) ?? raw[0];
 };
 /** Change token for a copy: its hash and real folder when hashed, else the home's readId so an unhashed or plugin copy reloads silently on every new view. */
 const copyToken = (copy?: FileCopy) => (copy?.hash ? `${copy.hash}:${copy.realDirectory ?? ''}` : `read:${state.home?.readId ?? 0}`);
+/** A repo row's token: its commit, which never changes; this computer's base instructions, the home's read, as an unhashed copy's. */
+const repoToken = (target: RepoTarget) => (target.at === 'here' ? copyToken() : target.at);
 /**
  * Whether a row has the file mark (fileButton; the reconcile in tableOf asks it too): a skill with a stored version or a copy,
- * a marketplace skill hit with its path, every agent, a server with an entry in a tool or in Central Knot.
+ * a marketplace skill hit with its path, every agent, a server with an entry in a tool or in Central Knot, every repo row's copy.
  */
 const hasFile = (t: FilePlace, target: FileTarget) => (isCatalogHit(target) ? target.hit.item?.kind === 'skill' && !!target.hit.item.path
-  : !!storedOf(t, target) || fileCopies(t, target).length > 0);
+  : isRepo(target) || !!storedOf(t, target) || fileCopies(t, target).length > 0);
 /**
  * A place's open file against the targets it shows now (`shown`), at each draw: its target, read again where its copy changed
  * (syncOpenFile); none, the file let go, where no target shown is it or it has no file any more.
@@ -144,7 +153,7 @@ export function keepOpenFile(t: FilePlace, shown: readonly FileTarget[]): FileTa
   else t.view.openFile = undefined;
   return t.view.openFile ? target : undefined;
 }
-/** Reloads an open inline file panel when its stored version, found copy, agent's or server's copy, plugin copy, or marketplace copy changes (or its chosen copy disappears; a pinned copy closes instead of falling back). */
+/** Reloads an open inline file panel when its stored version, found copy, agent's or server's copy, plugin copy, marketplace copy or repo row's token changes (or its chosen copy disappears; a pinned copy closes instead of falling back). */
 function syncOpenFile(t: FilePlace, target: FileTarget, open: OpenFile) {
   if (open.pinned) {
     const matched = open.copy && rawCopies(t, target).find(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel);
@@ -154,6 +163,7 @@ function syncOpenFile(t: FilePlace, target: FileTarget, open: OpenFile) {
   }
   const offered = storedOf(t, target), copies = fileCopies(t, target);
   const occ = open.occurrenceId !== undefined ? { occurrenceId: open.occurrenceId } : undefined;
+  if (isRepo(target)) { if (repoToken(target) !== open.token) setFile(t, target, open.file, false, undefined, false, undefined, occ); return; }
   // Its stored text shown (no copy chosen, or none left to show), or a marketplace hit's copy.
   if ((offered && !(open.copy && copies.length)) || isCatalogHit(target)) {
     if (open.copy || (offered ? offered.hash : copyToken()) !== open.token) setFile(t, target, open.file, false, undefined, false, undefined, occ);
@@ -175,6 +185,9 @@ const readDefinition = (key: string, hash: string): Promise<PanelRead | null> =>
 /** A version Central Knot stores (a row's item's: storedOf; a kept one), by the item's kind and key and its hash: an agent's parts, a server's definition, a skill's file. */
 const readStored = (of: PageKind, key: string, hash: string, file: string): Promise<PanelRead | null> => (of === 'agents' ? readDefinition(key, hash)
   : of === 'mcp' ? window.centralKnot.serverStored(key, hash) : window.centralKnot.skillVersionFile(key, hash, file));
+/** A repo row's copy: the repo's at its commit (`file` '': the one it opens first), or this computer's base.md with its folder, none while missing (hash ''). */
+const readRepo = (target: RepoTarget, file: string): Promise<PanelRead | null> => (target.at !== 'here' ? window.centralKnot.repoFile(target.at, target.key, file || undefined)
+  : window.centralKnot.instructionBase().then(base => (base?.hash ? { files: [fileName(base.path)], text: base.text, directory: base.path.slice(0, -fileName(base.path).length - 1) } : null)));
 const keptWho = (tool: HarnessId | readonly HarnessId[]) => (typeof tool === 'string' ? toolName(tool) : andList(tool.map(toolName)));
 /**
  * Which version of Central Knot's text a panel shows, and what it says where its read brings nothing (`nothing`: it came back
@@ -182,7 +195,7 @@ const keptWho = (tool: HarnessId | readonly HarnessId[]) => (typeof tool === 'st
  * was read); a deleted item's last version kept (or, where its read brought nothing, only that it is out of Central Knot); on a `storedOnly`
  * place, Central Knot's version alone; for a plugin's part (skill, agent or server), the plugin and its version when one is shown;
  * for a found item whose copies differ, the copy shown (`shown`: e.g. `Claude Code’s copy`) with nothing about a version;
- * elsewhere, the item's current version. Said by a page's panel's header (`now`: each part
+ * for a repo row, the repo's copy and its commit, or this computer's copy; elsewhere, the item's current version. Said by a page's panel's header (`now`: each part
  * before one of the header's dots, the first after `glyph`, the bin History's delete rows have; `file`: whether it names the file
  * shown), a page's mark's hover (`open`), the text's accessible name, a table's panel's too (`owner`), and the panel where the
  * read brings nothing (`unread`, a tool's copy's too). A kept version's read brings nothing where it was let go (skillstore.ts
@@ -195,6 +208,8 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { versi
   }
   if (isKept(target)) return { now: nothing ? ['out of Central Knot'] : ['out of Central Knot', 'last version kept'], glyph: 'trash-2', file: !nothing, open: 'Open the last version kept', owner: 'Central Knot’s last version kept', unread: 'Central Knot no longer keeps this version.' };
   if (isLeftOut(target)) return { now: [copyName(target.tool)], file: true, open: `Open ${copyName(target.tool)}`, owner: copyName(target.tool), unread: 'Its file couldn’t be read.' };
+  if (isRepo(target)) return target.at === 'here' ? { now: ['this computer’s copy'], file: true, open: 'Open this computer’s copy', owner: 'This computer’s copy', unread: 'Its file couldn’t be read.' }
+    : { now: ['the repo’s copy', target.at.slice(0, 7)], file: true, open: 'Open the repo’s copy', owner: 'The repo’s copy', unread: 'Its file couldn’t be read from the repo.' };
   if (t.storedOnly) return { now: ['Central Knot’s version'], file: true, open: 'Open Central Knot’s version', owner: 'Central Knot’s version', unread: 'Its file couldn’t be read.' };
   if (!isCatalogHit(target) && isPluginRow(target)) return { now: [version ? `${target.plugin} ${version}` : target.plugin], file: true, open: `Open ${target.plugin}’s copy`, owner: `${target.plugin}’s copy`, unread: 'Its file couldn’t be read.' };
   if (isFoundDiffering(target)) return { now: shown ? [shown] : [], file: true, open: shown ? `Open ${shown}` : 'Open copies', owner: shown ?? 'Tool’s copy', unread: 'Its file couldn’t be read.' };
@@ -222,12 +237,12 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
   const first = isAgentRow(target) ? (chosen ? fileName(target.paths![chosen.tool]!) : DEFINITION)
     : isServerRow(target) ? (chosen ? copyName(chosen.tool) : DEFINITION)
     : isPluginPart(target) ? (chosen ? copyName(chosen.tool) : '')
-    : keptDefinition(target) ? DEFINITION : leftOutDefinition(target) ? '' : 'SKILL.md';
+    : keptDefinition(target) ? DEFINITION : leftOutDefinition(target) || isRepo(target) ? '' : 'SKILL.md';
   const file = isAgentRow(target) || isServerRow(target) || isPluginPart(target) || keptDefinition(target) || leftOutDefinition(target) ? first : asked ?? first;
   const sameHolder = !!prev && prev.id === id && prev.copy?.tool === chosen?.tool && prev.copy?.rootLabel === chosen?.rootLabel;
   const sameFile = sameHolder && prev.file === file;
-  const next: OpenFile | undefined = id && (stored || catalog || chosen)
-    ? { id, token: stored ? stored.hash : copyToken(chosen), file,
+  const next: OpenFile | undefined = id && (stored || catalog || chosen || isRepo(target))
+    ? { id, token: stored ? stored.hash : isRepo(target) ? repoToken(target) : copyToken(chosen), file,
       ...(chosen ? { copy: { tool: chosen.tool, ...(chosen.rootLabel !== undefined ? { rootLabel: chosen.rootLabel } : {}) } } : {}),
       ...(pin?.pinned ? { pinned: true } : {}),
       ...(pin?.occurrenceId !== undefined ? { occurrenceId: pin.occurrenceId } : {}),
@@ -239,7 +254,7 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
   if (draw) rerender();
   if (!next && refocus && prev) document.getElementById(t.markOf?.(prev.id) ?? markId(prev.id, prev.occurrenceId))?.focus();
   if (!next) return;
-  const load: Promise<PanelRead | null> = isKept(target) ? readStored(target.of, target.key, target.hash, file)
+  const load: Promise<PanelRead | null> = isRepo(target) ? readRepo(target, file) : isKept(target) ? readStored(target.of, target.key, target.hash, file)
     : stored ? readStored((target as ItemRow).kind, (target as ItemRow).key, stored.hash, file)
     : isCatalogHit(target!) ? window.centralKnot.skillPluginFile({ marketName: catalog!.marketName, plugin: catalog!.plugin, part: catalog!.path!, from: 'marketplace', source: catalog!.source }, file)
     : isLeftOut(target) ? window.centralKnot.joiningFile(target.tool, state.home!.home, target.of, target.key, leftOutDefinition(target) ? undefined : file)
@@ -261,6 +276,8 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
     if (found) next.files = found.files;
     // An agent's footer names the file this read found: the row may still hold its last spelling (a rename in capitals); a left-out copy's agent or server has only that.
     if ((isAgentRow(target) || leftOutDefinition(target)) && found?.directory) next.file = found.files[0]!;
+    // A repo row's first read names the file it opened (gitrepo.ts repoItemFile lists it first).
+    if (isRepo(target) && !file && found) next.file = found.files[0] ?? '';
     if (draw && (prev?.id !== next.id || prev?.occurrenceId !== next.occurrenceId)) t.reveal?.(next.id, next.occurrenceId);
     if (!unchanged) rerender();
   });
@@ -340,7 +357,7 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const lead = isServerRow(target) ? (open.pinned ? (where ? h('span.file-open-lead', {}, where) : null)
     : h('span.file-open-lead', {}, where, where && !chooser ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, chooser ? null : label)) : null;
   // On a table with a chooser, an empty span holds column 1 of .file-open-head's two-column grid so the controls stay right.
-  const shows = isAgentRow(target) || keptDefinition(target) || leftOutDefinition(target) ? label
+  const shows = isAgentRow(target) || keptDefinition(target) || leftOutDefinition(target) || (isRepo(target) && tabs.length < 2) ? label
     : isPluginPart(target) ? (chooser ? (t.named ? null : h('span', {})) : label)
     : isServerRow(target) ? lead
     : h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${name}` }, tabs.map(tab));
@@ -371,7 +388,8 @@ const boxRooms = new Map<string, (box: HTMLElement) => BoxRoom | undefined>();
 
 /**
  * A page's place, its Escape heard on the window: after every listener on the document (a confirmation's on Settings, Profiles
- * and History, and History's Manage question first; on Harnesses, managecard.ts leaves Escape to this panel while it is open).
+ * and History, History's Manage question and the Git repo's Disconnect question first; on Harnesses, managecard.ts leaves Escape
+ * to this panel while it is open).
  */
 export function pagePlace(page: Page, options: Pick<PagePlace, 'foundAndPlugins' | 'storedOnly'> & { boxRoom?: (box: HTMLElement) => BoxRoom | undefined } = {}): PagePlace {
   const { boxRoom, ...placeOptions } = options;
@@ -414,6 +432,11 @@ export function versionFile(place: PagePlace, kind: PageKind, key: string, hash:
 export function leftOutFile(place: PagePlace, of: PartKind, key: string, name: string, tool: HarnessId): FileMark | undefined {
   thisVisit(place);
   return nameMark(place, { kind: 'left-out', of, key, name, tool });
+}
+/** The mark at a Git repo row (repopage.ts rowMark), at its side: the repo's copy at commit `at`, or this computer's base instructions ('here'): RepoTarget. */
+export function repoFile(place: PagePlace, key: string, name: string, at: string, occurrenceId?: string): FileMark | undefined {
+  thisVisit(place);
+  return nameMark(place, { kind: 'repo', key, name, at }, occurrenceId);
 }
 /** The file marks for a result band naming one to four items (matrix.ts outcomeBand): each item's current version, or last kept if deleted. */
 export function bandMark(place: PagePlace, shown = true): Map<string, FileMark> {

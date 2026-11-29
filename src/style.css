@@ -2599,6 +2599,8 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* A long name wraps, and its kind and change follow it rather than stay at the far edge. */
 .repo-row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .repo-row-name { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+/* A row’s mark keeps to the line’s own height, so a marked row is as tall as one without (20 px, as sign-in’s and plugin items’ marks). */
+.repo-row-line > .row-file-btn { width: 20px; height: 20px; align-self: center; }
 .repo-row-meta { display: inline-flex; align-items: baseline; gap: 8px; flex: none; white-space: nowrap; }
 .repo-row-kind { flex: none; font-size: 12px; line-height: 16px; color: var(--ink-faint); }
 .repo-row-note { display: flex; align-items: baseline; gap: 4px; max-width: 76ch; font-size: 12px; line-height: 16px; }
@@ -2622,7 +2624,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .repo-field-head { display: inline-flex; align-items: center; gap: 4px; min-height: 20px; }
 .band-danger #repo-try-again { margin-left: auto; height: 26px; padding: 0 10px; flex: none; color: var(--ink); }
 .repo-row-held .repo-row-name { color: var(--ink-soft); }
-/* A row's open file (repopage.ts localMark) spans the row, under its icon and text. */
+/* A row's open file (repopage.ts rowMark) spans the row, under its icon and text. */
 .repo-row > .details-file-only { grid-column: 1 / -1; min-width: 0; margin-top: 6px; }
 .repo-empty-side { margin: 0; padding: 10px 0; color: var(--ink-soft); }
 .repo-confirm .btn { flex: none; height: 24px; padding: 0 10px; }
@@ -2651,7 +2653,6 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .repo-field-hint { margin-left: 6px; font-weight: 400; color: var(--ink-faint); }
 .repo-connect-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .repo-start .btn { margin-top: 0; }
-.repo-connect-note { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .repo-layout { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 12px; line-height: 18px; }
 .repo-layout dt { color: var(--ink); }
 .repo-layout dd { margin: 0; color: var(--ink-soft); }

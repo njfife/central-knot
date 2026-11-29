@@ -1,8 +1,8 @@
 // A page that names items, as a file panel's place (filepanel.ts pagePlace, itemFile, placePanel): a mark at each of a name's
 // occurrences, with an id of its own, the panel at the one pressed, said to be the current version; two marks with one id refused;
 // a mark only for an item Central Knot holds, unless the page opens found copies too; a deleted item's mark of its own (keptFile)
-// for the last version kept; one file open on the page, forgotten on another home and on another visit; and Escape on the page,
-// after whatever else on it heard that key.
+// for the last version kept; the Git repo's own copy at a commit, or this computer's base instructions (repoFile); one file open
+// on the page, forgotten on another home and on another visit; and Escape on the page, after whatever else on it heard that key.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HarnessId, HomeView } from '../src/types.ts';
@@ -10,6 +10,8 @@ import { findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 // Central Knot's store keeps notes's (h1), guide's (a2) and docs's (s2) current versions, gone's last version (h2), and no longer keeps old's (h3: let go at History's days); a tool's copy reads otherwise.
 // It keeps scout's (an agent's: a1) and tracker's (a server's: s1) last versions too: each read by its key and hash.
+/** This computer's base instructions as instructionBase reads them: undefined while base.md is missing. */
+let baseText: string | undefined = 'Be brief.\n';
 const { dispatch } = installDom({
   skillVersionFile: async (key: string, hash: string, file = 'SKILL.md') => (key === 'notes' && hash === 'h1' ? { files: ['SKILL.md'], text: 'notes, as Central Knot stores it' }
     : key === 'notes' && hash === 'h4' ? { files: ['SKILL.md', 'extra.md'], text: file === 'extra.md' ? 'extra kept file' : 'notes, pi kept version' }
@@ -36,6 +38,10 @@ const { dispatch } = installDom({
     text: key === 'docs' ? '{ "command": "claude-edit" }' : `{ "tool": "${tool}" }`,
   }),
   skillPluginFile: async (spec: { plugin: string; from: string }) => ({ files: ['SKILL.md'], directory: `/plugins/${spec.from}/${spec.plugin}`, text: `${spec.plugin} skill in ${spec.from}.` }),
+  // The Git repo's copy at a commit (only review and docs are in it), and this computer's base instructions (baseText).
+  repoFile: async (commit: string, key: string, file?: string) => (key === 'review' ? { files: ['SKILL.md', 'notes.md'], text: file === 'notes.md' ? 'the repo’s notes' : `review at ${commit.slice(0, 7)}` }
+    : key === 'mcp:docs' ? { files: ['docs.json'], text: '{ "command": "repo-docs" }' } : null),
+  instructionBase: async () => ({ path: '/home/.central-knot/instructions/base.md', text: baseText ?? '', hash: baseText === undefined ? '' : 'b1', tools: [], versions: [], drafters: [] }),
   pluginItemTexts: async (plugin: string, _market: string, kind: string, name: string) => (name === 'missing' ? []
     : kind === 'mcp' ? [{ tool: 'claude-cli', text: `{\n  "command": "${plugin}-claude"\n}` }, { tool: 'codex-cli', text: `{\n  "command": "${plugin}-codex"\n}` }]
     : [{ tool: 'claude-cli', text: `${name} in Claude Code.` }, { tool: 'copilot-cli', text: `${name} in Copilot CLI.` }]),
@@ -43,7 +49,7 @@ const { dispatch } = installDom({
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 await import('../src/settingspage.ts');
 const { setRenderer, state } = await import('../src/app.ts');
-const { bandMark, fileButton, filePanel, itemFile, keptFile, pagePlace, placePanel, versionFile } = await import('../src/filepanel.ts');
+const { bandMark, fileButton, filePanel, itemFile, keptFile, pagePlace, placePanel, repoFile, versionFile } = await import('../src/filepanel.ts');
 
 const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
 const kind = { tools, items: [], library: {}, notices: [], gate: { state: 'open' }, unread: [], problems: [], access: { allowed: true } };
@@ -594,4 +600,38 @@ test('a pinned tool mark opens that tool’s copy with no chooser, resolves befo
   assert.deepEqual([placePanel(settingsLike, [itemFile(settingsLike, 'skills', 'review', 'waiting-codex-cli', true, 'codex-cli')]), settingsLike.view.openFile], [undefined, undefined]);
   const { keepOpenFile } = await import('../src/filepanel.ts');
   assert.deepEqual([keepOpenFile(tablePlace, [rowOf('skills', 'review')!]), tablePlace.view.openFile], [undefined, undefined]);
+});
+
+test('a Git repo row’s mark opens the repo’s copy at the commit shown (tabs for a skill, a label for one file, no path), or this computer’s base instructions with their path, read again at the home’s next read; another commit lets it go', async () => {
+  state.home = homeAt('/tmp/filepanel-repo');
+  const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
+  const drawRepo = (key: string, name: string, at = SHA) => { const mark = repoFile(place, key, name, at, 'in'); return { mark: mark?.mark as unknown as FakeNode, panel: placePanel(place, [mark])?.panel as unknown as FakeNode | undefined }; };
+  const read = async (key: string, name: string, at = SHA) => { drawRepo(key, name, at).mark.click(); await new Promise(resolve => setTimeout(resolve)); return drawRepo(key, name, at).panel; };
+  const shown = (panel?: FakeNode) => [allOf(panel, el => el.classList.contains('file-open-now')).map(textOf), allOf(panel, el => el.classList.contains('file-tab')).map(tab => `${textOf(tab)}${tab.classList.contains('is-active') ? '*' : ''}`),
+    textOf(findNode(panel, el => el.classList.contains('file-open-name'))), textOf(findNode(panel, el => el.tag === 'pre' || el.classList.contains('file-open-state'))), findNode(panel, el => el.classList.contains('path-text'))?.attrs.title ?? '', textOf(findNode(panel, el => el.classList.contains('details-path-show')))];
+  assert.deepEqual([drawRepo('review', 'review').mark.attrs.title, drawRepo('review', 'review').mark.attrs.id], ['Open the repo’s copy', `file-repo-review-${SHA}-in`]);
+  assert.deepEqual(shown(await read('review', 'review')), [['the repo’s copy', 'abcdef0'], ['SKILL.md*', 'notes.md'], '', 'review at abcdef0', '', '']);
+  allOf(drawRepo('review', 'review').panel, el => el.classList.contains('file-tab'))[1]!.click();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual(shown(drawRepo('review', 'review').panel).slice(1, 4), [['SKILL.md', 'notes.md*'], '', 'the repo’s notes']);
+  // The page now shows a later commit: the copy read at the earlier one is let go.
+  assert.equal(drawRepo('review', 'review', 'fedcba9876543210fedcba9876543210fedcba98').panel, undefined);
+  assert.deepEqual(shown(await read('mcp:docs', 'docs')), [['the repo’s copy', 'abcdef0'], [], 'docs.json', '{ "command": "repo-docs" }', '', '']);
+  drawRepo('mcp:docs', 'docs').mark.click();
+  assert.deepEqual(shown(await read('gone', 'gone')).slice(3), ['Its file couldn’t be read from the repo.', '', '']);
+  drawRepo('gone', 'gone').mark.click();
+  const here = await read('instructions:base', 'Base instructions', 'here');
+  assert.deepEqual([drawRepo('instructions:base', 'Base instructions', 'here').mark.attrs.title, ...shown(here)],
+    ['Open this computer’s copy', ['this computer’s copy'], [], 'base.md', 'Be brief.\n', '/home/.central-knot/instructions/base.md', 'Show in folder']);
+  // Edited here, it is read again at the home's next read.
+  baseText = 'Be briefer.\n';
+  state.home = { ...state.home, readId: 2 };
+  drawRepo('instructions:base', 'Base instructions', 'here');
+  await new Promise(resolve => setTimeout(resolve));
+  assert.equal(shown(drawRepo('instructions:base', 'Base instructions', 'here').panel)[3], 'Be briefer.\n');
+  drawRepo('instructions:base', 'Base instructions', 'here').mark.click();
+  baseText = undefined;
+  assert.deepEqual(shown(await read('instructions:base', 'Base instructions', 'here')).slice(3), ['Its file couldn’t be read.', '', '']);
+  drawRepo('instructions:base', 'Base instructions', 'here').mark.click();
+  baseText = 'Be brief.\n';
 });

@@ -1,13 +1,16 @@
 // Git repo page (repopage.ts): per-state (?) card matching drawn buttons, Check again when up to date (in-sight quiet note
 // fading after FADE_MS, joined-check announcement and focus), the not-connected address hover and sign-in/Managed-set words,
-// and which rows' names open this computer's copy under the row.
+// which copy each row's mark opens under the row (this computer's, or the repo's at the commit shown), a file let go on
+// Disconnect, and the shorter words: Push's hover when Pull comes first, a gone branch, removal rows.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ConnectedRepoView, HomeView, RepoChange, RepoView } from '../src/types.ts';
+import type { ConnectedRepoView, FileRead, HomeView, RepoChange, RepoView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
-const api: { repo: (check?: boolean) => Promise<RepoView | null> } = { repo: async () => null };
+const api: { repo: (check?: boolean) => Promise<RepoView | null>; repoFile: (commit: string, key: string, file?: string) => Promise<FileRead | null>; instructionBase: () => Promise<unknown> } = {
+  repo: async () => null, repoFile: async () => null, instructionBase: async () => null,
+};
 const { announcement } = installDom(api as unknown as Record<string, unknown>, { byId: id => findById(rendered, id) ?? null });
 
 const { FADE_MS, setRenderer, state: app } = await import('../src/app.ts');
@@ -43,7 +46,7 @@ const renderRepo = () => {
 };
 const settled = async () => { for (let round = 0; round < 10; round++) await new Promise(done => setImmediate(done)); };
 
-test('not-connected page keeps sign-in under Repo address, moves clone/SSH into its (?) card, trims Connect note, and replaces See what’s Managed', () => {
+test('not-connected page keeps sign-in under Repo address, moves clone/SSH into its (?) card, leaves Connect’s note to its hover, and replaces See what’s Managed', () => {
   forgetRepoPrompts(true);
   repo.view = { connected: false, access: { allowed: true, reason: '' } };
   repo.layoutOpen = true;
@@ -53,8 +56,9 @@ test('not-connected page keeps sign-in under Repo address, moves clone/SSH into 
   assert.equal(url?.attrs['aria-describedby'], 'repo-url-below repo-url-info-card');
   assert.equal(textOf(findById(page, 'repo-url-below')), SIGN_IN_NOTE);
   assert.equal(textOf(findById(page, 'repo-url-info-card')), URL_INFO_CARD);
+  // Connect's hover says what connecting changes; no sentence beside it says it again.
   assert.equal(findById(page, 'repo-connect')?.attrs.title, 'Connecting changes nothing in your tools. You choose when to Pull or Push.');
-  assert.equal(textOf(page.querySelector('.repo-connect-note')), 'Connecting changes nothing in your tools.');
+  assert.equal(page.querySelector('.repo-connect-note'), null);
 
   const fold = textOf(findById(page, 'repo-what-goes-where'));
   assert.ok(fold.includes('skills/<folder>/'));
@@ -65,8 +69,9 @@ test('not-connected page keeps sign-in under Repo address, moves clone/SSH into 
   assert.equal(findById(page, 'repo-see-library'), undefined, 'See what’s Managed link should be gone');
 });
 
-test('a row whose differing copy is this computer’s opens it under the row; rows of the repo’s copy and the base instructions have no mark', () => {
-  // Central Knot here holds review (a skill), GitHub (an MCP server, keyed github) and helper (an agent).
+const SHA = '2222222222222222222222222222222222222222';
+/** A home whose Central Knot holds review (a skill), GitHub (an MCP server, keyed github) and helper (an agent), on the Git repo page. */
+function libraryHome() {
   const kind = (key: string, name: string) => ({ tools: ['claude-cli'], items: [{ key, name, on: true, copies: {}, except: [] }], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' },
     library: { [key]: { key, name, on: true, hash: `h-${key}`, versions: [], except: [], applied: {}, own: {} } } });
   app.home = {
@@ -77,28 +82,93 @@ test('a row whose differing copy is this computer’s opens it under the row; ro
   app.page = 'repo';
   setRenderer(() => { renderRepo(); });
   forgetRepoPrompts(true);
-  repo.view = connected({
-    // Coming in: the repo deleted review (this computer's copy differs); the repo's GitHub and helper are the repo's copies.
-    incoming: [change({ change: 'removed' }), change({ key: 'mcp:GitHub', kind: 'mcp', name: 'GitHub', change: 'changed' }), change({ key: 'agent:helper', kind: 'agent', name: 'helper', change: 'added' })],
-    // Going: this computer's GitHub and helper differ; a removed one and the base instructions are only in the repo.
+}
+const side = (id: string) => findNode(rendered, el => el.attrs['aria-labelledby'] === id);
+const markOf = (row?: FakeNode) => findNode(row, el => el.classList.contains('row-file-btn'));
+const rowAt = (id: string, key: string) => findNode(side(id), el => el.attrs['data-key'] === key);
+/** Each row of a side, by key, with the hover of its mark where it has one. */
+const marked = (id: string) => (side(id)?.querySelectorAll('.repo-row') ?? []).map(row => `${row.attrs['data-key']}${markOf(row) ? ` ▤ ${markOf(row)!.attrs.title}` : ''}`);
+
+test('every row has a mark: where the copy that differs is this computer’s, it opens that copy (the Library’s, or the base instructions here); else the repo’s own, at the commit the page shows', async () => {
+  libraryHome();
+  const asked: unknown[][] = [];
+  api.repoFile = async (...args) => { asked.push(['repo', ...args]); return { files: ['GitHub.json'], text: '{ "command": "in the repo" }' }; };
+  api.instructionBase = async () => { asked.push(['here']); return { path: '/home/.central-knot/instructions/base.md', text: 'Be brief.\n', hash: 'b1' }; };
+  const view = connected({
+    // Coming in: the repo deleted review (this computer's copy differs); the repo's GitHub, helper and base instructions are the repo's copies.
+    incoming: [change({ change: 'removed' }), change({ key: 'mcp:GitHub', kind: 'mcp', name: 'GitHub', change: 'changed' }), change({ key: 'agent:helper', kind: 'agent', name: 'helper', change: 'added' }),
+      change({ key: 'instructions:base', kind: 'base', name: 'Base instructions', change: 'added' })],
+    // Going: this computer's GitHub, helper and base instructions differ; notes, deleted here, is only the repo's.
     outgoing: [change({ key: 'mcp:GitHub', kind: 'mcp', name: 'GitHub', change: 'changed' }), change({ key: 'agent:helper', kind: 'agent', name: 'helper', change: 'added' }),
       change({ key: 'notes', name: 'notes', change: 'removed' }), change({ key: 'instructions:base', kind: 'base', name: 'Base instructions', change: 'changed' })],
-    latest: commit('2222222222222'), pushBlocked: PULL_FIRST,
+    latest: commit(SHA), pushBlocked: PULL_FIRST,
   });
-  const side = (id: string) => findNode(rendered, el => el.attrs['aria-labelledby'] === id);
-  const mark = (row: FakeNode) => findNode(row, el => el.classList.contains('row-file-btn'));
-  const marked = (id: string) => (side(id)?.querySelectorAll('.repo-row') ?? []).map(row => `${row.attrs['data-key']}${mark(row) ? ' ▤' : ''}`);
+  repo.view = view;
   renderRepo();
-  assert.deepEqual([marked('repo-incoming'), marked('repo-outgoing')],
-    [['review ▤', 'mcp:GitHub', 'agent:helper'], ['mcp:GitHub ▤', 'agent:helper ▤', 'notes', 'instructions:base']]);
-  // Pressed, GitHub's mark opens Central Knot's entry inside its own row, which is marked as the row a file is open under.
-  const gitHub = () => findNode(side('repo-outgoing'), el => el.attrs['data-key'] === 'mcp:GitHub')!;
-  mark(gitHub())!.click();
-  assert.deepEqual([gitHub().classList.contains('file-anchored'), textOf(findById(gitHub(), 'file-panel-repo')).includes('GitHub')], [true, true]);
+  const library = 'Open the current version', here = 'Open this computer’s copy', theRepo = 'Open the repo’s copy';
+  assert.deepEqual([marked('repo-incoming'), marked('repo-outgoing')], [
+    [`review ▤ ${library}`, `mcp:GitHub ▤ ${theRepo}`, `agent:helper ▤ ${theRepo}`, `instructions:base ▤ ${theRepo}`],
+    [`mcp:GitHub ▤ ${library}`, `agent:helper ▤ ${library}`, `notes ▤ ${theRepo}`, `instructions:base ▤ ${here}`]]);
+  // Pressed, GitHub's outgoing mark opens Central Knot's entry inside its own row, which is marked as the row a file is open under.
+  markOf(rowAt('repo-outgoing', 'mcp:GitHub'))!.click();
+  assert.deepEqual([rowAt('repo-outgoing', 'mcp:GitHub')!.classList.contains('file-anchored'), textOf(findById(rowAt('repo-outgoing', 'mcp:GitHub'), 'file-panel-repo')).includes('GitHub')], [true, true]);
+  // The incoming one reads the repo's copy at the commit shown, by its key alone; the outgoing base row reads this computer's base.
+  markOf(rowAt('repo-incoming', 'mcp:GitHub'))!.click();
+  await settled();
+  assert.ok(textOf(findById(rowAt('repo-incoming', 'mcp:GitHub'), 'file-panel-repo')).includes('in the repo'));
+  markOf(rowAt('repo-outgoing', 'instructions:base'))!.click();
+  await settled();
+  assert.ok(textOf(findById(rowAt('repo-outgoing', 'instructions:base'), 'file-panel-repo')).includes('Be brief.'));
+  assert.deepEqual(asked, [['repo', SHA, 'mcp:GitHub', undefined], ['here']]);
+  // Before the repo has a commit (an empty repo's first Push) only this computer's copies have marks.
+  repo.view = connected({ latest: undefined, base: undefined, outgoing: [change({ key: 'instructions:base', kind: 'base', name: 'Base instructions', change: 'added' }), change({ key: 'notes', name: 'notes', change: 'removed' })] });
+  renderRepo();
+  assert.deepEqual(marked('repo-outgoing'), [`instructions:base ▤ ${here}`, 'notes']);
   app.home = undefined;
 });
 
-test('connected state (?) card matches the buttons actually drawn in every state, and Check again appears only when up to date', () => {
+test('a file open on the page is let go on Disconnect: connecting again shows the same rows with none open, and a read still out then never reopens it', async () => {
+  libraryHome();
+  let finish: ((read: FileRead) => void) | undefined;
+  api.repoFile = () => new Promise(resolve => { finish = resolve; });
+  const view = connected({ outgoing: [change({ key: 'mcp:GitHub', kind: 'mcp', name: 'GitHub', change: 'changed' })], incoming: [change({ key: 'notes', name: 'notes', change: 'added' })], latest: commit(SHA), pushBlocked: PULL_FIRST });
+  const disconnectThenConnect = () => {
+    repo.view = { connected: false, access: { allowed: true, reason: '' } };
+    renderRepo();
+    repo.view = view;
+    return renderRepo();
+  };
+  repo.view = view;
+  renderRepo();
+  markOf(rowAt('repo-outgoing', 'mcp:GitHub'))!.click();
+  assert.ok(findById(rendered, 'file-panel-repo'), 'open before Disconnect');
+  disconnectThenConnect();
+  assert.deepEqual([findById(rendered, 'file-panel-repo'), markOf(rowAt('repo-outgoing', 'mcp:GitHub'))!.attrs['aria-pressed']], [undefined, 'false']);
+  // The repo's copy, its read still out across Disconnect and Connect.
+  markOf(rowAt('repo-incoming', 'notes'))!.click();
+  disconnectThenConnect();
+  finish!({ files: ['SKILL.md'], text: 'late' });
+  await settled();
+  renderRepo();
+  assert.equal(findById(rendered, 'file-panel-repo'), undefined);
+  app.home = undefined;
+});
+
+test('removal rows say what Pull does; the Pull result, not each row, says History can undo it', () => {
+  libraryHome();
+  repo.view = connected({ latest: commit(SHA), pushBlocked: PULL_FIRST, incoming: [
+    change({ key: 'gone', name: 'gone', change: 'removed' }), change({ key: 'instructions:base', kind: 'base', name: 'Base instructions', change: 'removed' }),
+    change({ key: 'agent:waiting', kind: 'agent', name: 'waiting', change: 'removed', pull: 'waits', sync: 'waits' }),
+    change({ key: 'agent:ready', kind: 'agent', name: 'ready', change: 'removed', sync: 'ready' })] });
+  renderRepo();
+  const note = (key: string) => textOf(rowAt('repo-incoming', key)?.querySelector('.repo-row-note'));
+  assert.deepEqual(['gone', 'instructions:base', 'agent:waiting', 'agent:ready'].map(note), [
+    'Pull deletes it from your tools.', 'Pull empties the base instructions and takes them out of the tools that get them.',
+    'Waits for Automatic sync.', 'Automatic sync is on now: Pull again deletes it from your tools.']);
+  app.home = undefined;
+});
+
+test('connected state (?) card matches the buttons actually drawn in every state, Check again appears only when up to date, a gone branch’s fact is one word, and Push waiting on Pull says why in its hover', () => {
   const cases: { label: string; view: ConnectedRepoView; checking?: boolean; want: RegExp }[] = [
     { label: 'up to date', view: connected(), want: new RegExp(`^${UP_TO_DATE_CARD.replaceAll('.', '\\.')}$`) },
     { label: 'checking from up to date', view: connected(), checking: true, want: /^Asking the repo for its latest commit\. Nothing in your tools or the repo changes\.$/ },
@@ -133,7 +203,12 @@ test('connected state (?) card matches the buttons actually drawn in every state
     assert.equal(Boolean(checkBtn), upToDate, `${label}: Check again visibility`);
 
     if (view.branchGone && !view.held && !view.problem) {
-      assert.ok(!textOf(page.querySelector('.repo-facts')).includes('Push puts it back'), `${label}: Repo’s latest row states only the fact`);
+      const latest = page.querySelector('.repo-facts')?.querySelectorAll('dd')[1];
+      assert.deepEqual([textOf(latest), !!findNode(latest, el => el.classList.contains('tone-warning'))], ['Gone', true], `${label}: Repo’s latest says only Gone, in warning ink`);
+    }
+    // Waiting on Pull, Push's hover says so; no standing sentence under its list does.
+    if (pushBtn && view.pushBlocked) {
+      assert.deepEqual([pushBtn.attrs.title, pushBtn.attrs['aria-describedby'], findById(page, 'repo-outgoing-blocked')], [PULL_FIRST, undefined, undefined], `${label}: Push’s hover`);
     }
     // Card against drawn buttons: never promise an absent Pull, Push or Check again, and name every offered one.
     if (checking) {
