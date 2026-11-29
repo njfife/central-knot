@@ -6968,6 +6968,7 @@ async function sourcesFlow() {
   await a.click('#nav-plugins');
   same('the Plugins page’s title says Plugin marketplaces', await a.text('.page-title'), 'Plugin marketplaces');
   const LINK_CARD = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
+  const ADD_CARD = 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.';
   const SYNC_CARD = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
   const WAIT_CARD = 'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.\nReplace mine: takes the source’s version and keeps yours as a version (with Undo).\nKeep mine: leaves yours current and keeps the source’s as a version (with Undo); waits again only if the source changes further.';
   const EMPTY_CARD = 'A link that skills, agents and MCP servers are read from. Each arrives Off.';
@@ -6992,7 +6993,13 @@ async function sourcesFlow() {
   const lookFilesOpen = () => a.run(`(() => { const d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === true && f?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2 && /SKILL\\.md/.test(f.textContent ?? '') && /references\\/checklist\\.md/.test(f.textContent ?? ''); })()`);
   check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with its branch/commit unfolded and its 8 files folded behind 8 files', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered) && await lookFilesClosed() && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
   same('a look keeps nothing and writes no tool', [record(), existsSync(join(home, roots['claude-cli'], 'deslop'))], [undefined, false]);
-  await shotAt(a, 's3-look-860-light', [860, 560], 'light');
+  same('Look preview says Comes in, Off once with no standing .source-note and wires source-add to its (?) card', [
+    (await a.text('#source-preview .source-name[data-key="deslop"] .source-name-state'))?.trim(),
+    await a.exists('#source-preview .source-note'),
+    await a.run(`document.getElementById('source-add')?.getAttribute('aria-describedby')`),
+  ], ['Comes in, Off', false, 'source-add-info-card']);
+  await shotAt(a, 's4-look-860-light', [860, 560], 'light');
+  await checkCard(a, 'source-add-info', ADD_CARD, 'Look Add info card');
   await a.click('#source-files-toggle-look-skill-deslop');
   check('clicking 8 files in Look expands all 8 filenames', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
   const pressEnter = async () => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); await a.settle(); };
@@ -7026,7 +7033,10 @@ async function sourcesFlow() {
   check('after Add, deslop’s held row has its file mark and no .source-files inventory',
     await a.exists(deslopMark) && !(await a.exists(`${deslopLine} .source-files`)) && !(await a.exists(`${deslopLine} details.fold`)),
     await a.text(deslopLine));
-  await shotAt(a, 's3-rows-860-light', [860, 560], 'light');
+  const iconOffset = await a.run(`(() => { const i = document.querySelector('${deslopLine} .source-name-icon svg')?.getBoundingClientRect(), t = document.querySelector('${deslopLine} .source-name-text')?.getBoundingClientRect(); return i && t ? Math.abs((i.top + i.bottom) / 2 - (t.top + t.bottom) / 2) : null; })()`);
+  check('deslop’s wand icon vertical centre aligns within 2 px of its name on a marked row', iconOffset !== null && iconOffset <= 2, iconOffset);
+  await shotAt(a, 's4-rows-860-light', [860, 560], 'light');
+  await shotAt(a, 's4-rows-1316-dark', [1316, 820], 'dark');
   await sizeTo(a, 860, 560);
   await a.click(deslopMark);
   check('deslop’s mark opens its SKILL.md inside its own line with all 8 file tabs and no standing inventory above, at 860×560',
@@ -7034,9 +7044,9 @@ async function sourcesFlow() {
     && (await a.all(`${deslopLine} #file-panel-sources .file-open-tabs button`, 'e.textContent.trim()')).length === 8
     && !(await a.exists(`${deslopLine} .source-files`)),
     await a.text(deslopLine));
-  await shotAt(a, 's3-file-open-860-light', [860, 560], 'light');
+  await shotAt(a, 's4-file-open-860-light', [860, 560], 'light');
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
-  await shotAt(a, 's3-file-open-1316-dark', [1316, 820], 'dark');
+  await shotAt(a, 's4-file-open-1316-dark', [1316, 820], 'dark');
   await a.press('Escape');
   same('Escape closes deslop’s file and gives the focus back to its mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(deslopMark)}) ?? false`)], [false, true]);
   await fullSize(a);
@@ -7054,7 +7064,7 @@ async function sourcesFlow() {
   const foldedWhere = await a.text(`#source-where-${id} .source-where`) ?? '';
   check('opening the source’s fold shows its branch, folder and commit',
     await a.run(`(() => { const d = document.getElementById('source-where-${id}'), s = document.getElementById('source-where-toggle-${id}'), w = d?.querySelector('.source-where'); return d?.open === true && w?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2; })()`)
-    && /Branch main · its root folder · commit [0-9a-f]{7}/.test(foldedWhere), foldedWhere);
+    && /Branch main · commit [0-9a-f]{7}/.test(foldedWhere), foldedWhere);
   await a.click(`#source-check-${id}`);
   check('Sync this source keeps the opened source fold open through the redraw and says Synced when nothing came in',
     await a.run(`(() => { const d = document.getElementById('source-where-${id}'), s = document.getElementById('source-where-toggle-${id}'), w = d?.querySelector('.source-where'); return d?.open === true && w?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2; })()`)
