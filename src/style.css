@@ -1399,6 +1399,7 @@ span.ins-confirm { margin-top: 0; }
 .signin-table tbody tr:last-child > * { border-bottom: 0; }
 /* A server's name breaks at a hyphen or a space while it fits, or inside an unbroken word wider than its 16% column (inheriting overflow-wrap: anywhere) so neither the word nor its mark widens the column; 2px right padding leaves room for a 10-letter name + mark at 860. */
 .signin-table th.signin-name { width: 16%; padding-right: 2px; }
+/* height: 1px lets .signin-head-box height: 100% fill the header row's actual height so tool names top-align and Check/session pin to the bottom. */
 .signin-table th.signin-head { width: 14%; height: 1px; vertical-align: top; }
 /* Sticky within the scroll area's top padding, which Chromium keeps: at its very top edge, so no row shows above the head. */
 .signin-table thead th { position: sticky; top: calc(-1 * var(--signin-pad-top)); z-index: 1; background: var(--surface); }
@@ -1407,10 +1408,11 @@ span.ins-confirm { margin-top: 0; }
 .signin-table thead th.signin-name { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); vertical-align: bottom; }
 .signin-head-box { display: flex; flex-direction: column; gap: 6px; height: 100%; }
 .signin-head-box > .signin-check, .signin-head-box > .signin-when:last-child { margin-top: auto; }
-/* A tool's name breaks only between its words; its mark goes above it first. */
+/* A tool's name breaks only between its words; its mark sits beside it when wide and stacks uniformly above every name when narrow. */
 .signin-head-box > .signin-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; overflow-wrap: normal; font-weight: 600; color: var(--ink); }
 .signin-head-box > .signin-check { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 4px 8px; }
-.signin-when { font-size: 11.5px; color: var(--ink-soft); }
+.signin-when, .signin-when-slot { font-size: 11.5px; color: var(--ink-soft); }
+.signin-when-slot { visibility: hidden; }
 .signin-server { display: block; font-weight: 600; color: var(--ink); }
 .signin-server .row-file-btn { width: 20px; height: 20px; margin-left: 2px; }
 /* Drop the 1px border so the left accent bar joins the panel row without a gap; 9px (8px + 1px) keeps the row's height unchanged. */
@@ -1433,6 +1435,10 @@ span.ins-confirm { margin-top: 0; }
 .signin-acts .btn { height: auto; max-width: 100%; padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .signin-acts .btn svg { display: none; }
 .signin-command { display: block; margin-top: 2px; font-family: var(--mono); font-size: 11px; line-height: 16px; color: var(--ink); }
+/* Stack every tool mark above its name before any column wraps, so all six tool names share one baseline at 860 (open & rail). */
+@container content (width < 920px) {
+  .signin-head-box > .signin-tool { flex-direction: column; align-items: flex-start; }
+}
 /* Narrow content (860px with the sidebar open): tighten tool cells so "Not checked" stays on one line without widening columns. */
 @container content (width < 760px) {
   .signin-table { font-size: 12px; }

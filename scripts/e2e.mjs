@@ -14293,10 +14293,16 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   // Each theme's picture once its colours have finished changing (the rows' and buttons' transitions).
   const shoot = async name => { if (!shots) return; for (const theme of ['light', 'dark']) { await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300); await a.shot(`mcp-signin-${name}-${theme}`); } };
   const shape = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
-  /** Whether every visible column header tool name shares one top edge (within 1 px). */
+  /** Whether every visible column header tool name text starts on one horizontal line (within 1 px). */
   const namesAligned = () => a.run(`(() => {
-    const tops = [...document.querySelectorAll('.signin-head .signin-tool')].map(el => el.getBoundingClientRect().top);
-    return tops.length > 1 && Math.max(...tops) - Math.min(...tops) <= 1;
+    const tops = [...document.querySelectorAll('.signin-head .signin-tool')].map(el => {
+      const text = [...el.childNodes].find(node => node.nodeType === 3 && node.textContent.trim());
+      if (!text) return NaN;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return range.getClientRects()[0]?.top ?? NaN;
+    });
+    return tops.length > 1 && tops.every(Number.isFinite) && Math.max(...tops) - Math.min(...tops) <= 1;
   })()`);
   /** Whether every visible column header Check button shares one horizontal baseline (within 1 px). */
   const checksAligned = () => a.run(`(() => {
@@ -14488,13 +14494,11 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   // oauth comes to need a sign-in there, and no row moves while he is on the page, the one under the pointer included.
   const kept = tree(join(home, '.central-knot'));
   const rowsBefore = await order(), calendar = await rowIdOf('calendar');
-  const [x, y, headBefore, calInBody] = await a.run(`(() => { const box = document.querySelector('tr[data-row="${calendar}"]').getBoundingClientRect(), head = document.querySelector('.signin-table thead').getBoundingClientRect(), body = document.querySelector('.signin-table tbody').getBoundingClientRect();
-    return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2), head.height, Math.round(box.top - body.top)]; })()`);
+  const [x, y] = await a.run(`(box => [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)])(document.querySelector('tr[data-row="${calendar}"]').getBoundingClientRect())`);
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
-  same('no row moved with the check, the one under the pointer still in its place in the body', [await order(), ...await a.run(`(() => { const head = document.querySelector('.signin-table thead').getBoundingClientRect(), body = document.querySelector('.signin-table tbody').getBoundingClientRect(), box = document.querySelector('tr[data-row="${calendar}"]').getBoundingClientRect();
-    return [Math.abs(Math.round(box.top - body.top) - ${calInBody}) <= 1, document.elementFromPoint(${x}, ${y} + Math.round(head.height - ${headBefore}))?.closest('tr')?.dataset.row]; })()`)], [rowsBefore, true, calendar]);
+  same('no row moved with the check, the one under the pointer still there', [await order(), await a.run(`document.elementFromPoint(${x}, ${y})?.closest('tr')?.dataset.row`)], [rowsBefore, calendar]);
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
   const codexCalls = started().slice(before);
   same('Check runs Codex’s own command once', codexCalls.map(([, tool, , entries, args]) => [tool, entries, args]), [['codex', '0', 'mcp list --json']]);
@@ -14937,7 +14941,8 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size; })(document.querySelector('#signin-when-${tool}').firstChild)`);
   writeFileSync(join(said, 'claude'), outputs.claude.replace('plugin:tracker:issues: http://127.0.0.1:47212/mcp (HTTP) - ! Needs authentication', 'plugin:tracker:issues: http://127.0.0.1:47212/mcp (HTTP) - ✔ Connected'));
   same('before any check the head counts nothing', await a.exists('#signin-needed'), false);
-  if (new Date().getSeconds() > 45) await wait((61 - new Date().getSeconds()) * 1000);
+  // Pin the renderer clock so the checks and oauth's sign-in below land in the exact same minute deterministically.
+  await a.run(`(Real => { const at = Real.now(); window.Date = class extends Real { constructor(...given) { super(...(given.length ? given : [at])); } static now() { return at; } }; })(window.RealDate ??= Date)`);
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
   same('Claude Code checked: one sign-in needed, “At least 1: still to check …” behind its (?); its server it couldn’t reach not counted',
@@ -14976,6 +14981,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     [(await needed())[0], (await codexCell('oauth'))[0], await a.exists(`${byId(await cellId('codex-cli', 'oauth'))} .signin-when`), (await column('claude-cli')).oauth],
     ['1 sign-in needed', 'Signed in', false, 'Needs sign-in']);
   await headShot('one', SMALLEST, 'light');
+  await setBack(0);
   // Pi checked, and OpenCode, whose answer can't be read: still to check. OpenCode's read: every column that can be checked here has
   // answered, and the count is whole, though Copilot CLI's and Antigravity's sign-ins aren't seen and Claude Code couldn't reach down.
   await a.click('#signin-check-pi-cli');

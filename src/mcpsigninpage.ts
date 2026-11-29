@@ -8,8 +8,8 @@
 // under it (signinFiles → filepanel.ts itemFile, filepanel.ts placePanel). What each check
 // and sign-in said lives in app.ts state.mcpSignin for the home it was made in, until
 // Central Knot quits; nothing is stored. The rows keep the places they had when he came to the page (inPlace). The rows, which cells a check holds for, the
-// cells' words, which cells a row has (cellTools), the count, a column's own time, a session-only head, the line, the cards and the
-// commands are mcpsignin.ts's; the controls', `MCP server`, Local, the marks' labels, a check's refusal and the
+// cells' words, which cells a row has (cellTools), the count, a column's own time, the line, the cards and the
+// commands are mcpsignin.ts's; the controls', `MCP server`, `In a session`, Local, the marks' labels, a check's refusal and the
 // empty state are this file's.
 import { pinnedRows, rerender, state } from './app.ts';
 import { brandMark } from './brand.ts';
@@ -111,7 +111,7 @@ function columnHead(tool: HarnessId, does: string | undefined) {
       h('span.signin-tool', {}, brandMark(tool, 14), toolNames[tool]),
       listCommand[tool] ? h('span.signin-check', {},
         button({ size: 'small', label: 'Check', name: `Check: run ${toolNames[tool]}’s own command for its MCP servers`, id: `signin-check-${tool}`, disabled: waitsFor(), attrs: { title: does }, onclick: () => void checkColumns([tool]) }),
-        when ? h('span.signin-when', { id: `signin-when-${tool}` }, when) : null)
+        when ? h('span.signin-when', { id: `signin-when-${tool}` }, when) : h('span.signin-when-slot', { 'aria-hidden': 'true' }, 'Checked 12:00\u00a0PM'))
         : h('span.signin-when', {}, keep('In a session', session ? infoMark(`signin-session-${tool}`, `${toolNames[tool]} sign-in`, session) : null))));
 }
 

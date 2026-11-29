@@ -280,14 +280,20 @@ test('A sign-in’s cell: Stop while it waits, Signed in (omitting a time alread
   assert.deepEqual(says({ signedIn: true }), { words: 'Signed in', when: timeOrDay(at), need: false });
   // Same formatted time as its column's header (ownTime), or as Check all's header when ownTime is deferred to it: omit `when`.
   const today = (minutes: number, seconds = 0) => { const d = new Date(); d.setHours(10, minutes, seconds, 0); return d.toISOString(); };
-  const sameMinute = (all?: string) => {
-    const checks = needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at: today(0, 45), end: { signedIn: true } }]);
+  const sameMinute = (extra: Partial<SigninChecks> = {}) => {
+    const checks: SigninChecks = { ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at: today(0, 45), end: { signedIn: true } }]), ...extra };
     checks.columns['codex-cli']!.at = today(0, 10);
-    if (all) checks.all = all;
     return cellNow(checks, 'codex-cli', oauth, true);
   };
   assert.deepEqual(sameMinute(), { words: 'Signed in', need: false });
-  assert.deepEqual(sameMinute(today(0, 50)), { words: 'Signed in', need: false });
+  assert.deepEqual(sameMinute({ all: today(0, 50) }), { words: 'Signed in', need: false });
+  // When Checking… or a check failure hides this column's header time, keep `when` visible even if the stored time matches.
+  assert.deepEqual(sameMinute({ checking: { tool: 'codex-cli', asked: [] } }), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false });
+  assert.deepEqual(sameMinute({ all: today(0, 50), checking: { tool: 'codex-cli', asked: [] } }), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false });
+  assert.deepEqual(sameMinute({ failed: { 'codex-cli': 'Refused' } }), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false });
+  assert.deepEqual(sameMinute({ all: today(0, 50), failed: { 'codex-cli': 'Refused' } }), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false });
+  // Another tool checking or failing does not hide this column's displayed header time.
+  assert.deepEqual(sameMinute({ checking: { tool: 'claude-cli', asked: [] }, failed: { 'pi-cli': 'Refused' } }), { words: 'Signed in', need: false });
   assert.deepEqual(says({ signedIn: true }, today(5), { all: today(0, 50), columns: { 'codex-cli': { ...needing([oauth]).columns['codex-cli']!, at: today(0, 10) } } }), { words: 'Signed in', when: timeOrDay(today(5)), need: false });
   // What Codex said last is behind a (?) after the words, not a line under it.
   assert.deepEqual(says({ unfinished: 'Error: the server refused the sign-in' }), { words: 'Sign-in didn’t finish', why: 'Error: the server refused the sign-in', ...again });

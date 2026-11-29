@@ -167,9 +167,9 @@ export function grouped(rows: SigninRow[], checks: SigninChecks): SigninRow[] {
 }
 /**
  * The head's count (mcpsigninpage.ts): how many of the cells the page draws (cellTools) need a sign-in now (CellSays need), in
- * words; "At least" while a column whose check can run here (`checkable`) has a cell its check hasn't answered, not checked since
- * or its check failed, those columns said for its (?) (`stillToCheck`); a session-only tool's, one that can't tell or a server it couldn't
- * reach never makes it so. None while no cell needs one.
+ * words; while a column whose check can run here (`checkable`) has a cell its check hasn't answered, not checked since
+ * or its check failed, `stillToCheck` holds "At least N: still to check …" for its (?); a session-only tool's, one that can't tell
+ * or a server it couldn't reach never makes it so. None while no cell needs one.
  */
 export function signinsNeeded(rows: SigninRow[], checks: SigninChecks, checkable: HarnessId[]): { words: string; stillToCheck?: string } | undefined {
   const cells = rows.flatMap(row => cellTools(checks, row).map(tool => ({ tool, row, need: cellNow(checks, tool, row, false).need })));
@@ -421,7 +421,7 @@ function endWords(tool: HarnessId, end: Exclude<SigninEnd, { signedIn: true }>):
 }
 /**
  * A cell as the page shows it, and whether it needs him: a sign-in under way there (Stop); else the newest that ended and still
- * shows there (SigninRun says which: Signed in and its time; else what happened, Try again and the command to copy); else its
+ * shows there (SigninRun says which: Signed in, with its time when not already shown in the head; else what happened, Try again and the command to copy); else its
  * column's answer (cellSays), whose need of a sign-in offers Sign in in place of Copy where `offers`.
  */
 export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean): CellSays {
@@ -439,7 +439,8 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
     return said.command && offers ? { words: said.words, tone: said.tone, act: { label: 'Sign in', runs: said.command }, heed: true, need: true } : said;
   }
   if ('signedIn' in run.end) {
-    const when = timeOrDay(run.at!), head = ownTime(checks, tool) ?? (checks.all && timeOrDay(checks.all));
+    const when = timeOrDay(run.at!), hidden = checks.checking?.tool === tool || !!checks.failed?.[tool];
+    const head = hidden ? undefined : ownTime(checks, tool) ?? (checks.all && timeOrDay(checks.all));
     return { words: SAID['signed-in'], ...(when === head ? {} : { when }), need: false };
   }
   // The port's cell has nothing to copy: its command run in a terminal meets the same port.

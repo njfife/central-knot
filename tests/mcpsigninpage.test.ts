@@ -140,12 +140,24 @@ test('MCP sign-in wraps column heads in .signin-head-box, gives each session-onl
     labelText(findNode(headOf('antigravity-cli'), el => el.classList.contains('signin-when')))], ['In a session', 'In a session']);
   assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')), 'Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
   assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.');
-  // Signed in omits .signin-when when its time matches the column header's time (ownTime, or Check all's time).
+  // Signed in omits .signin-when when its time matches the column header's time (ownTime, or Check all's time),
+  // and keeps .signin-when while Checking… or a check failure replaces the column header time.
   const codexOauth = () => findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'));
   assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [false, 'Signed in']);
   state.mcpSignin.all = today(0, 50);
   page = draw();
   assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [false, 'Signed in']);
+  // Checkable headers with no own time reserve height with an aria-hidden .signin-when-slot.
+  const codexSlot = findNode(headOf('codex-cli'), el => el.classList.contains('signin-when-slot'));
+  assert.deepEqual([!!codexSlot, codexSlot?.attrs['aria-hidden'], !!findNode(headOf('codex-cli'), el => el.classList.contains('signin-when'))], [true, 'true', false]);
+  state.mcpSignin.checking = { tool: 'codex-cli', asked: [] };
+  page = draw();
+  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(0, 45))}`]);
+  state.mcpSignin.checking = undefined;
+  state.mcpSignin.failed = { 'codex-cli': 'Refused' };
+  page = draw();
+  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(0, 45))}`]);
+  delete state.mcpSignin.failed;
   // When the sign-in time differs from the header time, muted .signin-when stays.
   state.mcpSignin.signins![signinKey('codex-cli', oauth.id)].at = today(5);
   page = draw();
