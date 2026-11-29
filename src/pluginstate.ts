@@ -61,6 +61,9 @@ const startNav = (): { source?: string; tab: MarketTab; plugin?: string; find: s
 const runs = new Map<RunPlace, LastRun>();
 const problems = new Map<RunPlace, string>();
 
+/** The single open inline parts fold on the marketplaces list (pluginspage.ts). */
+export interface PluginFold { visit: number; pluginKey: string; partKey?: string }
+
 export const market = {
   /** Marketplaces and what each tool has installed: read when the page opens or the home changes (pagedata.ts). */
   read: pageData<PluginsView>(),
@@ -92,6 +95,8 @@ export const market = {
   addOpen: false,
   /** The one Uninstall… question open, by plugin key and tool (pluginparts.ts uninstallControl), until its Cancel, Escape or confirm. */
   asking: undefined as string | undefined,
+  /** The one inline parts fold open on the marketplaces list, cleared on home/page/marketplace/tab/row changes. */
+  fold: undefined as PluginFold | undefined,
 };
 
 /** Opens or closes one remembered part ("Show more", or a part's file) and redraws. */
@@ -106,7 +111,7 @@ export function resetMarket(): void {
   drop(turn => isPluginClick(turn) || isLineClick(turn));
   viewFor = undefined;
   results = [];
-  resetPageData(market.read); runs.clear(); problems.clear(); market.working = undefined; market.addOpen = false; market.asking = undefined;
+  resetPageData(market.read); runs.clear(); problems.clear(); market.working = undefined; market.addOpen = false; market.asking = undefined; market.fold = undefined;
   market.readmes.clear(); forgetDetails(); market.opened.clear(); market.nav = startNav();
 }
 
@@ -178,27 +183,50 @@ const COMPARE_AT_ONCE = 3;
 // arrow: app.ts, which owns rerender, imports this module, so rerender is not there yet while this one loads.
 const comparing = readInTurn(market.details, COMPARE_AT_ONCE, () => rerender());
 
+/** Reads a plugin's contents into `market.details`, superseding quiet in-flight reads and (when `retryFailed`) retrying prior failures. */
+export function readPluginDetail(source: string, name: string, retryFailed = true): void {
+  const key = pluginKey(source, name), last = market.details.get(key);
+  if (last && (last.reading ? last.quiet : retryFailed && (!last.value || last.value.problem))) market.details.delete(key);
+  readInto(market.details, key, () => api().pluginDetail(source, name).catch(() => null), rerender);
+}
+
+/** Returns the open list fold when still valid for this visit, tab and rendered list; clears it otherwise. */
+export function activeFold(entry?: MarketplaceView): PluginFold | undefined {
+  const fold = market.fold;
+  if (!fold) return undefined;
+  if (fold.visit === app.visit && app.page === 'plugins' && !market.nav.plugin && market.nav.tab === 'plugins'
+    && (!entry || shownPlugins(entry).some(candidate => pluginKey(entry.source, candidate.name) === fold.pluginKey))) return fold;
+  market.fold = undefined;
+  return undefined;
+}
+
+/** Opens or closes one plugin's inline parts fold on the marketplaces list; explicit opens retry failures and supersede quiet reads. */
+export function togglePluginFold(source: string, name: string): void {
+  const key = pluginKey(source, name);
+  if (market.fold?.visit === app.visit && market.fold.pluginKey === key) market.fold = undefined;
+  else { market.fold = { visit: app.visit, pluginKey: key }; readPluginDetail(source, name, true); }
+  rerender();
+}
+
 /** Reads, in the background, what the place on screen shows and hasn't been read yet: a README or a plugin's contents. */
 function readShown(): void {
   const entry = current()?.entry;
   if (!entry) return;
   const source = entry.source;
   const readPlugin = (name: string) => readInto(market.details, pluginKey(source, name), () => api().pluginDetail(source, name).catch(() => null), rerender);
-  if (market.nav.plugin) {
-    // Opening a plugin whose files couldn't be read tries again; only a read that worked is kept.
-    const key = pluginKey(source, market.nav.plugin);
-    // A quiet read of it (below) gives way too: it may have left out files that need fetching.
-    const last = market.details.get(key);
-    if (last && (last.reading ? last.quiet : !last.value || last.value.problem)) market.details.delete(key);
-    readPlugin(market.nav.plugin);
-  }
+  if (market.nav.plugin) readPluginDetail(source, market.nav.plugin, true);
   else if (market.nav.tab === 'about') readInto(market.readmes, source, () => api().marketplaceReadme(source).catch(() => null).then(text => text ?? undefined), rerender);
-  // Plugins kept in other repositories say what they hold once read; the first few rows on screen are read ahead.
-  else for (const plugin of shownPlugins(entry).filter(candidate => !candidate.components && candidate.from).slice(0, REMOTE_READ_AHEAD)) {
-    // Not read by a quiet read (below), whose copy wasn't on disk: this read may fetch it.
-    const last = market.details.get(pluginKey(source, plugin.name));
-    if (last && !last.reading && last.value === null) market.details.delete(pluginKey(source, plugin.name));
-    readPlugin(plugin.name);
+  else {
+    // Reload a still-visible open fold after cache invalidation.
+    const fold = activeFold(entry), openRow = fold && shownPlugins(entry).find(candidate => pluginKey(source, candidate.name) === fold.pluginKey);
+    if (openRow) readPluginDetail(source, openRow.name, false);
+    // Plugins kept in other repositories say what they hold once read; the first few rows on screen are read ahead.
+    for (const plugin of shownPlugins(entry).filter(candidate => !candidate.components && candidate.from).slice(0, REMOTE_READ_AHEAD)) {
+      // Not read by a quiet read (below), whose copy wasn't on disk: this read may fetch it.
+      const last = market.details.get(pluginKey(source, plugin.name));
+      if (last && !last.reading && last.value === null) market.details.delete(pluginKey(source, plugin.name));
+      readPlugin(plugin.name);
+    }
   }
   // Then, while Plugins is open, the files of the plugins some tool has installed, a few at a time and only from disk, so
   // a copy that differs from the marketplace's shows on the list without its page being opened (pluginstatus.copyStale).
@@ -268,9 +296,9 @@ export function shownDetail(key: string): PluginDetail | null | undefined {
  */
 function settleNav(): void {
   const selected = listedMarket(market.nav);
-  if ((market.nav.source || market.nav.marketName) && !selected) { market.nav = startNav(); return; }
+  if ((market.nav.source || market.nav.marketName) && !selected) { market.nav = startNav(); market.fold = undefined; return; }
   const entry = selected ?? market.view?.marketplaces[0];
-  if (!entry) return;
+  if (!entry) { market.fold = undefined; return; }
   const { plugin, category, find } = market.nav;
   const categories = categoriesOf(entry);
   market.nav = {
@@ -279,14 +307,17 @@ function settleNav(): void {
     category: category && categories.length > 1 && categories.includes(category) ? category : undefined,
     find: entry.plugins.length > FIND_FROM ? find : '',
   };
+  activeFold(entry);
 }
 
 /** Moves within the page and reads what the new place shows. */
 export function browse(patch: Partial<typeof market.nav>): void {
   if ('source' in patch || 'tab' in patch || 'plugin' in patch) noteMove();
-  const base = 'source' in patch && patch.source !== current()?.entry.source ? startNav() : market.nav;
+  const changedSource = 'source' in patch && patch.source !== current()?.entry.source;
+  const base = changedSource ? startNav() : market.nav;
   const resetTool = 'plugin' in patch && patch.plugin !== market.nav.plugin && !('hookTool' in patch);
   market.nav = { ...base, ...patch, ...(resetTool ? { hookTool: undefined } : {}) };
+  if (changedSource || market.nav.plugin || market.nav.tab !== 'plugins') market.fold = undefined;
   if (app.page !== 'plugins') { showPage('plugins'); return; }
   clearNotice();
   readShown();
@@ -348,6 +379,7 @@ export const addMarketplace = (source: string) => act('adding', async () => {
   market.addOpen = false;
   if (added && app.page === 'plugins') noteMove();
   market.nav = { ...startNav(), source: added?.source };
+  market.fold = undefined;
   showView(result.view);
   // The outcome first, the name last, so a narrow status bar that shortens the message cuts the name, not the news. What is
   // installed is counted as its row counts it: one a tool has already, the add didn't install.
@@ -368,7 +400,7 @@ export const forgetMarketplace = (source: string) => act('removing', async () =>
   const name = gone ? marketTitle(gone) : undefined;
   const view = await api().forgetMarketplace(source);
   market.readmes.delete(source);
-  if (market.nav.source === source) market.nav = startNav();
+  if (market.nav.source === source) { market.nav = startNav(); market.fold = undefined; }
   showView(view);
   const text = `${name || 'It'} was removed from this list. Tools that added it keep it, and nothing was uninstalled.`;
   tell({ page: 'plugins', item: name || undefined, text, act: { label: 'Add back', id: 'outcome-add-back', run: () => void addMarketplace(source) } });

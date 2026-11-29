@@ -269,8 +269,8 @@ export function checkbox(options: { id: string; checked: boolean; disabled?: boo
     label.length ? h('span.tick-label', {}, ...label) : null);
 }
 
-export function emptyState(glyph: IconName, title: string, body: string | undefined, action?: Node): HTMLElement {
-  return h('div.empty', {}, h('div.empty-tile', {}, icon(glyph)), h('h2.empty-title', {}, title), body && h('p.empty-body', {}, body), action);
+export function emptyState(glyph: IconName, title: Child | Child[], body: string | undefined, action?: Node): HTMLElement {
+  return h('div.empty', {}, h('div.empty-tile', {}, icon(glyph)), h('h2.empty-title', { 'data-info-block': true }, title), body && h('p.empty-body', {}, body), action);
 }
 
 export const eyebrow = (text: string, count?: number) => h('h3.eyebrow', {}, text, count === undefined ? null : h('span.eyebrow-count', {}, String(count)));

@@ -4738,9 +4738,9 @@ async function practiceFlow() {
   })()`);
   same('scrolled at 860×560, the plugin column header pins flush to the top, with no rows showing above it', pinned, { gap: 0, rowUnder: true });
   await a.send('Emulation.clearDeviceMetricsOverride');
-  check('a root-level entry counts only the skills it lists', (await a.text('[data-plugin="starter-skills"]')).includes('1 skill'), await a.text('[data-plugin="starter-skills"]'));
+  check('a root-level entry counts only the skills it lists', await a.run(`(() => { const b = document.querySelector('[data-plugin="starter-skills"] .plugin-row-parts'); return b?.textContent === '1 part' && b?.title === '1 skill'; })()`), await a.text('[data-plugin="starter-skills"]'));
   // Read ahead from its own repository when the network allows: what it holds; otherwise where it comes from.
-  check('a plugin elsewhere says what it holds, that it is reading it, or where it comes from', /From GitHub: github\/copilot-plugins\/plugins\/spark|Reading what it holds…|\d+ skills?/.test(await a.text('[data-plugin="spark"]')), await a.text('[data-plugin="spark"]'));
+  check('a plugin elsewhere says what it holds, that it is reading it, or where it comes from', /From GitHub: github\/copilot-plugins\/plugins\/spark|Reading what it holds…|\d+ parts?/.test(await a.text('[data-plugin="spark"]')), await a.text('[data-plugin="spark"]'));
   same('every tool column shows, none installed', await a.run(`[...document.querySelectorAll('[data-plugin="document-tools"] .cell-button')].map(cell => cell.dataset.state)`), ['absent', 'absent', 'absent']);
   // A tool that goes away while Plugins is open leaves its column on Refresh, and comes back with its folder.
   const codexKept = join(scratch, 'codex-kept');
@@ -8180,7 +8180,13 @@ async function pluginRowsFitFlow() {
     { name: long, source: `./plugins/${long}`, version: '12.10.0-beta.3', category: 'observability', description: 'Dashboards, alerts and traces for the services a team runs, in one place.' },
     { name: nightly, source: `./plugins/${nightly}`, version: buildId, category: 'development', description: 'The latest build of the team’s tools, every night.' },
   ] }));
-  for (const plugin of [long, nightly]) file(market, `plugins/${plugin}/skills/dashboards/SKILL.md`, '---\nname: dashboards\ndescription: Builds a dashboard.\n---\n\nBuild it.\n');
+  const longSkill = ['---', 'name: dashboards', 'description: Builds a dashboard.', '---', '',
+    'Follow these steps to inspect dashboards and traces without leaving Plugin marketplaces:',
+    ...Array.from({ length: 24 }, (_, i) => `${i + 1}. Check endpoint https://dashboards.internal.example.test/services/observability/on-call/panel-${i + 1}-very-long-unbroken-segment-for-wrap-check`),
+  ].join('\n') + '\n';
+  file(market, `plugins/${long}/skills/dashboards/SKILL.md`, longSkill);
+  file(market, `plugins/${long}/skills/alerts/SKILL.md`, '---\nname: alerts\ndescription: Configures on-call alerts.\n---\n\nConfigure alert routing.\n');
+  file(market, `plugins/${nightly}/skills/dashboards/SKILL.md`, '---\nname: dashboards\ndescription: Builds a dashboard.\n---\n\nBuild it.\n');
   file(home, '.claude/plugins/known_marketplaces.json', JSON.stringify({ 'rows-fit': { source: { source: 'directory', path: market }, installLocation: market } }));
   writeClaudeInstall(home, 'rows-fit', gone, '1.0.0', { 'skills/ship/SKILL.md': '---\nname: ship\ndescription: Ships logs.\n---\n\nShip them.\n' });
   const copilotCopy = join(home, '.copilot/installed-plugins/rows-fit', nightly);
@@ -8287,7 +8293,7 @@ async function pluginRowsFitFlow() {
               || /^\\s*·|·\\s*$|·\\s*·/.test(lineEl?.innerText ?? '');
             return {
               about: hasAbout ? okEl('.plugin-row-about', 2) : !row.querySelector('.plugin-row-about'),
-              holds: !hasHolds || okEl('.plugin-row-holds', 2),
+              holds: !hasHolds || okEl('.plugin-row-parts', 2),
               library: !hasLibrary || okEl('.plugin-row-library', 1),
               noOrphanSep: !badSep,
             };
@@ -8301,7 +8307,7 @@ async function pluginRowsFitFlow() {
           const vr = nightlyVer.getBoundingClientRect(), cr = nightlyChip.getBoundingClientRect();
           const chipOnVersionLine = cr.top < vr.bottom - 1 && cr.bottom > vr.top + 1;
           const longAbout = document.querySelector(\`.plugin-row[data-plugin="${long}"] .plugin-row-about\`);
-          const longHolds = document.querySelector(\`.plugin-row[data-plugin="${long}"] .plugin-row-holds\`);
+          const longHolds = document.querySelector(\`.plugin-row[data-plugin="${long}"] .plugin-row-parts\`);
           const aboutRects = (() => { const rg = document.createRange(); rg.selectNodeContents(longAbout); return [...rg.getClientRects()]; })();
           const lastAbout = aboutRects.at(-1), hr = longHolds.getBoundingClientRect();
           const holdsOnLastLine = !!lastAbout && hr.top < lastAbout.bottom + 2 && hr.bottom > lastAbout.top - 2;
@@ -8309,6 +8315,7 @@ async function pluginRowsFitFlow() {
           const lastTwoGap = shorts.length >= 2 ? Math.round(shorts.at(-1).left - shorts.at(-2).right) : null;
           const goneTitle = document.querySelector(\`.plugin-row[data-plugin="${gone}"] .plugin-chip-gone\`)?.title ?? '';
           const suggestedWhole = [...document.querySelectorAll('.market-suggestion-meta')].filter(shown).every(el => el.scrollWidth <= el.clientWidth + 1);
+          const suggestedTooltips = [...document.querySelectorAll('.market-suggestion')].map(el => [el.querySelector('.market-suggestion-name')?.textContent ?? '', el.title ?? '', shown(el.querySelector('.market-suggestion-meta'))]);
           return {
             nameWidth,
             everyLabel: everyHead ? everyHead.getAttribute('aria-label') : null,
@@ -8316,7 +8323,7 @@ async function pluginRowsFitFlow() {
             rows: [
               wholeRow(${JSON.stringify(long)}, true, true, false),
               wholeRow(${JSON.stringify(nightly)}, true, true, true),
-              wholeRow(${JSON.stringify(gone)}, false, false, true),
+              wholeRow(${JSON.stringify(gone)}, false, true, true),
             ],
             oneUpdateLine,
             chipOnVersionLine,
@@ -8324,6 +8331,7 @@ async function pluginRowsFitFlow() {
             lastTwoGap,
             goneTitle,
             suggestedWhole,
+            suggestedTooltips,
           };
         })()`);
         if ([860, 940, 1000, 1190, 1280, 1316, 1728].includes(width)) console.log(`rows-fit 6 tools @ ${width}: nameWidth=${measured.nameWidth}px (${iconOnly ? 'icons' : 'names'}), lastTwoGap=${measured.lastTwoGap}px`);
@@ -8352,6 +8360,10 @@ async function pluginRowsFitFlow() {
           ...(!iconOnly ? { lastTwoGapOk: true } : {}),
           ...(width === 1316 ? { oneUpdateLine: true } : {}),
         });
+        if (width === 860 && measured.suggestedTooltips.length) {
+          check('under 880 px, hidden Suggested metadata still names its tools in the card tooltip',
+            measured.suggestedTooltips.every(([, tip, visible]) => !visible && /^For /.test(tip)), measured.suggestedTooltips);
+        }
         if ([860, 1000, 1280, 1316, 1728, 2560].includes(width)) await a.shot(`rows-fit-6-tools-${width}x${height}`);
       }
     }
@@ -8395,8 +8407,59 @@ async function pluginRowsFitFlow() {
       } else check('with 6 tools at 860×528, Every tool (?) info mark exists', false);
     }
     if (tools === 6) {
+      // MARKET-M2: add-box infoMark visible at 860 (no standing cross-page sentence), inline <N> parts fold with a long file (no horizontal clip, Escape closes file then fold), and name click still opens plugin page.
+      await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
+      await a.click('#open-add-marketplace');
+      same('at 860, the add-box infoMark stays visible outside the narrow-hidden header with no standing cross-page note', await a.run(`(() => {
+        const mark = document.getElementById('market-add-sources-info');
+        const r = mark?.getBoundingClientRect();
+        return { visible: !!mark && mark.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !!r && r.width >= 18 && r.height >= 18, standing: !!document.querySelector('.market-add-note'), cardHasSources: (document.getElementById('market-add-sources-info-card')?.textContent ?? '').includes('Library sources') };
+      })()`), { visible: true, standing: false, cardHasSources: true });
+      await a.shot('m2-rows-860-light');
+      await a.run(`document.getElementById('marketplace-source')?.focus()`);
+      await a.press('Escape');
+      await a.click(`#pparts-0-${long}`);
+      for (let tries = 0; tries < 40 && !(await a.exists(`#pfold-0-${long}-skills-dashboards`)); tries++) await wait(100);
+      await a.click(`#pfold-0-${long}-skills-dashboards`);
+      await wait(80);
+      same('at 860, opening the parts fold and a long SKILL.md stays on the list as a sibling full-width row with no horizontal clip', await a.run(`(() => {
+        const row = document.querySelector('.plugin-row[data-plugin="${long}"]');
+        const panel = row?.nextElementSibling;
+        const table = document.querySelector('.plugin-table').getBoundingClientRect();
+        const pre = document.getElementById('pfold-0-${long}-skills-dashboards-text-0');
+        const pr = pre?.getBoundingClientRect();
+        return {
+          stayedOnList: !document.getElementById('plugin-back'),
+          siblingRow: panel?.id === 'pparts-panel-0-${long}' && panel?.getAttribute('role') === 'row',
+          fullWidth: !!panel && Math.abs(panel.getBoundingClientRect().width - table.width) <= 2,
+          hasLongText: (pre?.textContent ?? '').includes('panel-24-very-long-unbroken-segment-for-wrap-check'),
+          noClip: !!pre && !!pr && pre.scrollWidth <= pre.clientWidth + 1 && pr.right <= table.right + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1,
+        };
+      })()`), { stayedOnList: true, siblingRow: true, fullWidth: true, hasLongText: true, noClip: true });
+      await a.shot('m2-parts-open-860-light');
+      await a.press('Escape');
+      same('first Escape closes only the open part file and restores focus to its toggle button', await a.run(`[!!document.getElementById('pfold-0-${long}-skills-dashboards-text-0'), !!document.getElementById('pparts-panel-0-${long}'), document.activeElement?.id]`),
+        [false, true, `pfold-0-${long}-skills-dashboards`]);
+      await a.press('Escape');
+      same('second Escape closes the fold and restores focus to its disclosure button', await a.run(`[!!document.getElementById('pparts-panel-0-${long}'), document.activeElement?.id]`),
+        [false, `pparts-0-${long}`]);
+      await a.click(`#popen-0-${long}`);
+      for (let tries = 0; tries < 40 && (await a.text('.crumb-here')) !== long; tries++) await wait(100);
+      same('clicking the plugin name still opens the plugin page', await a.text('.crumb-here'), long);
+      await a.click('#plugin-back');
+      for (let tries = 0; tries < 40 && !(await a.exists(`#pparts-0-${long}`)); tries++) await wait(100);
+
       await theme('dark');
-      await sizeTo(a, 1316, 819); await sidebarOpen(true); await parkPointer(); await a.shot('rows-fit-6-tools-1316x819-dark');
+      await sizeTo(a, 1316, 819); await sidebarOpen(true); await parkPointer();
+      await a.shot('rows-fit-6-tools-1316x819-dark');
+      await a.shot('m2-rows-1316-dark');
+      await a.click(`#pparts-0-${long}`);
+      for (let tries = 0; tries < 40 && !(await a.exists(`#pfold-0-${long}-skills-dashboards`)); tries++) await wait(100);
+      await a.click(`#pfold-0-${long}-skills-dashboards`);
+      await wait(80);
+      await a.shot('m2-parts-open-1316-dark');
+      await a.press('Escape');
+      await a.press('Escape');
       await theme('light');
     }
     await fullSize(a);
