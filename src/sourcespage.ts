@@ -13,9 +13,10 @@
 // the same switch as in the Library. Every line and click carries its item's kind (types.ts SourceName `kind`; ids
 // too: source-merge-<id>-skill-<key>), which pluginstatus.ts pageOfPart maps to its page, and whose words (words.ts kindNouns)
 // the line says; a sentence about every source names the kinds a source brings (SourcesView `kinds`). A line whose item Central
-// Knot holds the text of has its file mark beside the name (markOf), which opens that text inside the line (sourcesPage, through
-// filepanel.ts placePanel); one coming in, a different one or another source's has none. Every state a row says
-// is the engine's (types.ts SourceNameState, and that fromSource); this page only words it. The field takes any GitHub or
+// Knot holds the text of has its file mark beside the name (fileMark), which opens Central Knot's own version inside the line
+// (sourcesPage, through filepanel.ts placePanel); one coming in, a different one, another source's or one that can't be read has
+// none. A lone new item's name on Add's band has the same mark (filepanel.ts bandMark, by its `rows`), opening under the band.
+// Every state a row says is the engine's (types.ts SourceNameState, and that fromSource); this page only words it. The field takes any GitHub or
 // GitLab link: a plugin's own folder is a source like any other, with what of it doesn't come said (types.ts NotComing); a
 // marketplace, or a plugin one lists, is no source: where the engine offers it (SourcePreview `toPlugins`: sources.ts
 // handOff), the look's one action is the hand-off button (words.ts toPluginsLabel), the Plugins page's own add (pluginstate.ts
@@ -24,7 +25,7 @@
 import { acting, announce, applyByKind, applyClick, busy, rerender, setHome, showPage, state, tellWritten, type Click, type PageKind } from './app.ts';
 import { button, closeButton, fold, h, icon, infoCardId, infoMark } from './dom.ts';
 import { itemKey, type ItemKind } from './library.ts';
-import { itemFile, keptFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
+import { bandMark, itemFile, keptFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { dayAndTime, groupBy, plural } from './model.ts';
 import { turnedWords, turnTail } from './selection.ts';
 import { linkLabel } from './sourcelink.ts';
@@ -102,7 +103,9 @@ async function settle(result: SourceResult, said: Said | undefined, sourceId?: s
       ends: { clicks: () => previewClicks(made, owner), act: 'If on', id: 'source-turn-made-profile' },
       run: () => void turnItemsOn(made, owner),
     } : undefined;
-    tellWritten({ page: 'sources', text: said.text, band: true, warn: said.warns, ...(said.note ? { note: said.note } : {}), ...(said.undo ? { undo: said.undo } : {}), ...(act ? { act } : {}), ...(open ? { next: open } : {}) }, result.reloads);
+    // A lone new item is named with its row, so its name on the band has its file mark (filepanel.ts bandMark).
+    const lone = made?.length === 1 ? { item: made[0]!.name, rows: [{ kind: pageOfPart[made[0]!.kind], key: made[0]!.key }] } : {};
+    tellWritten({ page: 'sources', text: said.text, band: true, warn: said.warns, ...lone, ...(said.note ? { note: said.note } : {}), ...(said.undo ? { undo: said.undo } : {}), ...(act ? { act } : {}), ...(open ? { next: open } : {}) }, result.reloads);
   } else announce(result.stopped ?? '', true);
 }
 
@@ -367,8 +370,11 @@ const whereAt = ({ folder, folderName }: NonNullable<SourceName['there']>) => (f
 
 // ---------- Pieces ----------
 
-/** This page as a file panel's place (filepanel.ts pagePlace): an item's text, opened at its name, inside that name's line. */
-const sourceFiles = pagePlace('sources');
+/**
+ * This page as a file panel's place (filepanel.ts pagePlace): an item's text, opened at its name, inside that name's line or
+ * under the band. It shows Central Knot's own version (`storedOnly`), never a tool's copy, which may differ from it.
+ */
+const sourceFiles = pagePlace('sources', { storedOnly: true });
 /** The marks drawn in this draw of the page, for its one placePanel (sourcesPage). */
 let marksDrawn: FileMark[] = [];
 /** Lines with no text in Central Knot that is the source's: one coming in, a different one, another source's, one that can't be read. */
@@ -377,7 +383,7 @@ const NO_TEXT: readonly SourceNameState[] = ['make', 'differs', 'another', 'unre
  * The file mark beside an item's name on a line, at that line's occurrence (`at`: its source's id, or 'look'): Central Knot's
  * current version (filepanel.ts itemFile), or for one it deleted the last version kept (keptFile).
  */
-function markOf(kind: ItemKind, key: string, at: string, deleted = false) {
+function fileMark(kind: ItemKind, key: string, at: string, deleted = false) {
   const page = pageOfPart[kind], mark = deleted ? keptFile(sourceFiles, page, key, at) : itemFile(sourceFiles, page, key, at);
   if (mark) marksDrawn.push(mark);
   return mark?.mark ?? null;
@@ -395,7 +401,7 @@ function nameRow(name: SourceName, preview: boolean, at: string, action?: HTMLEl
     h('span.source-name-icon', {}, icon(said.warns ? 'triangle-alert' : name.state === 'nothing' && name.on ? 'circle-check' : 'wand-sparkles', 14, said.warns ? 'tone-warning' : 'tone-muted')),
     h('span.source-name-main', {},
       h('span.source-name-line', {}, h('strong.source-name-text', {}, name.name ?? name.there?.folderName ?? name.key),
-        held ? markOf(name.kind, name.key, at, name.state === 'deleted') : null,
+        held ? fileMark(name.kind, name.key, at, name.state === 'deleted') : null,
         h('span.source-name-where.tone-muted', {}, `${nouns(name.kind).one}, ${name.there ? whereAt(name.there) : 'not in its last read'}`)),
       h('span.source-name-state', { ...(mark ? { 'data-info-block': true } : {}) }, said.text, mark ? [' ', mark] : null, action ? [' ', action] : null),
       filesLine(name.there?.files ?? [])));
@@ -416,7 +422,7 @@ function removedRow(fact: LibraryFacts, kind: ItemKind, locked: boolean, sourceL
   return h('li.source-name', { 'data-key': fact.key, 'data-kind': kind, 'data-state': 'removed' },
     h('span.source-name-icon', {}, icon('triangle-alert', 14, 'tone-warning')),
     h('span.source-name-main', {},
-      h('span.source-name-line', {}, h('strong.source-name-text', {}, fact.name), markOf(kind, fact.key, at),
+      h('span.source-name-line', {}, h('strong.source-name-text', {}, fact.name), fileMark(kind, fact.key, at),
         h('span.source-name-where.tone-muted', {}, `${nouns(kind).one}, not in its last read`)),
       h('span.source-name-state', { title: 'Should this source have it again: unchanged here since, it follows the source again; changed here, it stays as you have it.' },
         'No longer at this source: it is Off, and no longer from it.', ' ', turn)));
@@ -541,13 +547,14 @@ export function sourcesPage(): HTMLElement {
   const allowed = view.access.allowed;
   marksDrawn = [];
   const form = addForm(allowed), rows = view.sources.map(sourceRow);
-  // The one file open, at the mark it was opened at, goes inside that mark's line, marked as History's row is.
-  const file = placePanel(sourceFiles, marksDrawn), line = file?.mark.mark.closest('li');
+  const bandMarks = bandMark(sourceFiles), band = outcomeBand(undefined, false, bandMarks);
+  // The one file open, at the mark it was opened at: inside that mark's line, marked as History's row is; or under the band.
+  const file = placePanel(sourceFiles, [...(band ? bandMarks.values() : []), ...marksDrawn]), line = file?.mark.mark.closest('li');
   if (file && line) { line.classList.add('file-anchored'); line.append(file.panel); }
   return h('div.page.sources-page', {},
     h('div.bands', {}, allowed ? null : h('div.band', { role: 'status' }, icon('eye', 14), h('span.band-text', {}, view.access.reason)),
       view.problem ? h('div.band.band-danger', { role: 'alert' }, icon('circle-alert', 14), h('span.band-text', {}, view.problem)) : null,
-      problemBand(), outcomeBand()),
+      problemBand(), band, file && !line ? file.panel : null),
     h('div.scroll.sources-scroll', { id: 'sources-scroll' },
       form,
       view.sources.length ? h('section.source-list', { 'aria-labelledby': 'source-list-title' },

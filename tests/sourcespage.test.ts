@@ -1,11 +1,13 @@
 // Library sources page (sourcespage.ts): row and band Turn on (matching the Library's click, live state at the press, exact Undo),
 // waiting band and three-line info card, per-row Sync (?), mixed Add/Sync bands, profile-end forecast, mixed-case keys, and each
-// line's file mark (an item Central Knot holds, its text opened inside that line; none on one coming in).
+// line's and the Add band's file mark (Central Knot's own text of an item it holds, opened inside that line or under the band;
+// none on one coming in or one Central Knot has a different item for).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { applyAgents, agentsView, restoreAgent } from '../src/agents.ts';
+import { agentToolFile, agentVersion, applyAgents, agentsView, restoreAgent } from '../src/agents.ts';
 import { readHistory } from '../src/history.ts';
 import { libraryEntry } from '../src/historyactions.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
@@ -47,6 +49,8 @@ const api = {
   refresh: async () => (boxNow ? readBoxHome(boxNow) : state.home),
   applySkills: async (changes: Change[]) => applySkills(boxNow!.context, boxNow!.tools, changes),
   skillVersionFile: async (key: string, hash: string, file: string) => skillVersionFile(boxNow!.context, key, hash, file),
+  agentVersion: async (key: string, hash: string) => agentVersion(boxNow!.context, key, hash),
+  agentFile: async (home: string, key: string, tool: HarnessId) => agentToolFile(boxNow!.context, boxNow!.tools, home, key, tool),
   applyAgents: async (changes: Change[]) => applyAgents(boxNow!.context, boxNow!.tools, changes),
   applyServers: async (changes: Change[]) => applyServers(boxNow!.context, boxNow!.tools, changes),
   setPluginSkill: async (...args: unknown[]) => {
@@ -564,31 +568,58 @@ test('Library switch Undo still turns an item off after sync copies it into anot
   } finally { await box.cleanup(); }
 });
 
-test('A line Central Knot holds the text of has a file mark beside its name, opening that text inside the line; a line coming in has none', async () => {
+test('A line Central Knot holds the text of has a file mark beside its name, opening that text inside the line, as the Add band’s does under the band; a line coming in or differing has none', async () => {
   const repo = await repository(hosts, 'https://github.com/team/marks');
-  await repo.commit({ 'deslop/SKILL.md': skillText('Remove slop.', 'deslop') }, '2026-11-01T10:00:00Z');
+  await repo.commit({ 'deslop/SKILL.md': skillText('Remove slop.', 'deslop'), 'notes/SKILL.md': skillText('The source’s notes.', 'notes') }, '2026-11-01T10:00:00Z');
   const box = await sandbox();
   try {
+    await put(box, 'claude-cli', { 'SKILL.md': skillText('My own notes.', 'notes') }, [], 'notes');
+    await applySkills(box.context, box.tools, [{ key: 'notes', on: true, except: [] }]);
     await openOnBox(box);
     assert.equal(textOf(findById(rendered, 'source-add-title')), 'Add a source', 'the heading does not repeat the field’s label');
-    const line = (state: string) => findNode(rendered, el => el.tag === 'li' && el.dataset.key === 'deslop' && el.dataset.state === state);
-    const markIn = (state: string) => findNode(line(state), el => el.className.split(/\s+/).includes('row-file-btn'));
+    const line = (key: string, state: string) => findNode(rendered, el => el.tag === 'li' && el.dataset.key === key && el.dataset.state === state);
+    const markIn = (key: string, state: string) => findNode(line(key, state), el => el.className.split(/\s+/).includes('row-file-btn'));
     const look = await previewSource(box.context, box.tools, 'https://github.com/team/marks');
     assert.ok('token' in look);
     sources.preview = look;
     draw();
-    assert.ok(line('make'));
-    assert.equal(markIn('make'), undefined, 'Comes in, Off: no text in Central Knot yet, so no mark');
+    assert.ok(line('deslop', 'make') && line('notes', 'differs'));
+    assert.equal(markIn('deslop', 'make'), undefined, 'Comes in, Off: no text in Central Knot yet, so no mark');
+    assert.equal(markIn('notes', 'differs'), undefined, 'Central Knot’s notes is a different one, not the source’s: no mark');
 
     findById(rendered, 'source-add')!.click();
     await flush();
-    assert.ok(markIn('nothing'), 'In Central Knot, Off: its mark beside its name');
-    markIn('nothing')!.click();
+    findById(rendered, 'file-skills-deslop-band')!.click();
     await flush();
-    assert.match(textOf(findById(line('nothing'), 'file-panel-sources')), /Remove slop\./, 'its text opens inside its own line');
+    const bands = findNode(rendered, el => el.className.split(/\s+/).includes('bands'));
+    assert.match(textOf(findById(bands, 'file-panel-sources')), /Remove slop\./, 'the band’s mark beside deslop opens its text under the band');
+    markIn('deslop', 'nothing')!.click();
+    await flush();
+    assert.match(textOf(findById(line('deslop', 'nothing'), 'file-panel-sources')), /Remove slop\./, 'its line’s mark opens it inside that line');
 
     await applySkills(box.context, box.tools, [{ key: 'deslop', on: false, except: [], deleted: true }]);
     await openOnBox(box);
-    assert.ok(markIn('deleted'), 'deleted from Central Knot: its mark opens the last version kept');
+    assert.ok(markIn('deslop', 'deleted'), 'deleted from Central Knot: its mark opens the last version kept');
+  } finally { await box.cleanup(); }
+});
+
+test('A line’s mark opens Central Knot’s own version, not a tool’s copy that differs from it', async () => {
+  const repo = await repository(hosts, 'https://github.com/team/stored');
+  await repo.commit({ 'agents/reviewer.md': kitFiles['agents/reviewer.md'] }, '2026-11-01T10:00:00Z');
+  const box = await sandbox();
+  try {
+    box.tools = ['claude-cli'];
+    const look = await previewSource(box.context, box.tools, 'https://github.com/team/stored');
+    assert.ok('token' in look);
+    await addSource(box.context, box.tools, look.token);
+    await applyAgents(box.context, box.tools, [{ key: 'reviewer', on: true, except: [] }]);
+    const inClaude = join(box.home, '.claude/agents/reviewer.md');
+    await writeFile(inClaude, (await readFile(inClaude, 'utf8')).replace('You review code.', 'You review code, my way.'));
+    await openOnBox(box);
+    findNode(findNode(rendered, el => el.tag === 'li' && el.dataset.key === 'reviewer'), el => el.className.split(/\s+/).includes('row-file-btn'))!.click();
+    await flush();
+    const panel = textOf(findById(rendered, 'file-panel-sources'));
+    assert.match(panel, /You review code\./);
+    assert.doesNotMatch(panel, /my way/, 'Claude Code’s edited copy is not what the source’s line opens');
   } finally { await box.cleanup(); }
 });
