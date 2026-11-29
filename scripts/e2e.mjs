@@ -903,9 +903,9 @@ async function harnessFlow() {
       label: head?.getAttribute('aria-label') ?? null, arrowGap, sameInk,
       inMain: !!(main && head && main !== head && main.contains(head)), nestedButtons: document.querySelectorAll('.harness-cards button button').length, buttons };
   })()`);
-  same('a managed card’s main part is a div and its heading is the link button, first in keyboard order, with the arrow beside the name in its ink, no nested buttons, and Managed (?) on the first managed card',
+  same('a managed card’s main part is a div and its heading is the link button, first in keyboard order, with the arrow beside the name in its ink, no nested buttons, and no (?) beside Managed',
     [cardShape.mainTag, cardShape.headTag, cardShape.headClass, cardShape.label, cardShape.arrowGap, cardShape.sameInk, cardShape.inMain, cardShape.nestedButtons, cardShape.buttons],
-    ['DIV', 'BUTTON', true, 'Claude Code. Open its page.', 8, true, true, 0, ['harness-claude-cli', 'harness-claude-cli-instructions', 'harness-claude-cli-differ-skills', 'manage-claude-cli', 'manage-info']]);
+    ['DIV', 'BUTTON', true, 'Claude Code. Open its page.', 8, true, true, 0, ['harness-claude-cli', 'harness-claude-cli-instructions', 'harness-claude-cli-differ-skills', 'manage-claude-cli']]);
   // Clicking the card's body outside its heading does nothing (both DOM click on counts and real pointer click on the body).
   await a.click('.harness-card:has(#harness-claude-cli) .harness-counts');
   const bodyPoint = await a.run(`(() => {
@@ -1071,15 +1071,18 @@ async function harnessFlow() {
     await pressKeySix('Enter', 'Enter', 13, { text: '\r' });
     const ringClear = await s.run(`(() => { const head = document.getElementById('harness-claude-cli'), st = document.querySelector('#harness-card-claude-cli .harness-card-status'); return { focused: document.activeElement?.id, visible: !!head?.matches(':focus-visible'), gap: Math.round(st.getBoundingClientRect().top - head.getBoundingClientRect().bottom) }; })()`);
     check('keyboard return focuses the heading with room clear of the version line', ringClear.focused === 'harness-claude-cli' && ringClear.visible && ringClear.gap >= 6, ringClear);
-    // Capability dashes show the page's (?) mark in the same ink and measurable hit targets.
+    // Capability dashes show the page's (?) mark in the same ink and measurable hit targets. With every tool managed no other
+    // (?) is on the list, so a plain (?) mark set among the cards gives the page's ink.
     const dashLook = await s.run(`(() => {
-      const manageInk = getComputedStyle(document.getElementById('manage-info')).color;
+      const probe = document.querySelector('.harness-cards').appendChild(Object.assign(document.createElement('button'), { className: 'info-mark' }));
+      const markInk = getComputedStyle(probe).color;
+      probe.remove();
       return ['harness-antigravity-cli-agents-reason', 'harness-pi-cli-plugins-reason'].map(id => {
         const el = document.getElementById(id), r = el?.getBoundingClientRect(), svg = el?.querySelector('svg');
-        return el && r ? [Math.round(r.width) >= 20, Math.round(r.height) >= 20, !!svg, getComputedStyle(el).color === manageInk] : null;
+        return el && r ? [Math.round(r.width) >= 20, Math.round(r.height) >= 20, !!svg, getComputedStyle(el).color === markInk] : null;
       });
     })()`);
-    same('capability dashes carry the (?) mark in Managed (?) ink with measurable targets', dashLook, [[true, true, true, true], [true, true, true, true]]);
+    same('capability dashes carry the (?) mark in the page’s (?) ink with measurable targets', dashLook, [[true, true, true, true], [true, true, true, true]]);
     // Existing instruction filename opens that tool's Instructions tab by click and keyboard; no file yet stays plain.
     same('copilot-instructions.md link names its destination on hover and Pi’s no file yet has no button',
       [await s.run(`document.getElementById('harness-copilot-cli-instructions')?.title ?? null`), await s.exists('#harness-pi-cli-instructions')],
@@ -1797,23 +1800,19 @@ async function manageFlow() {
   })()`);
   same('Manage switches sit in compact footers aligned across the row at 1316×822', footLayout, { allFoot: true, aligned: true });
   await fullSize(a);
-  same('only the first managed card carries Managed (?) with its card text, and no managed card keeps a question or dangling aria-describedby',
+  same('no managed card carries a (?) beside Managed (its switch’s hover says what turning it off does), keeps a question or a dangling aria-describedby',
     await a.run(`(() => {
-      const marks = [...document.querySelectorAll('.harness-manage .info-mark')].map(el => [el.id, el.closest('.harness-manage')?.querySelector('[role="switch"]')?.id]);
-      const card = document.getElementById('manage-info-card')?.textContent ?? '';
+      const marks = [...document.querySelectorAll('.harness-manage .info-mark')].map(el => el.id);
       const lines = [...document.querySelectorAll('.manage-question')].map(el => el.id);
       const dangling = [...document.querySelectorAll('[id^="manage-"][role="switch"]')].filter(sw => { const id = sw.getAttribute('aria-describedby'); return id && !document.getElementById(id); }).map(sw => sw.id);
-      return [marks, card, lines, dangling];
+      return [marks, lines, dangling];
     })()`),
-    [[['manage-info', 'manage-claude-cli']], 'Turning a tool off keeps its copies. Central Knot stops writing to it until you turn it on again.', [], []]);
-  // Turning Claude Code off moves the single Managed (?) to Copilot CLI and gives left-out Claude Code its own (?) card.
+    [[], [], []]);
+  // Turning Claude Code off gives left-out Claude Code its own (?) card; the managed cards still carry none.
   await a.click('#manage-claude-cli');
-  same('first managed card after an unmanaged one carries the one Managed (?), and the left-out card carries its own (?)',
+  same('the left-out card carries its own (?), saying why no rows show, and the managed cards none',
     await a.run(`[...document.querySelectorAll('.harness-manage .info-mark')].map(el => [el.id, el.closest('.harness-manage')?.querySelector('[role="switch"]')?.id, document.getElementById(el.id + '-card')?.textContent ?? ''])`),
-    [
-      ['manage-claude-cli-info', 'manage-claude-cli', 'Central Knot leaves Claude Code out of sync. Its switch asks before managing it again.'],
-      ['manage-info', 'manage-copilot-cli', 'Turning a tool off keeps its copies. Central Knot stops writing to it until you turn it on again.'],
-    ]);
+    [['manage-claude-cli-info', 'manage-claude-cli', 'Central Knot leaves Claude Code out of sync. Its switch asks before managing it again.']]);
   await manageAgain(a, 'claude-cli');
   const codex = () => tree(join(practice, '.codex'));
   const before = codex();
@@ -1834,7 +1833,7 @@ async function manageFlow() {
   const asking = () => waitHistory(a, () => a.run(`!!document.getElementById('manage-codex-cli-confirm') || /couldn’t|no longer/.test(document.getElementById('manage-codex-cli-text')?.textContent ?? '')`));
   await a.click('#manage-codex-cli');
   await asking();
-  const nothingYet = 'Changes no item in Codex. Codex keeps 2 items as its own.';
+  const nothingYet = 'Changes no item in Codex. Codex keeps 1 MCP server and 1 agent as its own.';
   same('pressed, the switch asks in the card, Cancel focused, and turns nothing yet', [
     await a.text('#manage-codex-cli-text'), await a.all('#harness-card-codex-cli .manage-question button', 'e.textContent'), await a.run(`document.activeElement?.id`),
     await a.run(`document.getElementById('manage-codex-cli').getAttribute('aria-checked')`), codex(),
@@ -1877,7 +1876,7 @@ async function manageFlow() {
   await wait(2500);
   await a.click('#manage-codex-cli-confirm');
   await asking();
-  const overwrite = (restore) => `Saves Codex’s copy of standup as a version${restore ? ` (${restore})` : ''}, then replaces it in Codex with Central Knot’s version. Codex keeps 2 other items as its own.`;
+  const overwrite = (restore) => `Saves Codex’s copy of standup as a version${restore ? ` (${restore})` : ''}, then replaces it in Codex with Central Knot’s version. Codex keeps 1 MCP server and 1 agent as its own.`;
   const counted = overwrite('');
   same('Manage Codex after the hand edit turns nothing and asks again with what managing it does now', [
     await a.text('#manage-codex-cli-text'), await a.run(`document.getElementById('manage-codex-cli').getAttribute('aria-checked')`), codex(), await a.run(`document.activeElement?.id`),
@@ -1953,9 +1952,25 @@ async function manageFlow() {
     return [box?.querySelector('.file-open-item')?.textContent, [...box?.querySelectorAll('.file-open-now') ?? []].map(el => el.textContent),
       ...['file-left-out-skills-standup-codex-cli', 'file-skills-standup'].map(id => document.getElementById(id)?.getAttribute('aria-pressed'))]; })()`);
   await sizeTo(a, ...SMALLEST);
-  await a.click('#file-left-out-skills-standup-codex-cli');
+  // The words naming Codex's copy open it as its mark does: a pointer click on "Codex’s" in "Codex’s copy of standup".
+  const copyWords = await a.run(`(() => {
+    const named = document.getElementById('file-left-out-skills-standup-codex-cli')?.closest('.manage-question-named'), words = named?.firstChild;
+    if (!words || words.nodeType !== Node.TEXT_NODE) return null;
+    named.scrollIntoView({ block: 'nearest' });
+    const range = document.createRange(); range.setStart(words, 0); range.setEnd(words, 'Codex’s'.length);
+    const r = range.getBoundingClientRect();
+    return { text: named.textContent, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  })()`);
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await a.send('Input.dispatchMouseEvent', { type, x: copyWords?.x ?? 0, y: copyWords?.y ?? 0, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
   await waitHistory(a, () => a.run(`/Edited in Codex while it was left out/.test(document.querySelector('#file-panel-harnesses pre.content')?.textContent ?? '')`));
-  same('Codex’s copy’s mark opens Codex’s own text in the one panel, headed standup · Codex’s copy, nothing cut off at 860', [await shownNow(), await a.run(CUT_OFF)], [['standup', ['Codex’s copy'], 'true', 'false'], []]);
+  same('a click on the words Codex’s copy of standup opens Codex’s own text in the one panel, as its mark does, headed standup · Codex’s copy, nothing cut off at 860',
+    [copyWords?.text, await shownNow(), await a.run(CUT_OFF)], ['Codex’s copy of standup', ['standup', ['Codex’s copy'], 'true', 'false'], []]);
+  same('at 860 the asking card’s heading stays in sight above the panel it opened, the card 12 px clear of the list’s top edge',
+    await a.run(`(() => {
+      const head = document.querySelector('#harness-card-codex-cli .harness-card-head').getBoundingClientRect(), scroll = document.getElementById('harnesses-scroll').getBoundingClientRect();
+      const card = document.getElementById('harness-card-codex-cli').getBoundingClientRect();
+      return { headTop: head.top >= scroll.top, headBottom: head.bottom <= scroll.bottom, gap: card.top - scroll.top >= 11.5 };
+    })()`), { headTop: true, headBottom: true, gap: true });
   await shotAt(a, 'h4-codex-copy-860-light', SMALLEST, 'light');
   await shotAt(a, 'h4-codex-copy-1316-dark', [1316, 819], 'dark');
   await a.click('#file-skills-standup');
@@ -2100,8 +2115,8 @@ async function manageFlow() {
   await waitHistory(a, () => a.exists('[id^="history-manage-confirm-"]'));
   same('only one Manage-again question stays open at a time on History', (await a.all('.manage-question')).length, 1);
   await a.click('#nav-harnesses');
-  check('with every tool left out, Harnesses omits the unmanaged introduction and has no Managed (?)',
-    !(await a.text('#harnesses-scroll') ?? '').includes('Central Knot manages none of your tools here.') && !(await a.exists('#manage-info')), await a.text('#harnesses-scroll'));
+  check('with every tool left out, Harnesses omits the unmanaged introduction',
+    !(await a.text('#harnesses-scroll') ?? '').includes('Central Knot manages none of your tools here.'), await a.text('#harnesses-scroll'));
   same('with every tool left out, the sidebar holds only the pages that need no tool', await a.all('#nav [id^="nav-"]', 'e.id.slice(4)'), ['overview', 'harnesses', 'sources', 'history', 'sessions', 'repo', 'settings']);
   await a.click('#nav-overview');
   same('its Overview names the tools left out and opens Harnesses', [await a.text('.overview-lead'), await a.exists('#overview-open-harnesses'), await a.exists('#overview-choose-home')],
@@ -8025,21 +8040,21 @@ async function antigravityFlow() {
   const card = await a.text('.harness-card:has(#harness-antigravity-cli)');
   check('Antigravity’s card names its CLI version without Installed ·, and says its agents aren’t handled',
     card.includes('1.5.14') && !card.includes('Installed ·') && card.includes('Central Knot doesn’t handle agents for Antigravity.'), card);
-  same('all six Manage switches keep their tool-named accessible names with no dangling descriptions, and only the first managed card carries Managed (?)',
+  same('all six Manage switches keep their tool-named accessible names with no dangling descriptions, and no managed card carries a (?) beside Managed',
     await a.run(`(() => {
       const expected = [['claude-cli', 'Claude Code'], ['copilot-cli', 'Copilot CLI'], ['codex-cli', 'Codex'], ['pi-cli', 'Pi'], ['opencode-cli', 'OpenCode'], ['antigravity-cli', 'Antigravity']];
       const named = expected.every(([tool, name]) => (document.getElementById('manage-' + tool)?.getAttribute('aria-label') ?? '').includes('Manage ' + name));
       const dangling = [...document.querySelectorAll('[id^="manage-"][role="switch"]')].filter(sw => { const id = sw.getAttribute('aria-describedby'); return id && !document.getElementById(id); }).length;
       const marks = [...document.querySelectorAll('.harness-manage .info-mark')].map(el => el.id);
-      return [named, dangling, marks, document.getElementById('manage-info-card')?.textContent ?? ''];
+      return [named, dangling, marks];
     })()`),
-    [true, 0, ['manage-info'], 'Turning a tool off keeps its copies. Central Knot stops writing to it until you turn it on again.']);
+    [true, 0, []]);
   for (const [w, h] of [SMALLEST, [1316, 819]]) {
     await sizeTo(a, w, h);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
-    await a.click('#manage-info');
-    check(`at ${w}×${h} Managed (?) card opens inside viewport, above the status bar, and clear of its switch`, await a.run(`(() => {
-      const card = document.getElementById('manage-info-card'), sw = document.getElementById('manage-claude-cli');
+    await a.click('#harness-antigravity-cli-agents-reason');
+    check(`at ${w}×${h} the card of Antigravity’s agents dash opens inside viewport, above the status bar, and clear of its mark`, await a.run(`(() => {
+      const card = document.getElementById('harness-antigravity-cli-agents-reason-card'), sw = document.getElementById('harness-antigravity-cli-agents-reason');
       if (!card?.matches(':popover-open') || !sw) return false;
       const r = card.getBoundingClientRect(), s = sw.getBoundingClientRect();
       const statusTop = document.getElementById('status')?.getBoundingClientRect().top ?? innerHeight;

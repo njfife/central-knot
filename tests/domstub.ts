@@ -26,6 +26,7 @@ export interface FakeNode {
   scrollTo: () => void;
   scrollIntoView: (opts?: unknown) => void;
   closest: (selector: string) => FakeNode | null;
+  contains: (other: unknown) => boolean;
   getBoundingClientRect: () => { top: number; bottom: number; height: number };
   click: () => void;
   querySelector: (selector: string) => FakeNode | null;
@@ -127,6 +128,9 @@ export const makeElement = (tag = 'div'): FakeNode => {
         cur = cur.parent;
       }
       return null;
+    },
+    contains(other: unknown) {
+      return findNode(node, el => el === other) !== undefined;
     },
     getBoundingClientRect() {
       return this.rect;
