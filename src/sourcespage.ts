@@ -12,10 +12,10 @@
 // (library.ts REMOVED AT ITS SOURCE, which its kind's view says: types.ts LibraryFacts fromSource) has a line with Turn it on,
 // the same switch as in the Library. Every line and click carries its item's kind (types.ts SourceName `kind`; ids
 // too: source-merge-<id>-skill-<key>), which pluginstatus.ts pageOfPart maps to its page, and whose words (words.ts kindNouns)
-// the line says; a sentence about every source names the kinds a source brings (SourcesView `kinds`). A line whose item Central
-// Knot holds the text of has its file mark beside the name (fileMark), which opens Central Knot's own version inside the line
-// (sourcesPage, through filepanel.ts placePanel); one coming in, a different one, another source's or one that can't be read has
-// none. A lone new item's name on Add's band has the same mark (filepanel.ts bandMark, by its `rows`), opening under the band.
+// the line says; a sentence about every source names the kinds a source brings (SourcesView `kinds`). On a saved row, a line
+// whose item Central Knot holds has its file mark beside the name (fileMark), opening Central Knot's own version inside the
+// line; on a Look card, every readable item gets a Look mark (filepanel.ts lookFile) opening the source's staged copy before
+// Add (sourcesPage, through filepanel.ts placePanel). A lone new item's name on Add's band has the same mark (filepanel.ts bandMark, by its `rows`), opening under the band.
 // Every state a row says is the engine's (types.ts SourceNameState, and that fromSource); this page only words it. The field takes any GitHub or
 // GitLab link: a plugin's own folder is a source like any other, with what of it doesn't come said (types.ts NotComing); a
 // marketplace, or a plugin one lists, is no source: where the engine offers it (SourcePreview `toPlugins`: sources.ts
@@ -25,7 +25,7 @@
 import { acting, announce, applyByKind, applyClick, busy, rerender, setHome, showPage, state, tellWritten, type Click, type PageKind } from './app.ts';
 import { button, closeButton, fold, h, icon, infoCardId, infoMark } from './dom.ts';
 import { itemKey, type ItemKind } from './library.ts';
-import { bandMark, itemFile, keptFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
+import { bandMark, itemFile, keptFile, lookFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import { dayAndTime, groupBy, plural } from './model.ts';
 import { turnedWords, turnTail } from './selection.ts';
 import { linkLabel } from './sourcelink.ts';
@@ -69,9 +69,10 @@ export function forgetSourcePrompts(homeChanged = false): void {
   sources.confirmRemove = undefined;
   sources.openWhere.clear();
   sources.openFileLists.clear();
+  closeLookFile();
   if (homeChanged) { sources.view = undefined; sources.preview = undefined; sources.draft = ''; }
 }
-const clearLookFiles = () => { for (const key of sources.openFileLists) if (key.startsWith('look-')) sources.openFileLists.delete(key); };
+const clearLookFileLists = () => { for (const key of sources.openFileLists) if (key.startsWith('look-')) sources.openFileLists.delete(key); };
 
 /** Reads the sources (no network: each one's last read), and redraws. */
 export async function loadSources(): Promise<void> {
@@ -113,16 +114,22 @@ async function settle(result: SourceResult, said: Said | undefined, sourceId?: s
   } else announce(result.stopped ?? '', true);
 }
 
-const look = () => busy('Reading the link…', async () => {
+const withLookBusy = (message: string, work: () => Promise<void>) => {
+  closeLookFile();
+  lookBusy = true;
+  return busy(message, async () => { try { await work(); } finally { lookBusy = false; } });
+};
+
+const look = () => withLookBusy('Reading the link…', async () => {
   sources.preview = await api().previewSource(sources.draft, state.home!.home);
   sources.problem = undefined;
-  clearLookFiles();
+  clearLookFileLists();
   if (!('token' in sources.preview)) announce(sources.preview.refused, true);
 });
 
-const add = (token: string, link: string, label: string) => busy('Adding the source…', async () => {
+const add = (token: string, link: string, label: string) => withLookBusy('Adding the source…', async () => {
   const result = await api().addSource(token, state.home!.home);
-  if (!result.stopped) { sources.preview = undefined; sources.draft = ''; clearLookFiles(); }
+  if (!result.stopped) { sources.preview = undefined; sources.draft = ''; clearLookFileLists(); }
   const said = whatItDid(result, label);
   await settle(result, { ...said, text: `Added ${label}. ${said.text}` }, undefined, link);
 });
@@ -347,7 +354,7 @@ function stateWords(name: SourceName, preview: boolean): { text: string; warns?:
   }
 }
 
-/** Where a read is: its branch, its folder and its commit, said short. */
+/** Where a read is: its branch, its folder (when not the root) and its commit, said short. */
 const whereWords = (found: SourceFound) => [`Branch ${found.ref}`, found.folder ? `folder ${found.folder}` : '',
   found.commit ? `commit ${found.commit.slice(0, 7)}${found.commitAt ? ` of ${dayAndTime(found.commitAt)}` : ''}` : ''].filter(Boolean).join(' · ');
 
@@ -383,14 +390,24 @@ const whereAt = ({ folder, folderName }: NonNullable<SourceName['there']>) => (f
 const sourceFiles = pagePlace('sources', { storedOnly: true });
 /** The marks drawn in this draw of the page, for its one placePanel (sourcesPage). */
 let marksDrawn: FileMark[] = [];
+/** True while Add or a replacement Look is running, suppressing outgoing Look marks until the run ends. */
+let lookBusy = false;
+/** Closes only an open Look file panel, leaving saved source rows' and band panels untouched. */
+const closeLookFile = () => { if (sourceFiles.occurrenceId === 'look') { setFile(sourceFiles, undefined, undefined, false, undefined, false); sourceFiles.occurrenceId = undefined; } };
 /** Lines with no text in Central Knot that is the source's: one coming in, a different one, another source's, one that can't be read. */
 const NO_TEXT: readonly SourceNameState[] = ['make', 'differs', 'another', 'unreadable'];
 /**
- * The file mark beside an item's name on a line, at that line's occurrence (`at`: its source's id, or 'look'): Central Knot's
- * current version (filepanel.ts itemFile), or for one it deleted the last version kept (keptFile).
+ * The file mark beside an item's name on a saved row (`at`: its source's id): Central Knot's current version (filepanel.ts
+ * itemFile), or for one it deleted the last version kept (keptFile).
  */
 function fileMark(kind: ItemKind, key: string, at: string, deleted = false) {
   const page = pageOfPart[kind], mark = deleted ? keptFile(sourceFiles, page, key, at) : itemFile(sourceFiles, page, key, at);
+  if (mark) marksDrawn.push(mark);
+  return mark?.mark ?? null;
+}
+/** The file mark beside a readable item's name in a Look card, opening the source's staged copy before Add. */
+function lookFileMark(token: string, kind: ItemKind, key: string, name: string) {
+  const mark = lookFile(sourceFiles, token, kind, key, name, 'look');
   if (mark) marksDrawn.push(mark);
   return mark?.mark ?? null;
 }
@@ -399,18 +416,19 @@ function fileMark(kind: ItemKind, key: string, at: string, deleted = false) {
  * One item at a source: its name and file mark, its kind and where it sits there, what it is to the library, its own Add, and
  * (when it has no file mark and more than one file) a fold of its file paths. `at`: where the line is drawn, its source's id or 'look'.
  */
-function nameRow(name: SourceName, preview: boolean, at: string, action?: HTMLElement | null, waitInfoId?: string) {
-  const said = stateWords(name, preview);
-  const held = !NO_TEXT.includes(name.state) && (name.state !== 'leftOut' || name.on !== undefined);
-  const file = held ? fileMark(name.kind, name.key, at, name.state === 'deleted') : null;
+function nameRow(name: SourceName, preview: boolean, at: string, action?: HTMLElement | null, waitInfoId?: string, lookToken?: string) {
+  const said = stateWords(name, preview), called = name.name ?? name.there?.folderName ?? name.key;
+  const held = !preview && !NO_TEXT.includes(name.state) && (name.state !== 'leftOut' || name.on !== undefined);
+  const file = preview ? (name.preview && lookToken && !lookBusy ? lookFileMark(lookToken, name.kind, name.key, called) : null)
+    : held ? fileMark(name.kind, name.key, at, name.state === 'deleted') : null;
   const mark = said.info && waitInfoId ? infoMark(waitInfoId, said.text, said.info) : null;
   return h('li.source-name', { 'data-key': name.key, 'data-kind': name.kind, 'data-state': name.state },
     h('span.source-name-icon', {}, icon(said.warns ? 'triangle-alert' : name.state === 'nothing' && name.on ? 'circle-check' : 'wand-sparkles', 14, said.warns ? 'tone-warning' : 'tone-muted')),
     h('span.source-name-main', {},
-      h('span.source-name-line', {}, h('strong.source-name-text', {}, name.name ?? name.there?.folderName ?? name.key), file,
+      h('span.source-name-line', {}, h('strong.source-name-text', {}, called), file,
         h('span.source-name-where.tone-muted', {}, `${nouns(name.kind).one}, ${name.there ? whereAt(name.there) : 'not in its last read'}`)),
       h('span.source-name-state', { ...(mark ? { 'data-info-block': true } : {}) }, said.text, mark ? [' ', mark] : null, action ? [' ', action] : null),
-      file ? null : filesFold(name.there?.files ?? [], `${at}-${name.kind}-${name.key}`)));
+      file || (preview && name.preview) ? null : filesFold(name.there?.files ?? [], `${at}-${name.kind}-${name.key}`)));
 }
 
 /** Turn it on, on an In Central Knot, Off or removed item's line. */
@@ -455,7 +473,7 @@ function handOffPanel(preview: Extract<SourcePreview, { token: string }>, handed
 
 /** The look's panel: where it read, what Add does with each item, and Add, or why it can't be added. */
 function previewPanel(preview: SourcePreview) {
-  const cancel = button({ variant: 'ghost', size: 'small', label: 'Cancel', id: 'source-cancel', disabled: !!state.busy, onclick: () => { sources.preview = undefined; clearLookFiles(); rerender(); } });
+  const cancel = button({ variant: 'ghost', size: 'small', label: 'Cancel', id: 'source-cancel', disabled: !!state.busy, onclick: () => { sources.preview = undefined; clearLookFileLists(); closeLookFile(); rerender(); } });
   if (!('token' in preview)) return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': 'What the link holds' },
     sayLine('circle-alert', 'tone-danger', preview.refused), h('div.source-preview-actions', {}, cancel));
   if (preview.toPlugins) return handOffPanel(preview, preview.toPlugins, cancel);
@@ -467,12 +485,13 @@ function previewPanel(preview: SourcePreview) {
     preview.refused ? sayLine('circle-alert', 'tone-danger', preview.refused) : null,
     preview.holds === 'plugin' ? sayLine('puzzle', 'tone-muted', `The link holds a plugin: its ${broughtNames()} come in as this source’s, each with a switch of its own, and follow the link as any source’s do.`) : null,
     notComingLine(preview.notComing, 'source-preview-not-coming-info'),
-    preview.names.length ? h('ul.source-names', {}, preview.names.map(name => nameRow(name, true, 'look'))) : null,
+    preview.names.length ? h('ul.source-names', {}, preview.names.map(name => nameRow(name, true, 'look', undefined, undefined, preview.token))) : null,
     h('div.source-preview-actions', { 'data-info-block': true },
-      preview.refused ? null : button({ variant: 'primary', size: 'small', icon: 'plus', label: addLabel, id: 'source-add', disabled: !allowed || acting(),
-        attrs: { 'aria-describedby': infoCardId('source-add-info') }, onclick: () => void add(preview.token, preview.link, label) }),
-      cancel,
-      preview.refused ? null : infoMark('source-add-info', addLabel, ADD_INFO)));
+      preview.refused ? null : h('span.source-sync-wrap', {},
+        button({ variant: 'primary', size: 'small', icon: 'plus', label: addLabel, id: 'source-add', disabled: !allowed || acting(),
+          attrs: { 'aria-describedby': infoCardId('source-add-info') }, onclick: () => void add(preview.token, preview.link, label) }),
+        infoMark('source-add-info', addLabel, ADD_INFO)),
+      cancel));
 }
 
 /** The field and Look. */
