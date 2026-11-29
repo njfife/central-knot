@@ -12,16 +12,17 @@
 import { acting, rerender, state as app, whyKindReadOnly, type Click } from './app.ts';
 import { afterLayout, button, fileBlocks, h, icon, infoMark, toggle as switchToggle, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
+import { itemFile, keptFile, pagePlace, placePanel } from './filepanel.ts';
 import { libraryEntry, librarySentence } from './historyactions.ts';
-import { kindSource } from './itemrow.ts';
+import { kindSource, type ItemRow } from './itemrow.ts';
 import { libraryPages } from './librarypages.ts';
-import { inHarnessDoes, libraryWords, switchDrawn, TOOL_STATE_WORDS, toolSwitch, type ToolSwitch } from './libraryrow.ts';
+import { inHarnessDoes, libraryWords, rowClicks, switchDrawn, TOOL_STATE_WORDS, toolSwitch, type ToolSwitch } from './libraryrow.ts';
 import { groupBy } from './model.ts';
 import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHooksAbout } from './pluginoutcomes.ts';
 import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun, versionNote } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey } from './pluginplan.ts';
-import { DIRECTORY, MARK_WORDS, boxOf, cantSwitchSkill, comparableText, copyOff, itemsAllIn, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, marketplaceVersionNote, NO_SKILL_SWITCH, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, prettyJson, skillOff, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
+import { DIRECTORY, boxOf, cantSwitchSkill, comparableText, copyOff, itemsAllIn, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, NO_SKILL_SWITCH, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, prettyJson, skillOff, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { applyPluginOps, loadPlugins, market, openLink, shownDetail, toggleOpened, usePlugins } from './pluginstate.ts';
 import { pluginLink } from './sourcelink.ts';
@@ -30,7 +31,7 @@ import { canRun, hookCantRunReason, hookRow, hookSourceControls } from './hookso
 import { hookFingerprint, hookLine, hookRunWarn, hookStripHelp, textHookRows, type TextHookRow } from './sessionhooks.ts';
 import { plural } from './model.ts';
 import { andList, coworkWords, sentence, toolNames as names } from './words.ts';
-import { flipInHarness, openKind, rowByKey } from './matrix.ts';
+import { endsOnHover, flipInHarness, openKind, rowByKey } from './matrix.ts';
 
 /** Tools that can take the plugin itself here (or have it): what "In each tool" describes. A tool that can't is left out. */
 const nativeTools = (view: PluginsView, entry: MarketplaceView, plugin: string) =>
@@ -112,7 +113,7 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
     }
     if (mark === 'waits' && !updatesRun()) return 'Waits for automatic updates';
     // A dash (some of its items in) says what its click does: it takes every one out, one switched in by itself too.
-    if (itemsThere(mark, tool)) return `${itemsOnWords(entry, plugin.name, tool, ` in ${names[tool]}`)}.${itemsAllIn(entry, plugin.name, tool) ? '' : ` A click takes all ${entry.items?.[plugin.name]?.of[tool] ?? 0} out.`}`;
+    if (itemsThere(mark, tool)) return `${itemsOnWords(entry, plugin.name, tool)}.${itemsAllIn(entry, plugin.name, tool) ? '' : ` A click takes all ${entry.items?.[plugin.name]?.of[tool] ?? 0} out.`}`;
     const limit = mark === 'absent' || mark === 'missing' ? limitNote(components ? limitsIn(tool, components) : []) : '';
     if (limit) {
       const link = h('button.inline-link.plugin-limit-link', {
@@ -120,11 +121,11 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
         title: `Open In each tool at ${names[tool]}’s limits`,
         onclick: (event: MouseEvent) => openOutcomesFor(pageKey, tool, event.detail === 0),
       }, limit);
-      return MARK_WORDS[mark]
-        ? h('span.plugin-tool-parts', {}, h('span.plugin-tool-part', {}, MARK_WORDS[mark]), h('span.plugin-tool-part', {}, link))
+      return markWords(mark, tool)
+        ? h('span.plugin-tool-parts', {}, h('span.plugin-tool-part', {}, markWords(mark, tool)), h('span.plugin-tool-part', {}, link))
         : link;
     }
-    return MARK_WORDS[mark];
+    return markWords(mark, tool);
   };
   const updates = view.canWrite ? updateOps(view, entry, plugin) : [];
   const notIncluded = whyNotCarried(entry, plugin.name);
@@ -232,15 +233,21 @@ function yourLines(view: PluginsView, entry: MarketplaceView, plugin: PluginView
     yours.some(offered) ? h('span.plugin-tool-state.plugin-tool-why', {}, 'Using the plugin’s keeps yours as a version, and your other tools keep their copies.') : null];
 }
 
+/** A plugin's page as a file panel's place (filepanel.ts pagePlace): each linked or deleted row in Its items opens its file under its row. */
+const pluginFiles = pagePlace('plugins');
+
 /**
  * Its items: in Pi, OpenCode and Antigravity, which take no plugins, the plugin's skills, agents and MCP servers are items of Central Knot's
  * linked to it (pluginlibrary.ts itemsView, from the table the pass carries out). One line each, by kind, its name opening its
- * row, with its state where it isn't plain, or why a name of the plugin's is not brought in. A line linked and On has a place
+ * row (with a file mark beside it for linked and deleted rows), with its state where it isn't plain, or why a name of the plugin's is not brought in. A line linked and On has a place
  * under each of those tools' marks (itemCells): its switch there (itemSwitch), or why there is none (cellWhy).
  */
 function itemsSection(view: PluginsView, entry: MarketplaceView, plugin: PluginView, marketIndex: number) {
   const items = entry.items?.[plugin.name], tools = view.tools.filter(tool => !takesPlugins(tool));
-  if (!items || !tools.length) return null;
+  if (!items || !tools.length) {
+    placePanel(pluginFiles, []);
+    return null;
+  }
   const state = (line: PluginItemLine, cells?: (ToolSwitch | 'kind')[]): string => {
     // A tool with a place on the line says its own state there; else kept out in words, never of a tool that takes no such item.
     const out = cells ? [] : tools.filter(tool => holds(tool, line.kind) && line.except?.includes(tool)).map(tool => names[tool]);
@@ -252,19 +259,27 @@ function itemsSection(view: PluginsView, entry: MarketplaceView, plugin: PluginV
   };
   const linked = (line: PluginItemLine) => line.state !== 'new' && line.state !== 'not-brought' && line.state !== 'deleted';
   const ownClash = (tool: HarnessId, line: PluginItemLine) => !!items.clashes?.some(clash => clash.clash === 'own' && clash.tool === tool && clash.kind === line.kind && clash.key === line.key);
-  const lines = (['skill', 'agent', 'mcp'] as const).flatMap(kind => items.lines.filter(line => line.kind === kind)).map(line => ({ line, cells: itemCells(entry, plugin.name, line, tools) }));
+  const lines = (['skill', 'agent', 'mcp'] as const).flatMap(kind => items.lines.filter(line => line.kind === kind)).map(line => ({
+    line, cells: itemCells(entry, plugin.name, line, tools),
+    file: linked(line) ? itemFile(pluginFiles, pageOfPart[line.kind], line.key) : line.state === 'deleted' ? keptFile(pluginFiles, pageOfPart[line.kind], line.key) : undefined,
+  }));
+  const open = placePanel(pluginFiles, lines.map(row => row.file));
   return h('section.plugin-section.plugin-items-section', { 'aria-label': 'Its items' },
     h('div.plugin-section-head', {}, h('h3', {}, 'Its items')),
     items.problem ? h('p.plugin-muted', {}, `${items.problem} Its items stay as they are.`) : null,
     lines.some(({ cells }) => cells) ? switchHeads(tools) : null,
-    h('ul.plugin-outcome-list.plugin-items-list', {}, lines.map(({ line, cells }) => h(`li.plugin-outcome-row${cells ? '.with-end' : ''}`, { 'data-key': `${line.kind}:${line.key}` },
-      h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, linked(line)
-        ? h('button.inline-link.plugin-part-link', { type: 'button', title: `Open ${line.name} in the Library`, onclick: () => openKind(pageOfPart[line.kind], { key: line.key }) }, h('code.plugin-name', {}, line.name))
-        : h('code.plugin-name', {}, line.name)),
-      h('span.plugin-outcome-what', {}, state(line, cells)),
-      cells ? h('span.skill-switches', {}, tools.map((tool, at) => (cells[at] === 'switch' ? itemSwitch(view, entry, plugin.name, line, tool, marketIndex)
-        : cells[at] === 'own-copy' && ownClash(tool, line) ? useOverOwnCopy(view, entry, plugin.name, line, tool, marketIndex)
-        : cellWhy(line, tool, cells[at]!, cells[at] === 'another-way' ? linkedOn(entry, plugin.name, line)?.row.anotherWay?.[tool] : undefined)))) : null))));
+    h('ul.plugin-outcome-list.plugin-items-list', {}, lines.flatMap(({ line, cells, file }) => {
+      const panel = open && open.mark === file ? open.panel : null;
+      return [h(`li.plugin-outcome-row${cells ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`, { 'data-key': `${line.kind}:${line.key}` },
+        h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, linked(line)
+          ? h('button.inline-link.plugin-part-link', { type: 'button', title: `Open ${line.name} in the Library`, onclick: () => openKind(pageOfPart[line.kind], { key: line.key }) }, h('code.plugin-name', {}, line.name))
+          : h('code.plugin-name', {}, line.name), file?.mark),
+        h('span.plugin-outcome-what', {}, state(line, cells)),
+        cells ? h('span.skill-switches', {}, tools.map((tool, at) => (cells[at] === 'switch' ? itemSwitch(view, entry, plugin.name, line, tool, marketIndex)
+          : cells[at] === 'own-copy' && ownClash(tool, line) ? useOverOwnCopy(view, entry, plugin.name, line, tool, marketIndex)
+          : cellWhy(line, tool, cells[at]!, cells[at] === 'another-way' ? linkedOn(entry, plugin.name, line)?.row : undefined)))) : null),
+        panel ? h('li.plugin-item-file', {}, panel) : null];
+    })));
 }
 
 /** An item's switch in a tool that takes items one by one, on unless kept out as the home its click (matrix.ts flipInHarness) reads has it; where its copy isn't
@@ -275,16 +290,26 @@ function itemSwitch(view: PluginsView, entry: MarketplaceView, plugin: string, l
   const more = now && drawn && !['current', 'kept-out', 'none'].includes(drawn.is) ? libraryPages[kind].say.harnessLine(now.row, now.item, tool, where) : '';
   const label = `${line.name} in ${where}: ${on ? 'on' : 'kept out'}. ${more ? `${more} ` : ''}${inHarnessDoes(where, !on, libraryPages[kind].words.copy)}`;
   const id = `pitem-${marketIndex}-${plugin}-${tool}-${line.kind}-${line.key}`;
+  const flipHere = now && drawn && !cantChange(view, kind) ? { kind, changes: [rowClicks.inHarness(now.row, now.item, tool, !drawn.out)] } : undefined;
   return h('span.skill-switch', { 'data-state': on ? 'on' : 'off', title: more || undefined },
-    switchToggle({ on, label, disabled: cantChange(view, kind) || !drawn, id, onchange: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(entry, plugin, line, tool) }) }),
+    switchToggle({ on, label, disabled: cantChange(view, kind) || !drawn, id, attrs: flipHere ? endsOnHover(label, () => [flipHere]) : undefined,
+      onchange: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(entry, plugin, line, tool) }) }),
     more ? icon('circle-alert', 13, 'skill-switch-lock') : null);
 }
 
-/** Where an item's line has no switch in a tool (itemCells): the tool's own state, or a dash; why on hover (`way`: how it has it another way). */
-function cellWhy(line: PluginItemLine, tool: HarnessId, cell: Exclude<ToolSwitch, 'switch'> | 'kind', way?: string) {
+/** Short reason for an item cell where the tool has it another way; full wording stays in the cell's title. */
+function anotherWayWord(row: ItemRow | undefined, tool: HarnessId): string {
+  const take = row?.takeOver?.[tool]?.kind, way = row?.anotherWay?.[tool];
+  const from = row?.readsFrom?.[tool] ?? (Object.keys(names) as HarnessId[]).find(each => each !== tool && way?.includes(`${names[each]}’s`));
+  return from ? `Via ${names[from]}` : take === 'shared' || way?.includes('.agents/skills') ? 'Shared copy'
+    : take === 'link' || way?.includes('through a link') ? 'Via link' : TOOL_STATE_WORDS['another-way'];
+}
+
+/** Where an item's line has no switch in a tool (itemCells): the tool's own state, or a dash; why on hover. */
+function cellWhy(line: PluginItemLine, tool: HarnessId, cell: Exclude<ToolSwitch, 'switch'> | 'kind', row?: ItemRow) {
   const where = names[tool], why = { 'own-copy': `${where} has its own copy of ${line.name}, which stays as it is.`, 'switched-off': `${where}’s own settings keep ${line.name} off.`,
-    'another-way': way ?? `${where} has ${line.name} another way.`, kind: `${where} takes no ${partWords[line.kind][1]}.`, cannot: `${where} can’t take ${line.name}.`, none: `${line.name} isn’t in Central Knot.` }[cell];
-  const word = cell === 'switched-off' ? `Off in ${where}’s settings` : cell === 'own-copy' || cell === 'another-way' ? TOOL_STATE_WORDS[cell] : '–';
+    'another-way': row?.anotherWay?.[tool] ?? `${where} has ${line.name} another way.`, kind: `${where} takes no ${partWords[line.kind][1]}.`, cannot: `${where} can’t take ${line.name}.`, none: `${line.name} isn’t in Central Knot.` }[cell];
+  const word = cell === 'switched-off' ? `Off in ${where}’s settings` : cell === 'another-way' ? anotherWayWord(row, tool) : cell === 'own-copy' ? TOOL_STATE_WORDS[cell] : '–';
   return h('span.skill-switch.item-cell-why', { title: why, 'aria-label': why, 'data-cell': cell }, word);
 }
 
@@ -586,9 +611,13 @@ function contentsBlock(view: PluginsView, entry: MarketplaceView, marketIndex: n
 let shownFolds: { key: string; folds: Partial<Record<'outcomes' | 'readme', boolean>> } | undefined;
 let drawnPlugin: string | undefined;
 
-/** After each draw of the page (renderer.ts renderWindow): fold state lives only while that plugin's page is drawn. */
+/** After each draw of the page (renderer.ts renderWindow): fold state and open item file live only while that plugin's page is drawn. */
 export function afterPluginPageDrawn(): void {
-  if (drawnPlugin !== shownFolds?.key) { shownFolds = undefined; clearTimeout(outcomeFlashTimer); }
+  if (drawnPlugin !== shownFolds?.key) {
+    shownFolds = undefined;
+    clearTimeout(outcomeFlashTimer);
+    placePanel(pluginFiles, []);
+  }
   drawnPlugin = undefined;
 }
 
