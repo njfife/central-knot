@@ -40,7 +40,7 @@ import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHIN
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type CantSay, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
-import { noteMove, acting, applyByKind, askFlash, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
+import { noteMove, acting, applyByKind, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
 import { afterLayout, button, cardPlace, closeButton, emptyState, fileBlocks, findInput, fold, h, icon, infoMark, middle, pathText, toggle, whyOff, withToolCount, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
@@ -1257,17 +1257,17 @@ export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTML
   return disclosure;
 }
 
-/** Distinct item names an outcome holds, longest first, and the first unquoted whole-word hit in `text` (outcomeBand, filepanel.ts bandMark). */
-export function bandNames(outcome: Pick<Outcome, 'item' | 'items' | 'text'>, text = outcome.text): { names: string[]; first?: { name: string; at: number } } {
+/** Unquoted whole-word hits of an outcome's item names in `text`, longest name first at each spot (outcomeBand, filepanel.ts bandMark). */
+export function bandNames(outcome: Pick<Outcome, 'item' | 'items' | 'text'>, text = outcome.text): { name: string; at: number }[] {
   // Item names are tokens in result text too, so "files" does not read as a word; quoted text (a commit's subject, say) is shown as written.
   const names = [...new Set([...(outcome.item ? [outcome.item] : []), ...(outcome.items ?? [])])].filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!names.length) return [];
   const quoted = (at: number) => {
     const open = text.lastIndexOf('“', at);
     return open >= 0 && text.indexOf('”', open) > at;
   };
-  const firstOutside = (name: string) => [...text.matchAll(new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'))].map(match => match.index!).find(at => !quoted(at)) ?? -1;
-  const first = names.map(name => ({ name, at: firstOutside(name) })).filter(hit => hit.at >= 0).sort((a, b) => a.at - b.at)[0];
-  return { names, first };
+  const pattern = new RegExp(`(?<![\\w-])(?:${names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\w-])`, 'g');
+  return [...text.matchAll(pattern)].filter(match => !quoted(match.index!)).map(match => ({ name: match[0], at: match.index! }));
 }
 
 /**
@@ -1277,36 +1277,39 @@ export function bandNames(outcome: Pick<Outcome, 'item' | 'items' | 'text'>, tex
  * acted on was (noticeLines), whatever the page shows; unmarked so the status bar says it too (app.ts paintStatusMessage), with no
  * ×, its actions only while it is the last result.
  */
-export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: HTMLElement): HTMLElement | null {
+export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Map<string, { mark: HTMLElement }>): HTMLElement | null {
   const outcome = cardResult ?? state.outcome;
   if (!outcome || (!cardResult && !outcomeShown(outcome, useTableShown())) || saidInStatusBar(outcome)) return null;
   const text: (string | Node)[] = [];
-  let rest = omitProfile && outcome.profileLine ? outcome.text.slice(0, -outcome.profileLine.length).trimEnd() : outcome.text;
-  let marked = false;
-  while (rest) {
-    const hit = bandNames(outcome, rest).first;
-    if (!hit) { text.push(rest); break; }
-    const after = rest.slice(hit.at + hit.name.length);
+  const raw = omitProfile && outcome.profileLine ? outcome.text.slice(0, -outcome.profileLine.length).trimEnd() : outcome.text;
+  const marked = new Set<string>();
+  let cursor = 0;
+  for (const hit of bandNames(outcome, raw)) {
+    if (hit.at < cursor) continue;
+    const end = hit.at + hit.name.length;
     const bold = h('strong.item-name', {}, hit.name);
-    const punct = mark && !marked ? /^[,.;:]/.exec(after)?.[0] ?? '' : '';
-    text.push(rest.slice(0, hit.at), mark && !marked ? h('span.band-name-mark', {}, bold, mark, punct) : bold);
-    if (mark && !marked) marked = true;
-    rest = after.slice(punct.length);
+    const glyph = !marked.has(hit.name) ? mark?.get(hit.name)?.mark : undefined;
+    const punct = glyph ? /^[,.;:]/.exec(raw.slice(end))?.[0] ?? '' : '';
+    text.push(raw.slice(cursor, hit.at), glyph ? h('span.band-name-mark', {}, bold, glyph, punct) : bold);
+    if (glyph) marked.add(hit.name);
+    cursor = end + punct.length;
   }
+  if (cursor < raw.length) text.push(raw.slice(cursor));
   // In the header its reasons are its problem lines (listResult); in a band, each is a line of its own under it.
   const reasons = resultInHeader() ? [] : (outcome.reasons ?? []).flatMap(reason => [' ', h('span.band-reason', {}, typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]])]);
   // Two buttons take their own line under the words in a narrow window (style.css), so the sentence is never squeezed.
-  const actBtn = outcome.act ? button({
-    variant: 'outline', size: 'small', label: outcome.act.label, id: outcome.act.id,
-    disabled: outcome.act.whyOff?.() ?? acting(),
+  const act = outcome.choices ? choiceUndoAct(outcome.choices) : outcome.act;
+  const actBtn = act ? button({
+    variant: 'outline', size: 'small', label: act.label, id: act.id,
+    disabled: act.whyOff?.() ?? acting(),
     attrs: {
-      ...(outcome.act.title ? { title: outcome.act.title } : {}),
-      ...(outcome.act.ends ? endsOnHover(outcome.act.title ?? outcome.act.label, outcome.act.ends.clicks) : {}),
+      ...(act.title ? { title: act.title } : {}),
+      ...(act.ends ? endsOnHover(act.title ?? act.label, act.ends.clicks) : {}),
     },
-    onclick: (event: Event) => { event.stopPropagation(); outcome.act!.run(); },
+    onclick: (event: Event) => { event.stopPropagation(); act.run(); },
   }) : null;
-  const actEnds = outcome.act?.ends ? endsMark(endsOf(outcome.act.ends.clicks()), outcome.act.ends.act, outcome.act.ends.id, 'band') : null;
-  return h(`div.band.band-done${outcome.next || (outcome.act && outcome.undo) ? '.band-two' : ''}`, { role: 'status', 'data-outcome': cardResult ? undefined : outcome.kind ?? '' }, outcome.warn ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'), h('span.band-text', {}, ...text,
+  const actEnds = act?.ends ? endsMark(endsOf(act.ends.clicks()), act.ends.act, act.ends.id, 'band') : null;
+  return h(`div.band.band-done${outcome.next || (act && outcome.undo) ? '.band-two' : ''}`, { role: 'status', 'data-outcome': cardResult ? undefined : outcome.kind ?? '' }, outcome.warn ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'), h('span.band-text', {}, ...text,
     // The space before the note sits outside it, so a note kept whole on its line never carries the last word with it.
     outcome.note ? [' ', outcome.note === 'History'
       ? h('button.inline-link', { type: 'button', id: 'outcome-note-history', onclick: (event: Event) => { event.stopPropagation(); showPage('history'); } }, 'History')
@@ -1314,7 +1317,7 @@ export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: HT
     outcome === state.outcome && h('span.band-actions', {},
       outcome.undo ? button({ variant: 'outline', size: 'small', label: outcome.undo.label, id: 'outcome-undo', disabled: acting(), onclick: (event: Event) => { event.stopPropagation(); void restoreEvent(outcome.undo!.id); } }) : null,
       actEnds ? h(`span.band-act-stop${outcome.next ? '.band-act-sep' : ''}`, {}, actBtn, actEnds) : actBtn,
-      !outcome.act && !outcome.undo && outcome.history ? smallAction(outcome.refused ? 'History' : 'Undo in History', 'outcome-history', () => showPage('history')) : null,
+      !act && !outcome.undo && outcome.history ? smallAction(outcome.refused ? 'History' : 'Undo in History', 'outcome-history', () => showPage('history')) : null,
       outcome.next ? button({ variant: 'outline', size: 'small', label: outcome.next.label, id: outcome.next.id, attrs: outcome.next.title ? { title: outcome.next.title } : undefined, onclick: (event: Event) => { event.stopPropagation(); outcome.next!.run(); } }) : null),
     cardResult ? null : closeButton(closeResult, { id: 'outcome-dismiss' }),
     outcome === state.outcome && !resultInHeader() && outcome.reloads ? reloadLines(reloadAdvice(outcome.reloads, toolWays()), outcome) : null);
@@ -1454,7 +1457,7 @@ export const backgroundProblems = () => standingBackgroundProblems().filter(({ p
 /**
  * What went wrong, under a result in the header (renderer.ts resultHere): its first line, on the header's second line, then
  * Show all; shown whole (`of`, their result: app.ts state.shownWhole), every line whole. A line given in parts is what leads it,
- * its item's name (`.item-name`), then what happened to it (the last part): folded, only the name gives way (style.css).
+ * its item's name (`.item-name`), then what happened to it (the last part): folded, the name stays whole and what follows gives way first (style.css).
  */
 export function problemLines(lines: (Child | Child[])[], of: typeof state.shownWhole, hasAdvice = false): HTMLElement {
   const whole = of !== undefined && state.shownWhole === of, shown = whole ? lines : lines.slice(0, 1);
@@ -1799,14 +1802,15 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
 }
 
 /**
- * Synchronize everything's notice for one pass (types.ts TakenInNotice): how many it took in, where it found them and their
- * names, with History (`whole`), where each one's own Undo is. Nothing to undo here: each item has its own entry.
+ * Synchronize everything's notice for one pass (types.ts TakenInNotice): in the header, how many it took in and where it
+ * found them; in the notices card (`whole`), their names too and History, where each one's own Undo is. Nothing to undo here:
+ * each item has its own entry.
  */
 function takenInNotice(t: Table, notice: TakenInNotice & Pick<Told, 'of' | 'once'>, whole: boolean) {
   const off = !!state.home && !state.home.syncOn, once = notice.once ?? off;
   markSeen(notice.history);
   return h('p.sync-notice', { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
-    h('span.notice-text', {}, once ? 'Synced once: ' : '', libraryPages[notice.of].say.takenInWords(notice), h('span.notice-age', {}, ` · ${age(notice.history)}`)),
+    h('span.notice-text', {}, once ? 'Synced once: ' : '', libraryPages[notice.of].say.takenInWords(notice, whole ? undefined : { lead: false, names: false, history: false }), h('span.notice-age', {}, ` · ${age(notice.history)}`)),
     whole ? h('span.notice-actions', {}, smallAction('History', `notice-history-${notice.history}`, () => showPage('history'))) : opensCard(),
     closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id: `notice-dismiss-${notice.history}`, label: 'Dismiss this notice of what Synchronize everything took in', title: 'Dismiss', look: '.notice-dismiss' }));
 }

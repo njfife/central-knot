@@ -805,24 +805,29 @@ export function sentences(words: RowWords) {
    * What Synchronize everything's notice says (types.ts TakenInNotice), split at each item's name (with its index in
    * `notice.items`), so Settings can put a file mark after each name while `takenInWords` joins the same parts into one
    * sentence. `history: false` drops the trailing "History can undo it/each." sentence (as on Settings while the band holds
-   * Undo); `lead: false` omits the repeated "Synchronize everything" lead under Settings' own row.
+   * Undo, and in the header's notice); `lead: false` omits the repeated "Synchronize everything" lead under Settings' own row
+   * and in the header's notice; `names: false` gives the count without item names or per-item settings-edit paths (the header's
+   * notice; its chevron's card keeps them).
    */
-  function takenInParts(notice: Pick<TakenInNotice, 'items' | 'from' | 'settingsChanged'>, options?: { history?: boolean; lead?: boolean }): SentencePart[] {
-    const { history = true, lead = true } = options ?? {};
+  function takenInParts(notice: Pick<TakenInNotice, 'items' | 'from' | 'settingsChanged'>, options?: { history?: boolean; lead?: boolean; names?: boolean }): SentencePart[] {
+    const { history = true, lead = true, names: showNames = true } = options ?? {};
     const count = notice.items.length, from = andList(notice.from.map(toolName));
     const names = andParts(notice.items.map((name, index) => ({ index, name })));
-    const head: SentencePart[] = lead ? [`Synchronize everything took in ${count} ${count === 1 ? noun : words.many}, found in ${from}: `, ...names, '.']
+    const head: SentencePart[] = lead
+      ? showNames ? [`Synchronize everything took in ${count} ${count === 1 ? noun : words.many}, found in ${from}: `, ...names, '.']
+        : [`Synchronize everything took in ${count} ${count === 1 ? noun : words.many}, found in ${from}.`]
+      : !showNames ? [`Added ${count} ${count === 1 ? noun : words.many} from ${from}.`]
       : count === 1 ? [`Added ${noun} `, { index: 0, name: notice.items[0] ?? '' }, ` from ${from}.`]
       : [`Added ${count} ${words.many} from ${from}: `, ...names, '.'];
     return [
       ...head,
-      ...(notice.settingsChanged ? [` ${notice.settingsChanged.join(' ')}`] : []),
+      ...(showNames && notice.settingsChanged ? [` ${notice.settingsChanged.join(' ')}`] : []),
       ...(history ? [` History can undo ${count === 1 ? 'it' : 'each'}.`] : []),
     ];
   }
 
   /** The same sentence as plain text (the Library's notice). */
-  const takenInWords = (notice: Pick<TakenInNotice, 'items' | 'from' | 'settingsChanged'>, options?: { history?: boolean; lead?: boolean }) =>
+  const takenInWords = (notice: Pick<TakenInNotice, 'items' | 'from' | 'settingsChanged'>, options?: { history?: boolean; lead?: boolean; names?: boolean }) =>
     takenInParts(notice, options).map(part => (typeof part === 'string' ? part : part.name)).join('');
 
   return { harnessLine, detailLine, placeTag, said, noticeWords, takenInParts, takenInWords };

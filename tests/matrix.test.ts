@@ -688,10 +688,18 @@ test('Library header result for a single item keeps its bold name with no file m
     app.outcome = { page: 'history', item: 'alpha', rows: [{ kind: 'skills', key: 'alpha' }], band: true, text: 'alpha: alpha is now current.' };
     const markEl = document.createElement('button') as unknown as HTMLElement;
     markEl.className = 'row-file-btn';
-    const band = outcomeBand(undefined, false, markEl) as unknown as FakeNode;
+    const band = outcomeBand(undefined, false, new Map([['alpha', { mark: markEl }]])) as unknown as FakeNode;
     assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'alpha: alpha is now current.');
     assert.equal(findAll(band, el => el.classList.contains('row-file-btn')).length, 1);
     assert.equal(textOf(findNode(band, el => el.classList.contains('band-name-mark'))), 'alpha:');
+    // Passing a map of marks attaches each name's mark once in order, keeping trailing commas inside .band-name-mark.
+    app.page = 'settings';
+    app.outcome = { page: 'settings', items: ['draft', 'polish', 'triage'], rows: [{ kind: 'skills', key: 'draft' }, { kind: 'skills', key: 'polish' }, { kind: 'skills', key: 'triage' }], band: true, settingsBand: true,
+      text: 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.' };
+    const mk = (id: string) => { const el = document.createElement('button') as unknown as HTMLElement; el.className = 'row-file-btn'; el.setAttribute('id', id); return { mark: el }; };
+    const multi = outcomeBand(undefined, false, new Map([['draft', mk('m-draft')], ['polish', mk('m-polish')], ['triage', mk('m-triage')]])) as unknown as FakeNode;
+    assert.deepEqual(findAll(multi, el => el.classList.contains('row-file-btn')).map(el => el.attrs.id), ['m-draft', 'm-polish', 'm-triage']);
+    assert.deepEqual(findAll(multi, el => el.classList.contains('band-name-mark')).map(textOf), ['draft,', 'polish', 'triage']);
   } finally {
     app.page = prevPage;
     app.outcome = prevOutcome;
@@ -1246,4 +1254,29 @@ test('3-way copy question regrouping on Refresh closes a stale pinned card file 
   assert.equal(findNode(walk(), el => el.classList.contains('file-open-box')), undefined, 'regrouping closes stale walk panel');
   findById(walk(), 'walk-leave')!.click();
   drawnTree = undefined;
+});
+
+test('A taken-in notice gives only a count in the header line and lists every name in the notices card', () => {
+  const names = Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`);
+  const home = makeFiveToolHome(names.map(name => makeFact(name, { on: true })), Object.fromEntries(names.map(name => [name, makeItem(name, true)])));
+  home.home = '/taken-in-header-unit';
+  const piNote = '+skills/workflow-01/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.';
+  home.skills.notices = [{ kind: 'taken-in', items: names, keys: names, from: ['claude-cli'], history: 'take-14', histories: names.map(name => `h-${name}`), settingsChanged: [piNote] }];
+  state.home = home;
+  Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 32, shownWhole: undefined, outcome: undefined });
+  openKind('all');
+  libraryTable();
+  const folded = headerNotices(false);
+  const foldedText = textOf(findNode(folded?.lines, el => el.className.split(/\s+/).includes('notice-text'))).replace(/ · .*$/, '');
+  assert.equal(foldedText, 'Added 14 skills from Claude Code.');
+  assert.equal(names.some(name => foldedText.includes(name)), false);
+  assert.equal(foldedText.includes(piNote), false);
+  (folded!.control as unknown as FakeNode).click();
+  const opened = headerNotices(false);
+  const cardText = textOf(findNode(opened?.lines, el => el.className.split(/\s+/).includes('notice-text'))).replace(/ · .*$/, '');
+  assert.equal(opened?.card, true);
+  assert.equal(names.every(name => cardText.includes(name)), true);
+  assert.equal(cardText.includes(piNote), true);
+  assert.match(cardText, /History can undo each\.$/);
+  state.shownWhole = undefined;
 });

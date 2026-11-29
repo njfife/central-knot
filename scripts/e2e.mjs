@@ -9386,7 +9386,10 @@ async function syncEverythingFlow() {
   let claudeFiles;
   for (let tries = 0; tries < 300 && claudeFiles !== 'files-mcp'; tries++) { claudeFiles = JSON.parse(readNow(join(home, '.claude.json')) || '{}').mcpServers?.files?.command; if (claudeFiles !== 'files-mcp') await wait(100); }
   same('on the Library’s MCP servers files, found in Codex, is On, and in Claude Code’s file too', [await sectionsNow(a, 'mcp'), claudeFiles], [[['on', ['files']]], 'files-mcp']);
-  check('and its notice, from the pass before the one that took fresh in, is still there to name it and Codex', /^Synchronize everything took in 1 MCP server, found in Codex: files\./.test(await a.text(notice) ?? ''), await a.text('#header'));
+  check('and its header notice, from the pass before the one that took fresh in, gives the count and Codex', /^Added 1 MCP server from Codex\./.test(await a.text(notice) ?? ''), await a.text('#header'));
+  await openNotices(a);
+  check('and the notices’ card still names files and Codex', /^Synchronize everything took in 1 MCP server, found in Codex: files\./.test(await a.text(`#notices-card ${notice}`) ?? ''), await a.text('#notices-card'));
+  await closeNotices(a);
   await a.click('#nav-history');
   for (let tries = 0; tries < 30 && !(await a.exists('.history-row')); tries++) await wait(100);
   // The skill notes's own row, by its name and kind (release-notes, an agent, has one too).
@@ -9626,7 +9629,7 @@ async function syncEverythingFlow() {
     const scroll = document.getElementById('settings-scroll'), text = band?.querySelector('.band-text'), mark = band?.querySelector('.row-file-btn');
     const btn = band?.querySelector('#outcome-undo') ?? band?.querySelector('.band-dismiss');
     return {
-      firstInScroll: scroll?.firstElementChild === panel,
+      betweenBandAndScroll: !!(band && panel && scroll && band.parentElement?.nextElementSibling === panel && panel.nextElementSibling === scroll),
       underBand: !!(band && panel && panel.getBoundingClientRect().top >= band.getBoundingClientRect().bottom - 1),
       markId: mark?.id ?? '',
       markNoTaller: !!(mark && btn && mark.getBoundingClientRect().height <= btn.getBoundingClientRect().height),
@@ -9636,8 +9639,8 @@ async function syncEverythingFlow() {
     };
   })()`);
   const add860 = await addBandCheck();
-  same('at 860, Settings Add band marks notes and opens its current text first in the scroll under the band, nothing cut off',
-    [add860.firstInScroll, add860.underBand, add860.markId, add860.markNoTaller, add860.now, add860.text.includes('Take notes.'), await b.run(CUT_OFF)],
+  same('at 860, Settings Add band marks notes and opens its current text directly under the band above the scroll, nothing cut off',
+    [add860.betweenBandAndScroll, add860.underBand, add860.markId, add860.markNoTaller, add860.now, add860.text.includes('Take notes.'), await b.run(CUT_OFF)],
     [true, true, 'file-skills-notes-band', true, ['current version'], true, []]);
   await b.shot('band-marks-settings-add-860-light');
   await sizeTo(b, 1316, 819);
@@ -9699,8 +9702,8 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Tidy up.'); tries++) await wait(100);
   await b.settle();
   const undoKept = await addBandCheck();
-  same('one-item Settings Undo band’s mark opens tidy’s kept version first in the scroll under the band, nothing cut off',
-    [undoKept.firstInScroll, undoKept.underBand, undoKept.now, undoKept.text.includes('Tidy up.'), await b.run(CUT_OFF)],
+  same('one-item Settings Undo band’s mark opens tidy’s kept version directly under the band above the scroll, nothing cut off',
+    [undoKept.betweenBandAndScroll, undoKept.underBand, undoKept.now, undoKept.text.includes('Tidy up.'), await b.run(CUT_OFF)],
     [true, true, ['out of Central Knot', 'last version kept'], true, []]);
   await b.shot('band-marks-settings-undo-kept-860-light');
   await sizeTo(b, 1316, 819);
@@ -9722,7 +9725,7 @@ async function syncEverythingFlow() {
   await b.click('#file-skills-tidy-band');
   for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Tidy up.'); tries++) await wait(100);
   const restoredBand = await addBandCheck();
-  same('one-item Restore band’s mark opens tidy’s current version first in the scroll', [restoredBand.firstInScroll, restoredBand.now, restoredBand.text.includes('Tidy up.')], [true, ['current version'], true]);
+  same('one-item Restore band’s mark opens tidy’s current version directly under the band above the scroll', [restoredBand.betweenBandAndScroll, restoredBand.now, restoredBand.text.includes('Tidy up.')], [true, ['current version'], true]);
   await b.click('#outcome-dismiss');
   await b.settle();
   same('closing Settings Restore band closes its open panel', [await b.exists('[data-outcome]'), await b.exists('#file-panel-settings')], [false, false]);
@@ -9842,23 +9845,114 @@ async function syncEverythingFlow() {
       [readNow(join(uCodex, 'review/SKILL.md')), !!(await b.text('[data-outcome] .band-text')), await b.text('#setting-waiting-toggle'), await b.run(`document.activeElement?.id`)],
       [text('review', 'Review gently.'), true, '1 found item waits for your choice of copy.', 'setting-waiting-toggle']);
   });
-  // Rule off + Use the latest copy for all 2: both taken in with their latest copies, list goes, Settings' band says so.
+  // Rule off + Use the latest copy for all 3: taken in with their latest copies, Settings' band has Undo all 3 (no Undo in History);
+  // Undo takes all 3 into Removed items byte for byte with Restore, Restore puts them back; then edited-since and undone-in-History cases.
   await b.click('#sync-everything-on');
   for (let tries = 0; tries < 40 && await uRuleOn() !== 'false'; tries++) await wait(100);
   stamp([skill(uClaude, 'polish', text('polish', 'Polish old.')), join(uClaude, 'polish/SKILL.md')], twoHoursAgo);
   stamp([skill(uCodex, 'polish', text('polish', 'Polish new.')), join(uCodex, 'polish/SKILL.md')], tenMinAgo);
+  stamp([skill(uClaude, 'draft', text('draft', 'Draft old.')), join(uClaude, 'draft/SKILL.md')], twoHoursAgo);
+  stamp([skill(uCodex, 'draft', text('draft', 'Draft new.')), join(uCodex, 'draft/SKILL.md')], tenMinAgo);
   await b.click('#header-refresh');
-  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '2 found items wait for your choice of copy.'; tries++) await wait(100);
+  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '3 found items wait for your choice of copy.'; tries++) await wait(100);
+  await sizeTo(b, ...SMALLEST);
+  await setTheme(b, 'light');
   await b.settle();
-  same('with the rule off, waiting fold still lists both items and offers Use the latest copy for all 2',
-    [await uRuleOn(), await b.text('#setting-waiting-toggle'), await b.text('#setting-waiting-latest')],
-    ['false', '2 found items wait for your choice of copy.', 'Use the latest copy for all 2']);
+  const outBeforeBulk = await takenOut();
+  same('with the rule off, waiting fold lists 3 items and offers Use the latest copy for all 3 with the bulk Undo hover',
+    [await uRuleOn(), await b.text('#setting-waiting-toggle'), await b.text('#setting-waiting-latest'), await b.run(`document.getElementById('setting-waiting-latest')?.title`)],
+    ['false', '3 found items wait for your choice of copy.', 'Use the latest copy for all 3', 'Use the copy changed last for all 3 items. You can undo all 3 at once.']);
   await b.click('#setting-waiting-latest');
-  for (let tries = 0; tries < 80 && (readNow(join(uClaude, 'triage/SKILL.md')) !== text('triage', 'Triage latest.') || readNow(join(uClaude, 'polish/SKILL.md')) !== text('polish', 'Polish new.')); tries++) await wait(100);
+  for (let tries = 0; tries < 80 && (readNow(join(uClaude, 'triage/SKILL.md')) !== text('triage', 'Triage latest.') || readNow(join(uClaude, 'polish/SKILL.md')) !== text('polish', 'Polish new.') || readNow(join(uClaude, 'draft/SKILL.md')) !== text('draft', 'Draft new.')); tries++) await wait(100);
   await b.settle();
-  same('Use the latest copy for all 2 takes both in with their latest copies, removes the list, and says so in Settings’ band',
-    [readNow(join(uClaude, 'triage/SKILL.md')), readNow(join(uClaude, 'polish/SKILL.md')), await b.exists('#setting-waiting'), await b.text('[data-outcome] .band-text')],
-    [text('triage', 'Triage latest.'), text('polish', 'Polish new.'), false, 'Used the latest copy for 2 items, each with its own Undo in History.']);
+  same('Use the latest copy for all 3 takes all 3 in, removes the list, focuses Undo all 3 in Settings’ band with choice hover and nothing cut off',
+    [readNow(join(uClaude, 'triage/SKILL.md')), readNow(join(uClaude, 'polish/SKILL.md')), readNow(join(uClaude, 'draft/SKILL.md')),
+      await b.exists('#setting-waiting'), await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'),
+      await b.run(`document.querySelector('[data-outcome] #outcome-undo')?.title`), await b.run(`document.activeElement?.id`),
+      await b.exists('#outcome-history'), await b.run(CUT_OFF)],
+    [text('triage', 'Triage latest.'), text('polish', 'Polish new.'), text('draft', 'Draft new.'),
+      false, 'Used the latest copy for 3 items.', 'Undo all 3',
+      'Take draft, polish and triage out of Central Knot again: each tool gets back what it had before.', 'outcome-undo',
+      false, []]);
+  await b.shot('bulk-undo-band-860-light');
+  await b.click('#outcome-undo');
+  for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').includes('out of Central Knot again'); tries++) await wait(100);
+  await b.settle();
+  same('Undo all 3 restores every tool file byte for byte into Removed items, marks all 3 names in order, and offers Restore all 3 with nothing cut off',
+    [readNow(join(uClaude, 'draft/SKILL.md')), readNow(join(uCodex, 'draft/SKILL.md')),
+      readNow(join(uClaude, 'polish/SKILL.md')), readNow(join(uCodex, 'polish/SKILL.md')),
+      readNow(join(uClaude, 'triage/SKILL.md')), readNow(join(uCodex, 'triage/SKILL.md')),
+      await b.exists('#setting-waiting'), await takenOut() - outBeforeBulk, await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'),
+      await b.all('[data-outcome] .band-name-mark', 'e.textContent'),
+      await b.all('[data-outcome] .row-file-btn', 'e.id.replace(/^file-kept-skills-([^-]+)-.*-band$/, "$1")'),
+      await b.run(CUT_OFF)],
+    [text('draft', 'Draft old.'), text('draft', 'Draft new.'),
+      text('polish', 'Polish old.'), text('polish', 'Polish new.'),
+      text('triage', 'Triage first.'), text('triage', 'Triage latest.'),
+      false, 3, 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.', 'Restore all 3',
+      ['draft,', 'polish', 'triage'], ['draft', 'polish', 'triage'], []]);
+  await b.shot('bulk-undo-after-860-light');
+  const scrollBeforeMark = await b.run(`document.getElementById('settings-scroll')?.scrollTop ?? -1`);
+  await b.click('[data-outcome] .row-file-btn');
+  for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre') ?? '').includes('Draft new.'); tries++) await wait(100);
+  await b.settle();
+  const markOpen = await b.run(`(() => {
+    const band = document.querySelector('[data-outcome]'), panel = document.getElementById('file-panel-settings');
+    const scroll = document.getElementById('settings-scroll'), homeHead = document.getElementById('settings-home');
+    const panelRect = panel?.getBoundingClientRect(), homeRect = homeHead?.getBoundingClientRect(), scrollRect = scroll?.getBoundingClientRect();
+    return {
+      betweenBandAndScroll: !!(band && panel && scroll && band.parentElement?.nextElementSibling === panel && panel.nextElementSibling === scroll),
+      scrollTop: scroll?.scrollTop ?? -1,
+      thisHomeInView: !!(panelRect && homeRect && scrollRect && homeRect.top >= panelRect.bottom - 1 && homeRect.bottom <= scrollRect.bottom + 1),
+    };
+  })()`);
+  await b.shot('bulk-undo-mark-860-light');
+  await b.press('Escape');
+  await b.settle();
+  const scrollAfterClose = await b.run(`document.getElementById('settings-scroll')?.scrollTop ?? -1`);
+  same('pressing a Settings band mark opens its kept version directly under the band without moving Settings scroll, keeps THIS HOME in view, and keeps scroll position after closing',
+    [scrollBeforeMark > 0, markOpen.betweenBandAndScroll, markOpen.scrollTop === scrollBeforeMark, markOpen.thisHomeInView,
+      await b.exists('#file-panel-settings'), scrollAfterClose === scrollBeforeMark, await b.run(CUT_OFF)],
+    [true, true, true, true, false, true, []]);
+  await b.click('[data-outcome] .row-file-btn');
+  for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre') ?? '').includes('Draft new.'); tries++) await wait(100);
+  await b.settle();
+  same('reopened band mark shows draft’s kept version with nothing cut off',
+    [(await b.text('#file-panel-settings') ?? '').includes('out of Central Knot'),
+      (await b.text('#file-panel-settings pre') ?? '').includes('Draft new.'),
+      await b.run(CUT_OFF)],
+    [true, true, []]);
+  await b.click('#outcome-undo');
+  for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').endsWith('are back in Central Knot.'); tries++) await wait(100);
+  await b.settle();
+  same('Restore all 3 puts all 3 choices back, closes the kept panel, marks all 3 live items in the Restore band, and removes them from Removed items',
+    [readNow(join(uClaude, 'draft/SKILL.md')), readNow(join(uClaude, 'polish/SKILL.md')), readNow(join(uClaude, 'triage/SKILL.md')),
+      await takenOut() - outBeforeBulk, await b.text('[data-outcome] .band-text'), await b.exists('#file-panel-settings'),
+      await b.all('[data-outcome] .row-file-btn', 'e.id')],
+    [text('draft', 'Draft new.'), text('polish', 'Polish new.'), text('triage', 'Triage latest.'),
+      0, 'draft, polish and triage are back in Central Knot.', false,
+      ['file-skills-draft-band', 'file-skills-polish-band', 'file-skills-triage-band']]);
+
+  // Worked example 2: one of 3 edited on disk after the press (Automatic sync off), then Undo all 3 passes it over (changed since).
+  await b.click('#sync-switch');
+  for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'false'; tries++) await wait(100);
+  for (const name of ['c-one', 'c-two', 'c-three']) {
+    stamp([skill(uClaude, name, text(name, `${name} old.`)), join(uClaude, `${name}/SKILL.md`)], twoHoursAgo);
+    stamp([skill(uCodex, name, text(name, `${name} new.`)), join(uCodex, `${name}/SKILL.md`)], tenMinAgo);
+  }
+  await b.click('#header-refresh');
+  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '3 found items wait for your choice of copy.'; tries++) await wait(100);
+  await b.click('#setting-waiting-toggle');
+  await b.click('#setting-waiting-latest');
+  for (let tries = 0; tries < 80 && await b.text('[data-outcome] #outcome-undo') !== 'Undo all 3'; tries++) await wait(100);
+  writeFileSync(join(uClaude, 'c-two/SKILL.md'), text('c-two', 'c-two edited.'));
+  await b.click('#outcome-undo');
+  for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').includes('Not taken back:'); tries++) await wait(100);
+  await b.settle();
+  same('one of 3 edited since is passed over (changed since) and keeps its edit while the other 2 go back byte for byte with Restore all 2',
+    [await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'), readNow(join(uClaude, 'c-one/SKILL.md')), readNow(join(uClaude, 'c-two/SKILL.md')), readNow(join(uClaude, 'c-three/SKILL.md'))],
+    ['c-one and c-three are out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Not taken back: c-two (changed since).',
+      'Restore all 2', text('c-one', 'c-one old.'), text('c-two', 'c-two edited.'), text('c-three', 'c-three old.')]);
   await setTheme(b, '');
   await fullSize(b);
   same('no page errors, Settings inline Undo', b.pageErrors, []);
@@ -10238,12 +10332,15 @@ async function firstSetupFlow() {
     }
   }
 
-  // Overview (rule on) -> Choose copies -> "Use the latest for the rest" runs the plugin switch for chosen items held off through a plugin.
+  // Overview (rule on) -> Choose copies -> "Use the latest for the rest" runs the plugin switch for chosen items held off through a plugin,
+  // and offers one Undo all 2 in the header (item choices only; plugin switch stays on), correcting the walkthrough's done line after Undo.
   const bulk = homeFor('setup-bulk-plugin'), bulkCopilot = join(bulk.home, '.copilot/skills'), bulkCodexToml = join(bulk.home, '.codex/config.toml');
   writeFileSync(join(bulk.home, '.local/bin/copilot'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.107." && exit 0\nexit 9\n');
   chmodSync(join(bulk.home, '.local/bin/copilot'), 0o755);
   saved(skill(bulk.claude, 'plug-bulk', text('plug-bulk', 'Newer Claude copy.')), 2);
   saved(skill(bulkCopilot, 'plug-bulk', text('plug-bulk', 'Older Copilot copy.')), 48);
+  saved(skill(bulk.claude, 'z-bulk', text('z-bulk', 'Z newer Claude.')), 2);
+  saved(skill(bulkCopilot, 'z-bulk', text('z-bulk', 'Z older Copilot.')), 48);
   const bulkPluginDir = join(bulk.home, '.codex/plugins/cache/ck-test-market/team-pack/1.0.0/skills/plug-bulk');
   mkdirSync(bulkPluginDir, { recursive: true });
   writeFileSync(join(bulkPluginDir, 'SKILL.md'), text('plug-bulk', 'Newer Claude copy.'));
@@ -10257,14 +10354,38 @@ async function firstSetupFlow() {
     for (let tries = 0; tries < 40 && !(await p.exists('#setup-choose')); tries++) await wait(100);
     await p.click('#setup-choose');
     for (let tries = 0; tries < 40 && !(await p.exists('#walk-use-latest')); tries++) await wait(100);
-    same('before Use the latest for the rest, Codex’s plugin skill is off',
-      [/name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli')], [true, 'plugin-off']);
+    same('before Use the latest for the rest, Codex’s plugin skill is off and the button hover promises bulk Undo',
+      [/name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'), await p.run(`document.getElementById('walk-use-latest')?.title`)],
+      [true, 'plugin-off', 'For each of the 2 items left, use the copy changed last. You can undo all 2 at once.']);
     await p.click('#walk-use-latest');
-    for (let tries = 0; tries < 40 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.'); tries++) await wait(100);
-    same('Use the latest for the rest takes plug-bulk in with Claude Code’s copy and turns Codex’s plugin skill on',
+    for (let tries = 0; tries < 40 && (readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.') || readNow(join(bulkCopilot, 'z-bulk/SKILL.md')) !== text('z-bulk', 'Z newer Claude.')); tries++) await wait(100);
+    await p.settle();
+    same('Use the latest for the rest takes both in, turns Codex’s plugin skill on, and focuses Undo all 2 in the header noting plugin switches stay on',
       [readNow(join(bulk.claude, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')),
-        existsSync(join(bulk.codex, 'plug-bulk')), /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli')],
-      [text('plug-bulk', 'Newer Claude copy.'), text('plug-bulk', 'Newer Claude copy.'), false, false, 'plugin']);
+        existsSync(join(bulk.codex, 'plug-bulk')), /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'),
+        await p.text('[data-outcome] .band-text'), await p.text('[data-outcome] #outcome-undo'), await p.exists('#outcome-history'),
+        await p.run(`document.querySelector('[data-outcome] #outcome-undo')?.title`),
+        await p.run(`document.activeElement?.id`),
+        await p.text('#walkthrough .band-text')],
+      [text('plug-bulk', 'Newer Claude copy.'), text('plug-bulk', 'Newer Claude copy.'), false, false, 'plugin',
+        'Used the latest copy for 2 items.', 'Undo all 2', false,
+        'Take plug-bulk and z-bulk out of Central Knot again: each tool gets back what it had before. Plugin switches turned on with this press stay on.',
+        'outcome-undo', 'Every item has a copy chosen.']);
+    await p.click('#outcome-undo');
+    for (let tries = 0; tries < 60 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Older Copilot copy.'); tries++) await wait(100);
+    await p.settle();
+    same('walkthrough Undo all 2 puts tool files back byte for byte, keeps Codex’s plugin switch on, drops “Every item has a copy chosen.”, and offers Restore all 2',
+      [readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'z-bulk/SKILL.md')), existsSync(join(bulk.codex, 'z-bulk')),
+        /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await p.text('#walkthrough .band-text'),
+        await p.text('[data-outcome] .band-text'), await p.text('[data-outcome] #outcome-undo')],
+      [text('plug-bulk', 'Older Copilot copy.'), text('z-bulk', 'Z older Copilot.'), false, false, 'No found item waits for a choice of copy now.',
+        'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.', 'Restore all 2']);
+    await p.click('#outcome-undo');
+    for (let tries = 0; tries < 60 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.'); tries++) await wait(100);
+    await p.settle();
+    same('walkthrough Restore puts both choices back and restores “Every item has a copy chosen.”',
+      [readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'z-bulk/SKILL.md')), await p.text('#walkthrough .band-text')],
+      [text('plug-bulk', 'Newer Claude copy.'), text('z-bulk', 'Z newer Claude.'), 'Every item has a copy chosen.']);
     same('no page errors, bulk Choose copies with plugin switch', p.pageErrors, []);
   } finally { await p.quit(); }
 }
@@ -21708,9 +21829,8 @@ async function headerResultFlow() {
   const freePoint = selector => a.run(`(node => { if (!node) return null; const box = node.getBoundingClientRect(); for (const fy of [0.9, 0.75, 0.5, 0.25]) for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) { const x = Math.round(box.left + box.width * fx), y = Math.round(box.top + box.height * fy); if (node.contains(document.elementFromPoint(x, y))) return { x, y }; } return null; })(document.querySelector(${JSON.stringify(selector)}))`);
   const openCard = async () => { if ((await toggle())?.[1] !== 'true') await pressOn('#problems-show-all'); };
   const findSays = value => a.run(`(find => { find.value = ${JSON.stringify(value)}; find.dispatchEvent(new Event('input', { bubbles: true })); })(document.querySelector('#find'))`);
-  /** Whether `words` show whole on the first reason's folded line (its tool, what failed), however long the name before them. */
+  /** Whether `words` show whole on the first reason's folded line (its item's name or tool). */
   const reasonShows = words => a.run(`((text, words) => { const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT); for (let node = walk.nextNode(); node; node = walk.nextNode()) { const at = node.textContent.indexOf(words); if (at < 0) continue; const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + words.length); const right = range.getBoundingClientRect().right; return right <= node.parentElement.getBoundingClientRect().right + 1 && right <= text.getBoundingClientRect().right + 1; } return false; })(document.querySelector('#header .problem-text'), ${JSON.stringify(words)})`);
-  const failedInView = () => reasonShows('copy yet.');
   const theme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
   /** In dark, whether the opened card is raised over the page: its surface is not the header's own. */
   const raised = async () => { await theme('dark'); const [card, header] = await a.run(`[getComputedStyle(document.querySelector('#header .result-whole')).backgroundColor, getComputedStyle(document.querySelector('#header')).backgroundColor]`); await theme('light'); return card !== header; };
@@ -21898,13 +22018,13 @@ async function headerResultFlow() {
   await dismiss();
 
   // One click with a long unbroken name, Claude Code's folder read-only, at 860×600: its first words say what wasn't done, its
-  // reason says what failed before the name is cut, and opened, every word can be read.
+  // reason keeps the name first while what failed gives way, and opened, every word can be read.
   await dismiss();
   chmodSync(claude, 0o555);
   await a.click(switchOf(unbroken));
   await done();
-  same('one click a tool refused, its name long and unbroken: the sentence says first that it didn’t go through, the reason what failed',
-    [(await a.text(sentence))?.startsWith('Didn’t go through in every tool: '), await failedInView()], [true, true]);
+  same('one click a tool refused, its name long and unbroken: the sentence says first that it didn’t go through, the reason keeps the name first',
+    [(await a.text(sentence))?.startsWith('Didn’t go through in every tool: '), await reasonShows('indiaquarterly')], [true, true]);
   await pictures('one-click-long-name', [860, 600]);
   await pressOn('#problems-show-all');
   same('opened, every word of it can be read: the long name wraps', await hidden(), []);
@@ -21929,8 +22049,8 @@ async function headerResultFlow() {
     const was = await places(), at = `at ${size.join('×')}`;
     chmodSync(claude, 0o555);
     await clickRun(names.slice(0, 3));
-    same(`${at}, three refused removals: the first reason, its tool and what failed in view, then Show all 3 reasons, Undo clear of the window’s top, and nothing moved`,
-      [await lines(), await reasonShows('(Claude Code)'), await failedInView(), await toggle(), await a.run(`document.querySelector('#outcome-undo').getBoundingClientRect().top >= 5`), await places()], [1, true, true, ['Show all 3 reasons', 'false'], true, was]);
+    same(`${at}, three refused removals: the first reason keeps its item’s name and tool in view, then Show all 3 reasons, Undo clear of the window’s top, and nothing moved`,
+      [await lines(), await reasonShows(names[0]), await reasonShows('(Claude Code)'), await toggle(), await a.run(`document.querySelector('#outcome-undo').getBoundingClientRect().top >= 5`), await places()], [1, true, true, ['Show all 3 reasons', 'false'], true, was]);
     same(`${at}, beside it the kind switch, Find, the chip and Sort are in view`, await toolbarInView(), [true, true, true, true]);
     if (size[0] === 1316) await pictures('three-problems', size);
     await pressOn('#problems-show-all');
@@ -27531,10 +27651,32 @@ async function libraryToolbarFlow() {
   await a.click('#nav-overview');
   await a.click('#setup-yes');
   await done(a);
+  // Settings' added line still names the 14 skills Synchronize everything took in.
+  await a.click('#nav-settings');
+  await until(() => a.exists('.setting-added .setting-message-text'));
+  const settingsAdded = await a.text('.setting-added .setting-message-text');
+  check('Settings’ added line still names its 14 skills', settingsAdded?.includes('workflow-01') && settingsAdded?.includes('workflow-14'), settingsAdded);
   await openKind(a, 'all');
   await until(() => a.exists(`#${rowPart('switch', 'skills', 'workflow-01')}`));
   await until(() => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`));
   await withFilter(a, () => until(() => a.exists('#chip-unused')));
+  // Header notice gives count with no names and fits uncut at 860×560 with the sidebar open; its chevron card lists all 14.
+  await withSidebarOpen(a, 860, 560, async () => {
+    const foldedNotice = await a.run(`(() => {
+      const el = document.querySelector('#header .header-notice .sync-notice[data-kind="taken-in"] .notice-text');
+      if (!el) return null;
+      const text = el.textContent.replace(/ · .*$/, '');
+      return { text, hasName: /workflow-/.test(text), hasSource: text.includes('from Claude Code.'), fitH: el.scrollHeight <= el.clientHeight, fitW: el.scrollWidth <= el.clientWidth };
+    })()`);
+    same('header taken-in notice gives count with source tool, names none, and fits uncut at 860×560 with sidebar open',
+      foldedNotice, { text: 'Added 14 skills from Claude Code.', hasName: false, hasSource: true, fitH: true, fitW: true });
+  });
+  await openNotices(a);
+  const cardNoticeText = await a.text('#notices-card .sync-notice[data-kind="taken-in"] .notice-text');
+  same('notices card still lists all 14 skills taken in',
+    Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`).every(name => cardNoticeText?.includes(name)),
+    true);
+  await closeNotices(a);
 
   const measureBar = () => a.run(`(() => {
     const bar = document.querySelector('.ov-page .toolbar');
@@ -27763,6 +27905,14 @@ async function libraryToolbarFlow() {
   let q1316, q860;
   await withSidebarOpen(a, 1316, 819, async () => {
     q1316 = await measureBar();
+    const homeRow1316 = await a.run(`(() => {
+      const btn = document.getElementById('home-custom'), name = btn?.querySelector('.home-label > span:first-child');
+      if (!btn || !name) return null;
+      const cs = getComputedStyle(name);
+      return { text: name.textContent, aria: btn.getAttribute('aria-label'), titleHasPath: btn.title.includes(${JSON.stringify(H.home)}), ellipsis: cs.textOverflow === 'ellipsis', whole: name.scrollWidth <= name.clientWidth + 1 };
+    })()`);
+    same('sidebar custom home at 1316 reads folder name alone whole, accessible name matches, hover keeps full path',
+      homeRow1316, { text: 'library-toolbar-words', aria: 'Home: library-toolbar-words', titleHasPath: true, ellipsis: true, whole: true });
     same('truly quiet 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
   });
   await withSidebarOpen(a, 860, 528, async () => {
@@ -27778,6 +27928,19 @@ async function libraryToolbarFlow() {
     [2, false, [], true, null, null, 'Sort']);
   await snap('toolbar-quiet-860-light', 860, 528, 'light');
   await snap('toolbar-quiet-1316-dark', 1316, 819, 'dark');
+  // Status bar read message drops "from <home>" and stays uncut at 860 with a chosen folder.
+  await withSidebarOpen(a, 860, 528, async () => {
+    await a.click('#header-refresh');
+    await done(a);
+    const readBar = await a.run(`(() => {
+      const el = document.getElementById('announcement'), first = el?.querySelector('.said-first'), mark = document.getElementById('message-mark');
+      return { text: el?.textContent?.trim() ?? null, hidden: !!el?.classList.contains('visually-hidden'), whole: !!first && first.scrollWidth <= first.clientWidth + 1, markHidden: !!mark && getComputedStyle(mark).display === 'none' };
+    })()`);
+    same('status bar after Refresh drops "from <home>" and stays whole at 860',
+      readBar, { text: 'Read 16 skills, 0 MCP servers and 0 agents.', hidden: false, whole: true, markHidden: true });
+  });
+  await snap('status-read-860-light', 860, 528, 'light');
+  await snap('status-read-1316-dark', 1316, 819, 'dark');
 
   // 6. Busiest bar: every kind with items, Copies differ, first wait moving no clicked row at the waiting-reserve boundary width, Put in order in words at held slot width.
   put(H.home, {
@@ -27833,6 +27996,25 @@ async function libraryToolbarFlow() {
     });
     await withSidebarOpen(a, 860, 528, async () => {
       b860 = await measureBar();
+      const failedAt860 = await a.run(`(() => {
+        const name = document.querySelector('#header .problem-text .item-name'), rest = document.querySelector('#header .problem-text .problem-rest');
+        if (!name || !rest) return null;
+        return {
+          name: name.textContent,
+          nameWhole: name.scrollWidth <= name.clientWidth + 1,
+          restEllipsis: getComputedStyle(rest).textOverflow === 'ellipsis',
+          restCut: rest.scrollWidth > rest.clientWidth + 1,
+        };
+      })()`);
+      same('failed switch at 860 keeps workflow-02 whole while its message elides',
+        failedAt860, { name: 'workflow-02', nameWhole: true, restEllipsis: true, restCut: true });
+      await a.click('#problems-show-all');
+      const wholeProblem = await a.run(`(() => {
+        const text = document.querySelector('#result-whole .problem-text');
+        return { shown: !!text, includes: !!text?.textContent?.includes('workflow-02 (Claude Code): Could not remove'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
+      })()`);
+      same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
+      await a.click('#problems-show-all');
       same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
     console.log(`l2b busiest 1316=${JSON.stringify(b1316)} 860=${JSON.stringify(b860)}`);
@@ -27907,6 +28089,40 @@ async function libraryToolbarFlow() {
   }
   same('no page errors, library toolbar', a.pageErrors, []);
   await a.quit();
+
+  // 8. A 40-letter chosen folder name elides cleanly in the sidebar with hover keeping the whole path and no " (folder)".
+  const longName = 'a-forty-character-chosen-folder-name-dir';
+  const L = homeWith(longName);
+  skill(L.claude, 'alpha', md('alpha', 'Alpha skill.'));
+  const b = await launch(L.data, [], L.real);
+  await openKind(b, 'all');
+  const snapLong = async (name, w, h, theme) => {
+    if (!shots) return;
+    await withSidebarOpen(b, w, h, async () => {
+      await b.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+      await wait(120);
+      await b.shot(name);
+    });
+    await b.run(`window.centralKnot.setAppearance('system')`);
+    await wait(120);
+  };
+  for (const [w, h] of [[860, 528], [1316, 819]]) {
+    await withSidebarOpen(b, w, h, async () => {
+      const longRow = await b.run(`(() => {
+        const btn = document.getElementById('home-custom'), name = btn?.querySelector('.home-label > span:first-child');
+        if (!btn || !name) return null;
+        const cs = getComputedStyle(name);
+        return { text: name.textContent, aria: btn.getAttribute('aria-label'), titleHasPath: btn.title.includes(${JSON.stringify(L.home)}), ellipsis: cs.textOverflow === 'ellipsis', hidden: cs.overflowX === 'hidden', elided: name.scrollWidth > name.clientWidth + 1 };
+      })()`);
+      same(`40-letter folder name elides in sidebar at ${w}×${h} with full path on hover and no (folder)`,
+        [longRow, ...await b.run(CUT_OFF), ...await b.run(SIDEBAR_CUT)],
+        [{ text: longName, aria: `Home: ${longName}`, titleHasPath: true, ellipsis: true, hidden: true, elided: true }]);
+    });
+  }
+  await snapLong('sidebar-long-860-light', 860, 528, 'light');
+  await snapLong('sidebar-long-1316-dark', 1316, 819, 'dark');
+  same('no page errors, 40-letter sidebar home', b.pageErrors, []);
+  await b.quit();
 }
 
 const groups = [

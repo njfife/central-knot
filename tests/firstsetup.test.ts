@@ -405,7 +405,7 @@ test('“Use the latest for the rest” says what happened to each: taken in, sk
     { kind: 'skills', result: { writes: 1, reloads: [], results: [{ item: 'review', outcome: 'held', unchanged: true, chooseAgain: true, message: 'The copy you chose changed since you chose it.' }] } },
     { kind: 'agents', result: { stopped: 'The sync record is damaged. Nothing was written or deleted. Put the record back, then try again.', results: [], writes: 0, reloads: [] } },
   ], [review, plan, docs]);
-  assert.deepEqual(done, { warn: true, text: 'Used the latest copy for 1 item, each with its own Undo in History. Skipped 1 with no dates to go by (docs): it stays found, and its row asks which copy. '
+  assert.deepEqual(done, { warn: true, text: 'Used the latest copy for 1 item. Skipped 1 with no dates to go by (docs): it stays found, and its row asks which copy. '
     + 'review changed meanwhile, so it is asked again. plan wasn’t chosen: The sync record is damaged. Nothing was written or deleted. Put the record back, then try again.' });
 });
 
@@ -587,6 +587,93 @@ test('An added line’s Undo works its Undo out again in the pass: it takes back
     const done = await undoAdded(box.context, tools, 'skills', asked, false), library = (await skillsView(box.context, tools)).library;
     assert.deepEqual([done.undid.map(each => each.id), done.passed], [[asked[0]], [{ id: asked[1], why: 'changed' }, { id: asked[2], why: 'done' }, { id: 'pruned-entry', why: 'gone' }]]);
     assert.deepEqual([!!library.deploy.deleted, library.edited.on, await readFile(join(box.home, skillRoot['codex-cli'], 'edited/SKILL.md'), 'utf8')], [true, true, skill('edited', 'Edited by hand.')]);
+  } finally { await box.cleanup(); }
+});
+
+test('Bulk copy choices’ Undo takes back chosen and converged found skills byte for byte into removed items, passes over edited and already-undone ones, and Restore puts back only what went', async () => {
+  const box = await sandbox();
+  try {
+    for (const [index, name] of ['alpha', 'beta', 'gamma'].entries()) {
+      await putSkill(box, skillRoot['claude-cli'], name, `${name} older.`, 1_000_000 + index * 2000);
+      await putSkill(box, skillRoot['codex-cli'], name, `${name} newer.`, 9_000_000 + index * 2000);
+    }
+    // `same` had differing copies when shown, then converged to Codex's copy before the press (logged as on/found).
+    await putSkill(box, skillRoot['claude-cli'], 'same', 'Converged copy.', 9_000_000);
+    await putSkill(box, skillRoot['codex-cli'], 'same', 'Converged copy.', 9_000_000);
+    const before = await filesIn(box), view = await skillsView(box.context, tools);
+    const changes = ['alpha', 'beta', 'gamma', 'same'].map(key => choose(view, key, 'codex-cli'));
+    const chosen = await applySkills(box.context, tools, changes);
+    const made = chosen.made ?? [];
+    assert.equal(made.length, 4);
+    const afterChoose = await filesIn(box);
+    // Undoing all 4: files back byte for byte, all 4 now among removed items, History holds 4 deleted Undos.
+    const undoneAll = await undoAdded(box.context, tools, 'skills', made, false, 'chosen');
+    assert.deepEqual([undoneAll.undid.map(each => each.id), undoneAll.passed, await filesIn(box)], [made, [], before]);
+    const removedView = await homeView(box);
+    assert.deepEqual([waitingForChoice(removedView), takenOutEarlier(removedView).map(item => [item.key, item.differs])],
+      [[], [['alpha', true], ['beta', true], ['gamma', true], ['same', false]]]);
+    // Restore puts all 4 choices back byte for byte.
+    const restoredAll = await undoAdded(box.context, tools, 'skills', undoneAll.undid.map(each => each.by), true, 'chosen');
+    assert.deepEqual([restoredAll.undid.length, restoredAll.passed, await filesIn(box)], [4, [], afterChoose]);
+    // Second round: edit beta (unseen on disk) and same (converged on/found, edited + synced) and undo gamma in History.
+    const fresh = await applySkills(box.context, tools, changes); // no-op: already on; test fresh choices on 3 new skills.
+    assert.equal((fresh.made ?? []).length, 0);
+    const box2 = await sandbox();
+    try {
+      for (const [index, name] of ['alpha', 'beta', 'gamma'].entries()) {
+        await putSkill(box2, skillRoot['claude-cli'], name, `${name} older.`, 1_000_000 + index * 2000);
+        await putSkill(box2, skillRoot['codex-cli'], name, `${name} newer.`, 9_000_000 + index * 2000);
+      }
+      await putSkill(box2, skillRoot['claude-cli'], 'same', 'Converged copy.', 9_000_000);
+      await putSkill(box2, skillRoot['codex-cli'], 'same', 'Converged copy.', 9_000_000);
+      const v2 = await skillsView(box2.context, tools);
+      const ids = (await applySkills(box2.context, tools, ['alpha', 'beta', 'gamma', 'same'].map(key => choose(v2, key, 'codex-cli')))).made!;
+      await restoreSkill(box2.context, tools, ids[2]!); // gamma undone in History first
+      await putSkill(box2, skillRoot['claude-cli'], 'beta', 'Edited beta in Claude.');
+      await putSkill(box2, skillRoot['claude-cli'], 'same', 'Edited same in Claude.');
+      await background(box2);
+      const partial = await undoAdded(box2.context, tools, 'skills', ids, false, 'chosen');
+      const lib2 = (await skillsView(box2.context, tools)).library;
+      assert.deepEqual([partial.undid.map(each => each.id), partial.passed], [[ids[0]], [{ id: ids[1], why: 'changed' }, { id: ids[2], why: 'done' }, { id: ids[3], why: 'changed' }]]);
+      assert.deepEqual([!!lib2.alpha.deleted, lib2.beta.on, lib2.same.on], [true, true, true], 'edited chosen and converged copies stay On, never turned off');
+      // Restore puts back only alpha (what went); a manual deletion of beta is passed over.
+      await applySkills(box2.context, tools, [{ key: 'beta', on: true, except: [], seenOn: true, deleted: true }]);
+      const manualDel = (await history(box2)).findLast(event => event.kind === 'deleted')!;
+      const back = await undoAdded(box2.context, tools, 'skills', [partial.undid[0]!.by, manualDel.id], true, 'chosen');
+      const lib3 = (await skillsView(box2.context, tools)).library;
+      assert.deepEqual([back.undid.map(each => each.id), back.passed, [!lib3.alpha.deleted, !!lib3.beta.deleted]],
+        [[partial.undid[0]!.by], [{ id: manualDel.id, why: 'changed' }], [true, true]]);
+    } finally { await box2.cleanup(); }
+  } finally { await box.cleanup(); }
+});
+
+test('Mixed-kind bulk copy Undo across skills, MCP servers and agents: one kind stopped leaves the others undone, and Restore restores only those that went', async () => {
+  const box = await sandbox();
+  try {
+    await putSkill(box, skillRoot['claude-cli'], 'alpha', 'Older.', 1_000_000);
+    await putSkill(box, skillRoot['codex-cli'], 'alpha', 'Newer.', 9_000_000);
+    await putServers(box, 'claude-cli', { docs: { type: 'stdio', command: 'npx', args: ['docs'] } });
+    await putServers(box, 'codex-cli', { docs: { command: 'npx', args: ['docs', '--v2'] } });
+    await writeFile(join(box.home, '.claude/agents/planner.md'), '---\nname: planner\ndescription: Plans.\n---\n\nOlder prompt.\n');
+    await writeFile(join(box.home, '.codex/agents/planner.toml'), 'name = "planner"\ndescription = "Plans."\ndeveloper_instructions = "Newer prompt."\n');
+    await utimes(join(box.home, '.claude/agents/planner.md'), new Date(1_000_000), new Date(1_000_000));
+    await utimes(join(box.home, '.codex/agents/planner.toml'), new Date(9_000_000), new Date(9_000_000));
+    const before = await filesIn(box);
+    const skMade = (await applySkills(box.context, tools, [choose(await skillsView(box.context, tools), 'alpha', 'codex-cli')])).made!;
+    const mcMade = (await applyServers(box.context, tools, [choose(await serversView(box.context, tools), 'docs', 'codex-cli')])).made!;
+    const agMade = (await applyAgents(box.context, tools, [choose(await agentsView(box.context, tools), 'planner', 'codex-cli')])).made!;
+    // Damage agents.json so the agents pass stops while skills and mcp succeed.
+    await writeFile(join(box.home, '.central-knot/agents.json'), '{not json');
+    const uSkills = await undoAdded(box.context, tools, 'skills', skMade, false, 'chosen');
+    const uMcp = await undoAdded(box.context, tools, 'mcp', mcMade, false, 'chosen');
+    const uAgents = await undoAdded(box.context, tools, 'agents', agMade, false, 'chosen');
+    assert.deepEqual([uSkills.undid.length, uMcp.undid.length, !!uAgents.stopped, uAgents.undid.length, uAgents.passed], [1, 1, true, 0, []]);
+    assert.equal(await readFile(join(box.home, '.claude/skills/alpha/SKILL.md'), 'utf8'), Buffer.from(before['.claude/skills/alpha/SKILL.md'], 'base64').toString('utf8'));
+    assert.equal(await readFile(join(box.home, '.claude.json'), 'utf8'), Buffer.from(before['.claude.json'], 'base64').toString('utf8'));
+    // Restore only skills and mcp (those that went).
+    const rSkills = await undoAdded(box.context, tools, 'skills', uSkills.undid.map(each => each.by), true, 'chosen');
+    const rMcp = await undoAdded(box.context, tools, 'mcp', uMcp.undid.map(each => each.by), true, 'chosen');
+    assert.deepEqual([rSkills.undid.length, rMcp.undid.length, !(await skillsView(box.context, tools)).library.alpha.deleted, !(await serversView(box.context, tools)).library.docs.deleted], [1, 1, true, true]);
   } finally { await box.cleanup(); }
 });
 

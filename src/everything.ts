@@ -22,11 +22,11 @@
 // Its Restore undoes that Undo: the rule on again where the Undo switched it off, each item it took back that was not added,
 // changed or deleted since put back by its own Restore, and the switch-on and those take-ins in force again, so the switch-on's
 // Undo takes back exactly what the Restore put back.
-// Apart from these: an added line's own Undo on Settings (undoAdded), each named take-in's own Undo, and that Undo's Restore.
+// Apart from these: batch Undo of Settings' added lines or Use the latest's copy choices (undoAdded), and their Restore.
 import { randomUUID } from 'node:crypto';
 import { agentKind } from './agents.ts';
 import { appendHistory, clock, readHistory, replaceHistory } from './history.ts';
-import { everythingAction, everythingPlan, libraryEntry, restorePlan, restoresAddition, undoesAddition, type AddedPassed, type EntryItem, type LeftIn } from './historyactions.ts';
+import { everythingAction, everythingPlan, libraryEntry, restorePlan, restoresAddition, undoesAddition, type AddedPassed, type BatchUndo, type EntryItem, type LeftIn } from './historyactions.ts';
 import { itemsNow, restoreAll, type Kind, type Seen } from './librarypass.ts';
 import { serverKind } from './servers.ts';
 import { destinationReloads } from './reload.ts';
@@ -146,16 +146,17 @@ async function markDone(context: ShareContext, id: string, by: string, appended?
 }
 
 /**
- * An added line's own Undo on Settings: of these entries of one kind, in one pass, each whose own action is still the Undo of an
- * addition the rule made (historyactions.ts undoesAddition, worked out again in the pass); or, `putBack`, each deletion of such a
- * take-in whose own action is its Restore (restoresAddition). Every other entry is passed over, with why.
+ * Batch Undo of one kind in one pass: Settings' added line (`added`, rule take-ins) or Use the latest (`chosen`, copy choices
+ * and converged found take-ins), each whose own action still takes it out of Central Knot (historyactions.ts undoesAddition,
+ * worked out again in the pass); or, `putBack`, each linked deletion whose own action is its Restore (restoresAddition).
+ * Every other entry is passed over, with why.
  */
-export async function undoAdded(context: ShareContext, tools: HarnessId[], kind: 'skills' | 'mcp' | 'agents', eventIds: string[], putBack: boolean): Promise<UndoneAdded> {
+export async function undoAdded(context: ShareContext, tools: HarnessId[], kind: 'skills' | 'mcp' | 'agents', eventIds: string[], putBack: boolean, mode: BatchUndo = 'added'): Promise<UndoneAdded> {
   // The pass refuses where the home may not be written, as History's own button's does.
   const history = await readHistory(context), of = { skills: skillKind, mcp: serverKind, agents: agentKind }[kind] as Kind<unknown, Seen>;
-  const wanted = (past: HistoryEvent, change: Change) => (putBack ? restoresAddition(past, change, history) : undoesAddition(past, change));
+  const wanted = (past: HistoryEvent, change: Change) => (putBack ? restoresAddition(past, change, history, mode) : undoesAddition(past, change, mode));
   const done = await restoreAll(of, context, tools, eventIds, undefined, wanted);
   const why = (id: string): AddedPassed => { const past = history.find(entry => entry.id === id); return !past ? 'gone' : past.undoneBy ? 'done' : 'changed'; };
-  const passed = eventIds.filter(id => done.passed.includes(id) || !history.some(entry => entry.id === id)).map(id => ({ id, why: why(id) }));
+  const passed = done.stopped ? [] : eventIds.filter(id => done.passed.includes(id) || !history.some(entry => entry.id === id)).map(id => ({ id, why: why(id) }));
   return { stopped: done.stopped, results: done.results, harnessWrites: done.writes, made: done.made, reloads: done.reloads, undid: [...done.undid].map(([id, by]) => ({ id, by })), passed };
 }
