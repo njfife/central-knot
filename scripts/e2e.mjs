@@ -642,11 +642,14 @@ async function backPlaceFlow() {
   writeFileSync(join(P.home, '.claude/CLAUDE.md'), lines(60, 'Follow project convention'));
   mkdirSync(join(P.home, '.copilot'), { recursive: true });
   writeFileSync(join(P.home, '.copilot/copilot-instructions.md'), lines(60, 'Follow project convention'));
-  // Enough tools, and the Overview's line for an MCP server whose copies differ in Claude Code and Copilot CLI, for the Overview to
-  // scroll at 1316×819 too.
+  // Enough tools, the Overview's line for an MCP server whose copies differ in Claude Code and Copilot CLI, and a session that used a
+  // skill and that server (so the cards' usage has figures and keeps its room), for the Overview to scroll at 1316×819 too.
   for (const folder of ['.codex', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(P.home, folder), { recursive: true });
   writeFileSync(join(P.home, '.claude.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' } } }));
   writeFileSync(join(P.home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp/v2' } } }));
+  mkdirSync(join(P.home, '.claude/projects/-work'), { recursive: true });
+  writeFileSync(join(P.home, '.claude/projects/-work/used.jsonl'), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(),
+    message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'sample-00' } }, { type: 'tool_use', name: 'mcp__docs__start', input: {} }] } })}\n`);
   // A folder marketplace of 30 plugins in two categories; pack-16, installed in Claude Code, brings 20 skills to the Library. pack-16's
   // and pack-17's pages hold those skills and a long README.
   const plugins = numbered('pack', 30), pluginSkills = Object.fromEntries(numbered('plugin-skill', 20).map(name => [`skills/${name}/SKILL.md`, text(name)]));
@@ -760,6 +763,8 @@ async function backPlaceFlow() {
     await journey('the Library → a skill’s Files, back by its Back button', library, () => scrollTo(library, 113, row('sample-16')), () => a.click(files), 'detail-scroll', () => scrollTo('detail-scroll', 153),
       { back: () => a.click('#files-back') });
     await a.click('#nav-overview');
+    // The usage reading landed (its Update link is drawn), so the cards are as high as they stay.
+    await until(() => a.exists('#overview-collect-usage'));
     await journey('Overview → the Library', 'overview-scroll', () => scrollTo('overview-scroll', 180), () => a.click('#nav-library'), library, () => scrollTo(library, 400));
     await a.click('#nav-settings');
     await journey('Settings → the Library', 'settings-scroll', () => settings(225), () => a.click('#nav-library'), library, () => scrollTo(library, 403));
@@ -971,12 +976,14 @@ async function harnessFlow() {
   await a.click('button#harness-copilot-cli.harness-card-head');
   await a.click('#harness-tab-skills');
   await a.click('#nav-overview');
-  // The copies that differ are one line under first setup's question while it is asked, and a line a kind after No.
-  same('while first setup’s question is asked, one line under it says the found skill whose copies differ, by the page’s count', [await a.exists('#setup-question'), await a.text('#overview-differ-line')], [true, '1 found skill has copies that differ and stays as it is until you choose. Show them']);
+  // The copies that differ are one line, under first setup's question while it is asked and after No, its Choose copies asking on the Overview.
+  same('while first setup’s question is asked, one line under it says the found item whose copies differ, as the walkthrough counts it', [await a.exists('#setup-question'), await a.text('#setup-choosing')], [true, '1 found item has copies that differ and stays as it is until you choose. Choose copies']);
   await a.click('#setup-no');
-  same('answered No, one line says the found skill whose copies differ, by the page’s count', await a.text('#overview-skills-differ-line'), '1 found skill has copies that differ. Show them');
-  await a.click('#overview-skills-differ');
-  check('after a harness’s Skills tab, the Overview’s Show them still opens Skills narrowed to them', (await a.text('.chip-on') ?? '').startsWith('Copies differ'), await a.text('.chips'));
+  same('answered No, the line says it waits for a choice', await a.text('#setup-choosing'), '1 found item has copies that differ and waits for your choice. Choose copies');
+  await a.click('#setup-choose');
+  same('after a harness’s Skills tab, the Overview’s Choose copies asks which copy on the Overview itself',
+    [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough .compare-block'), await a.text('#walkthrough .walk-place')], ['page', true, ' · 1 of 1']);
+  await a.click('#walk-leave');
   await a.click('#nav-harnesses');
   await a.click('button#harness-copilot-cli.harness-card-head');
   await a.click('#harness-tab-instructions');
@@ -9620,7 +9627,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('with Automatic sync off, the band shows its second sentence and Undo without reloads, and no dead added line or Undo shows',
     [await uBand(), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], [], []]);
+    [['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -9632,7 +9639,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('turning it on again when already on shows no band Undo',
     [uRecord().syncEverything, await b.text('[data-outcome] .band-text'), await b.exists('#outcome-undo')],
-    [true, 'Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', false]);
+    [true, 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', false]);
   if (b.inspect) {
     for (const name of ['s1', 's2', 's3', 's4']) settleOld([skill(uCodex, name, text(name, `Skill ${name}.`)), join(uCodex, `${name}/SKILL.md`)]);
     const menu = await mainHelpers(b.inspect);
@@ -10230,12 +10237,16 @@ async function firstSetupFlow() {
     [await a.text('#setup-question-title'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
     ['Add 2 of the 4 items found in your tools to every tool that can take them, and new ones as they turn up?', 'You can undo this.',
       'Each item goes to the tools that lack it and can take it. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
-  same('under it, one line for every kind says the found items whose copies differ stay as they are until he chooses, with Show them',
-    [await a.text('#overview-differ-line'), await a.exists('#overview-skills-differ-line'), await a.exists('#overview-mcp-differ-line')],
-    ['2 found items have copies that differ and stay as they are until you choose. Show them', false, false]);
-  await a.click('#overview-differ');
-  same('its Show them opens the Library on All, narrowed to the copies that differ', [await a.run(`document.querySelector('#library-kind-all')?.getAttribute('aria-pressed')`), (await a.text('.chip-on') ?? '').startsWith('Copies differ')], ['true', true]);
-  await a.click('#nav-overview');
+  same('under it, one line says the found items whose copies differ stay as they are until a copy is chosen, with Choose copies',
+    await a.text('#setup-choosing'), '2 found items have copies that differ and stay as they are until you choose. Choose copies');
+  // Probed before the answer, then left, so what Yes counts below is as it was.
+  await a.click('#setup-choose');
+  same('its Choose copies opens the walkthrough in the line’s place on the Overview, at review, 1 of 2, the focus on its latest copy (Codex’s)',
+    [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough'), await a.exists('#setup-choosing'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
+    ['page', true, false, ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
+  await a.click('#walk-leave');
+  same('Leave puts the line back, the focus on its Choose copies', [await a.exists('#walkthrough'), await a.text('#setup-choosing'), await a.run('document.activeElement?.id')],
+    [false, '2 found items have copies that differ and stay as they are until you choose. Choose copies', 'setup-choose']);
   same('Synchronize everything is the main button', await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), true);
   await fitsAtMinimum(a, 'the Overview with first setup’s question');
   // The (?) opened at the smallest window: its card stays a margin clear of the page's scroll bar, as of the window's other edges.
@@ -10265,35 +10276,36 @@ async function firstSetupFlow() {
   await shotAt(a, '03-after-yes-860-light', SMALLEST, 'light');
   await a.click('#setup-choose');
   for (let tries = 0; tries < 40 && !(await a.exists('#walkthrough')); tries++) await wait(100);
-  same('its Choose copies opens the walkthrough on the Library at 1 of 2, review, its latest copy (Codex’s) the main button',
-    [await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')} .version-cta-main`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')}`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')} .version-cta-main`)],
-    [' · 1 of 2', true, true, false]);
+  same('its Choose copies opens the walkthrough on the Overview at 1 of 2, review, its latest copy (Codex’s) the main button',
+    [await a.text('.page-title'), await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')} .version-cta-main`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')}`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')} .version-cta-main`)],
+    ['Overview', ' · 1 of 2', true, true, false]);
   same('review’s folders tie, so each copy says when its files were edited, only Codex’s, edited 2 h ago, is marked Newer, and Use the latest for the rest can be used',
     [await a.text(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')} .version-meta`), await a.text(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')} .version-meta`), await a.all('#walkthrough .version-latest'), await a.run(`document.querySelector('#walk-use-latest').disabled`)],
     ['edited 2 h ago · Newer', 'edited 2 days ago', ['edited 2 h ago · Newer'], false]);
   same('beside Skip, the walkthrough says it changes no copy', await a.text('#walk-note'), 'Skip changes no copy.');
   await fitsAtMinimum(a, 'the walkthrough at its first item');
   await a.shot('setup-walkthrough');
-  // The row the walkthrough is at, which it opens: its copy question and the walkthrough's are drawn at once, their controls apart.
-  same('with the row the walkthrough is at opened, its question and the walkthrough’s share no id', [await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'review')}"]`), await sharedIds(a)], [true, []]);
-  // Worked example 6: walkthrough card marks open the copy inside the band, with no Read both copies, and stay above the status bar.
+  await shotAt(a, '07-choose-inline-860-light', SMALLEST, 'light');
+  same('the walkthrough’s question and the cards’ marks share no id', await sharedIds(a), []);
+  // Worked example 6: walkthrough card marks open the copy inside the band, with no Read both copies, in the Overview's one file place.
   same('the walkthrough band omits Read both copies and puts a card file mark on each choice',
     [!(await a.text('#walkthrough') ?? '').includes('Read both copies'), await a.exists(`#${rowPart('file', 'skills', 'review', 'walk-codex-cli')}`)],
     [true, true]);
   await a.click(`#${rowPart('file', 'skills', 'review', 'walk-codex-cli')}`);
   for (let tries = 0; tries < 40 && !(await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('Review hard.'); tries++) await wait(100);
-  same('pressing Codex’s card mark in the walkthrough opens Codex’s copy inside the band with head Codex’s copy and no chooser',
+  same('pressing Codex’s card mark in the walkthrough opens Codex’s copy inside its question with head Codex’s copy and no chooser, the Overview’s one panel',
     [await a.all('#walkthrough .file-open-now', 'e.textContent'), await a.exists('#walkthrough .file-open-box select'),
-      (await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('Review hard.')],
-    [['Codex’s copy'], false, true]);
+      (await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('Review hard.'), await a.exists('#walkthrough .compare-block > #file-panel-overview')],
+    [['Codex’s copy'], false, true, true]);
   await fitsAtMinimum(a, 'the walkthrough with a copy open inside the band');
+  await shotAt(a, '08-choose-file-1316-dark', [1316, 819], 'dark');
   await a.press('Escape');
   same('Escape closes the walkthrough copy and focuses Codex’s walk mark',
     [await a.exists('#walkthrough .file-open-box'), await a.run(`document.activeElement?.id`)],
     [false, rowPart('file', 'skills', 'review', 'walk-codex-cli')]);
   await a.click(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')}`);
-  same('a choice is the row’s own click: review is taken in with Codex’s copy, and the walkthrough goes on to docs on the same page, its row the one open',
-    [readNow(join(claude, 'review/SKILL.md')), await a.all('.ov-row[aria-expanded="true"]', 'e.dataset.key')], [text('review', 'Review hard.'), [rowPart('', 'mcp', 'docs')]]);
+  same('a choice is the row’s own click: review is taken in with Codex’s copy, and the walkthrough goes on to docs, still on the Overview, the focus on its first copy',
+    [readNow(join(claude, 'review/SKILL.md')), await a.text('.page-title'), await a.run('document.activeElement?.id')], [text('review', 'Review hard.'), 'Overview', rowPart('walk-use', 'mcp', 'docs', 'claude-cli')]);
   same('at docs, 2 of 2: its entries have no dates to go by, nothing is preselected, and Use the latest for the rest can’t be used',
     [await a.text('#walkthrough .walk-place'), await a.text('#walk-note'), await a.exists('#walkthrough .version-cta-main'), await a.run(`document.querySelector('#walk-use-latest').disabled`)], [' · 2 of 2', 'No dates to go by: choose one, or skip it. Skip changes no copy.', false, true]);
   await fitsAtMinimum(a, 'the walkthrough at an item with no dates');
@@ -10304,10 +10316,11 @@ async function firstSetupFlow() {
     [['Codex’s copy'], true]);
   await a.click('#walk-skip');
   same('Skip clears the open walkthrough copy panel', await a.exists('.file-open-box'), false);
-  same('skipped, the last: the band says what still waits and where, and docs stays found, its entries as they were',
-    [await a.text('#walkthrough .band-text'), (await sectionsNow(a, 'mcp')).find(([place]) => place === 'found')?.[1]], ['1 skipped item still waits for a choice, its copies as they are: docs. Each row in the Library still asks.', ['docs']]);
+  same('skipped, the last: the walk ends, the Overview’s line counts what waits, the focus on its Choose copies', [await a.exists('#walkthrough'), await a.text('#setup-choosing'), await a.exists('#setup-question'), await a.run('document.activeElement?.id')],
+    [false, '1 found item has copies that differ and waits for your choice. Choose copies', false, 'setup-choose']);
+  await openKind(a, 'mcp');
+  same('docs stays found, its entries as they were', (await sectionsNow(a, 'mcp')).find(([place]) => place === 'found')?.[1], ['docs']);
   await a.click('#nav-overview');
-  same('the Overview’s line counts what waits and starts choosing again, the last item having been skipped', [await a.text('#setup-choosing'), await a.exists('#setup-question')], ['1 found item has copies that differ and waits for your choice. Choose copies', false]);
   await a.click('#setup-choose');
   same('which opens the walkthrough at docs again', [await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'mcp', 'docs', 'codex-cli')}`)], [' · 1 of 1', true]);
   await a.click(`#${rowPart('file', 'mcp', 'docs', 'walk-codex-cli')}`);
@@ -10403,7 +10416,7 @@ async function firstSetupFlow() {
   await d.click('#setup-yes');
   same('Yes with Automatic sync off: the band says when items are added and offers Sync once, the switch-on’s Undo beside it; nothing is written yet',
     [await d.text('[data-outcome] .band-text'), await d.all('[data-outcome] .band-actions button', 'e.id + " " + e.textContent'), existsSync(join(third.codex, 'notes'))],
-    ['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
+    ['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
   await shotAt(d, '06-after-yes-sync-off-860-light', SMALLEST, 'light');
   // The Overview's result is a band above its cards, which stays until acted on or closed: past the header's 8 seconds.
   await wait(10000);
@@ -10556,7 +10569,7 @@ async function firstSetupFlow() {
       } else {
         check('a read-only store explains the stop before setup and offers no Yes',
           !(await page.exists('#setup-yes')) && /read-only|Permission was denied/i.test(await page.text('#overview-stopped'))
-          && !/Open one below and turn on/.test(await page.text('.overview-lead')), await page.text('#overview-needs'));
+          && !(await page.exists('.overview-lead')) && !(await page.exists('#setup-choose')), await page.text('#overview-needs'));
       }
       await page.shot('setup-' + scenario);
     } finally {
@@ -10586,6 +10599,8 @@ async function firstSetupFlow() {
     await p.click('#setup-yes');
     for (let tries = 0; tries < 40 && !(await p.exists('#setup-choose')); tries++) await wait(100);
     await p.click('#setup-choose');
+    // The walk is the window's: on the Library, where the rows' cells are, the same band stands.
+    await p.click('#nav-library');
     for (let tries = 0; tries < 40 && !(await p.exists('#walk-use-latest')); tries++) await wait(100);
     same('before Use the latest for the rest, Codex’s plugin skill is off and the button hover promises bulk Undo',
       [/name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'), await p.run(`document.getElementById('walk-use-latest')?.title`)],
@@ -13908,7 +13923,7 @@ async function overviewFlow() {
   skill(claude, 'clash', text('clash', 'Claude Code’s way.'));
   skill(codex, 'clash', text('clash', 'Codex’s way.'));
   await a.click('#header-refresh');
-  same('a found skill whose copies differ: its line at the top, and the Skills card says nothing of sync', [await a.exists('#overview-skills-differ-line'), await cardSays('skills')], [true, null]);
+  same('a found skill whose copies differ: the line of copies that differ at the top, and the Skills card says nothing of sync', [await a.exists('#setup-choosing'), await cardSays('skills')], [true, null]);
   rmSync(join(codex, 'clash'), { recursive: true, force: true });
   // A tool's MCP file that can't be read: its problem at the top, "?" for its MCP servers, and no "All in sync" on MCP servers.
   const claudeJson = readNow(join(home, '.claude.json'));
@@ -18052,9 +18067,15 @@ async function libraryFlow() {
   check('Yes stays on the Overview, whose Choose copies leads in', await until(() => b.exists('#setup-choose')));
   await b.click('#setup-choose');
   check('Choose copies opens the walkthrough', await until(() => b.exists('#walkthrough')));
-  same('the walkthrough opens the skill review’s row on the Library, Find kept since it finds the row by its text, and its details, which ask of its copies, show that text',
-    [await b.text('.page-title'), await b.run(`document.querySelector('#find').value`), await b.text('#walkthrough .walk-place'), await opened(b), /gently/.test(await b.text(`${row('skills', 'review')} + .details .details-excerpt`) ?? '')],
-    ['Library', 'gently', ' · 1 of 2', [rowPart('', 'skills', 'review')], true]);
+  same('the walkthrough asks on the Overview, of the skill review', [await b.text('.page-title'), await b.text('#walkthrough .walk-place'), await b.text('#walkthrough .compare-title')],
+    ['Overview', ' · 1 of 2', 'Which copy of the skill review should both tools use?']);
+  // The walk is the window's: the sidebar's Library shows the same band over the list as Find left it, and opens no row by itself.
+  await b.click('#nav-library');
+  same('on the Library, the same walkthrough over the list, Find kept, no row opened', [await b.text('.page-title'), await b.run(`document.querySelector('#find').value`), await b.text('#walkthrough .walk-place'), await opened(b)],
+    ['Library', 'gently', ' · 1 of 2', []]);
+  await b.click(`#${rowPart('open', 'skills', 'review')}`);
+  same('the skill review’s row, opened, shows the text Find found it by', [await opened(b), /gently/.test(await b.text(`${row('skills', 'review')} + .details .details-excerpt`) ?? '')],
+    [[rowPart('', 'skills', 'review')], true]);
   check('the notice of what Yes took in reaches the Library, in its header', await until(() => b.exists('#notices')), await b.text('#header'));
   same('the walkthrough asks of the skill review by its kind, its opened row doesn’t ask again, and no notice is among the bands above the list',
     [await b.text('#walkthrough .compare-title'), await b.exists(`${row('skills', 'review')} + .details .compare-choices`), await b.exists('.bands .sync-notice')],

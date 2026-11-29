@@ -1005,8 +1005,8 @@ export function copyQuestion(t: Table, kind: PageKind, key: string, then: () => 
   const skill = rowByKey(kind, key);
   return skill && isDiffering(skill) ? compareChoices(t, skill, false, then, 'walk') : null;
 }
-/** The same question on the Library's table, for a page with none of its own (Settings' waiting and taken-out lists: settingspage.ts), returning its block and card marks for placePanel. */
-export function libraryCopyQuestion(kind: PageKind, key: string, then: () => void, place: PagePlace, surface: 'waiting' | 'taken-out'): { block: HTMLElement; marks: (FileMark | undefined)[] } | null {
+/** The same question on the Library's table, for a page with none of its own (Settings' waiting and taken-out lists: settingspage.ts; the Overview's walkthrough: overview.ts), returning its block and card marks for placePanel. */
+export function libraryCopyQuestion(kind: PageKind, key: string, then: () => void, place: PagePlace, surface: Exclude<CopySurface, 'card'>): { block: HTMLElement; marks: (FileMark | undefined)[] } | null {
   const skill = rowByKey(kind, key);
   if (!skill || !isDiffering(skill)) return null;
   const marks: (FileMark | undefined)[] = [];

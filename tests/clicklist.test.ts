@@ -3531,7 +3531,7 @@ test('First setup’s Yes is Settings’ switch, answering: on the Overview, wha
   findById(setupLead(app.home!)!, 'setup-yes').onclick();
   await settled();
   assert.deepEqual(set.mock.calls.map(call => call.arguments), [[true, '/home', true]]);
-  // clash waits for a choice of copy: the Overview's line leads into it (setupLead), so Yes opens nothing.
+  // clash waits for a choice of copy: the Overview's line leads into it (copiesLine), so Yes opens nothing.
   assert.deepEqual([app.page, app.outcome?.page], ['overview', 'overview']);
   assert.equal(app.outcome?.text, 'Synchronize everything is on: it added 1 item. Everyday stopped being the profile in use.');
   assert.equal(app.outcome?.profileLine, 'Everyday stopped being the profile in use.');
