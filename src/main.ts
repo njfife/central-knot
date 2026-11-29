@@ -42,7 +42,7 @@ import { isClearedSwitch, libraryEntry } from './historyactions.ts';
 import { applyBase, baseView, instructionsView, instructionVersion, repoBase, saveInstruction, undoBase } from './instructions.ts';
 import { clearDraftFolders, draftSources, draftTools, promptNow, writeDraft } from './draftbase.ts';
 import { registerMarketplaces } from './marketplaces.ts';
-import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
+import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
 import { addSource, checkDue, checkSource, previewSource, removeSource, rowClick, sourcesView } from './sources.ts';
 import { searchFollower, type SearchDoc } from './search.ts';
 import { catalogDocs, libraryDocs } from './searchdocs.ts';
@@ -1944,6 +1944,9 @@ app.whenReady().then(async () => {
   handle('repo:pull', async home => (home === current?.home ? pullRepo(context(), repoOptions()) : repoElsewhere()));
   handle('repo:push', async home => (home === current?.home ? pushRepo(context(), { ...repoOptions(), from: current!.mode === 'actual' ? hostname() : current!.label }) : repoElsewhere()));
   handle('repo:disconnect', async home => (home === current?.home ? disconnectRepo(context(), repoOptions()) : repoElsewhere()));
+  // A commit never changes, so its files are read at once, beside the queue (gitrepo.ts repoItemFile).
+  handleNow('repo:file', async (commit, key, file) => (current && typeof commit === 'string' && typeof key === 'string' && (file === undefined || typeof file === 'string')
+    ? (await repoItemFile(context(), commit, key, file)) ?? null : null));
   // Sources (sources.ts): a Git link read on a click, never written. Look and Check now fetch outside the queue, so a slow
   // network never holds a sync pass up; what a check brings takes its turn with every other change (`queued`).
   const sourceElsewhere = { stopped: elsewhere, reloads: [], view: null };
