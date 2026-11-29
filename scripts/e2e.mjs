@@ -2755,6 +2755,20 @@ async function fitsAtMinimum(a, where, again = async () => {}) {
   await fullSize(a);
 }
 
+/**
+ * How many of a plugin's tool boxes sit on each row of Your tools, top row first, at `size` with the sidebar open (or folded to
+ * its rail): style.css .plugin-tool-rows never leaves one box alone on a row. The sidebar is put back; the size is left.
+ */
+async function toolBoxRows(a, size, rail = false) {
+  await sizeTo(a, ...size);
+  const flip = await a.run(`document.body.classList.contains('rail')`) !== rail;
+  if (flip) await a.click('#sidebar-toggle');
+  const rows = await a.run(`(() => { const tops = [...document.querySelectorAll('.plugin-tool-rows > .plugin-tool')].map(box => Math.round(box.getBoundingClientRect().top));
+    return [...new Set(tops)].map(top => tops.filter(each => each === top).length); })()`);
+  if (flip) await a.click('#sidebar-toggle');
+  return rows;
+}
+
 /** Checks that the History shortening warning's alert icon sits beside its text, not above it. */
 const warnIconBeside = page => page.run(`(() => { const mark = document.querySelector('#setting-history-question .icon')?.getBoundingClientRect(), text = document.querySelector('#history-shorten-text')?.getBoundingClientRect(); return !!(mark && text && mark.width > 0 && mark.right <= text.left && Math.abs(mark.top - text.top) <= 6); })()`);
 
@@ -8066,6 +8080,7 @@ async function antigravityFlow() {
   same('Antigravity is a column on Plugin marketplaces; a plugin off is in none of the tools', await a.run(`document.querySelector('${cell}')?.dataset.state`), 'absent');
   await a.click('[id^="popen-"][id$="-issue-tracker"]');
   for (let tries = 0; tries < 40 && !(await a.exists('.plugin-items-section')); tries++) await wait(100);
+  same('a plugin’s six tool boxes sit 3 × 2 at 1316 with the sidebar open', await toolBoxRows(a, [1316, 819]), [3, 3]);
   await fitsAtMinimum(a, 'a plugin’s page with six tools');
   await pictures('antigravity-plugin-page');
   await a.click('#nav-harnesses'); await a.click('#harness-antigravity-cli'); await a.click('#harness-tab-plugins');
@@ -8294,6 +8309,7 @@ async function openCodeFlow() {
   await p.click('#nav-plugins');
   await p.click('[id^="popen-"][id$="-issue-tracker"]');
   for (let tries = 0; tries < 40 && !(await p.exists('.plugin-items-section')); tries++) await wait(100);
+  same('a plugin’s five tool boxes sit 3 + 2 at 1316 with the sidebar open, where four would fit but not five', await toolBoxRows(p, [1316, 819]), [3, 2]);
   await fitsAtMinimum(p, 'a plugin’s page with five tools');
   await pictures(p, 'opencode-five-plugin-page');
   same('no page errors, OpenCode in the Practice copy', p.pageErrors, []);
@@ -28051,6 +28067,9 @@ async function pluginPageSaysLessFlow() {
       };
     })()`),
     { display: 'grid', hasDataLayout: false, rows: 2, aligned: true });
+  same('four tool boxes sit 2 × 2 at 860, with the sidebar open and with its rail, and four across at 1316, where four fit',
+    [await toolBoxRows(a, SMALLEST), await toolBoxRows(a, SMALLEST, true), await toolBoxRows(a, [1316, 819])], [[2, 2], [2, 2], [4]]);
+  await sizeTo(a, ...SMALLEST);
   await a.click('#plugin-back');
   await until(() => a.exists('#popen-0-plain-kit'));
   same('returning to the marketplace list at 860 restores the marketplace strip',
@@ -28477,10 +28496,10 @@ async function pluginItemSwitchesFlow() {
   await a.click('#pbox-0-pair-pi-cli');
   await done();
   await until(() => a.exists(sw('pair', 'pi-cli', 'agent', 'checker')));
-  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; an agent: a dash in Antigravity, why on hover',
+  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; an agent: No agents in Antigravity, why on hover',
     [(await switches('pair')).sort(), await cell('skill', 'mine', 'Pi'), await words('skill', 'mine'), await a.exists('#pclash-0-pair-pi-cli-skill-mine'), await cell('agent', 'checker', 'Antigravity'), readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
     [['opencode-cli-skill-mine false', 'antigravity-cli-skill-mine false', `pi-cli-skill-${long} true`, `opencode-cli-skill-${long} false`, `antigravity-cli-skill-${long} false`, 'pi-cli-agent-checker true', 'opencode-cli-agent-checker false'].sort(),
-      ['Use the plugin’s', 'Pi has its own copy of mine. Puts the plugin’s in its place there; Pi’s copy is kept as a version, and Undo puts it back.'], '', true, ['–', 'Antigravity takes no agents.'], mineInPi]);
+      ['Use the plugin’s', 'Pi has its own copy of mine. Puts the plugin’s in its place there; Pi’s copy is kept as a version, and Undo puts it back.'], '', true, ['No agents', 'Antigravity takes no agents.'], mineInPi]);
   await sizeTo(a, ...SMALLEST);
   const railed = await a.run(`document.body.classList.contains('rail')`);
   if (railed) await a.click('#sidebar-toggle');

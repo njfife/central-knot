@@ -326,13 +326,13 @@ export const marketTitle = (entry: MarketplaceView) => entry.bundled?.displayNam
 
 /**
  * A tool's limits (already filtered by `pluginoutcomes.ts limitsIn`), short, in the words "In each tool" uses up to its
- * colon: "MCP servers may not start", "Agents are ignored, and 1 more". A limit with no colon says only "limited". Empty when none.
+ * colon: "MCP servers may not start", "Agents are ignored, and 1 more limit". A limit with no colon says only "limited". Empty when none.
  */
 export function limitNote(limits: Outcome[]): string {
   const first = limits[0];
   if (!first) return '';
   const effect = first.text.includes(':') ? first.text.slice(0, first.text.indexOf(':')) : 'limited';
-  return `${first.component} ${effect}${limits.length > 1 ? `, and ${limits.length - 1} more` : ''}`;
+  return `${first.component} ${effect}${limits.length > 1 ? `, and ${plural(limits.length - 1, 'more limit')}` : ''}`;
 }
 
 /** "3 skills · 1 MCP server", from a plugin's counts. */

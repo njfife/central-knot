@@ -1775,7 +1775,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-panel-head { display: flex; align-items: center; gap: 12px; height: 28px; margin-bottom: 10px; }
 .plugin-panel h3, .plugin-section h3 { margin: 0; font-size: 14px; font-weight: 650; }
 /* Tracks at least --tool-min wide, growing to share the panel width when few tools are present (no empty tracks) while 4+ tools line up in rows. */
-.plugin-tool-rows { --tool-min: 170px; --tool-gap: 24px; --tool-track: max(var(--tool-min), calc((100% - (var(--tool-count, 6) - 1) * var(--tool-gap) - 1px) / var(--tool-count, 6))); display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tool-track), 100%), 1fr)); justify-items: start; align-items: start; gap: 10px var(--tool-gap); }
+.plugin-tool-rows { --tool-min: 170px; --tool-gap: 24px; --tool-track: max(var(--tool-min), calc((100% - (var(--tool-row, var(--tool-count, 6)) - 1) * var(--tool-gap) - 1px) / var(--tool-row, var(--tool-count, 6)))); display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tool-track), 100%), 1fr)); justify-items: start; align-items: start; gap: 10px var(--tool-gap); }
+/* No lone last box: five sit 3 + 2 and six 3 × 2 until all fit in one row; four sit 2 × 2 until four fit (as .harness-cards). */
+@container plugin (width < 976px)  { .plugin-tool-rows[data-tools="5"] { --tool-row: 3; } }
+@container plugin (width < 1170px) { .plugin-tool-rows[data-tools="6"] { --tool-row: 3; } }
+@container plugin (width < 782px)  { .plugin-tool-rows[data-tools="4"] { --tool-row: 2; } }
 /* The plugin's parts and In each tool sit beside the README from about 1100px of page; below that, one above the other. */
 .plugin-columns { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 48px; }
 /* The plugin's parts get the larger share: their rows carry a description and a switch per tool, the README only prose. */
@@ -1792,7 +1796,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-tool-part { min-width: 0; max-width: 100%; }
 .plugin-tool-part:first-child { white-space: nowrap; }
 .plugin-tool-part:not(:first-child)::before { content: "·"; display: inline-block; width: 12px; margin-left: -12px; text-align: center; color: var(--ink-soft); }
-.plugin-limit-link { font: inherit; color: var(--accent-ink); text-align: left; }
+.plugin-limit-link { font: inherit; color: var(--accent-ink); text-align: left; text-wrap: balance; }
 .plugin-limit-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 3px; }
 /* A name of his or a clash under a tool's box (pluginpage.ts yourLines, clashLines): its sentence, then its control under it, at its start. */
 .plugin-tool-yours, .plugin-tool-clash { align-items: flex-start; gap: 4px; max-width: 100%; }
@@ -1861,8 +1865,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-items-list .plugin-outcome-row.file-anchored, .plugin-items-list .plugin-outcome-row.file-anchored:hover { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
 .plugin-items-list .plugin-item-file { padding: 4px 12px 10px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
 .plugin-items-list .plugin-item-file + .plugin-outcome-row { border-top: 1px solid var(--line); }
-/* A box's count line wraps without leaving its last word alone ("Pi."). */
-.plugin-tool-state { text-wrap: pretty; }
+/* A box's count line wraps in even lines, never leaving its last words alone ("Pi.", "4 out."). */
+.plugin-tool-state { text-wrap: balance; }
 .plugin-items-section .skill-switch-cols { padding-right: 13px; }
 .plugin-items-name { display: flex; gap: 4px; align-items: center; min-width: 0; white-space: nowrap; }
 .plugin-items-name > .plugin-part-link, .plugin-items-name > code { min-width: 0; }

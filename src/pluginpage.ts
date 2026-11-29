@@ -265,8 +265,11 @@ function itemsSection(view: PluginsView, entry: MarketplaceView, plugin: PluginV
     file: linked(line) ? itemFile(pluginFiles, pageOfPart[line.kind], line.key) : line.state === 'deleted' ? keptFile(pluginFiles, pageOfPart[line.kind], line.key) : undefined,
   }));
   const open = placePanel(pluginFiles, lines.map(row => row.file));
+  // Its heading's (?) tells these lines, Central Knot's copies, from the plugin's own files that contentsBlock lists below.
+  const card = 'Central Knot’s copies of the plugin’s skills, agents and MCP servers, turned on one by one in tools that take no plugins. The plugin’s own files are listed below.';
   return h('section.plugin-section.plugin-items-section', { 'aria-label': 'Its items' },
-    h('div.plugin-section-head', {}, h('h3', {}, 'Its items')),
+    h('div.plugin-section-head', { 'data-info-block': true },
+      h('span.plugin-head-label', {}, h('h3', {}, 'Its items'), infoMark('plugin-items-info', 'Its items', card))),
     items.problem ? h('p.plugin-muted', {}, `${items.problem} Its items stay as they are.`) : null,
     lines.some(({ cells }) => cells) ? switchHeads(tools) : null,
     h('ul.plugin-outcome-list.plugin-items-list', {}, lines.flatMap(({ line, cells, file }) => {
@@ -306,11 +309,12 @@ function anotherWayWord(row: ItemRow | undefined, tool: HarnessId): string {
     : take === 'link' || way?.includes('through a link') ? 'Via link' : TOOL_STATE_WORDS['another-way'];
 }
 
-/** Where an item's line has no switch in a tool (itemCells): the tool's own state, or a dash; why on hover. */
+/** Where an item's line has no switch in a tool (itemCells): the tool's own state, "No <kind>" ("No agents") where it takes none of that kind, or a dash; why on hover. */
 function cellWhy(line: PluginItemLine, tool: HarnessId, cell: Exclude<ToolSwitch, 'switch'> | 'kind', row?: ItemRow) {
   const where = names[tool], why = { 'own-copy': `${where} has its own copy of ${line.name}, which stays as it is.`, 'switched-off': `${where}’s own settings keep ${line.name} off.`,
     'another-way': row?.anotherWay?.[tool] ?? `${where} has ${line.name} another way.`, kind: `${where} takes no ${partWords[line.kind][1]}.`, cannot: `${where} can’t take ${line.name}.`, none: `${line.name} isn’t in Central Knot.` }[cell];
-  const word = cell === 'switched-off' ? `Off in ${where}’s settings` : cell === 'another-way' ? anotherWayWord(row, tool) : cell === 'own-copy' ? TOOL_STATE_WORDS[cell] : '–';
+  const word = cell === 'switched-off' ? `Off in ${where}’s settings` : cell === 'another-way' ? anotherWayWord(row, tool)
+    : cell === 'own-copy' ? TOOL_STATE_WORDS[cell] : cell === 'kind' ? `No ${partWords[line.kind][1]}` : '–';
   return h('span.skill-switch.item-cell-why', { title: why, 'aria-label': why, 'data-cell': cell }, word);
 }
 

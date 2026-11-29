@@ -174,7 +174,7 @@ test('A copy at the marketplace’s version whose text differs is offered Update
 
 test('A tool’s limits are named in a few words', () => {
   assert.equal(limitNote([]), '');
-  assert.equal(limitNote([{ component: 'Agents', result: 'ignored', text: 'are ignored: copied, never offered' }, { component: 'MCP servers', result: 'fails', text: '' }]), 'Agents are ignored, and 1 more');
+  assert.equal(limitNote([{ component: 'Agents', result: 'ignored', text: 'are ignored: copied, never offered' }, { component: 'MCP servers', result: 'fails', text: '' }]), 'Agents are ignored, and 1 more limit');
   assert.equal(limitNote([{ component: 'Commands', result: 'limited', text: 'are turned into skills when installed' }]), 'Commands limited');
   assert.deepEqual(['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'].map(tool => markWords('absent', tool as HarnessId)),
     ['Not installed', 'Not installed', 'Not installed', 'None of its items', 'None of its items', 'None of its items']);
