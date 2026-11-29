@@ -3,7 +3,7 @@
 // tool first, plus its instruction file and its plugins. A tool left out has its card and switch here, and no other page shows
 // it as a tool (History's entries, and the Overview's line under its tools table, still name it). Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
-import { noteMove, KINDS, acting, harnessManaged as managed, leaveResults, realHomeName, thisMachine, isKind, loadHome, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
+import { noteMove, KINDS, harnessManaged as managed, leaveResults, realHomeName, thisMachine, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
 import { manageCardFile, manageLocked, manageRow } from './managecard.ts';
 import { MARK_WORDS, installId, installsIn, marketTitle, pluginsInstalled, takenItems, takesItemsOnly, viewStopped, type InstalledMarketPlugin } from './pluginstatus.ts';
 import { inTool, pluginItemCount, rowCount } from './pluginrows.ts';
@@ -199,7 +199,7 @@ function summaryCard(snapshot: Snapshot, home: HomeView, showManageInfo = false,
   const path = h('span.harness-card-path', {}, pathText(shownPath(snapshot.root), snapshot.root));
   const foot = (manage: HTMLElement) => h('div.harness-card-foot', {}, manage, path);
   if (installed && !here) return h(`div.card.harness-card.harness-card-out${file?.panel ? '.file-anchored' : ''}`, { id: `harness-card-${tool}`, 'aria-label': `${names[tool]}: not managed` },
-    h('div.harness-card-main', {}, head, status, h('span.harness-card-next', {}, 'Left out')), foot(manageRow(home, tool, false, file?.mark)));
+    h('div.harness-card-main', {}, head, status), foot(manageRow(home, tool, false, file?.mark)));
   if (!here) return h('div.card.harness-card.harness-card-missing', { id: `harness-card-${tool}`, 'aria-label': `${names[tool]}: not found` },
     // When no tool at all was found, the note above already says to install one; each card need not repeat it.
     h('div.harness-card-main', {}, head, status, home.sync.present.length ? h('span.harness-card-next', {}, `Install ${names[tool]}, then Refresh.`) : null), path);
@@ -259,19 +259,20 @@ function everyHarness(home: HomeView, file: ReturnType<typeof manageCardFile>) {
     const looked = home.mode === 'actual' ? `Not found on ${thisMachine}: ${andList(home.snapshots.map(snapshot => names[snapshot.harness]))}. Central Knot looks for them again each time it reads this home.` : undefined;
     return h('div.page', {}, noToolsState('harnesses', looked));
   }
-  const locked = manageLocked(home), now = profileNowIn(home);
+  const locked = manageLocked(home), now = profileNowIn(home), modeNote = home.mode !== 'actual';
+  const modeInfo = `Installed apps aren’t checked here. Switch to ${realHomeName} in the sidebar to see their versions.`;
   const notes: Child[][] = [
     // Where no Manage switch can be turned, said once here (each disabled switch's tooltip says it too).
     ...(locked ? [[locked]] : []),
-    ...(home.mode === 'actual' ? [] : [[home.mode === 'fixture' ? 'Practice copy: installed apps aren’t checked; ' : 'A folder: installed apps aren’t checked; ',
-      button({ variant: 'link', size: 'micro', label: realHomeName, id: 'tools-open-real', disabled: acting(), onclick: () => void loadHome('actual') }), ' shows their versions.']]),
+    ...(modeNote ? [[h('span.tools-note-mode', { 'data-info-block': true }, home.mode === 'fixture' ? 'Practice copy' : 'A folder',
+      infoMark('tools-mode-info', home.mode === 'fixture' ? 'Practice copy' : 'Folder home', modeInfo))]] : []),
     // A profile switches items in every tool at once, so the one in use is said once here, as Profiles names it (profileplan.ts profileNow).
     ...(home.profiles.profiles.length ? [[h('span.tools-note-profile', {}, `${nowLead(now)}: `, button({ variant: 'link', size: 'micro', label: now.name, id: 'harnesses-profile', onclick: () => showPage('profiles') }), '.')]] : []),
   ];
   const firstManaged = cards.find(snapshot => managed(home, snapshot.harness))?.harness;
   return h('div.page', {}, caught ? h('div.bands', {}, caught) : null,
     h('div.scroll.harness-scroll', { id: 'harnesses-scroll' },
-      notes.length ? h('p.tools-note', {}, icon('info', 14, 'tone-muted'), h('span', {}, notes.flatMap((part, index) => (index ? [' ', ...part] : part)))) : null,
+      notes.length ? h('p.tools-note', {}, !modeNote || locked ? icon('info', 14, 'tone-muted') : null, h('span', {}, notes.flatMap((part, index) => (index ? [' ', ...part] : part)))) : null,
       withToolCount(h('div.harness-cards', { 'data-count': String(cards.length) }, cards.flatMap(snapshot => [
         summaryCard(snapshot, home, snapshot.harness === firstManaged, file.tool === snapshot.harness ? file : undefined),
         file.tool === snapshot.harness ? file.panel ?? null : null])), cards.length),

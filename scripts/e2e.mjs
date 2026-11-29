@@ -878,6 +878,9 @@ async function harnessFlow() {
   check('Harnesses sums up each tool found with actual unsynced counts and no standing introductions or zero-count filler',
     ['Claude Code', 'Copilot CLI', 'Codex'].every(name => list.includes(name)) && /\d+ not synced/.test(list)
     && !/none synced|all synced|none yet|none installed|Each AI coding tool and what it has\./.test(list), list.slice(0, 400));
+  const modeMark = await a.run(`(() => { const el = document.getElementById('tools-mode-info'), r = el?.getBoundingClientRect(); return [el && r ? Math.round(r.width) >= 20 && Math.round(r.height) >= 20 : false, !!document.getElementById('tools-open-real')]; })()`);
+  same('Practice copy note uses compact (?) mark with measurable hit target and no standing link', modeMark, [true, false]);
+  await checkCard(a, 'tools-mode-info', /^Installed apps aren’t checked here\. Switch to This (Mac|computer)’s home in the sidebar to see their versions\.$/, 'Practice copy (?) card');
   // A managed card's main part is a plain div and its heading is the button that opens the tool; no button sits inside another.
   const cardShape = await a.run(`(() => {
     const card = document.querySelector('.harness-card:has(#harness-claude-cli)');
@@ -1079,6 +1082,16 @@ async function harnessFlow() {
       same(`six-tool Harnesses has nothing cut off at ${w}×${h}`, await s.run(CUT_OFF), []);
       const copLines = await s.run(`(() => { const note = [...document.querySelectorAll('#harness-card-copilot-cli .harness-count-note')].find(n => n.textContent === 'copilot-instructions.md'); const btn = note?.querySelector('#harness-copilot-cli-instructions'); if (!note || !note.classList.contains('harness-count-span') || !btn?.firstChild) return -1; const r = document.createRange(); r.selectNodeContents(btn.firstChild); return new Set([...r.getClientRects()].map(box => Math.round(box.top))).size; })()`);
       same(`copilot-instructions.md spans value+note on one line at ${w}×${h}`, copLines, 1);
+      const pathTails = await s.run(`(() => {
+        const expected = { 'claude-cli': '/.claude', 'copilot-cli': '/.copilot', 'codex-cli': '/.codex', 'pi-cli': '/.pi/agent', 'opencode-cli': '/.config/opencode', 'antigravity-cli': '/.gemini/config' };
+        return Object.entries(expected).map(([tool, suffix]) => {
+          const p = document.querySelector('#harness-card-' + tool + ' .harness-card-path .path-text');
+          const tail = p?.querySelector('.middle-tail');
+          return [tool, !!p && p.textContent.endsWith(suffix), !!tail && tail.scrollWidth <= tail.clientWidth && !tail.textContent.includes('…')];
+        });
+      })()`);
+      same(`all six card path tails stay uncut at ${w}×${h}`, pathTails,
+        [['claude-cli', true, true], ['copilot-cli', true, true], ['codex-cli', true, true], ['pi-cli', true, true], ['opencode-cli', true, true], ['antigravity-cli', true, true]]);
       if (w === 1316) {
         const fold = await s.run(`(() => { const top = document.getElementById('status').getBoundingClientRect().top; const sw = [...document.querySelectorAll('[id^="manage-"][role="switch"]')]; const partsWhole = [...document.querySelectorAll('.harness-count-part')].every(el => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size <= 1; }); return { count: sw.length, allAboveFold: sw.every(el => el.getBoundingClientRect().bottom <= top + 1), inFoot: sw.every(el => !!el.closest('.harness-card-foot')), partsWhole }; })()`);
         same('at 1316×822 all six Manage switches sit in compact footers above the fold and no note phrase splits across lines', fold, { count: 6, allAboveFold: true, inFoot: true, partsWhole: true });
@@ -1792,8 +1805,8 @@ async function manageFlow() {
   check('the band says Codex is left out and its copies stay', (await a.text('.band-done .band-text') ?? '').startsWith('Codex is left out: Central Knot writes nothing there now.'), await a.text('.band-done'));
   same('turning it off wrote nothing in Codex', codex(), before);
   const card = await a.text('#harness-card-codex-cli');
-  check('its card says only Left out, puts its explanation behind Not managed (?), opens nothing, and never says Not found or Install',
-    card.includes('Not managed') && (await a.text('#harness-card-codex-cli .harness-card-next')) === 'Left out'
+  check('its card says Not managed without repeating Left out, puts its explanation behind Not managed (?), opens nothing, and never says Not found or Install',
+    card.includes('Not managed') && !card.includes('Left out') && !(await a.exists('#harness-card-codex-cli .harness-card-next'))
     && (await a.text('#manage-codex-cli-info-card')) === 'Central Knot doesn’t read or write Codex while it’s left out, so its copies and every item stay as they are. Its switch asks before managing it again.'
     && !/Not found|Install/.test(card) && !(await a.exists('#harness-codex-cli')), card);
   same('its card says nothing of what turning it on would do until the switch is pressed', await a.exists('#manage-codex-cli-text'), false);
@@ -1804,13 +1817,13 @@ async function manageFlow() {
   const asking = () => waitHistory(a, () => a.run(`!!document.getElementById('manage-codex-cli-confirm') || /couldn’t|no longer/.test(document.getElementById('manage-codex-cli-text')?.textContent ?? '')`));
   await a.click('#manage-codex-cli');
   await asking();
-  const nothingYet = 'Changes no item in Codex. 2 items stay Codex’s own: they will show under Found in the Library.';
+  const nothingYet = 'Changes no item in Codex. Codex keeps 2 items as its own.';
   same('pressed, the switch asks in the card, Cancel focused, and turns nothing yet', [
     await a.text('#manage-codex-cli-text'), await a.all('#harness-card-codex-cli .manage-question button', 'e.textContent'), await a.run(`document.activeElement?.id`),
     await a.run(`document.getElementById('manage-codex-cli').getAttribute('aria-checked')`), codex(),
   ], [nothingYet, ['Cancel', 'Manage Codex'], 'manage-codex-cli-cancel', 'false', before]);
   await sizeTo(a, 1316, 822);
-  same('left-out card’s open Manage question sits full width above its path with nothing cut off at 1316×822', [await a.run(CUT_OFF), await a.run(`(() => { const q = document.querySelector('#harness-card-codex-cli .manage-question').getBoundingClientRect(), path = document.querySelector('#harness-card-codex-cli .harness-card-path').getBoundingClientRect(); return q.bottom <= path.top + 1; })()`)], [[], true]);
+  same('left-out card’s open Manage question sits full width above its right-aligned path with nothing cut off at 1316×822', [await a.run(CUT_OFF), await a.run(`(() => { const q = document.querySelector('#harness-card-codex-cli .manage-question').getBoundingClientRect(), path = document.querySelector('#harness-card-codex-cli .harness-card-path').getBoundingClientRect(); return q.bottom <= path.top + 1 && Math.abs(path.right - q.right) <= 2; })()`)], [[], true]);
   await fullSize(a);
   await shotAt(a, 'question-860-light', SMALLEST, 'light');
   await shotAt(a, 'question-1316-dark', [1316, 819], 'dark');
@@ -1847,8 +1860,8 @@ async function manageFlow() {
   await wait(2500);
   await a.click('#manage-codex-cli-confirm');
   await asking();
-  const overwrite = (restore) => `Saves Codex’s copy of standup as a version (${restore}), then replaces it in Codex with Central Knot’s version. 2 other items stay Codex’s own: they will show under Found in the Library.`;
-  const counted = overwrite('History can restore it');
+  const overwrite = (restore) => `Saves Codex’s copy of standup as a version${restore ? ` (${restore})` : ''}, then replaces it in Codex with Central Knot’s version. Codex keeps 2 other items as its own.`;
+  const counted = overwrite('');
   same('Manage Codex after the hand edit turns nothing and asks again with what managing it does now', [
     await a.text('#manage-codex-cli-text'), await a.run(`document.getElementById('manage-codex-cli').getAttribute('aria-checked')`), codex(), await a.run(`document.activeElement?.id`),
   ], [`Changed since this was read; nothing was written. ${counted}`, 'false', editedOnCard, 'manage-codex-cli-cancel']);

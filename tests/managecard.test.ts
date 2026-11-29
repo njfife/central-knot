@@ -18,7 +18,7 @@ installDom({
 
 const { rerender, setRenderer, state: app } = await import('../src/app.ts');
 const { harnessesPage } = await import('../src/harnesspage.ts');
-const { doneWords, manageTool } = await import('../src/managecard.ts');
+const { askManage, doneWords, manageQuestion, manageTool } = await import('../src/managecard.ts');
 setRenderer(() => { rendered = harnessesPage() as unknown as FakeNode; });
 
 const counts = (some: Partial<JoinCounts>): JoinCounts => ({ written: 0, kept: 0, removed: 0, found: 0, takenIn: 0, changing: [], unread: [], ...some });
@@ -51,8 +51,8 @@ test('A left-out tool’s switch asks first: what managing it does is read at th
   findById(rendered, 'manage-codex-cli')!.click();
   assert.deepEqual([question(), buttons()], ['Reading Codex…', ['cancel']], 'the question opens at once, Cancel in it');
   await settle();
-  assert.equal(question(), 'Saves 1 of Codex’s copies as a version (History can restore it). Writes Central Knot’s version of 2 items in Codex. '
-    + '2 other items stay Codex’s own: they will show under Found in the Library. Codex also gets each plugin that is on and not kept out of it.');
+  assert.equal(question(), 'Saves 1 of Codex’s copies as a version. Writes Central Knot’s version of 2 items in Codex. '
+    + 'Codex keeps 2 other items as its own. Codex also gets each plugin that is on and not kept out of it.');
   assert.deepEqual([asked, findById(rendered, 'manage-codex-cli')!.attrs['aria-checked']], [[['read', 'codex-cli', '/home']], 'false'], 'read for that tool and home; nothing turned yet');
   answers.manage = { view: null, did: [] };
   await press('manage-codex-cli-confirm');
@@ -63,12 +63,12 @@ test('What managing it does changed before Manage Codex: main turns nothing, and
   open({ syncOn: false });
   answers.read = { counts: counts({ found: 1 }), plugins: false };
   await press('manage-codex-cli');
-  assert.equal(question(), 'Changes no item in Codex. 1 item stays Codex’s own: it will show under Found in the Library. With Automatic sync off, Sync once brings it into line; a click on an item brings that item.');
+  assert.equal(question(), 'Changes no item in Codex. Codex keeps 1 item as its own. With Automatic sync off, Sync once brings it into line; a click on an item brings that item.');
   const now = counts({ kept: 1, written: 1, found: 1, changing: [item('standup', 'write', 1)] });
   answers.manage = { changed: now, view: null, did: [] };
   await press('manage-codex-cli-confirm');
-  assert.equal(question(), 'Changed since this was read; nothing was written. Saves Codex’s copy of standup as a version (History can restore it), then replaces it in Codex with Central Knot’s version. '
-    + '1 other item stays Codex’s own: it will show under Found in the Library. With Automatic sync off, Sync once brings it into line; a click on an item brings that item.');
+  assert.equal(question(), 'Changed since this was read; nothing was written. Saves Codex’s copy of standup as a version, then replaces it in Codex with Central Knot’s version. '
+    + 'Codex keeps 1 other item as its own. With Automatic sync off, Sync once brings it into line; a click on an item brings that item.');
   assert.deepEqual([asked.at(-1)?.[5], findById(rendered, 'manage-codex-cli')!.attrs['aria-checked'], app.outcome], [counts({ found: 1 }), 'false', undefined], 'the counts it showed went with the click; no band');
   answers.manage = { view: null, did: [] };
   await press('manage-codex-cli-confirm');
@@ -113,12 +113,26 @@ test('The one item it changes is named from its plan, in the order things happen
     await said({ kept: 1, written: 2, changing: [item('notes', 'write', 1), item('notes', 'write', 0, 'mcp')] }), await said({ kept: 2, written: 1, changing: [item('notes', 'write', 2)] }),
     await said({ removed: 2, takenIn: 1, changing: [item('a', 'remove'), item('b', 'remove'), item('c', 'take')] }),
   ], [
-    'Saves Codex’s copy of notes as a version (History can restore it), then removes it: notes is off.', 'Removes notes from Codex: it is off.',
-    'Saves Codex’s copy of notes as a version (History can restore it).',
-    'Saves 1 of Codex’s copies as a version (History can restore it). Writes Central Knot’s version of 2 items in Codex.',
-    'Saves 2 of Codex’s copies as versions (History can restore them). Writes Central Knot’s version of 1 item in Codex.',
+    'Saves Codex’s copy of notes as a version, then removes it: notes is off.', 'Removes notes from Codex: it is off.',
+    'Saves Codex’s copy of notes as a version.',
+    'Saves 1 of Codex’s copies as a version. Writes Central Knot’s version of 2 items in Codex.',
+    'Saves 2 of Codex’s copies as versions. Writes Central Knot’s version of 1 item in Codex.',
     'Removes Codex’s copies of 2 items that are off. Takes 1 of Codex’s items into the Library (Synchronize everything is on).',
   ]);
+});
+
+test('History’s own Manage question keeps the restore parenthetical while dropping the Found clause', async () => {
+  open();
+  answers.read = { counts: counts({ kept: 1, written: 1, found: 2, changing: [item('standup', 'write', 1)] }), plugins: false };
+  await askManage('codex-cli', 'hist-1');
+  const oneQ = manageQuestion(app.home!, 'codex-cli', 'hist-1') as unknown as FakeNode;
+  assert.equal(textOf(findById(oneQ, 'history-manage-text-hist-1')),
+    'Managing Codex: Saves Codex’s copy of standup as a version (it can be restored here), then replaces it in Codex with Central Knot’s version. Codex keeps 2 other items as its own.');
+  answers.read = { counts: counts({ kept: 2, written: 1, changing: [item('standup', 'write', 2)] }), plugins: false };
+  await askManage('codex-cli', 'hist-1');
+  const manyQ = manageQuestion(app.home!, 'codex-cli', 'hist-1') as unknown as FakeNode;
+  assert.equal(textOf(findById(manyQ, 'history-manage-text-hist-1')),
+    'Managing Codex: Saves 2 of Codex’s copies as versions (they can be restored here). Writes Central Knot’s version of 1 item in Codex.');
 });
 
 test('The band after the click names the one item the pass changed there, in the question’s words; more are counted', () => {
@@ -149,7 +163,7 @@ test('A single named library item gets a file mark opening Central Knot’s pane
   assert.deepEqual([
     findNode(findById(rendered, 'manage-codex-cli-text'), el => el.classList.contains('row-file-btn')),
     question(),
-  ], [undefined, 'Saves Codex’s copy of standup as a version (History can restore it).'], 'keep-only wording: no mark');
+  ], [undefined, 'Saves Codex’s copy of standup as a version.'], 'keep-only wording: no mark');
   await ask({ kept: 1, written: 1, changing: [item('standup', 'write', 1)] });
   const group = findNode(rendered, el => el.classList.contains('manage-question'))!;
   const textNode = findById(rendered, 'manage-codex-cli-text')!;
@@ -166,9 +180,9 @@ test('A single named library item gets a file mark opening Central Knot’s pane
   };
   assert.deepEqual([mark?.attrs.title, question(), splitAt(textNode, mark), group.attrs['aria-label'], group.attrs['aria-labelledby']], [
     'Open Central Knot’s version',
-    'Saves Codex’s copy of standup as a version (History can restore it), then replaces it in Codex with Central Knot’s version.',
-    ['Saves Codex’s copy of standup as a version (History can restore it), then replaces it in Codex with Central Knot’s version', '.'],
-    'Saves Codex’s copy of standup as a version (History can restore it), then replaces it in Codex with Central Knot’s version.',
+    'Saves Codex’s copy of standup as a version, then replaces it in Codex with Central Knot’s version.',
+    ['Saves Codex’s copy of standup as a version, then replaces it in Codex with Central Knot’s version', '.'],
+    'Saves Codex’s copy of standup as a version, then replaces it in Codex with Central Knot’s version.',
     undefined,
   ]);
   mark.click();
@@ -183,7 +197,7 @@ test('A single named library item gets a file mark opening Central Knot’s pane
     question(),
     keepGroup.attrs['aria-label'],
     keepGroup.attrs['aria-labelledby'],
-  ], [undefined, undefined, 'Saves Codex’s copy of standup as a version (History can restore it).', undefined, 'manage-codex-cli-text'], 'keep-only wording: no mark and no panel');
+  ], [undefined, undefined, 'Saves Codex’s copy of standup as a version.', undefined, 'manage-codex-cli-text'], 'keep-only wording: no mark and no panel');
   await ask({ kept: 1, written: 1, changing: [item('standup', 'write', 1)] });
   findById(rendered, 'file-skills-standup')!.click();
   await press('manage-codex-cli-cancel');
@@ -192,6 +206,6 @@ test('A single named library item gets a file mark opening Central Knot’s pane
   await ask({ kept: 1, removed: 1, changing: [item('standup', 'remove', 1)] });
   const removeText = findById(rendered, 'manage-codex-cli-text')!;
   assert.deepEqual(splitAt(removeText, findById(removeText, 'file-skills-standup')!), [
-    'Saves Codex’s copy of standup as a version (History can restore it), then removes it: standup', ' is off.',
+    'Saves Codex’s copy of standup as a version, then removes it: standup', ' is off.',
   ]);
 });
