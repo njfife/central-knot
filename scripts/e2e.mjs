@@ -7065,8 +7065,8 @@ async function sourcesFlow() {
   await a.click('#source-add');
   await until(() => a.exists('.source-row'));
   same('Add closes an open Look file panel', await a.exists('#file-panel-sources'), false);
-  check('Add says the skill deslop is in Central Knot, Off, and offers Turn it on on the band and row', /Added github\.com\/stephenturner\/skill-deslop \(main\)\. The skill deslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? '')
-    && (await a.text('#source-turn-made-on'))?.trim() === 'Turn it on' && await a.exists('#source-open-library'), await a.text('.band-done'));
+  check('Add says the skill deslop is in Central Knot, Off, on a band that leaves Turn it on and Open in the Library to its row', /Added github\.com\/stephenturner\/skill-deslop \(main\)\. The skill deslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? '')
+    && !(await a.exists('#source-turn-made-on')) && !(await a.exists('#source-open-library')), await a.text('.band-done'));
   same('in Central Knot, Off, in no tool', [record()?.on, Object.values(roots).some(root => existsSync(join(home, root, 'deslop')))], [false, false]);
   const id = await a.run(`document.querySelector('.source-row').dataset.source`);
   const rowText = await a.text('.source-row') ?? '';
@@ -7260,8 +7260,8 @@ async function sourcesFlow() {
   await a.click('#nav-sources');
   check('its line on the source’s row says it is deleted, with Add', await until(async () => await a.exists(`#source-bring-${id}-skill-unslop`)) && /Not brought in: deleted from Central Knot\./.test(await a.text('.source-row .source-name[data-key="unslop"]') ?? ''), await a.text('.source-row'));
   await a.click(`#source-bring-${id}-skill-unslop`);
-  check('Add on its line brings unslop back into Central Knot, Off, with Turn it on on the band and row', await until(async () => /unslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? ''))
-    && (await a.text('#source-turn-made-on'))?.trim() === 'Turn it on' && await a.exists(`#source-turn-on-${id}-skill-unslop`)
+  check('Add on its line brings unslop back into Central Knot, Off, with Turn it on on its row and none on the band', await until(async () => /unslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? ''))
+    && !(await a.exists('#source-turn-made-on')) && await a.exists(`#source-turn-on-${id}-skill-unslop`)
     && !unslop()?.deleted && unslop()?.on === false && !(await a.exists(`#source-bring-${id}-skill-unslop`)), [await a.text('.band-done'), unslop()]);
 
   // A source with a skill, an agent and an MCP server: the look lists all three, Add brings them in Off, the agent turned On on
@@ -23371,8 +23371,8 @@ async function fromFlow() {
   await openKind(a, 'all');
   await find(a, 'ledger');
   await addSource(mixed);
-  same('Add’s band says the kinds and names are off and offers Turn them on and Open in the Library', [/1 skill, 1 agent and 1 MCP server \(kit-skill, kit-agent and kit-server\) are in Central Knot\. All 3 are off\.$/.test(await a.text('.band-done .band-text') ?? ''), await a.text('#source-turn-made-on'), await a.text('#source-open-library')], [true, 'Turn them on', 'Open in the Library']);
-  await a.click('#source-open-library');
+  same('Add’s band says the kinds and names are off and offers Turn them on; Open in the Library is on the new source’s row', [/1 skill, 1 agent and 1 MCP server \(kit-skill, kit-agent and kit-server\) are in Central Knot\. All 3 are off\.$/.test(await a.text('.band-done .band-text') ?? ''), await a.text('#source-turn-made-on'), await a.exists('#source-open-library')], [true, 'Turn them on', false]);
+  await a.click(`#${await a.run(`[...document.querySelectorAll('.source-row')].find(row => row.textContent.includes('shared-agent-skills')).querySelector('[id^="source-library-"]').id`)}`);
   same('it lands on All, From the source, Find let go: its skill, agent and server', [await fromIs(a), await a.run(`document.querySelector('#find').value`), (await listed(a)).sort()],
     [`source:${mixed}`, '', [id('agents', 'kit-agent'), id('mcp', 'kit-server'), id('skills', 'kit-skill')]]);
   // The source's long link, shortened to its repository's name, shows whole on From inside Filter, the bar wrapping first where it must.
@@ -23670,8 +23670,6 @@ async function fromPictures({ md, put, repo, served, until, done }) {
   await pictures('landing-source-row', landings);
   await addSource(links[3]);
   await pictures('add-band', landings);
-  await g.click('#source-open-library');
-  await pictures('landing-add-band', landings);
   same('no page errors, the From menu’s pictures', g.pageErrors, []);
   await g.quit();
 }

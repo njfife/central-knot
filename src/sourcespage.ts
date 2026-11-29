@@ -1,14 +1,14 @@
 // Sources: the page where a Git link is given as a source for the library, titled on screen as words.ts pageNames says (in
 // the code it stays `sources`; sources.ts, in main, is the engine; the table it follows is library.ts's A SOURCE).
 // One field takes the link; Look reads it and shows, item by item, what Add would do and what it won't bring in and why,
-// before anything is kept; Add and Sync bring each item into Central Knot, Off, with Turn it/them on on their band
-// (also beside Undo on a mixed Sync) and Turn it on on every In Central Knot, Off (`nothing` / `same`) and removed line,
-// all through `turnItemsOn`, which checks live state at the press and sends the Library's own click (`matrix.ts turnOnRow`),
+// before anything is kept; Add and Sync bring each item into Central Knot, Off, with Turn them on on their band for several,
+// or Turn <name> on for one in a mixed result, and Turn it on on every In Central Knot, Off (`nothing` / `same`) and removed
+// line, all through `turnItemsOn`, which checks live state at the press and sends the Library's own click (`matrix.ts turnOnRow`),
 // forecasting an ended profile before the press (`matrix.ts endsOnHover` / `endsMark`). Each source has a row: its link, what it brought (On or Off),
 // when it was last read, why it couldn't be read if so, Sync this source (with its own `(?)` card) and Remove; an item there
 // the library holds deleted has its own Add, and one whose version waits (library.ts changedHere) its own Merge, Replace mine
 // and Keep mine; Open in the Library, on a source with rows there (origins.ts sourcesHere), opens it with From set to that
-// source (matrix.ts openKind, origins.ts sourceFrom), as Add's band does; an item the source removed
+// source (matrix.ts openKind, origins.ts sourceFrom); an item the source removed
 // (library.ts REMOVED AT ITS SOURCE, which its kind's view says: types.ts LibraryFacts fromSource) has a line with Turn it on,
 // the same switch as in the Library. Every line and click carries its item's kind (types.ts SourceName `kind`; ids
 // too: source-merge-<id>-skill-<key>), which pluginstatus.ts pageOfPart maps to its page, and whose words (words.ts kindNouns)
@@ -85,8 +85,8 @@ export async function loadSources(): Promise<void> {
 
 /**
  * After a click that may have changed the library: the home read again, so the Library and every count follow, then the
- * band (what the click did, from `said`, with its one action, and where something changed: Open on the Library at that kind, or
- * after Add, Open in the Library at the source just added, `added`).
+ * band (what the click did, from `said`, with its one action, and where something changed: Open on the Library at that kind).
+ * After Add (`added`, the link just added) the band has no Open: the new source's card has its own Open in the Library.
  */
 async function settle(result: SourceResult, said: Said | undefined, sourceId?: string, added?: string) {
   if (result.view) sources.view = result.view;
@@ -96,11 +96,11 @@ async function settle(result: SourceResult, said: Said | undefined, sourceId?: s
   if (said && !result.stopped) {
     const fromId = sourceId ?? (added ? sources.view?.sources.find(source => source.link === added)?.id : undefined);
     const owner: TurnOwner | undefined = fromId ? { id: fromId } : undefined;
-    const open = !said.open ? undefined : added ? { label: 'Open in the Library', id: 'source-open-library', run: () => openKind('all', { from: sourceFrom(added) }) }
-      : { label: 'Open in the Library', id: `source-open-${said.open}`, run: () => openKind(said.open!) };
+    const open = !said.open || added ? undefined : { label: 'Open in the Library', id: `source-open-${said.open}`, run: () => openKind(said.open!) };
     const made = said.made?.length ? said.made : undefined;
-    const act = made ? {
-      label: made.length === 1 ? (said.mixed ? `Turn ${made[0]!.name} on` : turnIt(true)) : 'Turn them on',
+    // One new item alone is turned on from its line's Turn it on; the band keeps a Turn for several, or for one in a mixed result.
+    const act = made && (made.length > 1 || said.mixed) ? {
+      label: made.length === 1 ? `Turn ${made[0]!.name} on` : 'Turn them on',
       id: 'source-turn-made-on',
       title: made.length === 1
         ? turnOnTitle(made[0]!.name)

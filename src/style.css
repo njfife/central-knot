@@ -907,6 +907,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
   .band-dismiss { color: var(--ink-soft); }
   .file-tab.is-active { background: var(--selected-row); border-color: var(--cell-line); }
   .file-open-close { color: var(--ink); }
+  /* A pressed file mark's fill, stronger than light's 22%, which barely shows on the near-black surface. */
+  .row-file-btn[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 34%, var(--surface)); }
 }
 /* An agent's one file, or its definition, named by a plain label (filepanel.ts filePanel): nothing there to press. */
 .file-open-name { min-width: 0; padding: 3px 0; color: var(--ink); font: 500 11.5px/16px var(--mono); overflow-wrap: anywhere; }
@@ -2665,7 +2667,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* A row’s mark keeps to the line’s own height, so a marked row is as tall as one without (20 px, as sign-in’s and plugin items’ marks). */
 .repo-row-line > .row-file-btn { width: 20px; height: 20px; align-self: center; }
 .repo-row-meta { display: inline-flex; align-items: baseline; gap: 8px; flex: none; white-space: nowrap; }
-.repo-row-kind { flex: none; font-size: 12px; line-height: 16px; color: var(--ink-faint); }
+.repo-row-kind { flex: none; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .repo-row-note { display: flex; align-items: baseline; gap: 4px; max-width: 76ch; font-size: 12px; line-height: 16px; }
 .repo-row-note > svg { flex: none; align-self: flex-start; margin-top: 2px; }
 .repo-row-change { flex: none; font-size: 12px; line-height: 16px; color: var(--ink); white-space: nowrap; }

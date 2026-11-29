@@ -221,7 +221,7 @@ test('connected state (?) card matches the buttons actually drawn in every state
   }
 });
 
-test('Push waiting on Pull: "after Pull" stands beside the disabled Push, and the state line says the count alone', () => {
+test('Push waiting on Pull: "after Pull" stands beside the disabled Push, and the state line says only which way changes wait', () => {
   const sideHead = (page: FakeNode, id: string) => textOf(findNode(findNode(page, el => el.attrs['aria-labelledby'] === id), el => el.classList.contains('repo-side-head')));
   const outgoing = [change({ key: 'notes', name: 'notes' }), change({ key: 'tidy', name: 'tidy' })];
 
@@ -231,19 +231,35 @@ test('Push waiting on Pull: "after Pull" stands beside the disabled Push, and th
   assert.deepEqual([sideHead(page, 'repo-outgoing'), findById(page, 'repo-push')?.attrs.disabled, findById(page, 'repo-push')?.attrs.title],
     ['From this computerPush 2after Pull', '', PULL_FIRST]);
   assert.equal(sideHead(page, 'repo-incoming'), 'From the repoPull 1', 'Pull, which can run, has no such words');
-  assert.equal(textOf(findById(page, 'repo-state')), '1 to pull2 to push');
+  // The counts are on the buttons; the line says only which way.
+  assert.equal(textOf(findById(page, 'repo-state')), 'Changes to pull and push');
 
   // Push free to run: nothing beside it.
   forgetRepoPrompts(true);
   repo.view = connected({ outgoing });
   page = renderRepo();
   assert.equal(sideHead(page, 'repo-outgoing'), 'From this computerPush 2');
+  assert.equal(textOf(findById(page, 'repo-state')), 'Changes to push');
 
-  // The repo out of reach: the note above both lists says why neither runs, so Push has no words of its own.
+  forgetRepoPrompts(true);
+  repo.view = connected({ incoming: [change()], latest: commit('2222222222222'), pushBlocked: PULL_FIRST });
+  assert.equal(textOf(findById(renderRepo(), 'repo-state')), 'Changes to pull');
+
+  // The repo out of reach: the note above both lists says why neither runs, so Push has no words of its own, and the line
+  // names the problem alone (the disabled buttons keep the counts last seen).
   forgetRepoPrompts(true);
   repo.view = connected({ incoming: [change()], outgoing, latest: commit('2222222222222'), pushBlocked: PULL_FIRST, problem: 'Couldn’t reach the repo.' });
   page = renderRepo();
   assert.doesNotMatch(sideHead(page, 'repo-outgoing'), /after Pull/);
+  assert.equal(textOf(findById(page, 'repo-state')), 'Couldn’t reach the repo');
+});
+
+test('This computer is at names its commit without a time (Activity says when it got there); Repo’s latest keeps its time', () => {
+  forgetRepoPrompts(true);
+  repo.view = connected({ incoming: [change()], latest: commit('2222222222222', 'Newer'), pushBlocked: PULL_FIRST });
+  const [base, latest] = renderRepo().querySelector('.repo-facts')!.querySelectorAll('dd');
+  assert.deepEqual([textOf(base), base!.querySelector('.repo-when')], ['1111111 Update', null]);
+  assert.ok(latest!.querySelector('.repo-when'), 'Repo’s latest says when its commit was made');
 });
 
 test('Check again runs loadRepo(true), shows an in-sight quiet note that fades after FADE_MS, and lands focus and announcement after a joined check', async t => {
