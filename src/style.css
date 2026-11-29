@@ -1003,11 +1003,12 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 }
 
 /* ---------- First setup (firstsetup.ts) ---------- */
-/* The question at the top of the Overview: its title, its words at the reading measure, and its two answers under them. */
-.setup-question { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: var(--measure); padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+/* The question at the top of the Overview, as wide as the cards under it (Overview, below): its title and words at the reading
+   measure, and its two answers under them. */
+.setup-question { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 /* Balanced, so a question that wraps never leaves its (?) alone on the last line. */
-.setup-title { font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
-.setup-text { font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
+.setup-title { max-width: var(--measure); font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
+.setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
@@ -1133,10 +1134,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* What needs you (overview.ts needsYou): a line each, close together. */
 .overview-needs { display: flex; flex-direction: column; gap: 8px; }
 /*
- * The figures (what needs you, the cards, the usage strip, the tools) share one width, so their edges meet: the content's, up to
- * 1500px (the page fills it at 1728; what a wider window leaves stays empty).
+ * The figures (what needs you, first setup's question among it, the cards, the usage strip, the tools) share one width, so their
+ * edges meet: the content's, up to 1500px (the page fills it at 1728; what a wider window leaves stays empty).
  */
-.overview-needs, .kind-cards, .overview-usage, .overview-tools { max-width: 1500px; }
+.overview-needs, .setup-question, .kind-cards, .overview-usage, .overview-tools { max-width: 1500px; }
 /* An update to install: the release and its notes, the Update button at the end. */
 .overview-update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); font-size: 13px; line-height: 1.5; color: var(--ink); }
@@ -1380,7 +1381,7 @@ span.ins-confirm { margin-top: 0; }
 .manage-question > .band-text { flex: 1 1 320px; color: var(--ink); }
 .manage-question > .band-text:has(.row-file-btn) { line-height: 22px; }
 .manage-question-mark { white-space: nowrap; }
-.manage-question .row-file-btn { width: 20px; height: 20px; margin: 0 3px 0 4px; vertical-align: -2px; }
+.manage-question .row-file-btn { width: 20px; height: 20px; margin: 0 1px 0 4px; vertical-align: -2px; }
 .manage-question-changed { display: block; }
 /* The buttons keep to the box: one that doesn't fit beside the other goes whole to the next line. */
 .manage-question-actions { flex: 0 1 auto; min-width: 0; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
@@ -2446,7 +2447,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-attention:hover:not(:disabled) { background: var(--hover); text-decoration: underline; }
 .harness-card-attention:disabled { opacity: 0.5; cursor: default; }
 .harness-card-attention:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.harness-card-path { display: flex; min-width: 0; font-size: 12px; color: var(--ink-faint); margin-top: auto; padding: 0 14px 10px; }
+.harness-card-path { display: flex; min-width: 0; font-size: 12px; color: var(--ink-soft); margin-top: auto; padding: 0 14px 10px; }
 .harness-card-path > .path-text { min-width: 0; max-width: 100%; }
 .harness-card-next { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 /* Compact footer: a tool's Manage switch (managecard.ts) and middle-cut config path share one row on installed cards
@@ -2870,9 +2871,9 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .source-name-state { font-size: 12px; line-height: 16px; }
 .source-name-state .info-wrap, .source-not-coming .info-wrap { vertical-align: middle; }
 .source-name-actions { display: inline-flex; gap: 4px; white-space: nowrap; }
+.source-name > .details-file-only { grid-column: 2; margin-top: 6px; }
 .source-name[data-state='differs'] .source-name-state, .source-name[data-state='another'] .source-name-state, .source-name[data-state='deleted'] .source-name-state, .source-name[data-state='unreadable'] .source-name-state { color: var(--ink-soft); }
-.source-files { font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
-.source-files .mono { font-size: 11.5px; color: var(--ink); }
+.source-files { font-family: var(--mono); font-size: 11.5px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .source-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .source-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .source-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-width: 0; }

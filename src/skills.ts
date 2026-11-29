@@ -667,6 +667,19 @@ export async function skillFoundFile(context: ShareContext, key: string, tool: H
   const folder = await foundSkillFolder(context, key, tool, rootLabel);
   return folder ? readSkillFile(folder, file) : undefined;
 }
+/**
+ * One regular file of a left-out tool's own copy of a skill, for its Manage question (toolchoice.ts joiningFile), with the folder
+ * it is in: the one entry for `key` in the tool's own skills folder (skillfiles.ts rootOf: the copy the question names and the
+ * pass writes over or removes; none where two entries there have it), and only where that folder resolves inside it.
+ */
+export async function leftOutSkillFile(context: ShareContext, key: string, tool: HarnessId, file: string): Promise<FileRead | undefined> {
+  const root = rootOf(context, tool);
+  const [entry, ...more] = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter(each => isSkillEntry(harnesses[tool], each) && itemKey(each.name) === key);
+  const real = entry && !more.length ? await realpath(join(root, entry.name)).catch(() => undefined) : undefined;
+  if (!real || !(await inside(root, real))) return undefined;
+  const read = await readSkillFile(real, file);
+  return read && { ...read, directory: real };
+}
 type MarketplaceLookup = (marketName: string, plugin: string, source?: string) => Promise<PluginCopy | undefined>;
 /** Resolves a plugin skill's folder (installed or marketplace copy) through catalogdetail.ts pluginSkills; refuses parts leaving the plugin's root. */
 async function pluginSkillFolder(context: PluginContext, ref: PluginSkillRef, marketplace?: MarketplaceLookup): Promise<{ directory: string; real: string } | undefined> {
