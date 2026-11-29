@@ -1,4 +1,4 @@
-// History's entries about items in Central Knot's library (skills, MCP servers and agents), in one place: whose they are (libraryEntry),
+// History's entries about items in Central Knot's library (skills, MCP servers and agents), in one place: whose they are (libraryEntry; libraryKey for a key alone),
 // what each says (librarySentence), what it still offers (libraryAction, versionChoices, whoseVersion, overClause), and what its row shows once its
 // action was used (doneWords). Read by History's page (the row and its buttons), by app.ts (what is said after a click), by
 // librarypass.ts restore (the click an action runs, through each kind's Kind.historyAction) and by the tests. Pure: no
@@ -95,10 +95,13 @@ import { andList, byToolOrder, deletedIn, harnessIds, keptOutWords, readsIt, sam
  */
 export function libraryEntry(event: HistoryEvent): { kind: 'agents' | 'skills' | 'mcp'; key: string } | undefined {
   const of = event.settingsFile ? undefined : entryKind(event);
-  if (!of) return undefined;
-  if (of === 'agent') return { kind: 'agents', key: event.key.slice('agent:'.length) };
-  if (of === 'mcp') return { kind: 'mcp', key: itemKey(event.key.slice('mcp:'.length)) };
-  return { kind: 'skills', key: event.key };
+  return of && libraryKey(of, event.key);
+}
+/** An item's page and library key from its kind and History's key for it, as an entry or a Git repo row (types.ts RepoChange) carries it. */
+export function libraryKey(of: PartKind, key: string): { kind: 'agents' | 'skills' | 'mcp'; key: string } {
+  if (of === 'agent') return { kind: 'agents', key: key.slice('agent:'.length) };
+  if (of === 'mcp') return { kind: 'mcp', key: itemKey(key.slice('mcp:'.length)) };
+  return { kind: 'skills', key };
 }
 /**
  * The kind of item an entry is about: the one it records (`of`), or an older entry's, by its key's start; none for an entry about

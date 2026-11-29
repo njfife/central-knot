@@ -6772,11 +6772,27 @@ async function repoBaseFlow() {
   check('Check again finds a gone branch, states the fact once in Repo’s latest, offers Push in div.repo-in-sync, and announces it',
     (await first.text('.repo-facts') ?? '').includes('The repo no longer has the branch main.')
     && !(await first.text('.repo-facts') ?? '').includes('Push puts it back.')
-    && (await first.text('div.repo-in-sync') ?? '').includes('Nothing else differs. Push puts the branch main back in the repo.')
+    && (await first.text('div.repo-in-sync') ?? '').startsWith('Push puts the branch main back in the repo.')
     && (await first.text('#announcement') ?? '').includes('Checked the repo: its branch is gone.'), await first.text('.repo-page'));
   await checkCard(first, 'repo-state-info', BRANCH_GONE_CARD, 'Git repo branch-gone state card');
-  await first.run(`document.activeElement?.blur?.()`);
-  await shotAt(first, 'repo-branch-gone-860-light', SMALLEST, 'light');
+  // The state line takes focus so a keyboard user keeps their place; a pointer user's click on it (after a press on the facts, as
+  // a key pressed last counts the next focus as the keyboard's) leaves no underline, nor does a redraw, which focuses it again.
+  // Focus is emulated around the clicks and the picture: in a window without the system's focus, Chrome shows every focus as a keyboard's.
+  const pointIn = selector => first.run(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.left + 8, y: box.top + box.height / 2 }; })()`);
+  const press = async at => { for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await mouse(first, type, at, buttons); };
+  const stateLook = () => first.run(`(() => { const line = document.getElementById('repo-state'); return [document.activeElement === line, getComputedStyle(line).textDecorationLine]; })()`);
+  await first.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  try {
+    await first.settle();
+    await press(await pointIn('.repo-facts dt'));
+    await press(await pointIn('#repo-state'));
+    const clicked = await stateLook();
+    await first.run(`(() => { for (let times = 0; times < 2; times++) document.querySelector('#sidebar-toggle').click(); })()`);
+    same('a pointer click on the state line leaves it focused with no underline, after a redraw too', [clicked, await stateLook()], [[true, 'none'], [true, 'none']]);
+    await shotAt(first, 'repo-branch-gone-860-light', SMALLEST, 'light');
+  } finally {
+    await first.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  }
   if (shots) {
     await first.click('#repo-state-info');
     await shotAt(first, 'repo-branch-gone-card-860-light', SMALLEST, 'light');
@@ -6802,6 +6818,30 @@ async function repoBaseFlow() {
   check('damaged plugins record keeps the held message on Git repo',
     (await first.text('#repo-state') ?? '').includes('Pull and Push are held') && await first.exists('.band-danger'), await first.text('.repo-page'));
   rmSync(firstPlugins, { force: true });
+
+  // The repo deletes brief-skill and tidy-skill is new here: each row opens this computer's copy, inside the row and across it.
+  const marksClone = join(scratch, 'repo-marks-clone');
+  git('clone', '--quiet', '--branch', 'main', remote, marksClone);
+  git('-C', marksClone, 'rm', '--quiet', '-r', 'skills/brief-skill');
+  git('-C', marksClone, '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'retire brief-skill');
+  git('-C', marksClone, 'push', '--quiet', 'origin', 'main');
+  skill(join(homes.second, '.claude/skills'), 'tidy-skill', text('tidy-skill', 'Be tidy.'));
+  await second.click('#nav-library');
+  await second.click('#header-refresh');
+  await until(() => second.exists(`#${rowPart('add', 'skills', 'tidy-skill')}`));
+  await second.click(`#${rowPart('add', 'skills', 'tidy-skill')}`);
+  await second.click('#nav-repo');
+  const tidyRow = 'section[aria-labelledby="repo-outgoing"] .repo-row[data-key="tidy-skill"]';
+  await until(async () => await second.exists('section[aria-labelledby="repo-incoming"] .repo-row[data-key="brief-skill"] .row-file-btn') && await second.exists(`${tidyRow} .row-file-btn`));
+  await shotAt(second, 'repo-file-marks-860-light', SMALLEST, 'light');
+  await sizeTo(second, ...SMALLEST);
+  await second.click(`${tidyRow} .row-file-btn`);
+  await until(async () => (await second.text(`${tidyRow} #file-panel-repo`) ?? '').includes('Be tidy.'));
+  same('tidy-skill’s mark opens its text across its row, and the page fits', await second.run(`(() => {
+    const row = document.querySelector(${JSON.stringify(tidyRow)}).getBoundingClientRect(), panel = document.getElementById('file-panel-repo').getBoundingClientRect();
+    return [Math.abs(panel.left - row.left) <= 1 && Math.abs(panel.right - row.right) <= 1, ${CUT_OFF}];
+  })()`), [true, []]);
+  await shotAt(second, 'repo-file-open-1316-dark', [1316, 819], 'dark');
   same('no page errors on Git repo', [...first.pageErrors, ...second.pageErrors], []);
   await second.quit();
   await first.quit();
