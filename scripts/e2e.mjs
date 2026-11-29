@@ -5539,7 +5539,7 @@ async function practiceFlow() {
   await a.press('Escape');
   // A redraw landing between the press and the release (as a background pass or a usage reading may) replaces the text under the
   // button, and the browser then sends no click: the release opens the editor of the text now there, the caret where it was aimed.
-  // Dispatched via window focus (renderer.ts) so the redraw keeps the page's width instead of toggling the sidebar across the 1,000 px grid threshold.
+  // Dispatched via window focus (renderer.ts) so the redraw keeps the page's width instead of toggling the sidebar.
   let underPress;
   await clickText(a, baseText, 'every tool.', async () => {
     await a.run(`document.querySelector(${JSON.stringify(baseText)}).dataset.before = 'the redraw'`);
@@ -6403,7 +6403,7 @@ async function practiceFlow() {
   for (let tries = 0; tries < 30 && !(await a.exists('.harness-cards')); tries++) await wait(100);
   const harnessRows = await a.run(`(() => { const cards = [...document.querySelectorAll('.harness-cards > *')]; return [cards.length, new Set(cards.map(card => Math.round(card.getBoundingClientRect().top))).size]; })()`);
   same(`at 2560×1440 the harnesses cards (${harnessRows[0]}) sit in one row`, harnessRows[1], 1);
-  // Instructions across widths: two a row from 1,000 inner px (2560 and 1316), one a row under 1,000 inner px (860), and the
+  // Instructions across widths: two a row from 2,000 inner px (2560), one a row under 2,000 inner px (1316 and 860), and the
   // base card's status pill stays beside its title at 860 (the path moves below instead).
   await a.click('#nav-instructions');
   for (let tries = 0; tries < 30 && !(await a.exists('.ins-card')); tries++) await wait(100);
@@ -6415,7 +6415,8 @@ async function practiceFlow() {
   await sizeTo(a, 1316, 819);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   const at1316 = await a.run(toolRows);
-  check(`at 1316×819 (over 1,000 inner px) the tools’ cards sit two a row with nothing cut off`, at1316.rows === Math.ceil(at1316.cards / 2) && (await a.run(CUT_OFF)).length === 0, at1316);
+  check(`at 1316×819 (under 2,000 inner px) the tools’ cards sit one a row across the full inner width with nothing cut off`,
+    at1316.rows === at1316.cards && at1316.card >= 1000 && Math.abs(at1316.card - at1316.base) <= 1 && (await a.run(CUT_OFF)).length === 0, at1316);
   await sizeTo(a, 860, 560);
   const narrower = await a.run(toolRows);
   check(`at 860×560 the tools’ cards sit one a row, the head ends where the text ends, and the base pill stays on its title line`, narrower.rows === narrower.cards && narrower.text <= 1226 && narrower.titleEnd <= 1 && narrower.pillSameLine, narrower);
@@ -20793,6 +20794,8 @@ esac
   writeClaudeInstall(home, name, 'issue-tracker', '2.0.0', { 'hooks/hooks.json': hooks('UserPromptSubmit', '', command('node ${CLAUDE_PLUGIN_ROOT}/hooks/prompt.mjs')) });
   const more = ['changelog', 'deps-watch', 'lint-guard', 'onboarding', 'pr-reviewer', 'security-scan', 'standup-notes', 'style-guide', 'test-runner'];
   for (const plugin of more) writeClaudeInstall(home, name, plugin, '1.0.0', { 'hooks/hooks.json': hooks('SessionStart', plugin === 'standup-notes' ? 'compact' : 'startup', command(`cat "\${CLAUDE_PLUGIN_ROOT}/${plugin}.md"`)) });
+  // Installed from an unlisted marketplace so Instructions shows compact Can't be turned off here + (?) with its disable command.
+  writeClaudeInstall(home, 'other', 'local-only', '1.0.0', { 'hooks/hooks.json': hooks('SessionStart', 'startup', command('echo local-only')) });
   writeClaudeInstall(home, name, 'garbled-hooks', '1.0.0', { 'hooks/hooks.json': '{ "hooks": ' });
   // Listed by Claude Code, its copy gone from where it records it.
   writeFileSync(record, JSON.stringify({ version: 2, plugins: { ...JSON.parse(readFileSync(record, 'utf8')).plugins, [`vanished@${name}`]: [{ scope: 'user', installPath: join(home, '.claude/plugins/cache', name, 'vanished/1.0.0'), version: '1.0.0' }] } }));
@@ -20855,7 +20858,7 @@ esac
   await a.click('#header-refresh');
   await showStrips();
   same('Claude Code’s strip: your own hooks, then each plugin with hooks that can add text, by name, a group each', await names('claude-cli'),
-    ['yours,', 'changelog', 'deps-watch', 'document-tools', 'garbled-hooks', 'issue-tracker', 'lint-guard', 'onboarding', 'pr-reviewer', 'release-helper', 'security-scan', 'standup-notes', 'style-guide', 'test-runner', 'vanished']);
+    ['yours,', 'changelog', 'deps-watch', 'document-tools', 'garbled-hooks', 'issue-tracker', 'lint-guard', 'local-only', 'onboarding', 'pr-reviewer', 'release-helper', 'security-scan', 'standup-notes', 'style-guide', 'test-runner', 'vanished']);
   const claude = Object.fromEntries((await groups('claude-cli')).map(([plugin, ...rest]) => [plugin, rest]));
   same('each hook beneath its plugin: when it runs, as its matcher says, and its command as written, arguments kept', [claude['yours,'], claude['release-helper'], claude['issue-tracker'], claude['standup-notes']], [
     [[['When a session starts', '~/bin/greet.sh --short']], []],
@@ -20882,6 +20885,28 @@ esac
       await a.run(`[...document.querySelectorAll('#session-claude-cli .session-head button')].some(b => /Plugin’s page/.test(b.textContent))`)],
     [`in …${join(home, '.claude/settings.json').slice(home.length)}`, join(home, '.claude/settings.json'),
       true, null, null, false]);
+  // Unlisted plugin: compact "Can't be turned off here" with (?) holding the full explanation and terminal command.
+  const localWhy = await a.run(`(() => {
+    const g = [...document.querySelectorAll('#session-claude-cli .session-group')].find(x => x.querySelector('.session-name')?.textContent === 'local-only');
+    const mark = g?.querySelector('.session-why .info-mark');
+    return { headBtn: !!g?.querySelector('.session-head button'), label: g?.querySelector('.session-why-text')?.textContent ?? null, markId: mark?.id ?? null };
+  })()`);
+  let localTip = null;
+  if (localWhy?.markId) {
+    await a.run(`document.getElementById(${JSON.stringify(localWhy.markId)})?.scrollIntoView({ block: 'center' })`);
+    await a.click(byId(localWhy.markId));
+    localTip = await a.run(`(() => {
+      const card = document.getElementById(${JSON.stringify(`${localWhy.markId}-card`)});
+      const r = card?.getBoundingClientRect(), statusTop = document.getElementById('status')?.getBoundingClientRect().top ?? innerHeight;
+      return { open: !!card?.matches(':popover-open'), text: card?.textContent ?? null, fits: !!r && r.width > 0 && r.top >= 0 && r.bottom <= statusTop };
+    })()`);
+    await a.press('Escape');
+  }
+  same('an unlisted plugin shows compact Can’t be turned off here with a working (?) holding the disable command',
+    [localWhy?.headBtn, localWhy?.label, !!localWhy?.markId, localTip,
+      localWhy?.markId ? await a.run(`!!document.getElementById(${JSON.stringify(`${localWhy.markId}-card`)})?.matches(':popover-open')`) : null],
+    [false, 'Can’t be turned off here', true,
+      { open: true, text: 'Claude Code doesn’t list its marketplace; run claude plugin disable local-only@other --scope user.', fits: true }, false]);
   same('on the card: the file, the base strip, the files read with it, this strip, then Earlier versions', await a.run(`(() => { const card = document.querySelector('article[aria-label="Claude Code instructions"]');
     const parts = ['.ins-body > :first-child', '.base-strip', '#ins-parts-claude-cli', '#session-claude-cli', 'details.ins-versions'].map(selector => card.querySelector(selector));
     return [parts.map(part => !!part), parts.every((part, at) => at === 0 || (parts[at - 1].compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING))]; })()`), [[true, true, true, true, true], true]);
@@ -21074,7 +21099,7 @@ esac
   }
   await a.click('#nav-instructions');
   await showStrips();
-  same('Instructions keeps the same strips on return', [await a.run(`document.querySelector('.nav-row[aria-current=page]')?.id`), (await names('claude-cli')).length, (await names('codex-cli')).length], ['nav-instructions', 15, 1]);
+  same('Instructions keeps the same strips on return', [await a.run(`document.querySelector('.nav-row[aria-current=page]')?.id`), (await names('claude-cli')).length, (await names('codex-cli')).length], ['nav-instructions', 16, 1]);
   // Turn off release-helper in Claude Code right from its group while scrolled down: band with parts and Undo appears above cards (focused) without jumping the scroller, Codex keeps its group; leaving and returning keeps Undo; Undo brings it back and restores focus.
   const helperOffId = (await headBtn('session-claude-cli', 'release-helper'))?.id;
   await a.run(`document.getElementById(${JSON.stringify(helperOffId)})?.closest('.session-group')?.scrollIntoView({ block: 'start' })`);
@@ -21087,7 +21112,7 @@ esac
   same('turning off from Claude Code’s card runs disable alone, removes Claude Code’s group while Codex’s stays, keeps scroll place, shows the band with its parts and Undo, and focuses Undo',
     [readNow(join(home, 'claude-calls.txt')).trim().split('\n'), (await names('claude-cli')).includes('release-helper'), (await names('claude-cli')).length, await names('codex-cli'),
       /release-helper: turned off in Claude Code, with its 3 hooks\./.test(await a.text('#plugins-result') ?? ''), await a.run(`document.activeElement?.id`), scrollBefore > 50 && Math.abs(scrollAfter - scrollBefore) <= 2],
-    [[`plugin disable release-helper@${name} --scope user`], false, 14, ['release-helper'], true, 'plugins-undo', true]);
+    [[`plugin disable release-helper@${name} --scope user`], false, 15, ['release-helper'], true, 'plugins-undo', true]);
   const pluginSnapshot = () => [readNow(join(home, '.claude/settings.json')), readNow(join(home, '.central-knot/plugins.json'))];
   const fromInstructions = pluginSnapshot();
   await a.click('#nav-overview');
@@ -21348,6 +21373,31 @@ async function hookRunFlow() {
   await a.click('#nav-instructions');
   await waitFor(`!!document.querySelector('#session-codex-cli')`);
   await steady();
+  // Under 2,000 inner px (1316 and 1728, sidebar open), all three tool cards sit one a row at full inner width, and head/strip fill the card while preview keeps the 1,226 px measure.
+  const measureCards = async (width, height) => {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await steady();
+    return a.run(`(() => {
+      const cards = [...document.querySelectorAll('.ins-tool-cards > .ins-card')];
+      const base = Math.round(document.getElementById('base-card')?.getBoundingClientRect().width ?? 0);
+      const inner = cards.map(c => Math.round(c.clientWidth - 32));
+      const heads = cards.map(c => Math.round(c.querySelector('.ins-head')?.getBoundingClientRect().width ?? 0));
+      const strips = cards.map(c => Math.round(c.querySelector('.session-strip')?.getBoundingClientRect().width ?? 0));
+      const preview = Math.round(document.querySelector('.ins-tool-cards .ins-preview')?.getBoundingClientRect().width ?? 0);
+      return { cards: cards.length, rows: new Set(cards.map(c => Math.round(c.getBoundingClientRect().top))).size,
+        widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base, inner, heads, strips, preview };
+    })()`);
+  };
+  const at1316 = await measureCards(1316, 819);
+  check('at 1316×819 (sidebar open) the three tool cards sit one a row at full inner width with nothing cut off',
+    at1316.cards === 3 && at1316.rows === 3 && at1316.widths.every(w => w >= 1000 && Math.abs(w - at1316.base) <= 1) && (await a.run(CUT_OFF)).length === 0, at1316);
+  const at1728 = await measureCards(1728, 1080);
+  check('at 1728×1080 (sidebar open) each tool card’s head and hooks strip span the full card width while preview keeps the 1,226 px measure',
+    at1728.rows === 3 && at1728.heads.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
+    && at1728.strips.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
+    && at1728.preview <= 1226 && (await a.run(CUT_OFF)).length === 0, at1728);
+  await fullSize(a);
 
   // Check 5: nothing runs by itself on opening, Refresh, or a redraw landing.
   await a.click('#header-refresh');
@@ -22055,13 +22105,52 @@ async function hookRunFlow() {
       await a.run(`(() => { const n = document.querySelector('#session-codex-cli .session-note'); return [n?.textContent, n?.classList.contains('session-cant-run')]; })()`),
       await a.text('#session-hooks-info-codex-cli-card')],
     [0, null, ['Codex’s command line isn’t on this computer, so these can’t be run here.', true], 'Codex runs a hook only after you trust it in its /hooks command.']);
+  await waitFor(`!!document.querySelector('#session-codex-cli .session-why-text')`, 5000);
+  const codexWhy = await a.run(`(() => {
+    const g = [...document.querySelectorAll('#session-codex-cli .session-group')].find(x => x.querySelector('.session-name')?.textContent === 'release-helper');
+    const mark = g?.querySelector('.session-why .info-mark');
+    return { label: g?.querySelector('.session-why-text')?.textContent ?? null, markId: mark?.id ?? null };
+  })()`);
+  let codexTip = null;
+  if (codexWhy?.markId) {
+    await a.run(`document.getElementById(${JSON.stringify(codexWhy.markId)})?.scrollIntoView({ block: 'center' })`);
+    await a.click(byId(codexWhy.markId));
+    codexTip = await a.run(`(() => {
+      const card = document.getElementById(${JSON.stringify(`${codexWhy.markId}-card`)});
+      return { open: !!card?.matches(':popover-open'), text: card?.textContent ?? null };
+    })()`);
+    await a.press('Escape');
+  }
+  same('without Codex CLI, release-helper on Codex shows compact Can’t be turned off here with a working (?) holding the missing-CLI instruction',
+    [codexWhy?.label, !!codexWhy?.markId, codexTip],
+    ['Can’t be turned off here', true, { open: true, text: 'Codex’s command-line tool wasn’t found; install it and click Refresh.' }]);
   if (shots) {
     await sizeTo(a, 860, 560);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     await a.run(`document.querySelector('#session-codex-cli')?.scrollIntoView({ block: 'start' })`);
+    await a.run(`document.activeElement?.blur?.()`);
     await steady();
     await a.shot('instructions-no-cli-860x560-light');
+    await a.run(`document.querySelector('#ins-head-codex-cli')?.scrollIntoView({ block: 'start' })`);
+    await a.run(`document.activeElement?.blur?.()`);
+    await steady();
+    await a.shot('instructions-cards-860-light');
+    await sizeTo(a, 1316, 819);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`(() => { const sc = document.getElementById('instructions-scroll'), cop = document.getElementById('ins-head-copilot-cli')?.closest('.ins-card'); if (sc && cop) sc.scrollTop = Math.max(0, cop.offsetTop - 150); })()`);
+    await a.run(`document.activeElement?.blur?.()`);
+    await steady();
+    await a.shot('instructions-cards-1316-light');
+    await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await steady();
+    await a.shot('instructions-cards-1316-dark');
+    await sizeTo(a, 1728, 1080);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`(() => { const sc = document.getElementById('instructions-scroll'), cop = document.getElementById('ins-head-copilot-cli')?.closest('.ins-card'); if (sc && cop) sc.scrollTop = Math.max(0, cop.offsetTop - 150); })()`);
+    await a.run(`document.activeElement?.blur?.()`);
+    await steady();
+    await a.shot('instructions-cards-1728-dark');
     await a.send('Emulation.setEmulatedMedia', { features: [] });
     await fullSize(a);
   }
@@ -22108,8 +22197,13 @@ async function hookRunFlow() {
 
   // Forget hello.sh before restart check so restart verifies both kept (two-lines.sh) and forgotten/plugin-closed (hello.sh).
   await a.click('#harness-switch-claude-cli');
-  await waitFor(`!!document.querySelector('#session-claude-cli button[data-hook-run]')`);
+  await waitFor(`!![...document.querySelectorAll('#session-claude-cli .session-hook')].find(x => x.querySelector('.session-command')?.textContent.includes('hello.sh'))?.querySelector('.hook-run button[aria-label="Forget this result"]')`);
   await a.run(`document.getElementById(${JSON.stringify((await rowOf('session-claude-cli', 'hello.sh')).runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Forget this result"]')?.click()`);
+  const hasClaudeHello = () => {
+    try { return Object.keys(JSON.parse(readNow(join(data, 'hook-results.json'))).entries ?? {}).some(k => { const p = JSON.parse(k); return p[2] === 'claude-cli' && p[4] === 'release-helper'; }); }
+    catch { return false; }
+  };
+  for (let tries = 0; tries < 40 && hasClaudeHello(); tries++) await wait(50);
   const countBeforeRestart = markerCount();
   same('hookRunFlow: no page errors', a.pageErrors, []);
   await a.quit();
