@@ -1483,9 +1483,18 @@ test('View-only and Other hooks on plugin page use one plain heading, plain even
     readers: 'Claude Code', notes: [], versions: [],
     ownHooks: [{ declaredIn: '/tmp/h/.claude/settings.json', event: 'SessionStart', at: 0, launch: { shell: 'echo mine' } }],
   } as any);
-  const cantRunIns = dom.findAll(insCard, n => n.className.includes('session-cant-run'));
-  assert.equal(cantRunIns.length, 1);
-  assert.match(dom.textOf(cantRunIns[0]), /Claude Code’s command line isn’t on this computer/);
+  // On Instructions the missing command line is the strip's (?) card, not a standing line; Codex's card adds its trust note.
+  assert.equal(dom.findAll(insCard, n => n.className.includes('session-cant-run')).length, 0);
+  assert.equal(dom.textOf(dom.findAll(insCard, n => n.id === 'session-hooks-info-card')[0]),
+    `Claude Code’s command line isn’t on this computer, so these can’t be run here. ${hookStripHelp('claude-cli', false)}`);
+  const codexIns = instructionCard({
+    tool: 'codex-cli', path: '/tmp/h/.codex/AGENTS.md', exists: true, text: '# Hi', hash: 'h2',
+    readers: 'Codex', notes: [], versions: [],
+    ownHooks: [{ declaredIn: '/tmp/h/.codex/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo mine' } }],
+  } as any);
+  assert.equal(dom.findAll(codexIns, n => n.className.includes('session-cant-run')).length, 0);
+  assert.equal(dom.textOf(dom.findAll(codexIns, n => n.id === 'session-hooks-info-card')[0]),
+    'Codex’s command line isn’t on this computer, so these can’t be run here. Codex runs a hook only after you trust it in its /hooks command.');
 });
 
 test('hookRunWords leads with Collected/Tried day-and-time (with empty prompt on the line), puts tool/place on hover, and chosen-folder card quotes See what it adds', () => {

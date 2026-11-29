@@ -5541,9 +5541,13 @@ async function practiceFlow() {
   for (let tries = 0; tries < 40 && (await a.text('#instructions-scroll') ?? '').includes('Edited outside'); tries++) await wait(100);
   // Base instructions (INS-03, INS-04): written once, kept after each chosen tool's own text, an edit there kept for a choice, undone.
   const baseClaude0 = readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8'), baseCodex0 = readFileSync(join(practice, '.codex/AGENTS.md'), 'utf8');
-  same('empty base card says its one short sentence, and the removed standing note is absent',
-    [await a.text('#base-card .ins-readers'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
+  same('empty base card keeps its one short sentence behind its (?), and the removed standing note is absent',
+    [await a.text('#base-info-card'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
     ['Written once, added to each tool you choose, below its own text.', false]);
+  await sizeTo(a, 860, 560);
+  const startTops = await a.run(`[...document.querySelectorAll('#base-card .base-starts > *')].map(el => Math.round(el.getBoundingClientRect().top))`);
+  check('at 860×560 “or start from:” and every file button sit on one line together', startTops.length >= 3 && Math.max(...startTops) - Math.min(...startTops) <= 6, startTops);
+  await fullSize(a);
   await a.click('#base-write');
   await a.run(`(() => { const area = document.querySelector('#base-text'); area.value = '- Shared by every tool.\\n'; area.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   check('typing the first base enables Review at once', await a.run(`!document.querySelector('#base-review').disabled`));
@@ -7992,8 +7996,8 @@ async function antigravityFlow() {
     // Instructions with six tools: empty base sentence, six matching folded, five matching + one edited (direct focus), and missing file unfolded.
     await a.click('#nav-instructions');
     for (let tries = 0; tries < 40 && !(await a.exists('#base-card')); tries++) await wait(100);
-    same('six-tool Instructions empty base sentence and no removed standing note',
-      [await a.text('#base-card .ins-readers'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
+    same('six-tool Instructions empty base sentence behind its (?) and no removed standing note',
+      [await a.text('#base-info-card'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
       ['Written once, added to each tool you choose, below its own text.', false]);
     same('base saved to all six tools', await a.run(`(async () => {
       const api = window.centralKnot, h = (await api.refresh()).home, b = await api.instructionBase();
@@ -22197,12 +22201,12 @@ async function hookRunFlow() {
   await a.click('#nav-instructions');
   await waitFor(`!!document.querySelector('#session-codex-cli')`);
   await steady();
-  same('Instructions strip whose tool has no command line hides Run it, states why with visible styling, and keeps Codex’s note behind (?)',
+  same('Instructions strip whose tool has no command line hides Run it and says why behind its (?), before Codex’s note',
     [await a.run(`document.querySelectorAll('#session-codex-cli button[data-hook-run]').length`),
       await a.text('#session-codex-cli .session-run-warn'),
-      await a.run(`(() => { const n = document.querySelector('#session-codex-cli .session-note'); return [n?.textContent, n?.classList.contains('session-cant-run')]; })()`),
+      await a.run(`document.querySelectorAll('#session-codex-cli .session-cant-run').length`),
       await a.text('#session-hooks-info-codex-cli-card')],
-    [0, null, ['Codex’s command line isn’t on this computer, so these can’t be run here.', true], 'Codex runs a hook only after you trust it in its /hooks command.']);
+    [0, null, 0, 'Codex’s command line isn’t on this computer, so these can’t be run here. Codex runs a hook only after you trust it in its /hooks command.']);
   await waitFor(`!!document.querySelector('#session-codex-cli .session-why-text')`, 5000);
   const codexWhy = await a.run(`(() => {
     const g = [...document.querySelectorAll('#session-codex-cli .session-group')].find(x => x.querySelector('.session-name')?.textContent === 'release-helper');
@@ -22230,6 +22234,9 @@ async function hookRunFlow() {
     await a.run(`document.activeElement?.blur?.()`);
     await steady();
     await a.shot('instructions-no-cli-860x560-light');
+    await a.click('#session-hooks-info-codex-cli');
+    await a.shot('instructions-no-cli-info-860x560-light');
+    await a.press('Escape');
     await a.run(`document.querySelector('#ins-head-codex-cli')?.scrollIntoView({ block: 'start' })`);
     await a.run(`document.activeElement?.blur?.()`);
     await steady();

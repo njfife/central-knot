@@ -54,7 +54,7 @@ export function canRun(ref: HookSourceRef, mode: HomeMode | undefined = state.ho
 export const stripCantRunReason = (refs: readonly HookSourceRef[], mode: HomeMode | undefined = state.home?.mode, platform = pagePlatform(navigator.userAgent)): string | undefined =>
   refs.map(ref => hookGate(ref, mode, platform)).find((why): why is string => !!why && why !== 'silent');
 
-/** Standing line explaining why text hooks can't run in an actual home on Mac/Linux (missing CLI, not installed or off); card-only reasons (another home) come from stripCantRunReason above. */
+/** Why text hooks can't run in an actual home on Mac/Linux (missing CLI, not installed or off): a plugin page's standing line, an Instructions strip's (?) card; another home's reason comes from stripCantRunReason above. */
 export function hookCantRunReason(target: HarnessId | { inAnyTool: boolean; installs: InstalledPlugin[]; fingerprints: string[] },
   mode: HomeMode | undefined = state.home?.mode, platform = pagePlatform(navigator.userAgent), home: Pick<HomeView, 'snapshots'> | undefined = state.home): string | undefined {
   if (mode !== 'actual' || platform === 'win32') return undefined;

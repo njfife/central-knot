@@ -1272,7 +1272,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ins-editable { cursor: text; }
 .ins-editable:hover { border-color: var(--control-line); }
 /* A file's text, its editor and its changes use the card's width up to the measure, which only a wide card passes. */
-.ins-card .ins-preview, .ins-card .ins-text, .ins-card .ins-diff { max-width: var(--ins-measure); }
+.ins-card .ins-preview, .ins-card .ins-text, .ins-card .ins-diff, .ins-card .session-hooks { max-width: var(--ins-measure); }
 .ins-empty { font-size: 12.5px; color: var(--ink-soft); }
 /* A card's actions, and a discard confirmation, wrap by the card's width rather than spill out of it. */
 .ins-actions, .ins-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px; min-width: 0; }
@@ -2171,6 +2171,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .base-legend-removed { color: var(--danger, #f85149); }
 .base-legend-added { color: var(--success, #3fb950); }
 .base-explain { margin: 0; font-size: 12.5px; color: var(--ink-soft); max-width: 90ch; }
+/* "or start from:" and its file buttons wrap as one group, so a narrow card never leaves one file alone on the next line. */
+.base-starts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .base-pill-warn { color: var(--ink); border-color: color-mix(in oklab, var(--warning, #d29922) 60%, transparent); }
 .base-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 24px; align-items: start; }
 .base-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
