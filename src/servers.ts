@@ -291,6 +291,8 @@ export async function serversView(context: ShareContext, tools: HarnessId[], not
 const toolCopy = (entry: McpEntry): ToolCopy => ({
   hash: entry.hash, directory: entry.file, rootLabel: toolName(entry.tool), lines: 0, modified: '', summary: summary(entry.server), writable: true,
   folder: entry.name, ownPart: Object.keys(entry.extras).filter(key => !key.startsWith('#')).map(key => key.replace(/^\[(.*)\]$/, '$1')), ownHash: sha256(ownPartOf(entry)),
+  transport: entry.server.transport,
+  ...(entry.server.transport !== 'stdio' ? { remoteUrl: !!entry.server.url?.trim() && !entry.server.command } : {}),
 });
 
 /**

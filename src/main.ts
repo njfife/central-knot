@@ -50,8 +50,8 @@ import { readUsage } from './usage.ts';
 import { readKeptPeriod, readSessionPeriod } from './sessionday.ts';
 import { canonicalHome, createSessionKeeper } from './sessionkeep.ts';
 import { dayByDay, sessionRows } from './sessionrow.ts';
-import { checkSignin, startSignin, stopChecks, stopSignin } from './mcpsigninrun.ts';
-import { callbackPort, hasOwnPort, signinRows } from './mcpsignin.ts';
+import { checkSignin, startSignin, stopChecks, stopCopilotCheck, stopSignin } from './mcpsigninrun.ts';
+import { callbackPort, hasOwnPort, signinRows, snapshotVersion } from './mcpsignin.ts';
 import { linkLabel } from './sourcelink.ts';
 import { readItemTexts, readPluginItems } from './pluginitems.ts';
 import { parseHookRef, readHookSource } from './hooksource.ts';
@@ -1215,8 +1215,9 @@ async function selectHome(mode: HomeMode, remembered?: string): Promise<HomeView
   // A switch that fails changes nothing: the home on screen stays the home open here, with its hand-off and watchers.
   const previous = { current, handoff, lastPresent, lastSeen };
   current = next;
-  // A sign-in started in the home before is stopped (mcpsigninrun.ts startSignin).
+  // A sign-in or Copilot check started in the home before is stopped (mcpsigninrun.ts startSignin, checkSignin).
   stopSignin();
+  stopCopilotCheck();
   forgetMissing();
   try {
     const { view: shown, passes } = await syncAndView();
@@ -1706,11 +1707,21 @@ app.whenReady().then(async () => {
     ? dayByDay(await readKeptPeriod(current.home, { start: bounds[0]!, end: bounds.at(-1)! }, presentTools(await readFor(readId as number | undefined))), bounds) : null));
   // A sweep the 7 days ask for once drawn: started or joined by the keeper, for the open home while it keeps; its news says when it ends.
   handleNow('sessions:sweep', async home => { if (typeof home === 'string') sessionKeep?.sweepNow(home); });
-  // MCP sign-in: one tool's own list command for the home on screen, of the servers the page names, run on a click (mcpsigninrun.ts):
-  // outside the queue, as it can take 70 s and changes nothing of Central Knot's. This computer's own command lines are looked for,
-  // as the Plugins page's are. CK_SIGNIN_LIMIT_MS: an end-to-end run's shorter limit (mcpsigninrun.ts checkLimit: never longer).
-  handleNow('mcp-signin:check', async (tool, home, names) => (current && home === current.home && isTool(tool)
-    ? (await checkSignin({ home: current.home, actual: current.mode === 'actual', toolsHome: homedir(), searchPath: await searchPath() }, tool, strings(names) ?? [], Number(process.env.CK_SIGNIN_LIMIT_MS), log)) ?? null : null));
+  // MCP sign-in: one tool's own check for the home on screen, of the servers the page names, run on a click (mcpsigninrun.ts:
+  // list commands for Claude Code, Codex, Pi and OpenCode; an isolated headless protocol-4 session for Copilot CLI on Linux):
+  // outside the queue, as it can take 70 s and changes nothing of Central Knot's. `searchPath` is passed as a lookup function so
+  // Copilot CLI reserves synchronously before async PATH lookup. CK_SIGNIN_LIMIT_MS: an end-to-end run's shorter limit.
+  handleNow('mcp-signin:check', async (tool, home, names) => {
+    const opened = current;
+    if (!opened || home !== opened.home || !isTool(tool)) return null;
+    const copilotVersion = handoff.home === opened.home ? snapshotVersion(handoff, 'copilot-cli') : undefined;
+    const copilotOverride = overrideFor('copilot-cli');
+    const answer = await checkSignin(
+      { home: opened.home, actual: opened.mode === 'actual', toolsHome: homedir(), searchPath, copilotOverride, copilotVersion },
+      tool, strings(names) ?? [], Number(process.env.CK_SIGNIN_LIMIT_MS), log,
+    );
+    return current === opened ? answer ?? null : null;
+  });
   // MCP sign-in started on a click (mcpsigninrun.ts startSignin), outside the queue, as it waits on the browser. What main has of
   // the home now (signinNow) is the Library's own reading, no pass; where the tool's sign-in listens on a port of its own, its
   // server's entry is read from that tool's settings when asked, for the port (mcpsignin.ts hasOwnPort, callbackPort: OpenCode's

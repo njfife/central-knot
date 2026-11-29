@@ -257,7 +257,7 @@ export interface DesktopApi {
   setKeepSessionCosts(home: string, on: boolean): Promise<SessionCostsView>;
   /** Session-cost keeping or collection state changed for the open home (sessionkeep.ts). */
   onSessionCostsChanged(callback: (view: SessionCostsView) => void): void;
-  /** Runs one tool's own MCP list command for the open home and reads its answer of the servers `names` (mcpsigninrun.ts checkSignin); null for another home, or a tool with no such command. */
+  /** Runs one tool's own MCP sign-in check for the open home of the servers `names` (mcpsigninrun.ts checkSignin); null for another home, cancellation, or a tool that cannot check here. */
   checkSignin(tool: HarnessId, home: string, names: string[]): Promise<SigninAnswer | null>;
   /** Starts `tool`'s own sign-in for row `row`'s server, the copy the cell showed (`copy`: mcpsignin.ts cellKey), and answers how it ended (mcpsigninrun.ts startSignin). */
   startSignin(tool: HarnessId, home: string, row: string, copy: string): Promise<SigninEnd>;
@@ -418,6 +418,10 @@ export interface ToolCopy {
   ownPart?: string[];
   /** MCP servers: the hash of this tool's own part of the copy (mcp.ts ownPartOf: its own fields, `extras`, with its name and place), which `hash` leaves out. */
   ownHash?: string;
+  /** MCP servers: how this tool's own copy runs (stdio, http or sse), which can differ from the row's shared transport. */
+  transport?: NeutralServer['transport'];
+  /** MCP servers: for a remote copy, whether it has a non-empty URL and no local command (copilotmcp.ts copilotScope). */
+  remoteUrl?: boolean;
 }
 
 /** The plugin a tool has an item through: its name, the marketplace as that tool added it, and the installed copy's version. `off`: turned off there. */
@@ -1099,10 +1103,10 @@ export interface ToolUsage {
   /** Its session files that are there and couldn't be read: skipped, the rest counted. */
   skipped?: number;
 }
-/** What a tool's own MCP list command said of one server (mcpsignin.ts readAnswer). `connected`: it answered, which Claude Code, Pi and OpenCode say without telling a sign-in from none needed. `unread`: its line, in a state the reader doesn't know. */
-export type SigninSaid = { is: 'no-sign-in' | 'signed-in' | 'connected' | 'needs-sign-in' | 'not-known' } | { is: 'unreachable'; why: string } | { is: 'unread'; line: string };
-/** One tool's MCP sign-in check: what it said of each server, by its own name for it; or that it couldn't be run or didn't end in time; or the first line of an answer in a shape not known. */
-export type SigninAnswer = { servers: Record<string, SigninSaid> } | { failed: 'missing' | 'timeout' } | { unreadable: string };
+/** What a tool's own MCP sign-in check said of one server (mcpsignin.ts readAnswer, mcpsigninrun.ts). `connected`: it answered, which Claude Code, Copilot CLI, Pi and OpenCode say without telling a sign-in from none needed. `expired`: sign-in needs refreshing (Copilot CLI probe `refresh`). `unread`: its line, in a state the reader doesn't know. */
+export type SigninSaid = { is: 'no-sign-in' | 'signed-in' | 'connected' | 'needs-sign-in' | 'expired' | 'not-known' } | { is: 'unreachable'; why: string } | { is: 'unread'; line: string };
+/** One tool's MCP sign-in check: what it said of each server, by its own name for it; or that it couldn't be run or didn't end in time; or the first line of an answer in a shape not known; or a manual fallback when Copilot CLI's version, protocol or plugin scope is unsupported. */
+export type SigninAnswer = { servers: Record<string, SigninSaid> } | { failed: 'missing' | 'timeout' } | { unreadable: string } | { fallback: true; reason: string; version?: string };
 /**
  * How a sign-in ended (mcpsigninrun.ts startSignin, mcpsignin.ts signinEnd): its tool said it signed in; its tool ended otherwise
  * (`unfinished`: the line that says why); it was stopped, or no command line was found (`failed`); the port its tool listens on

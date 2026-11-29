@@ -17,14 +17,38 @@
 // 1.6.0, OpenCode 1.19.6).
 import { claudeServerName } from './pluginstatus.ts';
 import { offIn, pageRows, pluginTools } from './pluginrows.ts';
-import { record } from './values.ts';
+import { compareVersions, record } from './values.ts';
 import { plural, timeOrDay } from './model.ts';
 import { andList, harnessIds, toolNames } from './words.ts';
-import type { HarnessId, HomeView, LibraryFacts, SigninAnswer, SigninEnd, SigninSaid } from './types.ts';
+import type { HarnessId, HomeMode, HomeView, LibraryFacts, SigninAnswer, SigninEnd, SigninSaid } from './types.ts';
 
-/** The command each tool reports its MCP servers' state with; Copilot CLI's list and get give its configuration only. */
+/** The command each tool reports its MCP servers' state with; Copilot CLI uses headless JSON-RPC (copilotmcp.ts), not a list argv. */
 export const listCommand: Partial<Record<HarnessId, string[]>> = {
   'claude-cli': ['mcp', 'list'], 'codex-cli': ['mcp', 'list', '--json'], 'pi-cli': ['mcp', 'list', '--json'], 'opencode-cli': ['mcp', 'list'],
+};
+/** Minimum Copilot CLI semantic version supporting protocol-4 headless MCP checks (pure, re-exported by copilotmcp.ts). */
+export const COPILOT_MIN_VERSION = '1.0.113';
+const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+const COPILOT_BUILTIN = 'github-mcp-server';
+/** True when `version` is a recognizable semantic version at or above COPILOT_MIN_VERSION. */
+export const isSupportedCopilotVersion = (version?: string): boolean =>
+  !!version && SEMVER.test(version) && compareVersions(version, COPILOT_MIN_VERSION) >= 0;
+/**
+ * One capability decision for whether `tool` can run Check: ordinary list-command tools always can; Copilot CLI can only on an
+ * actual Linux home with a supported CLI version and no remembered column fallback for this check session.
+ */
+export function canCheckSignin(
+  tool: HarnessId,
+  context: { mode: HomeMode; platform: string; version?: string; checks?: SigninChecks },
+): boolean {
+  if (listCommand[tool]) return true;
+  const fellBack = !!(context.checks?.columns[tool]?.answer && 'fallback' in context.checks.columns[tool]!.answer);
+  return tool === 'copilot-cli' && context.mode === 'actual' && context.platform === 'linux' && !fellBack && isSupportedCopilotVersion(context.version);
+}
+/** Observed CLI version of `tool` from discovery snapshots (`undefined` unless probed ok). */
+export const snapshotVersion = (home: Pick<HomeView, 'snapshots'>, tool: HarnessId): string | undefined => {
+  const probe = home.snapshots?.find(snapshot => snapshot.harness === tool)?.probe;
+  return probe?.state === 'ok' ? probe.version : undefined;
 };
 /** How long one check may take before it is stopped: Pi and OpenCode wait 60 s for a server that never answers. */
 export const CHECK_LIMIT_MS = 70_000;
@@ -135,22 +159,39 @@ export function readAnswer(tool: HarnessId, stdout: string, output: string, name
 
 // ---------- The page's rows ----------
 
-/** One tool's cell: the tool's own name for the server there (none: its list doesn't name it), what the copy is (the hashes of its shared content and of that tool's own part, or its plugin's version), and whether that tool has it switched off. */
-export interface SigninCell { name?: string; copy?: string; off: boolean }
+/** One tool's cell: the tool's own name for the server there (none: its list doesn't name it), what the copy is (the hashes of its shared content and of that tool's own part, or its plugin's version), whether that tool has it switched off, and that copy's own transport/remote metadata. */
+export interface SigninCell { name?: string; copy?: string; off: boolean; transport?: LibraryFacts['transport']; remoteUrl?: boolean }
 /**
  * One server: a Library row of the person's own (its key) or of a plugin (the plugin's row key, and the plugin), how it runs where
  * that is known (stdio: on this computer; LibraryFacts and PluginItem transport), with a cell for each managed tool that has it.
  */
 export interface SigninRow { id: string; name: string; plugin?: string; transport?: LibraryFacts['transport']; cells: Partial<Record<HarnessId, SigninCell>> }
 
-/** A plugin's server in a tool: Claude Code's list names it `plugin:<plugin>:<server>`; Codex's doesn't name a plugin's server (0.169.1, 0.171.0). */
+/** Transport of `row`'s copy in `tool`, preferring that tool's own copy metadata over the row's shared transport. */
+const cellTransport = (row: SigninRow, cell: SigninCell) => cell.transport ?? row.transport;
+
+/**
+ * Whether `row`'s cell in `tool` is eligible for `tool`'s Check (assuming the column is check-capable): ordinary list-command tools
+ * check every cell; Copilot CLI checks only named own remote copies whose own metadata confirms HTTP/SSE transport and a remote
+ * URL (excluding built-in `github-mcp-server`), leaving stdio, nameless plugin, unknown and malformed copies manual.
+ */
+export function cellCheckable(tool: HarnessId, row: SigninRow, cell: SigninCell = row.cells[tool]!): boolean {
+  if (tool !== 'copilot-cli') return true;
+  return !!cell.name && cell.name !== COPILOT_BUILTIN && (cell.transport === 'http' || cell.transport === 'sse') && cell.remoteUrl === true;
+}
+
+/** A plugin's server in a tool: Claude Code's list names it `plugin:<plugin>:<server>`; Codex's and Copilot's don't name a plugin's server. */
 const pluginCell = (tool: HarnessId, plugin: string, server: string, off: boolean, version: string | undefined): SigninCell =>
   (tool === 'claude-cli' ? { name: claudeServerName(plugin, server), copy: version, off } : { copy: version, off });
 
 /** A row of the person's own in one tool: its own copy there by the copy's name, or the plugin it has it through there. */
 function ownCell(fact: LibraryFacts, tool: HarnessId): SigninCell | undefined {
   const copy = fact.copies[tool], given = fact.plugin?.[tool];
-  if (copy) return { name: copy.folder, copy: `${copy.hash} ${copy.ownHash ?? ''}`, off: !!fact.switchedOff?.includes(tool) };
+  if (copy) return {
+    name: copy.folder, copy: `${copy.hash} ${copy.ownHash ?? ''}`, off: !!fact.switchedOff?.includes(tool),
+    ...(copy.transport ? { transport: copy.transport } : {}),
+    ...(copy.remoteUrl !== undefined ? { remoteUrl: copy.remoteUrl } : {}),
+  };
   return given ? pluginCell(tool, given.plugin, given.name ?? fact.name, !!given.off, given.version) : undefined;
 }
 
@@ -160,40 +201,43 @@ export function signinRows(home: Pick<HomeView, 'pluginItems' | 'skills' | 'mcp'
   const own = home.mcp.items.map(fact => ({ id: fact.key, name: fact.name, transport: fact.transport, cells: cells(tool => ownCell(fact, tool)) }));
   const plugins = pageRows(home, 'mcp').rows.map(row => ({ id: row.key, name: row.name, plugin: row.plugin,
     transport: Object.values(row.copies).find(copy => copy?.transport)?.transport,
-    cells: cells(tool => (pluginTools(row).includes(tool) ? pluginCell(tool, row.plugin, row.copies[tool]!.name, !!offIn(row, tool), row.installs[tool]?.version) : undefined)) }));
+    cells: cells(tool => (pluginTools(row).includes(tool)
+      ? { ...pluginCell(tool, row.plugin, row.copies[tool]!.name, !!offIn(row, tool), row.installs[tool]?.version),
+          ...(row.copies[tool]?.transport ? { transport: row.copies[tool]!.transport } : {}) }
+      : undefined)) }));
   return [...own, ...plugins].filter(row => Object.keys(row.cells).length).sort((first, second) => first.name.localeCompare(second.name));
 }
 
 /** The tools in which `row` has a cell on the page: each that has the server, and one where a sign-in started there still waits (its Stop stays). */
 export const cellTools = (checks: SigninChecks, row: SigninRow) => harnessIds.filter(tool => !!row.cells[tool] || signinWaits(checks, tool, row));
 /** The rows that need him first, each group in the order given: a cell with a sign-in to make (CellSays need), then one that says what went wrong (heed). */
-export function grouped(rows: SigninRow[], checks: SigninChecks): SigninRow[] {
+export function grouped(rows: SigninRow[], checks: SigninChecks, checkable: readonly HarnessId[]): SigninRow[] {
   const ranked = rows.map(row => {
-    const says = cellTools(checks, row).map(tool => cellNow(checks, tool, row, false));
+    const says = cellTools(checks, row).map(tool => cellNow(checks, tool, row, false, checkable.includes(tool)));
     return { row, at: says.some(each => each.need) ? 0 : says.some(each => each.heed) ? 1 : 2 };
   });
   return [0, 1, 2].flatMap(at => ranked.filter(each => each.at === at).map(each => each.row));
 }
 /**
  * The head's count (mcpsigninpage.ts): how many of the cells the page draws (cellTools) need a sign-in now (CellSays need), in
- * words; while a column whose check can run here (`checkable`) has a cell its check hasn't answered, not checked since
- * or its check failed, `stillToCheck` holds "At least N: still to check …" for its (?); a session-only tool's, one that can't tell
- * or a server it couldn't reach never makes it so. None while no cell needs one.
+ * words; while a column whose check can run here (`checkable`) has an eligible cell its check hasn't answered, not checked since
+ * or its check failed, `stillToCheck` holds "At least N: still to check …" for its (?); a session-only tool's, an ineligible
+ * Copilot copy, one that can't tell or a server it couldn't reach never makes it so. None while no cell needs one.
  */
-export function signinsNeeded(rows: SigninRow[], checks: SigninChecks, checkable: HarnessId[]): { words: string; stillToCheck?: string } | undefined {
-  const cells = rows.flatMap(row => cellTools(checks, row).map(tool => ({ tool, row, need: cellNow(checks, tool, row, false).need })));
+export function signinsNeeded(rows: SigninRow[], checks: SigninChecks, checkable: HarnessId[], capable: readonly HarnessId[] = checkable): { words: string; stillToCheck?: string } | undefined {
+  const cells = rows.flatMap(row => cellTools(checks, row).map(tool => ({ tool, row, need: cellNow(checks, tool, row, false, capable.includes(tool)).need })));
   const count = cells.filter(cell => cell.need).length;
   if (!count) return undefined;
   const unanswered = (tool: HarnessId, row: SigninRow) => { const answer = answerFor(checks, tool, row); return !answer || 'failed' in answer || 'unreadable' in answer; };
-  const toCheck = checkable.filter(tool => cells.some(cell => cell.tool === tool && cell.need === undefined && unanswered(tool, cell.row)));
+  const toCheck = checkable.filter(tool => cells.some(cell => cell.tool === tool && cell.need === undefined && (!cell.row.cells[tool] || cellCheckable(tool, cell.row)) && unanswered(tool, cell.row)));
   const words = `${plural(count, 'sign-in')} needed`;
   return toCheck.length ? { words, stillToCheck: `At least ${count}: still to check ${andList(toCheck.map(tool => toolNames[tool]))}` } : { words };
 }
 
 // ---------- Which cells a check holds for ----------
 
-/** A column's last check: when it was asked and when it ended, what its tool answered, and the cells it holds for: those asked about, unchanged at every view since. */
-export interface ColumnCheck { at: string; answer: SigninAnswer; asked: string[]; began?: string }
+/** A column's last check: when it was asked and when it ended, what its tool answered, the cells it holds for, and (for Copilot CLI) the observed CLI version checked. */
+export interface ColumnCheck { at: string; answer: SigninAnswer; asked: string[]; began?: string; version?: string }
 /**
  * What the page keeps of a sign-in started from a cell (signinStarted), said here alone: one a cell, by its tool and row
  * (SigninChecks signins, signinKey), so one started there takes the place of the one before; its cell's copy (cellKey), and once
@@ -218,14 +262,22 @@ export const signinWaits = (checks: SigninChecks, tool: HarnessId, row: SigninRo
  * why one couldn't be run, when the last whole Check all ended (`all`: each column it ran answered or said why it couldn't
  * run; mcpsigninpage.ts checkColumns), and the sign-ins started there (SigninRun). Never stored.
  */
-export interface SigninChecks { home: string; columns: Partial<Record<HarnessId, ColumnCheck>>; checking?: { tool: HarnessId; asked: string[] };
-  failed?: Partial<Record<HarnessId, string>>; all?: string; signins?: Record<string, SigninRun> }
+export interface SigninChecks { home: string; columns: Partial<Record<HarnessId, ColumnCheck>>; checking?: { tool: HarnessId; asked: string[]; version?: string; stale?: true };
+  failed?: Partial<Record<HarnessId, string>>; copilotVersion?: string; all?: string; signins?: Record<string, SigninRun> }
 /** A cell as one copy: its row, the tool's name for the server, and what the copy is. Main checks a sign-in's against it (mcpsigninrun.ts signinRefusal). */
 export const cellKey = (row: SigninRow, cell: SigninCell) => JSON.stringify([row.id, cell.name ?? null, cell.copy ?? null]);
-/** The cells a check of `tool` asks about now: each one not switched off. */
-export const askedNow = (home: HomeView, tool: HarnessId) => signinRows(home).flatMap(row => (row.cells[tool] && !row.cells[tool]!.off ? [cellKey(row, row.cells[tool]!)] : []));
-/** At each view taken (app.ts setHome): a cell gone, switched off or another copy now is held for no more, by a check done or under way. */
-export function followView(checks: SigninChecks, home: HomeView) {
+/** The server names a check of `tool` asks about: Copilot CLI asks only eligible, enabled own remote copies. */
+export const checkedNames = (home: HomeView, tool: HarnessId) =>
+  signinRows(home).flatMap(row => {
+    const cell = row.cells[tool];
+    if (!cell?.name) return [];
+    return tool === 'copilot-cli' && (cell.off || !cellCheckable(tool, row, cell)) ? [] : [cell.name];
+  });
+/** The cells a check of `tool` asks about now: each one not switched off and eligible for `tool`'s check. */
+export const askedNow = (home: HomeView, tool: HarnessId) =>
+  signinRows(home).flatMap(row => (row.cells[tool] && !row.cells[tool]!.off && cellCheckable(tool, row) ? [cellKey(row, row.cells[tool]!)] : []));
+/** At each view taken (app.ts setHome): a cell gone, switched off or another copy now is held for no more, by a check done or under way. Explicit Refresh clears a Copilot fallback even at the same version; any changed Copilot version invalidates Copilot's stored check and fences an in-flight Copilot check. */
+export function followView(checks: SigninChecks, home: HomeView, { refresh = false }: { refresh?: boolean } = {}) {
   const still = (tool: HarnessId, asked: string[]) => { const now = new Set(askedNow(home, tool)); return asked.filter(key => now.has(key)); };
   for (const [tool, column] of Object.entries(checks.columns) as [HarnessId, ColumnCheck][]) column.asked = still(tool, column.asked);
   if (checks.checking) checks.checking.asked = still(checks.checking.tool, checks.checking.asked);
@@ -237,6 +289,15 @@ export function followView(checks: SigninChecks, home: HomeView) {
   // A check that found no command line is older than this view's probe that finds one: the newer word decides, so that answer goes.
   const found = (tool: HarnessId) => home.snapshots.some(each => each.harness === tool && each.probe.state === 'ok');
   for (const tool of Object.keys(checks.columns) as HarnessId[]) if (cannotRun(checks, home, tool) && found(tool)) delete checks.columns[tool];
+  const copilotNow = snapshotVersion(home, 'copilot-cli');
+  const copilotCol = checks.columns['copilot-cli'];
+  if (copilotCol && ((copilotCol.version !== undefined && copilotNow !== copilotCol.version) || (refresh && 'fallback' in copilotCol.answer))) {
+    delete checks.columns['copilot-cli'];
+    delete checks.failed?.['copilot-cli'];
+  }
+  if ('copilotVersion' in checks && checks.copilotVersion !== copilotNow) delete checks.failed?.['copilot-cli'];
+  checks.copilotVersion = copilotNow;
+  if (checks.checking?.tool === 'copilot-cli' && (refresh || checks.checking.version !== copilotNow)) checks.checking.stale = true;
 }
 /** The answer a row's cell in `tool` is shown from: its column's last check, if that check holds for it. */
 export function answerFor(checks: SigninChecks, tool: HarnessId, row: SigninRow): SigninAnswer | undefined {
@@ -275,14 +336,16 @@ export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (serve
 };
 
 /**
- * What a row's cell in `tool` says: its tool's switch first (never matched against an answer); for a session-only tool (no command
- * of its reports a sign-in) a mark, whose hover says where its sign-in shows or that the server is a local one; else its column's
+ * What a row's cell in `tool` says: its tool's switch first (never matched against an answer); for a session-only column or an
+ * ineligible Copilot copy, a mark whose hover says where its sign-in shows or that the server is a local one; else its column's
  * answer of this server.
  */
-export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer | undefined): CellSays {
+export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer | undefined, checkable: boolean): CellSays {
   const name = toolNames[tool], cell = row.cells[tool]!;
   if (cell.off) return { words: `Off in ${name}`, tone: 'muted', need: false };
-  if (!listCommand[tool]) return { words: '•', tone: 'muted', title: row.transport === 'stdio' ? `In ${name}. Local server.` : IN_SESSION[tool]?.hover(cell.name ?? row.name) };
+  if (!checkable || !cellCheckable(tool, row, cell) || (answer && 'fallback' in answer)) {
+    return { words: '•', tone: 'muted', title: cellTransport(row, cell) === 'stdio' ? `In ${name}. Local server.` : IN_SESSION[tool]?.hover(cell.name ?? row.name) };
+  }
   if (!answer) return { words: 'Not checked', tone: 'muted' };
   if ('failed' in answer) return { words: answer.failed === 'missing' ? `No ${name} command line here` : `Didn’t answer in ${CHECK_LIMIT_MS / 1000} s`, heed: true };
   if ('unreadable' in answer) return { words: `Couldn’t read ${name}’s answer`, line: answer.unreadable, heed: true };
@@ -290,7 +353,10 @@ export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer |
   if (!said) return { words: 'Not reported', heed: true };
   if (said.is === 'unread') return { words: `Couldn’t read ${name}’s answer`, line: said.line, heed: true };
   if (said.is === 'unreachable') return { words: 'Couldn’t reach', why: said.why, heed: true };
-  if (said.is === 'needs-sign-in') return { words: 'Needs sign-in', tone: 'warning', command: signInCommand(tool, cell.name!), heed: true, need: true };
+  const command = signInCommand(tool, cell.name!);
+  const hint = !command ? IN_SESSION[tool]?.hover(cell.name!) : undefined;
+  if (said.is === 'needs-sign-in') return { words: 'Needs sign-in', tone: 'warning', ...(command ? { command } : hint ? { title: hint } : {}), heed: true, need: true };
+  if (said.is === 'expired') return { words: 'Sign-in expired', tone: 'warning', ...(command ? { command } : hint ? { title: hint } : {}), heed: true, need: true };
   return said.is === 'not-known' ? { words: 'Can’t tell', title: `${name} can’t tell if it needs a sign-in` } : { words: SAID[said.is], need: false };
 }
 
@@ -298,8 +364,8 @@ export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer |
 export const LOCAL_CARD = 'Runs on this computer.';
 
 /** The tools whose Connected doesn't tell a sign-in from none needed. */
-const CONNECTED_ONLY: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
-/** The card on the first Connected, naming those of the three that are columns (a Connected comes only from one of them). */
+const CONNECTED_ONLY: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli'];
+/** The card on the first Connected, naming those of the check-capable columns whose Connected doesn't tell a sign-in from none needed. */
 export function connectedCard(columns: HarnessId[]): string {
   const these = CONNECTED_ONLY.filter(tool => columns.includes(tool)).map(tool => toolNames[tool]);
   return `The server answered. ${andList(these)} ${these.length === 1 ? 'doesn’t' : 'don’t'} say whether it needed a sign-in.`;
@@ -307,7 +373,7 @@ export function connectedCard(columns: HarnessId[]): string {
 
 /**
  * The tools whose check starts each local server it has: `claude mcp list` and `pi mcp list` launch them
- * (docs/capability-data.md, "Commands never run for discovery"), and OpenCode's did on 1.19.6 and 2.2.5 alike; Codex's starts none.
+ * (docs/capability-data.md, "Commands never run for discovery"), and OpenCode's did on 1.19.6 and 2.2.5 alike; Codex's and Copilot CLI's start none.
  */
 const STARTS_LOCAL: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
 /** What OpenCode's check leaves besides, by its version (measured: 1.19.6 adds $schema to each config it loads, 2.2.5 leaves its service running); either, where that isn't known. */
@@ -319,19 +385,24 @@ function openCodeLeaves(version: string | undefined): string {
 /**
  * What a Check or Check all does on this computer, said before it is pressed, each part only where it is true for these rows and
  * `checked`, the tools whose check can run here (cannotRun): those of STARTS_LOCAL with a server on there that isn't known to be
- * remote start their local servers, or else those with a remote one on contact it; then, wherever OpenCode is checked, what its
- * command leaves as it runs (`openCode`: its probed version, Snapshot probe.version). A server switched off in a tool is neither
- * started nor contacted there. None where nothing is said: only session-only tools, or nothing a check would start or contact.
+ * remote start their local servers, or else those with a remote one on contact it; wherever Copilot CLI checks an eligible remote
+ * server, its brief start, remote contact (even alongside local starts) and small process log and lock; then, wherever OpenCode is
+ * checked, what its command leaves as it runs (`openCode`: its probed version, Snapshot probe.version). A server switched off in a
+ * tool is neither started nor contacted there. None where nothing is said: only session-only tools, or nothing a check would start or contact.
  */
 export function checkLine(rows: SigninRow[], checked: HarnessId[], openCode: string | undefined): string | undefined {
-  const knownRemote = (row: SigninRow) => row.transport === 'http' || row.transport === 'sse';
+  const knownRemote = (row: SigninRow, cell: SigninCell) => { const transport = cellTransport(row, cell); return transport === 'http' || transport === 'sse'; };
   /** Whether `tool` has a server on (not switched off there) that passes `test`. */
-  const hasOn = (tool: HarnessId, test: (row: SigninRow) => boolean) => rows.some(row => !!row.cells[tool] && !row.cells[tool]!.off && test(row));
+  const hasOn = (tool: HarnessId, test: (row: SigninRow, cell: SigninCell) => boolean) => rows.some(row => { const cell = row.cells[tool]; return !!cell && !cell.off && test(row, cell); });
   const named = (tools: HarnessId[]) => andList(tools.map(tool => toolNames[tool]));
-  const starts = checked.filter(tool => STARTS_LOCAL.includes(tool) && hasOn(tool, row => !knownRemote(row)));
-  const contacts = checked.filter(tool => hasOn(tool, knownRemote));
+  const copilotRemote = checked.includes('copilot-cli') && hasOn('copilot-cli', (row, cell) => cellCheckable('copilot-cli', row, cell));
+  const starts = checked.filter(tool => STARTS_LOCAL.includes(tool) && hasOn(tool, (row, cell) => !knownRemote(row, cell)));
+  const contacts = checked.filter(tool => (tool === 'copilot-cli' ? copilotRemote : hasOn(tool, knownRemote)));
   const first = starts.length ? `Check starts local servers in ${named(starts)}` : contacts.length ? `Check contacts remote servers in ${named(contacts)}` : undefined;
-  const parts = [first, checked.includes('opencode-cli') ? openCodeLeaves(openCode) : undefined].filter(Boolean);
+  const copilotNote = copilotRemote
+    ? (starts.length ? 'Copilot CLI starts briefly to contact remote servers and keeps a small process log and lock' : 'Copilot CLI starts briefly and keeps a small process log and lock')
+    : undefined;
+  const parts = [first, copilotNote, checked.includes('opencode-cli') ? openCodeLeaves(openCode) : undefined].filter(Boolean);
   return parts.length ? `${parts.join('; ')}.` : undefined;
 }
 /** Whether `tool`'s check can't run on this computer: its column's last check found no command line (until a probe finds one: followView), or, before one, the tool's own probe found none. */
@@ -438,16 +509,16 @@ function endWords(tool: HarnessId, end: Exclude<SigninEnd, { signedIn: true }>):
  * shows there (SigninRun says which: Signed in, with its time when not already shown in the head; else what happened, Try again and the command to copy); else its
  * column's answer (cellSays), whose need of a sign-in offers Sign in in place of Copy where `offers`.
  */
-export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean): CellSays {
+export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean): CellSays {
   if (signinWaits(checks, tool, row)) {
     // Its Stop stays whatever became of the copy. It needs a sign-in while its copy has stayed on there since it started (SigninRun
     // gone); else the need is the copy's there now: what its column says of it (Off: none), or none where the tool no longer has it.
     const cell = row.cells[tool], run = checks.signins![signinKey(tool, row.id)]!;
     const same = !!cell && !cell.off && !run.gone && run.copy === cellKey(row, cell);
-    const need = same || (cell ? cellSays(tool, row, answerFor(checks, tool, row)).need : false);
+    const need = same || (cell ? cellSays(tool, row, answerFor(checks, tool, row), checkable).need : false);
     return { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, ...(need === undefined ? {} : { need }) };
   }
-  const said = cellSays(tool, row, answerFor(checks, tool, row)), cell = row.cells[tool]!, began = checks.columns[tool]?.began;
+  const said = cellSays(tool, row, answerFor(checks, tool, row), checkable), cell = row.cells[tool]!, began = checks.columns[tool]?.began;
   const run = checks.signins?.[signinKey(tool, row.id)];
   if (!run?.end || run.gone || run.copy !== cellKey(row, cell) || (began && began > run.at!)) {
     return said.command && offers ? { words: said.words, tone: said.tone, act: { label: 'Sign in', runs: said.command }, heed: true, need: true } : said;

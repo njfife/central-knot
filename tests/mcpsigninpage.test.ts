@@ -4,15 +4,19 @@
 // no-managed-tools draw.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cellKey, signinKey, signinRows } from '../src/mcpsignin.ts';
+import { cellKey, followView, signinKey, signinRows } from '../src/mcpsignin.ts';
 import { timeOrDay } from '../src/model.ts';
-import type { HarnessId, HomeView, LibraryFacts } from '../src/types.ts';
+import type { HarnessId, HomeView, LibraryFacts, SigninAnswer } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
+let checkHandler: (tool: HarnessId, home: string, names: string[]) => Promise<SigninAnswer | null> = async () => null;
+let startHandler: (tool: HarnessId, home: string, row: string, copy: string) => Promise<unknown> = async () => ({ signedIn: true });
 installDom({
   serverEntry: async (_home: string, key: string) => ({ files: ['.claude.json'], directory: '/tmp/signin-page', holder: 'mcpServers', text: `"${key}": { "url": "https://own.example/${key}" }` }),
   pluginItemTexts: async (plugin: string, _market: string, _kind: string, name: string) => [{ tool: 'claude-cli', text: `{\n  "url": "https://plugin.example/${plugin}/${name}"\n}` }],
+  checkSignin: (tool: HarnessId, home: string, names: string[]) => checkHandler(tool, home, names),
+  startSignin: (tool: HarnessId, home: string, row: string, copy: string) => startHandler(tool, home, row, copy),
 }, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 await import('../src/settingspage.ts');
@@ -177,4 +181,203 @@ test('MCP sign-in wraps column heads in .signin-head-box, gives each session-onl
   const cantTell = findById(page, 'signin-cell-codex-cli-plain')!;
   assert.deepEqual([textOf(findNode(cantTell, el => el.classList.contains('signin-words'))), cantTell.attrs.title],
     ['Can’t tell', 'Codex can’t tell if it needs a sign-in']);
+});
+
+test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+cells+count+Connected card+Check all together on fallback, rechecks between Check all turns, and fences stale Refresh replies', async () => {
+  const allTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'antigravity-cli'];
+  const mkActual = (copilotVersion = '1.0.114'): HomeView => {
+    const kind = { tools: allTools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
+    return {
+      home: '/tmp/signin-actual', mode: 'actual', label: 'This computer’s home', readId: 1, syncOn: true,
+      snapshots: [
+        { harness: 'claude-cli', probe: { state: 'ok', version: '2.1.330' } },
+        { harness: 'copilot-cli', probe: { state: 'ok', version: copilotVersion } },
+        { harness: 'antigravity-cli', probe: { state: 'ok', version: '1.5.14' } },
+      ],
+      sync: { managed: allTools, present: allTools, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+      skills: kind, agents: kind,
+      mcp: {
+        ...kind,
+        items: [
+          { key: 'plain', name: 'plain', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http', copies: { 'claude-cli': { folder: 'plain', hash: 'p#1', transport: 'http', remoteUrl: true }, 'copilot-cli': { folder: 'plain', hash: 'p#1', transport: 'http', remoteUrl: true }, 'antigravity-cli': { folder: 'plain', hash: 'p#1', transport: 'http' } } },
+          { key: 'exp', name: 'exp', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http', copies: { 'copilot-cli': { folder: 'exp', hash: 'e#1', transport: 'http', remoteUrl: true } } },
+          { key: 'notes', name: 'notes', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'stdio', copies: { 'copilot-cli': { folder: 'notes', hash: 'n#1', transport: 'stdio' } } },
+        ],
+        library: {},
+      },
+      pluginItems: [],
+    } as unknown as HomeView;
+  };
+  const labelText = (el: FakeNode | undefined): string => (el?.children ?? []).map(c => (typeof c === 'string' ? c : c && typeof c === 'object' && 'classList' in c ? ((c as FakeNode).classList.contains('info-wrap') ? '' : labelText(c as FakeNode)) : '')).join('').trim();
+  const flush = () => new Promise(done => setImmediate(done));
+
+  state.home = mkActual('1.0.114');
+  state.mcpSignin = { home: state.home.home, columns: {} };
+  let page = draw();
+  assert.ok(findById(page, 'signin-check-copilot-cli'), 'Copilot CLI has Check button on Linux actual home >= 1.0.113');
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-plain'), el => el.classList.contains('signin-words'))), 'Not checked');
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-notes'), el => el.classList.contains('signin-words'))), '•');
+
+  // Protocol-4 check: expired + connected, Connected card names Copilot CLI, count includes expired.
+  const calls: [HarnessId, string[]][] = [];
+  checkHandler = async (tool, _home, names) => {
+    calls.push([tool, names]);
+    return { servers: { plain: { is: 'connected' }, exp: { is: 'expired' } } };
+  };
+  findById(page, 'signin-check-copilot-cli')!.click();
+  await flush();
+  page = rendered!;
+  assert.deepEqual(calls, [['copilot-cli', ['exp', 'plain']]]);
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), 'Sign-in expired');
+  assert.equal(findById(page, 'signin-cell-copilot-cli-exp')!.classList.contains('tone-warning'), true);
+  assert.equal(textOf(findById(page, 'signin-connected-mark-card')), 'The server answered. Claude Code and Copilot CLI don’t say whether it needed a sign-in.');
+  assert.equal(labelText(findById(page, 'signin-needed')), '1 sign-in needed');
+
+  // Fallback reverts head, cells, count, Connected card, and Check all together in the same render.
+  checkHandler = async (tool, _home, names) => {
+    calls.push([tool, names]);
+    return tool === 'copilot-cli'
+      ? { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' }
+      : { servers: { plain: { is: 'connected' } } };
+  };
+  findById(page, 'signin-check-copilot-cli')!.click();
+  await flush();
+  page = rendered!;
+  assert.equal(findById(page, 'signin-check-copilot-cli'), undefined);
+  assert.ok(findById(page, 'signin-session-copilot-cli'));
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), '•');
+  assert.equal(findById(page, 'signin-needed'), undefined);
+  // Check all omits Copilot CLI after fallback, and Connected card stops naming Copilot CLI.
+  calls.length = 0;
+  findById(page, 'signin-check-all')!.click();
+  await flush();
+  page = rendered!;
+  assert.deepEqual(calls.map(([t]) => t), ['claude-cli']);
+  assert.equal(textOf(findById(page, 'signin-connected-mark-card')), 'The server answered. Claude Code doesn’t say whether it needed a sign-in.');
+
+  // Explicit Refresh clears fallback even at same version; rechecking between Check all turns skips Copilot if version drops mid-flight.
+  followView(state.mcpSignin, state.home, { refresh: true });
+  page = draw();
+  assert.ok(findById(page, 'signin-check-copilot-cli'));
+  let finishClaude!: (ans: SigninAnswer) => void;
+  calls.length = 0;
+  checkHandler = async (tool, _home, names) => {
+    calls.push([tool, names]);
+    if (tool === 'claude-cli') return new Promise(resolve => { finishClaude = resolve; });
+    return { servers: { plain: { is: 'connected' } } };
+  };
+  findById(page, 'signin-check-all')!.click();
+  // Downgrade Copilot snapshot while Claude is running in Check all.
+  state.home = mkActual('1.0.112');
+  followView(state.mcpSignin, state.home);
+  finishClaude({ servers: { plain: { is: 'connected' } } });
+  await flush();
+  await flush();
+  assert.deepEqual(calls.map(([t]) => t), ['claude-cli'], 'Check all rechecks capability between turns and skips now-ineligible Copilot');
+
+  // Fencing: explicit Refresh while Copilot check is in flight discards the late reply.
+  state.home = mkActual('1.0.114');
+  state.mcpSignin = { home: state.home.home, columns: {} };
+  page = draw();
+  let finishCopilot!: (ans: SigninAnswer) => void;
+  checkHandler = async () => new Promise(resolve => { finishCopilot = resolve; });
+  findById(page, 'signin-check-copilot-cli')!.click();
+  followView(state.mcpSignin, state.home, { refresh: true });
+  finishCopilot({ fallback: true, reason: 'unsupported-protocol', version: '1.0.114' });
+  await flush();
+  assert.equal(state.mcpSignin.columns['copilot-cli'], undefined, 'late reply after Refresh invalidation is discarded');
+});
+
+test('Check all skips Copilot CLI cleanly while a sign-in is active (before start or started mid-batch) without calling main, setting an error, or stamping Check all', async () => {
+  const allTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const kind = { tools: allTools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
+  const actualHome = {
+    home: '/tmp/signin-actual-busy', mode: 'actual', label: 'This computer’s home', readId: 1, syncOn: true,
+    snapshots: [
+      { harness: 'claude-cli', probe: { state: 'ok', version: '2.1.330' } },
+      { harness: 'copilot-cli', probe: { state: 'ok', version: '1.0.114' } },
+      { harness: 'codex-cli', probe: { state: 'ok', version: '0.172.0' } },
+    ],
+    sync: { managed: allTools, present: allTools, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+    skills: kind, agents: kind,
+    mcp: {
+      ...kind,
+      items: [{
+        key: 'oauth', name: 'oauth', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http',
+        copies: {
+          'claude-cli': { folder: 'oauth', hash: 'o#1', transport: 'http', remoteUrl: true },
+          'copilot-cli': { folder: 'oauth', hash: 'o#1', transport: 'http', remoteUrl: true },
+          'codex-cli': { folder: 'oauth', hash: 'o#1', transport: 'http', remoteUrl: true },
+        },
+      }],
+      library: {},
+    },
+    pluginItems: [],
+  } as unknown as HomeView;
+  const flush = () => new Promise(done => setImmediate(done));
+  const oauthRow = signinRows(actualHome)[0]!;
+  const codexAsked = [cellKey(oauthRow, oauthRow.cells['codex-cli']!)];
+
+  // (a) Sign in active before clicking Check all: Claude and Codex run; Copilot is skipped without IPC, error, or Check all stamp.
+  state.home = actualHome;
+  state.mcpSignin = {
+    home: actualHome.home,
+    columns: { 'codex-cli': { at: '2026-11-29T10:00:00Z', answer: { servers: { oauth: { is: 'needs-sign-in' } } }, asked: codexAsked } },
+  };
+  let finishSignin!: (end: unknown) => void;
+  startHandler = () => new Promise(resolve => { finishSignin = resolve; });
+  let page = draw();
+  findById(page, 'signin-act-codex-cli-oauth')!.click();
+  page = rendered!;
+  assert.equal(findById(page, 'signin-check-copilot-cli')!.attrs.disabled, '');
+  const calls: HarnessId[] = [];
+  checkHandler = async tool => {
+    calls.push(tool);
+    if (tool === 'copilot-cli') throw new Error('Another sign-in is running');
+    return { servers: { oauth: { is: 'connected' } } };
+  };
+  findById(page, 'signin-check-all')!.click();
+  await flush();
+  await flush();
+  page = rendered!;
+  assert.deepEqual(calls, ['claude-cli', 'codex-cli']);
+  assert.equal(state.mcpSignin.failed?.['copilot-cli'], undefined);
+  assert.equal(state.mcpSignin.all, undefined);
+  assert.equal(findById(page, 'signin-checked'), undefined);
+  assert.equal(findById(page, 'signin-when-copilot-cli'), undefined);
+  finishSignin({ signedIn: true });
+  await flush();
+
+  // (b) Sign in starts during Claude's check before Check all reaches Copilot: skips Copilot cleanly, runs Codex, no error, no Check all stamp.
+  state.mcpSignin = {
+    home: actualHome.home,
+    columns: { 'codex-cli': { at: '2026-11-29T10:00:00Z', answer: { servers: { oauth: { is: 'needs-sign-in' } } }, asked: codexAsked } },
+  };
+  startHandler = () => new Promise(resolve => { finishSignin = resolve; });
+  let finishClaude!: (ans: SigninAnswer) => void;
+  calls.length = 0;
+  checkHandler = async tool => {
+    calls.push(tool);
+    if (tool === 'claude-cli') return new Promise(resolve => { finishClaude = resolve; });
+    if (tool === 'copilot-cli') throw new Error('Another sign-in is running');
+    return { servers: { oauth: { is: 'connected' } } };
+  };
+  page = draw();
+  findById(page, 'signin-check-all')!.click();
+  page = rendered!;
+  assert.equal(state.mcpSignin.checking?.tool, 'claude-cli');
+  // While Claude is checking, start a Codex sign-in.
+  findById(page, 'signin-act-codex-cli-oauth')!.click();
+  finishClaude({ servers: { oauth: { is: 'connected' } } });
+  await flush();
+  await flush();
+  page = rendered!;
+  assert.deepEqual(calls, ['claude-cli', 'codex-cli']);
+  assert.equal(state.mcpSignin.failed?.['copilot-cli'], undefined);
+  assert.equal(state.mcpSignin.all, undefined);
+  assert.equal(findById(page, 'signin-checked'), undefined);
+  assert.ok(state.mcpSignin.columns['claude-cli']);
+  assert.ok(state.mcpSignin.columns['codex-cli']);
+  finishSignin({ signedIn: true });
+  await flush();
 });
