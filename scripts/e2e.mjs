@@ -14340,6 +14340,17 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   // Each theme's picture once its colours have finished changing (the rows' and buttons' transitions).
   const shoot = async name => { if (!shots) return; for (const theme of ['light', 'dark']) { await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300); await a.shot(`mcp-signin-${name}-${theme}`); } };
   const shape = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
+  /** Whether every visible column header tool name text starts on one horizontal line (within 1 px). */
+  const namesAligned = () => a.run(`(() => {
+    const tops = [...document.querySelectorAll('.signin-head .signin-tool')].map(el => {
+      const text = [...el.childNodes].find(node => node.nodeType === 3 && node.textContent.trim());
+      if (!text) return NaN;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return range.getClientRects()[0]?.top ?? NaN;
+    });
+    return tops.length > 1 && tops.every(Number.isFinite) && Math.max(...tops) - Math.min(...tops) <= 1;
+  })()`);
   /** Whether every visible column header Check button shares one horizontal baseline (within 1 px). */
   const checksAligned = () => a.run(`(() => {
     const tops = [...document.querySelectorAll('.signin-head [id^="signin-check-"]')].map(btn => btn.getBoundingClientRect().top);
@@ -14355,7 +14366,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
         same(`nothing cut off at ${width}×${height}, the sidebar ${how}: ${name}`, [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
         same(`each (?) keeps with its word, inside its cell, at ${width}×${height}, the sidebar ${how}: ${name}`, await a.run(KEPT), []);
         same(`the table fits its page at ${width}×${height}, the sidebar ${how}: ${name}`, await a.run(`(t => t.getBoundingClientRect().right <= t.parentElement.getBoundingClientRect().right + 1)(document.querySelector('.signin-table'))`), true);
-        if (width === 860 || width === 1316) same(`every header Check button shares one baseline at ${width}×${height}, the sidebar ${how}: ${name}`, await checksAligned(), true);
+        if (width === 860 || width === 1316) same(`every header tool name shares one top edge and Check button shares one baseline at ${width}×${height}, the sidebar ${how}: ${name}`, [await namesAligned(), await checksAligned()], [true, true]);
         if (width === 860 || width === 1316 || (width === 1728 && !rail)) await shoot(`${name}-${width}-${how}`);
       }
     }
@@ -14396,9 +14407,9 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     [await hover('copilot-cli', 'plain'), await hover('antigravity-cli', 'plain'), await hover('antigravity-cli', 'notes')],
     ['In Copilot CLI. Sign in inside a session: /mcp auth plain', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Local server.']);
   same('a plugin’s server is its own row, beside the direct one of its name', opened.rows.filter(([name]) => name === 'issues').map(([, plugin, claude]) => [plugin, claude]), [['', 'Not checked'], ['from tracker', 'Not checked']]);
-  same('a column’s head holds the tool’s name and its Check; a session-only tool’s says where its sign-in is, Antigravity’s with no command',
+  same('a column’s head holds the tool’s name and its Check; a session-only tool’s says In a session',
     [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await head('antigravity-cli'), await head('pi-cli')],
-    [false, 'Copilot CLI\nIn a session: /mcp auth <name>', 'Antigravity\nSign in inside a session', 'Pi\nCheck']);
+    [false, 'Copilot CLI\nIn a session', 'Antigravity\nIn a session', 'Pi\nCheck']);
   same('above the table only Check all and what a check does: no paragraphs, no time before a check',
     [await a.exists('.signin-intro'), await a.exists('#signin-checked'), ...await top()],
     [false, false, 'Check starts local servers in Claude Code, Pi and OpenCode; OpenCode adds $schema to its config files.', true]);
@@ -14411,8 +14422,9 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   same('Local under a server that runs on this computer, by its transport alone: not under a remote one, nor one whose transport isn’t known; its card on the first',
     [await a.all('.signin-local', '[e.closest("tr").querySelector(".signin-server").textContent, e.firstChild.textContent]'), await a.all('.signin-name .info-mark', 'e.closest("tr").querySelector(".signin-server").textContent'), await a.exists(`tr[data-row="${await rowIdOf('broken (tracker)')}"] .signin-local`)],
     [[['notes', 'Local'], ['search', 'Local'], ['tickets', 'Local']], ['notes'], false]);
-  same('the first session-only column’s mark, once: what the mark and a blank stand for', [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-mark', 'session-card')],
-    [['copilot-cli'], 'Sign-in shows only inside a session of that tool. • means the tool has the server; blank means it doesn’t.']);
+  same('each session-only column has its own (?) with its instruction and what • and blank stand for',
+    [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
+    [['copilot-cli', 'antigravity-cli'], 'Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
   same('Local’s card says where the server runs and nothing more', await card('signin-local-mark', 'local-card'), 'Runs on this computer.');
   await fits('not-checked');
   const fileShot = async (name, theme) => { if (!shots) return; await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300); await a.shot(`mcp-signin-file-${name}-${theme}`); await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); };
@@ -14503,10 +14515,10 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const fsEntry = await openEntry('Filesystem', 'http://127.0.0.1:47215/mcp');
   same('at 860 pressing a second capitalised server’s mark moves the panel under it with that server’s entry',
     [fsEntry.anchored, fsEntry.colspan, fsEntry.boxes, fsEntry.text.includes('http://127.0.0.1:47215/mcp')], [true, '7', 1, true]);
-  await a.click('#signin-session-mark');
-  const cardOpened = await a.run(`!!document.getElementById('signin-session-mark-card')?.matches(':popover-open')`);
+  await a.click('#signin-session-copilot-cli');
+  const cardOpened = await a.run(`!!document.getElementById('signin-session-copilot-cli-card')?.matches(':popover-open')`);
   await a.press('Escape');
-  const cardFirst = [cardOpened, await a.run(`!!document.getElementById('signin-session-mark-card')?.matches(':popover-open')`), await a.exists('#file-panel-mcpsignin')];
+  const cardFirst = [cardOpened, await a.run(`!!document.getElementById('signin-session-copilot-cli-card')?.matches(':popover-open')`), await a.exists('#file-panel-mcpsignin')];
   await a.press('Escape');
   same('Escape closes an open (?) card first, then closes the entry panel and returns focus to its mark',
     [cardFirst, await a.exists('#file-panel-mcpsignin'), await a.run(`document.activeElement === document.querySelector('tr[data-row="filesystem"] .row-file-btn')`)],
@@ -14540,8 +14552,9 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   check('from a folder made for it and gone after', !!codexCalls[0] && codexCalls[0][2] !== home && !existsSync(codexCalls[0][2]), codexCalls[0]);
   same('nothing of Central Knot’s written', tree(join(home, '.central-knot')), kept);
   const codexWords = await column('codex-cli');
-  same('Codex’s answers in words, its switched-off server Off', ['plain', 'oauth', 'down', 'silent', 'docs', 'calendar'].map(name => codexWords[name]),
-    ['No sign-in needed', 'Needs sign-in', 'Codex can’t tell if it needs a sign-in', 'Codex can’t tell if it needs a sign-in', 'Off in Codex', 'Signed in']);
+  same('Codex’s answers in words, its switched-off server Off, and Can’t tell carrying the full sentence on hover',
+    [...['plain', 'oauth', 'down', 'silent', 'docs', 'calendar'].map(name => codexWords[name]), await hover('codex-cli', 'down')],
+    ['No sign-in needed', 'Needs sign-in', 'Can’t tell', 'Can’t tell', 'Off in Codex', 'Signed in', 'Codex can’t tell if it needs a sign-in']);
   same('the other columns are still not checked', (await column('claude-cli')).plain, 'Not checked');
   same('before a whole Check all, a checked column’s head has its own time', /\nChecked \d/.test(await head('codex-cli')), true);
   // Each Copy is its own row's: its id and its cell's name the row it is drawn in, and the command it copies names that row's server.
@@ -14652,8 +14665,11 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   write('.codex/config.toml', withTeam(47214));
   await a.click('#header-refresh');
   same('… and still once the address is put back', (await codexCell(team))[0], 'Not checked');
+  // Check Codex two minutes earlier so team's sign-in below finishes in a different minute and renders its muted timestamp.
+  await a.run(`(Real => { window.RealDate = Real; window.Date = class extends Real { constructor(...given) { super(...(given.length ? given : [Real.now() - 120000])); } static now() { return Real.now() - 120000; } }; })(Date)`);
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
+  await a.run(`window.Date = window.RealDate`);
   // Stopped while it waits, the server as it was: it says so in amber, with Try again and Copy command, nothing under it.
   writeFileSync(join(said, 'codex.login'), 'wait');
   const stoppedFrom = listened().length;
@@ -14793,7 +14809,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   await picture('beside-copy', SMALLEST, 'light', 'oauth');
   const claudeWords = await column('claude-cli'), openCodeWords = await column('opencode-cli');
   same('Claude Code’s answers, a failure with its reason, the plugin’s server its own, one it doesn’t list', ['plain', 'oauth', 'down', 'silent', 'issues', 'issues (tracker)', 'notes'].map(name => claudeWords[name]),
-    ['Connected', 'Needs sign-in', 'Couldn’t reach', 'Couldn’t reach', 'Connected', 'Needs sign-in', 'Not reported by Claude Code']);
+    ['Connected', 'Needs sign-in', 'Couldn’t reach', 'Couldn’t reach', 'Connected', 'Needs sign-in', 'Not reported']);
   same('… Claude Code’s own words for those it couldn’t reach are behind their (?)', [await whyOf('claude-cli', 'down'), await whyOf('claude-cli', 'silent')],
     ['ECONNREFUSED: Unable to connect. Is the computer able to access the url?', 'MCP server "silent" connection timed out after 30000ms']);
   same('OpenCode’s answers, line by line', ['plain', 'oauth', 'down', 'silent', 'search', longName].map(name => openCodeWords[name]),
@@ -14815,14 +14831,14 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     [ownTimes.map(([tool]) => tool), ownTimes[0]?.[1].split('\n').at(-1) !== allTime, await a.text('#signin-checked')], [['claude-cli'], true, allTime]);
   for (const [width, height] of [SMALLEST, [1316, 819]]) {
     await sizeTo(a, width, height); await shape(false);
-    same(`with one column showing its own Checked time, header Check buttons stay aligned at ${width}×${height}`, await checksAligned(), true);
+    same(`with one column showing its own Checked time, header tool names and Check buttons stay aligned at ${width}×${height}`, [await namesAligned(), await checksAligned()], [true, true]);
   }
   await fullSize(a);
   await owners('own-time');
   // Refresh: the rows with a sign-in to make come first, then those that say a fault, each group by name.
   await a.click('#header-refresh');
   const drawn = (await page()).rows, needs = row => row.slice(2).some(cell => /^(Needs sign-in|Finish in your browser)/.test(cell));
-  const heeds = row => !needs(row) && row.slice(2).some(cell => /^(Couldn’t |Not reported by |No .* command line here|Didn’t answer)/.test(cell));
+  const heeds = row => !needs(row) && row.slice(2).some(cell => /^(Couldn’t |Not reported$|No .* command line here|Didn’t answer)/.test(cell));
   const byName = (first, second) => first[0].localeCompare(second[0]);
   same('on Refresh the rows with a sign-in to make come first, then those that say a fault, each group by name', drawn.map(rowName),
     [...drawn.filter(needs).sort(byName), ...drawn.filter(heeds).sort(byName), ...drawn.filter(row => !needs(row) && !heeds(row)).sort(byName)].map(rowName));
@@ -14917,7 +14933,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   rmSync(join(said, 'claude.wait'));
   await a.click('#home-actual');
   await a.click('#nav-mcpsignin');
-  same('this home opened again starts with nothing checked', [(await column('claude-cli')).plain, await a.all('.signin-when', 'e.innerText.trim()'), await a.exists('#signin-checked')], ['Not checked', ['In a session: /mcp auth <name>', 'Sign in inside a session'], false]);
+  same('this home opened again starts with nothing checked', [(await column('claude-cli')).plain, await a.all('.signin-when', 'e.innerText.trim()'), await a.exists('#signin-checked')], ['Not checked', ['In a session', 'In a session'], false]);
   same('… and its rows go by name again: the places of the visit before are let go with the home', await order(), opened.rows.map(rowName));
   // The head gathers what the cells say (mcpsignin.ts signinsNeeded): Claude Code and Codex both say oauth needs a sign-in, and
   // Claude Code couldn't reach down, a fault, not counted. "At least" while a column that can be checked here isn't, or its check
@@ -14972,28 +14988,32 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size; })(document.querySelector('#signin-when-${tool}').firstChild)`);
   writeFileSync(join(said, 'claude'), outputs.claude.replace('plugin:tracker:issues: http://127.0.0.1:47212/mcp (HTTP) - ! Needs authentication', 'plugin:tracker:issues: http://127.0.0.1:47212/mcp (HTTP) - ✔ Connected'));
   same('before any check the head counts nothing', await a.exists('#signin-needed'), false);
+  // Pin the renderer clock so the checks and oauth's sign-in below land in the exact same minute deterministically.
+  await a.run(`(Real => { const at = Real.now(); window.Date = class extends Real { constructor(...given) { super(...(given.length ? given : [at])); } static now() { return at; } }; })(window.RealDate ??= Date)`);
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
-  same('Claude Code checked: at least one sign-in needed, the columns still to check behind its (?); its server it couldn’t reach not counted',
-    [...await needed(), (await column('claude-cli')).down], ['At least 1 sign-in needed', 'Still to check: Codex, Pi and OpenCode', 'Couldn’t reach']);
+  same('Claude Code checked: one sign-in needed, “At least 1: still to check …” behind its (?); its server it couldn’t reach not counted',
+    [...await needed(), (await column('claude-cli')).down], ['1 sign-in needed', 'At least 1: still to check Codex, Pi and OpenCode', 'Couldn’t reach']);
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
-  same('Codex checked too: oauth needs a sign-in in both, at least two', [...await needed(), (await column('claude-cli')).oauth, (await codexCell('oauth'))[0]],
-    ['At least 2 sign-ins needed', 'Still to check: Pi and OpenCode', 'Needs sign-in', 'Needs sign-in']);
+  same('Codex checked too: oauth needs a sign-in in both, two sign-ins needed with still-to-check behind (?)', [...await needed(), (await column('claude-cli')).oauth, (await codexCell('oauth'))[0]],
+    ['2 sign-ins needed', 'At least 2: still to check Pi and OpenCode', 'Needs sign-in', 'Needs sign-in']);
   same('… its (?) is a button of its own after the words', await a.run(`document.querySelector('#signin-needed .info-mark')?.id ?? null`), 'signin-needed-mark');
   const pageFrom = started().length;
   await a.click('#nav-library');
   await a.click('#nav-mcpsignin');
   await wait(500);
-  same('another page and back: the same count, and opening the page started nothing', [(await needed())[0], started().length - pageFrom, existsSync(marker)], ['At least 2 sign-ins needed', 0, false]);
+  same('another page and back: the same count, and opening the page started nothing', [(await needed())[0], started().length - pageFrom, existsSync(marker)], ['2 sign-ins needed', 0, false]);
   await sizeTo(a, ...SMALLEST); await shape(false);
   await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
   same('the rows it counts come first, then the faults; at 860 a counted cell is in sight under the head', [(await order()).slice(0, 2), await a.run(`(() => {
     const area = document.querySelector('#mcpsignin-scroll').getBoundingClientRect(), cell = document.getElementById(${JSON.stringify(await cellId('claude-cli', 'oauth'))}).getBoundingClientRect();
     return cell.top >= area.top && cell.bottom <= area.bottom; })()`)], [['oauth', 'broken (tracker)'], true]);
+  same('at 860 with partial column Checked times, header tool names and Check buttons stay aligned', [await namesAligned(), await checksAligned()], [true, true]);
   await fullSize(a);
   await sizeTo(a, 1316, 819); await shape(false);
   same('at 1316 each (?) in a cell sits on the middle of its word, its word on the row of the words before it', await a.run(OFF_ROW), []);
+  same('at 1316 with partial column Checked times, header tool names and Check buttons stay aligned', [await namesAligned(), await checksAligned()], [true, true]);
   await fullSize(a);
   same('a fault’s card, opened at 860, stays off its words', await clearOfWords(`signin-why-claude-cli-${await rowIdOf('down')}`), true);
   await headShot('two', SMALLEST, 'light');
@@ -15004,16 +15024,18 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   writeFileSync(join(said, 'codex.login'), 'accept');
   await a.click(await act('oauth'));
   await until(async () => (await codexCell('oauth'))[0].startsWith('Signed in'), 'Codex’s sign-in of oauth');
-  same('one sign-in made: at least one sign-in needed, the head and the cell alike', [(await needed())[0], /^Signed in \d{1,2}:\d{2}/.test((await codexCell('oauth'))[0]), (await column('claude-cli')).oauth],
-    ['At least 1 sign-in needed', true, 'Needs sign-in']);
+  same('one sign-in made in the same minute as the column check: 1 sign-in needed, and Signed in omits the repeated header time',
+    [(await needed())[0], (await codexCell('oauth'))[0], await a.exists(`${byId(await cellId('codex-cli', 'oauth'))} .signin-when`), (await column('claude-cli')).oauth],
+    ['1 sign-in needed', 'Signed in', false, 'Needs sign-in']);
   await headShot('one', SMALLEST, 'light');
-  // Pi checked, and OpenCode, whose answer can't be read: still at least. OpenCode's read: every column that can be checked here has
+  await setBack(0);
+  // Pi checked, and OpenCode, whose answer can't be read: still to check. OpenCode's read: every column that can be checked here has
   // answered, and the count is whole, though Copilot CLI's and Antigravity's sign-ins aren't seen and Claude Code couldn't reach down.
   await a.click('#signin-check-pi-cli');
   await checked('pi-cli');
   await a.click('#signin-check-opencode-cli');
   await checked('opencode-cli');
-  same('a column whose check failed is still to check', await needed(), ['At least 3 sign-ins needed', 'Still to check: OpenCode']);
+  same('a column whose check failed is still to check', await needed(), ['3 sign-ins needed', 'At least 3: still to check OpenCode']);
   writeFileSync(join(said, 'opencode'), outputs.opencode);
   await a.click('#signin-check-opencode-cli');
   await checked('opencode-cli');
@@ -15092,8 +15114,8 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   write(copilotPath, copilotFile);
   write('.gemini/config/mcp_config.json', antigravityFile);
   await a.click('#header-refresh');
-  same('only Copilot CLI and Antigravity: no line and no Check all; Antigravity’s head names no command', [(await page()).tools, ...await top(), await head('antigravity-cli')],
-    [['copilot-cli', 'antigravity-cli'], null, false, 'Antigravity\nSign in inside a session']);
+  same('only Copilot CLI and Antigravity: no line and no Check all; Antigravity’s head says In a session', [(await page()).tools, ...await top(), await head('antigravity-cli')],
+    [['copilot-cli', 'antigravity-cli'], null, false, 'Antigravity\nIn a session']);
   await owners('session-only');
   // No server in any tool: the page says so.
   for (const path of [copilotPath, '.gemini/config/mcp_config.json']) write(path, '{}');

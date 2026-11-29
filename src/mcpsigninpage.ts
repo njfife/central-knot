@@ -8,8 +8,8 @@
 // under it (signinFiles → filepanel.ts itemFile, filepanel.ts placePanel). What each check
 // and sign-in said lives in app.ts state.mcpSignin for the home it was made in, until
 // Central Knot quits; nothing is stored. The rows keep the places they had when he came to the page (inPlace). The rows, which cells a check holds for, the
-// cells' words, which cells a row has (cellTools), the count, a column's own time, a session-only head, the line, the cards and the
-// commands are mcpsignin.ts's; the controls', `MCP server`, Local, the marks' labels, a check's refusal and the
+// cells' words, which cells a row has (cellTools), the count, a column's own time, the line, the cards and the
+// commands are mcpsignin.ts's; the controls', `MCP server`, `In a session`, Local, the marks' labels, a check's refusal and the
 // empty state are this file's.
 import { pinnedRows, rerender, state } from './app.ts';
 import { brandMark } from './brand.ts';
@@ -17,7 +17,7 @@ import { button, emptyState, h, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { pin } from './itemrow.ts';
 import { askedNow, cannotRun, cellNow, cellTools, checkLine, connectedCard, grouped, IN_SESSION, listCommand, LOCAL_CARD, offersSignin, ownTime, SAID,
-  SESSION_CARD, signinRows, signinsNeeded, signinStarted, type CellSays, type SigninRow } from './mcpsignin.ts';
+  signinRows, signinsNeeded, signinStarted, type CellSays, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { pluginTag } from './matrix.ts';
 import { timeOrDay } from './model.ts';
@@ -85,9 +85,9 @@ function inPlace(rows: SigninRow[]): SigninRow[] {
 /** A mark kept on one line with the last word before it, the words before still wrapping: a (?) never stands alone on a line. */
 const keep = (words = '', mark: HTMLElement | null) => (mark ? [words.replace(/\S+$/, ''), h('span.signin-keep', {}, words.match(/\S+$/)?.[0], '\u00a0', mark)] : words);
 
-/** The page's three marks, each with its card on the first place it fits and nowhere after: Connected's, Local's and the session-only heads'. */
+/** The page's two once-only marks, each with its card on the first place it fits and nowhere after: Connected's and Local's. */
 function marksOnce(tools: HarnessId[]) {
-  const cards = { connected: { label: 'Connected', text: connectedCard(tools) }, local: { label: 'Local', text: LOCAL_CARD }, session: { label: 'session-only columns', text: SESSION_CARD } };
+  const cards = { connected: { label: 'Connected', text: connectedCard(tools) }, local: { label: 'Local', text: LOCAL_CARD } };
   const placed = new Set<keyof typeof cards>();
   return (which: keyof typeof cards) => {
     if (placed.has(which)) return null;
@@ -98,18 +98,21 @@ function marksOnce(tools: HarnessId[]) {
 type Mark = ReturnType<typeof marksOnce>;
 
 /**
- * A column's head: the tool's name, then its Check, whose hover is what that check does here (`does`: mcpsignin.ts checkLine of this
- * column), and its own time where it shows one (mcpsignin.ts ownTime); or where a session-only tool's sign-in shows.
+ * A column's head: the tool's name at the top, then at the bottom its Check (hover: what that check does here, `does`) and its
+ * own time where it shows one (mcpsignin.ts ownTime); or "In a session" with that tool's own (?) card (mcpsignin.ts IN_SESSION).
  */
-function columnHead(tool: HarnessId, mark: Mark, does: string | undefined) {
+function columnHead(tool: HarnessId, does: string | undefined) {
   const own = ownTime(state.mcpSignin, tool);
   const failed = state.mcpSignin.failed?.[tool];
   const when = state.mcpSignin.checking?.tool === tool ? 'Checking…' : failed ? `Couldn’t run the check: ${failed}` : own ? `Checked ${own}` : '';
+  const session = IN_SESSION[tool]?.card;
   return h('th.signin-head', { scope: 'col', 'data-tool': tool },
-    h('span.signin-tool', {}, brandMark(tool, 14), toolNames[tool]),
-    listCommand[tool] ? h('span.signin-check', {},
-      button({ size: 'small', label: 'Check', name: `Check: run ${toolNames[tool]}’s own command for its MCP servers`, id: `signin-check-${tool}`, disabled: waitsFor(), attrs: { title: does }, onclick: () => void checkColumns([tool]) }),
-      when ? h('span.signin-when', { id: `signin-when-${tool}` }, when) : null) : h('span.signin-when', {}, keep(IN_SESSION[tool]?.head, mark('session'))));
+    h('span.signin-head-box', {},
+      h('span.signin-tool', {}, brandMark(tool, 14), toolNames[tool]),
+      listCommand[tool] ? h('span.signin-check', {},
+        button({ size: 'small', label: 'Check', name: `Check: run ${toolNames[tool]}’s own command for its MCP servers`, id: `signin-check-${tool}`, disabled: waitsFor(), attrs: { title: does }, onclick: () => void checkColumns([tool]) }),
+        when ? h('span.signin-when', { id: `signin-when-${tool}` }, when) : h('span.signin-when-slot', { 'aria-hidden': 'true' }, 'Checked 12:00\u00a0PM'))
+        : h('span.signin-when', {}, keep('In a session', session ? infoMark(`signin-session-${tool}`, `${toolNames[tool]} sign-in`, session) : null))));
 }
 
 /** MCP sign-in as a file panel's place (filepanel.ts pagePlace): each server (your own, found or a plugin's) opens its entry under its row. */
@@ -178,7 +181,7 @@ export function mcpSigninPage() {
       needed ? h('span.signin-need.tone-warning', { id: 'signin-needed' },
         keep(needed.words, needed.stillToCheck ? infoMark('signin-needed-mark', 'the columns still to check', needed.stillToCheck) : null)) : null) : null,
     h('table.signin-table', {},
-      h('thead', {}, h('tr', {}, h('th.signin-name', { scope: 'col' }, 'MCP server'), ...tools.map(tool => columnHead(tool, mark, runs.includes(tool) ? checkLine(rows, [tool], openCode) : undefined)))),
+      h('thead', {}, h('tr', {}, h('th.signin-name', { scope: 'col' }, 'MCP server'), ...tools.map(tool => columnHead(tool, runs.includes(tool) ? checkLine(rows, [tool], openCode) : undefined)))),
       h('tbody', {}, ...rows.flatMap((row, index) => {
         const panel = file && file.mark === marks[index] ? file.panel : null;
         return [

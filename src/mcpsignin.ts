@@ -4,8 +4,8 @@
 // (signinRows), the tools a row has a cell in (cellTools), those that need him first (grouped), how many cells need a sign-in now
 // (signinsNeeded, from each cell's need: cellNow), which cells a check holds for as views come (askedNow, followView, answerFor), a
 // cell's words (cellSays), the time a column shows of its own (ownTime; a time in words: model.ts timeOrDay), the line saying what a check does on this
-// computer (checkLine, for the tools whose check can run here: cannotRun), a session-only tool's head (IN_SESSION), the marks'
-// cards (connectedCard, SESSION_CARD, LOCAL_CARD), each tool's own sign-in command, run and copied (signInArgs, signInCommand),
+// computer (checkLine, for the tools whose check can run here: cannotRun), a session-only tool's card and hover (IN_SESSION), the marks'
+// cards (connectedCard, LOCAL_CARD), each tool's own sign-in command, run and copied (signInArgs, signInCommand),
 // the tools whose sign-in Central Knot offers to start on a click (offersSignin), the port OpenCode's listens on (hasOwnPort, callbackPort),
 // how a sign-in ended by what its tool said (signinEnd), and a cell as the page shows it, a sign-in started there included
 // (cellNow; what the page keeps of a sign-in: SigninRun). Pure, for the page and main alike. Elsewhere: the runs, in main
@@ -167,9 +167,9 @@ export function grouped(rows: SigninRow[], checks: SigninChecks): SigninRow[] {
 }
 /**
  * The head's count (mcpsigninpage.ts): how many of the cells the page draws (cellTools) need a sign-in now (CellSays need), in
- * words; "At least" while a column whose check can run here (`checkable`) has a cell its check hasn't answered, not checked since
- * or its check failed, those columns said for its (?) (`stillToCheck`); a session-only tool's, one that can't tell or a server it couldn't
- * reach never makes it so. None while no cell needs one.
+ * words; while a column whose check can run here (`checkable`) has a cell its check hasn't answered, not checked since
+ * or its check failed, `stillToCheck` holds "At least N: still to check …" for its (?); a session-only tool's, one that can't tell
+ * or a server it couldn't reach never makes it so. None while no cell needs one.
  */
 export function signinsNeeded(rows: SigninRow[], checks: SigninChecks, checkable: HarnessId[]): { words: string; stillToCheck?: string } | undefined {
   const cells = rows.flatMap(row => cellTools(checks, row).map(tool => ({ tool, row, need: cellNow(checks, tool, row, false).need })));
@@ -178,7 +178,7 @@ export function signinsNeeded(rows: SigninRow[], checks: SigninChecks, checkable
   const unanswered = (tool: HarnessId, row: SigninRow) => { const answer = answerFor(checks, tool, row); return !answer || 'failed' in answer || 'unreadable' in answer; };
   const toCheck = checkable.filter(tool => cells.some(cell => cell.tool === tool && cell.need === undefined && unanswered(tool, cell.row)));
   const words = `${plural(count, 'sign-in')} needed`;
-  return toCheck.length ? { words: `At least ${words}`, stillToCheck: `Still to check: ${andList(toCheck.map(tool => toolNames[tool]))}` } : { words };
+  return toCheck.length ? { words, stillToCheck: `At least ${count}: still to check ${andList(toCheck.map(tool => toolNames[tool]))}` } : { words };
 }
 
 // ---------- Which cells a check holds for ----------
@@ -258,10 +258,11 @@ export interface CellSays { words: string; when?: string; tone?: 'muted' | 'warn
   /** A sign-in's button (cellNow): Sign in or Try again, which runs `runs`, or Stop while one waits. */
   act?: { label: 'Sign in' | 'Try again' | 'Stop'; runs?: string } }
 export const SAID = { 'no-sign-in': 'No sign-in needed', 'signed-in': 'Signed in', connected: 'Connected' };
-/** Where each session-only tool's sign-in shows: its head, in place of a Check, and its mark's hover in a server's cell (Antigravity has no command known for it). */
-export const IN_SESSION: Partial<Record<HarnessId, { head: string; hover: (server: string) => string }>> = {
-  'copilot-cli': { head: 'In a session: /mcp auth <name>', hover: server => `In Copilot CLI. Sign in inside a session: /mcp auth ${server}` },
-  'antigravity-cli': { head: 'Sign in inside a session', hover: () => 'In Antigravity. Sign-in shows only inside a session.' },
+const SESSION_MARKS = '• means the tool has the server; blank means it doesn’t.';
+/** Where each session-only tool's sign-in shows: its head's (?) card, and its mark's hover in a server's cell (Antigravity has no command known for it). */
+export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (server: string) => string }>> = {
+  'copilot-cli': { card: `Sign in inside a session with /mcp auth <name>. ${SESSION_MARKS}`, hover: server => `In Copilot CLI. Sign in inside a session: /mcp auth ${server}` },
+  'antigravity-cli': { card: `Sign-in shows only inside a session. ${SESSION_MARKS}`, hover: () => 'In Antigravity. Sign-in shows only inside a session.' },
 };
 
 /**
@@ -277,15 +278,13 @@ export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer |
   if ('failed' in answer) return { words: answer.failed === 'missing' ? `No ${name} command line here` : `Didn’t answer in ${CHECK_LIMIT_MS / 1000} s`, heed: true };
   if ('unreadable' in answer) return { words: `Couldn’t read ${name}’s answer`, line: answer.unreadable, heed: true };
   const said = cell.name !== undefined && Object.hasOwn(answer.servers, cell.name) ? answer.servers[cell.name] : undefined;
-  if (!said) return { words: `Not reported by ${name}`, heed: true };
+  if (!said) return { words: 'Not reported', heed: true };
   if (said.is === 'unread') return { words: `Couldn’t read ${name}’s answer`, line: said.line, heed: true };
   if (said.is === 'unreachable') return { words: 'Couldn’t reach', why: said.why, heed: true };
   if (said.is === 'needs-sign-in') return { words: 'Needs sign-in', tone: 'warning', command: signInCommand(tool, cell.name!), heed: true, need: true };
-  return said.is === 'not-known' ? { words: `${name} can’t tell if it needs a sign-in` } : { words: SAID[said.is], need: false };
+  return said.is === 'not-known' ? { words: 'Can’t tell', title: `${name} can’t tell if it needs a sign-in` } : { words: SAID[said.is], need: false };
 }
 
-/** The card on the first session-only head. */
-export const SESSION_CARD = 'Sign-in shows only inside a session of that tool. • means the tool has the server; blank means it doesn’t.';
 /** The card on the first Local: where the server runs, and nothing of signing in, which its transport doesn't tell. */
 export const LOCAL_CARD = 'Runs on this computer.';
 
@@ -422,7 +421,7 @@ function endWords(tool: HarnessId, end: Exclude<SigninEnd, { signedIn: true }>):
 }
 /**
  * A cell as the page shows it, and whether it needs him: a sign-in under way there (Stop); else the newest that ended and still
- * shows there (SigninRun says which: Signed in and its time; else what happened, Try again and the command to copy); else its
+ * shows there (SigninRun says which: Signed in, with its time when not already shown in the head; else what happened, Try again and the command to copy); else its
  * column's answer (cellSays), whose need of a sign-in offers Sign in in place of Copy where `offers`.
  */
 export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean): CellSays {
@@ -439,7 +438,11 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
   if (!run?.end || run.gone || run.copy !== cellKey(row, cell) || (began && began > run.at!)) {
     return said.command && offers ? { words: said.words, tone: said.tone, act: { label: 'Sign in', runs: said.command }, heed: true, need: true } : said;
   }
-  if ('signedIn' in run.end) return { words: SAID['signed-in'], when: timeOrDay(run.at!), need: false };
+  if ('signedIn' in run.end) {
+    const when = timeOrDay(run.at!), hidden = checks.checking?.tool === tool || !!checks.failed?.[tool];
+    const head = hidden ? undefined : ownTime(checks, tool) ?? (checks.all && timeOrDay(checks.all));
+    return { words: SAID['signed-in'], ...(when === head ? {} : { when }), need: false };
+  }
   // The port's cell has nothing to copy: its command run in a terminal meets the same port.
   const command = signInCommand(tool, cell.name!)!, why = endWhy(tool, run.end);
   return { words: endWords(tool, run.end), tone: 'warning', ...(why ? { why } : {}), ...('portInUse' in run.end ? {} : { command }), act: { label: 'Try again', runs: command }, heed: true, need: true };
