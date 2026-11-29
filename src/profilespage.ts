@@ -5,8 +5,9 @@
 // clause, its `Applies in` strip of tools (toolsStrip, its `(?)` saying a tick saves at once and tools change on Switch), Find with `Changes N` (a pinned view
 // grouped `Turns on`, `Turns off`, then `Changes tools`), a short `leftOutBand` with its `(?)`, the save note behind `(?)` beside `In profile`, and every item it can tick
 // under its kind (descriptions on name hover): the library's items, and when `switchesPluginItems` is true each plugin's item
-// some tool has, from its plugin, with under its name each tool that doesn't switch it (copyNote; kindNote once at the head of
-// its kind), and in Claude Code what comes on with a ticked item (wholeNote, withBrought; claudeBand under Find); an older
+// some tool has, from its plugin, with under its name each tool that doesn't switch it (copyNote, shared-name detail behind
+// (?); kindNote behind (?) on the kind's head), and in Claude Code what comes on with a ticked item (wholeNote, withBrought;
+// claudeBand under Find while plugins turn there, its rule behind (?)); an older
 // profile with `switchesPluginItems` false hides plugin rows behind "Choose plugin items for this profile". Unchanged rows leave
 // their state cell blank (hover keeps live state; `Off · on in …` stays on a plugin row in use; rows left out name tools that
 // keep them on: keptOn; a row whose tools change says where: `Out of Codex`). Each library item Central Knot holds, each
@@ -195,16 +196,17 @@ function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HT
     file.panel);
 }
 
-/** At the head of a kind, once: each tool with no switch for one item of a plugin of that kind that has such an item here, which keeps those items on (Copilot CLI's agents; Claude Code takes a plugin whole instead: wholeNote). */
+/** On a kind's section head, behind `(?)`: each tool with no switch for one item of a plugin of that kind that has such an item here, which keeps those items on (Copilot CLI's agents; Claude Code takes a plugin whole instead: wholeNote). */
 function kindNote(kind: ItemKind, plugged: PluginLive[]) {
   const tools = [...new Set(plugged.flatMap(item => item.copies.filter(copy => copy.way === 'stays').map(copy => copy.tool)))];
-  return tools.length ? h('div.pf-kind-note', { role: 'note', id: `pf-note-${kind}` }, tools.map(tool => `${noSingleSwitch(tool, kind)}, so a plugin’s ${kindWords[kind].many} stay on there.`).join(' ')) : null;
+  return tools.length ? infoMark(`pf-kind-${kind}-info`, `Plugin ${kindWords[kind].many}`,
+    tools.map(tool => `${noSingleSwitch(tool, kind)}, so a plugin’s ${kindWords[kind].many} stay on there.`).join(' ')) : null;
 }
 
 /**
  * Under a plugin item's name, one tool's copy that a switch can't turn, or a Copilot CLI MCP server kept on by another member
  * sharing its exact name (profileplan.ts copilotKeptOnBy): on a row the profile leaves out, a copy that stays on in a tool with no
- * switch for one item (the head of the kind says it once for every row: kindNote); its whole plugin off there, with its own press
+ * switch for one item (the head of the kind keeps the reason behind (?): kindNote); its whole plugin off there, with its own press
  * where it holds the switch (`way`: turnOnControl), nothing more where the header's is for that plugin and tool, else the link; its
  * own switch held (pluginswitch.ts cantSwitch); its copy unreadable. Nothing for a copy that switches for this item alone, or with
  * its whole plugin in Claude Code (wholeNote says that once for the item).
@@ -215,12 +217,14 @@ function copyNote(profile: Profile, item: PluginLive, copy: PluginCopy, way: 'pr
     const kept = copilotKeptOnBy(profile, item, copy);
     if (!kept) return null;
     const verb = copy.on ? 'Stays on' : 'Turns on';
-    return kept.by === 'plugin' ? note(`${verb} in ${tool}: ${kept.plugin} shares the name “${item.name}” there.`)
-      : h('span.pf-note', { 'data-tool': copy.tool, title: 'To use yours there, rename one of the two or turn the plugin off in Copilot CLI.' },
-        `${verb} in ${tool}, which runs the plugin’s “${item.name}” instead of yours (same name).`);
+    const card = kept.by === 'plugin'
+      ? `${kept.plugin} shares the name “${item.name}” in ${tool}.`
+      : `${tool} runs the plugin’s “${item.name}” instead of yours (same name). To use yours there, rename one of the two or turn the plugin off in ${tool}.`;
+    return h('span.pf-note', { 'data-tool': copy.tool, 'data-info-block': true },
+      `${verb} in ${tool} · same name`, infoMark(`pf-same-${item.id}-${copy.tool}`, `${item.name} in ${tool}`, card));
   }
   if (copy.way === 'whole') return null;
-  // Why, the head of its kind says once (kindNote).
+  // Why, the head of its kind keeps behind (?) (kindNote).
   if (copy.way === 'stays') return profile.items.includes(item.id) ? null : note(`Stays on in ${tool}.`);
   if (copy.way === 'unread') return h('span.pf-note', { 'data-tool': copy.tool, title: copy.why }, `Not known in ${tool}: its copy couldn’t be read.`);
   if (copy.way === 'held') return note(`Stays ${copy.on ? 'on' : 'off'} in ${tool}: ${copy.why}`);
@@ -328,8 +332,10 @@ function tableSection(profile: Profile, kind: ItemKind, list: LiveItem[], plugge
   const title = kindWords[kind].title;
   const tickAll = tick(profile, { id: `pf-all-${kind}`, checked: all, mixed: inside > 0, label: `${title}: all in ${profile.name}`, help: `${all ? 'Leave every one' : 'Put every one'}${find ? ' shown' : ''} ${all ? 'out of' : 'in'} ${profile.name}`,
     itemsAfterClick: all ? profile.items.filter(entry => !ids.has(entry)) : [...new Set([...profile.items, ...ids])] });
-  return [h('div.pf-section', { role: 'row' }, h('span.pf-section-label', { role: 'cell' }, tickAll, h('strong', {}, title), h('span.pf-section-count', {}, `${inside} of ${ids.size} ticked`))),
-    kindNote(kind, plugged), ...list.map(item => itemRow(profile, item, plan, forItem(item.id))),
+  return [h('div.pf-section', { role: 'row', 'data-info-block': true },
+    h('span.pf-section-label', { role: 'cell' }, tickAll, h('strong', {}, title),
+      h('span.pf-section-count', {}, `${inside} of ${ids.size} ticked`), kindNote(kind, plugged))),
+    ...list.map(item => itemRow(profile, item, plan, forItem(item.id))),
     ...withBrought(profile, plugged).map(({ item, beneath }) => pluginRow(profile, item, plan, forItem(item.id), beneath))];
 }
 
@@ -389,19 +395,21 @@ function findBar(shown: number, total: number, changes: { show: boolean; count: 
       find ? h('span.result-count', {}, `${shown} of ${total}`) : null));
 }
 
+const CLAUDE_WHOLE_RULE = 'Claude Code takes a plugin whole: it is on there while any of its items is ticked, and off while none is.';
 /**
- * On a profile that switches plugin items, while Claude Code has a plugin it lists: how Claude Code differs, said once
- * (profileplan.ts takenWhole), and under one heading each plugin a switch turns on or off there whole (`turns`: the Plan's
- * `whole`, while the profile can be switched to), by name, with what goes with it.
+ * On a profile that switches plugin items, only while switching turns a plugin whole in Claude Code (`turns`: the Plan's
+ * `whole`, while the profile can be switched to): under one heading with the rule behind `(?)`, each plugin turning on or off
+ * there by name, with what goes with it.
  */
-function claudeBand(profile: Profile, plugged: PluginLive[], turns: InstalledPlugin[]) {
-  if (!profile.switchesPluginItems || !plugged.some(claudeInstall)) return null;
+function claudeBand(profile: Profile, turns: InstalledPlugin[]) {
+  if (!profile.switchesPluginItems || !turns.length) return null;
   const line = (install: InstalledPlugin, brought = takenWhole(profile, install).brought) => (install.off
     ? `${install.plugin} on${brought.length ? `, with ${andList(brought.map(part => part.name))} too` : ''}`
     : `${install.plugin} off, with its ${counted(install.items)} and everything else it brings there`);
-  return h('div.band.band-help', { role: 'note', id: 'profile-claude' }, icon('info', 14, 'tone-muted'), h('span.band-text', {},
-    'Claude Code takes a plugin whole: it is on there while any of its items is ticked, and off while none is.',
-    turns.length ? h('span.pf-claude-turns', {}, h('strong', {}, 'Switching turns, in Claude Code:'), h('ul', {}, turns.map(install => h('li', {}, line(install))))) : null));
+  return h('div.band.band-help', { role: 'note', id: 'profile-claude', 'data-info-block': true },
+    h('span.band-text', {},
+      h('span.pf-claude-head', {}, h('strong', {}, 'Switching turns, in Claude Code:'), infoMark('profile-claude-info', 'Claude Code plugins', CLAUDE_WHOLE_RULE)),
+      h('ul', {}, turns.map(install => h('li', {}, line(install))))));
 }
 
 /** Under Find, only while the Library lists items no profile can tick, items only found in a tool: short line + `(?)` card (profileplan.ts leftOut). */
@@ -537,7 +545,7 @@ function profileDetail(profile: Profile) {
     findBar(shownCount, totalCount, {
       show: !!pinned || (!plan.isInUse && switchable(profile, all, plugged) && changeCount > 0), count: pinned ? totalCount : changeCount, open: !!pinned, onToggle: toggleChanges,
     }),
-    leftOutBand(), claudeBand(profile, visiblePlugins, switchable(profile, all, plugged) ? plan.whole : []),
+    leftOutBand(), claudeBand(profile, switchable(profile, all, plugged) ? plan.whole : []),
     !profile.switchesPluginItems ? choosePluginsBand(profile) : null,
     h('div.scroll.pf-scroll', { id: 'profile-scroll' }, shownCount ? table(profile, shown, pluggedShown, plan, pinned)
       : h('p.pf-none', {}, find ? `Nothing matches “${find}”.` : !profile.switchesPluginItems && plugged.length ? 'Central Knot has no skills, MCP servers or agents of your own yet.' : 'Central Knot has no skills, MCP servers or agents yet, and no tool has one through a plugin.')));

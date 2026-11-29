@@ -399,10 +399,10 @@ export function pluginsResult(): HTMLElement[] {
   const problem = market.problem;
   const { last, lines, elsewhere, advice, shown } = runDisplay(here);
   const of = last ?? app.outcome, whole = of !== undefined && app.shownWhole === of, hasAdvice = advice.items.length > 0;
-  const run = runLine(last, here, lines, shown, elsewhere, whole);
+  const ran = runLine(last, here, lines, shown, elsewhere, whole), run = ran?.el ?? null;
   const chips = run && !whole ? reloadChips(advice, of) : null;
   const profile = profileSpan(run && !whole ? last?.profileLine : undefined, 'plugins-profile-changed-info');
-  const problems = problemBand(problem, lines, !run, hasAdvice, chips, profile, last);
+  const problems = problemBand(problem, lines, !run, hasAdvice, chips, profile, last, !!ran?.warned);
   // With no problem line, Show all follows the sentence, for one the header cuts or whose reload sentences live under Show all.
   if (run && !problems) run.querySelector('.toolbar-result-text')!.after(wholeToggle(of, 0, hasAdvice));
   const row2 = run && whole && hasAdvice ? reloadLines(advice, 'whole') : problems ? null : profile ? h('div.result-row2.result-profile-row', {}, profile, chips) : chips;
@@ -426,8 +426,8 @@ export function runBand(): HTMLElement | null {
     h('span.band-actions', {}, undo), dismiss(closeRun, 'report-dismiss'), last ? reloadLines(runReloads(), last) : null);
 }
 
-/** What just happened (each plugin named a link to its page, with Undo), or else the last notice ("… added"). */
-function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[], shown: boolean, elsewhere: boolean, whole = false): HTMLElement | null {
+/** What just happened (each plugin named a link to its page, with Undo), or else the last notice ("… added"), with whether it carries a warning icon. */
+function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[], shown: boolean, elsewhere: boolean, whole = false): { el: HTMLElement; warned: boolean } | null {
   // Visibility follows pluginstate.ts runDisplay so the header and status-bar quiet check always agree.
   const back = last ? undoButton() : null;
   const open = current()?.entry;
@@ -451,23 +451,23 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
       : parts.map((part, at) => (typeof part === 'string' ? part : link(part, at)));
     const lead = failed.length ? `${notAllThrough(failed, short.of)} ` : '';
     const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${whole && last.profileLine ? ` ${last.profileLine}` : ''}`;
-    return h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, failed.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
-      h('span.toolbar-result-text', { title: `${lead}${resultSentence(lines, last.undo, label)}${tail}` }, lead, sentence, tail || null), back, dismiss(closeRun, 'report-dismiss'));
+    return { warned: failed.length > 0, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, failed.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
+      h('span.toolbar-result-text', { title: `${lead}${resultSentence(lines, last.undo, label)}${tail}` }, lead, sentence, tail || null), back, dismiss(closeRun, 'report-dismiss')) };
   }
   // An Undo that undid nothing still offers its way back here, whether or not its failures are still shown.
-  if (last && back) return h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, h('span.toolbar-result-text', {}, 'Not everything was undone.'), back, dismiss(closeRun, 'report-dismiss'));
+  if (last && back) return { warned: false, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, h('span.toolbar-result-text', {}, 'Not everything was undone.'), back, dismiss(closeRun, 'report-dismiss')) };
   const outcome = place === 'plugins' && app.outcome?.page === 'plugins' && app.outcome.act ? app.outcome : undefined;
   if (!outcome?.act) return null;
   const action = button({ variant: 'outline', size: 'small', label: outcome.act.label, id: outcome.act.id, disabled: acting(), onclick: () => outcome.act!.run() });
-  return h('div.toolbar-result', { role: 'status', id: 'plugins-result', 'data-outcome': '' }, icon('check', 14, 'tone-success'), h('span.toolbar-result-text', { title: outcome.text }, outcome.text), action, dismiss(clearNotice, 'report-dismiss'));
+  return { warned: false, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result', 'data-outcome': '' }, icon('check', 14, 'tone-success'), h('span.toolbar-result-text', { title: outcome.text }, outcome.text), action, dismiss(clearNotice, 'report-dismiss')) };
 }
 
-/** What went wrong in the last run, or why a marketplace couldn't be added, with the result's × when it stands `alone`. */
-function problemBand(problem: string | undefined, lines: ResultLine[], alone: boolean, hasAdvice = false, chips: HTMLElement | null = null, profile: HTMLElement | null = null, last?: LastRun) {
+/** What went wrong in the last run, or why a marketplace couldn't be added, with the result's × when it stands `alone`; omits a duplicate warning icon when line 1 already warns. */
+function problemBand(problem: string | undefined, lines: ResultLine[], alone: boolean, hasAdvice = false, chips: HTMLElement | null = null, profile: HTMLElement | null = null, last?: LastRun, warnedAbove = false) {
   const failures = lines.filter(line => !line.ok);
   if (!problem && !failures.length) return null;
   const label = pluginLabeler([...lines, ...(last?.done ?? [])]);
-  return h(`div.band.plugin-problems${chips || profile ? '.result-row2' : ''}`, { role: 'alert' }, profile, icon('triangle-alert', 14, 'tone-warning'),
+  return h(`div.band.plugin-problems${chips || profile ? '.result-row2' : ''}`, { role: 'alert' }, profile, warnedAbove ? null : icon('triangle-alert', 14, 'tone-warning'),
     problemLines([...failures.map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...(problem ? [problem] : [])], last ?? problem, hasAdvice),
     chips, alone ? dismiss(closeRun, 'report-dismiss') : null);
 }
