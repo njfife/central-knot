@@ -28,6 +28,12 @@ export function fullPlace(): Place {
   return { page };
 }
 
+/**
+ * The place drawn, with its home, as one key: what a press is kept across redraws for (dom.ts keepClicksAcrossRedraws) and a focus
+ * waits for its control in (app.ts keepingFocus); renderer.ts hands it to both.
+ */
+export const placeDrawn = () => JSON.stringify([state.home?.home, placeKey(fullPlace())]);
+
 let visits = emptyVisits(), home: string | undefined;
 export let restoring = false;
 /** The scroll place on screen as this turn's first draw began: a move this turn leaves it with the visit it leaves. */

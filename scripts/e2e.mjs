@@ -14258,9 +14258,11 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const a = await launch(join(scratch, 'signin-data'), [], home, { CK_TEST_HOME_ONLY: Object.keys(versions).join(','), COPILOT_HOME: join(home, copilotDir), CK_SIGNIN_LIMIT_MS: '4000', BROWSER: 'ck-browser', CK_SIGNIN_START_LIMIT_MS: '6000' });
   await a.click('#home-actual');
   /** The page as drawn: the tools' columns, and each row's name, plugin and cells' words (a mark and a Copy's label aside). */
+  /** A cell's words, as the page's own expression: its text, a kept answer's and its time (a mark and a Copy's label aside). */
+  const cellWords = `cell => [...(cell?.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join('')`;
   const page = async () => {
     const tools = await a.all('.signin-head', 'e.dataset.tool');
-    const rows = await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(cell => [...(cell.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join(''))])`);
+    const rows = await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(${cellWords})])`);
     return { tools, rows };
   };
   /** A row by its name, and a plugin's by its name and the plugin's: "issues (tracker)". */
@@ -14834,8 +14836,12 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   // No command line here: OpenCode's taken away after the page was read.
   renameSync(join(home, '.local/bin/opencode'), join(scratch, 'opencode-aside'));
   await a.click('#signin-check-opencode-cli');
-  const missingNow = async () => ({ column: (await page()).tools.includes('opencode-cli'), plain: (await column('opencode-cli')).plain,
-    checkOff: await a.run(`document.getElementById('signin-check-opencode-cli')?.disabled ?? 'no Check'`) });
+  // Read in one go, so a timeout says what one moment showed: OpenCode's column there or not, its cell for plain, its Check off or not.
+  const missingNow = () => a.run(`(() => {
+    const at = [...document.querySelectorAll('.signin-head')].findIndex(head => head.dataset.tool === 'opencode-cli');
+    const plain = [...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'plain' && !row.querySelector('.signin-name > .row-tag')?.textContent);
+    return { column: at >= 0, plain: at >= 0 && plain ? (${cellWords})(plain.querySelectorAll('td')[at]) : undefined, checkOff: document.getElementById('signin-check-opencode-cli')?.disabled ?? 'no Check' };
+  })()`);
   let missing;
   for (let tries = 0; tries < 200 && (missing = await missingNow()).plain !== 'No OpenCode command line here'; tries++) await wait(100);
   check('a tool with no command line here says so in its cells', missing.plain === 'No OpenCode command line here', missing);
@@ -24189,20 +24195,24 @@ async function profilePluginsFlow() {
       await b.text('.profile-header p'), await b.text('#profile-preview-info-card'), (await b.text('#status-profile'))?.trim()],
     ['mine', undefined, quietFiles.codex, quietFiles.claude, true, 'In use · 2 on', 'In use · 2 items on. Plugin items stay as they are.', 'Old work and Mine']);
 
+  /** The newest profile event's id in History (as History reads it), taken before a switch. */
+  const lastProfileEvent = async () => (await b.run('window.centralKnot.history()')).events.filter(event => event.kind === 'profile').at(-1)?.id;
   /**
-   * History's first profile row once it is the newest profile event (History draws the list it had while it reads again, and the
-   * same words may already be on an older row): whether it is, its words, and whether it offers a button.
+   * History's first profile row once it is a newer event than `before` and says `words` (History draws the list it had while it
+   * reads again, and two switches in a row can say the same words): whether it is newer, its words, and whether it offers a button.
    */
-  const newestProfileRow = async () => {
-    const newest = `history-row-${(await b.run('window.centralKnot.history()')).events.filter(event => event.kind === 'profile').at(-1)?.id}`;
-    const row = `document.querySelector('.history-row[data-kind="profile"]')`;
-    for (let tries = 0; tries < 100 && await b.run(`${row}?.id`) !== newest; tries++) await wait(100);
-    return [await b.run(`${row}?.id`) === newest, await b.run(`${row}?.querySelector('.history-about')?.textContent`), await b.run(`!!${row}?.querySelector('.history-actions button')`)];
+  const newerProfileRow = async (before, words) => {
+    const read = () => b.run(`(row => row && { id: row.id, words: row.querySelector('.history-about')?.textContent, button: !!row.querySelector('.history-actions button') })(
+      document.querySelector('.history-row[data-kind="profile"]'))`);
+    let row;
+    for (let tries = 0; tries < 100 && (!(row = await read()) || row.id === `history-row-${before}` || row.words !== words); tries++) await wait(100);
+    return [!!row && row.id !== `history-row-${before}`, row?.words, row?.button];
   };
   // Short-list item 1: after uninstall + external disabledMcpServers, background pass updates the native menu so Old work, the one last switched to, shows changed and Switching (not In use) and clicking it clears the rule.
   writeFileSync(join(oldHome, '.copilot/config.json'), JSON.stringify({ installedPlugins: [] }));
   writeFileSync(oldCopilotSettings, `${JSON.stringify({ ...JSON.parse(readNow(oldCopilotSettings)), disabledMcpServers: ['issues'] }, null, 2)}\n`);
   if (b.inspect) {
+    const beforeMenu = await lastProfileEvent();
     const menu = await mainHelpers(b.inspect);
     try {
       let clicked = 0;
@@ -24221,8 +24231,8 @@ async function profilePluginsFlow() {
       [await b.text('.band-done .band-text'), await b.exists('#outcome-undo')],
       ['Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.', false]);
     await b.click('#nav-history');
-    same('worked example 1 (menu bar): History shows the same entry with no Undo', await newestProfileRow(),
-      [true, 'Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.', false]);
+    const menuWords = 'Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.';
+    same('worked example 1 (menu bar): History shows the same entry, newer than the last, with no Undo', await newerProfileRow(beforeMenu, menuWords), [true, menuWords, false]);
     await b.click('#nav-profiles');
   }
 
@@ -24236,6 +24246,7 @@ async function profilePluginsFlow() {
     // The row says where it won't be: the Library keeps issues out of Claude Code and Codex.
     ['Switching turns 1 on', 'Switching turns 1 item on. Plugin items stay as they are.', 'Turns on, not in Claude Code and Codex',
       'In Old work: switching to it turns issues on. Click to leave it out. issues is off in Copilot CLI now.']);
+  const beforePage = await lastProfileEvent();
   await b.click('#profile-switch'); await bDone();
   same('worked example 1 (page): switch clears the off-switch, header keeps the sentence with no Undo switch, row state is blank, and tooltip says on now',
     [JSON.parse(readNow(oldCopilotSettings)).disabledMcpServers, JSON.parse(readNow(oldCopilotMcp)).mcpServers.issues?.command,
@@ -24245,8 +24256,8 @@ async function profilePluginsFlow() {
     [undefined, 'mine', 'Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.', false,
       '', 'In Old work: switching to it turns issues on. Click to leave it out. issues is on now.']);
   await b.click('#nav-history');
-  same('worked example 1 (page): History’s newest profile entry has no Undo', await newestProfileRow(),
-    [true, 'Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.', false]);
+  const pageWords = 'Switched to Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.';
+  same('worked example 1 (page): History’s newest profile entry, newer than the last, has no Undo', await newerProfileRow(beforePage, pageWords), [true, pageWords, false]);
 
   // Worked example 2: a switch turning two items on and clearing an orphan Copilot CLI off-switch offers Undo; clicking Undo
   // turns the two items back off and says in the header's result that the off-switch was left off and why.
@@ -24958,18 +24969,22 @@ async function clickReadsFlow() {
     const inCodex = words => () => readNow(join(saves, '.codex/skills/saved/SKILL.md')).includes(words);
     const versions = count => () => jsonOrNothing(join(saves, '.central-knot/skills.json'))?.items?.saved?.versions?.length === count;
     const edited = async () => (await b.run('window.centralKnot.history()')).events.some(event => event.key === 'saved' && event.kind === 'edit');
-    /** Waits for each milestone in turn, up to 20 s each: the first one not reached, else 'none'. */
-    const missed = async milestones => {
+    /** Waits for each milestone in turn, up to `limit` ms each: the first one not reached, else 'none'. */
+    const missed = async (limit, milestones) => {
       for (const [name, reached] of milestones) {
-        for (let tries = 0; tries < 200 && !(await reached()); tries++) await wait(100);
-        if (!(await reached())) return name;
+        const end = Date.now() + limit;
+        let seen = await reached();
+        while (!seen && Date.now() < end) { await wait(100); seen = await reached(); }
+        if (!seen) return name;
       }
       return 'none';
     };
-    let missing = await missed([['the first save in Codex’s copy', inCodex('First save.')], ['the first save on record as version 1', versions(1)]]);
+    // The first save's milestones have 8 s: the watcher's 1.5 s wait, the 2 s a new copy settles and the pass 2.5 s after one
+    // that saw it settling, with room. That is well short of the 20 s poll, so a lost watcher pass is not made up for by the poll.
+    let missing = await missed(8000, [['the first save in Codex’s copy', inCodex('First save.')], ['the first save on record as version 1', versions(1)]]);
     if (missing === 'none') {
       writeFileSync(saved, text('saved', 'Second save.'));
-      missing = await missed([['the second save in Codex’s copy', inCodex('Second save.')], ['the second save on record as version 2', versions(2)], ['an edit in History', edited]]);
+      missing = await missed(20000, [['the second save in Codex’s copy', inCodex('Second save.')], ['the second save on record as version 2', versions(2)], ['an edit in History', edited]]);
     }
     same('a skill saved twice around a click, with Synchronize everything on: both saves are versions of it, the second an edit (the milestone missed)', missing, 'none');
     await b.quit();
