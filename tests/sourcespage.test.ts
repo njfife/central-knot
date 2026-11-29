@@ -381,6 +381,31 @@ test('Add band states the kinds covered, caps long lists, and forecasts an ended
   } finally { await box.cleanup(); }
 });
 
+test('Add of one item leaves Turn it on and Open in the Library to its card, keeping the band’s file mark; Add of several keeps Turn them on', async () => {
+  const lone = await repository(hosts, 'https://github.com/team/lone');
+  await lone.commit({ 'deslop/SKILL.md': skillText('Remove slop.', 'deslop') }, '2026-11-01T10:00:00Z');
+  const kit = await repository(hosts, 'https://github.com/team/kit-band');
+  await kit.commit(kitFiles, '2026-11-01T10:00:00Z');
+  const box = await sandbox();
+  try {
+    await openOnBox(box);
+    await addViaPage(box, 'https://github.com/team/lone');
+    const loneId = sources.view!.sources[0]!.id;
+    assert.match(textOf(findNode(rendered, el => el.className.includes('band-text'))), /^Added github\.com\/team\/lone\. The skill deslop.* is in Central Knot\. It is off\.$/);
+    assert.deepEqual([findById(rendered, 'source-turn-made-on'), findById(rendered, 'source-open-library')], [undefined, undefined],
+      'the band repeats neither of the card’s buttons');
+    assert.ok(findById(rendered, 'file-skills-deslop-band'), 'the band keeps deslop’s file mark');
+    assert.equal(textOf(findById(rendered, `source-turn-on-${loneId}-skill-deslop`)), 'Turn it on');
+    assert.equal(textOf(findById(rendered, `source-library-${loneId}`)), 'Open in the Library');
+
+    await addViaPage(box, 'https://github.com/team/kit-band');
+    const kitId = sources.view!.sources.find(source => source.link === 'https://github.com/team/kit-band')!.id;
+    assert.equal(textOf(findById(rendered, 'source-turn-made-on')), 'Turn them on', 'several items keep one grouped Turn them on');
+    assert.equal(findById(rendered, 'source-open-library'), undefined);
+    assert.equal(textOf(findById(rendered, `source-library-${kitId}`)), 'Open in the Library');
+  } finally { await box.cleanup(); }
+});
+
 test('A mixed Sync names the new item on its Turn button, uses Open in the Library everywhere, and drops the misplaced trailing History link', async () => {
   const repo = await repository(hosts, 'https://github.com/team/mixed-sync');
   await repo.commit({ 'deslop/SKILL.md': skillText('One.', 'deslop') }, '2026-11-01T10:00:00Z');

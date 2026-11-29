@@ -476,11 +476,12 @@ export interface Arrival { tool: HarnessId; since: string; copied?: number }
 /**
  * What managing one more tool would do there now, each kind's added up (librarypass.ts joinCounts, from the same look and plans
  * the pass then uses, with the tool added): items written there; copies there that differ, kept as versions first; copies of
- * items that are Off there, removed; and items there Central Knot doesn't hold, found, or taken in by Synchronize everything
- * where it is on. `changing`: each item those are about, from its own plan, in plan order. `unread`: the kinds whose file or
- * folder there, or whose own record in Central Knot, can't be read, so what it does to them is not known (their counts say nothing).
+ * items that are Off there, removed; and items there Central Knot doesn't hold, found (counted by kind, a kind with none absent),
+ * or taken in by Synchronize everything where it is on. `changing`: each item those are about, from its own plan, in plan order.
+ * `unread`: the kinds whose file or folder there, or whose own record in Central Knot, can't be read, so what it does to them is
+ * not known (their counts say nothing).
  */
-export interface JoinCounts { written: number; kept: number; removed: number; found: number; takenIn: number; changing: JoinItem[]; unread: ItemKind[] }
+export interface JoinCounts { written: number; kept: number; removed: number; found: Partial<Record<ItemKind, number>>; takenIn: number; changing: JoinItem[]; unread: ItemKind[] }
 /**
  * One item managing a tool again changes, from its own plan (librarypass.ts joinCounts): its kind, key and name; what the pass
  * does there (writes Central Knot's version, removes a copy of an item that is off, only saves its copy, or takes a found item

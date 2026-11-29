@@ -185,7 +185,7 @@ function attentionLinks(snapshot: Snapshot, kinds: ReturnType<typeof tally>[]) {
  * a tool left out has its name, how it was found, its switch and its folder, and does not open; a tool not found has nothing
  * to count, so its card is its name, how to fix that, and its folder, and does not open.
  */
-function summaryCard(snapshot: Snapshot, home: HomeView, showManageInfo = false, file?: ReturnType<typeof manageCardFile>) {
+function summaryCard(snapshot: Snapshot, home: HomeView, file?: ReturnType<typeof manageCardFile>) {
   const tool = snapshot.harness;
   const here = managed(home, tool), installed = home.sync.present.includes(tool);
   const title = [brandMark(tool, 18), h('strong.harness-card-name', {}, names[tool])];
@@ -199,7 +199,7 @@ function summaryCard(snapshot: Snapshot, home: HomeView, showManageInfo = false,
   const path = h('span.harness-card-path', {}, pathText(shownPath(snapshot.root), snapshot.root));
   const foot = (manage: HTMLElement) => h('div.harness-card-foot', {}, manage, path);
   if (installed && !here) return h(`div.card.harness-card.harness-card-out${file?.panel ? '.file-anchored' : ''}`, { id: `harness-card-${tool}`, 'aria-label': `${names[tool]}: not managed` },
-    h('div.harness-card-main', {}, head, status), foot(manageRow(home, tool, false, file?.marks)));
+    h('div.harness-card-main', {}, head, status), foot(manageRow(home, tool, file?.marks)));
   if (!here) return h('div.card.harness-card.harness-card-missing', { id: `harness-card-${tool}`, 'aria-label': `${names[tool]}: not found` },
     // When no tool at all was found, the note above already says to install one; each card need not repeat it.
     h('div.harness-card-main', {}, head, status, home.sync.present.length ? h('span.harness-card-next', {}, `Install ${names[tool]}, then Refresh.`) : null), path);
@@ -214,7 +214,7 @@ function summaryCard(snapshot: Snapshot, home: HomeView, showManageInfo = false,
   const body = [head, status, groups.length ? h('span.harness-counts', {}, groups.map(rows => h('span.harness-count-group', {}, rows))) : null];
   return h('div.card.harness-card', { id: `harness-card-${tool}` },
     h('div.harness-card-main', {}, body),
-    attentionLinks(snapshot, kinds), foot(manageRow(home, tool, showManageInfo)));
+    attentionLinks(snapshot, kinds), foot(manageRow(home, tool)));
 }
 
 /**
@@ -269,12 +269,11 @@ function everyHarness(home: HomeView, file: ReturnType<typeof manageCardFile>) {
     // A profile switches items in every tool at once, so the one in use is said once here, as Profiles names it (profileplan.ts profileNow).
     ...(home.profiles.profiles.length ? [[h('span.tools-note-profile', {}, `${nowLead(now)}: `, button({ variant: 'link', size: 'micro', label: now.name, id: 'harnesses-profile', onclick: () => showPage('profiles') }), '.')]] : []),
   ];
-  const firstManaged = cards.find(snapshot => managed(home, snapshot.harness))?.harness;
   return h('div.page', {}, caught ? h('div.bands', {}, caught) : null,
     h('div.scroll.harness-scroll', { id: 'harnesses-scroll' },
       notes.length ? h('p.tools-note', {}, !modeNote || locked ? icon('info', 14, 'tone-muted') : null, h('span', {}, notes.flatMap((part, index) => (index ? [' ', ...part] : part)))) : null,
       withToolCount(h('div.harness-cards', { 'data-count': String(cards.length) }, cards.flatMap(snapshot => [
-        summaryCard(snapshot, home, snapshot.harness === firstManaged, file.tool === snapshot.harness ? file : undefined),
+        summaryCard(snapshot, home, file.tool === snapshot.harness ? file : undefined),
         file.tool === snapshot.harness ? file.panel ?? null : null])), cards.length),
       otherApps(home)));
 }

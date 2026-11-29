@@ -67,18 +67,19 @@ const managingEntry = (context: ShareContext, tool: HarnessId, on: boolean): His
 });
 
 /**
- * What turning `tool`'s Manage switch on would do there now, every kind's counts added up (librarypass.ts joinCounts: the
- * look and plans the pass then makes, with the tool added to `managed`), and the kinds it can't tell (`unread`). A look only:
- * nothing is written. `rule`: the home's Synchronize everything is on. Read when its question is asked, and again by the
- * click that answers it, which turns nothing where the two differ (main.ts `tools:joining`, `tools:manage`; sameJoin).
+ * What turning `tool`'s Manage switch on would do there now, every kind's counts added up but the found items', which stay by
+ * kind (librarypass.ts joinCounts: the look and plans the pass then makes, with the tool added to `managed`), and the kinds it
+ * can't tell (`unread`). A look only: nothing is written. `rule`: the home's Synchronize everything is on. Read when its
+ * question is asked, and again by the click that answers it, which turns nothing where the two differ (main.ts
+ * `tools:joining`, `tools:manage`; sameJoin).
  */
 export async function whatJoiningDoes(context: ShareContext, managed: readonly HarnessId[], tool: HarnessId, rule: boolean): Promise<JoinCounts> {
   const tools = harnessIds.filter(other => other === tool || managed.includes(other));
   const each = [await joinCounts(skillKind, context, tools, tool, rule), await joinCounts(serverKind, context, tools, tool, rule), await joinCounts(agentKind, context, tools, tool, rule)];
-  return { written: sum(each, 'written'), kept: sum(each, 'kept'), removed: sum(each, 'removed'), found: sum(each, 'found'), takenIn: sum(each, 'takenIn'),
+  return { written: sum(each, 'written'), kept: sum(each, 'kept'), removed: sum(each, 'removed'), found: Object.assign({}, ...each.map(counts => counts.found)), takenIn: sum(each, 'takenIn'),
     changing: each.flatMap(counts => counts.changing), unread: each.flatMap(counts => counts.unread) };
 }
-const sum = (each: JoinCounts[], field: 'written' | 'kept' | 'removed' | 'found' | 'takenIn') => each.reduce((total, counts) => total + counts[field], 0);
+const sum = (each: JoinCounts[], field: 'written' | 'kept' | 'removed' | 'takenIn') => each.reduce((total, counts) => total + counts[field], 0);
 /**
  * Whether what a question showed (`shown`, as the page sent it back) is what whatJoiningDoes counts now: the counts, the kinds
  * not read, and each planned item's kind, key, what it does there and the copies it saves, in plan order. Nothing shown is a change.
