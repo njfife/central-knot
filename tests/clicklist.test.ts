@@ -1564,7 +1564,7 @@ test('pluginOffButton decides label, hover, hooksOff, wait/failed states, and wa
   assert.deepEqual([viewCurrent(), !!lineBox('alpha', 'team', '/market', 'claude-cli').box, findById(afterFail, id)?.attrs.disabled, textOf(afterFail).includes('Marketplaces could not be read.')], [false, true, '', true]);
 });
 
-test('Every cannot-turn-off group on Instructions draws one line of one shape with no dead button and no second line with the same cause', async t => {
+test('Every cannot-turn-off group on Instructions draws compact Can’t be turned off here with a (?) holding the full explanation and command, and keeps error warnings standing', async t => {
   const findByClass = (node: any, cls: string, out: any[] = []): any[] => {
     if (!node || typeof node === 'string') return out;
     if (String(node.className ?? '').split(/\s+/).includes(cls)) out.push(node);
@@ -1592,48 +1592,47 @@ test('Every cannot-turn-off group on Instructions draws one line of one shape wi
     const [head] = findByClass(group, 'session-head');
     return {
       buttons: findByClass(head, 'btn').length,
-      whys: findByClass(group, 'session-why').map(textOf),
+      whys: findByClass(group, 'session-why').map(node => {
+        const [label] = findByClass(node, 'session-why-text');
+        const [mark] = findByClass(node, 'info-mark');
+        const [tip] = findByClass(node, 'info-card');
+        return label && mark && tip
+          ? { text: textOf(label), describedBy: !!tip.attrs.id && mark.attrs['aria-describedby'] === tip.attrs.id, detail: textOf(tip) }
+          : { text: textOf(node), describedBy: false, detail: '' };
+      }),
       warnings: findByClass(group, 'session-warning').map(textOf),
     };
   };
   const hook = { declaredIn: '/h/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo a' } };
   const copilotHook = { declaredIn: '/h/hooks.json', event: 'sessionStart', at: 0, launch: { shell: 'echo a' } };
   const base = (more: Partial<InstalledPlugin>): InstalledPlugin => ({ tool: 'claude-cli', plugin: 'alpha', marketName: 'team', source: '/market', listed: true, items: [], hooks: [hook], ...more });
+  const cant = (detail: string) => ({ buttons: 0, whys: [{ text: 'Can’t be turned off here', describedBy: true, detail }], warnings: [] });
 
-  // 1. Read-only home: gets its line, no dead button, no duplicate warning.
-  assert.deepEqual(await renderOne(base({}), { canWrite: false }), {
-    buttons: 0,
-    whys: ['Can’t be turned off here: saving is off in this home; open a writable home or turn it off in Claude Code.'],
-    warnings: [],
-  });
-  // 2. Folder unreadable (permission denied) and unreadable contents: one path, one warning line, no grey why line.
+  // 1. Read-only home: compact state + (?) card, no dead button, no duplicate warning.
+  assert.deepEqual(await renderOne(base({}), { canWrite: false }),
+    cant('Saving is off in this home; open a writable home or turn it off in Claude Code.'));
+  // 2. Folder unreadable (permission denied) and unreadable contents: one path, one standing warning line, no grey why line.
   const unreadableExpected = { buttons: 0, whys: [], warnings: ['Can’t read its hooks or turn it off here: its files couldn’t be read; check permissions on its folder.'] };
   assert.deepEqual(await renderOne(base({ hooks: undefined, problem: 'Claude Code lists it, but its files couldn’t be read.', problemKind: 'unreadable' })), unreadableExpected);
   assert.deepEqual(await renderOne(base({ hooks: undefined, problem: 'Its files couldn’t be read.', problemKind: 'unreadable' })), unreadableExpected);
-  // 3. Files gone (vanished): one warning line naming what to check, no second line with the same cause.
+  // 3. Files gone (vanished): one standing warning line naming what to check, no second line with the same cause.
   assert.deepEqual(await renderOne(base({ hooks: undefined, problem: 'Claude Code lists it, but its files are not where it records them.', problemKind: 'missing' })), {
     buttons: 0, whys: [], warnings: ['Can’t read its hooks or turn it off here: its files are missing; check its folder or reinstall it in Claude Code.'],
   });
-  // 4. Not in this tool's marketplaces: true of this tool, with the command if one turns it off (none for Codex), and Anthropic Directory.
-  assert.deepEqual(await renderOne(base({ plugin: 'unlisted', marketName: 'other', source: undefined, listed: false })), {
-    buttons: 0, whys: ['Can’t be turned off here: Claude Code doesn’t list its marketplace; run claude plugin disable unlisted@other --scope user.'], warnings: [],
-  });
-  assert.deepEqual(await renderOne(base({ tool: 'copilot-cli', plugin: 'unlisted', marketName: 'other', source: undefined, listed: false, hooks: [copilotHook] })), {
-    buttons: 0, whys: ['Can’t be turned off here: Copilot CLI doesn’t list its marketplace; run copilot plugin disable unlisted@other.'], warnings: [],
-  });
-  assert.deepEqual(await renderOne(base({ tool: 'copilot-cli', plugin: 'unlisted', marketName: 'other', source: undefined, listed: false, live: true, hooks: [copilotHook] })), {
-    buttons: 0, whys: ['Can’t be turned off here: Copilot CLI doesn’t list its marketplace; run copilot plugin uninstall unlisted@other.'], warnings: [],
-  });
-  assert.deepEqual(await renderOne(base({ tool: 'codex-cli', plugin: 'unlisted', marketName: 'other', source: undefined, listed: false })), {
-    buttons: 0, whys: ['Can’t be turned off here: Codex doesn’t list its marketplace; set enabled = false in Codex’s config.toml.'], warnings: [],
-  });
-  assert.deepEqual(await renderOne(base({ plugin: 'dir-one', marketName: 'anthropic-plugin-directory', source: undefined, listed: false })), {
-    buttons: 0, whys: ['Can’t be turned off here: it comes from the Anthropic Directory; turn it off in Claude Code (/plugin).'], warnings: [],
-  });
-  // 5. Missing CLI: says why it can't be turned off here and what to do.
-  assert.deepEqual(await renderOne(base({ tool: 'copilot-cli', hooks: [copilotHook] }), { hasCli: false }), {
-    buttons: 0, whys: ['Can’t be turned off here: Copilot CLI’s command-line tool wasn’t found; install it and click Refresh.'], warnings: [],
-  });
+  // 4. Not in this tool's marketplaces: compact state + (?) holding the explanation and terminal command (none for Codex), and Anthropic Directory.
+  assert.deepEqual(await renderOne(base({ plugin: 'unlisted', marketName: 'other', source: undefined, listed: false })),
+    cant('Claude Code doesn’t list its marketplace; run claude plugin disable unlisted@other --scope user.'));
+  assert.deepEqual(await renderOne(base({ tool: 'copilot-cli', plugin: 'unlisted', marketName: 'other', source: undefined, listed: false, hooks: [copilotHook] })),
+    cant('Copilot CLI doesn’t list its marketplace; run copilot plugin disable unlisted@other.'));
+  assert.deepEqual(await renderOne(base({ tool: 'copilot-cli', plugin: 'unlisted', marketName: 'other', source: undefined, listed: false, live: true, hooks: [copilotHook] })),
+    cant('Copilot CLI doesn’t list its marketplace; run copilot plugin uninstall unlisted@other.'));
+  assert.deepEqual(await renderOne(base({ tool: 'codex-cli', plugin: 'unlisted', marketName: 'other', source: undefined, listed: false })),
+    cant('Codex doesn’t list its marketplace; set enabled = false in Codex’s config.toml.'));
+  assert.deepEqual(await renderOne(base({ plugin: 'dir-one', marketName: 'anthropic-plugin-directory', source: undefined, listed: false })),
+    cant('It comes from the Anthropic Directory; turn it off in Claude Code (/plugin).'));
+  // 5. Missing CLI: compact state + (?) holding why it can't be turned off here and what to do.
+  assert.deepEqual(await renderOne(base({ tool: 'copilot-cli', hooks: [copilotHook] }), { hasCli: false }),
+    cant('Copilot CLI’s command-line tool wasn’t found; install it and click Refresh.'));
 });
 
 test('Same plugin in two tools locks both while busy, keeps pressed group disabled until home read, focuses band on failure, and keeps other buttons steady (no Reading blink)', async t => {
