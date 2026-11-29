@@ -561,7 +561,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* ---------- Bands under the toolbar ---------- */
 .bands { flex: none; display: flex; flex-direction: column; }
 .band { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 16px; min-width: 0; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 12px; line-height: 16px; }
-/* A single-item result band's file panel sits right under the band, above the list's scroll (historypage.ts, settingspage.ts, filepanel.ts bandBoxRoom). */
+/* A result band's file panel sits right under the band, above the list's scroll (historypage.ts, settingspage.ts, filepanel.ts bandBoxRoom). */
 .bands > .details-file-only { flex: none; padding: 6px 16px 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .bands > .details-file-only .file-open-box .content { padding-block: 6px; }
 /* A band that only informs about the page's own read (dom.ts rereadBand): softer than one that asks for something. */

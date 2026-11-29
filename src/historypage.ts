@@ -4,7 +4,7 @@
 // Skills', MCP servers', agents' and Synchronize everything's entries are worded and decided by historyactions.ts; here are
 // profiles', base instructions', Manage switches' and pre-library entries, plus in-place folds for 3+ recorded tool lists (including all tools),
 // and the file mark after the name of an item Central Knot holds, its file opening under that row (historyFiles, fileMark: its
-// current version; of one it deleted, the last version kept; of a kept choice, versionFile; of a single-item result band, bandMark, opening in .bands under the band, with its row tinted .history-band-row while the band stands). The name of one it no longer holds is muted and says so on its
+// current version; of one it deleted, the last version kept; of a kept choice, versionFile; of a result band naming one to four items, bandMark, opening in .bands under the band, with its row tinted .history-band-row while the band stands). The name of one it no longer holds is muted and says so on its
 // hover (gone), a deleted one's mark beside it.
 import { DAY_MS, plural, timesApart } from './model.ts';
 import { acting, homeTools, noToolManaged, rerender, restoreEvent, shownPath, state, touchedToolsPhrase } from './app.ts';
@@ -298,10 +298,10 @@ export function historyPage() {
   });
   // A refused Undo, a Manage click, a version choice, a Restore with reload advice, or an Undo that ended the profile in use shows in a band; other results here are in the status bar.
   const showBand = state.outcome?.page === 'history' && (!events.length || state.outcome.warn || state.outcome.historyBand || !!state.outcome.reloads?.length || !!state.outcome.profileLine);
-  const band = bandMark(historyFiles, showBand && (events.length > 0 || !noToolManaged()));
-  const file = placePanel(historyFiles, [band, ...rows.flatMap(row => row.marks)]);
-  const bandPanel = file && file.mark === band ? file.panel : null;
-  const shown = showBand ? outcomeBand(undefined, false, band?.mark) : null;
+  const band = bandMark(historyFiles, showBand && (events.length > 0 || !noToolManaged())), bandMarks = [...band.values()];
+  const file = placePanel(historyFiles, [...bandMarks, ...rows.flatMap(row => row.marks)]);
+  const bandPanel = file && bandMarks.includes(file.mark) ? file.panel : null;
+  const shown = showBand ? outcomeBand(undefined, false, band) : null;
   const reread = rereadBand(state.history);
   const bands = reread || shown ? h('div.bands', {}, reread, shown, bandPanel) : null;
   if (!events.length) {

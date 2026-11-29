@@ -9796,23 +9796,114 @@ async function syncEverythingFlow() {
       [readNow(join(uCodex, 'review/SKILL.md')), !!(await b.text('[data-outcome] .band-text')), await b.text('#setting-waiting-toggle'), await b.run(`document.activeElement?.id`)],
       [text('review', 'Review gently.'), true, '1 found item waits for your choice of copy.', 'setting-waiting-toggle']);
   });
-  // Rule off + Use the latest copy for all 2: both taken in with their latest copies, list goes, Settings' band says so.
+  // Rule off + Use the latest copy for all 3: taken in with their latest copies, Settings' band has Undo all 3 (no Undo in History);
+  // Undo takes all 3 into Removed items byte for byte with Restore, Restore puts them back; then edited-since and undone-in-History cases.
   await b.click('#sync-everything-on');
   for (let tries = 0; tries < 40 && await uRuleOn() !== 'false'; tries++) await wait(100);
   stamp([skill(uClaude, 'polish', text('polish', 'Polish old.')), join(uClaude, 'polish/SKILL.md')], twoHoursAgo);
   stamp([skill(uCodex, 'polish', text('polish', 'Polish new.')), join(uCodex, 'polish/SKILL.md')], tenMinAgo);
+  stamp([skill(uClaude, 'draft', text('draft', 'Draft old.')), join(uClaude, 'draft/SKILL.md')], twoHoursAgo);
+  stamp([skill(uCodex, 'draft', text('draft', 'Draft new.')), join(uCodex, 'draft/SKILL.md')], tenMinAgo);
   await b.click('#header-refresh');
-  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '2 found items wait for your choice of copy.'; tries++) await wait(100);
+  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '3 found items wait for your choice of copy.'; tries++) await wait(100);
+  await sizeTo(b, ...SMALLEST);
+  await setTheme(b, 'light');
   await b.settle();
-  same('with the rule off, waiting fold still lists both items and offers Use the latest copy for all 2',
-    [await uRuleOn(), await b.text('#setting-waiting-toggle'), await b.text('#setting-waiting-latest')],
-    ['false', '2 found items wait for your choice of copy.', 'Use the latest copy for all 2']);
+  const outBeforeBulk = await takenOut();
+  same('with the rule off, waiting fold lists 3 items and offers Use the latest copy for all 3 with the bulk Undo hover',
+    [await uRuleOn(), await b.text('#setting-waiting-toggle'), await b.text('#setting-waiting-latest'), await b.run(`document.getElementById('setting-waiting-latest')?.title`)],
+    ['false', '3 found items wait for your choice of copy.', 'Use the latest copy for all 3', 'Use the copy changed last for all 3 items. You can undo all 3 at once.']);
   await b.click('#setting-waiting-latest');
-  for (let tries = 0; tries < 80 && (readNow(join(uClaude, 'triage/SKILL.md')) !== text('triage', 'Triage latest.') || readNow(join(uClaude, 'polish/SKILL.md')) !== text('polish', 'Polish new.')); tries++) await wait(100);
+  for (let tries = 0; tries < 80 && (readNow(join(uClaude, 'triage/SKILL.md')) !== text('triage', 'Triage latest.') || readNow(join(uClaude, 'polish/SKILL.md')) !== text('polish', 'Polish new.') || readNow(join(uClaude, 'draft/SKILL.md')) !== text('draft', 'Draft new.')); tries++) await wait(100);
   await b.settle();
-  same('Use the latest copy for all 2 takes both in with their latest copies, removes the list, and says so in Settings’ band',
-    [readNow(join(uClaude, 'triage/SKILL.md')), readNow(join(uClaude, 'polish/SKILL.md')), await b.exists('#setting-waiting'), await b.text('[data-outcome] .band-text')],
-    [text('triage', 'Triage latest.'), text('polish', 'Polish new.'), false, 'Used the latest copy for 2 items, each with its own Undo in History.']);
+  same('Use the latest copy for all 3 takes all 3 in, removes the list, focuses Undo all 3 in Settings’ band with choice hover and nothing cut off',
+    [readNow(join(uClaude, 'triage/SKILL.md')), readNow(join(uClaude, 'polish/SKILL.md')), readNow(join(uClaude, 'draft/SKILL.md')),
+      await b.exists('#setting-waiting'), await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'),
+      await b.run(`document.querySelector('[data-outcome] #outcome-undo')?.title`), await b.run(`document.activeElement?.id`),
+      await b.exists('#outcome-history'), await b.run(CUT_OFF)],
+    [text('triage', 'Triage latest.'), text('polish', 'Polish new.'), text('draft', 'Draft new.'),
+      false, 'Used the latest copy for 3 items.', 'Undo all 3',
+      'Take draft, polish and triage out of Central Knot again: each tool gets back what it had before.', 'outcome-undo',
+      false, []]);
+  await b.shot('bulk-undo-band-860-light');
+  await b.click('#outcome-undo');
+  for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').includes('out of Central Knot again'); tries++) await wait(100);
+  await b.settle();
+  same('Undo all 3 restores every tool file byte for byte into Removed items, marks all 3 names in order, and offers Restore all 3 with nothing cut off',
+    [readNow(join(uClaude, 'draft/SKILL.md')), readNow(join(uCodex, 'draft/SKILL.md')),
+      readNow(join(uClaude, 'polish/SKILL.md')), readNow(join(uCodex, 'polish/SKILL.md')),
+      readNow(join(uClaude, 'triage/SKILL.md')), readNow(join(uCodex, 'triage/SKILL.md')),
+      await b.exists('#setting-waiting'), await takenOut() - outBeforeBulk, await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'),
+      await b.all('[data-outcome] .band-name-mark', 'e.textContent'),
+      await b.all('[data-outcome] .row-file-btn', 'e.id.replace(/^file-kept-skills-([^-]+)-.*-band$/, "$1")'),
+      await b.run(CUT_OFF)],
+    [text('draft', 'Draft old.'), text('draft', 'Draft new.'),
+      text('polish', 'Polish old.'), text('polish', 'Polish new.'),
+      text('triage', 'Triage first.'), text('triage', 'Triage latest.'),
+      false, 3, 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.', 'Restore all 3',
+      ['draft,', 'polish', 'triage'], ['draft', 'polish', 'triage'], []]);
+  await b.shot('bulk-undo-after-860-light');
+  const scrollBeforeMark = await b.run(`document.getElementById('settings-scroll')?.scrollTop ?? -1`);
+  await b.click('[data-outcome] .row-file-btn');
+  for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre') ?? '').includes('Draft new.'); tries++) await wait(100);
+  await b.settle();
+  const markOpen = await b.run(`(() => {
+    const band = document.querySelector('[data-outcome]'), panel = document.getElementById('file-panel-settings');
+    const scroll = document.getElementById('settings-scroll'), homeHead = document.getElementById('settings-home');
+    const panelRect = panel?.getBoundingClientRect(), homeRect = homeHead?.getBoundingClientRect(), scrollRect = scroll?.getBoundingClientRect();
+    return {
+      inBands: !!(band && panel && panel.parentElement?.classList.contains('bands') && band.nextElementSibling === panel && scroll && !scroll.contains(panel)),
+      scrollTop: scroll?.scrollTop ?? -1,
+      thisHomeInView: !!(panelRect && homeRect && scrollRect && homeRect.top >= panelRect.bottom - 1 && homeRect.bottom <= scrollRect.bottom + 1),
+    };
+  })()`);
+  await b.shot('bulk-undo-mark-860-light');
+  await b.press('Escape');
+  await b.settle();
+  const scrollAfterClose = await b.run(`document.getElementById('settings-scroll')?.scrollTop ?? -1`);
+  same('pressing a Settings band mark opens its kept version in .bands directly under the band without moving Settings scroll, keeps THIS HOME in view, and keeps scroll position after closing',
+    [scrollBeforeMark > 0, markOpen.inBands, markOpen.scrollTop === scrollBeforeMark, markOpen.thisHomeInView,
+      await b.exists('#file-panel-settings'), scrollAfterClose === scrollBeforeMark, await b.run(CUT_OFF)],
+    [true, true, true, true, false, true, []]);
+  await b.click('[data-outcome] .row-file-btn');
+  for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre') ?? '').includes('Draft new.'); tries++) await wait(100);
+  await b.settle();
+  same('reopened band mark shows draft’s kept version with nothing cut off',
+    [(await b.text('#file-panel-settings') ?? '').includes('out of Central Knot'),
+      (await b.text('#file-panel-settings pre') ?? '').includes('Draft new.'),
+      await b.run(CUT_OFF)],
+    [true, true, []]);
+  await b.click('#outcome-undo');
+  for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').endsWith('are back in Central Knot.'); tries++) await wait(100);
+  await b.settle();
+  same('Restore all 3 puts all 3 choices back, closes the kept panel, marks all 3 live items in the Restore band, and removes them from Removed items',
+    [readNow(join(uClaude, 'draft/SKILL.md')), readNow(join(uClaude, 'polish/SKILL.md')), readNow(join(uClaude, 'triage/SKILL.md')),
+      await takenOut() - outBeforeBulk, await b.text('[data-outcome] .band-text'), await b.exists('#file-panel-settings'),
+      await b.all('[data-outcome] .row-file-btn', 'e.id')],
+    [text('draft', 'Draft new.'), text('polish', 'Polish new.'), text('triage', 'Triage latest.'),
+      0, 'draft, polish and triage are back in Central Knot.', false,
+      ['file-skills-draft-band', 'file-skills-polish-band', 'file-skills-triage-band']]);
+
+  // Worked example 2: one of 3 edited on disk after the press (Automatic sync off), then Undo all 3 passes it over (changed since).
+  await b.click('#sync-switch');
+  for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'false'; tries++) await wait(100);
+  for (const name of ['c-one', 'c-two', 'c-three']) {
+    stamp([skill(uClaude, name, text(name, `${name} old.`)), join(uClaude, `${name}/SKILL.md`)], twoHoursAgo);
+    stamp([skill(uCodex, name, text(name, `${name} new.`)), join(uCodex, `${name}/SKILL.md`)], tenMinAgo);
+  }
+  await b.click('#header-refresh');
+  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '3 found items wait for your choice of copy.'; tries++) await wait(100);
+  await b.click('#setting-waiting-toggle');
+  await b.click('#setting-waiting-latest');
+  for (let tries = 0; tries < 80 && await b.text('[data-outcome] #outcome-undo') !== 'Undo all 3'; tries++) await wait(100);
+  writeFileSync(join(uClaude, 'c-two/SKILL.md'), text('c-two', 'c-two edited.'));
+  await b.click('#outcome-undo');
+  for (let tries = 0; tries < 80 && !(await b.text('[data-outcome] .band-text') ?? '').includes('Not taken back:'); tries++) await wait(100);
+  await b.settle();
+  same('one of 3 edited since is passed over (changed since) and keeps its edit while the other 2 go back byte for byte with Restore all 2',
+    [await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'), readNow(join(uClaude, 'c-one/SKILL.md')), readNow(join(uClaude, 'c-two/SKILL.md')), readNow(join(uClaude, 'c-three/SKILL.md'))],
+    ['c-one and c-three are out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Not taken back: c-two (changed since).',
+      'Restore all 2', text('c-one', 'c-one old.'), text('c-two', 'c-two edited.'), text('c-three', 'c-three old.')]);
   await setTheme(b, '');
   await fullSize(b);
   same('no page errors, Settings inline Undo', b.pageErrors, []);
@@ -10168,12 +10259,15 @@ async function firstSetupFlow() {
     }
   }
 
-  // Overview (rule on) -> Choose copies -> "Use the latest for the rest" runs the plugin switch for chosen items held off through a plugin.
+  // Overview (rule on) -> Choose copies -> "Use the latest for the rest" runs the plugin switch for chosen items held off through a plugin,
+  // and offers one Undo all 2 in the header (item choices only; plugin switch stays on), correcting the walkthrough's done line after Undo.
   const bulk = homeFor('setup-bulk-plugin'), bulkCopilot = join(bulk.home, '.copilot/skills'), bulkCodexToml = join(bulk.home, '.codex/config.toml');
   writeFileSync(join(bulk.home, '.local/bin/copilot'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.107." && exit 0\nexit 9\n');
   chmodSync(join(bulk.home, '.local/bin/copilot'), 0o755);
   saved(skill(bulk.claude, 'plug-bulk', text('plug-bulk', 'Newer Claude copy.')), 2);
   saved(skill(bulkCopilot, 'plug-bulk', text('plug-bulk', 'Older Copilot copy.')), 48);
+  saved(skill(bulk.claude, 'z-bulk', text('z-bulk', 'Z newer Claude.')), 2);
+  saved(skill(bulkCopilot, 'z-bulk', text('z-bulk', 'Z older Copilot.')), 48);
   const bulkPluginDir = join(bulk.home, '.codex/plugins/cache/ck-test-market/team-pack/1.0.0/skills/plug-bulk');
   mkdirSync(bulkPluginDir, { recursive: true });
   writeFileSync(join(bulkPluginDir, 'SKILL.md'), text('plug-bulk', 'Newer Claude copy.'));
@@ -10187,14 +10281,38 @@ async function firstSetupFlow() {
     for (let tries = 0; tries < 40 && !(await p.exists('#setup-choose')); tries++) await wait(100);
     await p.click('#setup-choose');
     for (let tries = 0; tries < 40 && !(await p.exists('#walk-use-latest')); tries++) await wait(100);
-    same('before Use the latest for the rest, Codex’s plugin skill is off',
-      [/name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli')], [true, 'plugin-off']);
+    same('before Use the latest for the rest, Codex’s plugin skill is off and the button hover promises bulk Undo',
+      [/name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'), await p.run(`document.getElementById('walk-use-latest')?.title`)],
+      [true, 'plugin-off', 'For each of the 2 items left, use the copy changed last. You can undo all 2 at once.']);
     await p.click('#walk-use-latest');
-    for (let tries = 0; tries < 40 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.'); tries++) await wait(100);
-    same('Use the latest for the rest takes plug-bulk in with Claude Code’s copy and turns Codex’s plugin skill on',
+    for (let tries = 0; tries < 40 && (readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.') || readNow(join(bulkCopilot, 'z-bulk/SKILL.md')) !== text('z-bulk', 'Z newer Claude.')); tries++) await wait(100);
+    await p.settle();
+    same('Use the latest for the rest takes both in, turns Codex’s plugin skill on, and focuses Undo all 2 in the header noting plugin switches stay on',
       [readNow(join(bulk.claude, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')),
-        existsSync(join(bulk.codex, 'plug-bulk')), /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli')],
-      [text('plug-bulk', 'Newer Claude copy.'), text('plug-bulk', 'Newer Claude copy.'), false, false, 'plugin']);
+        existsSync(join(bulk.codex, 'plug-bulk')), /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'),
+        await p.text('[data-outcome] .band-text'), await p.text('[data-outcome] #outcome-undo'), await p.exists('#outcome-history'),
+        await p.run(`document.querySelector('[data-outcome] #outcome-undo')?.title`),
+        await p.run(`document.activeElement?.id`),
+        await p.text('#walkthrough .band-text')],
+      [text('plug-bulk', 'Newer Claude copy.'), text('plug-bulk', 'Newer Claude copy.'), false, false, 'plugin',
+        'Used the latest copy for 2 items.', 'Undo all 2', false,
+        'Take plug-bulk and z-bulk out of Central Knot again: each tool gets back what it had before. Plugin switches turned on with this press stay on.',
+        'outcome-undo', 'Every item has a copy chosen.']);
+    await p.click('#outcome-undo');
+    for (let tries = 0; tries < 60 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Older Copilot copy.'); tries++) await wait(100);
+    await p.settle();
+    same('walkthrough Undo all 2 puts tool files back byte for byte, keeps Codex’s plugin switch on, drops “Every item has a copy chosen.”, and offers Restore all 2',
+      [readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'z-bulk/SKILL.md')), existsSync(join(bulk.codex, 'z-bulk')),
+        /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await p.text('#walkthrough .band-text'),
+        await p.text('[data-outcome] .band-text'), await p.text('[data-outcome] #outcome-undo')],
+      [text('plug-bulk', 'Older Copilot copy.'), text('z-bulk', 'Z older Copilot.'), false, false, 'No found item waits for a choice of copy now.',
+        'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.', 'Restore all 2']);
+    await p.click('#outcome-undo');
+    for (let tries = 0; tries < 60 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.'); tries++) await wait(100);
+    await p.settle();
+    same('walkthrough Restore puts both choices back and restores “Every item has a copy chosen.”',
+      [readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'z-bulk/SKILL.md')), await p.text('#walkthrough .band-text')],
+      [text('plug-bulk', 'Newer Claude copy.'), text('z-bulk', 'Z newer Claude.'), 'Every item has a copy chosen.']);
     same('no page errors, bulk Choose copies with plugin switch', p.pageErrors, []);
   } finally { await p.quit(); }
 }

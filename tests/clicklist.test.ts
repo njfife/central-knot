@@ -37,7 +37,7 @@ const api = {
   applyAgents: (changes: Change[]) => { main.sent.push(`agent ${changes.map(change => `${change.key} ${change.on ? 'on' : 'off'}`).join()}`); return new Promise<PassResult>(done => main.passes.push(done)); },
   applyServers: (changes: Change[]) => { main.sent.push(`server ${changes.map(change => `${change.key} ${change.on ? 'on' : 'off'}`).join()}`); return new Promise<PassResult>(done => main.passes.push(done)); },
   restore: async (id: string) => { main.restored.push(id); return { results: [], reloads: [] }; },
-  undoAdded: async (_kind: string, _ids: string[], _home: string, _putBack: boolean): Promise<unknown> => null,
+  undoAdded: async (_kind: string, _ids: string[], _home: string, _putBack: boolean, _mode?: string): Promise<unknown> => null,
   plugins: async (_fresh?: boolean, _readId?: number): Promise<PluginsView | null> => { main.reads.plugins++; return view; },
   refresh: async (): Promise<HomeView | null> => { main.reads.home++; main.duringHomeRead?.(); return null; },
   repo: async () => { main.followUps.repo++; return null; },
@@ -2471,6 +2471,150 @@ test('Use the latest for the rest in the walkthrough passes dated and undated it
   assert.deepEqual([walkingAt(), textOf(doneBand).includes('done'), textOf(doneBand).includes('1 skipped item still waits for a choice')], [undefined, true, true]);
 });
 
+test('Walkthrough Use the latest for the rest replaces the History hover, keeps stays + Undo in header with plugin-switch scope, and drops “Every item has a copy chosen” after Undo until Restore', async t => {
+  onLibrary();
+  const { takeIn } = differingPluginHome(t);
+  const live = (key: string) => ({
+    key, name: key, on: true, hash: 'h-new', except: [], applied: { 'claude-cli': 'h-new', 'copilot-cli': 'h-new' },
+    versions: [{ hash: 'h-old', at: '2026-11-27T08:00:00Z', from: { how: 'was-in', harness: 'claude-cli' } }, { hash: 'h-new', at: '2026-11-27T09:00:00Z', from: { how: 'chosen', harness: 'copilot-cli' } }],
+  });
+  const chosenEv = (id: string, key: string) => ({
+    id, at: '2026-11-28T00:00:00Z', kind: 'chosen', of: 'skill', key, item: key, orderProved: true,
+    winner: { tool: 'copilot-cli', hash: 'h-new' }, losers: [{ tool: 'claude-cli', hash: 'h-old' }],
+    foundIn: ['claude-cli', 'copilot-cli'], tookFrom: [{ tool: 'claude-cli', hash: 'h-old' }, { tool: 'copilot-cli', hash: 'h-new' }],
+  });
+  const second = { ...app.home!.skills.items[0]!, key: 'second', name: 'second', plugin: {} };
+  app.home!.skills.items.push(second);
+  let hist = [chosenEv('ch-draft', 'draft'), chosenEv('ch-second', 'second')];
+  t.mock.method(api, 'history', async () => ({ events: hist, days: 30 }));
+  openWalkthrough();
+  const band = walkthroughBand(['skills'], () => null);
+  assert.equal(findById(band, 'walk-use-latest').attrs.title,
+    'For each of the 2 items left, use the copy changed last. You can undo all 2 at once.');
+
+  let focusedId = '';
+  let headerUndo: ReturnType<typeof findById>;
+  setRenderer(() => {
+    const [res] = listResult();
+    headerUndo = res ? findById(res, 'outcome-undo') : undefined;
+  });
+  t.after(() => setRenderer(() => {}));
+  t.mock.method(document, 'getElementById', (id: string) => {
+    if (id === 'announcement') return announcement;
+    if (id === 'outcome-undo' && headerUndo) return { ...element(), id, focus() { focusedId = id; } };
+    return null;
+  });
+
+  findById(band, 'walk-use-latest').onclick();
+  await settled();
+  takeIn();
+  app.home!.skills.library = { draft: live('draft') as any, second: live('second') as any };
+  await main.pass({ results: [], writes: 2, made: ['ch-draft', 'ch-second'], reloads: [] });
+  assert.equal(app.outcome?.act, undefined, 'useLatest stores no redundant act on Outcome');
+  const drawnUndo = findById(listResult()[0], 'outcome-undo');
+  assert.deepEqual([app.outcome?.text, app.outcome?.stays, app.outcome?.history, textOf(drawnUndo), focusedId],
+    ['Used the latest copy for 2 items.', true, undefined, 'Undo all 2', 'outcome-undo']);
+  assert.equal(drawnUndo?.attrs.title,
+    'Take draft and second out of Central Knot again: each tool gets back what it had before. Plugin switches turned on with this press stay on.');
+  assert.ok(textOf(walkthroughBand(['skills'], () => null)).includes('Every item has a copy chosen.'));
+
+  const undoCalls: unknown[][] = [];
+  t.mock.method(api, 'undoAdded', async (...call: unknown[]) => {
+    undoCalls.push(call);
+    const putBack = call[3] === true;
+    app.home!.skills.library = {
+      draft: { ...live('draft'), ...(putBack ? {} : { deleted: { at: '2026-11-28T00:01:00Z' } }) } as any,
+      second: { ...live('second'), ...(putBack ? {} : { deleted: { at: '2026-11-28T00:01:00Z' } }) } as any,
+    };
+    return putBack
+      ? { results: [], harnessWrites: 2, reloads: [], undid: [{ id: 'del-draft', by: 'res-draft' }, { id: 'del-second', by: 'res-second' }], passed: [] }
+      : { results: [], harnessWrites: 2, reloads: [], undid: [{ id: 'ch-draft', by: 'del-draft' }, { id: 'ch-second', by: 'del-second' }], passed: [] };
+  });
+  drawnUndo!.onclick({ stopPropagation() {} });
+  await settled();
+  assert.deepEqual(undoCalls[0], ['skills', ['ch-draft', 'ch-second'], '/home', false, 'chosen']);
+  const drawnRestore = findById(listResult()[0], 'outcome-undo');
+  assert.deepEqual([app.outcome?.text, app.outcome?.stays, textOf(drawnRestore)],
+    ['draft and second are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.', true, 'Restore all 2']);
+  const afterUndoWalk = textOf(walkthroughBand(['skills'], () => null));
+  assert.equal(afterUndoWalk.includes('Every item has a copy chosen.'), false);
+  assert.ok(afterUndoWalk.includes('No found item waits for a choice of copy now.'));
+
+  drawnRestore!.onclick({ stopPropagation() {} });
+  await settled();
+  assert.deepEqual(undoCalls[1], ['skills', ['del-draft', 'del-second'], '/home', true, 'chosen']);
+  assert.ok(textOf(walkthroughBand(['skills'], () => null)).includes('Every item has a copy chosen.'));
+});
+
+test('Mixed-kind bulk copy Undo across skills, MCP servers and agents reports a refused kind once and Restore sends only the kinds that went', async t => {
+  onLibrary();
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+  const waitingItem = (key: string) => ({
+    key, name: key, description: '', on: false, except: [], cannot: {}, edited: [],
+    copies: { 'claude-cli': { hash: 'h-old' }, 'codex-cli': { hash: 'h-new' } },
+    takeInAnswers: { click: { wait: 'choice', latest: 'h-new' }, rule: { wait: 'choice', latest: 'h-new' } },
+  });
+  const live = (key: string) => ({
+    key, name: key, on: true, hash: 'h-new', except: [], applied: { 'claude-cli': 'h-new', 'codex-cli': 'h-new' },
+    versions: [{ hash: 'h-old', at: '2026-11-27T08:00:00Z', from: { how: 'was-in', harness: 'claude-cli' } }, { hash: 'h-new', at: '2026-11-27T09:00:00Z', from: { how: 'chosen', harness: 'codex-cli' } }],
+  });
+  const ev = (id: string, of: 'skill' | 'mcp' | 'agent', key: string) => ({
+    id, at: '2026-11-28T00:00:00Z', kind: 'chosen', of, key: of === 'mcp' ? `mcp:${key}` : of === 'agent' ? `agent:${key}` : key, item: key, orderProved: true,
+    winner: { tool: 'codex-cli', hash: 'h-new' }, losers: [{ tool: 'claude-cli', hash: 'h-old' }],
+    foundIn: ['claude-cli', 'codex-cli'], tookFrom: [{ tool: 'claude-cli', hash: 'h-old' }, { tool: 'codex-cli', hash: 'h-new' }],
+  });
+  const empty = { tools, items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} };
+  app.home = {
+    home: '/home', label: 'Practice', syncOn: true,
+    sync: { managed: tools, present: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true },
+    skills: { ...empty, items: [waitingItem('alpha')] },
+    mcp: { ...empty, items: [waitingItem('docs')] },
+    agents: { ...empty, items: [waitingItem('planner')] },
+    pluginItems: [], profiles: { profiles: [], plugins: [] },
+  } as unknown as HomeView;
+  t.mock.method(api, 'history', async () => ({ events: [ev('ch-sk', 'skill', 'alpha'), ev('ch-mc', 'mcp', 'docs'), ev('ch-ag', 'agent', 'planner')], days: 30 }));
+  t.mock.method(api, 'refresh', async () => app.home);
+  openWalkthrough();
+  findById(walkthroughBand(['skills', 'mcp', 'agents'], () => null), 'walk-use-latest').onclick();
+  await settled();
+  await main.pass({ results: [], writes: 1, made: ['ch-sk'], reloads: [] });
+  await main.pass({ results: [], writes: 1, made: ['ch-mc'], reloads: [] });
+  app.home.skills.items = []; app.home.skills.library = { alpha: live('alpha') as any };
+  app.home.mcp.items = []; app.home.mcp.library = { docs: live('docs') as any };
+  app.home.agents.items = []; app.home.agents.library = { planner: live('planner') as any };
+  await main.pass({ results: [], writes: 1, made: ['ch-ag'], reloads: [] });
+  assert.equal(app.outcome?.act, undefined);
+  const drawnUndo = findById(listResult()[0], 'outcome-undo');
+  assert.deepEqual([textOf(drawnUndo), drawnUndo?.attrs.title?.includes('Plugin switches')], ['Undo all 3', false]);
+
+  const calls: unknown[][] = [];
+  t.mock.method(api, 'undoAdded', async (...call: unknown[]) => {
+    calls.push(call);
+    const [kind, ids, , putBack] = call as [PageKind, string[], string, boolean];
+    if (kind === 'mcp') return { stopped: 'The MCP servers record is damaged.', results: [], harnessWrites: 0, reloads: [], undid: [], passed: [] };
+    return { results: [], harnessWrites: 1, reloads: [], undid: ids.map(id => ({ id, by: `${putBack ? 'res' : 'del'}-${kind}` })), passed: [] };
+  });
+  drawnUndo!.onclick({ stopPropagation() {} });
+  await settled();
+  assert.deepEqual(calls.map(call => [call[0], call[1], call[3], call[4]]), [
+    ['skills', ['ch-sk'], false, 'chosen'],
+    ['mcp', ['ch-mc'], false, 'chosen'],
+    ['agents', ['ch-ag'], false, 'chosen'],
+  ]);
+  const drawnRestore = findById(listResult()[0], 'outcome-undo');
+  assert.deepEqual([app.outcome?.warn, app.outcome?.reasons, textOf(drawnRestore)],
+    [true, ['MCP servers: The MCP servers record is damaged.'], 'Restore all 2']);
+  assert.equal(app.outcome?.text,
+    'alpha and planner are out of Central Knot again. Each tool has what it had before.');
+  drawnRestore!.onclick({ stopPropagation() {} });
+  await settled();
+  assert.deepEqual(calls.slice(3).map(call => [call[0], call[1], call[3], call[4]]), [
+    ['skills', ['del-skills'], true, 'chosen'],
+    ['agents', ['del-agents'], true, 'chosen'],
+  ]);
+  assert.equal(app.outcome?.text, 'alpha and planner are back in Central Knot.');
+});
+
 test('Profile Undo and menu-bar profile switches carry reloads through turnedOutcome and tellWritten (and coalesced menu switches settle)', async t => {
   onLibrary();
   const events = homeWith(t, [{ kind: 'skills', key: 'notes' }], { on: true });
@@ -2737,10 +2881,10 @@ test('An added line’s Undo of twelve take-ins is one call to main and one band
   });
   await undoAdded('skills', new Map(ids.map((id, at) => [id, names[at]])));
   assert.deepEqual([asked, app.outcome?.text, app.outcome?.act?.label, app.outcome?.settingsBand, app.dismissed.has(ids[0])],
-    [[['skills', ids, '/home', false]], `${names.slice(0, -1).join(', ')} and skill-11 are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs.`, 'Restore', true, true]);
+    [[['skills', ids, '/home', false, 'added']], `${names.slice(0, -1).join(', ')} and skill-11 are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs.`, 'Restore', true, true]);
   app.outcome!.act!.run();
   await settled();
-  assert.deepEqual(asked[1], ['skills', ids.map(id => `gone-${id}`), '/home', true], 'Restore sends the deletions that Undo made, and no other');
+  assert.deepEqual(asked[1], ['skills', ids.map(id => `gone-${id}`), '/home', true, 'added'], 'Restore sends the deletions that Undo made, and no other');
 });
 
 test('The taken-out list’s Add is the Library row’s own Add, said in Settings’ band; refused where its copies came to differ since the page was drawn', async t => {

@@ -1112,7 +1112,7 @@ if (wanted('first-setup')) {
   await a.click('#setup-choose');
   await waitFor(a, `!!document.querySelector('#walkthrough')`, 15000);
   await a.click('#walk-use-latest');
-  await atEverySize('after-use-latest', 'Clicked Choose copies (the walkthrough starts again at review, 1 of 3), then Use the latest for the rest: the band says it used the latest copy for 2 items, each with its own Undo in History, and skipped docs, with no dates to go by; the walkthrough says it is done and that docs still waits on MCP servers', true, '#walkthrough', 'start');
+  await atEverySize('after-use-latest', 'Clicked Choose copies (the walkthrough starts again at review, 1 of 3), then Use the latest for the rest: the band says it used the latest copy for 2 items with Undo all 2, and skipped docs, with no dates to go by; the walkthrough says it is done and that docs still waits on MCP servers', true, '#walkthrough', 'start');
   await a.click('#nav-settings');
   await waitFor(a, `!!document.querySelector('#setting-sync-everything')`);
   await atEverySize('settings-promise', 'Opened Settings: Synchronize everything is on; its hint says switching it on is one entry in History, and what the one Undo covers: a copy you choose has its own Undo; its line counts the 1 item that waits, with Choose copies', false, '#setting-sync-everything');
