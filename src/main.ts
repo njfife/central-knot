@@ -24,7 +24,7 @@ import {
   writeAccess, writeDurably, type ShareContext,
 } from './share.ts';
 import { everythingEntryAction, setSyncEverything, undoAdded } from './everything.ts';
-import { chooseTools, manageRefused, sameJoin, whatJoiningDoes } from './toolchoice.ts';
+import { chooseTools, joiningFile, manageRefused, sameJoin, whatJoiningDoes } from './toolchoice.ts';
 import { pruneHistory, readHistory } from './history.ts';
 import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView, takeOver } from './skills.ts';
 import { agentTools, mcpTools, noteTools, pluginTools, presentTools, takesPlugins } from './presence.ts';
@@ -1869,6 +1869,13 @@ app.whenReady().then(async () => {
     if (refused) return { failed: refused };
     return Promise.all([joiningNow(tool), pluginsFollow(tool)])
       .then(([counts, plugins]) => ({ counts, plugins }), error => ({ failed: `${toolName(tool)} couldn’t be read: ${plainError(error)}` }));
+  });
+  // The left-out tool's own copy of an item its question names (toolchoice.ts joiningFile), read at once from the page's last
+  // read of the home (a new read could start watching and plugin work), and only while that home is still the one open.
+  handleNow('tools:joining-file', async (tool, home, kind, key, file) => {
+    if (!current || home !== current.home || handoff.home !== current.home || !isTool(tool)) return null;
+    const shared = context(), read = await joiningFile(shared, handoff.snapshots, home, tool, kind, key, file);
+    return read && current?.home === shared.home ? read : null;
   });
   // Whether a tool managed again gets a plugin by itself (pluginupdates.ts toolJoined): the automatic updates run, and the plugins
   // record has one On and not kept out of it, from a marketplace listed now; the record read and the marketplaces listed, nothing

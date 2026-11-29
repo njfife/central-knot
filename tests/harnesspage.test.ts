@@ -675,7 +675,7 @@ test('wrapper ids stay distinct from the managed heading id, Manage shares the f
   assert.equal(textOf(copilotCard).includes('Left out'), false);
   assert.equal(textOf(copilotCard).includes('Not managed'), true);
   assert.equal(textOf(findById(copilotCard, 'manage-copilot-cli-info-card')),
-    'Central Knot doesn’t read or write Copilot CLI while it’s left out, so its copies and every item stay as they are. Its switch asks before managing it again.');
+    'Central Knot leaves Copilot CLI out of sync. Its switch asks before managing it again.');
   const copilotFoot = findNode(copilotCard, el => el.classList.contains('harness-card-foot'))!;
   assert.ok(findNode(copilotFoot, el => el.classList.contains('harness-manage')));
   assert.ok(findNode(copilotFoot, el => el.classList.contains('harness-card-path')));

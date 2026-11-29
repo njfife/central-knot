@@ -1,20 +1,24 @@
 // A tool's Manage switch (Harnesses and History): the one place the tools Central Knot manages in a home change (chooseTools),
 // main's pre-check for a click that would change nothing (manageRefused), and what turning one on would do there (whatJoiningDoes),
-// which the question before that click says (managecard.ts askManage, on its card and on History alike). The choice is kept as
+// which the question before that click says (managecard.ts askManage, on its card and on History alike), and the tool's own copy
+// of an item that question names, for its file mark (joiningFile). The choice is kept as
 // the tools left out (share.ts SyncRecord leftOut) and read by presence.ts managedTools. What a tool that leaves or comes back means for
 // each item is the model's (library.ts, "A HARNESS THAT LEAVES" and "A HARNESS MANAGED AGAIN"); main.ts runs the switch in its
 // queue and reads the home again after it, which is the pass that brings a tool turned on into line. The card, its switch and
 // shared click are managecard.ts's; the switch's History entry and its in-row button are historypage.ts's.
 import { randomUUID } from 'node:crypto';
+import { agentFile, isAgentTool } from './agentfiles.ts';
 import { agentKind } from './agents.ts';
+import { openLibrary } from './agentstore.ts';
 import { harnessIds } from './harnesses.ts';
 import { appendHistory } from './history.ts';
 import { forgetFolders, joinCounts } from './librarypass.ts';
-import { presentTools } from './presence.ts';
+import { entryText } from './mcp.ts';
+import { agentsKeptIn, holds, presentTools } from './presence.ts';
 import { serverKind } from './servers.ts';
 import { leftOutNow, libraryGate, saveRecord, syncGate, writeAccess, type ShareContext } from './share.ts';
-import { skillKind } from './skills.ts';
-import type { HarnessId, HistoryEvent, JoinCounts, Snapshot } from './types.ts';
+import { leftOutSkillFile, skillKind } from './skills.ts';
+import type { FileRead, HarnessId, HistoryEvent, JoinCounts, Snapshot } from './types.ts';
 import { toolName } from './words.ts';
 
 /** Why a Manage click would change nothing now (tool gone, writes stopped, or already in that state); checked in main's queue before chooseTools. */
@@ -80,3 +84,22 @@ const sum = (each: JoinCounts[], field: 'written' | 'kept' | 'removed' | 'found'
  * not read, and each planned item's kind, key, what it does there and the copies it saves, in plan order. Nothing shown is a change.
  */
 export const sameJoin = (now: JoinCounts, shown: unknown) => JSON.stringify(now) === JSON.stringify(shown);
+
+/**
+ * A left-out tool's own copy of one item its question names, for that question's file mark (main.ts `tools:joining-file`,
+ * filepanel.ts LeftOutTarget): only for the home open (`home`, as the page names it), a tool present in its last read
+ * (`snapshots`) and left out there before and after the read, found by `key` as each kind's reader finds it: a skill's `file`
+ * among its listed files (SKILL.md when none) in its own skills folder (skills.ts leftOutSkillFile), an agent's file (Pi's told
+ * apart by the record) or a server's entry, with no `file` named; each only where it resolves inside its folder, checked before
+ * it is read. Read only.
+ */
+export async function joiningFile(context: ShareContext, snapshots: Snapshot[], home: unknown, tool: HarnessId, kind: unknown, key: unknown, file: unknown): Promise<FileRead | undefined> {
+  const leftOut = async () => (await leftOutNow(context)).includes(tool);
+  if (home !== context.home || !presentTools(snapshots).includes(tool) || typeof key !== 'string' || !key || !(await leftOut())) return undefined;
+  const read = kind === 'skill' ? (file === undefined || typeof file === 'string' ? await leftOutSkillFile(context, key, tool, file ?? 'SKILL.md') : undefined)
+    : file !== undefined ? undefined
+    // Only agents kept in a skills folder (Pi's) are told apart by the record; opening it may migrate an older one, which reads every tool's agents.
+    : kind === 'agent' && isAgentTool(tool) ? await agentFile(context, tool, key, agentsKeptIn[tool] === 'skills folder' ? (await openLibrary(context)).library.items : {}, true)
+    : kind === 'mcp' && holds(tool, 'mcp') ? await entryText(context, tool, key, true) : undefined;
+  return read && await leftOut() ? read : undefined;
+}
