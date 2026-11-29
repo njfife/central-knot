@@ -12,7 +12,9 @@
 // (library.ts REMOVED AT ITS SOURCE, which its kind's view says: types.ts LibraryFacts fromSource) has a line with Turn it on,
 // the same switch as in the Library. Every line and click carries its item's kind (types.ts SourceName `kind`; ids
 // too: source-merge-<id>-skill-<key>), which pluginstatus.ts pageOfPart maps to its page, and whose words (words.ts kindNouns)
-// the line says; a sentence about every source names the kinds a source brings (SourcesView `kinds`). Every state a row says
+// the line says; a sentence about every source names the kinds a source brings (SourcesView `kinds`). A line whose item Central
+// Knot holds the text of has its file mark beside the name (markOf), which opens that text inside the line (sourcesPage, through
+// filepanel.ts placePanel); one coming in, a different one or another source's has none. Every state a row says
 // is the engine's (types.ts SourceNameState, and that fromSource); this page only words it. The field takes any GitHub or
 // GitLab link: a plugin's own folder is a source like any other, with what of it doesn't come said (types.ts NotComing); a
 // marketplace, or a plugin one lists, is no source: where the engine offers it (SourcePreview `toPlugins`: sources.ts
@@ -22,6 +24,7 @@
 import { acting, announce, applyByKind, applyClick, busy, rerender, setHome, showPage, state, tellWritten, type Click, type PageKind } from './app.ts';
 import { button, closeButton, fold, h, icon, infoCardId, infoMark } from './dom.ts';
 import { itemKey, type ItemKind } from './library.ts';
+import { itemFile, keptFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { dayAndTime, groupBy, plural } from './model.ts';
 import { turnedWords, turnTail } from './selection.ts';
 import { linkLabel } from './sourcelink.ts';
@@ -31,7 +34,7 @@ import { sourceFrom, sourcesHere } from './origins.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { addMarketplace, market } from './pluginstate.ts';
 import type { IconName } from './icons.ts';
-import type { HarnessId, LibraryFacts, MergeDone, NotComing, SourcedItem, SourceFound, SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView, ToPlugins } from './types.ts';
+import type { HarnessId, LibraryFacts, MergeDone, NotComing, SourcedItem, SourceFound, SourceName, SourceNameState, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView, ToPlugins } from './types.ts';
 
 const api = () => window.centralKnot;
 /** A kind's words on this page ("skill", "Skills"), from its page's (words.ts kindNouns). */
@@ -260,7 +263,7 @@ export function whatItDid(result: Pick<SourceResult, 'sourced' | 'notWhole'>, la
     ...merges.map(entry => mergeWords(entry.kind, entry.name, entry.merge!, entry.written, homeTools)),
     ...kept.map(({ name }) => `${name} stays as you have it, and the source’s version no longer waits: it is kept as a version, and the source’s next change is compared with it.`),
     made.length ? (made.length === 1
-      ? `${made[0]!.name} is in Central Knot. It is off.`
+      ? `The ${nouns(made[0]!.kind).one} ${made[0]!.name} is in Central Knot. It is off.`
       : `${andList(kindCounts(made))} (${names(made)}) are in Central Knot. ${made.length === 2 ? 'Both' : `All ${made.length}`} are off.`) : '',
     linked.length ? `${names(linked)} ${are(linked)} in Central Knot already, the same, and ${linked.length === 1 ? 'is' : 'are'} now from it.` : '',
     left.length ? `Not brought in: ${names(left)} (${left.length === 1 ? 'its row says' : 'their rows say'} why).` : '',
@@ -301,7 +304,7 @@ function mergeWords(kind: ItemKind, name: string, merge: MergeDone, into: Harnes
 // ---------- Words ----------
 
 const LINK_INFO = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
-const SYNC_INFO = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn on to put them back.';
+const SYNC_INFO = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
 const WAIT_INFO = [
   'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.',
   'Replace mine: takes the source’s version and keeps yours as a version (with Undo).',
@@ -364,14 +367,35 @@ const whereAt = ({ folder, folderName }: NonNullable<SourceName['there']>) => (f
 
 // ---------- Pieces ----------
 
-/** One item at a source: its name, its kind and where it sits there, what it is to the library, its files, and its own Add. */
-function nameRow(name: SourceName, preview: boolean, action?: HTMLElement | null, waitInfoId?: string) {
+/** This page as a file panel's place (filepanel.ts pagePlace): an item's text, opened at its name, inside that name's line. */
+const sourceFiles = pagePlace('sources');
+/** The marks drawn in this draw of the page, for its one placePanel (sourcesPage). */
+let marksDrawn: FileMark[] = [];
+/** Lines with no text in Central Knot that is the source's: one coming in, a different one, another source's, one that can't be read. */
+const NO_TEXT: readonly SourceNameState[] = ['make', 'differs', 'another', 'unreadable'];
+/**
+ * The file mark beside an item's name on a line, at that line's occurrence (`at`: its source's id, or 'look'): Central Knot's
+ * current version (filepanel.ts itemFile), or for one it deleted the last version kept (keptFile).
+ */
+function markOf(kind: ItemKind, key: string, at: string, deleted = false) {
+  const page = pageOfPart[kind], mark = deleted ? keptFile(sourceFiles, page, key, at) : itemFile(sourceFiles, page, key, at);
+  if (mark) marksDrawn.push(mark);
+  return mark?.mark ?? null;
+}
+
+/**
+ * One item at a source: its name and file mark, its kind and where it sits there, what it is to the library, its files, and its
+ * own Add. `at`: where the line is drawn, its source's id or 'look'.
+ */
+function nameRow(name: SourceName, preview: boolean, at: string, action?: HTMLElement | null, waitInfoId?: string) {
   const said = stateWords(name, preview);
+  const held = !NO_TEXT.includes(name.state) && (name.state !== 'leftOut' || name.on !== undefined);
   const mark = said.info && waitInfoId ? infoMark(waitInfoId, said.text, said.info) : null;
   return h('li.source-name', { 'data-key': name.key, 'data-kind': name.kind, 'data-state': name.state },
     h('span.source-name-icon', {}, icon(said.warns ? 'triangle-alert' : name.state === 'nothing' && name.on ? 'circle-check' : 'wand-sparkles', 14, said.warns ? 'tone-warning' : 'tone-muted')),
     h('span.source-name-main', {},
       h('span.source-name-line', {}, h('strong.source-name-text', {}, name.name ?? name.there?.folderName ?? name.key),
+        held ? markOf(name.kind, name.key, at, name.state === 'deleted') : null,
         h('span.source-name-where.tone-muted', {}, `${nouns(name.kind).one}, ${name.there ? whereAt(name.there) : 'not in its last read'}`)),
       h('span.source-name-state', { ...(mark ? { 'data-info-block': true } : {}) }, said.text, mark ? [' ', mark] : null, action ? [' ', action] : null),
       filesLine(name.there?.files ?? [])));
@@ -387,12 +411,13 @@ const turnOnButton = (item: { key: string; name: string }, kind: ItemKind, id: s
  * An item this source removed (types.ts LibraryFacts fromSource `removed`), from the Library: what it is now, and Turn on,
  * its revert.
  */
-function removedRow(fact: LibraryFacts, kind: ItemKind, locked: boolean, sourceLink: string) {
+function removedRow(fact: LibraryFacts, kind: ItemKind, locked: boolean, sourceLink: string, at: string) {
   const turn = turnOnButton(fact, kind, `source-turn-on-${kind}-${fact.key}`, locked, { removedFrom: sourceLink });
   return h('li.source-name', { 'data-key': fact.key, 'data-kind': kind, 'data-state': 'removed' },
     h('span.source-name-icon', {}, icon('triangle-alert', 14, 'tone-warning')),
     h('span.source-name-main', {},
-      h('span.source-name-line', {}, h('strong.source-name-text', {}, fact.name), h('span.source-name-where.tone-muted', {}, `${nouns(kind).one}, not in its last read`)),
+      h('span.source-name-line', {}, h('strong.source-name-text', {}, fact.name), markOf(kind, fact.key, at),
+        h('span.source-name-where.tone-muted', {}, `${nouns(kind).one}, not in its last read`)),
       h('span.source-name-state', { title: 'Should this source have it again: unchanged here since, it follows the source again; changed here, it stays as you have it.' },
         'No longer at this source: it is Off, and no longer from it.', ' ', turn)));
 }
@@ -430,7 +455,7 @@ function previewPanel(preview: SourcePreview) {
     preview.refused ? sayLine('circle-alert', 'tone-danger', preview.refused) : null,
     preview.holds === 'plugin' ? sayLine('puzzle', 'tone-muted', `The link holds a plugin: its ${broughtNames()} come in as this source’s, each with a switch of its own, and follow the link as any source’s do.`) : null,
     notComingLine(preview.notComing, 'source-preview-not-coming-info'),
-    preview.names.length ? h('ul.source-names', {}, preview.names.map(name => nameRow(name, true))) : null,
+    preview.names.length ? h('ul.source-names', {}, preview.names.map(name => nameRow(name, true, 'look'))) : null,
     h('div.source-preview-actions', {},
       preview.refused ? null : button({ variant: 'primary', size: 'small', icon: 'plus', label: addLabel, id: 'source-add', disabled: !allowed || acting(), onclick: () => void add(preview.token, preview.link, label) }),
       cancel,
@@ -442,7 +467,7 @@ function addForm(allowed: boolean) {
   const ready = () => !acting() && allowed && !!sources.draft.trim();
   const go = () => { if (ready()) void look(); };
   return h('section.source-add', { 'aria-labelledby': 'source-add-title' },
-    h('h2.eyebrow', { id: 'source-add-title' }, 'Add from a GitHub or GitLab link'),
+    h('h2.eyebrow', { id: 'source-add-title' }, 'Add a source'),
     h('div.source-field', { 'data-info-block': true },
       h('div.source-label-row', {},
         h('label.market-add-label', { for: 'source-link' }, 'GitHub or GitLab link'),
@@ -502,7 +527,8 @@ function sourceRow(source: SourceView) {
       ? `${source.unread} This source turns nothing off. Remove this source, then look at its link again, above, to see how it can go on ${pageNames.plugins}.`
       : `${source.unread} Until it can be read, this source turns nothing off.`) : null,
     notComingLine(source.notComing, `source-not-coming-info-${source.id}`),
-    source.names.length || removed.length ? h('ul.source-names', {}, source.names.map(name => nameRow(name, false, nameButton(name), idOf('wait-info', name))), removed.map(({ fact, kind }) => removedRow(fact, kind, locked, source.link))) : null);
+    source.names.length || removed.length ? h('ul.source-names', {}, source.names.map(name => nameRow(name, false, source.id, nameButton(name), idOf('wait-info', name))),
+      removed.map(({ fact, kind }) => removedRow(fact, kind, locked, source.link, source.id))) : null);
 }
 
 /** What stopped the last click, until dismissed. */
@@ -513,14 +539,19 @@ export function sourcesPage(): HTMLElement {
   const view = sources.view;
   if (!view) return h('div.page', {}, h('div.scroll', {}, h('p.empty', {}, 'Reading…')));
   const allowed = view.access.allowed;
+  marksDrawn = [];
+  const form = addForm(allowed), rows = view.sources.map(sourceRow);
+  // The one file open, at the mark it was opened at, goes inside that mark's line, marked as History's row is.
+  const file = placePanel(sourceFiles, marksDrawn), line = file?.mark.mark.closest('li');
+  if (file && line) { line.classList.add('file-anchored'); line.append(file.panel); }
   return h('div.page.sources-page', {},
     h('div.bands', {}, allowed ? null : h('div.band', { role: 'status' }, icon('eye', 14), h('span.band-text', {}, view.access.reason)),
       view.problem ? h('div.band.band-danger', { role: 'alert' }, icon('circle-alert', 14), h('span.band-text', {}, view.problem)) : null,
       problemBand(), outcomeBand()),
     h('div.scroll.sources-scroll', { id: 'sources-scroll' },
-      addForm(allowed),
+      form,
       view.sources.length ? h('section.source-list', { 'aria-labelledby': 'source-list-title' },
         h('h2.eyebrow', { id: 'source-list-title' }, `Sources · ${view.sources.length}`),
-        h('ul.source-rows', {}, view.sources.map(sourceRow)))
+        h('ul.source-rows', {}, rows))
         : h('p.source-empty', { 'data-info-block': true }, h('strong', {}, 'No sources yet'), infoMark('source-empty-info', 'No sources yet', EMPTY_INFO))));
 }

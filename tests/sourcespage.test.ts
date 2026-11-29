@@ -1,5 +1,6 @@
 // Library sources page (sourcespage.ts): row and band Turn on (matching the Library's click, live state at the press, exact Undo),
-// waiting band and three-line info card, per-row Sync (?), mixed Add/Sync bands, profile-end forecast, and mixed-case keys.
+// waiting band and three-line info card, per-row Sync (?), mixed Add/Sync bands, profile-end forecast, mixed-case keys, and each
+// line's file mark (an item Central Knot holds, its text opened inside that line; none on one coming in).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { applyAgents, agentsView, restoreAgent } from '../src/agents.ts';
 import { readHistory } from '../src/history.ts';
 import { libraryEntry } from '../src/historyactions.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
-import { applySkills, restoreSkill, skillsView } from '../src/skills.ts';
+import { applySkills, restoreSkill, skillsView, skillVersionFile } from '../src/skills.ts';
 import { addSource, checkSource, previewSource, rowClick, sourcesView } from '../src/sources.ts';
 import type { Change, HarnessId, HomeView, InstalledPlugin, Profile, SourceName, SourcesView, SourceView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
@@ -45,6 +46,7 @@ const api = {
   sources: async () => (boxNow ? sourcesView(boxNow.context, boxNow.tools) : sourcesNow ?? null),
   refresh: async () => (boxNow ? readBoxHome(boxNow) : state.home),
   applySkills: async (changes: Change[]) => applySkills(boxNow!.context, boxNow!.tools, changes),
+  skillVersionFile: async (key: string, hash: string, file: string) => skillVersionFile(boxNow!.context, key, hash, file),
   applyAgents: async (changes: Change[]) => applyAgents(boxNow!.context, boxNow!.tools, changes),
   applyServers: async (changes: Change[]) => applyServers(boxNow!.context, boxNow!.tools, changes),
   setPluginSkill: async (...args: unknown[]) => {
@@ -559,5 +561,34 @@ test('Library switch Undo still turns an item off after sync copies it into anot
     assert.equal(view.library.notes?.on, false, 'Library Undo turns notes back Off even after sync copied it into Codex');
     assert.equal(state.outcome?.warn, false, `unexpected warning: ${state.outcome?.text}`);
     assert.match(state.outcome?.text ?? '', /Undone: notes is as before\./);
+  } finally { await box.cleanup(); }
+});
+
+test('A line Central Knot holds the text of has a file mark beside its name, opening that text inside the line; a line coming in has none', async () => {
+  const repo = await repository(hosts, 'https://github.com/team/marks');
+  await repo.commit({ 'deslop/SKILL.md': skillText('Remove slop.', 'deslop') }, '2026-11-01T10:00:00Z');
+  const box = await sandbox();
+  try {
+    await openOnBox(box);
+    assert.equal(textOf(findById(rendered, 'source-add-title')), 'Add a source', 'the heading does not repeat the field’s label');
+    const line = (state: string) => findNode(rendered, el => el.tag === 'li' && el.dataset.key === 'deslop' && el.dataset.state === state);
+    const markIn = (state: string) => findNode(line(state), el => el.className.split(/\s+/).includes('row-file-btn'));
+    const look = await previewSource(box.context, box.tools, 'https://github.com/team/marks');
+    assert.ok('token' in look);
+    sources.preview = look;
+    draw();
+    assert.ok(line('make'));
+    assert.equal(markIn('make'), undefined, 'Comes in, Off: no text in Central Knot yet, so no mark');
+
+    findById(rendered, 'source-add')!.click();
+    await flush();
+    assert.ok(markIn('nothing'), 'In Central Knot, Off: its mark beside its name');
+    markIn('nothing')!.click();
+    await flush();
+    assert.match(textOf(findById(line('nothing'), 'file-panel-sources')), /Remove slop\./, 'its text opens inside its own line');
+
+    await applySkills(box.context, box.tools, [{ key: 'deslop', on: false, except: [], deleted: true }]);
+    await openOnBox(box);
+    assert.ok(markIn('deleted'), 'deleted from Central Knot: its mark opens the last version kept');
   } finally { await box.cleanup(); }
 });
