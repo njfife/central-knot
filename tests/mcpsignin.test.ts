@@ -275,7 +275,7 @@ test('A sign-in’s cell: Stop while it waits, Signed in with its time, and on a
   const says = (end?: SigninEnd) => cellNow(needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, ...(end ? { at, end } : {}) }]), 'codex-cli', oauth, true);
   const again = { tone: 'warning', command: 'codex mcp login -- oauth', act: { label: 'Try again', runs: 'codex mcp login -- oauth' }, heed: true, need: true };
   assert.deepEqual(says(), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: true });
-  assert.deepEqual(says({ signedIn: true }), { words: `Signed in ${timeOrDay(at)}`, need: false });
+  assert.deepEqual(says({ signedIn: true }), { words: 'Signed in', when: timeOrDay(at), need: false });
   // What Codex said last is behind a (?) after the words, not a line under it.
   assert.deepEqual(says({ unfinished: 'Error: the server refused the sign-in' }), { words: 'Sign-in didn’t finish', why: 'Error: the server refused the sign-in', ...again });
   assert.deepEqual(says({ failed: 'timeout' }), { words: 'Not finished in 3 minutes', ...again });
@@ -292,7 +292,7 @@ test('A sign-in’s cell: Stop while it waits, Signed in with its time, and on a
   assert.deepEqual(cellNow(needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy }]), 'codex-cli', elsewhere, true), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: false });
   // A Check of the column begun after it ended says what Codex answers then; one begun before it ended doesn't.
   const checked = (began: string) => ({ ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { signedIn: true } }]), columns: { 'codex-cli': { ...needing([oauth]).columns['codex-cli']!, began } } });
-  assert.deepEqual([cellNow(checked('2026-11-27T10:06:00Z'), 'codex-cli', oauth, true).words, cellNow(checked('2026-11-27T10:04:00Z'), 'codex-cli', oauth, true).words], ['Needs sign-in', `Signed in ${timeOrDay(at)}`]);
+  assert.deepEqual([cellNow(checked('2026-11-27T10:06:00Z'), 'codex-cli', oauth, true).words, cellNow(checked('2026-11-27T10:04:00Z'), 'codex-cli', oauth, true)], ['Needs sign-in', { words: 'Signed in', when: timeOrDay(at), need: false }]);
   // Signed in needs nothing more of him: its row isn't put first; one that didn't finish is.
   const plain = server('plain');
   assert.deepEqual(grouped([plain, oauth], needing([plain, oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { signedIn: true } }])).map(each => each.name), ['plain', 'oauth']);

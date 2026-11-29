@@ -4,6 +4,8 @@
 // no-managed-tools draw.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { cellKey, signinKey, signinRows } from '../src/mcpsignin.ts';
+import { timeOrDay } from '../src/model.ts';
 import type { HarnessId, HomeView, LibraryFacts } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
@@ -85,4 +87,23 @@ test('MCP sign-in marks own servers and plugin servers, opens each row’s own e
     page = draw();
     assert.equal(bodyRows(page).filter(tr => tr.classList.contains('signin-file')).length, 0);
   }
+});
+
+test('MCP sign-in renders the shared pluginTag on plugin rows and muted .signin-when beside Signed in', () => {
+  state.home = makeHome();
+  const oauth = signinRows(state.home).find(row => row.id === 'oauth')!;
+  const at = '2026-11-27T10:05:00Z', expectedWhen = timeOrDay(at);
+  state.mcpSignin = {
+    home: state.home.home,
+    columns: {},
+    signins: { [signinKey('codex-cli', oauth.id)]: { tool: 'codex-cli', row: oauth.id, copy: cellKey(oauth, oauth.cells['codex-cli']!), at, end: { signedIn: true } } },
+  };
+  const page = draw();
+  const pluginRow = rowById(page, 'tracker@probe-market/issues');
+  const tag = findNode(pluginRow, el => el.classList.contains('row-tag') && el.classList.contains('row-part'));
+  assert.deepEqual([!!tag, tag?.attrs.title, textOf(tag), !!findNode(tag, el => el.tag === 'svg'), !!findNode(pluginRow, el => el.classList.contains('signin-plugin')), !!findNode(rowById(page, 'issues'), el => el.classList.contains('row-tag'))],
+    [true, 'From the plugin tracker', 'from tracker', true, false, false]);
+  const words = findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'));
+  const when = findNode(words, el => el.classList.contains('signin-when'));
+  assert.deepEqual([!!when, textOf(when), textOf(words)], [true, expectedWhen, `Signed in ${expectedWhen}`]);
 });
