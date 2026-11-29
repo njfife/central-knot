@@ -295,8 +295,8 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
   const after = await linkedItems(context, id);
   const done = named.map((tool): PluginDone => {
     const has = onIn(after, tool) > 0, changed = has !== onIn(before, tool) > 0 || wroteIn(results, tool), reloads = reloadsIn(results, tool);
-    const kept = results.flatMap(({ result }) => result.results).filter(each => each.harness === tool && each.outcome === 'held').map(each => ` ${each.item}: ${each.message}`);
-    return { ...op, tool, report: { tool, outcome: has ? 'installed' : 'uninstalled', message: `Its items are as they were in ${toolNames[tool]}.${kept.join('')}`, runs: [], changed, ...(reloads.length ? { reloads } : {}) } };
+    const kept = results.flatMap(({ result }) => result.results).filter(each => each.harness === tool && each.outcome === 'held').map(each => `${each.item}: ${each.message}`);
+    return { ...op, tool, report: { tool, outcome: kept.length ? 'held' : has ? 'installed' : 'uninstalled', message: kept.length ? kept.join(' ') : `Its items are as they were in ${toolNames[tool]}.`, runs: [], changed, ...(reloads.length ? { reloads } : {}) } };
   });
   return ran(done, results);
 }

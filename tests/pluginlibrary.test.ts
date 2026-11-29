@@ -16,6 +16,7 @@ import { readProfiles, saveProfile, switchProfile } from '../src/profiles.ts';
 import { homeItems, inUse, pluginLive } from '../src/profileplan.ts';
 import { createMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
 import { readPlugin } from '../src/pluginlibrary.ts';
+import { notUndone, resultLines } from '../src/pluginplan.ts';
 import { itemsAllIn, itemsOnWords, notInWhy } from '../src/pluginstatus.ts';
 import { readHistory } from '../src/history.ts';
 import { homePass } from '../src/homepass.ts';
@@ -28,6 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { connectRepo, pushRepo } from '../src/gitrepo.ts';
 import { addSource, previewSource } from '../src/sources.ts';
 import { repository, standInHosts } from './sourcerepo.ts';
+import { lockSkip, withLock } from './fslock.ts';
 import { slashPath } from './wincompat.ts';
 
 const put = async (path: string, text: string) => { await mkdir(dirname(path), { recursive: true }); await writeFile(path, text); };
@@ -1015,7 +1017,7 @@ test('Edited in Pi after Use the plugin’s: his own again, by the let-go, with 
   } finally { await box.cleanup(); }
 });
 
-test('Undo after the plugin’s update: History offers Go back before this, which makes his current again, his own, in every tool; both of the plugin’s versions are kept', async () => {
+test('Undo after the plugin’s update: History offers Use the version before this, which makes his current again, his own, in every tool; both of the plugin’s versions are kept', async () => {
   const box = await mapsHome();
   try {
     const his = (await box.maps()).hash, before = await box.toolFiles();
@@ -1027,7 +1029,7 @@ test('Undo after the plugin’s update: History offers Go back before this, whic
     const updated = await box.maps();
     assert.deepEqual([!!updated.source, piMaps(await box.toolFiles()).args], [true, ['maps-of-kit', '--v2']]);
     const took = (await box.taken())[0]!, { libraryAction } = await import('../src/historyactions.ts');
-    assert.equal(libraryAction(took, updated, { managed: box.tools, pending: [], linked: true })?.label, 'Go back before this');
+    assert.equal(libraryAction(took, updated, { managed: box.tools, pending: [], linked: true })?.label, 'Use the version before this');
     await restoreServer(box.share, box.tools, took.id);
     const back = await box.maps();
     assert.deepEqual([back.hash, back.source, back.except, [first, updated.hash].every(hash => back.versions.some(version => version.hash === hash))], [his, undefined, [], true]);
@@ -1177,6 +1179,28 @@ test('Pi’s own copy written over by the take, then the plugin Off: History’s
   } finally { await box.cleanup(); }
 });
 
+test('Plugin take’s Undo with Pi’s folder locked leaves Pi’s entry unchanged through later syncs, with no removal logged and no every-tool claim', { skip: lockSkip }, async () => {
+  const box = await mapsHome();
+  try {
+    await applyServers(box.share, box.tools, [{ key: 'maps', on: true, except: ['pi-cli'] }]);
+    await put(box.pi('mcp.json'), `${JSON.stringify({ mcpServers: { maps: { command: 'npx', args: ['pi-independent'] } } }, null, 2)}\n`);
+    await box.turn('let-in', 'pi-cli');
+    await box.take('mcp', 'maps');
+    const [taken] = await box.taken();
+    const piBeforeUndo = await readFile(box.pi('mcp.json'), 'utf8');
+    const undone = await withLock(dirname(box.pi('mcp.json')), 'dir-readonly', () => restoreServer(box.share, box.tools, taken!.id));
+    assert.deepEqual(undone.results.filter(entry => entry.harness === 'pi-cli'), [
+      { item: 'maps', harness: 'pi-cli', outcome: 'held', message: 'Couldn’t put Pi’s own copy back: it keeps the copy it has.' },
+    ]);
+    const entry = (await readHistory(box.share)).find(event => event.id === undone.made?.[0])!;
+    assert.equal(librarySentence(entry, libraryWords.mcp, box.tools)?.text, 'Undone: maps is yours again.');
+    await applyServers(box.share, box.tools, [], { background: true });
+    await applyServers(box.share, box.tools, [], { background: true });
+    assert.equal(await readFile(box.pi('mcp.json'), 'utf8'), piBeforeUndo, 'Pi’s file stays unchanged');
+    assert.equal((await readHistory(box.share)).some(event => event.key === 'mcp:maps' && event.cause === 'in-line'), false, 'no removal logged');
+  } finally { await box.cleanup(); }
+});
+
 test('The click brings in its item alone: another item’s update waits for Update, and the header’s Undo leaves Pi as before the click; the box counts 1 of its 2 items on in Pi', async () => {
   const box = await mapsHome();
   try {
@@ -1259,8 +1283,31 @@ test('The same through the header’s Undo: his OpenCode copy edited since stays
     const edited = `${JSON.stringify({ mcp: { maps: { type: 'local', command: ['npx', 'edited-in-opencode'] } } }, null, 2)}\n`;
     await put(join(box.home, '.config/opencode/opencode.json'), edited);
     const undone = await box.undo(took);
-    assert.deepEqual([(await box.toolFiles())['opencode/opencode.json'], undone.done.find(step => step.tool === 'opencode-cli')?.report.message],
-      [edited, 'Its items are as they were in OpenCode. maps: OpenCode’s copy was changed since, so it stays as it is, kept out.']);
+    const openCode = undone.done.find(step => step.tool === 'opencode-cli')?.report;
+    assert.deepEqual([(await box.toolFiles())['opencode/opencode.json'], openCode?.outcome, openCode?.message],
+      [edited, 'held', 'maps: OpenCode’s copy was changed since, so it stays as it is, kept out.']);
+  } finally { await box.cleanup(); }
+});
+
+test('Header Undo of Use the plugin’s with Pi’s folder locked reports held without claiming Pi’s items are as they were, surfaces it in resultLines, and keeps Pi’s copy through later syncs', { skip: lockSkip }, async () => {
+  const box = await mapsHome();
+  try {
+    await applyServers(box.share, box.tools, [{ key: 'maps', on: true, except: ['pi-cli'] }]);
+    await put(box.pi('mcp.json'), `${JSON.stringify({ mcpServers: { maps: { command: 'npx', args: ['pi-independent'] } } }, null, 2)}\n`);
+    await box.turn('let-in', 'pi-cli');
+    const took = await box.take('mcp', 'maps');
+    const piBeforeUndo = await readFile(box.pi('mcp.json'), 'utf8');
+    const undone = await withLock(dirname(box.pi('mcp.json')), 'dir-readonly', () => box.undo(took));
+    const pi = undone.done.find(step => step.tool === 'pi-cli')?.report;
+    assert.deepEqual([pi?.outcome, pi?.message], ['held', 'maps: Couldn’t put Pi’s own copy back: it keeps the copy it has.']);
+    const lines = resultLines(undone.done, true);
+    assert.ok(lines.some(line => !line.ok && line.text === 'Pi: maps: Couldn’t put Pi’s own copy back: it keeps the copy it has.'), JSON.stringify(lines));
+    assert.equal(lines.some(line => line.ok && /Pi/.test(line.text)), false, JSON.stringify(lines));
+    assert.deepEqual(notUndone(took.back!, undone.done), [], 'held items-back is settled so Undo the rest is not offered');
+    await applyServers(box.share, box.tools, [], { background: true });
+    await applyServers(box.share, box.tools, [], { background: true });
+    assert.equal(await readFile(box.pi('mcp.json'), 'utf8'), piBeforeUndo, 'Pi’s file stays unchanged');
+    assert.equal((await readHistory(box.share)).some(event => event.key === 'mcp:maps' && event.cause === 'in-line'), false, 'no removal logged');
   } finally { await box.cleanup(); }
 });
 
@@ -1325,7 +1372,7 @@ test('A plugin that is one skill at its repository’s root is placed in Pi and 
   } finally { await box.cleanup(); }
 });
 
-test('After two updates of a root skill, History’s Go back before this on the first makes its first version current again under the same name', async () => {
+test('After two updates of a root skill, History’s Use the version before this on the first makes its first version current again under the same name', async () => {
   const box = await rootHome();
   try {
     await box.list({ 'root-fixture': pinOf('a') });
@@ -1341,7 +1388,7 @@ test('After two updates of a root skill, History’s Go back before this on the 
     const updates = (await readHistory(box.share)).filter(event => event.key === 'root-fixture' && !!event.previous && event.previous !== event.version && event.version !== now.hash);
     assert.equal(updates.length, 1);
     const firstUpdate = updates[0]!;
-    assert.equal(libraryAction(firstUpdate, now, { managed: box.tools, pending: [], linked: true })?.label, 'Go back before this');
+    assert.equal(libraryAction(firstUpdate, now, { managed: box.tools, pending: [], linked: true })?.label, 'Use the version before this');
     await restoreSkill(box.share, box.tools, firstUpdate.id);
     assert.deepEqual(await box.folders(), { pi: ['root-fixture'], opencode: ['root-fixture'] });
     assert.equal(await readFile(box.pi('skills/root-fixture/SKILL.md'), 'utf8'), skill('root-fixture', 'First text.'));
@@ -1433,7 +1480,7 @@ test('kit, its notes put back to its earlier version: the automatic check has no
   } finally { await box.cleanup(); }
 });
 
-test('Three pins: at c, History’s Go back before this on the update to b puts a back; the plugin still giving c leaves it; once it gives d, the automatic check brings d', async () => {
+test('Three pins: at c, History’s Use the version before this on the update to b puts a back; the plugin still giving c leaves it; once it gives d, the automatic check brings d', async () => {
   const box = await rootHome(['pi-cli']);
   try {
     await rootAt(box, 'a');
@@ -1441,7 +1488,7 @@ test('Three pins: at c, History’s Go back before this on the update to b puts 
     const hashes = [(await box.skills())['root-fixture']!.hash];
     for (const letter of ['b', 'c']) { await rootAt(box, letter); await box.updateOf('root-fixture'); hashes.push((await box.skills())['root-fixture']!.hash); }
     const toB = await entryOf(box, 'root-fixture', hashes[0]!, hashes[1]!), now = (await box.skills())['root-fixture']!;
-    assert.equal(libraryAction(toB, now, { managed: box.tools, pending: [], linked: true })?.label, 'Go back before this');
+    assert.equal(libraryAction(toB, now, { managed: box.tools, pending: [], linked: true })?.label, 'Use the version before this');
     await restoreSkill(box.share, box.tools, toB.id);
     await checkRuns(box, 'root-fixture');
     await syncOnce(box);

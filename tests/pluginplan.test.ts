@@ -121,6 +121,13 @@ test('An Undo says what came back, and keeps what it did not get to', () => {
   assert.equal(undoTitle(reverse([installed('claude-cli', true)]), { plugin: 'pdf' }),
     'Reverses what changed for pdf, through each tool’s own command or switch: uninstalls it from Claude Code.');
   assert.deepEqual(notUndone(undoOps, done).map(entry => entry.plugin), ['xlsx']);
+  // A held items-back step is already settled (the take was undone and applied released), so "Undo the rest" is not offered; a held install/remove still stays in notUndone.
+  const heldBack = op('kit', 'pi-cli', 'items-back');
+  const heldRemove = op('kit', 'claude-cli', 'remove');
+  assert.deepEqual(notUndone([heldBack, heldRemove], [
+    { ...heldBack, report: { tool: 'pi-cli', outcome: 'held', message: 'maps: Couldn’t put Pi’s own copy back: it keeps the copy it has.', runs: [] } },
+    { ...heldRemove, report: { tool: 'claude-cli', outcome: 'held', message: 'Held.', runs: [] } },
+  ]).map(entry => [entry.tool, entry.action]), [['claude-cli', 'remove']]);
   // A run where nothing succeeded has no result sentence (its failures show in the problem band).
   const failed: PluginDone[] = [{ ...undoOps[2]!, report: { tool: 'claude-cli', outcome: 'failed', message: 'x', runs: [] } }];
   assert.equal(resultSentence(resultLines(failed, true), true), '');

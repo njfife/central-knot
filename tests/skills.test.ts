@@ -406,13 +406,13 @@ test('A skill found in OpenCode’s own folder, taken in and turned Off: while O
     assert.ok(await bytes(folderOf(box, 'opencode-cli')), 'OpenCode still has the copy it was found with');
     const { fact, item, row } = await seen(box);
     assert.equal(harnessIs(row, item, 'opencode-cli'), 'own-copy');
-    assert.match(say.harnessLine(row, item, 'opencode-cli', 'OpenCode'), /^Has a copy Central Knot didn’t put there\. It is left alone while the skill is off;/);
-    assert.equal(statusLine(row, item, box.tools), 'In Central Knot and OpenCode. On puts it in every tool. OpenCode has a copy Central Knot didn’t put there.');
-    assert.deepEqual(say.placeTag(fact!, item, box.tools), { text: 'in Central Knot and OpenCode', title: 'Central Knot keeps this skill and its versions. OpenCode has a copy Central Knot didn’t put there, left alone while the skill is off.' });
+    assert.match(say.harnessLine(row, item, 'opencode-cli', 'OpenCode'), /^Has a copy of its own\. It is left alone while the skill is off;/);
+    assert.equal(statusLine(row, item, box.tools), 'In Central Knot and OpenCode. On puts it in every tool. OpenCode has a copy of its own.');
+    assert.deepEqual(say.placeTag(fact!, item, box.tools), { text: 'in Central Knot and OpenCode', title: 'Central Knot keeps this skill and its versions. OpenCode has a copy of its own, left alone while the skill is off.' });
     assert.equal(switchLabel(row, item, box.tools), 'notes: off, in Central Knot and OpenCode. Click to put it in every tool; OpenCode has a copy of its own, which is kept as versions first.');
     // The Off click's result, from the row it was clicked on (matrix.ts turnOff): the copy OpenCode keeps there too.
     assert.equal(say.said.off('notes', [], box.tools, [], ownCopies(before.row, before.item, box.tools)),
-      'notes is off, but OpenCode has a copy Central Knot didn’t put there. Central Knot keeps it, and turning it on puts each folder back as it was.');
+      'notes is off, but OpenCode has a copy of its own. Central Knot keeps it, and turning it on puts each folder back as it was.');
   } finally { await box.cleanup(); }
 });
 

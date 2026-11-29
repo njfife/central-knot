@@ -499,7 +499,7 @@ export function statusLine(row: LibraryRow, item: LibraryItem | undefined, tools
   if (place === 'off') {
     const own = where('own-copy'), at = offPlace(row, item, tools, leftOut);
     const placePart = at === 'in Central Knot only' ? '' : `${sentence(at)}.`;
-    const ownSaid = own.length ? ` ${sentence(named(own, tools))} ${own.length === 1 ? 'has a copy' : 'have copies'} Central Knot didn’t put there.` : '';
+    const ownSaid = own.length ? ` ${sentence(named(own, tools))} ${own.length === 1 ? 'has a copy of its own' : 'have copies of their own'}.` : '';
     return [placePart, ...otherReadLines(row, tools), `${offOnWords(item, tools, false)}${ownSaid}`].filter(Boolean).join(' ');
   }
   return '';
@@ -643,7 +643,7 @@ export function sentences(words: RowWords) {
     if (other && has) {
       const is = harnessIs(row, item, tool);
       if (is === 'leaving' || is === 'edited') return `${other} So the ${copy} Central Knot put in its own folder is removed when sync runs; Central Knot keeps it.`;
-      if (is === 'own-copy') return `${other} It also has a ${copy} of its own, which Central Knot didn’t put there and leaves alone: it has it both ways.`;
+      if (is === 'own-copy') return `${other} It also has a ${copy} of its own, which Central Knot leaves alone: it has it both ways.`;
     }
     switch (harnessIs(row, item, tool)) {
       // The way is said as written: it may start with a tool's name ("OpenCode reads Claude Code’s copy…").
@@ -674,7 +674,7 @@ export function sentences(words: RowWords) {
       }
       case 'own-copy':
         if (!inLib) return 'Has it.';
-        return `Has a copy Central Knot didn’t put there. It is left alone while ${inLib.on ? 'this tool is kept out' : `the ${noun} is off`}; ${KEPT_FIRST}.`;
+        return `Has a copy of its own. It is left alone while ${inLib.on ? 'this tool is kept out' : `the ${noun} is off`}; ${KEPT_FIRST}.`;
       case 'kept-out': return `Kept out of this tool. Central Knot keeps its ${copy} for when you turn it on here.`;
       case 'none':
         if (!inLib) return canAdd(row) ? 'No copy. Adding it puts it here.' : 'No copy.';
@@ -695,7 +695,7 @@ export function sentences(words: RowWords) {
     const unseen = stillIn(row, item, [], tools);
     const through = onThrough(row, tools), own = ownNamed(row, item, tools, through);
     const none = [through.length ? `${andList(through.map(toolName))} ${through.length === 1 ? 'has' : 'have'} it on through its plugin: its switch there, in the opened row, turns that off.` : '',
-      own.length ? `${sentence(named(own, tools))} ${own.length === 1 ? 'has a copy' : 'have copies'} Central Knot didn’t put there, left alone while the ${noun} is off.` : ''].filter(Boolean).join(' ')
+      own.length ? `${sentence(named(own, tools))} ${own.length === 1 ? 'has a copy of its own' : 'have copies of their own'}, left alone while the ${noun} is off.` : ''].filter(Boolean).join(' ')
       || (switchedOffWords(row, tools)[0] ?? (leftOut.length ? `No tool it manages has it until you turn it on; ${andList(leftOut.map(toolName))}, left out, ${leftOut.length === 1 ? 'keeps whatever it has' : 'keep whatever they have'}.`
       : 'No tool has it until you turn it on.'));
     const owed = andList(removalOwed(row, tools).map(toolName));
@@ -728,7 +728,7 @@ export function sentences(words: RowWords) {
    */
   const said = {
     off(name: string, notIn: readonly string[], tools: readonly string[], leftOut: readonly string[] = [], own: readonly string[] = [], ways: readonly string[] = [], brief = false): string {
-      const left = notIn.length ? `, but still in ${named(notIn, tools)}` : own.length ? `, but ${named(own, tools)} ${own.length === 1 ? 'has a copy' : 'have copies'} Central Knot didn’t put there`
+      const left = notIn.length ? `, but still in ${named(notIn, tools)}` : own.length ? `, but ${named(own, tools)} ${own.length === 1 ? 'has a copy of its own' : 'have copies of their own'}`
         : ways.length ? '' : leftOut.length ? ': no tool Central Knot manages has it' : ': no tool has it';
       return [`${name} is off${left}.`, ...ways, ...(brief && notIn.length ? [] : [`Central Knot keeps it, and turning it on puts each ${copy} back as it was.`])].join(' ');
     },

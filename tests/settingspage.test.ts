@@ -611,8 +611,8 @@ test('Mixed-blocked real-file bulk Undo does not claim a blocked item went back 
     const bandText = textOf(band?.querySelector('.band-text'));
     const reasons = (band?.querySelectorAll('.band-reason') ?? []).map(textOf);
     assert.equal(bandText,
-      'alpha is out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Agents: writer (Claude Code): Could not write Claude Code’s copy.');
-    assert.deepEqual(reasons, ['Agents: writer (Claude Code): Could not write Claude Code’s copy.']);
+      'alpha is out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Agents: writer (Claude Code): Couldn’t put Claude Code’s own copy back: it keeps the copy it has.');
+    assert.deepEqual(reasons, ['Agents: writer (Claude Code): Couldn’t put Claude Code’s own copy back: it keeps the copy it has.']);
     assert.equal(bandText.match(/\bwriter\b/g)?.length, 1, 'blocked item is named once, with its tool and failure, and not in the success sentence');
     assert.deepEqual([textOf(findById(rendered, 'outcome-undo')), findById(rendered, 'outcome-undo')?.attrs.title],
       ['Restore all 2', 'Put alpha and writer back in Central Knot as they were']);
@@ -637,7 +637,7 @@ test('Mixed-blocked real-file bulk Undo does not claim a blocked item went back 
     await waitIdle();
     const onlyBand = findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'));
     assert.deepEqual([textOf(onlyBand?.querySelector('.band-text')), textOf(findById(rendered, 'outcome-undo'))],
-      ['Could not put every tool’s copy back. solo (Claude Code): Could not write Claude Code’s copy.', 'Restore']);
+      ['Could not put every tool’s copy back. solo (Claude Code): Couldn’t put Claude Code’s own copy back: it keeps the copy it has.', 'Restore']);
   } finally {
     await chmod(claudeAgentsDir, 0o755).catch(() => undefined);
     await chmod(claudeAgent, 0o644).catch(() => undefined);
@@ -1013,7 +1013,7 @@ test('Settings copy question cards have sibling file marks outside the choice bu
   assert.equal(findById(rendered, 'file-panel-settings'), undefined);
 });
 
-test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item and open first in the scroll; 12-item Undo has no mark', async () => {
+test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item and open in .bands under the band; 12-item Undo has no mark', async () => {
   const all = (node: unknown, match: (el: FakeNode) => boolean): FakeNode[] => (!node || typeof node !== 'object' ? []
     : [...(match(node as FakeNode) ? [node as FakeNode] : []), ...((node as FakeNode).children ?? []).flatMap(child => all(child, match))]);
   const live = (key: string) => ({ key, name: key, on: true, hash: `h-${key}`, except: [], versions: [], applied: {}, own: {} });
@@ -1024,7 +1024,7 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
     sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] },
     skills: { ...emptyKind(), items: [fact('notes')], library: { notes: live('notes') } },
   });
-  // Example 2a: Add on a removed item notes -> band marks notes and opens its current version first in #settings-scroll.
+  // Example 2a: Add on a removed item notes -> band marks notes and opens its current version in .bands under the band.
   state.outcome = { page: 'settings', items: ['notes'], rows: [{ kind: 'skills', key: 'notes' }], band: true,
     text: 'notes is in Central Knot now, and on in Claude Code and Codex.' };
   draw();
@@ -1036,10 +1036,12 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
   await new Promise(resolve => setImmediate(resolve));
   draw();
   const pageKids = () => rendered!.children.filter((child): child is FakeNode => !!child && typeof child === 'object');
-  const bandPanel = () => findById(rendered, 'file-panel-settings');
-  assert.deepEqual(pageKids().map(el => el.attrs.id ?? el.className), ['bands', 'file-panel-settings', 'settings-scroll']);
+  const bandsKids = () => findNode(rendered, el => el.classList.contains('bands'))?.children.filter((child): child is FakeNode => !!child && typeof child === 'object') ?? [];
+  const inBands = () => bandsKids().at(-1);
+  assert.deepEqual(pageKids().map(el => el.attrs.id ?? el.className), ['bands', 'settings-scroll']);
+  assert.deepEqual(bandsKids().map(el => el.attrs.id ?? (el.classList.contains('band-done') ? 'band-done' : el.className)), ['band-done', 'file-panel-settings']);
   assert.equal(findById(findById(rendered, 'settings-scroll'), 'file-panel-settings'), undefined);
-  assert.equal(textOf(findNode(bandPanel(), el => el.tag === 'pre')), 'notes@h-notes body.');
+  assert.equal(textOf(findNode(inBands(), el => el.tag === 'pre')), 'notes@h-notes body.');
   findById(rendered, 'outcome-dismiss')!.click();
   draw();
   assert.equal(findById(rendered, 'file-panel-settings'), undefined, 'closing the Settings band closes its panel');
@@ -1069,9 +1071,11 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
     keptMark.click();
     await new Promise(resolve => setImmediate(resolve));
     draw();
-    assert.deepEqual(pageKids().map(el => el.attrs.id ?? el.className), ['bands', 'file-panel-settings', 'settings-scroll']);
-    assert.deepEqual(all(bandPanel(), el => el.classList.contains('file-open-now')).map(textOf), ['out of Central Knot', 'last version kept']);
-    assert.equal(textOf(findNode(bandPanel(), el => el.tag === 'pre')), 'notes@h-notes body.');
+    assert.deepEqual(pageKids().map(el => el.attrs.id ?? el.className), ['bands', 'settings-scroll']);
+    assert.deepEqual(bandsKids().map(el => el.attrs.id ?? (el.classList.contains('band-done') ? 'band-done' : el.className)), ['band-done', 'file-panel-settings']);
+    assert.equal(findById(findById(rendered, 'settings-scroll'), 'file-panel-settings'), undefined);
+    assert.deepEqual(all(inBands(), el => el.classList.contains('file-open-now')).map(textOf), ['out of Central Knot', 'last version kept']);
+    assert.equal(textOf(findNode(inBands(), el => el.tag === 'pre')), 'notes@h-notes body.');
     // Restore puts notes back: old kept panel closes, Restore band gets live mark.
     findById(rendered, 'outcome-undo')!.click();
     for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));

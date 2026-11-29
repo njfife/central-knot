@@ -362,7 +362,11 @@ export function pagePlace(page: Page, options: Pick<PagePlace, 'foundAndPlugins'
   const { boxRoom, ...placeOptions } = options;
   if (boxRoom) boxRooms.set(panelId(page), boxRoom);
   const place: PagePlace = { page, ...placeOptions, view: {}, named: true, markOf: id => markId(id, place.occurrenceId),
-    reveal: () => requestAnimationFrame(() => document.getElementById(panelId(page))?.scrollIntoView({ block: 'nearest' })) };
+    reveal: () => requestAnimationFrame(() => {
+      // A direct child of .bands sits outside .scroll at the top of .page; scrollIntoView could only shift body (overflow: hidden) if a tall band overflows.
+      const el = document.getElementById(panelId(page));
+      if (el && !el.parentElement?.classList.contains('bands')) el.scrollIntoView({ block: 'nearest' });
+    }) };
   window.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.defaultPrevented && state.page === page && place.view.openFile) setFile(place, undefined, undefined, true);
   });
@@ -432,17 +436,33 @@ export function placePanel(place: PagePlace, shown: readonly (FileMark | undefin
   return { mark, panel };
 }
 /**
+ * Room for a panel drawn in `.bands` above a page's scroll: measures against `.page`, keeping the list in sight (at least
+ * three History rows at 860×560 when the band is short) while leaving at least 120 px for the panel itself.
+ * 232 px holds ~3 rows on History at 860×560; 0.48 keeps roughly half of taller windows for the list; 120 px is the box floor.
+ */
+function bandBoxRoom(box: HTMLElement): BoxRoom | undefined {
+  const panel = box.parentElement;
+  const page = panel?.parentElement?.classList.contains('bands') ? panel.parentElement.closest<HTMLElement>('.page') : null;
+  if (!page || !panel) return undefined;
+  const style = getComputedStyle(panel);
+  const after = (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+  const sides = page.getBoundingClientRect();
+  const avail = sides.bottom - box.getBoundingClientRect().top - after;
+  const reserve = Math.min(Math.max(232, Math.round(sides.height * 0.48)), Math.max(0, avail - 120));
+  return { scroller: page, padding: reserve + after };
+}
+/**
  * Sizes the open file's box to what its scroll container (the list, the dock, a page) leaves under it, at most what is left once
  * its row (a table's, just before it; a page's, .file-anchored; elsewhere, the top of what scrolls) is at the container's top,
- * never under eight lines of its last block's text (an agent's definition: its prompt), and one with no text (a sentence:
- * Reading…, a version no longer kept, a file that couldn't be read) never under its own height. It is measured before the page
- * puts its scroll back (renderer.ts renderWindow), so where it is then may not be where it is drawn. A place's reveal
- * (FilePlace) brings it into view.
+ * never under eight lines of its last block's text (an agent's definition: its prompt; a custom BoxRoom or bandBoxRoom can cap
+ * below that), and one with no text (a sentence: Reading…, a version no longer kept, a file that couldn't be read) never under
+ * its own height. It is measured before the page puts its scroll back (renderer.ts renderWindow), so where it is then may not be
+ * where it is drawn. A place's reveal (FilePlace) brings it into view.
  */
-function settleFileBox(): void {
+export function settleFileBox(): void {
   const box = document.querySelector<HTMLElement>('.file-open-box');
   if (!box) return;
-  const custom = box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined;
+  const custom = (box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined) ?? bandBoxRoom(box);
   const scroller = custom?.scroller ?? box.closest<HTMLElement>('#notices-card, .scroll, .page');
   if (!scroller) return;
   const inNotices = !custom && scroller.id === 'notices-card';

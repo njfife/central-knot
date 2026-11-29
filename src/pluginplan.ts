@@ -334,9 +334,10 @@ export function undoTitle(back: PluginOp[], { plugin, updated = false }: { plugi
 
 /**
  * What an Undo did not get to: ops it was given that did not succeed (it stopped before them, or they failed). One that
- * found nothing left to do ("wasn't installed") is done, so "Undo the rest" never offers it again.
+ * found nothing left to do ("wasn't installed"), or a held `items-back` (already undone, its tool keeping the copy it has),
+ * is settled so "Undo the rest" never offers it again.
  */
-export const notUndone = (ops: PluginOp[], done: PluginDone[]): PluginOp[] => ops.filter(op => !done.some(entry => succeeded(entry.report) && opKey(entry) === opKey(op)));
+export const notUndone = (ops: PluginOp[], done: PluginDone[]): PluginOp[] => ops.filter(op => !done.some(entry => (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey(op)));
 
 /** Whether a plugin run is an uninstall or an uninstall's Undo: shown in the header even without Undo, its sentence allowed to wrap while reload details stay behind its disclosure. */
 export const consequentialRun = (last: LastRun | undefined): boolean => !!last && last.done.some(step =>

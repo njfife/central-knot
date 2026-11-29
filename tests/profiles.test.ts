@@ -1758,7 +1758,7 @@ test('The plugin in Claude Code and Codex, his triage in Codex, both turned off 
     await result(await made('Quiet', ['skill:keep', kitId('skill', 'sort')]));
     assert.match((await text(box, '.codex/config.toml'))!, /name = "kit:triage"\nenabled = false/);
     assert.deepEqual((await triageRow(box)).tag, { text: 'in Central Knot, Claude Code and Codex', title: 'Central Knot keeps this skill and its versions. '
-      + 'Claude Code has it on through its plugin: its switch there, in the opened row, turns that off. Codex has a copy Central Knot didn’t put there, left alone while the skill is off.' });
+      + 'Claude Code has it on through its plugin: its switch there, in the opened row, turns that off. Codex has a copy of its own, left alone while the skill is off.' });
   } finally { await box.cleanup(); }
 });
 

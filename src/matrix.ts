@@ -50,7 +50,7 @@ import { addLabel, asksWhichCopy, canAdd, copiesDiffer, waitsForSync, fromSource
 import { libraryPages, type LibraryPage } from './librarypages.ts';
 import { versionList, type VersionText } from './versionlist.ts';
 import { itemKey, listed, type Version } from './library.ts';
-import { fileButton, filePanel, itemFile, keepOpenFile, setFile, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
+import { fileButton, filePanel, itemFile, keepOpenFile, setFile, settleFileBox, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
 import { keptBack } from './clickplan.ts';
 import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, PluginItemNotice, PluginTextView, SearchHit, SyncGate, SyncNotice } from './types.ts';
 import type { HarnessId, InstalledPlugin, PartKind, TakenInNotice, UsageReading } from './types.ts';
@@ -1251,7 +1251,11 @@ export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTML
   const disclosure = fold({
     id: 'outcome-reloads-fold', toggleId: 'outcome-reloads-toggle',
     label: `Reload steps (${advice.items.length})`, open: reloadFoldOpen === owner,
-    onToggle: open => { reloadFoldOpen = open ? owner : undefined; }, bodyClass: 'reload-fold-body',
+    onToggle: open => {
+      reloadFoldOpen = open ? owner : undefined;
+      settleFileBox();
+    },
+    bodyClass: 'reload-fold-body',
   }, list);
   disclosure.className = 'fold reload-fold';
   return disclosure;
