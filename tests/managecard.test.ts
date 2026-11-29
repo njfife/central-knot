@@ -10,10 +10,12 @@ import { findById, findNode, installDom, textOf, type FakeNode } from './domstub
 let rendered: FakeNode | undefined;
 /** What the page asked main, in order; and what main answers next. */
 const asked: unknown[][] = [];
-const answers: { read?: unknown; manage?: unknown } = {};
-installDom({
+const answers: { read?: unknown; manage?: unknown; copy?: unknown } = {};
+const { dispatch } = installDom({
   whatJoiningDoes: async (...args: unknown[]) => { asked.push(['read', ...args]); return answers.read; },
   manageTool: async (...args: unknown[]) => { asked.push(['manage', ...args]); return answers.manage; },
+  joiningFile: async (...args: unknown[]) => { asked.push(['copy', ...args]); return answers.copy; },
+  skillVersionFile: async (...args: unknown[]) => { asked.push(['stored', ...args]); return { files: ['SKILL.md'], text: 'Central Knot’s standup.' }; },
 }, { byId: id => findById(rendered, id) ?? null });
 
 const { rerender, setRenderer, state: app } = await import('../src/app.ts');
@@ -208,4 +210,49 @@ test('A single named library item gets a file mark opening Central Knot’s pane
   assert.deepEqual(splitAt(removeText, findById(removeText, 'file-skills-standup')!), [
     'Saves Codex’s copy of standup as a version, then removes it: standup', ' is off.',
   ]);
+});
+
+test('Codex’s copy and Central Knot’s version each open in one click under the card, in one panel; Escape, Cancel and Manage Codex close it, and a copy not read says so', async () => {
+  open();
+  const held = { versions: [], except: [], applied: {}, own: {} };
+  app.home!.skills = { ...app.home!.skills, items: [{ key: 'standup', name: 'standup', on: true, copies: {}, except: [] }],
+    library: { standup: { key: 'standup', name: 'standup', on: true, hash: 'h1', ...held } } } as unknown as HomeView['skills'];
+  const there = (does: JoinItem['does'], saves = 0): JoinItem => ({ ...item('standup', does, saves), present: true });
+  const ask = async (one: JoinItem) => { answers.read = { counts: counts({ written: one.does === 'write' ? 1 : 0, kept: one.saves, changing: [one] }), plugins: false }; await press('manage-codex-cli'); };
+  const copy = 'file-left-out-skills-standup-codex-cli', version = 'file-skills-standup';
+  /** The open panel's header after the name, and its foot's path or what it says instead of a text. */
+  const panel = () => { const box = findById(rendered, 'file-panel-harnesses'), said = box?.querySelector('.file-open-state');
+    return box && [...box.querySelectorAll('.file-open-now').map(textOf), said ? textOf(said) : box.querySelector('.path-text')?.attrs.title]; };
+  const marks = (...ids: string[]) => ids.map(id => [findById(rendered, id)?.attrs['aria-label'], findById(rendered, id)?.attrs['aria-pressed']]);
+  answers.copy = { files: ['SKILL.md'], directory: '/home/.codex/skills/standup', text: 'Codex’s own standup.' };
+  await ask(there('write', 1));
+  assert.deepEqual([question(), marks(copy, version)], ['Saves Codex’s copy of standup as a version, then replaces it in Codex with Central Knot’s version.',
+    [['Open Codex’s copy of standup', 'false'], ['Open Central Knot’s version of standup', 'false']]]);
+  await press(copy);
+  assert.deepEqual([asked.at(-1), panel(), marks(copy, version).map(mark => mark[1])], [['copy', 'codex-cli', '/home', 'skill', 'standup', 'SKILL.md'], ['Codex’s copy', '/home/.codex/skills/standup/SKILL.md'], ['true', 'false']]);
+  assert.match(textOf(findById(rendered, 'file-panel-harnesses')!), /standup.*Codex’s own standup\./);
+  await press(version);
+  assert.deepEqual([asked.at(-1), panel()?.[0], marks(copy, version).map(mark => mark[1])], [['stored', 'standup', 'h1', 'SKILL.md'], 'Central Knot’s version', ['false', 'true']], 'the other mark switches the one panel');
+  await press(version);
+  assert.equal(panel(), undefined, 'the open mark, pressed again, closes it');
+  await press(copy);
+  const escape = { key: 'Escape', defaultPrevented: false, preventDefault() { escape.defaultPrevented = true; } };
+  dispatch('keydown', escape);
+  assert.deepEqual([panel(), question() !== undefined, findById(rendered, copy)!.focused], [undefined, true, 1], 'Escape closes the panel first, its mark focused');
+  answers.copy = null;
+  await press(copy);
+  assert.deepEqual(panel(), ['Codex’s copy', 'Its file couldn’t be read.'], 'a copy gone or out of its folders: no other copy instead');
+  await press('manage-codex-cli-cancel');
+  await ask(there('write', 1));
+  assert.equal(panel(), undefined, 'Cancel let it go');
+  await press(copy);
+  answers.manage = { changed: counts({ written: 1, changing: [there('write')] }), view: null, did: [] };
+  await press('manage-codex-cli-confirm');
+  assert.deepEqual([question(), panel()], ['Changed since this was read; nothing was written. Writes Central Knot’s standup over Codex’s copy.', undefined], 'Manage Codex let it go; asked again, fresh');
+  const said = async (one: JoinItem) => { await ask(one); const text = findById(rendered, 'manage-codex-cli-text')!; return [question(), [copy, version].filter(id => findById(text, id))]; };
+  assert.deepEqual([await said(there('keep', 1)), await said(there('remove')), await said(item('standup', 'write'))], [
+    ['Saves Codex’s copy of standup as a version.', [copy]],
+    ['Removes Codex’s copy of standup: standup is off.', [copy, version]],
+    ['Writes Central Knot’s standup in Codex.', [version]],
+  ], 'the copy’s mark wherever Codex has one; a first write has none');
 });

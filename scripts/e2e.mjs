@@ -1794,7 +1794,7 @@ async function manageFlow() {
   same('first managed card after an unmanaged one carries the one Managed (?), and the left-out card carries its own (?)',
     await a.run(`[...document.querySelectorAll('.harness-manage .info-mark')].map(el => [el.id, el.closest('.harness-manage')?.querySelector('[role="switch"]')?.id, document.getElementById(el.id + '-card')?.textContent ?? ''])`),
     [
-      ['manage-claude-cli-info', 'manage-claude-cli', 'Central Knot doesn’t read or write Claude Code while it’s left out, so its copies and every item stay as they are. Its switch asks before managing it again.'],
+      ['manage-claude-cli-info', 'manage-claude-cli', 'Central Knot leaves Claude Code out of sync. Its switch asks before managing it again.'],
       ['manage-info', 'manage-copilot-cli', 'Turning a tool off keeps its copies. Central Knot stops writing to it until you turn it on again.'],
     ]);
   await manageAgain(a, 'claude-cli');
@@ -1807,7 +1807,7 @@ async function manageFlow() {
   const card = await a.text('#harness-card-codex-cli');
   check('its card says Not managed without repeating Left out, puts its explanation behind Not managed (?), opens nothing, and never says Not found or Install',
     card.includes('Not managed') && !card.includes('Left out') && !(await a.exists('#harness-card-codex-cli .harness-card-next'))
-    && (await a.text('#manage-codex-cli-info-card')) === 'Central Knot doesn’t read or write Codex while it’s left out, so its copies and every item stay as they are. Its switch asks before managing it again.'
+    && (await a.text('#manage-codex-cli-info-card')) === 'Central Knot leaves Codex out of sync. Its switch asks before managing it again.'
     && !/Not found|Install/.test(card) && !(await a.exists('#harness-codex-cli')), card);
   same('its card says nothing of what turning it on would do until the switch is pressed', await a.exists('#manage-codex-cli-text'), false);
   await shotAt(a, 'harnesses-left-out-860-light', SMALLEST, 'light');
@@ -1920,7 +1920,7 @@ async function manageFlow() {
       const panel = getComputedStyle(document.querySelector('#file-panel-harnesses > .file-open-box'));
       const lh = parseFloat(getComputedStyle(document.getElementById('manage-codex-cli-text')).lineHeight);
       const mark = document.getElementById('file-skills-standup'), ms = getComputedStyle(mark);
-      return [codex.includes('3px 0px 0px'), codex !== claude, panel.borderLeftWidth === '3px', panel.borderLeftColor !== panel.borderRightColor, lh >= Math.round(mark.getBoundingClientRect().height) + 2, parseFloat(ms.marginRight) >= 2];
+      return [codex.includes('3px 0px 0px'), codex !== claude, panel.borderLeftWidth === '3px', panel.borderLeftColor !== panel.borderRightColor, lh >= Math.round(mark.getBoundingClientRect().height) + 2, parseFloat(ms.marginLeft) >= 2 && parseFloat(ms.marginRight) <= 1];
     })()`), [true, true, true, true, true, true]);
   const open860 = await gridMetrics(a, ...SMALLEST);
   same('with the panel open at 860, nothing is cut off and card geometry stays unchanged', [open860.rects, await a.run(CUT_OFF)], [before860.rects, []]);
@@ -1931,6 +1931,21 @@ async function manageFlow() {
   const open1728 = await gridMetrics(a, 1728, 1117);
   same('with the panel open at 1728, nothing is cut off and card geometry stays unchanged', [open1728.rects, await a.run(CUT_OFF)], [before1728.rects, []]);
   await shotAt(a, 'question-panel-1728-light', [1728, 1117], 'light');
+  // Codex's own copy is one click from its name in the question, in the same panel; Central Knot's version's mark switches it.
+  const shownNow = () => a.run(`(() => { const box = document.getElementById('file-panel-harnesses');
+    return [box?.querySelector('.file-open-item')?.textContent, [...box?.querySelectorAll('.file-open-now') ?? []].map(el => el.textContent),
+      ...['file-left-out-skills-standup-codex-cli', 'file-skills-standup'].map(id => document.getElementById(id)?.getAttribute('aria-pressed'))]; })()`);
+  await sizeTo(a, ...SMALLEST);
+  await a.click('#file-left-out-skills-standup-codex-cli');
+  await waitHistory(a, () => a.run(`/Edited in Codex while it was left out/.test(document.querySelector('#file-panel-harnesses pre.content')?.textContent ?? '')`));
+  same('Codex’s copy’s mark opens Codex’s own text in the one panel, headed standup · Codex’s copy, nothing cut off at 860', [await shownNow(), await a.run(CUT_OFF)], [['standup', ['Codex’s copy'], 'true', 'false'], []]);
+  await shotAt(a, 'h4-codex-copy-860-light', SMALLEST, 'light');
+  await shotAt(a, 'h4-codex-copy-1316-dark', [1316, 819], 'dark');
+  await a.click('#file-skills-standup');
+  await waitHistory(a, () => a.run(`/Read the commits/.test(document.querySelector('#file-panel-harnesses pre.content')?.textContent ?? '')`));
+  same('Central Knot’s version’s mark switches that panel to Central Knot’s text', [await shownNow(), await a.run(`document.querySelector('#file-panel-harnesses pre.content').textContent.includes('Edited in Codex')`)],
+    [['standup', ['Central Knot’s version'], 'false', 'true'], false]);
+  await shotAt(a, 'h4-ck-version-1316-dark', [1316, 819], 'dark');
   await fullSize(a);
   await a.press('Escape');
   same('first Escape closes only the file panel and returns focus to its mark', [await a.exists('#file-panel-harnesses'), await a.exists('#manage-codex-cli-text'), await a.run(`document.activeElement?.id`)], [false, true, 'file-skills-standup']);
@@ -1938,6 +1953,12 @@ async function manageFlow() {
   same('second Escape closes the question and returns focus to the switch', [await a.exists('#manage-codex-cli-text'), await a.run(`document.activeElement?.id`)], [false, 'manage-codex-cli']);
   await a.click('#manage-codex-cli');
   await asking();
+  await a.click('#file-left-out-skills-standup-codex-cli');
+  await waitHistory(a, () => a.exists('#file-panel-harnesses'));
+  await a.click('#manage-codex-cli-cancel');
+  await a.click('#manage-codex-cli');
+  await asking();
+  same('Cancel lets Codex’s open copy go: asked again, the question opens with no panel', await a.exists('#file-panel-harnesses'), false);
   await a.click('#manage-codex-cli-confirm');
   same('turned on again, the band names what the pass did there, in the question’s words', await a.text('.band-done .band-text'),
     'Central Knot manages Codex now: Codex’s copy of standup is saved as a version (History can restore it), and Central Knot’s is written over it. Each change there is in History.');

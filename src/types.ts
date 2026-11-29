@@ -163,6 +163,8 @@ export interface DesktopApi {
    * or turned.
    */
   whatJoiningDoes(tool: HarnessId, home: string): Promise<{ counts: JoinCounts; plugins: boolean } | { failed: string }>;
+  /** A left-out tool's own copy of an item its question names (toolchoice.ts joiningFile): a skill's `file` (SKILL.md when none), an agent's or a server's one file. */
+  joiningFile(tool: HarnessId, home: string, kind: PartKind, key: string, file?: string): Promise<FileRead | null>;
   /** The Overview's line that `tool` came under management in `home` (arrivals.ts), closed for good. */
   dismissArrival(tool: HarnessId, home: string): Promise<void>;
   /** Replace: the build the held screen names, its bundle at `path`, quit and moved to the Trash (main.ts builds:replace, otherbuilds.ts removeBuild). */
@@ -474,9 +476,10 @@ export interface JoinCounts { written: number; kept: number; removed: number; fo
 /**
  * One item managing a tool again changes, from its own plan (librarypass.ts joinCounts): its kind, key and name; what the pass
  * does there (writes Central Knot's version, removes a copy of an item that is off, only saves its copy, or takes a found item
- * in by Synchronize everything); and how many copies there it saves as versions first.
+ * in by Synchronize everything); how many copies there it saves as versions first; and `present` where the tool has a copy of
+ * it now, which its question opens (a write that saves none can still be over one Central Knot keeps already).
  */
-export interface JoinItem { kind: ItemKind; key: string; name: string; does: 'write' | 'remove' | 'keep' | 'take'; saves: number }
+export interface JoinItem { kind: ItemKind; key: string; name: string; does: 'write' | 'remove' | 'keep' | 'take'; saves: number; present?: true }
 
 /**
  * One click on an item, as the page and History send it to any kind's engine, and as the library's pass takes it. `on` and

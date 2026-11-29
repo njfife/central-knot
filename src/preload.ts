@@ -55,6 +55,7 @@ const api: DesktopApi = {
   setSyncEverything: (on, home, answering) => ipcRenderer.invoke('sync:everything', on, home, answering),
   manageTool: (tool, on, resume, home, expected) => ipcRenderer.invoke('tools:manage', tool, on, resume, home, expected),
   whatJoiningDoes: (tool, home) => ipcRenderer.invoke('tools:joining', tool, home),
+  joiningFile: (tool, home, kind, key, file) => ipcRenderer.invoke('tools:joining-file', tool, home, kind, key, file),
   dismissArrival: (tool, home) => ipcRenderer.invoke('tools:dismiss-arrival', tool, home),
   replaceOtherBuild: (path, build) => ipcRenderer.invoke('builds:replace', path, build),
   quitOtherBuild: build => ipcRenderer.invoke('builds:quit', build),

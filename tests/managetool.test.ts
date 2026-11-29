@@ -21,7 +21,7 @@ import { applyServers, serversView } from '../src/servers.ts';
 import { setSyncEverything } from '../src/everything.ts';
 import { managedNow, readRecord, syncGate, type ShareContext } from '../src/share.ts';
 import { applySkills, clearSwitch, restoreSkill, skillsView, takeOver } from '../src/skills.ts';
-import { chooseTools, manageRefused, sameJoin, whatJoiningDoes } from '../src/toolchoice.ts';
+import { chooseTools, joiningFile, manageRefused, sameJoin, whatJoiningDoes } from '../src/toolchoice.ts';
 import type { Change, HarnessId, JoinCounts, PassResult } from '../src/types.ts';
 import { connectRepo, pullRepo, pushRepo } from '../src/gitrepo.ts';
 import { applySkillsIn, seedServerAndAgent, skill, skillText as repoSkill, world } from './gitrepo-world.ts';
@@ -632,3 +632,54 @@ test('manageRefused refuses a Manage click that would change nothing (already so
   } finally { await b.cleanup(); }
 });
 
+
+test('Each item its question names says whether the tool left out has a copy of it now: one already kept is written over, saving nothing; none is a first write', async () => {
+  const b = await box();
+  try {
+    await b.turnOn();
+    await chooseTools(b.context, 'codex-cli', false);
+    await writeFile(join(b.home, '.claude/skills/notes/SKILL.md'), skillText('Edited in Claude Code.'));
+    await b.pass();
+    const notes = async () => (await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false)).changing.find(item => item.key === 'notes');
+    assert.deepEqual(await notes(), { kind: 'skill', key: 'notes', name: 'notes', does: 'write', saves: 0, present: true }, 'Codex holds the version before the edit, kept already');
+    await rm(join(b.home, '.codex/skills/notes'), { recursive: true });
+    assert.deepEqual(await notes(), { kind: 'skill', key: 'notes', name: 'notes', does: 'write', saves: 0 }, 'no copy there: a first write');
+  } finally { await b.cleanup(); }
+});
+
+test('A tool left out shows its own copy of an item its question names, read only: a skill’s listed files, an agent’s file, a server’s entry, nothing outside its own folders', async () => {
+  const b = await box();
+  try {
+    await b.turnOn();
+    await chooseTools(b.context, 'codex-cli', false);
+    await writeFile(join(b.home, CODEX.skill), skillText('Codex’s own notes.'));
+    await writeFile(join(b.home, '.codex/skills/notes/extra.md'), 'Extra.\n');
+    // A link from Codex's skills and agents folders to a folder outside them, and a skill in both of Codex's skill roots.
+    await mkdir(join(b.base, 'outside/away'), { recursive: true });
+    await writeFile(join(b.base, 'outside/away/SKILL.md'), '---\nname: away\ndescription: Away.\n---\n\nOutside.\n');
+    await writeFile(join(b.base, 'outside/spy.toml'), codexAgentText('Outside.'));
+    await symlink(join(b.base, 'outside/away'), join(b.home, '.codex/skills/away'));
+    await symlink(join(b.base, 'outside/spy.toml'), join(b.home, '.codex/agents/spy.toml'));
+    for (const root of ['.codex/skills/twice', '.agents/skills/twice']) {
+      await mkdir(join(b.home, root), { recursive: true });
+      await writeFile(join(b.home, root, 'SKILL.md'), '---\nname: twice\ndescription: Twice.\n---\n\nTwice.\n');
+    }
+    const snapshots = await b.context.read(), before = await b.toolFiles();
+    const file = (tool: HarnessId, kind: unknown, key: unknown, name?: unknown, home: unknown = b.home) => joiningFile(b.context, snapshots, home, tool, kind, key, name);
+    const skill = await file('codex-cli', 'skill', 'notes');
+    assert.deepEqual([skill?.text, skill?.files, skill?.directory], [skillText('Codex’s own notes.'), ['SKILL.md', 'extra.md'], join(b.home, '.codex/skills/notes')], 'SKILL.md first, with its folder');
+    assert.equal((await file('codex-cli', 'skill', 'notes', 'extra.md'))?.text, 'Extra.\n', 'another file, by the name its tabs list');
+    const agent = await file('codex-cli', 'agent', 'reviewer'), entry = await file('codex-cli', 'mcp', 'docs');
+    assert.deepEqual([agent?.text, agent?.files, entry?.files, entry?.directory], [codexAgentText('Review code.'), ['reviewer.toml'], ['config.toml'], join(b.home, '.codex')]);
+    assert.match(entry?.blocks?.join('\n') ?? '', /docs-server/, 'Codex’s entry, in its blocks');
+    assert.deepEqual(await Promise.all([
+      file('codex-cli', 'skill', 'notes', undefined, '/another/home'), file('claude-cli', 'skill', 'notes'), file('pi-cli', 'skill', 'notes'),
+      file('codex-cli', 'skill', 'notes', '../../../.claude/skills/notes/SKILL.md'), file('codex-cli', 'skill', 'notes', join(b.home, CODEX.skill)),
+      file('codex-cli', 'agent', 'reviewer', 'reviewer.toml'), file('codex-cli', 'mcp', 'docs', 'config.toml'), file('codex-cli', 'plugin', 'notes'), file('codex-cli', 'skill', ''),
+      file('codex-cli', 'skill', 'away'), file('codex-cli', 'agent', 'spy'), file('codex-cli', 'skill', 'twice'),
+    ]), Array(12).fill(undefined), 'another home; a managed or absent tool; a path out of the folder; a file named for an agent or a server; no such kind or key; a link out of its folders; two copies');
+    await chooseTools(b.context, 'codex-cli', true);
+    assert.equal(await file('codex-cli', 'skill', 'notes'), undefined, 'managed again, it is no longer read here');
+    assert.deepEqual((await b.toolFiles()).sha256, before.sha256, 'nothing written in any tool');
+  } finally { await b.cleanup(); }
+});
