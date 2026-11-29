@@ -18,7 +18,6 @@ export interface FakeNode {
   textContent: string;
   setAttribute: (key: string, value: string) => void;
   hasAttribute: (key: string) => boolean;
-  getAttribute: (key: string) => string | null;
   addEventListener: () => void;
   replaceChildren: (...kids: unknown[]) => void;
   append: (...kids: unknown[]) => void;
@@ -102,9 +101,6 @@ export const makeElement = (tag = 'div'): FakeNode => {
     },
     hasAttribute(key: string) {
       return key in this.attrs;
-    },
-    getAttribute(key: string) {
-      return this.attrs[key] ?? null;
     },
     addEventListener() {},
     replaceChildren(...kids: unknown[]) {

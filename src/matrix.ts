@@ -952,10 +952,10 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
     if (!said) return null;
     return group === latest ? h('span.version-meta.version-latest', {}, `${said} · ${newest}`) : h('span.version-meta', {}, said);
   };
-  // A card's mark, pinned to its tool's copy, says in a word after its glyph what a press does: Open, or Close while that copy is
-  // open in the question (its aria-pressed). Its hover and accessible name stay the mark's own ("Open Codex’s copy …").
+  // A card's mark, pinned to its tool's copy, says Open after its glyph, the first word of its hover and accessible name ("Open
+  // Codex’s copy …"). It is a toggle: pressed (its copy open in the question) it keeps the word, its fill and edge saying so.
   const worded = (mark: HTMLElement | null | undefined) => {
-    mark?.append(h('span.row-file-word', {}, mark.getAttribute('aria-pressed') === 'true' ? 'Close' : 'Open'));
+    mark?.append(h('span.row-file-word', {}, 'Open'));
     return mark ?? null;
   };
   const cardMark = (tool: Tool) => {

@@ -952,9 +952,12 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .compare-choice { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; border-bottom: 1px solid var(--line); }
 .compare-choice:last-child { border-bottom: 0; }
 .compare-choice > .row-file-btn { grid-column: mark; justify-self: start; margin: calc(var(--row-top) - 3px) 10px 0 10px; }
-/* Its word (matrix.ts cardMark: Open, or Close while its copy is open) follows the glyph, as high as the mark alone; icon-only in a narrow list. */
+/* Its word (matrix.ts cardMark: Open) follows the glyph, as high as the mark alone; in a narrow list the word goes, the mark square again. */
 .compare-choice > .row-file-btn:has(.row-file-word) { width: auto; grid-auto-flow: column; gap: 4px; padding: 0 7px 0 5px; font: 500 11.5px/1 var(--sans); }
-@container compare (width < 560px) { .row-file-word { display: none; } }
+@container compare (width < 560px) {
+  .row-file-word { display: none; }
+  .compare-choice > .row-file-btn:has(.row-file-word) { width: 22px; padding: 0; }
+}
 .compare-choice > .version { grid-column: who / -1; column-gap: 20px; padding-left: 0; border-bottom: 0; }
 .text-action.compare-read { grid-area: read; justify-self: start; margin: 8px 0 0 -6px; font-size: 12.5px; }
 .compare-block > .details-file-only { grid-area: copies; min-width: 0; margin-top: 8px; }

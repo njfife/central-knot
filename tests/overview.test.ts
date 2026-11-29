@@ -191,16 +191,17 @@ test('Choose copies on the Overview: the walkthrough takes the line’s place, a
   assert.deepEqual([band(), findById(rendered, 'setup-choosing'), focused()], [undefined, undefined, 'nav-overview']);
 }));
 
-test('Choose copies on the Overview: a card’s mark says in a word what a press does, Open, then Close while its copy is open in the question, and Open once it is closed', () => onCopies(async () => {
+test('Choose copies on the Overview: a card’s mark says Open, the first word of its accessible name, while its copy is shut and while it is open in the question (pressed)', () => onCopies(async () => {
   press('setup-choose');
-  const mark = () => findById(band(), 'file-skills-review-walk-codex-cli');
-  assert.deepEqual([textOf(mark()), mark()?.attrs['aria-pressed']], ['Open', 'false']);
-  mark()!.click();
+  const mark = () => findById(band(), 'file-skills-review-walk-codex-cli')!;
+  const says = () => [textOf(mark()), mark().attrs['aria-label'], mark().attrs['aria-pressed']];
+  assert.deepEqual(says(), ['Open', 'Open Codex’s copy of review', 'false']);
+  mark().click();
   await settle();
-  assert.deepEqual([textOf(mark()), mark()?.attrs['aria-pressed']], ['Close', 'true']);
-  mark()!.click();
+  assert.deepEqual(says(), ['Open', 'Open Codex’s copy of review', 'true']);
+  mark().click();
   await settle();
-  assert.deepEqual([textOf(mark()), mark()?.attrs['aria-pressed']], ['Open', 'false']);
+  assert.deepEqual(says(), ['Open', 'Open Codex’s copy of review', 'false']);
 }));
 
 test('Choose copies, Skip, then the last chosen: the walk ends, the line counts the skipped item, and its Choose copies has the focus', () => onCopies(async () => {
