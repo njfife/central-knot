@@ -312,3 +312,89 @@ test('Marks cover own items, folded plugin skills, Pi-linked copies, and plugin 
     });
   } finally { setRenderer(() => {}); }
 });
+
+const visibleText = (node: unknown): string => (!node ? '' : typeof node === 'string' ? node
+  : (node as FakeNode).classList?.contains('info-card') ? '' : ((node as FakeNode).children ?? []).map(visibleText).join(''));
+
+test('Claude Code whole-plugin band is hidden when nothing turns there, and shows active turns with the rule behind (?)', async () => {
+  const { profileState } = await import('../src/app.ts');
+  const base = homeWith([['claude-cli', {}]]);
+  const skills = { ...base.skills, library: { notes: { ...newItem('notes', 'notes'), on: true } } };
+  app.home = { ...base, skills, profiles: { profiles: [
+    { id: 'in-use', name: 'In use', items: ['skill:notes', triage], switchesPluginItems: true },
+    { id: 'empty', name: 'Empty', items: [], switchesPluginItems: true },
+    { id: 'turns', name: 'Turns', items: ['skill:notes'], switchesPluginItems: true },
+  ], plugins: [] } } as unknown as HomeView;
+  for (const id of ['in-use', 'empty']) {
+    profileState.open = id;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'profile-claude'), undefined, `${id}: hidden when turns.length === 0`);
+  }
+  profileState.open = 'turns';
+  rendered = profilesPage() as unknown as FakeNode;
+  const band = findById(rendered, 'profile-claude');
+  assert.ok(band, 'shown when switching turns a plugin in Claude Code');
+  assert.equal(textOf(findNode(band, el => el.tag === 'strong')), 'Switching turns, in Claude Code:');
+  assert.equal(visibleText(band).includes('Claude Code takes a plugin whole'), false, 'rule stays out of standing text');
+  assert.ok(findById(rendered, 'profile-claude-info'), '(?) mark rendered beside heading');
+  assert.equal(textOf(findById(rendered, 'profile-claude-info-card')),
+    'Claude Code takes a plugin whole: it is on there while any of its items is ticked, and off while none is.');
+  assert.deepEqual(all(band, el => el.tag === 'li').map(textOf),
+    ['alpha off, with its 1 skill and everything else it brings there']);
+});
+
+test('Shared-name clash shows a compact inline note with full explanation and remedy behind (?)', async () => {
+  const { profileState } = await import('../src/app.ts');
+  const makeHome = (serversOff: string[] = []): HomeView => {
+    const tools: HarnessId[] = ['copilot-cli'];
+    const empty = { tools, items: [], library: {}, gate: { state: 'ready' }, notices: [] };
+    return {
+      home: '/home', label: 'Home', mode: 'fixture',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: empty, agents: empty,
+      mcp: { ...empty, items: [{ key: 'issues', name: 'issues', on: true, copies: {}, except: [] }], library: { issues: { ...newItem('issues', 'issues'), on: true } } },
+      pluginItems: [
+        { tool: 'copilot-cli', plugin: 'alpha', marketName: 'team', source: '/market', listed: true, serversOff,
+          items: [{ kind: 'mcp', name: 'issues', description: '' }, { kind: 'mcp', name: 'shared', description: '' }] },
+        { tool: 'copilot-cli', plugin: 'beta', marketName: 'team', source: '/market', listed: true,
+          items: [{ kind: 'mcp', name: 'shared', description: '' }] },
+      ],
+      profiles: { profiles: [{ id: 'mine', name: 'Mine', items: ['mcp:issues', 'plugin:mcp:beta@team/shared'], switchesPluginItems: true }], plugins: [] },
+    } as unknown as HomeView;
+  };
+  const issuesId = 'plugin:mcp:alpha@team/issues', sharedId = 'plugin:mcp:alpha@team/shared';
+  const noteOf = (id: string) => findNode(findNode(rendered, el => el.dataset?.item === id), el => el.classList.contains('pf-note'));
+  profileState.open = 'mine';
+  app.home = makeHome([]);
+  rendered = profilesPage() as unknown as FakeNode;
+  const ownNote = noteOf(issuesId);
+  assert.equal(visibleText(ownNote), 'Stays on in Copilot CLI · same name');
+  assert.equal(ownNote?.attrs.title, undefined, 'remedy moves out of native title into (?) card');
+  assert.equal(textOf(findById(rendered, `pf-same-${issuesId}-copilot-cli-card`)),
+    'Copilot CLI runs the plugin’s “issues” instead of yours (same name). To use yours there, rename one of the two or turn the plugin off in Copilot CLI.');
+  const pluginNote = noteOf(sharedId);
+  assert.equal(visibleText(pluginNote), 'Stays on in Copilot CLI · same name');
+  assert.equal(textOf(findById(rendered, `pf-same-${sharedId}-copilot-cli-card`)),
+    'beta shares the name “shared” in Copilot CLI.');
+  app.home = makeHome(['issues']);
+  rendered = profilesPage() as unknown as FakeNode;
+  assert.equal(visibleText(noteOf(issuesId)), 'Turns on in Copilot CLI · same name');
+  assert.equal(textOf(findById(rendered, `pf-same-${issuesId}-copilot-cli-card`)),
+    'Copilot CLI runs the plugin’s “issues” instead of yours (same name). To use yours there, rename one of the two or turn the plugin off in Copilot CLI.');
+});
+
+test('A section head with a tool lacking per-item plugin switches puts its explanation behind (?) instead of a standing row', async () => {
+  const { profileState } = await import('../src/app.ts');
+  const base = homeWith([['copilot-cli', { items: [{ kind: 'skill', name: 'triage', description: '' }, { kind: 'agent', name: 'reviewer', description: '' }] }]]);
+  app.home = { ...base, profiles: { profiles: [{ id: 'work', name: 'Work', items: [triage], switchesPluginItems: true }], plugins: [] } } as unknown as HomeView;
+  profileState.open = 'work';
+  rendered = profilesPage() as unknown as FakeNode;
+  assert.deepEqual(all(rendered, el => el.classList.contains('pf-kind-note')), [], 'no standing kind-note bar');
+  const agentHead = all(rendered, el => el.classList.contains('pf-section')).find(el => textOf(findNode(el, n => n.tag === 'strong')) === 'Agents');
+  assert.ok(findById(agentHead, 'pf-kind-agent-info'), 'Agents section head carries the (?) mark');
+  assert.equal(textOf(findById(rendered, 'pf-kind-agent-info-card')),
+    'Copilot CLI has no switch for a single agent of a plugin, so a plugin’s agents stay on there.');
+  assert.equal(findById(rendered, 'pf-kind-skill-info'), undefined, 'Skills head has no (?) when Copilot CLI switches single skills');
+  const reviewerRow = findNode(rendered, el => el.dataset?.item === 'plugin:agent:alpha@team/reviewer');
+  assert.deepEqual(all(reviewerRow, el => el.classList.contains('pf-note')).map(visibleText), ['Stays on in Copilot CLI.']);
+});
