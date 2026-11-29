@@ -33,25 +33,26 @@
 // (sources/.look-<token>); Check now fetches into a stage of its own and only in its turn (`turn`) swaps it in for the source's
 // copy and runs the pass, so a source removed meanwhile, or another check, never meets a half-swapped copy.
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { agentsAt, holdsAt, itemsOf, nothingToAddWhy, readOf, serversAt, skillsAt, unreadWhy, type Holds, type ReaderAt, type RowClick } from './atlink.ts';
+import { agentsAt, holdsAt, itemsOf, nothingToAddWhy, readOf, serversAt, skillsAt, unreadWhy, wasRead, type Holds, type ReaderAt, type RowClick } from './atlink.ts';
 import type { SharedAgent } from './agentfiles.ts';
 import { agentKind, applyAgents } from './agents.ts';
+import { inside } from './catalogdetail.ts';
 import { connectedRepoAddress } from './gitrepo.ts';
 import { changedHere, itemKey, linkedSource, removedBy, sourceAnswers, type Copies, type ItemKind, type LibraryItem } from './library.ts';
 import { copiesOf, lookFor, type Kind, type PassOptions, type Seen } from './librarypass.ts';
 import type { NeutralServer } from './mcp.ts';
 import { copySource, gitFailure, runGit, sameSource } from './plugins.ts';
 import { itemId } from './profileplan.ts';
-import { exists, libraryGate, removeTree, writeAccess, writeDurably, type ShareContext } from './share.ts';
+import { exists, libraryGate, removeTree, shownText, writeAccess, writeDurably, type ShareContext } from './share.ts';
 import { applyServers, serverKind } from './servers.ts';
-import { applySkills, skillKind } from './skills.ts';
+import { applySkills, readSkillFile, skillKind } from './skills.ts';
 import type { SkillContent } from './skillstore.ts';
 import { copyOf, lookOf, readSources, recordedIds, saveSources, sourcesFolder, stageOf, type Recorded, type SourceRecord } from './sourcestore.ts';
 import { linkLabel, readLink, splitRef } from './sourcelink.ts';
-import type { Change, DestinationResult, HarnessId, LibraryFacts, PassResult, SourceFound, SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView, ToPlugins } from './types.ts';
-import { githubRepo } from './values.ts';
+import type { Change, DestinationResult, FileRead, HarnessId, LibraryFacts, PassResult, SourceFound, SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView, ToPlugins } from './types.ts';
+import { githubRepo, record } from './values.ts';
 import { pageNames } from './words.ts';
 
 /** A link as resolved before it is fetched: what a source records of where it reads (its `ref` always a branch or tag's name). */
@@ -229,6 +230,71 @@ async function fetchInto(where: Resolved, target: string): Promise<{ commit: str
 
 // ---------- The clicks ----------
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MCP_LABEL = 'MCP entry';
+type LookEntry = { folder: string } | { folder: string; files: string[] } | { entry: { text: string } | { note: string } };
+/** Returns `lstat` info when `path` is a real directory (`dir`) or regular file inside `root`. */
+const realIn = async (root: string, path: string, dir = false) => {
+  const info = await lstat(path).catch(() => undefined);
+  return (dir ? info?.isDirectory() : info?.isFile()) && await inside(root, path) ? info : undefined;
+};
+
+/** Compact per-item preview manifest for a Look sidecar, picking the same first representative as namesOf. */
+async function lookIndex(look: string, found: Holds): Promise<Record<string, LookEntry>> {
+  const previews: Record<string, LookEntry> = {};
+  for (const { entry, items: there } of found.kinds) {
+    const kind = entry.kind.kind, seen = new Set<string>();
+    for (const one of there) {
+      if (seen.has(one.key)) continue;
+      seen.add(one.key);
+      if (!wasRead(one)) continue;
+      const id = itemId(kind, one.key);
+      if (kind === 'mcp') { if (one.entry) previews[id] = { entry: one.entry }; continue; }
+      const dir = join(look, one.folder);
+      if (!(await realIn(look, dir, true))) continue;
+      if (kind === 'skill') { if (await realIn(dir, join(dir, 'SKILL.md'))) previews[id] = { folder: one.folder }; continue; }
+      const files = (await Promise.all(one.files.map(async rel => (await realIn(dir, join(dir, rel)) ? rel : '')))).filter(Boolean);
+      if (files.length) previews[id] = { folder: one.folder, files };
+    }
+  }
+  return previews;
+}
+
+/**
+ * One file or MCP entry of a looked-at link before Add (filepanel.ts LookTarget): resolved strictly from the look's sidecar
+ * inside `sources/.look-<token>/`, never from a renderer path, with no `directory` returned.
+ */
+export async function lookFile(context: ShareContext, token: string, kind: string, key: string, file?: string): Promise<FileRead | undefined> {
+  if (!UUID.test(token) || !sourceKinds().some(each => each.kind.kind === kind)) return undefined;
+  const base = sourcesFolder(context.home), look = lookOf(context.home, token), sidecar = `${look}.json`;
+  const alive = async () => !!(await realIn(base, look, true) && await realIn(base, sidecar));
+  if (!(await alive())) return undefined;
+  const previews = record(await readFile(sidecar, 'utf8').then(text => record(JSON.parse(text))?.previews, () => undefined));
+  const id = itemId(kind as ItemKind, key);
+  const item = previews && Object.hasOwn(previews, id) ? record(previews[id]) : undefined;
+  if (!item) return undefined;
+  let result: FileRead | undefined;
+  if (kind === 'mcp') {
+    const entry = record(item.entry);
+    if (entry && (file === undefined || file === MCP_LABEL)) {
+      if (typeof entry.text === 'string') result = { files: [MCP_LABEL], text: entry.text };
+      else if (typeof entry.note === 'string') result = { files: [MCP_LABEL], note: entry.note };
+    }
+  } else if (typeof item.folder === 'string') {
+    const dir = join(look, item.folder);
+    if (await realIn(look, dir, true)) {
+      if (kind === 'skill') result = await readSkillFile(dir, file ?? 'SKILL.md');
+      else if (Array.isArray(item.files) && item.files.length && item.files.every(each => typeof each === 'string')) {
+        const chosen = file ?? item.files[0]!;
+        const info = item.files.includes(chosen) ? await realIn(dir, join(dir, chosen)) : undefined;
+        const shown = info && await shownText(join(dir, chosen), info.size);
+        if (shown) result = { files: item.files, ...shown };
+      }
+    }
+  }
+  return result && await alive() ? result : undefined;
+}
+
 /**
  * Look: reads a link and says what Add would do with each item there, by the source's table, and what it won't bring in and
  * why; nothing is kept but the look's own copy, which Add takes (`token`) and the next look drops.
@@ -249,10 +315,12 @@ export async function previewSource(context: ShareContext, tools: HarnessId[], l
   const fetched = await fetchInto(where, look);
   if ('problem' in fetched) return refuse(fetched.problem);
   const read = { ...where, ...fetched };
-  await writeDurably(`${look}.json`, JSON.stringify(read));
   const found = await holdsAt(look, read.folder, read.repository, sourceKinds());
+  const previews = await lookIndex(look, found);
+  await writeDurably(`${look}.json`, JSON.stringify({ ...read, previews }));
   // Read as Add will record it: a source of this look's own id, among those the home records.
-  const names = linesOf({ ...read, id: token, readAt: '', addedAt: '' }, found, await librariesNow(context, tools), await recordedIds(context.home));
+  const names = linesOf({ ...read, id: token, readAt: '', addedAt: '' }, found, await librariesNow(context, tools), await recordedIds(context.home))
+    .map(name => (Object.hasOwn(previews, itemId(name.kind, name.key)) ? { ...name, preview: true as const } : name));
   const offer = handOff(read, head, found), refused = [nothingToAddWhy(found, read), offer && 'why' in offer ? offer.why : ''].filter(Boolean).join(' ');
   return { ...foundOf(read, found, names), token, ...(refused ? { refused } : {}), ...(offer && 'toPlugins' in offer ? { toPlugins: offer.toPlugins } : {}) };
 }
@@ -278,7 +346,7 @@ async function answer(context: ShareContext, tools: HarnessId[], done: Omit<Sour
 /** Add: the look `token` read becomes a source, recorded first, then carried out by the pass: each item there comes in Off. */
 export async function addSource(context: ShareContext, tools: HarnessId[], token: string): Promise<SourceResult> {
   const stop = (stopped: string) => answer(context, tools, { stopped, reloads: [] });
-  const look = /^[0-9a-f-]{36}$/.test(token) ? lookOf(context.home, token) : '';
+  const look = UUID.test(token) ? lookOf(context.home, token) : '';
   const where = look && await readFile(`${look}.json`, 'utf8').then(text => JSON.parse(text) as Resolved & { commit: string; commitAt: string }, () => undefined);
   if (!where || !(await exists(look))) return stop('That look at the link is no longer kept. Look at it again.');
   const { sources, problem } = await readSources(context.home);

@@ -6989,30 +6989,42 @@ async function sourcesFlow() {
   await a.press('Enter');
   await until(() => a.exists('#source-preview'));
   const offered = await a.text('.source-name[data-key="deslop"]') ?? '';
-  const lookFilesClosed = () => a.run(`(() => { const r = document.querySelector('#source-preview .source-name[data-key="deslop"]'), d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === false && f?.checkVisibility() === false && d.getBoundingClientRect().height <= s.getBoundingClientRect().height + 2 && s.textContent.trim() === '8 files' && !r?.innerText.includes('references/checklist.md'); })()`);
-  const lookFilesOpen = () => a.run(`(() => { const d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === true && f?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2 && /SKILL\\.md/.test(f.textContent ?? '') && /references\\/checklist\\.md/.test(f.textContent ?? ''); })()`);
-  check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with its branch/commit unfolded and its 8 files folded behind 8 files', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered) && await lookFilesClosed() && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
+  const lookLine = '#source-preview .source-name[data-key="deslop"]', lookMark = `${lookLine} .row-file-btn`;
+  check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with a 1-click file mark and no 8 files fold',
+    (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered)
+    && await a.exists(lookMark) && !(await a.exists(`${lookLine} details.fold`)) && !(await a.exists(`${lookLine} .source-files`))
+    && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
   same('a look keeps nothing and writes no tool', [record(), existsSync(join(home, roots['claude-cli'], 'deslop'))], [undefined, false]);
-  same('Look preview says Comes in, Off once with no standing .source-note and wires source-add to its (?) card', [
+  same('Look preview says Comes in, Off once with no standing .source-note, wires source-add to its (?) card, and puts (?) directly after Add before Cancel', [
     (await a.text('#source-preview .source-name[data-key="deslop"] .source-name-state'))?.trim(),
     await a.exists('#source-preview .source-note'),
     await a.run(`document.getElementById('source-add')?.getAttribute('aria-describedby')`),
-  ], ['Comes in, Off', false, 'source-add-info-card']);
-  await shotAt(a, 's4-look-860-light', [860, 560], 'light');
+    await a.all('#source-preview .source-preview-actions button[id]', 'e.id'),
+  ], ['Comes in, Off', false, 'source-add-info-card', ['source-add', 'source-add-info', 'source-cancel']]);
+  await shotAt(a, 's5-look-860-light', [860, 560], 'light');
   await checkCard(a, 'source-add-info', ADD_CARD, 'Look Add info card');
-  await a.click('#source-files-toggle-look-skill-deslop');
-  check('clicking 8 files in Look expands all 8 filenames', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
-  const pressEnter = async () => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); await a.settle(); };
-  await a.run(`document.getElementById('source-files-toggle-look-skill-deslop')?.focus()`);
-  await pressEnter();
-  check('pressing Enter on the 8 files disclosure closes it again', await lookFilesClosed(), await a.text('#source-files-look-skill-deslop'));
-  await a.press(' ', 'Space');
-  check('pressing Space on the 8 files disclosure reopens it', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
-  await pressEnter();
-  check('pressing Enter again closes the 8 files disclosure cleanly', await lookFilesClosed(), await a.text('#source-files-look-skill-deslop'));
+  await sizeTo(a, 860, 560);
+  await a.click(lookMark);
+  check('clicking deslop’s Look mark opens SKILL.md inline before Add with all 8 tabs, source version label, and no path footer',
+    await until(async () => /Remove slop\./.test(await a.text(`${lookLine} #file-panel-sources pre.content`) ?? ''))
+    && /the source’s version, not in Central Knot yet/.test(await a.text(`${lookLine} #file-panel-sources .file-open-head`) ?? '')
+    && (await a.all(`${lookLine} #file-panel-sources .file-open-tabs button`, 'e.textContent.trim()')).length === 8
+    && (await a.text(`${lookLine} #file-panel-sources .file-open-tabs button.is-active`))?.trim() === 'SKILL.md'
+    && !(await a.exists(`${lookLine} #file-panel-sources .file-open-foot`)),
+    await a.text(lookLine));
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  await shotAt(a, 's5-look-file-open-860-light', [860, 560], 'light');
+  await a.run(`[...document.querySelectorAll('${lookLine} #file-panel-sources .file-open-tabs button')].find(b => b.textContent.trim() === 'references/phrases.md')?.click()`);
+  check('clicking a sibling tab in Look shows that sibling file', await until(async () => /Phrases\./.test(await a.text(`${lookLine} #file-panel-sources pre.content`) ?? '')), await a.text(`${lookLine} #file-panel-sources`));
+  await a.press('Escape');
+  same('Escape closes the Look file panel and returns focus to the Look mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(lookMark)}) ?? false`)], [false, true]);
+  await fullSize(a);
   await a.shot('sources-look');
+  await a.click(lookMark);
+  await until(() => a.exists(`${lookLine} #file-panel-sources`));
   await a.click('#source-add');
   await until(() => a.exists('.source-row'));
+  same('Add closes an open Look file panel', await a.exists('#file-panel-sources'), false);
   check('Add says the skill deslop is in Central Knot, Off, and offers Turn it on on the band and row', /Added github\.com\/stephenturner\/skill-deslop \(main\)\. The skill deslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? '')
     && (await a.text('#source-turn-made-on'))?.trim() === 'Turn it on' && await a.exists('#source-open-library'), await a.text('.band-done'));
   same('in Central Knot, Off, in no tool', [record()?.on, Object.values(roots).some(root => existsSync(join(home, root, 'deslop')))], [false, false]);
@@ -7035,8 +7047,8 @@ async function sourcesFlow() {
     await a.text(deslopLine));
   const iconOffset = await a.run(`(() => { const i = document.querySelector('${deslopLine} .source-name-icon svg')?.getBoundingClientRect(), t = document.querySelector('${deslopLine} .source-name-text')?.getBoundingClientRect(); return i && t ? Math.abs((i.top + i.bottom) / 2 - (t.top + t.bottom) / 2) : null; })()`);
   check('deslop’s wand icon vertical centre aligns within 2 px of its name on a marked row', iconOffset !== null && iconOffset <= 2, iconOffset);
-  await shotAt(a, 's4-rows-860-light', [860, 560], 'light');
-  await shotAt(a, 's4-rows-1316-dark', [1316, 820], 'dark');
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  await shotAt(a, 's5-rows-1316-dark', [1316, 820], 'dark');
   await sizeTo(a, 860, 560);
   await a.click(deslopMark);
   check('deslop’s mark opens its SKILL.md inside its own line with all 8 file tabs and no standing inventory above, at 860×560',
@@ -7044,9 +7056,8 @@ async function sourcesFlow() {
     && (await a.all(`${deslopLine} #file-panel-sources .file-open-tabs button`, 'e.textContent.trim()')).length === 8
     && !(await a.exists(`${deslopLine} .source-files`)),
     await a.text(deslopLine));
-  await shotAt(a, 's4-file-open-860-light', [860, 560], 'light');
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
-  await shotAt(a, 's4-file-open-1316-dark', [1316, 820], 'dark');
+  await shotAt(a, 's5-file-open-1316-dark', [1316, 820], 'dark');
   await a.press('Escape');
   same('Escape closes deslop’s file and gives the focus back to its mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(deslopMark)}) ?? false`)], [false, true]);
   await fullSize(a);
@@ -7229,11 +7240,25 @@ async function sourcesFlow() {
   await a.click('#source-look');
   await until(() => a.exists('#source-preview'));
   const kitLook = await a.text('#source-preview') ?? '';
-  check('Look lists the skill, the agent and the server, each with its kind and where it sits, coming in Off, with no .source-files on single-file rows, and Add says all three', (await a.all('#source-preview .source-name', 'e.dataset.kind + " " + e.dataset.key')).join() === 'skill notes,agent reviewer,mcp relay'
+  check('Look lists the skill, the agent and the server, each with its kind, where it sits and a 1-click file mark, coming in Off, with no .source-files, and Add says all three', (await a.all('#source-preview .source-name', 'e.dataset.kind + " " + e.dataset.key')).join() === 'skill notes,agent reviewer,mcp relay'
     && /reviewer\s*agent, in the folder agents/.test(await a.text('#source-preview .source-name[data-kind="agent"]') ?? '')
     && /relay\s*MCP server, at the root of kit/.test(await a.text('#source-preview .source-name[data-kind="mcp"]') ?? '')
+    && (await a.all('#source-preview .source-name .row-file-btn')).length === 3
     && !(await a.exists('#source-preview .source-files')) && !(await a.exists('#source-preview details.fold'))
     && (await a.text('#source-add'))?.trim() === 'Add 1 skill, 1 agent and 1 MCP server', kitLook);
+  await a.click('#source-preview .source-name[data-kind="agent"] .row-file-btn');
+  check('agent Look mark opens reviewer.md before Add with no path footer',
+    await until(async () => /You review code\./.test(await a.text('#source-preview .source-name[data-kind="agent"] #file-panel-sources pre.content') ?? ''))
+    && (await a.text('#source-preview .source-name[data-kind="agent"] #file-panel-sources .file-open-name'))?.trim() === 'reviewer.md'
+    && !(await a.exists('#source-preview #file-panel-sources .file-open-foot')),
+    await a.text('#source-preview .source-name[data-kind="agent"]'));
+  await a.click('#source-preview .source-name[data-kind="mcp"] .row-file-btn');
+  check('MCP server Look mark opens its formatted entry under MCP entry before Add with no path footer',
+    await until(async () => /relay-mcp/.test(await a.text('#source-preview .source-name[data-kind="mcp"] #file-panel-sources pre.content') ?? ''))
+    && /"timeout": 30/.test(await a.text('#source-preview .source-name[data-kind="mcp"] #file-panel-sources pre.content') ?? '')
+    && (await a.text('#source-preview .source-name[data-kind="mcp"] #file-panel-sources .file-open-name'))?.trim() === 'MCP entry'
+    && !(await a.exists('#source-preview #file-panel-sources .file-open-foot')),
+    await a.text('#source-preview .source-name[data-kind="mcp"]'));
   await a.shot('sources-look-agent');
   const everyday = await a.run(`window.centralKnot.saveProfile({ name: 'Everyday', items: ['skill:deslop'] }, ${JSON.stringify(home)})`);
   await a.click('#source-add');

@@ -35,7 +35,7 @@ import type { SourceRead } from './librarypass.ts';
 import { displayPath } from './machine.ts';
 import { cannotHold, fromJson, ownPartOf, runsFrom, type NeutralServer } from './mcp.ts';
 import type { AgentTool } from './presence.ts';
-import { readTree } from './share.ts';
+import { overShown, readTree } from './share.ts';
 import type { SkillContent } from './skillstore.ts';
 import type { SourceKind } from './sources.ts';
 import type { SourceRecord } from './sourcestore.ts';
@@ -51,8 +51,8 @@ import { andList, orList, pageNames, toolName } from './words.ts';
  * `leftOut`: read, and not brought in by a rule). `own`: a tool's own part, by the tool whose form a file of it is in (an
  * agent's whole file, a server's other fields: library.ts A SOURCE, each tool's own fields); none for a kind without one.
  */
-export type ItemThere<Content> = { folder: string; folderName: string; key: string; name: string; files: string[]; hash: string; content: Content; own?: Partial<Record<HarnessId, string>> }
-  | { folder: string; folderName: string; key: string; name?: string; files: string[]; unreadable: string; leftOut?: true };
+export type ItemThere<Content> = { folder: string; folderName: string; key: string; name: string; files: string[]; hash: string; content: Content; own?: Partial<Record<HarnessId, string>>; entry?: { text: string } | { note: string } }
+  | { folder: string; folderName: string; key: string; name?: string; files: string[]; unreadable: string; leftOut?: true; entry?: { text: string } | { note: string } };
 /**
  * A kind's reader (sources.ts SourceKind `at`): every item of its kind at `folder` in a copy (`root`); `rootName` names one at
  * the repository's root that its own file doesn't name; `earlier`, the items the kinds before it in the table found there,
@@ -272,9 +272,10 @@ export async function serversAt(root: string, folder: string, rootName: string, 
  * from: its server and Claude Code's own part, or why it is unreadable or left out.
  */
 export async function serverAt(where: { folder: string; folderName: string; files: string[]; key: string; name: string }, raw: unknown, twin: boolean, at: string): Promise<ItemThere<NeutralServer>> {
-  const unreadable = (why: string, leftOut = false): ItemThere<NeutralServer> => ({ ...where, unreadable: why, ...(leftOut ? { leftOut } : {}) });
+  const fields = record(raw), json = fields && JSON.stringify(fields, null, 2);
+  const preview = json === undefined ? undefined : overShown(Buffer.byteLength(json)) ?? { text: json };
+  const unreadable = (why: string, leftOut = false): ItemThere<NeutralServer> => ({ ...where, unreadable: why, ...(leftOut ? { leftOut, ...(preview ? { entry: preview } : {}) } : {}) });
   const clause = (sentence: string) => sentence.replace(/\.$/, '').replace(/^It /, 'it ');
-  const fields = record(raw);
   if (!fields) return unreadable('its entry in .mcp.json is not an object');
   const entry = fromJson(where.name, 'claude-cli', '', fields), server = entry.server, cannot = cannotHold('claude-cli', server);
   if (cannot) return unreadable(clause(cannot));
@@ -284,7 +285,7 @@ export async function serverAt(where: { folder: string; folderName: string; file
   if (entry.hostBound) return unreadable(clause(entry.hostBound), true);
   const mixed = server.transport === 'stdio' ? !!(server.url ?? server.headers) : !!(server.command ?? server.args ?? server.env ?? server.cwd);
   if (mixed) return unreadable('it has both a command’s fields and a URL’s, which not every tool can hold', true);
-  return { ...where, hash: entry.hash, content: server, own: { 'claude-cli': ownPartOf(entry) } };
+  return { ...where, hash: entry.hash, content: server, own: { 'claude-cli': ownPartOf(entry) }, ...(preview ? { entry: preview } : {}) };
 }
 
 // ---------- A plugin's items ----------

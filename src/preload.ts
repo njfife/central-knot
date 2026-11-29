@@ -109,6 +109,7 @@ const api: DesktopApi = {
   repoItemFile: (commit, key, file) => ipcRenderer.invoke('repo:file', commit, key, file),
   sources: () => ipcRenderer.invoke('sources:view'),
   previewSource: (link, home) => ipcRenderer.invoke('sources:preview', link, home),
+  lookFile: (home, token, kind, key, file) => ipcRenderer.invoke('sources:look-file', home, token, kind, key, file),
   addSource: (token, home) => ipcRenderer.invoke('sources:add', token, home),
   checkSource: (id, home) => ipcRenderer.invoke('sources:check', id, home),
   rowClick: (id, kind, key, click, home) => ipcRenderer.invoke('sources:row', id, kind, key, click, home),

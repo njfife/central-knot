@@ -43,7 +43,7 @@ import { applyBase, baseView, instructionsView, instructionVersion, repoBase, sa
 import { clearDraftFolders, draftSources, draftTools, promptNow, writeDraft } from './draftbase.ts';
 import { registerMarketplaces } from './marketplaces.ts';
 import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
-import { addSource, checkDue, checkSource, previewSource, removeSource, rowClick, sourcesView } from './sources.ts';
+import { addSource, checkDue, checkSource, lookFile, previewSource, removeSource, rowClick, sourcesView } from './sources.ts';
 import { searchFollower, type SearchDoc } from './search.ts';
 import { catalogDocs, libraryDocs } from './searchdocs.ts';
 import { readUsage } from './usage.ts';
@@ -1952,6 +1952,8 @@ app.whenReady().then(async () => {
   const sourceElsewhere = { stopped: elsewhere, reloads: [], view: null };
   handleNow('sources:view', async () => (current ? sourcesView(context(), await toolsNow()) : null));
   handleNow('sources:preview', async (link, home) => (home === current?.home && typeof link === 'string' ? previewSource(context(), await toolsNow(), link) : { refused: elsewhere, link: String(link ?? '') }));
+  handleNow('sources:look-file', async (home, token, kind, key, file) => (home === current?.home && typeof token === 'string' && typeof kind === 'string' && typeof key === 'string'
+    && (file === undefined || typeof file === 'string') ? (await lookFile(context(), token, kind, key, file)) ?? null : null));
   handle('sources:add', async (token, home) => (home === current?.home && typeof token === 'string' ? addSource(context(), await toolsNow(), token) : sourceElsewhere));
   handleNow('sources:check', async (id, home) => (home === current?.home && typeof id === 'string' ? checkSource(context(), toolsNow, id, queued) : sourceElsewhere));
   // A click on a name's line: its kind and click passed on as sent (as text), and refused there unless both are known.

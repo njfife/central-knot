@@ -12,8 +12,8 @@ import { readHistory } from '../src/history.ts';
 import { libraryEntry } from '../src/historyactions.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { applySkills, restoreSkill, skillsView, skillVersionFile } from '../src/skills.ts';
-import { addSource, checkSource, previewSource, rowClick, sourcesView } from '../src/sources.ts';
-import type { Change, HarnessId, HomeView, InstalledPlugin, Profile, SourceName, SourcesView, SourceView } from '../src/types.ts';
+import { addSource, checkSource, lookFile, previewSource, rowClick, sourcesView } from '../src/sources.ts';
+import type { Change, FileRead, HarnessId, HomeView, InstalledPlugin, Profile, SourceName, SourcePreview, SourceResult, SourcesView, SourceView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import { everywhere, folderOf, put, sandbox, skillText, type Box } from './skillclicks.ts';
 import { repository, standInHosts } from './sourcerepo.ts';
@@ -27,6 +27,9 @@ let extraHome: Partial<HomeView> = {};
 let patchSkills: ((skills: HomeView['skills']) => HomeView['skills']) | undefined;
 let pluginCalls: unknown[][] = [];
 let sourcesNow: SourcesView | undefined;
+let lookFileHook: ((home: string, token: string, kind: string, key: string, file?: string) => Promise<FileRead | null>) | undefined;
+let addSourceHook: ((token: string) => Promise<SourceResult>) | undefined;
+let previewSourceHook: ((link: string) => Promise<SourcePreview>) | undefined;
 
 async function readBoxHome(box: Box): Promise<HomeView> {
   const [rawSkills, agents, mcp] = await Promise.all([
@@ -57,7 +60,9 @@ const api = {
     pluginCalls.push(args);
     return { reports: [{ tool: args[4] as HarnessId, outcome: (args[5] ? 'skill-on' : 'skill-off') as 'skill-on' | 'skill-off', changed: true, message: 'Switched.', runs: [] }] };
   },
-  addSource: async (token: string) => addSource(boxNow!.context, boxNow!.tools, token),
+  previewSource: async (link: string) => (previewSourceHook ? previewSourceHook(link) : previewSource(boxNow!.context, boxNow!.tools, link)),
+  lookFile: async (home: string, token: string, kind: string, key: string, file?: string) => (lookFileHook ? lookFileHook(home, token, kind, key, file) : (await lookFile(boxNow!.context, token, kind, key, file)) ?? null),
+  addSource: async (token: string) => (addSourceHook ? addSourceHook(token) : addSource(boxNow!.context, boxNow!.tools, token)),
   checkSource: async (id: string) => checkSource(boxNow!.context, async () => boxNow!.tools, id, work => work()),
   history: async () => ({ events: boxNow ? await readHistory(boxNow.context) : [], days: 30 }),
   restore: async (id: string) => {
@@ -108,6 +113,9 @@ async function openOnBox(box: Box, extra: Partial<HomeView> = {}, onSkills?: (sk
   patchSkills = onSkills;
   pluginCalls = [];
   sourcesNow = undefined;
+  lookFileHook = undefined;
+  addSourceHook = undefined;
+  previewSourceHook = undefined;
   drop(() => true);
   endRun();
   state.page = 'sources';
@@ -568,7 +576,7 @@ test('Library switch Undo still turns an item off after sync copies it into anot
   } finally { await box.cleanup(); }
 });
 
-test('A line Central Knot holds the text of has a file mark beside its name, opening that text inside the line, as the Add band’s does under the band; a line coming in or differing has none', async () => {
+test('Look rows (coming in or differing) open the source’s version before Add; after Add, saved rows and Add’s band open Central Knot’s own version', async () => {
   const repo = await repository(hosts, 'https://github.com/team/marks');
   await repo.commit({ 'deslop/SKILL.md': skillText('Remove slop.', 'deslop'), 'notes/SKILL.md': skillText('The source’s notes.', 'notes') }, '2026-11-01T10:00:00Z');
   const box = await sandbox();
@@ -577,18 +585,31 @@ test('A line Central Knot holds the text of has a file mark beside its name, ope
     await applySkills(box.context, box.tools, [{ key: 'notes', on: true, except: [] }]);
     await openOnBox(box);
     assert.equal(textOf(findById(rendered, 'source-add-title')), 'Add a source', 'the heading does not repeat the field’s label');
-    const line = (key: string, state: string) => findNode(rendered, el => el.tag === 'li' && el.dataset.key === key && el.dataset.state === state);
-    const markIn = (key: string, state: string) => findNode(line(key, state), el => el.className.split(/\s+/).includes('row-file-btn'));
+    const line = (key: string, rowState: string) => findNode(rendered, el => el.tag === 'li' && el.dataset.key === key && el.dataset.state === rowState);
+    const markIn = (key: string, rowState: string) => findNode(line(key, rowState), el => el.className.split(/\s+/).includes('row-file-btn'));
     const look = await previewSource(box.context, box.tools, 'https://github.com/team/marks');
     assert.ok('token' in look);
     sources.preview = look;
     draw();
     assert.ok(line('deslop', 'make') && line('notes', 'differs'));
-    assert.equal(markIn('deslop', 'make'), undefined, 'Comes in, Off: no text in Central Knot yet, so no mark');
-    assert.equal(markIn('notes', 'differs'), undefined, 'Central Knot’s notes is a different one, not the source’s: no mark');
+    // Look marks open the source's version inline before Add for both `make` and `differs`.
+    markIn('deslop', 'make')!.click();
+    await flush();
+    const deslopLookPanel = findById(line('deslop', 'make'), 'file-panel-sources');
+    assert.match(textOf(deslopLookPanel), /the source’s version, not in Central Knot yet/);
+    assert.match(textOf(deslopLookPanel), /Remove slop\./);
+    assert.equal(findNode(deslopLookPanel, el => el.classList.contains('file-open-foot')), undefined, 'Look panel shows no path footer');
+
+    markIn('notes', 'differs')!.click();
+    await flush();
+    const notesLookPanel = findById(line('notes', 'differs'), 'file-panel-sources');
+    assert.match(textOf(notesLookPanel), /The source’s notes\./, 'differs Look row opens the source’s copy');
+    assert.doesNotMatch(textOf(notesLookPanel), /My own notes\./, 'not Central Knot’s differing copy');
 
     findById(rendered, 'source-add')!.click();
     await flush();
+    assert.equal(findById(rendered, 'file-panel-sources'), undefined, 'Add closes the Look panel');
+    assert.equal(markIn('notes', 'differs'), undefined, 'saved source row for differing item still has no Central Knot mark');
     findById(rendered, 'file-skills-deslop-band')!.click();
     await flush();
     const bands = findNode(rendered, el => el.className.split(/\s+/).includes('bands'));
@@ -624,7 +645,7 @@ test('A line’s mark opens Central Knot’s own version, not a tool’s copy th
   } finally { await box.cleanup(); }
 });
 
-test('Held multi-file rows draw no .source-files inventory; non-held single-file rows draw none; non-held multi-file rows fold all paths behind a count disclosure', async () => {
+test('Readable Look rows get a 1-click file mark and no .source-files fold; unreadable multi-file rows keep the count disclosure fallback', async () => {
   const eight = {
     'SKILL.md': skillText('Remove slop.', 'deslop'),
     'references/phrases.md': 'Phrases.\n',
@@ -635,8 +656,15 @@ test('Held multi-file rows draw no .source-files inventory; non-held single-file
     'LICENSE': 'MIT\n',
     '.gitignore': '.DS_Store\n',
   };
+  const broken = {
+    'SKILL.md': '---\nname: [broken\n---\nBroken.\n',
+    'references/one.md': 'One.\n',
+    'references/two.md': 'Two.\n',
+  };
   const multi = await repository(hosts, 'https://github.com/team/deslop-eight');
   await multi.commit(eight, '2026-11-01T10:00:00Z');
+  const brokenRepo = await repository(hosts, 'https://github.com/team/broken-multi');
+  await brokenRepo.commit(broken, '2026-11-01T10:00:00Z');
   const singles = await repository(hosts, 'https://github.com/team/singles-kit');
   await singles.commit(kitFiles, '2026-11-01T10:00:00Z');
   const box = await sandbox();
@@ -645,7 +673,7 @@ test('Held multi-file rows draw no .source-files inventory; non-held single-file
     const line = (key: string, rowState: string) => findNode(rendered, el => el.tag === 'li' && el.dataset.key === key && el.dataset.state === rowState);
     const hasFiles = (row: FakeNode | undefined) => !!findNode(row, el => el.classList.contains('source-files') || el.tag === 'details');
 
-    // Non-held single-file agent and MCP server (and single-file skill) in Look draw no .source-files or disclosure.
+    // Skill, agent and MCP server in Look all get 1-click Look marks and draw no .source-files disclosure.
     const singleLook = await previewSource(box.context, box.tools, 'https://github.com/team/singles-kit');
     assert.ok('token' in singleLook);
     sources.preview = singleLook;
@@ -653,40 +681,34 @@ test('Held multi-file rows draw no .source-files inventory; non-held single-file
     for (const key of ['notes', 'reviewer', 'relay']) {
       const row = line(key, 'make');
       assert.ok(row, `${key} appears in Look`);
-      assert.equal(hasFiles(row), false, `single-file non-held ${key} draws no .source-files line or disclosure`);
+      assert.ok(findNode(row, el => el.classList.contains('row-file-btn')), `${key} gets a Look file mark`);
+      assert.equal(hasFiles(row), false, `${key} draws no .source-files line or disclosure`);
     }
+    findNode(line('reviewer', 'make'), el => el.classList.contains('row-file-btn'))!.click();
+    await flush();
+    assert.match(textOf(findById(line('reviewer', 'make'), 'file-panel-sources')), /You review code\./);
+    findNode(line('relay', 'make'), el => el.classList.contains('row-file-btn'))!.click();
+    await flush();
+    const relayPanel = findById(line('relay', 'make'), 'file-panel-sources');
+    assert.match(textOf(relayPanel), /MCP entry/);
+    assert.match(textOf(relayPanel), /relay-mcp/);
 
-    // Non-held multi-file skill (8 files) in Look draws a collapsed `8 files` fold that expands to show all 8 filenames.
+    // Readable multi-file skill (8 files) in Look gets a file mark (opening SKILL.md + 8 tabs) and NO `8 files` fold.
     const multiLook = await previewSource(box.context, box.tools, 'https://github.com/team/deslop-eight');
     assert.ok('token' in multiLook);
     sources.preview = multiLook;
     draw();
     const lookRow = line('deslop', 'make')!;
-    assert.equal(findNode(lookRow, el => el.classList.contains('row-file-btn')), undefined, 'non-held Look row has no file mark');
-    const foldEl = findById(lookRow, 'source-files-look-skill-deslop') as (FakeNode & { ontoggle?: (e: { currentTarget: { open: boolean } }) => void }) | undefined;
-    assert.ok(foldEl && foldEl.tag === 'details' && foldEl.classList.contains('fold'), 'multi-file non-held row draws a details.fold disclosure');
-    assert.equal('open' in foldEl.attrs, false, 'file list disclosure starts collapsed');
-    assert.equal(foldEl.attrs.title, undefined, 'no mouse-only title tooltip trap on disclosure');
-    const summary = findById(foldEl, 'source-files-toggle-look-skill-deslop');
-    assert.ok(summary && summary.tag === 'summary', 'disclosure uses a keyboard-focusable summary control');
-    assert.equal(textOf(summary), '8 files', 'disclosure label says 8 files');
-
-    foldEl.ontoggle?.({ currentTarget: { open: true } });
-    draw();
-    const openedFold = findById(line('deslop', 'make'), 'source-files-look-skill-deslop') as (FakeNode & { ontoggle?: (e: { currentTarget: { open: boolean } }) => void }) | undefined;
-    assert.equal('open' in openedFold!.attrs, true, 'toggling open keeps the fold open across redraw');
-    const listText = textOf(findNode(openedFold, el => el.classList.contains('source-files')));
-    for (const file of Object.keys(eight)) assert.ok(listText.includes(file), `expanded disclosure lists ${file}`);
-
-    openedFold!.ontoggle?.({ currentTarget: { open: false } });
-    draw();
-    assert.equal('open' in findById(line('deslop', 'make'), 'source-files-look-skill-deslop')!.attrs, false, 'toggling off closes the fold');
-
-    // Leaving the page (forgetSourcePrompts) clears open file folds.
-    (findById(line('deslop', 'make'), 'source-files-look-skill-deslop') as FakeNode & { ontoggle?: (e: { currentTarget: { open: boolean } }) => void }).ontoggle?.({ currentTarget: { open: true } });
-    forgetSourcePrompts();
-    draw();
-    assert.equal('open' in findById(line('deslop', 'make'), 'source-files-look-skill-deslop')!.attrs, false, 'forgetSourcePrompts clears open file folds');
+    const lookMark = findNode(lookRow, el => el.classList.contains('row-file-btn'));
+    assert.ok(lookMark, 'readable multi-file Look row gets a file mark');
+    assert.equal(hasFiles(lookRow), false, 'readable multi-file Look row draws no 8 files fold');
+    lookMark!.click();
+    await flush();
+    const openPanel = findById(line('deslop', 'make'), 'file-panel-sources');
+    assert.match(textOf(openPanel), /Remove slop\./);
+    const tabs = allNodes(openPanel, el => el.classList.contains('file-tab')).map(textOf);
+    assert.equal(tabs.length, 8);
+    assert.equal(tabs[0], 'SKILL.md');
 
     // After Add, deslop is held (`nothing`) with a file mark and ZERO .source-files / disclosure.
     findById(rendered, 'source-add')!.click();
@@ -695,6 +717,24 @@ test('Held multi-file rows draw no .source-files inventory; non-held single-file
     assert.ok(heldRow, 'deslop appears on the saved source row');
     assert.ok(findNode(heldRow, el => el.classList.contains('row-file-btn')), 'held deslop row draws its file mark');
     assert.equal(hasFiles(heldRow), false, 'held deslop row draws no .source-files line or disclosure');
+
+    // Unreadable multi-file Look row has no mark and keeps its collapsed count disclosure.
+    const brokenLook = await previewSource(box.context, box.tools, 'https://github.com/team/broken-multi');
+    assert.ok('token' in brokenLook);
+    sources.preview = brokenLook;
+    draw();
+    const badRow = line('broken-multi', 'unreadable')!;
+    assert.equal(findNode(badRow, el => el.classList.contains('row-file-btn')), undefined, 'unreadable Look row has no file mark');
+    const foldEl = findById(badRow, 'source-files-look-skill-broken-multi') as (FakeNode & { ontoggle?: (e: { currentTarget: { open: boolean } }) => void }) | undefined;
+    assert.ok(foldEl && foldEl.tag === 'details' && foldEl.classList.contains('fold'), 'unreadable multi-file row keeps details.fold');
+    assert.equal('open' in foldEl.attrs, false, 'file list disclosure starts collapsed');
+    assert.equal(textOf(findById(foldEl, 'source-files-toggle-look-skill-broken-multi')), '3 files');
+    foldEl.ontoggle?.({ currentTarget: { open: true } });
+    draw();
+    assert.equal('open' in findById(line('broken-multi', 'unreadable'), 'source-files-look-skill-broken-multi')!.attrs, true);
+    forgetSourcePrompts();
+    draw();
+    assert.equal('open' in findById(line('broken-multi', 'unreadable'), 'source-files-look-skill-broken-multi')!.attrs, false, 'forgetSourcePrompts clears open file folds');
 
     // Held `same` row also draws its file mark and no .source-files inventory.
     sources.view = { ...sources.view!, sources: sources.view!.sources.map(src => ({ ...src, names: src.names.map(item => ({ ...item, state: 'same' as const })) })) };
@@ -705,7 +745,89 @@ test('Held multi-file rows draw no .source-files inventory; non-held single-file
   } finally { await box.cleanup(); }
 });
 
-test('Look says Comes in, Off once, moves the source write policy behind Add’s (?) card, hides it when refused, and omits redundant its root folder', async () => {
+test('Look lifecycle: Cancel/Add/replacement Look close only the Look panel, suppress outgoing Look marks while running, discard late reads, keep failed Add reopenable, and keep refused Add cards previewable', async () => {
+  const savedRepo = await repository(hosts, 'https://github.com/team/saved-life');
+  await savedRepo.commit({ 'SKILL.md': skillText('Saved skill.', 'saved') }, '2026-11-01T10:00:00Z');
+  const nextRepo = await repository(hosts, 'https://github.com/team/next-life');
+  await nextRepo.commit({ 'SKILL.md': skillText('Next skill.', 'next') }, '2026-11-01T10:00:00Z');
+  const refusedRepo = await repository(hosts, 'https://github.com/team/refused-leftout');
+  await refusedRepo.commit({ '.mcp.json': JSON.stringify({ mcpServers: { local: { command: './bin/run' } } }) }, '2026-11-01T10:00:00Z');
+  const box = await sandbox();
+  try {
+    const savedLook = await previewSource(box.context, box.tools, 'https://github.com/team/saved-life');
+    assert.ok('token' in savedLook);
+    await addSource(box.context, box.tools, savedLook.token);
+    await openOnBox(box);
+
+    // Refused Add card with a previewable leftOut server still has a Look mark that opens its entry.
+    const refLook = await previewSource(box.context, box.tools, 'https://github.com/team/refused-leftout');
+    assert.ok('token' in refLook && refLook.refused);
+    sources.preview = refLook;
+    draw();
+    const localLine = findNode(findById(rendered, 'source-preview'), el => el.tag === 'li' && el.dataset.key === 'local');
+    findNode(localLine, el => el.classList.contains('row-file-btn'))!.click();
+    await flush();
+    assert.match(textOf(findById(rendered, 'file-panel-sources')), /\.\/bin\/run/);
+
+    // Cancel clears the Look panel and discards a late lookFile read.
+    let finishLate: ((r: FileRead | null) => void) | undefined;
+    lookFileHook = () => new Promise(resolve => { finishLate = resolve; });
+    const nextLook = await previewSource(box.context, box.tools, 'https://github.com/team/next-life');
+    assert.ok('token' in nextLook);
+    sources.preview = nextLook;
+    draw();
+    findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn'))!.click();
+    findById(rendered, 'source-cancel')!.click();
+    finishLate!({ files: ['SKILL.md'], text: 'late read' });
+    await flush();
+    assert.equal(findById(rendered, 'file-panel-sources'), undefined, 'Cancel closes the Look panel and discards late reads');
+    lookFileHook = undefined;
+
+    // Cancel leaves a saved source row's open file panel untouched!
+    findNode(findNode(rendered, el => el.classList.contains('source-row')), el => el.classList.contains('row-file-btn'))!.click();
+    await flush();
+    assert.match(textOf(findById(rendered, 'file-panel-sources')), /Saved skill\./);
+    sources.preview = nextLook;
+    draw();
+    findById(rendered, 'source-cancel')!.click();
+    assert.match(textOf(findById(rendered, 'file-panel-sources')), /Saved skill\./, 'Cancel leaves saved source file panel open');
+
+    // Start of Add closes the Look panel, suppresses outgoing Look marks while running, and a failed Add keeps the card reopenable.
+    sources.preview = nextLook;
+    draw();
+    findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn'))!.click();
+    await flush();
+    assert.match(textOf(findById(rendered, 'file-panel-sources')), /Next skill\./);
+    let resolveAdd!: (res: SourceResult) => void;
+    addSourceHook = () => new Promise(resolve => { resolveAdd = resolve; });
+    findById(rendered, 'source-add')!.click();
+    assert.equal(findById(rendered, 'file-panel-sources'), undefined, 'Add closes the Look panel immediately at start');
+    assert.equal(findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn')), undefined, 'Add suppresses outgoing Look marks while running');
+    resolveAdd({ stopped: 'Home is read-only.', reloads: [], view: sources.view! });
+    await flush();
+    addSourceHook = undefined;
+    const reopenMark = findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn'));
+    assert.ok(reopenMark, 'failed Add restores Look mark for reopening');
+    reopenMark!.click();
+    await flush();
+    assert.match(textOf(findById(rendered, 'file-panel-sources')), /Next skill\./, 'failed Add card stays reopenable');
+
+    // Replacement Look closes the outgoing Look panel at start and suppresses outgoing marks while running.
+    let resolveLook!: (res: SourcePreview) => void;
+    previewSourceHook = () => new Promise(resolve => { resolveLook = resolve; });
+    sources.draft = 'https://github.com/team/refused-leftout';
+    draw();
+    findById(rendered, 'source-look')!.click();
+    assert.equal(findById(rendered, 'file-panel-sources'), undefined, 'replacement Look closes outgoing Look panel immediately');
+    assert.equal(findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn')), undefined, 'replacement Look suppresses outgoing Look marks while running');
+    resolveLook(refLook);
+    await flush();
+    previewSourceHook = undefined;
+    assert.ok(findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn')), 'replacement Look shows new Look marks');
+  } finally { await box.cleanup(); }
+});
+
+test('Look says Comes in, Off once, places Add’s (?) directly after Add and before Cancel, hides it when refused, and omits redundant its root folder', async () => {
   const box = await sandbox();
   try {
     await openOnBox(box);
@@ -719,6 +841,10 @@ test('Look says Comes in, Off once, moves the source write policy behind Add’s
     assert.equal(findNode(preview, el => el.classList.contains('source-note')), undefined, 'Look preview has no standing .source-note');
     assert.equal(findById(preview, 'source-add')?.attrs['aria-describedby'], 'source-add-info-card');
     assert.equal(textOf(findById(preview, 'source-add-info-card')), 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.');
+    const actions = findNode(preview, el => el.classList.contains('source-preview-actions'));
+    assert.equal('data-info-block' in actions!.attrs, true);
+    const actionIds = allNodes(actions, el => el.tag === 'button' && !!el.attrs.id).map(el => el.attrs.id);
+    assert.deepEqual(actionIds, ['source-add', 'source-add-info', 'source-cancel'], '(?) sits right after Add and before Cancel');
     assert.match(textOf(findNode(preview, el => el.classList.contains('source-where'))), /^Branch main · commit abcdef1$/);
     assert.equal(textOf(findNode(findById(rendered, 'source-s1'), el => el.classList.contains('source-name-state'))), 'Comes in, Off, at the next Sync this source');
 
