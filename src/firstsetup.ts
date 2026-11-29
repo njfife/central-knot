@@ -2,16 +2,16 @@
 // found items whose copies differ, one at a time. Nothing about either is stored: the answer is the home's Synchronize everything
 // (everything.ts setSyncEverything; absent in the view until it is answered: types.ts SyncView syncEverything), and the
 // walkthrough's place lives in this window until it is left. Whether the question is asked, what Yes would do, and which items
-// wait for a choice are setupcounts.ts's, pure. The question, and the way back into the walkthrough, have one place: the top of
-// the Overview (setupLead, first of what needs you: overview.ts needsYou). The walkthrough is one band at the top of the Library
-// (walkthroughBand, drawn by matrix.ts listBands), bound to the item it is at by kind and key, holding that item's copy question
-// as its row shows it (matrix.ts copyQuestion, which listBands hands it), the latest copy preselected (library.ts latestCopy, in
-// the take-in answer); each step shows that item's row (matrix.ts showRow). Both answers' results stay on the Overview: Yes is
-// Settings' switch (app.ts switchSyncEverything, answering), whose band says what it added with the switch-on's Undo; No's band
-// names the setting and turns it on there with that same switch. The found items whose copies differ are one line under the
-// question while it asks (overview.ts needsYou). Settings' Synchronize everything row counts with setupcounts.ts whatYesDoes
-// too, and calls useLatest from its waiting list (settingspage.ts), whose band carries one live Undo for the choices that press
-// made (app.ts choiceUndoAct). What Yes does in the engine, and its one Undo, are everything.ts's.
+// wait for a choice are setupcounts.ts's, pure. The question has one place: the top of the Overview (setupLead, first of what
+// needs you: overview.ts needsYou). The found items whose copies differ are one line there too (copiesLine), whose Choose copies
+// opens the walkthrough in its place: one band, bound to the item it is at by kind and key, holding that item's copy question
+// (walkthroughBand; the Overview hands it matrix.ts libraryCopyQuestion), the latest copy preselected (library.ts latestCopy, in
+// the take-in answer). The walk is the window's: on the Library the same band stands above the list (matrix.ts listBands, with
+// the row's own copyQuestion), and each step there shows that item's row (matrix.ts showRow). Both answers' results stay on the
+// Overview: Yes is Settings' switch (app.ts switchSyncEverything, answering), whose band says what it added with the switch-on's
+// Undo; No's band names the setting and turns it on there with that same switch. Settings' Synchronize everything row counts
+// with setupcounts.ts whatYesDoes too, and calls useLatest from its waiting list (settingspage.ts), whose band carries one live
+// Undo for the choices that press made (app.ts choiceUndoAct). What Yes does in the engine, and its one Undo, are everything.ts's.
 import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
 import { pluginReloads, reloadsFor } from './reload.ts';
 import { button, closeButton, h, icon, infoMark } from './dom.ts';
@@ -22,7 +22,7 @@ import { oneUndoCovers } from './historyactions.ts';
 import { succeeded } from './pluginplan.ts';
 import { pluginItemCount } from './pluginrows.ts';
 import { heldKinds } from './presence.ts';
-import { asksNow, bulkUndoNote, KINDS, setupKinds, latestDone, waitingForChoice, walkId, walkPlace, wayBackIn, whatYesDoes, type Waiting } from './setupcounts.ts';
+import { asksNow, bulkUndoNote, KINDS, setupKinds, latestDone, waitingForChoice, walkId, walkPlace, whatYesDoes, type Waiting } from './setupcounts.ts';
 import { turnEvery } from './pluginswitch.ts';
 import type { Change, HomeView, PassResult } from './types.ts';
 import { showRow, throughItemsFor } from './matrix.ts';
@@ -32,26 +32,18 @@ import { andList, kindNouns, rowNames } from './words.ts';
 // ---------- The question ----------
 
 /**
- * The Overview's one place for first setup: the question, in a home never asked (Resume first, in one that waits for it); after
- * it, while Synchronize everything is on and found items wait for a choice of copy, the way into the walkthrough. Nothing where no
- * tool is managed (the Overview points to Harnesses instead), or where the home can't be written or its record stops every write.
+ * The Overview's one place for first setup: the question, in a home never asked (Resume first, in one that waits for it). Nothing
+ * else: the found items whose copies differ are copiesLine's.
  */
 export function setupLead(home: HomeView): HTMLElement | null {
   const asks = asksNow(home), { gate } = home.sync;
   if (asks === 'question') return question(home);
-  if (asks === 'resume' && gate.state === 'needs-resume') return resumeFirst(gate.reason);
-  if (noToolManaged() || whyReadOnly(home)) return null;
-  const choosing = waitingForChoice(home).length;
-  if (!home.sync.syncEverything || !choosing) return null;
-  return h('p.overview-line', { id: 'setup-choosing' }, icon('diff', 14, 'tone-warning'),
-    `${plural(choosing, 'found item')} ${choosing === 1 ? 'has' : 'have'} copies that differ and ${choosing === 1 ? 'waits' : 'wait'} for your choice. `,
-    wayBackIn(waitingForChoice(home), walk.passed, walking()) === 'go-on' ? button({ variant: 'link', size: 'micro', label: 'Go on choosing', id: 'setup-choose', onclick: goOn })
-      : button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough }));
+  return asks === 'resume' && gate.state === 'needs-resume' ? resumeFirst(gate.reason) : null;
 }
 
 /**
- * What the question's (?) says: where Yes puts what it adds ("It" for one, as the question says "the 1 item"), and what its one
- * Undo covers, a chosen copy only where one may be chosen.
+ * What the question's (?) says: where Yes puts what it adds ("It" where Yes adds one item), and what its one Undo covers, a
+ * chosen copy only where one may be chosen.
  */
 const yesInfo = (takes: number, choosing: boolean) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it. ${oneUndoCovers('Undo', choosing)}`;
 
@@ -60,8 +52,8 @@ const yesInfo = (takes: number, choosing: boolean) => `${takes === 1 ? 'It goes'
  * Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one Central Knot holds
  * already; to the tools that can take them. Under it, the found kinds whose record stops them. Beside its buttons, that Yes can be
  * undone. No's words are its hover; what is on is said to stay on only where something is. Its (?) card opens below it all
- * (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: the found items whose copies differ (overview.ts
- * needsYou's line under it) and Automatic sync off (needsYou's, with Sync once).
+ * (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: the found items whose copies differ (copiesLine,
+ * under it in overview.ts needsYou) and Automatic sync off (needsYou's, with Sync once).
  */
 function question(home: HomeView) {
   const { takes, choosing } = whatYesDoes(home), ready = setupKinds(home), { managed, present } = home.sync;
@@ -111,7 +103,7 @@ const place = (home: HomeView) => walkPlace(waitingForChoice(home), walk.passed)
 /** The item the walkthrough asks about now, if it is open: its row doesn't ask again (matrix.ts details). */
 export const walkingAt = () => (state.home && walking() ? place(state.home).at : undefined);
 
-/** Opens the walkthrough at its first item, its row shown in the Library (the Overview's line). */
+/** Opens the walkthrough at its first item (copiesLine's Choose copies), there on the Overview (goOn). */
 export function openWalkthrough() {
   const home = state.home;
   if (!home) return;
@@ -119,15 +111,37 @@ export function openWalkthrough() {
   if (!place(home).at) { Object.assign(walk, { home: undefined }); tell({ page: state.page, text: 'No found item waits for a choice of copy now.' }); rerender(); return; }
   goOn();
 }
-/** To the item it is at: its row in the Library, open and in view; once none is left, the band says what still waits. */
-const goOn = () => { const at = state.home && place(state.home).at; if (at) showRow(at.kind, at.key); else rerender(); };
-/** Left at any moment: what is left stays found, each with its row's question. */
-const leave = () => { Object.assign(walk, { home: undefined, passed: [] }); rerender(); };
+/**
+ * To the item it is at. On the Overview its question stands in copiesLine's place, the focus on it (focusWalk, unless `focus` is
+ * false: a copy refused keeps the focus busy gave back), and once none is left the walk ends; elsewhere its row in the Library,
+ * open and in view, and once none is left the band says what still waits.
+ */
+const goOn = (focus = true) => {
+  const at = state.home && place(state.home).at;
+  if (state.page !== 'overview') { if (at) showRow(at.kind, at.key); else rerender(); }
+  else if (at) { rerender(); if (focus) focusWalk(); } else leave();
+};
+const end = () => Object.assign(walk, { home: undefined, passed: [] });
+/** Left at any moment: what is left stays found, each with its row's question (on the Overview, copiesLine's again). */
+const leave = () => { end(); rerender(); if (state.page === 'overview') focusWalk(); };
+/**
+ * Whether the walk whose list was `passed` in home `here` is still the one: not left or opened again since (each gives a new
+ * list), in the same home. One its last item ended (copiesLine) keeps its list, so what finished it still goes on (goOn).
+ */
+const sameWalk = (passed: string[], here: string) => walk.passed === passed && state.home?.home === here;
+/**
+ * The Overview's focus as the walk moves: the item's latest copy, else its first that can be chosen, else the band itself; once
+ * it ends, Choose copies, else the Overview's own button.
+ */
+function focusWalk() {
+  const choices = [...(document.getElementById('walkthrough')?.querySelectorAll<HTMLElement>('.version:not(:disabled)') ?? [])];
+  (choices.find(each => each.querySelector('.version-cta-main')) ?? choices[0] ?? ['walkthrough', 'setup-choose', 'nav-overview'].map(id => document.getElementById(id)).find(Boolean))?.focus();
+}
 /** Passes each of these that no longer waits (its copy chosen); one refused meanwhile (a copy changed since) is asked again. */
 const passChosen = (items: Waiting[], move = true) => {
-  const still = new Set(waitingForChoice(state.home!).map(walkId));
-  walk.passed.push(...items.map(walkId).filter(id => !still.has(id)));
-  if (move) goOn();
+  const still = new Set(waitingForChoice(state.home!).map(walkId)), passed = items.map(walkId).filter(id => !still.has(id));
+  walk.passed.push(...passed);
+  if (move) goOn(passed.length > 0);
 };
 const skip = (item: Waiting) => { walk.passed.push(walkId(item)); goOn(); };
 
@@ -137,7 +151,7 @@ const skip = (item: Waiting) => { walk.passed.push(walkId(item)); goOn(); };
  * made entries (app.ts choiceUndoAct); those with no dates to go by are skipped, and said.
  */
 export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the latest copies…', async page => {
-  const visit = state.visit, home = state.home!, dated = left.filter(item => item.latest), undated = left.filter(item => !item.latest);
+  const visit = state.visit, home = state.home!, passed = walk.passed, dated = left.filter(item => item.latest), undated = left.filter(item => !item.latest);
   const send = { skills: window.centralKnot.applySkills, mcp: window.centralKnot.applyServers, agents: window.centralKnot.applyAgents };
   const sent: { kind: PageKind; keys: Set<string>; result: PassResult }[] = [];
   for (const kind of KINDS) {
@@ -151,7 +165,8 @@ export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the 
   const plugged = plugins.ops.length ? await runSwitches(plugins.ops) : undefined;
   if (plugged) setHome(await window.centralKnot.refresh());
   if (sent.some(({ result }) => result.made?.length)) await putHistory().catch(() => undefined);
-  if (inWalk) {
+  // Only the walk it was pressed in moves on: one left, or left and opened again meanwhile, is not touched (its result still is said).
+  if (inWalk && sameWalk(passed, home.home)) {
     walk.passed.push(...undated.map(walkId));
     passChosen(dated, state.visit === visit);
   }
@@ -168,9 +183,10 @@ export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the 
 });
 
 /**
- * The walkthrough's band above a table of `kinds`: where it is, the item's copy question as its row asks it (`question`: matrix.ts
- * copyQuestion, which runs `then` once a choice's click is done; the latest copy's button the main one, "No dates to go by" where
- * there is none), Skip (which changes no copy), Use the latest for the rest, and leave. Above a table that doesn't list the
+ * The walkthrough's band above a table of `kinds` (the Overview's: every kind): where it is, the item's copy question as its row
+ * asks it (`question`: matrix.ts copyQuestion on the Library, libraryCopyQuestion on the Overview, which runs `then` once a
+ * choice's click is done; the latest copy's button the main one, "No dates to go by" where there is none), Skip (which changes
+ * no copy), Use the latest for the rest, and leave. Above a table that doesn't list the
  * item's kind (a segment of another kind, a tool's tab), the way to its row; once none is left, what still waits.
  */
 export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, key: string, then: () => void) => HTMLElement | null): HTMLElement | null {
@@ -179,11 +195,12 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
   const { at, left, number, of } = place(home);
   const close = closeButton(leave, { id: 'walk-leave', label: 'Leave choosing copies', title: 'Leave: what is left stays found, each with its row’s question' });
   const head = (where: string) => h('span.walk-head', {}, icon('diff', 14, 'tone-warning'), h('strong', {}, 'Choosing copies'), h('span.walk-place', {}, ` · ${where}`));
-  const band = (asking: boolean, ...children: (HTMLElement | string | null)[]) => h(`div.band.band-walk${asking ? '.walk-asking' : ''}`, { role: 'region', 'aria-label': 'Choosing copies', id: 'walkthrough' }, ...children);
+  // Focusable from code alone (focusWalk), for an item none of whose copies can be chosen.
+  const band = (asking: boolean, ...children: (HTMLElement | string | null)[]) => h(`div.band.band-walk${asking ? '.walk-asking' : ''}`, { role: 'region', 'aria-label': 'Choosing copies', id: 'walkthrough', tabindex: '-1' }, ...children);
   if (!at) return band(false, head('done'), h('span.band-text', {}, stillWaiting(home)), close);
   if (!kinds.includes(at.kind)) return band(false, head(`${number} of ${of}`), h('span.band-text', {}, `Next: ${at.name} (${kindNouns[at.kind].one}).`),
-    button({ variant: 'outline', size: 'small', label: 'Go on', name: `Go on to ${at.name} in the Library`, id: 'walk-go-on', onclick: goOn }), close);
-  const dated = left.filter(item => item.latest).length;
+    button({ variant: 'outline', size: 'small', label: 'Go on', name: `Go on to ${at.name} in the Library`, id: 'walk-go-on', onclick: () => goOn() }), close);
+  const dated = left.filter(item => item.latest).length, passed = walk.passed, visit = state.visit;
   const latestTitle = `For each of the ${plural(left.length, 'item')} left, use the copy changed last${dated < left.length ? `; ${left.length - dated} with no dates to go by ${left.length - dated === 1 ? 'is' : 'are'} skipped` : ''}.${bulkUndoNote(dated)}`;
   const note = `${at.latest ? '' : 'No dates to go by: choose one, or skip it. '}Skip changes no copy.`;
   return band(true, h('div.walk-top', {}, head(`${number} of ${of}`), h('span.walk-note', { id: 'walk-note' }, note),
@@ -191,7 +208,28 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
       button({ variant: 'outline', size: 'small', label: 'Use the latest for the rest', id: 'walk-use-latest', disabled: !dated || acting(), attrs: { title: latestTitle }, onclick: () => void useLatest(left) }),
       button({ variant: 'outline', size: 'small', label: 'Skip', id: 'walk-skip', disabled: acting(), attrs: { title: `Leave ${at.name} found, its copies as they are`, 'aria-describedby': 'walk-note' }, onclick: () => skip(at) }),
       close)),
-    question(at.kind, at.key, () => passChosen([at])));
+    // A choice's click ends after its busy draw (which may have ended a walk it finished: copiesLine): it moves this walk on, and the
+    // page and its focus only on this visit.
+    question(at.kind, at.key, () => { if (sameWalk(passed, home.home)) passChosen([at], state.visit === visit); }));
+}
+
+/**
+ * The Overview's line for the found items whose copies differ, counted as the walkthrough walks them (waitingForChoice: "1 of N"
+ * is that N): they stay as they are until a copy is chosen while the question asks, else wait for a choice; with Choose copies.
+ * While the walk is open the band stands in its place, its copy question `question`'s (overview.ts: the Library's, its file marks
+ * in the Overview's one file place). A walk with no item left, or in a home with no tool managed or that can't be written, ends
+ * here, so none comes back by itself; nothing is drawn in those last two.
+ */
+export function copiesLine(home: HomeView, question: Parameters<typeof walkthroughBand>[1]): HTMLElement | null {
+  const can = !noToolManaged() && !whyReadOnly(home);
+  // A walk that can't go on here ends, its list kept for what finished it (sameWalk).
+  if (walking() && (!can || !walkingAt())) walk.home = undefined;
+  if (!can) return null;
+  if (walkingAt()) return walkthroughBand(KINDS, question);
+  const count = waitingForChoice(home).length, one = count === 1;
+  const rest = asksNow(home) === 'question' ? (one ? 'stays as it is until you choose' : 'stay as they are until you choose') : one ? 'waits for your choice' : 'wait for your choice';
+  return count ? h('p.overview-line', { id: 'setup-choosing' }, icon('diff', 14, 'tone-warning'), `${plural(count, 'found item')} ${one ? 'has' : 'have'} copies that differ and ${rest}. `,
+    button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })) : null;
 }
 
 /** Once none is left: which skipped items still wait for a choice (by name, with its kind where two kinds share it), or that none does. */

@@ -642,11 +642,14 @@ async function backPlaceFlow() {
   writeFileSync(join(P.home, '.claude/CLAUDE.md'), lines(60, 'Follow project convention'));
   mkdirSync(join(P.home, '.copilot'), { recursive: true });
   writeFileSync(join(P.home, '.copilot/copilot-instructions.md'), lines(60, 'Follow project convention'));
-  // Enough tools, and the Overview's line for an MCP server whose copies differ in Claude Code and Copilot CLI, for the Overview to
-  // scroll at 1316×819 too.
+  // Enough tools, the Overview's line for an MCP server whose copies differ in Claude Code and Copilot CLI, and a session that used a
+  // skill and that server (so the cards' usage has figures and keeps its room), for the Overview to scroll at 1316×819 too.
   for (const folder of ['.codex', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(P.home, folder), { recursive: true });
   writeFileSync(join(P.home, '.claude.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' } } }));
   writeFileSync(join(P.home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp/v2' } } }));
+  mkdirSync(join(P.home, '.claude/projects/-work'), { recursive: true });
+  writeFileSync(join(P.home, '.claude/projects/-work/used.jsonl'), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(),
+    message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'sample-00' } }, { type: 'tool_use', name: 'mcp__docs__start', input: {} }] } })}\n`);
   // A folder marketplace of 30 plugins in two categories; pack-16, installed in Claude Code, brings 20 skills to the Library. pack-16's
   // and pack-17's pages hold those skills and a long README.
   const plugins = numbered('pack', 30), pluginSkills = Object.fromEntries(numbered('plugin-skill', 20).map(name => [`skills/${name}/SKILL.md`, text(name)]));
@@ -760,6 +763,8 @@ async function backPlaceFlow() {
     await journey('the Library → a skill’s Files, back by its Back button', library, () => scrollTo(library, 113, row('sample-16')), () => a.click(files), 'detail-scroll', () => scrollTo('detail-scroll', 153),
       { back: () => a.click('#files-back') });
     await a.click('#nav-overview');
+    // The usage reading landed (its Update link is drawn), so the cards are as high as they stay.
+    await until(() => a.exists('#overview-collect-usage'));
     await journey('Overview → the Library', 'overview-scroll', () => scrollTo('overview-scroll', 180), () => a.click('#nav-library'), library, () => scrollTo(library, 400));
     await a.click('#nav-settings');
     await journey('Settings → the Library', 'settings-scroll', () => settings(225), () => a.click('#nav-library'), library, () => scrollTo(library, 403));
@@ -971,12 +976,14 @@ async function harnessFlow() {
   await a.click('button#harness-copilot-cli.harness-card-head');
   await a.click('#harness-tab-skills');
   await a.click('#nav-overview');
-  // The copies that differ are one line under first setup's question while it is asked, and a line a kind after No.
-  same('while first setup’s question is asked, one line under it says the found skill whose copies differ, by the page’s count', [await a.exists('#setup-question'), await a.text('#overview-differ-line')], [true, '1 found skill has copies that differ and stays as it is until you choose. Show them']);
+  // The copies that differ are one line, under first setup's question while it is asked and after No, its Choose copies asking on the Overview.
+  same('while first setup’s question is asked, one line under it says the found item whose copies differ, as the walkthrough counts it', [await a.exists('#setup-question'), await a.text('#setup-choosing')], [true, '1 found item has copies that differ and stays as it is until you choose. Choose copies']);
   await a.click('#setup-no');
-  same('answered No, one line says the found skill whose copies differ, by the page’s count', await a.text('#overview-skills-differ-line'), '1 found skill has copies that differ. Show them');
-  await a.click('#overview-skills-differ');
-  check('after a harness’s Skills tab, the Overview’s Show them still opens Skills narrowed to them', (await a.text('.chip-on') ?? '').startsWith('Copies differ'), await a.text('.chips'));
+  same('answered No, the line says it waits for a choice', await a.text('#setup-choosing'), '1 found item has copies that differ and waits for your choice. Choose copies');
+  await a.click('#setup-choose');
+  same('after a harness’s Skills tab, the Overview’s Choose copies asks which copy on the Overview itself',
+    [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough .compare-block'), await a.text('#walkthrough .walk-place')], ['page', true, ' · 1 of 1']);
+  await a.click('#walk-leave');
   await a.click('#nav-harnesses');
   await a.click('button#harness-copilot-cli.harness-card-head');
   await a.click('#harness-tab-instructions');
@@ -5541,9 +5548,13 @@ async function practiceFlow() {
   for (let tries = 0; tries < 40 && (await a.text('#instructions-scroll') ?? '').includes('Edited outside'); tries++) await wait(100);
   // Base instructions (INS-03, INS-04): written once, kept after each chosen tool's own text, an edit there kept for a choice, undone.
   const baseClaude0 = readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8'), baseCodex0 = readFileSync(join(practice, '.codex/AGENTS.md'), 'utf8');
-  same('empty base card says its one short sentence, and the removed standing note is absent',
-    [await a.text('#base-card .ins-readers'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
+  same('empty base card keeps its one short sentence behind its (?), and the removed standing note is absent',
+    [await a.text('#base-info-card'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
     ['Written once, added to each tool you choose, below its own text.', false]);
+  await sizeTo(a, 860, 560);
+  const startTops = await a.run(`[...document.querySelectorAll('#base-card .base-starts > *')].map(el => Math.round(el.getBoundingClientRect().top))`);
+  check('at 860×560 “or start from:” and every file button sit on one line together', startTops.length >= 3 && Math.max(...startTops) - Math.min(...startTops) <= 6, startTops);
+  await fullSize(a);
   await a.click('#base-write');
   await a.run(`(() => { const area = document.querySelector('#base-text'); area.value = '- Shared by every tool.\\n'; area.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   check('typing the first base enables Review at once', await a.run(`!document.querySelector('#base-review').disabled`));
@@ -8064,8 +8075,8 @@ async function antigravityFlow() {
     // Instructions with six tools: empty base sentence, six matching folded, five matching + one edited (direct focus), and missing file unfolded.
     await a.click('#nav-instructions');
     for (let tries = 0; tries < 40 && !(await a.exists('#base-card')); tries++) await wait(100);
-    same('six-tool Instructions empty base sentence and no removed standing note',
-      [await a.text('#base-card .ins-readers'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
+    same('six-tool Instructions empty base sentence behind its (?) and no removed standing note',
+      [await a.text('#base-info-card'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
       ['Written once, added to each tool you choose, below its own text.', false]);
     same('base saved to all six tools', await a.run(`(async () => {
       const api = window.centralKnot, h = (await api.refresh()).home, b = await api.instructionBase();
@@ -9692,7 +9703,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('with Automatic sync off, the band shows its second sentence and Undo without reloads, and no dead added line or Undo shows',
     [await uBand(), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], [], []]);
+    [['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -9704,7 +9715,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('turning it on again when already on shows no band Undo',
     [uRecord().syncEverything, await b.text('[data-outcome] .band-text'), await b.exists('#outcome-undo')],
-    [true, 'Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', false]);
+    [true, 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', false]);
   if (b.inspect) {
     for (const name of ['s1', 's2', 's3', 's4']) settleOld([skill(uCodex, name, text(name, `Skill ${name}.`)), join(uCodex, `${name}/SKILL.md`)]);
     const menu = await mainHelpers(b.inspect);
@@ -10302,12 +10313,16 @@ async function firstSetupFlow() {
     [await a.text('#setup-question-title'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
     ['Add 2 of the 4 items found in your tools to every tool that can take them, and new ones as they turn up?', 'You can undo this.',
       'Each item goes to the tools that lack it and can take it. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
-  same('under it, one line for every kind says the found items whose copies differ stay as they are until he chooses, with Show them',
-    [await a.text('#overview-differ-line'), await a.exists('#overview-skills-differ-line'), await a.exists('#overview-mcp-differ-line')],
-    ['2 found items have copies that differ and stay as they are until you choose. Show them', false, false]);
-  await a.click('#overview-differ');
-  same('its Show them opens the Library on All, narrowed to the copies that differ', [await a.run(`document.querySelector('#library-kind-all')?.getAttribute('aria-pressed')`), (await a.text('.chip-on') ?? '').startsWith('Copies differ')], ['true', true]);
-  await a.click('#nav-overview');
+  same('under it, one line says the found items whose copies differ stay as they are until a copy is chosen, with Choose copies',
+    await a.text('#setup-choosing'), '2 found items have copies that differ and stay as they are until you choose. Choose copies');
+  // Probed before the answer, then left, so what Yes counts below is as it was.
+  await a.click('#setup-choose');
+  same('its Choose copies opens the walkthrough in the line’s place on the Overview, at review, 1 of 2, the focus on its latest copy (Codex’s)',
+    [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough'), await a.exists('#setup-choosing'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
+    ['page', true, false, ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
+  await a.click('#walk-leave');
+  same('Leave puts the line back, the focus on its Choose copies', [await a.exists('#walkthrough'), await a.text('#setup-choosing'), await a.run('document.activeElement?.id')],
+    [false, '2 found items have copies that differ and stay as they are until you choose. Choose copies', 'setup-choose']);
   same('Synchronize everything is the main button', await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), true);
   await fitsAtMinimum(a, 'the Overview with first setup’s question');
   // The (?) opened at the smallest window: its card stays a margin clear of the page's scroll bar, as of the window's other edges.
@@ -10337,35 +10352,36 @@ async function firstSetupFlow() {
   await shotAt(a, '03-after-yes-860-light', SMALLEST, 'light');
   await a.click('#setup-choose');
   for (let tries = 0; tries < 40 && !(await a.exists('#walkthrough')); tries++) await wait(100);
-  same('its Choose copies opens the walkthrough on the Library at 1 of 2, review, its latest copy (Codex’s) the main button',
-    [await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')} .version-cta-main`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')}`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')} .version-cta-main`)],
-    [' · 1 of 2', true, true, false]);
+  same('its Choose copies opens the walkthrough on the Overview at 1 of 2, review, its latest copy (Codex’s) the main button',
+    [await a.text('.page-title'), await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')} .version-cta-main`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')}`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')} .version-cta-main`)],
+    ['Overview', ' · 1 of 2', true, true, false]);
   same('review’s folders tie, so each copy says when its files were edited, only Codex’s, edited 2 h ago, is marked Newer, and Use the latest for the rest can be used',
     [await a.text(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')} .version-meta`), await a.text(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')} .version-meta`), await a.all('#walkthrough .version-latest'), await a.run(`document.querySelector('#walk-use-latest').disabled`)],
     ['edited 2 h ago · Newer', 'edited 2 days ago', ['edited 2 h ago · Newer'], false]);
   same('beside Skip, the walkthrough says it changes no copy', await a.text('#walk-note'), 'Skip changes no copy.');
   await fitsAtMinimum(a, 'the walkthrough at its first item');
   await a.shot('setup-walkthrough');
-  // The row the walkthrough is at, which it opens: its copy question and the walkthrough's are drawn at once, their controls apart.
-  same('with the row the walkthrough is at opened, its question and the walkthrough’s share no id', [await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'review')}"]`), await sharedIds(a)], [true, []]);
-  // Worked example 6: walkthrough card marks open the copy inside the band, with no Read both copies, and stay above the status bar.
+  await shotAt(a, '07-choose-inline-860-light', SMALLEST, 'light');
+  same('the walkthrough’s question and the cards’ marks share no id', await sharedIds(a), []);
+  // Worked example 6: walkthrough card marks open the copy inside the band, with no Read both copies, in the Overview's one file place.
   same('the walkthrough band omits Read both copies and puts a card file mark on each choice',
     [!(await a.text('#walkthrough') ?? '').includes('Read both copies'), await a.exists(`#${rowPart('file', 'skills', 'review', 'walk-codex-cli')}`)],
     [true, true]);
   await a.click(`#${rowPart('file', 'skills', 'review', 'walk-codex-cli')}`);
   for (let tries = 0; tries < 40 && !(await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('Review hard.'); tries++) await wait(100);
-  same('pressing Codex’s card mark in the walkthrough opens Codex’s copy inside the band with head Codex’s copy and no chooser',
+  same('pressing Codex’s card mark in the walkthrough opens Codex’s copy inside its question with head Codex’s copy and no chooser, the Overview’s one panel',
     [await a.all('#walkthrough .file-open-now', 'e.textContent'), await a.exists('#walkthrough .file-open-box select'),
-      (await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('Review hard.')],
-    [['Codex’s copy'], false, true]);
+      (await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('Review hard.'), await a.exists('#walkthrough .compare-block > #file-panel-overview')],
+    [['Codex’s copy'], false, true, true]);
   await fitsAtMinimum(a, 'the walkthrough with a copy open inside the band');
+  await shotAt(a, '08-choose-file-1316-dark', [1316, 819], 'dark');
   await a.press('Escape');
   same('Escape closes the walkthrough copy and focuses Codex’s walk mark',
     [await a.exists('#walkthrough .file-open-box'), await a.run(`document.activeElement?.id`)],
     [false, rowPart('file', 'skills', 'review', 'walk-codex-cli')]);
   await a.click(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')}`);
-  same('a choice is the row’s own click: review is taken in with Codex’s copy, and the walkthrough goes on to docs on the same page, its row the one open',
-    [readNow(join(claude, 'review/SKILL.md')), await a.all('.ov-row[aria-expanded="true"]', 'e.dataset.key')], [text('review', 'Review hard.'), [rowPart('', 'mcp', 'docs')]]);
+  same('a choice is the row’s own click: review is taken in with Codex’s copy, and the walkthrough goes on to docs, still on the Overview, the focus on its first copy',
+    [readNow(join(claude, 'review/SKILL.md')), await a.text('.page-title'), await a.run('document.activeElement?.id')], [text('review', 'Review hard.'), 'Overview', rowPart('walk-use', 'mcp', 'docs', 'claude-cli')]);
   same('at docs, 2 of 2: its entries have no dates to go by, nothing is preselected, and Use the latest for the rest can’t be used',
     [await a.text('#walkthrough .walk-place'), await a.text('#walk-note'), await a.exists('#walkthrough .version-cta-main'), await a.run(`document.querySelector('#walk-use-latest').disabled`)], [' · 2 of 2', 'No dates to go by: choose one, or skip it. Skip changes no copy.', false, true]);
   await fitsAtMinimum(a, 'the walkthrough at an item with no dates');
@@ -10376,10 +10392,11 @@ async function firstSetupFlow() {
     [['Codex’s copy'], true]);
   await a.click('#walk-skip');
   same('Skip clears the open walkthrough copy panel', await a.exists('.file-open-box'), false);
-  same('skipped, the last: the band says what still waits and where, and docs stays found, its entries as they were',
-    [await a.text('#walkthrough .band-text'), (await sectionsNow(a, 'mcp')).find(([place]) => place === 'found')?.[1]], ['1 skipped item still waits for a choice, its copies as they are: docs. Each row in the Library still asks.', ['docs']]);
+  same('skipped, the last: the walk ends, the Overview’s line counts what waits, the focus on its Choose copies', [await a.exists('#walkthrough'), await a.text('#setup-choosing'), await a.exists('#setup-question'), await a.run('document.activeElement?.id')],
+    [false, '1 found item has copies that differ and waits for your choice. Choose copies', false, 'setup-choose']);
+  await openKind(a, 'mcp');
+  same('docs stays found, its entries as they were', (await sectionsNow(a, 'mcp')).find(([place]) => place === 'found')?.[1], ['docs']);
   await a.click('#nav-overview');
-  same('the Overview’s line counts what waits and starts choosing again, the last item having been skipped', [await a.text('#setup-choosing'), await a.exists('#setup-question')], ['1 found item has copies that differ and waits for your choice. Choose copies', false]);
   await a.click('#setup-choose');
   same('which opens the walkthrough at docs again', [await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'mcp', 'docs', 'codex-cli')}`)], [' · 1 of 1', true]);
   await a.click(`#${rowPart('file', 'mcp', 'docs', 'walk-codex-cli')}`);
@@ -10475,7 +10492,7 @@ async function firstSetupFlow() {
   await d.click('#setup-yes');
   same('Yes with Automatic sync off: the band says when items are added and offers Sync once, the switch-on’s Undo beside it; nothing is written yet',
     [await d.text('[data-outcome] .band-text'), await d.all('[data-outcome] .band-actions button', 'e.id + " " + e.textContent'), existsSync(join(third.codex, 'notes'))],
-    ['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
+    ['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
   await shotAt(d, '06-after-yes-sync-off-860-light', SMALLEST, 'light');
   // The Overview's result is a band above its cards, which stays until acted on or closed: past the header's 8 seconds.
   await wait(10000);
@@ -10628,7 +10645,7 @@ async function firstSetupFlow() {
       } else {
         check('a read-only store explains the stop before setup and offers no Yes',
           !(await page.exists('#setup-yes')) && /read-only|Permission was denied/i.test(await page.text('#overview-stopped'))
-          && !/Open one below and turn on/.test(await page.text('.overview-lead')), await page.text('#overview-needs'));
+          && !(await page.exists('.overview-lead')) && !(await page.exists('#setup-choose')), await page.text('#overview-needs'));
       }
       await page.shot('setup-' + scenario);
     } finally {
@@ -10658,6 +10675,8 @@ async function firstSetupFlow() {
     await p.click('#setup-yes');
     for (let tries = 0; tries < 40 && !(await p.exists('#setup-choose')); tries++) await wait(100);
     await p.click('#setup-choose');
+    // The walk is the window's: on the Library, where the rows' cells are, the same band stands.
+    await p.click('#nav-library');
     for (let tries = 0; tries < 40 && !(await p.exists('#walk-use-latest')); tries++) await wait(100);
     same('before Use the latest for the rest, Codex’s plugin skill is off and the button hover promises bulk Undo',
       [/name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'), await p.run(`document.getElementById('walk-use-latest')?.title`)],
@@ -13980,7 +13999,7 @@ async function overviewFlow() {
   skill(claude, 'clash', text('clash', 'Claude Code’s way.'));
   skill(codex, 'clash', text('clash', 'Codex’s way.'));
   await a.click('#header-refresh');
-  same('a found skill whose copies differ: its line at the top, and the Skills card says nothing of sync', [await a.exists('#overview-skills-differ-line'), await cardSays('skills')], [true, null]);
+  same('a found skill whose copies differ: the line of copies that differ at the top, and the Skills card says nothing of sync', [await a.exists('#setup-choosing'), await cardSays('skills')], [true, null]);
   rmSync(join(codex, 'clash'), { recursive: true, force: true });
   // A tool's MCP file that can't be read: its problem at the top, "?" for its MCP servers, and no "All in sync" on MCP servers.
   const claudeJson = readNow(join(home, '.claude.json'));
@@ -14365,6 +14384,17 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   // Each theme's picture once its colours have finished changing (the rows' and buttons' transitions).
   const shoot = async name => { if (!shots) return; for (const theme of ['light', 'dark']) { await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300); await a.shot(`mcp-signin-${name}-${theme}`); } };
   const shape = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
+  /** Whether every visible column header tool name text starts on one horizontal line (within 1 px). */
+  const namesAligned = () => a.run(`(() => {
+    const tops = [...document.querySelectorAll('.signin-head .signin-tool')].map(el => {
+      const text = [...el.childNodes].find(node => node.nodeType === 3 && node.textContent.trim());
+      if (!text) return NaN;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return range.getClientRects()[0]?.top ?? NaN;
+    });
+    return tops.length > 1 && tops.every(Number.isFinite) && Math.max(...tops) - Math.min(...tops) <= 1;
+  })()`);
   /** Whether every visible column header Check button shares one horizontal baseline (within 1 px). */
   const checksAligned = () => a.run(`(() => {
     const tops = [...document.querySelectorAll('.signin-head [id^="signin-check-"]')].map(btn => btn.getBoundingClientRect().top);
@@ -14380,7 +14410,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
         same(`nothing cut off at ${width}×${height}, the sidebar ${how}: ${name}`, [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
         same(`each (?) keeps with its word, inside its cell, at ${width}×${height}, the sidebar ${how}: ${name}`, await a.run(KEPT), []);
         same(`the table fits its page at ${width}×${height}, the sidebar ${how}: ${name}`, await a.run(`(t => t.getBoundingClientRect().right <= t.parentElement.getBoundingClientRect().right + 1)(document.querySelector('.signin-table'))`), true);
-        if (width === 860 || width === 1316) same(`every header Check button shares one baseline at ${width}×${height}, the sidebar ${how}: ${name}`, await checksAligned(), true);
+        if (width === 860 || width === 1316) same(`every header tool name shares one top edge and Check button shares one baseline at ${width}×${height}, the sidebar ${how}: ${name}`, [await namesAligned(), await checksAligned()], [true, true]);
         if (width === 860 || width === 1316 || (width === 1728 && !rail)) await shoot(`${name}-${width}-${how}`);
       }
     }
@@ -14421,9 +14451,9 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     [await hover('copilot-cli', 'plain'), await hover('antigravity-cli', 'plain'), await hover('antigravity-cli', 'notes')],
     ['In Copilot CLI. Sign in inside a session: /mcp auth plain', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Local server.']);
   same('a plugin’s server is its own row, beside the direct one of its name', opened.rows.filter(([name]) => name === 'issues').map(([, plugin, claude]) => [plugin, claude]), [['', 'Not checked'], ['from tracker', 'Not checked']]);
-  same('a column’s head holds the tool’s name and its Check; a session-only tool’s says where its sign-in is, Antigravity’s with no command',
+  same('a column’s head holds the tool’s name and its Check; a session-only tool’s says In a session',
     [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await head('antigravity-cli'), await head('pi-cli')],
-    [false, 'Copilot CLI\nIn a session: /mcp auth <name>', 'Antigravity\nSign in inside a session', 'Pi\nCheck']);
+    [false, 'Copilot CLI\nIn a session', 'Antigravity\nIn a session', 'Pi\nCheck']);
   same('above the table only Check all and what a check does: no paragraphs, no time before a check',
     [await a.exists('.signin-intro'), await a.exists('#signin-checked'), ...await top()],
     [false, false, 'Check starts local servers in Claude Code, Pi and OpenCode; OpenCode adds $schema to its config files.', true]);
@@ -14436,8 +14466,9 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   same('Local under a server that runs on this computer, by its transport alone: not under a remote one, nor one whose transport isn’t known; its card on the first',
     [await a.all('.signin-local', '[e.closest("tr").querySelector(".signin-server").textContent, e.firstChild.textContent]'), await a.all('.signin-name .info-mark', 'e.closest("tr").querySelector(".signin-server").textContent'), await a.exists(`tr[data-row="${await rowIdOf('broken (tracker)')}"] .signin-local`)],
     [[['notes', 'Local'], ['search', 'Local'], ['tickets', 'Local']], ['notes'], false]);
-  same('the first session-only column’s mark, once: what the mark and a blank stand for', [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-mark', 'session-card')],
-    [['copilot-cli'], 'Sign-in shows only inside a session of that tool. • means the tool has the server; blank means it doesn’t.']);
+  same('each session-only column has its own (?) with its instruction and what • and blank stand for',
+    [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
+    [['copilot-cli', 'antigravity-cli'], 'Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
   same('Local’s card says where the server runs and nothing more', await card('signin-local-mark', 'local-card'), 'Runs on this computer.');
   await fits('not-checked');
   const fileShot = async (name, theme) => { if (!shots) return; await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300); await a.shot(`mcp-signin-file-${name}-${theme}`); await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); };
@@ -14528,10 +14559,10 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const fsEntry = await openEntry('Filesystem', 'http://127.0.0.1:47215/mcp');
   same('at 860 pressing a second capitalised server’s mark moves the panel under it with that server’s entry',
     [fsEntry.anchored, fsEntry.colspan, fsEntry.boxes, fsEntry.text.includes('http://127.0.0.1:47215/mcp')], [true, '7', 1, true]);
-  await a.click('#signin-session-mark');
-  const cardOpened = await a.run(`!!document.getElementById('signin-session-mark-card')?.matches(':popover-open')`);
+  await a.click('#signin-session-copilot-cli');
+  const cardOpened = await a.run(`!!document.getElementById('signin-session-copilot-cli-card')?.matches(':popover-open')`);
   await a.press('Escape');
-  const cardFirst = [cardOpened, await a.run(`!!document.getElementById('signin-session-mark-card')?.matches(':popover-open')`), await a.exists('#file-panel-mcpsignin')];
+  const cardFirst = [cardOpened, await a.run(`!!document.getElementById('signin-session-copilot-cli-card')?.matches(':popover-open')`), await a.exists('#file-panel-mcpsignin')];
   await a.press('Escape');
   same('Escape closes an open (?) card first, then closes the entry panel and returns focus to its mark',
     [cardFirst, await a.exists('#file-panel-mcpsignin'), await a.run(`document.activeElement === document.querySelector('tr[data-row="filesystem"] .row-file-btn')`)],
@@ -14565,8 +14596,9 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   check('from a folder made for it and gone after', !!codexCalls[0] && codexCalls[0][2] !== home && !existsSync(codexCalls[0][2]), codexCalls[0]);
   same('nothing of Central Knot’s written', tree(join(home, '.central-knot')), kept);
   const codexWords = await column('codex-cli');
-  same('Codex’s answers in words, its switched-off server Off', ['plain', 'oauth', 'down', 'silent', 'docs', 'calendar'].map(name => codexWords[name]),
-    ['No sign-in needed', 'Needs sign-in', 'Codex can’t tell if it needs a sign-in', 'Codex can’t tell if it needs a sign-in', 'Off in Codex', 'Signed in']);
+  same('Codex’s answers in words, its switched-off server Off, and Can’t tell carrying the full sentence on hover',
+    [...['plain', 'oauth', 'down', 'silent', 'docs', 'calendar'].map(name => codexWords[name]), await hover('codex-cli', 'down')],
+    ['No sign-in needed', 'Needs sign-in', 'Can’t tell', 'Can’t tell', 'Off in Codex', 'Signed in', 'Codex can’t tell if it needs a sign-in']);
   same('the other columns are still not checked', (await column('claude-cli')).plain, 'Not checked');
   same('before a whole Check all, a checked column’s head has its own time', /\nChecked \d/.test(await head('codex-cli')), true);
   // Each Copy is its own row's: its id and its cell's name the row it is drawn in, and the command it copies names that row's server.
@@ -14677,8 +14709,11 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   write('.codex/config.toml', withTeam(47214));
   await a.click('#header-refresh');
   same('… and still once the address is put back', (await codexCell(team))[0], 'Not checked');
+  // Check Codex two minutes earlier so team's sign-in below finishes in a different minute and renders its muted timestamp.
+  await a.run(`(Real => { window.RealDate = Real; window.Date = class extends Real { constructor(...given) { super(...(given.length ? given : [Real.now() - 120000])); } static now() { return Real.now() - 120000; } }; })(Date)`);
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
+  await a.run(`window.Date = window.RealDate`);
   // Stopped while it waits, the server as it was: it says so in amber, with Try again and Copy command, nothing under it.
   writeFileSync(join(said, 'codex.login'), 'wait');
   const stoppedFrom = listened().length;
@@ -14818,7 +14853,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   await picture('beside-copy', SMALLEST, 'light', 'oauth');
   const claudeWords = await column('claude-cli'), openCodeWords = await column('opencode-cli');
   same('Claude Code’s answers, a failure with its reason, the plugin’s server its own, one it doesn’t list', ['plain', 'oauth', 'down', 'silent', 'issues', 'issues (tracker)', 'notes'].map(name => claudeWords[name]),
-    ['Connected', 'Needs sign-in', 'Couldn’t reach', 'Couldn’t reach', 'Connected', 'Needs sign-in', 'Not reported by Claude Code']);
+    ['Connected', 'Needs sign-in', 'Couldn’t reach', 'Couldn’t reach', 'Connected', 'Needs sign-in', 'Not reported']);
   same('… Claude Code’s own words for those it couldn’t reach are behind their (?)', [await whyOf('claude-cli', 'down'), await whyOf('claude-cli', 'silent')],
     ['ECONNREFUSED: Unable to connect. Is the computer able to access the url?', 'MCP server "silent" connection timed out after 30000ms']);
   same('OpenCode’s answers, line by line', ['plain', 'oauth', 'down', 'silent', 'search', longName].map(name => openCodeWords[name]),
@@ -14840,14 +14875,14 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     [ownTimes.map(([tool]) => tool), ownTimes[0]?.[1].split('\n').at(-1) !== allTime, await a.text('#signin-checked')], [['claude-cli'], true, allTime]);
   for (const [width, height] of [SMALLEST, [1316, 819]]) {
     await sizeTo(a, width, height); await shape(false);
-    same(`with one column showing its own Checked time, header Check buttons stay aligned at ${width}×${height}`, await checksAligned(), true);
+    same(`with one column showing its own Checked time, header tool names and Check buttons stay aligned at ${width}×${height}`, [await namesAligned(), await checksAligned()], [true, true]);
   }
   await fullSize(a);
   await owners('own-time');
   // Refresh: the rows with a sign-in to make come first, then those that say a fault, each group by name.
   await a.click('#header-refresh');
   const drawn = (await page()).rows, needs = row => row.slice(2).some(cell => /^(Needs sign-in|Finish in your browser)/.test(cell));
-  const heeds = row => !needs(row) && row.slice(2).some(cell => /^(Couldn’t |Not reported by |No .* command line here|Didn’t answer)/.test(cell));
+  const heeds = row => !needs(row) && row.slice(2).some(cell => /^(Couldn’t |Not reported$|No .* command line here|Didn’t answer)/.test(cell));
   const byName = (first, second) => first[0].localeCompare(second[0]);
   same('on Refresh the rows with a sign-in to make come first, then those that say a fault, each group by name', drawn.map(rowName),
     [...drawn.filter(needs).sort(byName), ...drawn.filter(heeds).sort(byName), ...drawn.filter(row => !needs(row) && !heeds(row)).sort(byName)].map(rowName));
@@ -14942,7 +14977,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   rmSync(join(said, 'claude.wait'));
   await a.click('#home-actual');
   await a.click('#nav-mcpsignin');
-  same('this home opened again starts with nothing checked', [(await column('claude-cli')).plain, await a.all('.signin-when', 'e.innerText.trim()'), await a.exists('#signin-checked')], ['Not checked', ['In a session: /mcp auth <name>', 'Sign in inside a session'], false]);
+  same('this home opened again starts with nothing checked', [(await column('claude-cli')).plain, await a.all('.signin-when', 'e.innerText.trim()'), await a.exists('#signin-checked')], ['Not checked', ['In a session', 'In a session'], false]);
   same('… and its rows go by name again: the places of the visit before are let go with the home', await order(), opened.rows.map(rowName));
   // The head gathers what the cells say (mcpsignin.ts signinsNeeded): Claude Code and Codex both say oauth needs a sign-in, and
   // Claude Code couldn't reach down, a fault, not counted. "At least" while a column that can be checked here isn't, or its check
@@ -14997,28 +15032,32 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size; })(document.querySelector('#signin-when-${tool}').firstChild)`);
   writeFileSync(join(said, 'claude'), outputs.claude.replace('plugin:tracker:issues: http://127.0.0.1:47212/mcp (HTTP) - ! Needs authentication', 'plugin:tracker:issues: http://127.0.0.1:47212/mcp (HTTP) - ✔ Connected'));
   same('before any check the head counts nothing', await a.exists('#signin-needed'), false);
+  // Pin the renderer clock so the checks and oauth's sign-in below land in the exact same minute deterministically.
+  await a.run(`(Real => { const at = Real.now(); window.Date = class extends Real { constructor(...given) { super(...(given.length ? given : [at])); } static now() { return at; } }; })(window.RealDate ??= Date)`);
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
-  same('Claude Code checked: at least one sign-in needed, the columns still to check behind its (?); its server it couldn’t reach not counted',
-    [...await needed(), (await column('claude-cli')).down], ['At least 1 sign-in needed', 'Still to check: Codex, Pi and OpenCode', 'Couldn’t reach']);
+  same('Claude Code checked: one sign-in needed, “At least 1: still to check …” behind its (?); its server it couldn’t reach not counted',
+    [...await needed(), (await column('claude-cli')).down], ['1 sign-in needed', 'At least 1: still to check Codex, Pi and OpenCode', 'Couldn’t reach']);
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
-  same('Codex checked too: oauth needs a sign-in in both, at least two', [...await needed(), (await column('claude-cli')).oauth, (await codexCell('oauth'))[0]],
-    ['At least 2 sign-ins needed', 'Still to check: Pi and OpenCode', 'Needs sign-in', 'Needs sign-in']);
+  same('Codex checked too: oauth needs a sign-in in both, two sign-ins needed with still-to-check behind (?)', [...await needed(), (await column('claude-cli')).oauth, (await codexCell('oauth'))[0]],
+    ['2 sign-ins needed', 'At least 2: still to check Pi and OpenCode', 'Needs sign-in', 'Needs sign-in']);
   same('… its (?) is a button of its own after the words', await a.run(`document.querySelector('#signin-needed .info-mark')?.id ?? null`), 'signin-needed-mark');
   const pageFrom = started().length;
   await a.click('#nav-library');
   await a.click('#nav-mcpsignin');
   await wait(500);
-  same('another page and back: the same count, and opening the page started nothing', [(await needed())[0], started().length - pageFrom, existsSync(marker)], ['At least 2 sign-ins needed', 0, false]);
+  same('another page and back: the same count, and opening the page started nothing', [(await needed())[0], started().length - pageFrom, existsSync(marker)], ['2 sign-ins needed', 0, false]);
   await sizeTo(a, ...SMALLEST); await shape(false);
   await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
   same('the rows it counts come first, then the faults; at 860 a counted cell is in sight under the head', [(await order()).slice(0, 2), await a.run(`(() => {
     const area = document.querySelector('#mcpsignin-scroll').getBoundingClientRect(), cell = document.getElementById(${JSON.stringify(await cellId('claude-cli', 'oauth'))}).getBoundingClientRect();
     return cell.top >= area.top && cell.bottom <= area.bottom; })()`)], [['oauth', 'broken (tracker)'], true]);
+  same('at 860 with partial column Checked times, header tool names and Check buttons stay aligned', [await namesAligned(), await checksAligned()], [true, true]);
   await fullSize(a);
   await sizeTo(a, 1316, 819); await shape(false);
   same('at 1316 each (?) in a cell sits on the middle of its word, its word on the row of the words before it', await a.run(OFF_ROW), []);
+  same('at 1316 with partial column Checked times, header tool names and Check buttons stay aligned', [await namesAligned(), await checksAligned()], [true, true]);
   await fullSize(a);
   same('a fault’s card, opened at 860, stays off its words', await clearOfWords(`signin-why-claude-cli-${await rowIdOf('down')}`), true);
   await headShot('two', SMALLEST, 'light');
@@ -15029,16 +15068,18 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   writeFileSync(join(said, 'codex.login'), 'accept');
   await a.click(await act('oauth'));
   await until(async () => (await codexCell('oauth'))[0].startsWith('Signed in'), 'Codex’s sign-in of oauth');
-  same('one sign-in made: at least one sign-in needed, the head and the cell alike', [(await needed())[0], /^Signed in \d{1,2}:\d{2}/.test((await codexCell('oauth'))[0]), (await column('claude-cli')).oauth],
-    ['At least 1 sign-in needed', true, 'Needs sign-in']);
+  same('one sign-in made in the same minute as the column check: 1 sign-in needed, and Signed in omits the repeated header time',
+    [(await needed())[0], (await codexCell('oauth'))[0], await a.exists(`${byId(await cellId('codex-cli', 'oauth'))} .signin-when`), (await column('claude-cli')).oauth],
+    ['1 sign-in needed', 'Signed in', false, 'Needs sign-in']);
   await headShot('one', SMALLEST, 'light');
-  // Pi checked, and OpenCode, whose answer can't be read: still at least. OpenCode's read: every column that can be checked here has
+  await setBack(0);
+  // Pi checked, and OpenCode, whose answer can't be read: still to check. OpenCode's read: every column that can be checked here has
   // answered, and the count is whole, though Copilot CLI's and Antigravity's sign-ins aren't seen and Claude Code couldn't reach down.
   await a.click('#signin-check-pi-cli');
   await checked('pi-cli');
   await a.click('#signin-check-opencode-cli');
   await checked('opencode-cli');
-  same('a column whose check failed is still to check', await needed(), ['At least 3 sign-ins needed', 'Still to check: OpenCode']);
+  same('a column whose check failed is still to check', await needed(), ['3 sign-ins needed', 'At least 3: still to check OpenCode']);
   writeFileSync(join(said, 'opencode'), outputs.opencode);
   await a.click('#signin-check-opencode-cli');
   await checked('opencode-cli');
@@ -15117,8 +15158,8 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   write(copilotPath, copilotFile);
   write('.gemini/config/mcp_config.json', antigravityFile);
   await a.click('#header-refresh');
-  same('only Copilot CLI and Antigravity: no line and no Check all; Antigravity’s head names no command', [(await page()).tools, ...await top(), await head('antigravity-cli')],
-    [['copilot-cli', 'antigravity-cli'], null, false, 'Antigravity\nSign in inside a session']);
+  same('only Copilot CLI and Antigravity: no line and no Check all; Antigravity’s head says In a session', [(await page()).tools, ...await top(), await head('antigravity-cli')],
+    [['copilot-cli', 'antigravity-cli'], null, false, 'Antigravity\nIn a session']);
   await owners('session-only');
   // No server in any tool: the page says so.
   for (const path of [copilotPath, '.gemini/config/mcp_config.json']) write(path, '{}');
@@ -18124,9 +18165,15 @@ async function libraryFlow() {
   check('Yes stays on the Overview, whose Choose copies leads in', await until(() => b.exists('#setup-choose')));
   await b.click('#setup-choose');
   check('Choose copies opens the walkthrough', await until(() => b.exists('#walkthrough')));
-  same('the walkthrough opens the skill review’s row on the Library, Find kept since it finds the row by its text, and its details, which ask of its copies, show that text',
-    [await b.text('.page-title'), await b.run(`document.querySelector('#find').value`), await b.text('#walkthrough .walk-place'), await opened(b), /gently/.test(await b.text(`${row('skills', 'review')} + .details .details-excerpt`) ?? '')],
-    ['Library', 'gently', ' · 1 of 2', [rowPart('', 'skills', 'review')], true]);
+  same('the walkthrough asks on the Overview, of the skill review', [await b.text('.page-title'), await b.text('#walkthrough .walk-place'), await b.text('#walkthrough .compare-title')],
+    ['Overview', ' · 1 of 2', 'Which copy of the skill review should both tools use?']);
+  // The walk is the window's: the sidebar's Library shows the same band over the list as Find left it, and opens no row by itself.
+  await b.click('#nav-library');
+  same('on the Library, the same walkthrough over the list, Find kept, no row opened', [await b.text('.page-title'), await b.run(`document.querySelector('#find').value`), await b.text('#walkthrough .walk-place'), await opened(b)],
+    ['Library', 'gently', ' · 1 of 2', []]);
+  await b.click(`#${rowPart('open', 'skills', 'review')}`);
+  same('the skill review’s row, opened, shows the text Find found it by', [await opened(b), /gently/.test(await b.text(`${row('skills', 'review')} + .details .details-excerpt`) ?? '')],
+    [[rowPart('', 'skills', 'review')], true]);
   check('the notice of what Yes took in reaches the Library, in its header', await until(() => b.exists('#notices')), await b.text('#header'));
   same('the walkthrough asks of the skill review by its kind, its opened row doesn’t ask again, and no notice is among the bands above the list',
     [await b.text('#walkthrough .compare-title'), await b.exists(`${row('skills', 'review')} + .details .compare-choices`), await b.exists('.bands .sync-notice')],
@@ -18157,6 +18204,13 @@ async function libraryFlow() {
   await done(b);
   same('the agent’s latest copy chosen: Claude Code has it, and the skipped skill still waits', [readNow(join(B.home, '.claude/agents/review.md')).includes('harder'), (await b.text('#walkthrough .band-text'))?.includes('1 skipped item still waits for a choice')], [true, true]);
   await b.click('#walk-leave');
+  // On the Overview the skipped skill is the one left: chosen there, the walk ends with nothing waiting, the focus on the Overview's own button.
+  await b.click('#nav-overview');
+  await b.click('#setup-choose');
+  await b.click(`#${rowPart('walk-use', 'skills', 'review', 'copilot-cli')}`);
+  await done(b);
+  same('the last item chosen on the Overview: Claude Code has its latest copy, the walk ends, no line is left, and the focus is on the Overview’s button',
+    [readNow(join(B.claude, 'review/SKILL.md')).includes('Review hard.'), await b.exists('#walkthrough'), await b.exists('#setup-choosing'), await b.run('document.activeElement?.id')], [true, false, false, 'nav-overview']);
   same('no page errors, first setup on the Library', b.pageErrors, []);
   await b.quit();
 
@@ -21080,12 +21134,12 @@ esac
   same('on the card: the file, the base strip, the files read with it, this strip, then Earlier versions', await a.run(`(() => { const card = document.querySelector('article[aria-label="Claude Code instructions"]');
     const parts = ['.ins-body > :first-child', '.base-strip', '#ins-parts-claude-cli', '#session-claude-cli', 'details.ins-versions'].map(selector => card.querySelector(selector));
     return [parts.map(part => !!part), parts.every((part, at) => at === 0 || (parts[at - 1].compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING))]; })()`), [[true, true, true, true, true], true]);
-  same('Codex’s strip: chosen-folder reason then its note behind its (?), then the same plugin in Codex’s form, when each runs as its matcher says',
-    [await a.text('#session-codex-cli .session-note'), await a.text('#session-hooks-info-codex-cli-card'), await groups('codex-cli')],
-    [null, '“See what it adds” works only on this computer’s home. Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
+  same('Codex’s strip: “Can’t be run here” on its (?), whose card has the chosen-folder reason then its note, then the same plugin in Codex’s form, when each runs as its matcher says',
+    [await a.text('#session-hooks-info-codex-cli'), await a.text('#session-hooks-info-codex-cli-card'), await groups('codex-cli')],
+    ['Can’t be run here', '“See what it adds” works only on this computer’s home. Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
   same('Copilot CLI with only a prompt hook: no row, no standing paragraph, its (?) says why',
-    [await groups('copilot-cli'), await a.text('#session-copilot-cli .session-note'), await a.text('#session-hooks-info-copilot-cli-card')],
-    [[], null, 'Copilot CLI ignores what prompt hooks print.']);
+    [await groups('copilot-cli'), await a.run(`document.querySelectorAll('#session-copilot-cli .session-strip-head > p:not(.session-run-warn)').length`), await a.text('#session-hooks-info-copilot-cli-card')],
+    [[], 0, 'Copilot CLI ignores what prompt hooks print.']);
   same('in another folder, no See what it adds button and no standing run warning appear anywhere, and the first strip’s (?) says why',
     [await a.run(`document.querySelectorAll('button[data-hook-run]').length`), await a.run(`document.querySelectorAll('.session-run-warn').length`),
       await a.text('#session-hooks-info-card')],
@@ -21141,11 +21195,11 @@ esac
           getComputedStyle(script).userSelect === 'text',
           scroll.scrollWidth <= scroll.clientWidth + 1,
           Math.abs(script.getBoundingClientRect().right - panel.getBoundingClientRect().right) <= 2,
-          Math.abs(btn.getBoundingClientRect().right - row.getBoundingClientRect().right) <= 2,
+          Math.abs(btn.getBoundingClientRect().right - btn.closest('.hook-actions').getBoundingClientRect().right) <= 2 && btn.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1,
         ];
       })()`);
     };
-    same('at 860×528 the opened script block fills its card width, scrolls, wraps, and the button sits at the right edge', await checkBlockFit(860, 528), [true, true, true, true, true, true, true]);
+    same('at 860×528 the opened script block fills its card width, scrolls, wraps, and the button ends its row’s actions inside the row', await checkBlockFit(860, 528), [true, true, true, true, true, true, true]);
     same('a wrapped script line has a hanging indent and the following line returns to the left edge', await a.run(`(() => {
       const pre = document.querySelector('#session-claude-cli .session-group .session-hook .hook-source pre');
       const text = pre?.firstChild?.textContent ?? '', start = text.indexOf('# long-note-'), end = text.indexOf('\\n', start), nextEnd = text.indexOf('\\n', end + 1);
@@ -21555,8 +21609,13 @@ async function hookRunFlow() {
       const heads = cards.map(c => Math.round(c.querySelector('.ins-head')?.getBoundingClientRect().width ?? 0));
       const strips = cards.map(c => Math.round(c.querySelector('.session-strip')?.getBoundingClientRect().width ?? 0));
       const preview = Math.round(document.querySelector('.ins-tool-cards .ins-preview')?.getBoundingClientRect().width ?? 0);
+      // Per strip: from the longest command to the actions' column, whether the actions end in one line, and whether each list spans the strip.
+      const hooks = cards.filter(c => c.querySelector('.session-hook')).map(c => { const boxes = sel => [...c.querySelectorAll(sel)].map(el => el.getBoundingClientRect()), acts = boxes('.session-hook > .hook-actions');
+        const groups = c.querySelector('.session-groups').getBoundingClientRect();
+        return { gap: Math.round(Math.min(...acts.map(b => b.left)) - Math.max(...boxes('.session-lead > *').map(b => b.right))), aligned: Math.max(...acts.map(b => b.right)) - Math.min(...acts.map(b => b.right)) <= 1,
+          flush: boxes('.session-hooks').every(b => Math.abs(b.right - groups.right) <= 1) }; });
       return { cards: cards.length, rows: new Set(cards.map(c => Math.round(c.getBoundingClientRect().top))).size,
-        widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base, inner, heads, strips, preview };
+        widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base, inner, heads, strips, preview, hooks };
     })()`);
   };
   const at1316 = await measureCards(1316, 819);
@@ -21567,6 +21626,8 @@ async function hookRunFlow() {
     at1728.rows === 3 && at1728.heads.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
     && at1728.strips.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
     && at1728.preview <= 1226 && (await a.run(CUT_OFF)).length === 0, at1728);
+  check('at 1316 and 1728 each strip’s actions line up just after its longest command, and its rows span the strip',
+    [at1316, at1728].every(at => at.hooks.length && at.hooks.every(x => x.gap >= 0 && x.gap <= 12 && x.aligned && x.flush)), [at1316.hooks, at1728.hooks]);
   await fullSize(a);
 
   // Check 5: nothing runs by itself on opening, Refresh, or a redraw landing.
@@ -21576,18 +21637,18 @@ async function hookRunFlow() {
   await redrawUnder(a, '#session-claude-cli .session-title');
   same('nothing ran on opening Instructions, Refresh, or a redraw landing', [markerCount(), existsSync(pluginMarker)], [0, false]);
 
-  // Check 3: single standing line on runnable strips (true for both button states), no standing .session-note, at most one (?) a strip.
+  // Check 3: single standing line on runnable strips (true for both button states), no standing note, at most one (?) a strip.
   const runWarn = 'Collecting what a hook adds runs its command on this computer. Nothing is added to any session, but the command may change your files.';
   const codexRunWarn = 'Collecting what a hook adds runs its command on this computer, whether or not you have trusted it in Codex’s /hooks command. Nothing is added to any session, but the command may change your files.';
   const helpCardText = 'This lists session-start and prompt hooks, not URL, MCP, project or organisation. “See what it adds” uses your home or the hook’s folder, and plugin hooks can change installed files.';
   same('standing warning is on Claude Code and Codex strips (Codex one sentence) and absent on Copilot CLI prompt-only strip',
     [await a.text('#session-claude-cli .session-run-warn'), await a.text('#session-codex-cli .session-run-warn'), await a.text('#session-copilot-cli .session-run-warn')],
     [runWarn, codexRunWarn, null]);
-  same('Codex runnable strip and Copilot CLI prompt-only strip draw no standing .session-note; each (?) holds its note',
-    [await a.text('#session-codex-cli .session-note'), await a.text('#session-copilot-cli .session-note'),
+  same('Codex runnable strip and Copilot CLI prompt-only strip draw no standing note; each (?) holds its note',
+    [await a.run(`document.querySelectorAll(':is(#session-codex-cli, #session-copilot-cli) .session-strip-head > p:not(.session-run-warn)').length`),
       await a.text('#session-hooks-info-codex-cli-card'), await a.text('#session-hooks-info-copilot-cli-card'),
       await a.run(`document.querySelectorAll('#session-copilot-cli button[data-hook-run]').length`)],
-    [null, null, 'Codex runs a hook only after you trust it in its /hooks command.', 'Copilot CLI ignores what prompt hooks print.', 0]);
+    [0, 'Codex runs a hook only after you trust it in its /hooks command.', 'Copilot CLI ignores what prompt hooks print.', 0]);
   const helpInfo = await a.run(`(() => {
     const perStrip = [...document.querySelectorAll('.session-strip')].map(s => s.querySelectorAll('.info-mark').length);
     const ids = [...document.querySelectorAll('.session-strip .info-mark')].map(m => m.id);
@@ -21952,9 +22013,9 @@ async function hookRunFlow() {
   await steady();
   await waitFor(`!!document.querySelector('#session-copilot-cli button[data-hook-run]')`);
   const copilotPluginRow = await rowOf('session-copilot-cli', 'hello.sh');
-  same('Copilot CLI installed plugin hook offers See what it adds beside View source, no standing .session-note, and (?) holds only Copilot CLI’s output rule',
-    [!!copilotPluginRow?.srcId, !!copilotPluginRow?.runId, await a.text('#session-copilot-cli .session-note'), await a.text('#session-hooks-info-copilot-cli-card'), existsSync(copilotPluginData)],
-    [true, true, null, 'Copilot CLI uses only top-level additionalContext from start-of-session hooks (not hookSpecificOutput) and ignores what prompt hooks print.', false]);
+  same('Copilot CLI installed plugin hook offers See what it adds beside View source, no standing note, and (?) holds only Copilot CLI’s output rule',
+    [!!copilotPluginRow?.srcId, !!copilotPluginRow?.runId, await a.run(`document.querySelectorAll('#session-copilot-cli .session-strip-head > p:not(.session-run-warn)').length`), await a.text('#session-hooks-info-copilot-cli-card'), existsSync(copilotPluginData)],
+    [true, true, 0, 'Copilot CLI uses only top-level additionalContext from start-of-session hooks (not hookSpecificOutput) and ignores what prompt hooks print.', false]);
   const copPluginRes = await runAndWait('session-copilot-cli', 'hello.sh');
   check('Copilot CLI installed plugin hook runs with plugin root cwd, verbatim data dir created, COPILOT_HOOK_DIR, and PLUGIN_DATA unset',
     /^Would add Collected today at /.test(copPluginRes)
@@ -22197,9 +22258,9 @@ async function hookRunFlow() {
   await a.run(`(() => { const s = document.getElementById('plugin-hook-tool'); s.value = 'codex-cli'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await waitFor(`document.querySelector('#plugin-session-hooks .session-command')?.textContent?.includes('codex-hello.sh')`);
   const asCodexWarn = await a.text('#plugin-session-hooks .session-run-warn');
-  same('switching to As Codex shows Codex’s warning in .session-run-warn with no .session-note',
-    [asCodexWarn !== runWarn && !!asCodexWarn?.includes('Codex’s /hooks command'), await a.text('#plugin-session-hooks .session-note'), await a.text('#plugin-session-hooks .session-command')],
-    [true, null, '${PLUGIN_ROOT}/hooks/codex-hello.sh']);
+  same('switching to As Codex shows Codex’s warning in .session-run-warn',
+    [asCodexWarn !== runWarn && !!asCodexWarn?.includes('Codex’s /hooks command'), await a.text('#plugin-session-hooks .session-command')],
+    [true, '${PLUGIN_ROOT}/hooks/codex-hello.sh']);
   const codexPageIds = await rowOf('plugin-session-hooks', 'codex-hello.sh');
   const codexPageRes = await runAndWait('plugin-session-hooks', 'codex-hello.sh');
   check('Run it as Codex on plugin page runs Codex installed hook with Collected time, hover tool & plugin version and trust note',
@@ -22269,12 +22330,12 @@ async function hookRunFlow() {
   await a.click('#nav-instructions');
   await waitFor(`!!document.querySelector('#session-codex-cli')`);
   await steady();
-  same('Instructions strip whose tool has no command line hides Run it, states why with visible styling, and keeps Codex’s note behind (?)',
+  same('Instructions strip whose tool has no command line hides Run it and says “Can’t be run here” on its (?), whose card says why before Codex’s note',
     [await a.run(`document.querySelectorAll('#session-codex-cli button[data-hook-run]').length`),
       await a.text('#session-codex-cli .session-run-warn'),
-      await a.run(`(() => { const n = document.querySelector('#session-codex-cli .session-note'); return [n?.textContent, n?.classList.contains('session-cant-run')]; })()`),
+      await a.text('#session-hooks-info-codex-cli'),
       await a.text('#session-hooks-info-codex-cli-card')],
-    [0, null, ['Codex’s command line isn’t on this computer, so these can’t be run here.', true], 'Codex runs a hook only after you trust it in its /hooks command.']);
+    [0, null, 'Can’t be run here', 'Codex’s command line isn’t on this computer, so these can’t be run here. Codex runs a hook only after you trust it in its /hooks command.']);
   await waitFor(`!!document.querySelector('#session-codex-cli .session-why-text')`, 5000);
   const codexWhy = await a.run(`(() => {
     const g = [...document.querySelectorAll('#session-codex-cli .session-group')].find(x => x.querySelector('.session-name')?.textContent === 'release-helper');
@@ -22302,6 +22363,9 @@ async function hookRunFlow() {
     await a.run(`document.activeElement?.blur?.()`);
     await steady();
     await a.shot('instructions-no-cli-860x560-light');
+    await a.click('#session-hooks-info-codex-cli');
+    await a.shot('instructions-no-cli-info-860x560-light');
+    await a.press('Escape');
     await a.run(`document.querySelector('#ins-head-codex-cli')?.scrollIntoView({ block: 'start' })`);
     await a.run(`document.activeElement?.blur?.()`);
     await steady();

@@ -1,20 +1,41 @@
-// The Overview's words, drawn from real skill files in a temp home (overview.ts overviewPage, firstsetup.ts setupLead): what
-// first setup's question says of one found item, what the cards say where no tool can tell use, and Yes with Automatic sync
-// off. Fit, focus and order in a real window are scripts/e2e.mjs firstSetupFlow's and syncEverythingFlow's.
+// The Overview's words, drawn from real skill files in a temp home (overview.ts overviewPage, firstsetup.ts setupLead and
+// copiesLine): what first setup's question says of one found item, what the cards say where no tool can tell use, Yes with
+// Automatic sync off, and choosing copies on the Overview itself. Fit, focus and order in a real window are scripts/e2e.mjs
+// firstSetupFlow's and syncEverythingFlow's.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ShareContext } from '../src/share.ts';
 import { skillsView } from '../src/skills.ts';
 import type { HarnessId, HomeView } from '../src/types.ts';
-import { findById, installDom, textOf, type FakeNode } from './domstub.ts';
+import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
 /** The home main answers with once the question is answered (setSyncEverything). */
 let answered: HomeView | undefined;
-const api = { setSyncEverything: async () => ({ view: answered }), onSyncChanged() {}, onSaid() {}, onNavigate() {} };
-installDom(api, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
+/**
+ * A copy's choice in the temp home at `base` (applySkills): Codex's copy put in Claude Code, once `held` lets it go, answered with
+ * made entries where `making`; main then reads the home again (refresh: `reread`).
+ */
+let choosing: { base: string; making?: boolean; held?: Promise<void> } | undefined;
+let reread: (() => Promise<HomeView>) | undefined;
+const api = {
+  setSyncEverything: async () => ({ view: answered }), onSyncChanged() {}, onSaid() {}, onNavigate() {},
+  applySkills: async (changes: { key: string }[]) => {
+    await choosing?.held;
+    for (const { key } of changes) if (choosing) await writeFile(skillFile(choosing.base, '.claude/skills', key), await readFile(skillFile(choosing.base, '.codex/skills', key), 'utf8'));
+    return { results: changes.map(({ key }) => ({ item: key, harness: 'claude-cli', outcome: 'written', message: '' })), writes: changes.length,
+      made: choosing?.making ? changes.map(({ key }) => `chosen-${key}`) : [], reloads: [] };
+  },
+  history: async () => ({ events: [], days: 30 }),
+  refresh: async () => (reread ? reread() : state.home),
+  skillFoundFile: async (key: string, tool: string) => ({ files: ['SKILL.md'], text: `Found ${key} in ${tool}` }),
+};
+/** The sidebar's Overview button, which the page doesn't draw: where the focus goes once a walk ends with nothing waiting. */
+const navOverview = makeElement('button');
+navOverview.attrs.id = 'nav-overview';
+const { dispatch } = installDom(api, { byId: id => (id === 'nav-overview' ? navOverview : rendered ? findById(rendered, id) ?? null : null) });
 
 const { closeResult, setRenderer, state } = await import('../src/app.ts');
 const { overviewPage } = await import('../src/overview.ts');
@@ -31,9 +52,34 @@ async function homeWithNotes(base: string, everything?: boolean): Promise<HomeVi
   await mkdir(join(home, '.claude/skills/notes'), { recursive: true });
   await mkdir(join(home, '.codex/skills'), { recursive: true });
   await writeFile(join(home, '.claude/skills/notes/SKILL.md'), '---\nname: notes\ndescription: Take notes.\n---\n\nTake notes.\n');
+  return homeView(base, everything);
+}
+
+/** A skill's file in one tool, changed at `at`. */
+const skillFile = (base: string, root: string, name: string) => join(base, 'home', root, name, 'SKILL.md');
+async function putSkill(base: string, root: string, name: string, body: string, at: number) {
+  await mkdir(join(base, 'home', root, name), { recursive: true });
+  await writeFile(skillFile(base, root, name), `---\nname: ${name}\ndescription: ${name}.\n---\n\n${body}\n`);
+  for (const path of [skillFile(base, root, name), join(base, 'home', root, name)]) await utimes(path, new Date(at), new Date(at));
+}
+
+/** A home with two skills whose copies differ, review and tidy, Codex's copy of each changed last; the question not answered. */
+async function homeWithCopies(base: string): Promise<HomeView> {
+  for (const name of ['review', 'tidy']) {
+    await putSkill(base, '.claude/skills', name, `Claude’s ${name}.`, 1_000_000);
+    await putSkill(base, '.codex/skills', name, `Codex’s ${name}.`, 9_000_000);
+  }
+  return homeView(base);
+}
+
+/** The view main reads of the temp home's files, each tool's skill folders in its snapshot (where a copy's file is read from). */
+async function homeView(base: string, everything?: boolean): Promise<HomeView> {
+  const home = join(base, 'home'), roots: Record<string, string> = { 'claude-cli': '.claude/skills', 'codex-cli': '.codex/skills' };
+  const snapshots = await Promise.all(tools.map(async harness => ({ harness, skills: (await readdir(join(home, roots[harness]!)).catch(() => [])).map(folder =>
+    ({ folder, directory: join(home, roots[harness]!, folder), realDirectory: join(home, roots[harness]!, folder), rootLabel: `~/${roots[harness]}` })) })));
   const context: ShareContext = { home, mode: 'custom', read: async () => [], build: 'test', settingsPath: join(base, 'settings.json'), realHome: join(base, 'real'), settleMs: 0 };
   return {
-    home, mode: 'custom', label: 'Test home', readId: 1, syncOn: false,
+    home, mode: 'custom', label: 'Test home', readId: 1, syncOn: false, snapshots,
     sync: { managed: tools, present: tools, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], arrived: [], ...(everything === undefined ? {} : { syncEverything: everything }) },
     skills: await skillsView(context, tools), mcp: emptyKind, agents: emptyKind, pluginItems: [], profiles: { profiles: [], plugins: [] },
     sessionCosts: { home, on: false, collecting: false, seq: 1 },
@@ -57,7 +103,7 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
   }
 });
 
-test('Yes with Automatic sync off: the band’s Sync once is the only one, and no lead sends him below; that band said on Settings, or closed, leaves the Overview’s own', async () => {
+test('Yes with Automatic sync off: the band’s Sync once is the only one, and no lead stands above what needs doing; that band said on Settings, or closed, leaves the Overview’s own', async () => {
   const base = await mkdtemp('/tmp/ck-overview-yes-');
   try {
     state.page = 'overview';
@@ -69,7 +115,9 @@ test('Yes with Automatic sync off: the band’s Sync once is the only one, and n
     draw();
     assert.equal(state.outcome?.act?.id, 'outcome-sync-once');
     assert.equal(findById(rendered, 'overview-sync-off'), undefined);
-    assert.doesNotMatch(textOf(rendered), /Open one below/);
+    assert.equal(state.outcome?.text, 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.');
+    assert.doesNotMatch(textOf(rendered), /Open one below|Central Knot keeps/);
+    assert.equal(findNode(rendered, el => el.classList.contains('overview-more')), undefined, 'no empty box under the tools');
     state.outcome = { ...state.outcome!, page: 'settings' };
     draw();
     assert.ok(findById(rendered, 'overview-sync-now'));
@@ -81,3 +129,91 @@ test('Yes with Automatic sync off: the band’s Sync once is the only one, and n
     await rm(base, { recursive: true, force: true });
   }
 });
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const focused = () => (document.activeElement as unknown as FakeNode | null)?.attrs.id;
+const band = () => findById(rendered, 'walkthrough');
+const walkAt = () => textOf(findNode(band(), el => el.classList.contains('walk-place')));
+/** A control pressed: focused, as a click does, then clicked. */
+const press = (id: string) => { const control = findById(rendered, id)!; control.focus(); control.click(); };
+/** A choice pressed and its click done (busy, then the walk's own step after it). */
+const choose = async (id: string) => { press(id); await idle(); await settle(); };
+
+/** A test on the Overview of a home whose skills' copies differ (homeWithCopies; `more` put in first), each choice taking Codex's copy. */
+async function onCopies(run: (base: string) => Promise<void>, more?: (base: string) => Promise<void>) {
+  const base = await mkdtemp('/tmp/ck-overview-walk-');
+  try {
+    await more?.(base);
+    state.page = 'overview';
+    state.home = await homeWithCopies(base);
+    reread = () => homeView(base);
+    choosing = { base };
+    draw();
+    await run(base);
+  } finally {
+    choosing = undefined;
+    reread = undefined;
+    state.outcome = undefined;
+    await rm(base, { recursive: true, force: true });
+  }
+}
+
+test('Choose copies on the Overview: the walkthrough takes the line’s place, a copy’s file opens inside its question, a choice goes on to the next item’s latest copy, and the last chosen ends it, nothing waiting, the focus on the Overview’s button', () => onCopies(async () => {
+  assert.equal(textOf(findById(rendered, 'setup-choosing')), '2 found items have copies that differ and stay as they are until you choose. Choose copies');
+  press('setup-choose');
+  assert.deepEqual([state.page, walkAt(), !!findById(band(), 'walk-use-skills-review-claude-cli'), findById(rendered, 'setup-choosing'), focused()],
+    ['overview', ' · 1 of 2', true, undefined, 'walk-use-skills-review-codex-cli']);
+  // Codex's card mark opens its copy inside the question, in the page's one file place; Escape closes it back to the mark.
+  findById(band(), 'file-skills-review-walk-codex-cli')!.click();
+  await settle();
+  const panel = findById(findNode(band(), el => el.classList.contains('compare-block')), 'file-panel-overview');
+  assert.equal(textOf(findNode(panel, el => el.tag === 'pre')), 'Found review in codex-cli');
+  dispatch('keydown', { key: 'Escape', defaultPrevented: false, preventDefault() {} });
+  assert.deepEqual([findById(rendered, 'file-panel-overview'), !!band(), focused()], [undefined, true, 'file-skills-review-walk-codex-cli']);
+  // Codex's copy chosen: review is taken in, and the walkthrough goes on to tidy, still on the Overview, its latest copy focused.
+  await choose('walk-use-skills-review-codex-cli');
+  assert.deepEqual([state.page, walkAt(), focused()], ['overview', ' · 2 of 2', 'walk-use-skills-tidy-codex-cli']);
+  // The last chosen: the draw after its click ends the walk, and what it finished still moves the focus.
+  await choose('walk-use-skills-tidy-codex-cli');
+  assert.deepEqual([band(), findById(rendered, 'setup-choosing'), focused()], [undefined, undefined, 'nav-overview']);
+}));
+
+test('Choose copies, Skip, then the last chosen: the walk ends, the line counts the skipped item, and its Choose copies has the focus', () => onCopies(async () => {
+  press('setup-choose');
+  press('walk-skip');
+  assert.deepEqual([walkAt(), focused()], [' · 2 of 2', 'walk-use-skills-tidy-codex-cli']);
+  await choose('walk-use-skills-tidy-codex-cli');
+  assert.deepEqual([band(), textOf(findById(rendered, 'setup-choosing')), focused()],
+    [undefined, '1 found item has copies that differ and stays as it is until you choose. Choose copies', 'setup-choose']);
+}));
+
+test('Use the latest for the rest moves only the walk it was pressed in: left and opened again while it runs, the new walk stays at what still waits, and the press keeps its result and Undo', () => onCopies(async () => {
+  let release = () => {};
+  choosing = { ...choosing!, making: true, held: new Promise<void>(resolve => { release = resolve; }) };
+  press('setup-choose');
+  assert.equal(walkAt(), ' · 1 of 3');
+  press('walk-use-latest');
+  await settle();
+  press('walk-leave');
+  press('setup-choose');
+  release();
+  await idle();
+  await settle();
+  // plain, with no dates to go by, was skipped by the press: the new walk still asks of it, as its first.
+  assert.deepEqual([walkAt(), !!findById(band(), 'walk-use-skills-plain-claude-cli'), state.outcome?.text?.startsWith('Used the latest copy for 2 items. Skipped 1 with no dates'), state.outcome?.choices?.groups.length],
+    [' · 1 of 1', true, true, 1]);
+}, async base => {
+  await putSkill(base, '.claude/skills', 'plain', 'Claude’s plain.', 5_000_000);
+  await putSkill(base, '.codex/skills', 'plain', 'Codex’s plain.', 5_000_000);
+}));
+
+test('An open walk ends when a read leaves no tool managed: with the tools back, the line asks again, the walk not reopened by itself', () => onCopies(async base => {
+  press('setup-choose');
+  assert.ok(band());
+  state.home = { ...state.home!, sync: { ...state.home!.sync, managed: [] } };
+  draw();
+  assert.equal(band(), undefined);
+  state.home = await homeView(base);
+  draw();
+  assert.deepEqual([band(), textOf(findById(rendered, 'setup-choosing'))], [undefined, '2 found items have copies that differ and stay as they are until you choose. Choose copies']);
+}));

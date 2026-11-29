@@ -1,7 +1,7 @@
 // First setup's counts and decisions, pure (no DOM), for the page that asks (firstsetup.ts) and for Settings' row: whether the open
 // home is asked the question (asksNow), what Yes would do now (whatYesDoes) and which found items wait for a choice of copy
 // (waitingForChoice), each read from the take-in table's rule column as each kind's view gives it (library.ts takeInAnswer through
-// librarypass.ts takeInAnswers), the same look the pass then uses; and the walkthrough's place (walkPlace, wayBackIn) and what its
+// librarypass.ts takeInAnswers), the same look the pass then uses; and the walkthrough's place (walkPlace) and what its
 // "Use the latest for the rest" did (latestDone). tests/firstsetup.test.ts holds them to what the pass does.
 import { kindSource } from './itemrow.ts';
 import type { HarnessId, HomeView, PassResult } from './types.ts';
@@ -87,9 +87,6 @@ export function walkPlace(list: Waiting[], passed: readonly string[]) {
   const left = list.filter(item => !passed.includes(walkId(item)));
   return { at: left[0] as Waiting | undefined, left, number: passed.length + 1, of: passed.length + left.length };
 }
-
-/** The Overview's way back in: on to where an open walkthrough is (`go-on`), while it has an item left; else it starts again. */
-export const wayBackIn = (list: Waiting[], passed: readonly string[], open: boolean): 'go-on' | 'start' => (open && walkPlace(list, passed).at ? 'go-on' : 'start');
 
 /** What Use the latest's hover promises about Undo (shared by Settings and the walkthrough). */
 export const bulkUndoNote = (dated: number) => (dated > 1 ? ` You can undo all ${dated} at once.` : dated === 1 ? ' You can undo it.' : '');

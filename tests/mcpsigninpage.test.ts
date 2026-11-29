@@ -107,3 +107,74 @@ test('MCP sign-in renders the shared pluginTag on plugin rows and muted .signin-
   const when = findNode(words, el => el.classList.contains('signin-when'));
   assert.deepEqual([!!when, textOf(when), textOf(words)], [true, expectedWhen, `Signed in ${expectedWhen}`]);
 });
+
+test('MCP sign-in wraps column heads in .signin-head-box, gives each session-only column In a session + (?), hides repeated Signed-in time, and tightens wording', () => {
+  const allTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli'];
+  const full = makeHome(false, allTools);
+  full.snapshots = allTools.map(harness => ({ harness, probe: { state: 'ok' } })) as unknown as HomeView['snapshots'];
+  full.mcp.items[0].copies['copilot-cli'] = { folder: 'OAuth', hash: 'oauth#1', directory: '/tmp/signin-page/.copilot/mcp-config.json' } as never;
+  full.mcp.items[0].copies['antigravity-cli'] = { folder: 'OAuth', hash: 'oauth#1', directory: '/tmp/signin-page/.gemini/config/mcp_config.json' } as never;
+  state.home = full;
+  const rows = signinRows(state.home), oauth = rows.find(row => row.id === 'oauth')!;
+  const today = (minutes: number, seconds = 0) => { const d = new Date(); d.setHours(10, minutes, seconds, 0); return d.toISOString(); };
+  const asked = (tool: HarnessId) => rows.flatMap(row => (row.cells[tool] ? [cellKey(row, row.cells[tool]!)] : []));
+  state.mcpSignin = {
+    home: state.home.home,
+    columns: {
+      'codex-cli': { at: today(0, 10), answer: { servers: { OAuth: { is: 'needs-sign-in' }, plain: { is: 'not-known' } } }, asked: asked('codex-cli') },
+      'claude-cli': { at: today(0, 12), answer: { servers: { OAuth: { is: 'needs-sign-in' } } }, asked: asked('claude-cli') },
+    },
+    signins: { [signinKey('codex-cli', oauth.id)]: { tool: 'codex-cli', row: oauth.id, copy: cellKey(oauth, oauth.cells['codex-cli']!), at: today(0, 45), end: { signedIn: true } } },
+  };
+  let page = draw();
+  // Every column head wraps its tool name and bottom control/session label in .signin-head-box.
+  const headOf = (tool: HarnessId) => findNode(page, el => el.tag === 'th' && el.dataset.tool === tool)!;
+  for (const tool of allTools) {
+    const box = headOf(tool).children[0] as FakeNode | undefined;
+    assert.equal(box?.classList.contains('signin-head-box'), true, tool);
+    assert.equal(!!findNode(box, el => el.classList.contains('signin-tool')), true, tool);
+  }
+  const labelText = (el: FakeNode | undefined): string => (el?.children ?? []).map(c => (typeof c === 'string' ? c : c && typeof c === 'object' && 'classList' in c ? ((c as FakeNode).classList.contains('info-wrap') ? '' : labelText(c as FakeNode)) : '')).join('').trim();
+  // Both session-only columns show "In a session" and each carries its own (?) with its instruction and • / blank meaning.
+  assert.deepEqual([labelText(findNode(headOf('copilot-cli'), el => el.classList.contains('signin-when'))),
+    labelText(findNode(headOf('antigravity-cli'), el => el.classList.contains('signin-when')))], ['In a session', 'In a session']);
+  assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')), 'Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
+  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.');
+  // Signed in omits .signin-when when its time matches the column header's time (ownTime, or Check all's time),
+  // and keeps .signin-when while Checking… or a check failure replaces the column header time.
+  const codexOauth = () => findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'));
+  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [false, 'Signed in']);
+  state.mcpSignin.all = today(0, 50);
+  page = draw();
+  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [false, 'Signed in']);
+  // Checkable headers with no own time reserve height with an aria-hidden .signin-when-slot.
+  const codexSlot = findNode(headOf('codex-cli'), el => el.classList.contains('signin-when-slot'));
+  assert.deepEqual([!!codexSlot, codexSlot?.attrs['aria-hidden'], !!findNode(headOf('codex-cli'), el => el.classList.contains('signin-when'))], [true, 'true', false]);
+  state.mcpSignin.checking = { tool: 'codex-cli', asked: [] };
+  page = draw();
+  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(0, 45))}`]);
+  state.mcpSignin.checking = undefined;
+  state.mcpSignin.failed = { 'codex-cli': 'Refused' };
+  page = draw();
+  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(0, 45))}`]);
+  delete state.mcpSignin.failed;
+  // When the sign-in time differs from the header time, muted .signin-when stays.
+  state.mcpSignin.signins![signinKey('codex-cli', oauth.id)].at = today(5);
+  page = draw();
+  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(5))}`]);
+  // Quiet cell wording: Not reported, Can't tell with hover title, and count without "At least" (At least moved to its (?)).
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-claude-cli-plain'), el => el.classList.contains('signin-words'))), 'Not reported');
+  full.mcp.items[1].copies['codex-cli'] = { folder: 'plain', hash: 'plain#1', directory: '/tmp/signin-page/.codex/config.toml' } as never;
+  delete state.mcpSignin.columns['codex-cli'];
+  // Codex unchecked: 1 sign-in needed in Claude Code, "At least 1: still to check Codex" behind the (?).
+  page = draw();
+  assert.equal(labelText(findById(page, 'signin-needed')), '1 sign-in needed');
+  assert.equal(textOf(findById(page, 'signin-needed-mark-card')), 'At least 1: still to check Codex');
+  // Codex checked with not-known on plain: "Can’t tell" with full sentence as title.
+  state.mcpSignin.columns['codex-cli'] = { at: today(0, 10), answer: { servers: { OAuth: { is: 'needs-sign-in' }, plain: { is: 'not-known' } } },
+    asked: signinRows(full).flatMap(row => (row.cells['codex-cli'] ? [cellKey(row, row.cells['codex-cli']!)] : [])) };
+  page = draw();
+  const cantTell = findById(page, 'signin-cell-codex-cli-plain')!;
+  assert.deepEqual([textOf(findNode(cantTell, el => el.classList.contains('signin-words'))), cantTell.attrs.title],
+    ['Can’t tell', 'Codex can’t tell if it needs a sign-in']);
+});

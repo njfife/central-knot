@@ -6,7 +6,7 @@ import { realpathSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathBeside } from './platform.ts';
-import { NOT_ALL_STOPPED, dropVariable, homeVariables, start, stopRun } from './launch.ts';
+import { NOT_ALL_STOPPED, dropVariable, homeVariables, start, stopGroup, stopRun } from './launch.ts';
 import { probeVersion } from './discovery.ts';
 import { configRoot, harnesses } from './harnesses.ts';
 import { CODEX_MANIFEST, MANIFEST, codexManifest, inside, installedContents, parseObject, pluginContents, pluginManifest, readManifest, remoteOf, skillName, skillNamesIn, sourceOf, type ReadAs } from './catalogdetail.ts';
@@ -133,7 +133,6 @@ export function run(file: string, args: string[], options: { env?: NodeJS.Proces
     let errMsg: string | undefined;
     let termSignal: NodeJS.Signals | undefined;
     let drain: NodeJS.Timeout | undefined;
-    let grace: NodeJS.Timeout | undefined;
     let child;
     try {
       child = start(file, args, { env: options.env, cwd: options.cwd, windowsHide: true, detached: group });
@@ -144,14 +143,9 @@ export function run(file: string, args: string[], options: { env?: NodeJS.Proces
       return;
     }
     const windows = process.platform === 'win32' ? stopRun<RunResult['code']>(child, (code, whole) => { leftRunning = !whole; end(code); }) : undefined;
-    const kill = windows?.stop ?? (() => { try { if (group && child.pid) process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* already ended */ } });
-    const stop = (why: 'timeout' | 'aborted') => {
-      if (ended || grace) return;
-      stopped ??= why;
-      if (!graceMs) return kill();
-      try { process.kill(-child.pid!, 'SIGTERM'); } catch { /* already ended */ }
-      grace = setTimeout(kill, graceMs);
-    };
+    const grouped = windows ? undefined : stopGroup(child, group, graceMs);
+    const kill = windows?.stop ?? grouped!.kill;
+    const stop = (why: 'timeout' | 'aborted') => { if (ended) return; stopped ??= why; (grouped?.stop ?? kill)(); };
     const onAbort = () => stop('aborted');
     // Past maxBytes on either stream it ran, it just said too much: it is stopped, and what it said up to maxBytes is kept.
     const take = (chunks: Buffer[]) => {
@@ -174,7 +168,7 @@ export function run(file: string, args: string[], options: { env?: NodeJS.Proces
       ended = true;
       clearTimeout(timer);
       clearTimeout(drain);
-      clearTimeout(grace);
+      grouped?.clear();
       options.signal?.removeEventListener('abort', onAbort);
       if (drainMs) {
         if (group && child.pid) kill();
