@@ -1003,11 +1003,12 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 }
 
 /* ---------- First setup (firstsetup.ts) ---------- */
-/* The question at the top of the Overview: its title, its words at the reading measure, and its two answers under them. */
-.setup-question { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: var(--measure); padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+/* The question at the top of the Overview, as wide as the cards under it (Overview, below): its title and words at the reading
+   measure, and its two answers under them. */
+.setup-question { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 /* Balanced, so a question that wraps never leaves its (?) alone on the last line. */
-.setup-title { font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
-.setup-text { font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
+.setup-title { max-width: var(--measure); font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
+.setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
@@ -1133,10 +1134,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* What needs you (overview.ts needsYou): a line each, close together. */
 .overview-needs { display: flex; flex-direction: column; gap: 8px; }
 /*
- * The figures (what needs you, the cards, the usage strip, the tools) share one width, so their edges meet: the content's, up to
- * 1500px (the page fills it at 1728; what a wider window leaves stays empty).
+ * The figures (what needs you, first setup's question among it, the cards, the usage strip, the tools) share one width, so their
+ * edges meet: the content's, up to 1500px (the page fills it at 1728; what a wider window leaves stays empty).
  */
-.overview-needs, .kind-cards, .overview-usage, .overview-tools { max-width: 1500px; }
+.overview-needs, .setup-question, .kind-cards, .overview-usage, .overview-tools { max-width: 1500px; }
 /* An update to install: the release and its notes, the Update button at the end. */
 .overview-update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); font-size: 13px; line-height: 1.5; color: var(--ink); }

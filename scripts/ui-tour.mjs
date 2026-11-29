@@ -3209,13 +3209,13 @@ if (wanted('overview')) {
   renameSync(join(HOME, '.claude/projects'), join(HOME, '.claude/projects-away'));
   renameSync(join(HOME, '.pi/agent/sessions'), join(HOME, '.pi/agent/sessions-away'));
   await a.click(requests ? '#overview-collect-again' : '#overview-collect-usage');
-  await must(`/can’t say/.test(document.querySelector('#overview-mcp-usage')?.textContent ?? '')`, 30000, 'a kind no tool can tell about');
+  await must(`document.querySelector('#overview-mcp-usage')?.textContent === ''`, 30000, 'a kind no tool can tell about');
   await top();
-  await shot(a, 'cant-say-1280', 'Only Copilot CLI’s history left: it tells which skills ran, so Skills has its figures; no tool here that has them on can tell about MCP servers or agents, so those cards say can’t say (1280×800)');
+  await shot(a, 'cant-say-1280', 'Only Copilot CLI’s history left: it tells which skills ran, so Skills has its figures; no tool here that has them on can tell about MCP servers or agents, so those cards say only their counts (1280×800)');
   renameSync(join(HOME, '.claude/projects-away'), join(HOME, '.claude/projects'));
   renameSync(join(HOME, '.pi/agent/sessions-away'), join(HOME, '.pi/agent/sessions'));
   await a.click('#overview-collect-usage');
-  await must(`!/can’t say/.test(document.querySelector('#overview-mcp-usage')?.textContent ?? '') && /Usage collected/.test(document.querySelector('#overview-usage .overview-usage-text:not(.band-unshown)')?.textContent ?? '')`, 30000, 'the history back');
+  await must(`/Used in the last/.test(document.querySelector('#overview-mcp-usage')?.textContent ?? '') && /Usage collected/.test(document.querySelector('#overview-usage .overview-usage-text:not(.band-unshown)')?.textContent ?? '')`, 30000, 'the history back');
   // A problem waiting: Copilot CLI's MCP file can't be read; and Claude Code's own record of its plugins can't either.
   writeFileSync(join(HOME, '.copilot/mcp-config.json'), '{ "mcpServers": { "github": ');
   const installed = join(HOME, '.claude/plugins/installed_plugins.json'), installedText = readFileSync(installed, 'utf8');
