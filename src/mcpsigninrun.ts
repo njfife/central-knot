@@ -1,21 +1,23 @@
-// One MCP sign-in check, in main (MAP.md, "MCP sign-in"): a tool's own list command (mcpsignin.ts listCommand), run once on a
-// click for the home on screen, and its answer read of the servers asked about (mcpsignin.ts readAnswer); and one sign-in, the
-// tool's own, started on a click (startSignin, which says its whole course). The binary is this
-// computer's own command line, never a desktop app's copy (discovery.ts findCli). It runs from an empty folder made for the run and
-// removed after it (one that can't be removed is left and said in the app's log: launch.ts clearRunFolder), in a process group of
-// its own (on Windows, its tree: launch.ts stopTree), stopped whole at the limit or when Central Knot quits (stopChecks, from
-// main.ts's before-quit), and none starts once Quit has begun. This computer's own home is checked with the app's environment,
-// its tools' overrides included (as main.ts overrideFor reads them); any other home with an environment made for it (ownEnv), so
-// none of the tools' own variables reaches it. Central Knot writes nothing and keeps nothing; the tools' own commands write their
-// own logs, caches and, for a sign-in, what they keep of it, in their own folders or stores; a sign-in's tool opens the
-// browser itself, and Central Knot never reads the address it signs in at. Claude Code's sign-in runs in a terminal of
-// util-linux `script`'s (runSignin).
+// One MCP sign-in check, in main (MAP.md, "MCP sign-in"): a tool's own list command (mcpsignin.ts listCommand) or, for Copilot CLI
+// on Linux actual homes, an abortable `--version` check and isolated headless protocol-4 session (copilotmcp.ts checkCopilotMcp),
+// run once on a click for the home on screen, and its answer read of the servers asked about (mcpsignin.ts readAnswer); and one
+// sign-in, the tool's own, started on a click (startSignin, which says its whole course). The binary is this computer's own command
+// line, never a desktop app's copy (discovery.ts findCli). Each check runs from an empty folder made for the run and removed after
+// it (one that can't be removed is left and said in the app's log: launch.ts clearRunFolder), in a process group of its own (on
+// Windows, its tree: launch.ts stopTree), stopped whole at the limit, on a home switch for Copilot CLI (stopCopilotCheck), or when
+// Central Knot quits (stopChecks, from main.ts's before-quit), and none starts once Quit has begun. Copilot CLI checks reserve
+// synchronously before async PATH lookup and mutually exclude active sign-ins in both directions. This computer's own home is
+// checked with the app's environment, its tools' overrides included (as main.ts overrideFor reads them); Copilot CLI and any other
+// home run with an isolated environment made for them (ownEnv, plus Copilot's COPILOT_HOME), so none of the tools' other variables
+// reaches them. Central Knot writes nothing and keeps nothing; the tools' own commands write their own logs, caches and, for a
+// sign-in, what they keep of it, in their own folders or stores; a sign-in's tool opens the browser itself, and Central Knot never
+// reads the address it signs in at. Claude Code's sign-in runs in a terminal of util-linux `script`'s (runSignin).
 import { mkdtemp } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
-import { findCli, probeVersion } from './discovery.ts';
+import { findCli } from './discovery.ts';
 import { envOverride, harnesses } from './harnesses.ts';
 import { checkCopilotMcp, type CopilotCheckResult } from './copilotmcp.ts';
 import { canCheckSignin, cellKey, CHECK_LIMIT_MS, isSupportedCopilotVersion, listCommand, offersSignin, readAnswer, shellLine, signInArgs, signinEnd, SIGNIN_LIMIT_MS, type SigninRow } from './mcpsignin.ts';
@@ -25,8 +27,8 @@ import { run } from './plugins.ts';
 import { toolNames } from './words.ts';
 import type { HarnessId, SigninAnswer, SigninEnd, SigninSaid } from './types.ts';
 
-/** Where a check runs: the home on screen, whether it is this computer's own, where this computer's tools are looked for, and Copilot CLI's config override and discovered version. */
-export interface CheckWhere { home: string; actual: boolean; toolsHome: string; searchPath: string; copilotOverride?: string; copilotVersion?: string; platform?: string }
+/** Where a check runs: the home on screen, whether it is this computer's own, where this computer's tools are looked for (string or async lookup), and Copilot CLI's config override and discovered version. */
+export interface CheckWhere { home: string; actual: boolean; toolsHome: string; searchPath: string | (() => Promise<string>); copilotOverride?: string; copilotVersion?: string; platform?: string }
 
 /**
  * What a check of a home other than this computer's runs with: what a command line needs to start (its PATH, the home, the
@@ -54,34 +56,58 @@ let copilotChecking: AbortController | undefined;
 /** Stops the Copilot CLI headless check under way, if one is (called from main.ts selectHome alongside stopSignin). */
 export const stopCopilotCheck = () => copilotChecking?.abort();
 
+/** Maximum time for the resolved Copilot binary's `--version` check before falling back (capped by the check's limit). */
+const VERSION_PROBE_MS = 5000;
+/** Recognisable semantic version inside `--version` output (same form as discovery.ts). */
+const VERSION = /\b\d+\.\d+\.\d+(?:[-+][\w.-]+)?\b/;
+
+/** Resolves `where.searchPath` (string or async lookup), stopping immediately if `signal` aborts. */
+function resolvePath(where: CheckWhere, signal: AbortSignal): Promise<string | undefined> {
+  if (signal.aborted) return Promise.resolve(undefined);
+  const lookup = where.searchPath;
+  if (typeof lookup !== 'function') return Promise.resolve(lookup);
+  return new Promise((done, fail) => {
+    const onAbort = () => done(undefined);
+    signal.addEventListener('abort', onAbort, { once: true });
+    lookup().then(
+      path => { signal.removeEventListener('abort', onAbort); done(signal.aborted ? undefined : path); },
+      error => { signal.removeEventListener('abort', onAbort); if (signal.aborted) done(undefined); else fail(error); },
+    );
+  });
+}
+
 /** Maps CopilotCheckResult to SigninAnswer, preserving own keys (`__proto__`), renaming `note` → `why`, supplying `unread.line`, and discarding `stopped`. */
 function adaptCopilotResult(result: CopilotCheckResult, version: string): SigninAnswer | undefined {
   if ('fallback' in result) return { fallback: true, reason: result.reason, version };
   if ('failed' in result) return result.failed === 'stopped' ? undefined : { failed: result.failed };
-  const servers: Record<string, SigninSaid> = {};
-  for (const name of Object.keys(result.servers)) {
-    const state = result.servers[name]!;
-    const said: SigninSaid = state.is === 'unreachable'
-      ? { is: 'unreachable', why: state.note }
-      : state.is === 'unread'
-        ? { is: 'unread', line: 'Copilot CLI returned an unrecognized MCP server state' }
-        : { is: state.is };
-    Object.defineProperty(servers, name, { value: said, enumerable: true, writable: true, configurable: true });
-  }
-  return { servers };
+  return {
+    servers: Object.fromEntries(Object.entries(result.servers).map(([name, state]): [string, SigninSaid] => [
+      name,
+      state.is === 'unreachable'
+        ? { is: 'unreachable', why: state.note }
+        : state.is === 'unread'
+          ? { is: 'unread', line: 'Copilot CLI returned an unrecognized MCP server state' }
+          : { is: state.is },
+    ])),
+  };
 }
 
 async function runCopilotCheck(where: CheckWhere, names: string[], limitMs: number, signal: AbortSignal, log?: (line: string) => void): Promise<SigninAnswer | undefined> {
-  const binary = await findCli('copilot-cli', where.toolsHome, where.searchPath);
+  const path = await resolvePath(where, signal);
+  if (signal.aborted || path === undefined) return undefined;
+  const binary = await findCli('copilot-cli', where.toolsHome, path);
   if (signal.aborted) return undefined;
   if (!binary) return { failed: 'missing' };
-  const probed = await probeVersion(binary);
-  if (signal.aborted) return undefined;
-  if (probed.state === 'missing') return { failed: 'missing' };
-  const version = probed.state === 'ok' ? probed.version : undefined;
+  const env = ownEnv(where.home, binary);
+  const probed = await run(binary, ['--version'], {
+    cwd: tmpdir(), env, timeoutMs: Math.min(VERSION_PROBE_MS, limitMs), signal, group: true, drainMs: DRAIN_MS, maxBytes: 16 * 1024, input: '', catchStart: true,
+  });
+  if (signal.aborted || probed.reason === 'aborted') return undefined;
+  if (probed.code === 'missing') return { failed: 'missing' };
+  const version = probed.code === 0 ? probed.stdout.toString('utf8').trim().match(VERSION)?.[0] : undefined;
   if (!isSupportedCopilotVersion(version)) return { fallback: true, reason: 'unsupported-version', ...(version ? { version } : {}) };
   const override = 'copilotOverride' in where ? where.copilotOverride : envOverride(harnesses['copilot-cli'], process.env);
-  const result = await checkCopilotMcp({ home: where.home, override, version, names, binary, env: ownEnv(where.home, binary), signal, limitMs, log });
+  const result = await checkCopilotMcp({ home: where.home, override, version, names, binary, env, signal, limitMs, log });
   return signal.aborted ? undefined : adaptCopilotResult(result, version!);
 }
 
@@ -106,7 +132,9 @@ export async function checkSignin(where: CheckWhere, tool: HarnessId, names: str
 }
 
 async function runCheck(where: CheckWhere, tool: HarnessId, args: string[], names: string[], limitMs: number, signal: AbortSignal, log?: (line: string) => void): Promise<SigninAnswer | undefined> {
-  const binary = await findCli(tool, where.toolsHome, where.searchPath);
+  const path = await resolvePath(where, signal);
+  if (signal.aborted || path === undefined) return undefined;
+  const binary = await findCli(tool, where.toolsHome, path);
   if (signal.aborted) return undefined;
   if (!binary) return { failed: 'missing' };
   const result = await runIn(where, binary, args, { timeoutMs: limitMs, signal }, `sign-in check in ${toolNames[tool]}`, log);
@@ -218,7 +246,9 @@ const portAnswers = (port: number, signal: AbortSignal) => new Promise<boolean>(
 async function runSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs: number, signal: AbortSignal, log?: (line: string) => void): Promise<SigninEnd> {
   const first = await now(), refused = signinRefusal(ask, first);
   if (refused) return { notStarted: refused };
-  const binary = await findCli(ask.tool, first.where.toolsHome, first.where.searchPath);
+  const search = await resolvePath(first.where, signal);
+  if (signal.aborted || search === undefined) return { failed: 'stopped' };
+  const binary = await findCli(ask.tool, first.where.toolsHome, search);
   if (!binary) return { failed: 'missing' };
   const last = await now(), changed = signinRefusal(ask, last);
   if (changed) return { notStarted: changed };

@@ -11,10 +11,12 @@ import { findById, findNode, installDom, textOf, type FakeNode } from './domstub
 
 let rendered: FakeNode | undefined;
 let checkHandler: (tool: HarnessId, home: string, names: string[]) => Promise<SigninAnswer | null> = async () => null;
+let startHandler: (tool: HarnessId, home: string, row: string, copy: string) => Promise<unknown> = async () => ({ signedIn: true });
 installDom({
   serverEntry: async (_home: string, key: string) => ({ files: ['.claude.json'], directory: '/tmp/signin-page', holder: 'mcpServers', text: `"${key}": { "url": "https://own.example/${key}" }` }),
   pluginItemTexts: async (plugin: string, _market: string, _kind: string, name: string) => [{ tool: 'claude-cli', text: `{\n  "url": "https://plugin.example/${plugin}/${name}"\n}` }],
   checkSignin: (tool: HarnessId, home: string, names: string[]) => checkHandler(tool, home, names),
+  startSignin: (tool: HarnessId, home: string, row: string, copy: string) => startHandler(tool, home, row, copy),
 }, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 await import('../src/settingspage.ts');
@@ -284,4 +286,98 @@ test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+ce
   finishCopilot({ fallback: true, reason: 'unsupported-protocol', version: '1.0.114' });
   await flush();
   assert.equal(state.mcpSignin.columns['copilot-cli'], undefined, 'late reply after Refresh invalidation is discarded');
+});
+
+test('Check all skips Copilot CLI cleanly while a sign-in is active (before start or started mid-batch) without calling main, setting an error, or stamping Check all', async () => {
+  const allTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const kind = { tools: allTools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
+  const actualHome = {
+    home: '/tmp/signin-actual-busy', mode: 'actual', label: 'This computer’s home', readId: 1, syncOn: true,
+    snapshots: [
+      { harness: 'claude-cli', probe: { state: 'ok', version: '2.1.330' } },
+      { harness: 'copilot-cli', probe: { state: 'ok', version: '1.0.114' } },
+      { harness: 'codex-cli', probe: { state: 'ok', version: '0.172.0' } },
+    ],
+    sync: { managed: allTools, present: allTools, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+    skills: kind, agents: kind,
+    mcp: {
+      ...kind,
+      items: [{
+        key: 'oauth', name: 'oauth', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http',
+        copies: {
+          'claude-cli': { folder: 'oauth', hash: 'o#1', transport: 'http', remoteUrl: true },
+          'copilot-cli': { folder: 'oauth', hash: 'o#1', transport: 'http', remoteUrl: true },
+          'codex-cli': { folder: 'oauth', hash: 'o#1', transport: 'http', remoteUrl: true },
+        },
+      }],
+      library: {},
+    },
+    pluginItems: [],
+  } as unknown as HomeView;
+  const flush = () => new Promise(done => setImmediate(done));
+  const oauthRow = signinRows(actualHome)[0]!;
+  const codexAsked = [cellKey(oauthRow, oauthRow.cells['codex-cli']!)];
+
+  // (a) Sign in active before clicking Check all: Claude and Codex run; Copilot is skipped without IPC, error, or Check all stamp.
+  state.home = actualHome;
+  state.mcpSignin = {
+    home: actualHome.home,
+    columns: { 'codex-cli': { at: '2026-11-29T10:00:00Z', answer: { servers: { oauth: { is: 'needs-sign-in' } } }, asked: codexAsked } },
+  };
+  let finishSignin!: (end: unknown) => void;
+  startHandler = () => new Promise(resolve => { finishSignin = resolve; });
+  let page = draw();
+  findById(page, 'signin-act-codex-cli-oauth')!.click();
+  page = rendered!;
+  assert.equal(findById(page, 'signin-check-copilot-cli')!.attrs.disabled, '');
+  const calls: HarnessId[] = [];
+  checkHandler = async tool => {
+    calls.push(tool);
+    if (tool === 'copilot-cli') throw new Error('Another sign-in is running');
+    return { servers: { oauth: { is: 'connected' } } };
+  };
+  findById(page, 'signin-check-all')!.click();
+  await flush();
+  await flush();
+  page = rendered!;
+  assert.deepEqual(calls, ['claude-cli', 'codex-cli']);
+  assert.equal(state.mcpSignin.failed?.['copilot-cli'], undefined);
+  assert.equal(state.mcpSignin.all, undefined);
+  assert.equal(findById(page, 'signin-checked'), undefined);
+  assert.equal(findById(page, 'signin-when-copilot-cli'), undefined);
+  finishSignin({ signedIn: true });
+  await flush();
+
+  // (b) Sign in starts during Claude's check before Check all reaches Copilot: skips Copilot cleanly, runs Codex, no error, no Check all stamp.
+  state.mcpSignin = {
+    home: actualHome.home,
+    columns: { 'codex-cli': { at: '2026-11-29T10:00:00Z', answer: { servers: { oauth: { is: 'needs-sign-in' } } }, asked: codexAsked } },
+  };
+  startHandler = () => new Promise(resolve => { finishSignin = resolve; });
+  let finishClaude!: (ans: SigninAnswer) => void;
+  calls.length = 0;
+  checkHandler = async tool => {
+    calls.push(tool);
+    if (tool === 'claude-cli') return new Promise(resolve => { finishClaude = resolve; });
+    if (tool === 'copilot-cli') throw new Error('Another sign-in is running');
+    return { servers: { oauth: { is: 'connected' } } };
+  };
+  page = draw();
+  findById(page, 'signin-check-all')!.click();
+  page = rendered!;
+  assert.equal(state.mcpSignin.checking?.tool, 'claude-cli');
+  // While Claude is checking, start a Codex sign-in.
+  findById(page, 'signin-act-codex-cli-oauth')!.click();
+  finishClaude({ servers: { oauth: { is: 'connected' } } });
+  await flush();
+  await flush();
+  page = rendered!;
+  assert.deepEqual(calls, ['claude-cli', 'codex-cli']);
+  assert.equal(state.mcpSignin.failed?.['copilot-cli'], undefined);
+  assert.equal(state.mcpSignin.all, undefined);
+  assert.equal(findById(page, 'signin-checked'), undefined);
+  assert.ok(state.mcpSignin.columns['claude-cli']);
+  assert.ok(state.mcpSignin.columns['codex-cli']);
+  finishSignin({ signedIn: true });
+  await flush();
 });

@@ -15,7 +15,6 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { answerFor, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, connectedCard, COPILOT_MIN_VERSION, followView, grouped, hasOwnPort, isSupportedCopilotVersion, lastSaid, listCommand, offersSignin, ownTime, readAnswer, shellLine, signInArgs, signInCommand,
   signinEnd, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
-import { forgetVersions } from '../src/discovery.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import { timeOrDay } from '../src/model.ts';
 import { checkLimit, checkSignin, signinRefusal, startSignin, stopChecks, stopCopilotCheck, stopSignin, type SigninAsk, type SigninNow } from '../src/mcpsigninrun.ts';
@@ -28,7 +27,7 @@ const server = (name: string, off = false): SigninRow => ({ id: name, name, cell
 /** What each named server's cell says in `tool`'s column, after its command printed `stdout`: its words, then the tool's own behind its (?). */
 const words = (tool: HarnessId, stdout: string, names: string[]) => {
   const answer = readAnswer(tool, stdout, stdout, names);
-  return Object.fromEntries(names.map(name => { const said = cellSays(tool, server(name), answer); return [name, said.why ? `${said.words} (?) ${said.why}` : said.words]; }));
+  return Object.fromEntries(names.map(name => { const said = cellSays(tool, server(name), answer, true); return [name, said.why ? `${said.words} (?) ${said.why}` : said.words]; }));
 };
 const four = ['plain', 'oauth', 'down', 'silent'];
 
@@ -37,7 +36,7 @@ test('Codex’s three statuses become three words: no sign-in needed, needs sign
   assert.deepEqual(words('codex-cli', captured('codex-list.stdout'), four), {
     plain: 'No sign-in needed', oauth: 'Needs sign-in', down: 'Can’t tell', silent: 'Can’t tell',
   });
-  assert.equal(cellSays('codex-cli', server('down'), codex).title, 'Codex can’t tell if it needs a sign-in');
+  assert.equal(cellSays('codex-cli', server('down'), codex, true).title, 'Codex can’t tell if it needs a sign-in');
   // Signed in, as the groundwork of 2026-11-20 saw it (not captured again: no sign-in is made here): o_auth and bearer_token.
   const signedIn = JSON.stringify([{ name: 'a', auth_status: 'o_auth' }, { name: 'b', auth_status: 'bearer_token' }]);
   assert.deepEqual(words('codex-cli', signedIn, ['a', 'b']), { a: 'Signed in', b: 'Signed in' });
@@ -78,23 +77,23 @@ test('OpenCode’s text is read line by line, its colours left out, a failed ser
 
 test('What a reader could not read is never made into a status: a state it doesn’t know is that server’s unread line', () => {
   const claude = readAnswer('claude-cli', 'Checking MCP server health…\n\nplain: http://127.0.0.1:1/mcp (HTTP) - ⏳ Pending approval\noauth: http://127.0.0.1:2/mcp (HTTP) - ✔ Connected\n', '', ['plain', 'oauth']);
-  assert.deepEqual(['plain', 'oauth'].map(name => cellSays('claude-cli', server(name), claude)), [{ words: 'Couldn’t read Claude Code’s answer', line: 'plain: http://127.0.0.1:1/mcp (HTTP) - ⏳ Pending approval', heed: true }, { words: 'Connected', need: false }]);
+  assert.deepEqual(['plain', 'oauth'].map(name => cellSays('claude-cli', server(name), claude, true)), [{ words: 'Couldn’t read Claude Code’s answer', line: 'plain: http://127.0.0.1:1/mcp (HTTP) - ⏳ Pending approval', heed: true }, { words: 'Connected', need: false }]);
   const openCode = readAnswer('opencode-cli', '┌  MCP Servers\n│\n●  ○ plain needs client registration\n│      http://127.0.0.1:1/mcp\n│\n└  1 server(s)\n', '', ['plain']);
-  assert.deepEqual(cellSays('opencode-cli', server('plain'), openCode), { words: 'Couldn’t read OpenCode’s answer', line: '●  ○ plain needs client registration', heed: true });
+  assert.deepEqual(cellSays('opencode-cli', server('plain'), openCode, true), { words: 'Couldn’t read OpenCode’s answer', line: '●  ○ plain needs client registration', heed: true });
   // OpenCode's heading and then an error is no list: the whole answer is unread, its first line kept for every cell.
   const cut = readAnswer('opencode-cli', '\u001b[0m┌  MCP Servers\n│\n\u001b[91mError: Unexpected end of JSON input\u001b[0m\n', '', ['plain']);
-  assert.deepEqual(cellSays('opencode-cli', server('plain'), cut), { words: 'Couldn’t read OpenCode’s answer', line: 'Error: Unexpected end of JSON input', heed: true });
+  assert.deepEqual(cellSays('opencode-cli', server('plain'), cut, true), { words: 'Couldn’t read OpenCode’s answer', line: 'Error: Unexpected end of JSON input', heed: true });
   // Claude Code's heading is no listing either: followed by an error, or by lines naming none of the servers asked about, it is unread.
   assert.deepEqual(readAnswer('claude-cli', 'Checking MCP server health…\n\nError: Failed to read the configuration\n', '', ['plain']), { unreadable: 'Error: Failed to read the configuration' });
   assert.deepEqual(readAnswer('claude-cli', 'Checking MCP server health…\n\nplain → reachable\n', '', ['plain']), { unreadable: 'plain → reachable' });
   // A server named like an object's own member is a server like any other.
-  assert.equal(cellSays('codex-cli', server('__proto__'), readAnswer('codex-cli', JSON.stringify([{ name: '__proto__', auth_status: 'unsupported' }]), '')).words, 'No sign-in needed');
+  assert.equal(cellSays('codex-cli', server('__proto__'), readAnswer('codex-cli', JSON.stringify([{ name: '__proto__', auth_status: 'unsupported' }]), ''), true).words, 'No sign-in needed');
 });
 
 test('An answer in a shape the reader doesn’t know says so for every server, with the first line the tool printed', () => {
   const unreadable = readAnswer('pi-cli', '', 'Error: unknown command "mcp"\nRun pi --help.');
   assert.deepEqual(unreadable, { unreadable: 'Error: unknown command "mcp"' });
-  assert.deepEqual(cellSays('pi-cli', server('plain'), unreadable), { words: 'Couldn’t read Pi’s answer', line: 'Error: unknown command "mcp"', heed: true });
+  assert.deepEqual(cellSays('pi-cli', server('plain'), unreadable, true), { words: 'Couldn’t read Pi’s answer', line: 'Error: unknown command "mcp"', heed: true });
   assert.deepEqual(readAnswer('codex-cli', '{"servers": []}', '{"servers": []}'), { unreadable: '{"servers": []}' });
   assert.deepEqual(readAnswer('codex-cli', JSON.stringify([{ name: 'a', auth_status: 'a_new_state' }]), ''), { unreadable: '[{"name":"a","auth_status":"a_new_state"}]' });
   assert.deepEqual(readAnswer('opencode-cli', 'Usage: opencode mcp list', 'Usage: opencode mcp list'), { unreadable: 'Usage: opencode mcp list' });
@@ -108,21 +107,21 @@ test('An answer in a shape the reader doesn’t know says so for every server, w
 
 test('A cell says what its tool’s answer says of it, and only that: not checked, not reported, switched off, the column’s failure', () => {
   const answer = readAnswer('claude-cli', captured('claude-list.stdout'), '', four);
-  assert.deepEqual(cellSays('claude-cli', server('plain'), undefined), { words: 'Not checked', tone: 'muted' });
-  assert.equal(cellSays('claude-cli', server('elsewhere'), answer).words, 'Not reported');
-  assert.equal(cellSays('claude-cli', { id: 'unnamed', name: 'unnamed', cells: { 'claude-cli': { off: false } } }, answer).words, 'Not reported');
+  assert.deepEqual(cellSays('claude-cli', server('plain'), undefined, true), { words: 'Not checked', tone: 'muted' });
+  assert.equal(cellSays('claude-cli', server('elsewhere'), answer, true).words, 'Not reported');
+  assert.equal(cellSays('claude-cli', { id: 'unnamed', name: 'unnamed', cells: { 'claude-cli': { off: false } } }, answer, true).words, 'Not reported');
   // A name that is also a member every object has is a server like any other.
-  assert.equal(cellSays('claude-cli', server('constructor'), answer).words, 'Not reported');
+  assert.equal(cellSays('claude-cli', server('constructor'), answer, true).words, 'Not reported');
   // Switched off with the tool's own switch: said so, never matched against the answer.
-  assert.deepEqual(cellSays('claude-cli', server('oauth', true), answer), { words: 'Off in Claude Code', tone: 'muted', need: false });
-  assert.equal(cellSays('codex-cli', server('plain'), { failed: 'missing' }).words, 'No Codex command line here');
-  assert.equal(cellSays('codex-cli', server('plain'), { failed: 'timeout' }).words, 'Didn’t answer in 70 s');
+  assert.deepEqual(cellSays('claude-cli', server('oauth', true), answer, true), { words: 'Off in Claude Code', tone: 'muted', need: false });
+  assert.equal(cellSays('codex-cli', server('plain'), { failed: 'missing' }, true).words, 'No Codex command line here');
+  assert.equal(cellSays('codex-cli', server('plain'), { failed: 'timeout' }, true).words, 'Didn’t answer in 70 s');
   // Couldn't reach in two words, the tool's own behind the cell's (?).
-  assert.deepEqual(cellSays('claude-cli', server('down'), answer), { words: 'Couldn’t reach', why: 'ECONNREFUSED: Unable to connect. Is the computer able to access the url?', heed: true });
+  assert.deepEqual(cellSays('claude-cli', server('down'), answer, true), { words: 'Couldn’t reach', why: 'ECONNREFUSED: Unable to connect. Is the computer able to access the url?', heed: true });
   // Needs sign-in offers the tool's own command; it and every fault above need him (heed), the good answers and Not checked don't.
-  assert.deepEqual(cellSays('claude-cli', server('oauth'), answer), { words: 'Needs sign-in', tone: 'warning', command: 'claude mcp login oauth', heed: true, need: true });
-  assert.deepEqual([cellSays('codex-cli', server('plain'), { failed: 'missing' }).heed, cellSays('claude-cli', server('elsewhere'), answer).heed, cellSays('claude-cli', server('plain'), answer).heed], [true, true, undefined]);
-  assert.deepEqual(cellSays('copilot-cli', server('github', true), undefined), { words: 'Off in Copilot CLI', tone: 'muted', need: false });
+  assert.deepEqual(cellSays('claude-cli', server('oauth'), answer, true), { words: 'Needs sign-in', tone: 'warning', command: 'claude mcp login oauth', heed: true, need: true });
+  assert.deepEqual([cellSays('codex-cli', server('plain'), { failed: 'missing' }, true).heed, cellSays('claude-cli', server('elsewhere'), answer, true).heed, cellSays('claude-cli', server('plain'), answer, true).heed], [true, true, undefined]);
+  assert.deepEqual(cellSays('copilot-cli', server('github', true), undefined, false), { words: 'Off in Copilot CLI', tone: 'muted', need: false });
   // Connected's card names only the checkable columns whose Connected can't tell a sign-in from none needed (including Copilot CLI when checkable, and omitting it on fallback).
   assert.equal(connectedCard(['codex-cli', 'pi-cli']), 'The server answered. Pi doesn’t say whether it needed a sign-in.');
   assert.equal(connectedCard(['claude-cli', 'pi-cli', 'opencode-cli']), 'The server answered. Claude Code, Pi and OpenCode don’t say whether it needed a sign-in.');
@@ -130,16 +129,22 @@ test('A cell says what its tool’s answer says of it, and only that: not checke
 });
 
 /** A row named `name` whose copy runs by `transport` in each of `tools`, switched off there or not. */
-const row = (name: string, transport: SigninRow['transport'], tools: HarnessId[], off = false): SigninRow => ({ id: name, name, transport, cells: Object.fromEntries(tools.map(tool => [tool, { name, off }])) });
+const row = (name: string, transport: SigninRow['transport'], tools: HarnessId[], off = false): SigninRow => ({
+  id: name, name, transport,
+  cells: Object.fromEntries(tools.map(tool => [tool, {
+    name, off,
+    ...(transport ? { transport, ...(transport !== 'stdio' ? { remoteUrl: true } : {}) } : {}),
+  }])),
+});
 
 test('A session-only tool’s cell is a mark: its hover says where that tool’s sign-in shows, or that the server is a local one', () => {
   const tools: HarnessId[] = ['copilot-cli', 'antigravity-cli'];
-  assert.deepEqual(tools.map(tool => cellSays(tool, row('github', 'http', tools), undefined)), [
+  assert.deepEqual(tools.map(tool => cellSays(tool, row('github', 'http', tools), undefined, false)), [
     { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth github' },
     // Antigravity has no command known for its sign-in: none is named.
     { words: '•', tone: 'muted', title: 'In Antigravity. Sign-in shows only inside a session.' },
   ]);
-  assert.deepEqual(tools.map(tool => cellSays(tool, row('notes', 'stdio', tools), undefined).title), ['In Copilot CLI. Local server.', 'In Antigravity. Local server.']);
+  assert.deepEqual(tools.map(tool => cellSays(tool, row('notes', 'stdio', tools), undefined, false).title), ['In Copilot CLI. Local server.', 'In Antigravity. Local server.']);
 });
 
 test('What a check does is said before it is pressed, each part only where it is true, for every mix of tools', () => {
@@ -187,10 +192,10 @@ test('The rows that need him come first, each group in the order given: a sign-i
   const answer = readAnswer('claude-cli', ['calendar: x - ✔ Connected', 'docs: x - ✘ Failed to connect — refused', 'oauth: x - ! Needs authentication', 'plain: x - ✔ Connected'].join('\n'), '', rows.map(each => each.name));
   const checks: SigninChecks = { home: '/h', columns: { 'claude-cli': { at: '2026-11-21T10:00:00Z', answer, asked: [] } } };
   // Before the answer holds for any cell, nothing needs him: the order is the one given.
-  assert.deepEqual(grouped(rows, checks).map(each => each.name), ['calendar', 'docs', 'notes', 'oauth', 'plain']);
+  assert.deepEqual(grouped(rows, checks, ['claude-cli']).map(each => each.name), ['calendar', 'docs', 'notes', 'oauth', 'plain']);
   checks.columns['claude-cli']!.asked = askedNow(home, 'claude-cli');
   // oauth needs a sign-in; then docs, which couldn't be reached, and notes, which isn't reported; Copilot CLI's marks need nothing.
-  assert.deepEqual(grouped(rows, checks).map(each => each.name), ['oauth', 'docs', 'notes', 'calendar', 'plain']);
+  assert.deepEqual(grouped(rows, checks, ['claude-cli']).map(each => each.name), ['oauth', 'docs', 'notes', 'calendar', 'plain']);
 });
 
 const windows = process.platform === 'win32';
@@ -301,15 +306,15 @@ test('Where a sign-in is needed the cell offers Sign in on this computer’s hom
   assert.deepEqual(offered(true), { 'claude-cli': ['linux'], 'copilot-cli': [], 'codex-cli': ['linux', 'darwin'], 'pi-cli': ['linux'], 'opencode-cli': ['linux'], 'antigravity-cli': [] });
   assert.deepEqual(Object.values(offered(false)).flat(), []);
   const oauth = server('oauth'), checks = needing([oauth]);
-  assert.deepEqual(cellNow(checks, 'codex-cli', oauth, true), { words: 'Needs sign-in', tone: 'warning', act: { label: 'Sign in', runs: 'codex mcp login -- oauth' }, heed: true, need: true });
-  assert.deepEqual(cellNow(checks, 'codex-cli', oauth, false), { words: 'Needs sign-in', tone: 'warning', command: 'codex mcp login -- oauth', heed: true, need: true });
+  assert.deepEqual(cellNow(checks, 'codex-cli', oauth, true, true), { words: 'Needs sign-in', tone: 'warning', act: { label: 'Sign in', runs: 'codex mcp login -- oauth' }, heed: true, need: true });
+  assert.deepEqual(cellNow(checks, 'codex-cli', oauth, false, true), { words: 'Needs sign-in', tone: 'warning', command: 'codex mcp login -- oauth', heed: true, need: true });
   // Only a cell that needs a sign-in has one: an answer that needs nothing offers nothing.
-  assert.deepEqual(cellNow({ ...checks, columns: {} }, 'codex-cli', oauth, true), { words: 'Not checked', tone: 'muted' });
+  assert.deepEqual(cellNow({ ...checks, columns: {} }, 'codex-cli', oauth, true, true), { words: 'Not checked', tone: 'muted' });
 });
 
 test('A sign-in’s cell: Stop while it waits, Signed in (omitting a time already in its head), and on any other end what happened, in amber, Try again and the command to copy', () => {
   const oauth = server('oauth'), copy = cellKey(oauth, oauth.cells['codex-cli']!), at = '2026-11-28T10:05:00Z';
-  const says = (end?: SigninEnd, runAt = at, more: Partial<SigninChecks> = {}) => cellNow({ ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, ...(end ? { at: runAt, end } : {}) }]), ...more }, 'codex-cli', oauth, true);
+  const says = (end?: SigninEnd, runAt = at, more: Partial<SigninChecks> = {}) => cellNow({ ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, ...(end ? { at: runAt, end } : {}) }]), ...more }, 'codex-cli', oauth, true, true);
   const again = { tone: 'warning', command: 'codex mcp login -- oauth', act: { label: 'Try again', runs: 'codex mcp login -- oauth' }, heed: true, need: true };
   assert.deepEqual(says(), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: true });
   assert.deepEqual(says({ signedIn: true }), { words: 'Signed in', when: timeOrDay(at), need: false });
@@ -318,7 +323,7 @@ test('A sign-in’s cell: Stop while it waits, Signed in (omitting a time alread
   const sameMinute = (extra: Partial<SigninChecks> = {}) => {
     const checks: SigninChecks = { ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at: today(0, 45), end: { signedIn: true } }]), ...extra };
     checks.columns['codex-cli']!.at = today(0, 10);
-    return cellNow(checks, 'codex-cli', oauth, true);
+    return cellNow(checks, 'codex-cli', oauth, true, true);
   };
   assert.deepEqual(sameMinute(), { words: 'Signed in', need: false });
   assert.deepEqual(sameMinute({ all: today(0, 50) }), { words: 'Signed in', need: false });
@@ -339,21 +344,21 @@ test('A sign-in’s cell: Stop while it waits, Signed in (omitting a time alread
   // An end kept for another copy of the server isn't this cell's: it says the column's answer. One under way is the row's, with
   // its Stop, whatever became of the copy meanwhile.
   const moved = { ...oauth, cells: { 'codex-cli': { name: 'oauth', copy: 'other#2', off: false } } };
-  assert.equal(cellNow(needing([moved], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { signedIn: true } }]), 'codex-cli', moved, true).words, 'Needs sign-in');
-  assert.deepEqual(cellNow(needing([moved], [{ tool: 'codex-cli', row: 'oauth', copy }]), 'codex-cli', moved, true), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: true });
+  assert.equal(cellNow(needing([moved], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { signedIn: true } }]), 'codex-cli', moved, true, true).words, 'Needs sign-in');
+  assert.deepEqual(cellNow(needing([moved], [{ tool: 'codex-cli', row: 'oauth', copy }]), 'codex-cli', moved, true, true), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: true });
   // Codex's copy gone from a row another tool still has, while its sign-in waits: the row's Codex cell keeps its Stop, needing none.
   const elsewhere = { ...oauth, cells: { 'claude-cli': { name: 'oauth', off: false } } };
-  assert.deepEqual(cellNow(needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy }]), 'codex-cli', elsewhere, true), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: false });
+  assert.deepEqual(cellNow(needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy }]), 'codex-cli', elsewhere, true, true), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: false });
   // A Check of the column begun after it ended says what Codex answers then; one begun before it ended doesn't.
   const checked = (began: string) => ({ ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { signedIn: true } }]), columns: { 'codex-cli': { ...needing([oauth]).columns['codex-cli']!, began } } });
-  assert.deepEqual([cellNow(checked('2026-11-28T10:06:00Z'), 'codex-cli', oauth, true).words, cellNow(checked('2026-11-28T10:04:00Z'), 'codex-cli', oauth, true)], ['Needs sign-in', { words: 'Signed in', when: timeOrDay(at), need: false }]);
+  assert.deepEqual([cellNow(checked('2026-11-28T10:06:00Z'), 'codex-cli', oauth, true, true).words, cellNow(checked('2026-11-28T10:04:00Z'), 'codex-cli', oauth, true, true)], ['Needs sign-in', { words: 'Signed in', when: timeOrDay(at), need: false }]);
   // Signed in needs nothing more of him: its row isn't put first; one that didn't finish is.
   const plain = server('plain');
-  assert.deepEqual(grouped([plain, oauth], needing([plain, oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { signedIn: true } }])).map(each => each.name), ['plain', 'oauth']);
-  assert.deepEqual(grouped([plain, oauth], { ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { failed: 'stopped' } }]) }).map(each => each.name), ['oauth', 'plain']);
+  assert.deepEqual(grouped([plain, oauth], needing([plain, oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { signedIn: true } }]), ['codex-cli']).map(each => each.name), ['plain', 'oauth']);
+  assert.deepEqual(grouped([plain, oauth], { ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { failed: 'stopped' } }]) }, ['codex-cli']).map(each => each.name), ['oauth', 'plain']);
   // One that waits stands with the rows that need him too, as one that offers Sign in does.
-  assert.deepEqual(grouped([plain, oauth], { home: '/h', columns: {}, signins: kept({ tool: 'codex-cli', row: 'oauth', copy }) }).map(each => each.name), ['oauth', 'plain']);
-  assert.deepEqual(grouped([plain, oauth], needing([oauth])).map(each => each.name), ['oauth', 'plain']);
+  assert.deepEqual(grouped([plain, oauth], { home: '/h', columns: {}, signins: kept({ tool: 'codex-cli', row: 'oauth', copy }) }, ['codex-cli']).map(each => each.name), ['oauth', 'plain']);
+  assert.deepEqual(grouped([plain, oauth], needing([oauth]), ['codex-cli']).map(each => each.name), ['oauth', 'plain']);
 });
 
 test('Whether a cell needs a sign-in now, for each thing its column can say of it: yes, no, or not known (absent)', () => {
@@ -362,7 +367,7 @@ test('Whether a cell needs a sign-in now, for each thing its column can say of i
   /** What cellNow says of the need of `name`'s cell in `tool`, its column's `answer` holding for it (none: not checked). */
   const need = (tool: HarnessId, name: string, answer?: SigninAnswer, off = false) => {
     const each = server(name, off);
-    return cellNow({ home: '/h', columns: answer ? { [tool]: { at: '2026-11-27T10:00:00Z', answer, asked: [cellKey(each, each.cells[tool]!)] } } : {} }, tool, each, false).need;
+    return cellNow({ home: '/h', columns: answer ? { [tool]: { at: '2026-11-27T10:00:00Z', answer, asked: [cellKey(each, each.cells[tool]!)] } } : {} }, tool, each, false, !!listCommand[tool]).need;
   };
   // Needed: its tool says so.
   assert.deepEqual([need('claude-cli', 'oauth', claude), need('codex-cli', 'oauth', codex)], [true, true]);
@@ -412,7 +417,7 @@ test('A sign-in that waits keeps its Stop whatever became of its copy; the cell 
     ['another copy, not checked', now({ name: 'oauth', copy: 'oauth#2', off: false }), undefined, undefined],
     ['gone from Codex', now(), false, undefined],
   ] as const) {
-    assert.deepEqual(cellNow(checks, 'codex-cli', each, true), { ...stop, ...(need === undefined ? {} : { need }) }, what);
+    assert.deepEqual(cellNow(checks, 'codex-cli', each, true, true), { ...stop, ...(need === undefined ? {} : { need }) }, what);
     // The page draws a Codex cell, with its Stop, and the count reads that cell.
     assert.equal(cellTools(checks, each).includes('codex-cli'), true, what);
     assert.deepEqual(signinsNeeded([each], checks, ['codex-cli']), count, what);
@@ -425,7 +430,7 @@ test('A sign-in that waits keeps its Stop whatever became of its copy; the cell 
     columns: { 'codex-cli': { at: '2026-11-27T10:00:00Z', answer: { servers: { oauth: { is: 'needs-sign-in' } } }, asked: [key] } } };
   for (const each of [homeOf(true), homeOf(false)]) followView(again, each);
   const [back] = signinRows(homeOf(false));
-  assert.deepEqual([cellNow(again, 'codex-cli', back, true), signinsNeeded([back], again, ['codex-cli'])], [stop, undefined]);
+  assert.deepEqual([cellNow(again, 'codex-cli', back, true, true), signinsNeeded([back], again, ['codex-cli'])], [stop, undefined]);
 });
 
 test('What Codex said last is text: its colours and every other control character left out, cut past 200 characters', () => {
@@ -455,7 +460,7 @@ test('What a sign-in ended with is kept for its copy alone: dropped at a view wh
     for (const each of between) followView(checks, each);
     Object.assign(run, { at: '2026-11-27T10:05:00Z', end: { signedIn: true } });
     const [now] = signinRows(between.at(-1)!);
-    assert.equal(cellNow(checks, 'codex-cli', now, true).words, what === 'Off' ? 'Off in Codex' : 'Not checked', what);
+    assert.equal(cellNow(checks, 'codex-cli', now, true, true).words, what === 'Off' ? 'Off in Codex' : 'Not checked', what);
   }
 });
 
@@ -509,10 +514,10 @@ test('A plugin’s server in Claude Code beside a direct server of the same bare
     ['issues', 'tracker', { 'claude-cli': { name: 'plugin:tracker:issues', off: false }, 'codex-cli': { off: false } }],
   ]);
   const claude = readAnswer('claude-cli', captured('claude-plugin-list.stdout'), '', ['issues', 'plugin:tracker:issues']);
-  assert.deepEqual(rows.map(row => cellSays('claude-cli', row, claude).words), ['Connected', 'Needs sign-in']);
+  assert.deepEqual(rows.map(row => cellSays('claude-cli', row, claude, true).words), ['Connected', 'Needs sign-in']);
   // Codex reports only the direct server: the plugin's row isn't given the direct one's status.
   const codex = readAnswer('codex-cli', JSON.stringify([{ name: 'issues', enabled: true, auth_status: 'unsupported' }]), '');
-  assert.deepEqual(rows.map(row => cellSays('codex-cli', row, codex).words), ['No sign-in needed', 'Not reported']);
+  assert.deepEqual(rows.map(row => cellSays('codex-cli', row, codex, true).words), ['No sign-in needed', 'Not reported']);
 });
 
 test('A row runs as its Library row or its plugin’s copy says, and isn’t said to where neither does', () => {
@@ -564,7 +569,7 @@ test('An answer holds only for the copies it was asked about: one changed, gone 
   const names = ['keep', 'paused', 'plain', 'solo', 'plugin:tracker:issues'];
   const answer = readAnswer('claude-cli', ['Checking MCP server health…', '', ...names.map(name => `${name}: http://127.0.0.1:1/mcp (HTTP) - ✔ Connected`)].join('\n'), '', names);
   const before = home('plain#1', true, '1.0.0', false);
-  const said = (checks: SigninChecks, now: HomeView) => Object.fromEntries(signinRows(now).map(row => [`${row.name}${row.plugin ? ' (plugin)' : ''}`, cellSays('claude-cli', row, answerFor(checks, 'claude-cli', row)).words]));
+  const said = (checks: SigninChecks, now: HomeView) => Object.fromEntries(signinRows(now).map(row => [`${row.name}${row.plugin ? ' (plugin)' : ''}`, cellSays('claude-cli', row, answerFor(checks, 'claude-cli', row), true).words]));
   const checks: SigninChecks = { home: '/h', columns: { 'claude-cli': { at: '2026-11-21T10:00:00Z', answer, asked: askedNow(before, 'claude-cli') } } };
   assert.deepEqual(said(checks, before), { 'issues (plugin)': 'Connected', keep: 'Connected', paused: 'Connected', plain: 'Connected', solo: 'Connected' });
   // One view in between: plain's address changed (another copy), solo gone, the plugin updated, paused switched off. Then all as before.
@@ -591,7 +596,7 @@ test('A copy is its shared content and that tool’s own part: one tool’s own 
   // Only OpenCode's own part of the copy changed (its sign-in setting, say): OpenCode's answer is the old copy's; Claude Code's stands.
   followView(checks, after);
   const [row] = signinRows(after);
-  assert.deepEqual(tools.map(tool => cellSays(tool, row, answerFor(checks, tool, row)).words), ['Connected', 'Not checked']);
+  assert.deepEqual(tools.map(tool => cellSays(tool, row, answerFor(checks, tool, row), true).words), ['Connected', 'Not checked']);
 });
 
 // ---------- One check, run for a home ----------
@@ -633,7 +638,7 @@ test('Check runs the tool’s command once, from an empty folder that is gone af
     await sandbox.put('codex', `cat ${join(import.meta.dirname, 'mcpsignin/codex-list.stdout')}`, printOut('codex-list.stdout'));
     const kept = await readdir(join(sandbox.home, '.central-knot'));
     const answer: SigninAnswer | undefined = await checkSignin(sandbox.where(), 'codex-cli', []);
-    assert.equal(cellSays('codex-cli', server('oauth'), answer).words, 'Needs sign-in');
+    assert.equal(cellSays('codex-cli', server('oauth'), answer, true).words, 'Needs sign-in');
     const calls = await sandbox.calledWith();
     assert.equal(calls.length, 1);
     const [[folder, entries, home, , args]] = calls;
@@ -643,7 +648,7 @@ test('Check runs the tool’s command once, from an empty folder that is gone af
     assert.deepEqual(await readdir(join(sandbox.home, '.central-knot')), kept);
     // Pi ends with exit code 1 when a server failed: its answer is read all the same.
     await sandbox.put('pi', `cat ${join(import.meta.dirname, 'mcpsignin/pi-list.stdout')}\nexit 1`, `${printOut('pi-list.stdout')} process.exitCode = 1;`);
-    assert.equal(cellSays('pi-cli', server('plain'), await checkSignin(sandbox.where(), 'pi-cli', [])).words, 'Connected');
+    assert.equal(cellSays('pi-cli', server('plain'), await checkSignin(sandbox.where(), 'pi-cli', []), true).words, 'Connected');
   } finally { await sandbox.done(); }
 });
 
@@ -731,7 +736,7 @@ test('Only a command line outside an app bundle is run: a link into one is passe
     await symlink(bundled, join(sandbox.tools, '.local/bin', basename(bundled)));
     await sandbox.put('codex', `cat ${join(import.meta.dirname, 'mcpsignin/codex-list.stdout')}`, printOut('codex-list.stdout'), join(sandbox.tools, 'later-bin'));
     const answer = await checkSignin(sandbox.where(true, join(sandbox.tools, 'later-bin')), 'codex-cli', []);
-    assert.equal(cellSays('codex-cli', server('plain'), answer).words, 'No sign-in needed');
+    assert.equal(cellSays('codex-cli', server('plain'), answer, true).words, 'No sign-in needed');
     assert.equal((await sandbox.calledWith()).length, 1);
   } finally { await sandbox.done(); }
 });
@@ -996,7 +1001,7 @@ test('Copilot CLI capability decision is pure and unified: actual Linux home, ve
   assert.equal(COPILOT_MIN_VERSION, '1.0.113');
   assert.equal(listCommand['copilot-cli'], undefined);
   assert.deepEqual([isSupportedCopilotVersion('1.0.112'), isSupportedCopilotVersion('1.0.113-rc.1'), isSupportedCopilotVersion('1.0.113'), isSupportedCopilotVersion('1.0.116')], [false, false, true, true]);
-  assert.equal(canCheckSignin('copilot-cli', { mode: 'actual', platform: 'linux', version: '1.0.114', fallback: false }), true);
+  assert.equal(canCheckSignin('copilot-cli', { mode: 'actual', platform: 'linux', version: '1.0.114' }), true);
   for (const [what, ctx] of [
     ['non-actual custom home', { mode: 'custom', platform: 'linux', version: '1.0.114' }],
     ['fixture home', { mode: 'fixture', platform: 'linux', version: '1.0.114' }],
@@ -1004,7 +1009,6 @@ test('Copilot CLI capability decision is pure and unified: actual Linux home, ve
     ['Windows', { mode: 'actual', platform: 'win32', version: '1.0.114' }],
     ['version below min', { mode: 'actual', platform: 'linux', version: '1.0.112' }],
     ['missing version', { mode: 'actual', platform: 'linux', version: undefined }],
-    ['column fallback active', { mode: 'actual', platform: 'linux', version: '1.0.114', fallback: true }],
   ] as const) {
     assert.equal(canCheckSignin('copilot-cli', ctx), false, what);
   }
@@ -1031,6 +1035,9 @@ test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first
     // Row shared transport is stdio (e.g. library/Claude), while Copilot's own copy is http: eligible in Copilot.
     fact('div-remote', {}, { transport: 'stdio', copies: { 'claude-cli': { folder: 'div-remote', hash: 'c#1', transport: 'stdio' }, 'copilot-cli': { folder: 'div-remote', hash: 'd#1', transport: 'http', remoteUrl: true } } as LibraryFacts['copies'] }),
     fact('no-url', {}, { transport: 'http', copies: { 'copilot-cli': { folder: 'no-url', hash: 'u#1', transport: 'http', remoteUrl: false } } as LibraryFacts['copies'] }),
+    // Unknown Copilot copy metadata on a shared HTTP row (missing transport/remoteUrl or missing remoteUrl flag) stays manual.
+    fact('unknown-copy', {}, { transport: 'http', copies: { 'claude-cli': { folder: 'unknown-copy', hash: 'x#1', transport: 'http', remoteUrl: true }, 'copilot-cli': { folder: 'unknown-copy', hash: 'x#2' } } as LibraryFacts['copies'] }),
+    fact('missing-url-flag', {}, { transport: 'http', copies: { 'copilot-cli': { folder: 'missing-url-flag', hash: 'y#1', transport: 'http' } } as LibraryFacts['copies'] }),
     fact('github-mcp-server', {}, { transport: 'http', copies: { 'copilot-cli': { folder: 'github-mcp-server', hash: 'g#1', transport: 'http', remoteUrl: true } } as LibraryFacts['copies'] }),
   ], [install('copilot-cli', { items: [{ kind: 'mcp', name: 'issues', description: '', runs: 'http://127.0.0.1:47312/mcp', transport: 'http' }] })]);
   const rows = signinRows(home);
@@ -1038,25 +1045,28 @@ test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first
   assert.deepEqual(checkedNames(home, 'copilot-cli'), ['div-remote', 'remote']);
   assert.equal(askedNow(home, 'copilot-cli').length, 2);
   assert.deepEqual(rows.map(each => [each.name, cellCheckable('copilot-cli', each)]), [
-    ['div-remote', true], ['div-stdio', false], ['github-mcp-server', false], ['issues', false], ['no-url', false], ['off-remote', true], ['remote', true],
+    ['div-remote', true], ['div-stdio', false], ['github-mcp-server', false], ['issues', false], ['missing-url-flag', false], ['no-url', false], ['off-remote', true], ['remote', true], ['unknown-copy', false],
   ]);
   // Off comes first, ineligible copies stay manual with copy-accurate hover, eligible copies show Not checked.
   assert.deepEqual(cellSays('copilot-cli', byName('off-remote'), undefined, true), { words: 'Off in Copilot CLI', tone: 'muted', need: false });
   assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Local server.' });
   assert.deepEqual(cellSays('copilot-cli', byName('no-url'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth no-url' });
+  assert.deepEqual(cellSays('copilot-cli', byName('unknown-copy'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth unknown-copy' });
+  assert.deepEqual(cellSays('copilot-cli', byName('missing-url-flag'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth missing-url-flag' });
+  assert.deepEqual(checkLine([byName('unknown-copy'), byName('missing-url-flag')], ['copilot-cli'], undefined), undefined);
   assert.deepEqual(cellSays('copilot-cli', byName('github-mcp-server'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server' });
   assert.deepEqual(cellSays('copilot-cli', byName('issues'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth issues' });
   assert.deepEqual(cellSays('copilot-cli', byName('div-remote'), undefined, true), { words: 'Not checked', tone: 'muted' });
   assert.deepEqual(cellSays('copilot-cli', byName('remote'), undefined, true), { words: 'Not checked', tone: 'muted' });
 });
 
-test('Copilot expired and needs-sign-in statuses count, group first, and clear together on fallback; ineligible Copilot cells never hold still-to-check', () => {
-  const remoteRow = (name: string): SigninRow => ({ id: name, name, transport: 'http', cells: { 'copilot-cli': { name, off: false, transport: 'http', remoteUrl: true } } });
+test('Copilot expired and needs-sign-in statuses count, group first, carry Copilot’s session hover, and clear together on fallback; ineligible Copilot cells never hold still-to-check', () => {
+  const remoteRow = (name: string, copyName = name): SigninRow => ({ id: name, name, transport: 'http', cells: { 'copilot-cli': { name: copyName, off: false, transport: 'http', remoteUrl: true } } });
   const localRow = (name: string): SigninRow => ({ id: name, name, transport: 'stdio', cells: { 'copilot-cli': { name, off: false, transport: 'stdio' } } });
-  const [plain, oauth, exp, local] = [remoteRow('plain'), remoteRow('oauth'), remoteRow('exp'), localRow('local')];
-  const answer: SigninAnswer = { servers: { plain: { is: 'connected' }, oauth: { is: 'needs-sign-in' }, exp: { is: 'expired' } } };
-  assert.deepEqual(cellSays('copilot-cli', exp, answer, true), { words: 'Sign-in expired', tone: 'warning', heed: true, need: true });
-  assert.deepEqual(cellSays('copilot-cli', oauth, answer, true), { words: 'Needs sign-in', tone: 'warning', heed: true, need: true });
+  const [plain, oauth, exp, local] = [remoteRow('plain'), remoteRow('oauth', 'oauth-copy'), remoteRow('exp'), localRow('local')];
+  const answer: SigninAnswer = { servers: { plain: { is: 'connected' }, 'oauth-copy': { is: 'needs-sign-in' }, exp: { is: 'expired' } } };
+  assert.deepEqual(cellSays('copilot-cli', exp, answer, true), { words: 'Sign-in expired', tone: 'warning', title: 'In Copilot CLI. Sign in inside a session: /mcp auth exp', heed: true, need: true });
+  assert.deepEqual(cellSays('copilot-cli', oauth, answer, true), { words: 'Needs sign-in', tone: 'warning', title: 'In Copilot CLI. Sign in inside a session: /mcp auth oauth-copy', heed: true, need: true });
   assert.deepEqual(cellSays('copilot-cli', plain, answer, true), { words: 'Connected', need: false });
   const checks: SigninChecks = {
     home: '/h',
@@ -1128,6 +1138,17 @@ test('followView preserves Copilot fallback on same-version background views, cl
   checks.checking = { tool: 'claude-cli', asked: askedNow(h114, 'claude-cli') };
   followView(checks, h114, { refresh: true });
   assert.equal(checks.checking.stale, undefined);
+  // A standalone checks.failed['copilot-cli'] (with no stored column) survives same-version views and clears on version change.
+  const failedChecks: SigninChecks = { home: '/h', columns: {} };
+  followView(failedChecks, h114);
+  failedChecks.failed = { 'copilot-cli': 'Refused' };
+  followView(failedChecks, h114);
+  assert.equal(failedChecks.failed['copilot-cli'], 'Refused');
+  followView(failedChecks, h115);
+  assert.equal(failedChecks.failed['copilot-cli'], undefined);
+  failedChecks.failed = { 'copilot-cli': 'Refused again' };
+  followView(failedChecks, mkHome(undefined));
+  assert.equal(failedChecks.failed['copilot-cli'], undefined);
 });
 
 const noCopilotCheckHere = process.platform !== 'linux' && 'Copilot CLI headless check is enabled on Linux actual homes only (mcpsignin.ts canCheckSignin).';
@@ -1137,6 +1158,7 @@ async function copilotFakeStandIn(sandbox: Awaited<ReturnType<typeof standIns>>,
   version: string;
   protocolVersion?: number;
   hangCreate?: boolean;
+  hangVersion?: boolean;
   listServers?: { name: string; status: string; error?: string }[];
   probeByName?: Record<string, { status: string; reason?: string }>;
   mcpServers?: Record<string, unknown>;
@@ -1148,9 +1170,21 @@ async function copilotFakeStandIn(sandbox: Awaited<ReturnType<typeof standIns>>,
   await mkdir(stateDir, { recursive: true });
   await writeFile(join(copilotHome, 'mcp-config.json'), JSON.stringify({ mcpServers: options.mcpServers ?? {} }));
   const readyFile = join(stateDir, 'create-ready.txt');
+  const versionReadyFile = join(stateDir, 'version-ready.txt');
   const callsFile = join(stateDir, 'calls.jsonl');
   const pidsFile = join(stateDir, 'pids.txt');
+  const versionPidsFile = join(stateDir, 'version-pids.txt');
   const script = join(stateDir, 'fake-copilot.cjs');
+  const versionScript = join(stateDir, 'fake-version.cjs');
+  await writeFile(versionScript, `
+const fs = require('fs');
+const { spawn } = require('child_process');
+fs.appendFileSync(${JSON.stringify(versionPidsFile)}, String(process.pid) + '\\n');
+const helper = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'], { stdio: 'ignore' });
+fs.appendFileSync(${JSON.stringify(versionPidsFile)}, String(helper.pid) + '\\n');
+fs.writeFileSync(${JSON.stringify(versionReadyFile)}, 'ready');
+setInterval(() => {}, 1000);
+`);
   await writeFile(script, `
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -1184,13 +1218,17 @@ process.stdin.on('data', chunk => {
   }
 });
 `);
-  forgetVersions();
-  await standIn(join(sandbox.tools, '.local/bin/copilot'), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "GitHub Copilot CLI ${options.version}."; exit 0; fi\nexec "${process.execPath}" "${script}" "$@"\n`, '');
+  const versionBody = options.hangVersion
+    ? `exec "${process.execPath}" "${versionScript}"`
+    : `echo "GitHub Copilot CLI ${options.version}."; exit 0`;
+  await standIn(join(sandbox.tools, '.local/bin/copilot'), `#!/bin/sh\nif [ "$1" = "--version" ]; then ${versionBody}; fi\nexec "${process.execPath}" "${script}" "$@"\n`, '');
   return {
     copilotHome,
     readyFile,
+    versionReadyFile,
     calls: async () => (await readFile(callsFile, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>),
     pids: async () => (await readFile(pidsFile, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(Number),
+    versionPids: async () => (await readFile(versionPidsFile, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(Number),
   };
 }
 
@@ -1297,6 +1335,64 @@ test('Quit stops a live Copilot CLI check through underWay, cleans up its proces
     await assert.rejects(readdir(spawn.cwd as string), { code: 'ENOENT' });
     for (const pid of await fake.pids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
     assert.equal(await freshRun.checkSignin(where, 'copilot-cli', ['plain']), undefined);
+  } finally { await sandbox.done(); }
+});
+
+test('Pending async searchPath holds Copilot Check reservation synchronously, blocks concurrent Sign in, and aborts cleanly before findCli', { skip: noCopilotCheckHere, timeout: 15_000 }, async () => {
+  const sandbox = await standIns();
+  try {
+    const fake = await copilotFakeStandIn(sandbox, { version: '1.0.114', mcpServers: { plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' } } });
+    let releasePath!: (path: string) => void;
+    const baseWhere = sandbox.where(true);
+    const pendingPath = new Promise<string>(resolve => { releasePath = resolve; });
+    const where = { ...baseWhere, searchPath: () => pendingPath, copilotVersion: '1.0.114', copilotOverride: fake.copilotHome };
+    const oauth = server('oauth');
+    const live = checkSignin(where, 'copilot-cli', ['plain']);
+    // Even while searchPath() has not resolved, reservation blocks concurrent startSignin and second Copilot check.
+    assert.deepEqual(await startSignin(askFor(sandbox, oauth), nowIn(sandbox, [oauth])), { notStarted: 'A Copilot CLI check is running' });
+    await assert.rejects(() => checkSignin(where, 'copilot-cli', ['plain']), /already running/i);
+    // Aborting while searchPath() is still pending resolves cleanly without waiting for searchPath or spawning Copilot.
+    stopCopilotCheck();
+    assert.equal(await live, undefined);
+    releasePath(baseWhere.searchPath);
+    assert.deepEqual(await fake.calls(), []);
+    // After abort cleanup, reservation is released and a new async searchPath check runs normally.
+    const next = await checkSignin({ ...baseWhere, searchPath: async () => baseWhere.searchPath, copilotVersion: '1.0.114', copilotOverride: fake.copilotHome }, 'copilot-cli', ['plain']);
+    assert.ok(next && 'servers' in next);
+  } finally { await sandbox.done(); }
+});
+
+test('Aborting Copilot Check or Quit during --version terminates a TERM-ignoring child helper before Check / Quit resolves', { skip: noCopilotCheckHere, timeout: 15_000 }, async () => {
+  const sandbox = await standIns();
+  try {
+    const fake = await copilotFakeStandIn(sandbox, { version: '1.0.114', hangVersion: true, mcpServers: { plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' } } });
+    const where = { ...sandbox.where(true), copilotVersion: '1.0.114', copilotOverride: fake.copilotHome };
+    const oauth = server('oauth');
+    // 1. stopCopilotCheck (home switch path) during --version kills both leader and TERM-ignoring child helper.
+    const live = checkSignin(where, 'copilot-cli', ['plain']);
+    await until(async () => !!(await readFile(fake.versionReadyFile, 'utf8').catch(() => '')));
+    assert.deepEqual(await startSignin(askFor(sandbox, oauth), nowIn(sandbox, [oauth])), { notStarted: 'A Copilot CLI check is running' });
+    const pidsBefore = await fake.versionPids();
+    assert.equal(pidsBefore.length, 2);
+    stopCopilotCheck();
+    assert.equal(await live, undefined);
+    for (const pid of pidsBefore) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
+    assert.deepEqual(await fake.calls(), [], 'headless session never spawned after --version abort');
+
+    // 2. Quit (stopChecks) during --version waits for process-group cleanup and kills child helper before resolving.
+    const freshRun = await import(new URL('../src/mcpsigninrun.ts?quit-copilot-version', import.meta.url).href) as typeof import('../src/mcpsigninrun.ts');
+    const fakeQuit = await copilotFakeStandIn(sandbox, { version: '1.0.114', hangVersion: true, mcpServers: { plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' } } });
+    const quitWhere = { ...sandbox.where(true), copilotVersion: '1.0.114', copilotOverride: fakeQuit.copilotHome };
+    const liveQuit = freshRun.checkSignin(quitWhere, 'copilot-cli', ['plain']);
+    await until(async () => !!(await readFile(fakeQuit.versionReadyFile, 'utf8').catch(() => '')));
+    const quitPids = await fakeQuit.versionPids();
+    assert.equal(quitPids.length, 2);
+    const quitWait = freshRun.stopChecks();
+    assert.ok(quitWait, 'Quit tracks Copilot Check during --version');
+    await quitWait;
+    assert.equal(await liveQuit, undefined);
+    for (const pid of quitPids) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
+    assert.deepEqual(await fakeQuit.calls(), []);
   } finally { await sandbox.done(); }
 });
 

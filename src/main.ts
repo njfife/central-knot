@@ -1707,18 +1707,17 @@ app.whenReady().then(async () => {
     ? dayByDay(await readKeptPeriod(current.home, { start: bounds[0]!, end: bounds.at(-1)! }, presentTools(await readFor(readId as number | undefined))), bounds) : null));
   // A sweep the 7 days ask for once drawn: started or joined by the keeper, for the open home while it keeps; its news says when it ends.
   handleNow('sessions:sweep', async home => { if (typeof home === 'string') sessionKeep?.sweepNow(home); });
-  // MCP sign-in: one tool's own list command for the home on screen, of the servers the page names, run on a click (mcpsigninrun.ts):
-  // outside the queue, as it can take 70 s and changes nothing of Central Knot's. This computer's own command lines are looked for,
-  // as the Plugins page's are. CK_SIGNIN_LIMIT_MS: an end-to-end run's shorter limit (mcpsigninrun.ts checkLimit: never longer).
+  // MCP sign-in: one tool's own check for the home on screen, of the servers the page names, run on a click (mcpsigninrun.ts:
+  // list commands for Claude Code, Codex, Pi and OpenCode; an isolated headless protocol-4 session for Copilot CLI on Linux):
+  // outside the queue, as it can take 70 s and changes nothing of Central Knot's. `searchPath` is passed as a lookup function so
+  // Copilot CLI reserves synchronously before async PATH lookup. CK_SIGNIN_LIMIT_MS: an end-to-end run's shorter limit.
   handleNow('mcp-signin:check', async (tool, home, names) => {
     const opened = current;
     if (!opened || home !== opened.home || !isTool(tool)) return null;
     const copilotVersion = handoff.home === opened.home ? snapshotVersion(handoff, 'copilot-cli') : undefined;
     const copilotOverride = overrideFor('copilot-cli');
-    const path = await searchPath();
-    if (current !== opened) return null;
     const answer = await checkSignin(
-      { home: opened.home, actual: opened.mode === 'actual', toolsHome: homedir(), searchPath: path, copilotOverride, copilotVersion },
+      { home: opened.home, actual: opened.mode === 'actual', toolsHome: homedir(), searchPath, copilotOverride, copilotVersion },
       tool, strings(names) ?? [], Number(process.env.CK_SIGNIN_LIMIT_MS), log,
     );
     return current === opened ? answer ?? null : null;

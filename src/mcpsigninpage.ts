@@ -30,22 +30,25 @@ const columnsOf = (home: HomeView, rows: SigninRow[]) => home.mcp.tools.filter(t
 /** Why every Check waits: the check under way, if one is. */
 const waitsFor = () => (state.mcpSignin.checking ? `Checking ${toolNames[state.mcpSignin.checking.tool]}…` : false);
 
+/** Whether `tool`'s column can run Check in this home and platform right now (mcpsignin.ts canCheckSignin). */
+const canCheck = (tool: HarnessId, home: HomeView, platform: string) =>
+  canCheckSignin(tool, { mode: home.mode, platform, version: snapshotVersion(home, tool), checks: state.mcpSignin });
+
 /**
  * Checks each of `tools` in turn. One check runs at a time: while one does, every Check is off (waitsFor). Each answer is kept in
  * the checks of the home it was asked in, for the cells it was asked about that are unchanged when it comes (mcpsignin.ts
  * followView), so one that comes back after another home was opened is shown nowhere, and the rest of a Check all is not run.
- * A check that couldn't be run says why in its column's head. `whole`: Check all, whose end, every column answered or said why it
- * couldn't run, is the time beside it (SigninChecks all).
+ * While a sign-in is active, Copilot CLI's turn is skipped without error so other tools still run and the partial batch is not
+ * stamped whole. A check that couldn't be run says why in its column's head. `whole`: Check all, whose end, every column answered
+ * or said why it couldn't run, is the time beside it (SigninChecks all).
  */
-const canCheck = (tool: HarnessId, home: HomeView, platform: string) =>
-  canCheckSignin(tool, { mode: home.mode, platform, version: snapshotVersion(home, tool), checks: state.mcpSignin });
-
 async function checkColumns(tools: HarnessId[], whole = false) {
   const checks = state.mcpSignin, platform = pagePlatform(navigator.userAgent);
   let ran = false, allComplete = true;
   for (const tool of tools) {
     if (state.mcpSignin !== checks || !state.home) return;
     if (!canCheck(tool, state.home, platform)) continue;
+    if (tool === 'copilot-cli' && signingIn()) { allComplete = false; continue; }
     ran = true;
     const names = checkedNames(state.home, tool);
     const version = tool === 'copilot-cli' ? snapshotVersion(state.home, 'copilot-cli') : undefined;
@@ -58,8 +61,10 @@ async function checkColumns(tools: HarnessId[], whole = false) {
     });
     if (state.mcpSignin !== checks) return;
     if (checking.stale) allComplete = false;
-    else if (caught !== undefined) (checks.failed ??= {})[tool] = caught;
-    else if (answer) {
+    else if (caught !== undefined) {
+      (checks.failed ??= {})[tool] = caught;
+      if (tool === 'copilot-cli') checks.copilotVersion = checking.version;
+    } else if (answer) {
       const colVersion = checking.version ?? ('fallback' in answer ? answer.version : undefined);
       checks.columns[tool] = { at: new Date().toISOString(), began, answer, asked: 'fallback' in answer ? [] : checking.asked, ...(colVersion ? { version: colVersion } : {}) };
       delete checks.failed?.[tool];
