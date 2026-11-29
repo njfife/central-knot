@@ -17,7 +17,7 @@ import { forgetRepoPrompts, loadRepo, loadRepoSoon } from './repopage.ts';
 import { forgetSourcePrompts, loadSources } from './sourcespage.ts';
 import { forgetHistoryFolds } from './historypage.ts';
 import { forgetManageQuestion } from './managecard.ts';
-import { forgetAddedReads, loadSettings, openHistoryWindow, openSettings } from './settingspage.ts';
+import { loadSettings, openHistoryWindow, openSettings } from './settingspage.ts';
 import { checkNow } from './updateview.ts';
 import { loadPluginUpdates } from './pluginupdateview.ts';
 import type { Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, BaseApply, BaseResult, BaseUndo, BaseView, Change, DesktopApi, DestinationResult, HarnessId, InstructionFile, HistoryEvent, HistoryDays, HomeMode, HomeView, PassResult, SessionCostsView, SyncNotice, TakenInNotice, UsageReading } from './types.ts';
@@ -461,7 +461,7 @@ function accept(view: HomeView): HomeView {
   state.draftPick = undefined;
   resetPageData(state.instructions);
   resetPageData(state.history);
-  forgetAddedReads();
+  forgetHistoryReads();
   forgetHistoryFolds();
   forgetManageQuestion();
   if (state.page === 'history') openHistoryWindow();
@@ -1323,9 +1323,20 @@ export const loadHistory = async (): Promise<void> => {
   if (result === 'dropped') return;
   if (result === 'ready') state.historyDays = days;
   rerender();
-  // After that draw, so Settings' lines ask again at the next one, not in a loop while reads keep failing.
-  if (result === 'failed') forgetAddedReads();
+  // After that draw, so a taken-in line asks again at the next one, not in a loop while reads keep failing.
+  if (result === 'failed') forgetHistoryReads();
 };
+/** The take-ins History was read for (Settings' added lines, the notices card's taken-in notices): one naming another reads it once. */
+const readFor = new Set<string>();
+let readAsked: Promise<void> | undefined;
+/** What was read for no longer stands: History's slot was reset (another home), its read failed, or Settings opened afresh. */
+export const forgetHistoryReads = () => readFor.clear();
+/** Whether History is read for each of these take-ins' entries (`ids`), asking once a draw for those not asked for yet: a pass may come with any view. */
+export function historyReadFor(ids: readonly string[]) {
+  const unread = ids.filter(id => !readFor.has(id));
+  if (unread.length) { for (const id of unread) readFor.add(id); readAsked ??= Promise.resolve().then(() => { readAsked = undefined; return loadHistory(); }); }
+  return state.history.state === 'ready' && !unread.length;
+}
 
 /** History as an action read it, after what it changed: its events and window, the newest. */
 export async function putHistory() {

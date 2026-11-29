@@ -9449,7 +9449,36 @@ async function syncEverythingFlow() {
   const notice = '.sync-notice[data-kind="taken-in"] .notice-text';
   await openNotices(a);
   same('one notice per pass says how many it took in, where they were found, and their names, in the notices’ card', await a.all(`#notices-card ${notice}`, 'e.textContent.replace(/ · .*$/, "")'),
-    ['Synchronize everything took in 1 skill, found in Claude Code: fresh. History can undo it.', 'Synchronize everything took in 1 skill, found in Claude Code: notes. History can undo it.']);
+    ['Synchronize everything took in 1 skill, found in Claude Code: fresh.', 'Synchronize everything took in 1 skill, found in Claude Code: notes.']);
+  await closeNotices(a);
+  // In the card each name has its file mark and each notice its own Undo: at 860 notes's mark opens its text under its notice,
+  // nothing cut off, and Escape folds both; fresh's Undo takes it back there, its result in the notice's place, whose Restore puts it back.
+  const takenIn = name => `[...document.querySelectorAll('#notices-card .sync-notice[data-kind="taken-in"]')].find(p => p.querySelector('.notice-text')?.textContent.includes(': ${name}.'))`;
+  await sizeTo(a, ...SMALLEST);
+  await openNotices(a);
+  await a.click(`#${await a.run(`${takenIn('notes')}?.querySelector('.row-file-btn')?.id`)}`);
+  for (let tries = 0; tries < 40 && !(await a.run(`/Take notes\\./.test(${takenIn('notes')}?.querySelector('.file-open-box')?.textContent ?? '')`)); tries++) await wait(100);
+  await a.settle();
+  same('at 860, notes’s mark in the card opens its text under its notice, with nothing cut off',
+    [await a.run(`${takenIn('notes')}?.classList.contains('file-anchored')`), await a.run(`/Take notes\\./.test(${takenIn('notes')}?.querySelector('.file-open-box')?.textContent ?? '')`), await a.run(CUT_OFF)], [true, true, []]);
+  await a.shot('everything-notice-file-860');
+  await a.press('Escape');
+  await a.settle();
+  same('Escape folds the card and its open file together, the focus back on Notices', [await a.exists('#notices-card'), await a.run(`document.activeElement?.id`)], [false, 'notices']);
+  await fullSize(a);
+  await openNotices(a);
+  const freshUndo = `${takenIn('fresh')}?.querySelector('[id^="notice-undo-"]')`;
+  for (let tries = 0; tries < 40 && !(await a.run(`!!${freshUndo}`)); tries++) await wait(100);
+  same('fresh’s notice in the card has its own Undo, beside History', [await a.run(`${freshUndo}?.textContent`), await a.run(`!!${takenIn('fresh')}?.querySelector('[id^="notice-history-"]')`)], ['Undo', true]);
+  await a.run(`${freshUndo}.click()`);
+  for (let tries = 0; tries < 60 && existsSync(join(codex, 'fresh')); tries++) await wait(100);
+  for (let tries = 0; tries < 40 && !(await a.exists('#notices-card .notice-done #outcome-undo')); tries++) await wait(100);
+  same('its Undo takes fresh back in the card: Codex’s copy goes, Claude Code keeps its own, and the result says so in its place with Restore',
+    [existsSync(join(codex, 'fresh')), readNow(join(claude, 'fresh/SKILL.md')), (await a.text('#notices-card .notice-done'))?.startsWith('fresh is out of Central Knot again.'), await a.text('#notices-card .notice-done #outcome-undo'), await a.run(`!!${takenIn('fresh')}`)],
+    [false, text('fresh', 'Just saved.'), true, 'Restore', false]);
+  await a.click('#notices-card .notice-done #outcome-undo');
+  for (let tries = 0; tries < 60 && !existsSync(join(codex, 'fresh')); tries++) await wait(100);
+  same('and its Restore there puts fresh back in Codex, byte for byte', readNow(join(codex, 'fresh/SKILL.md')), text('fresh', 'Just saved.'));
   await closeNotices(a);
   same('review’s row says why the rule leaves it: its copies differ, and opening it asks which', [await a.text(`#${rowPart('decide', 'skills', 'review')}`), await (async () => { await a.click(`#${rowPart('open', 'skills', 'review')}`); return a.exists('.details-differs'); })()], ['copies differ', true]);
   await fitsAtMinimum(a, 'Skills with Synchronize everything on');

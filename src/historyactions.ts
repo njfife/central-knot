@@ -70,8 +70,8 @@
 //
 // Synchronize everything's own entries (a switch on or off, and the one Undo of a switch-on: everything.ts, whose header has
 // their table) are worded and decided at the end of this file: everythingPlan reads what that Undo takes back from History,
-// each take-in by its own Undo above (takeInHeld says why one is not offered). After them, Settings' added lines (stillAdded)
-// and batch Undo of rule additions or bulk copy choices, with its Restore (undoesAddition, restoresAddition, canUndoBatch, choiceUndoWords, undoneAddedWords).
+// each take-in by its own Undo above (takeInHeld says why one is not offered). After them, Settings' added lines and the notices
+// card's taken-in notices (stillAdded, addedUndo) and batch Undo of rule additions or bulk copy choices, with its Restore (undoesAddition, restoresAddition, canUndoBatch, choiceUndoWords, undoneAddedWords).
 // One entry is not here: a Pull that changed only Claude Code's own settings of an agent (`settingsFile`) keeps its own Undo
 // (gitrepo.ts undoSettingsChange), since no version tells such a change apart. A copy taken over (skills.ts takeOver,
 // `took-over`) has no action.
@@ -618,6 +618,18 @@ export function stillAdded(notice: TakenInNotice, events: readonly HistoryEvent[
   const from = [...new Set(named.flatMap(each => (each.entry ? foundIn(each.entry) : notice.from)))].sort(byToolOrder);
   const settingsChanged = named.flatMap(each => each.entry?.settingsChanged ?? []);
   return { named, words: { items: named.map(each => each.name), from, ...(settingsChanged.length ? { settingsChanged } : {}) } };
+}
+
+/**
+ * A taken-in notice's own Undo, as Settings' added line and the notices card offer it: what it names now (stillAdded), those a
+ * batch Undo takes back now (`takes`: entry id to name, given what the library and tools hold: `about`), its label and its title.
+ */
+export function addedUndo(notice: TakenInNotice, events: readonly HistoryEvent[] | undefined, about: EntryItem) {
+  const { named, words } = stillAdded(notice, events);
+  const can = named.filter(each => each.entry && canUndoBatch(each.entry, about)), one = can.length === 1;
+  const label = named.length === 1 ? 'Undo' : can.length === named.length ? `Undo all ${can.length}` : one ? `Undo ${can[0].name}` : `Undo ${can.length}`;
+  const title = `Take ${andList(can.map(each => each.name))} out of Central Knot again: the copies it put in tools go, and each tool ${one ? 'it was' : 'they were'} found in keeps its own`;
+  return { named, words, takes: new Map(can.map(each => [each.id, each.name])), label, title };
 }
 
 /** Whether a batch Undo acts on Synchronize everything's take-ins (`added`, Settings' lines) or a bulk copy choice (`chosen`, firstsetup.ts useLatest). */

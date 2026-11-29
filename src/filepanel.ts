@@ -19,10 +19,10 @@
 // settleFileBox measures from it). Two rows naming one item need an occurrenceId each: two names that would share a mark in one
 // draw get one, the first's.
 import { rerender, saidInStatusBar, shownPath, state, type Page, type PageKind } from './app.ts';
-import { afterLayout, closeButton, fileBlocks, h, icon, pathText } from './dom.ts';
+import { afterLayout, closeButton, fileBlocks, h, icon, pathText, type Child } from './dom.ts';
 import { partId, rowId, type ItemRow, type Tool } from './itemrow.ts';
 import { itemKey } from './library.ts';
-import { asksWhichCopy, inLibrary } from './libraryrow.ts';
+import { asksWhichCopy, inLibrary, type SentencePart } from './libraryrow.ts';
 import { libraryPages } from './librarypages.ts';
 import { bandNames, idOf, isPluginRow, itemOf, reloadButton, rowOf, showInFolder, toolsFor } from './matrix.ts';
 import type { PluginRow } from './pluginrows.ts';
@@ -264,6 +264,22 @@ export function fileButton(t: FilePlace, target: FileTarget, occurrenceId?: stri
   const title = pinTool ? versionWords(t, target, false, { shown: copyName(pinTool) }).open : 'Open file';
   const pin = pinTool ? { pinned: true as const, occurrenceId } : occurrenceId !== undefined ? { occurrenceId } : undefined;
   return markButton(target, markId(id, occurrenceId), title, open, event => setFile(t, open ? undefined : target, undefined, false, event, true, copy, pin), !!pinTool);
+}
+/**
+ * A sentence naming items (libraryrow.ts takenInParts) with each name's mark after it (`markAt` its index), the name, mark and
+ * the punctuation after it kept in one `look` (Settings' added line, a notice in the notices card), so wrapping leaves none alone.
+ */
+export function namesMarked(parts: readonly SentencePart[], markAt: (index: number) => HTMLElement | null | undefined, look: string): Child[] {
+  const LEADING_PUNCT = /^[,.;:]/;
+  return parts.map<Child>((part, at) => {
+    if (typeof part !== 'string') {
+      const next = parts[at + 1], punct = typeof next === 'string' && LEADING_PUNCT.test(next) ? next[0] : '';
+      const mark = markAt(part.index);
+      return mark ? h(look, {}, part.name, mark, punct) : `${part.name}${punct}`;
+    }
+    const prev = parts[at - 1];
+    return prev && typeof prev !== 'string' && LEADING_PUNCT.test(part) ? part.slice(1) : part;
+  });
 }
 /**
  * A skill's, an agent's or a server's open file: wrapping tabs (an agent's and a server's one: a label), copy chooser where copies
