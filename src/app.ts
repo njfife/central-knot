@@ -210,11 +210,26 @@ export const unpin = () => { state.pinned = noPins(); };
 
 let render = () => {};
 export const setRenderer = (next: () => void) => { render = next; };
-/** Draws, then puts focus back on the control that had it, found by id and without scrolling to it: a control drawn again is a new element. */
+/**
+ * A control that was to have the focus but is drawn disabled for now (a strip's Turn off on Instructions while the marketplaces
+ * are read again after its Undo): the next draw that enables it gives it the focus, on the same home and page, while the focus
+ * is still on the body. A disabled control takes no focus, so without this the focus would stay on the body.
+ */
+let waitingFocus: { id: string; home?: string; page: Page } | undefined;
+/** Focuses the control; one drawn disabled is kept as waitingFocus. */
+const focusOn = (control: HTMLElement | null, preventScroll: boolean) => {
+  control?.focus({ preventScroll });
+  const disabled = control && document.activeElement !== control && (control as HTMLButtonElement).disabled;
+  waitingFocus = disabled ? { id: control.id, home: state.home?.home, page: state.page } : undefined;
+};
+/** Draws, then puts focus back on the control that had it (or waitingFocus), found by id and without scrolling to it: a control drawn again is a new element. */
 export const keepingFocus = (draw: () => void) => {
-  const focused = document.activeElement?.id;
+  const active = document.activeElement, wait = waitingFocus;
+  const onBody = !active || active === document.body, here = wait && wait.home === state.home?.home && wait.page === state.page;
+  const focused = active?.id || (onBody && here ? wait.id : undefined);
+  waitingFocus = undefined;
   draw();
-  if (focused && document.activeElement?.id !== focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  if (focused && document.activeElement?.id !== focused) focusOn(document.getElementById(focused), true);
 };
 /** Re-renders (renderer.ts render, which keeps the focus where it was). */
 export const rerender = () => render();
@@ -432,7 +447,7 @@ export async function busy(message: string, work: (page: Page) => Promise<void>)
   rerender();
   // Back on the control that had it without scrolling to it; a control the work put in its place is scrolled to.
   const next = [focusAfterBusy, focused].map(id => (id ? document.getElementById(id) : null)).find(Boolean);
-  next?.focus({ preventScroll: next.id === focused });
+  if (next) focusOn(next, next.id === focused);
   focusAfterBusy = undefined;
   // Any change may change what differs from the git repo.
   afterActing();
