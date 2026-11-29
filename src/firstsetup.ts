@@ -112,31 +112,36 @@ export function openWalkthrough() {
   goOn();
 }
 /**
- * To the item it is at. On the Overview its question stands in copiesLine's place, the focus on it (focusWalk), and once none is
- * left the walk ends; elsewhere its row in the Library, open and in view, and once none is left the band says what still waits.
+ * To the item it is at. On the Overview its question stands in copiesLine's place, the focus on it (focusWalk, unless `focus` is
+ * false: a copy refused keeps the focus busy gave back), and once none is left the walk ends; elsewhere its row in the Library,
+ * open and in view, and once none is left the band says what still waits.
  */
-const goOn = () => {
+const goOn = (focus = true) => {
   const at = state.home && place(state.home).at;
   if (state.page !== 'overview') { if (at) showRow(at.kind, at.key); else rerender(); }
-  else if (at) { rerender(); focusWalk(); } else leave();
+  else if (at) { rerender(); if (focus) focusWalk(); } else leave();
 };
 const end = () => Object.assign(walk, { home: undefined, passed: [] });
 /** Left at any moment: what is left stays found, each with its row's question (on the Overview, copiesLine's again). */
 const leave = () => { end(); rerender(); if (state.page === 'overview') focusWalk(); };
 /**
- * The Overview's focus as the walk moves: the item's latest copy, else its first that can be chosen, else Skip; once it ends,
- * Choose copies, else the Overview's own button. A copy refused (asked again, its ids the same) keeps the focus busy gave back.
+ * Whether the walk whose list was `passed` in home `here` is still the one: not left or opened again since (each gives a new
+ * list), in the same home. One its last item ended (copiesLine) keeps its list, so what finished it still goes on (goOn).
+ */
+const sameWalk = (passed: string[], here: string) => walk.passed === passed && state.home?.home === here;
+/**
+ * The Overview's focus as the walk moves: the item's latest copy, else its first that can be chosen, else the band itself; once
+ * it ends, Choose copies, else the Overview's own button.
  */
 function focusWalk() {
-  if (document.activeElement?.closest('.version')) return;
   const choices = [...(document.getElementById('walkthrough')?.querySelectorAll<HTMLElement>('.version:not(:disabled)') ?? [])];
-  (choices.find(each => each.querySelector('.version-cta-main')) ?? choices[0] ?? ['walk-skip', 'setup-choose', 'nav-overview'].map(id => document.getElementById(id)).find(Boolean))?.focus();
+  (choices.find(each => each.querySelector('.version-cta-main')) ?? choices[0] ?? ['walkthrough', 'setup-choose', 'nav-overview'].map(id => document.getElementById(id)).find(Boolean))?.focus();
 }
 /** Passes each of these that no longer waits (its copy chosen); one refused meanwhile (a copy changed since) is asked again. */
 const passChosen = (items: Waiting[], move = true) => {
-  const still = new Set(waitingForChoice(state.home!).map(walkId));
-  walk.passed.push(...items.map(walkId).filter(id => !still.has(id)));
-  if (move) goOn();
+  const still = new Set(waitingForChoice(state.home!).map(walkId)), passed = items.map(walkId).filter(id => !still.has(id));
+  walk.passed.push(...passed);
+  if (move) goOn(passed.length > 0);
 };
 const skip = (item: Waiting) => { walk.passed.push(walkId(item)); goOn(); };
 
@@ -146,7 +151,7 @@ const skip = (item: Waiting) => { walk.passed.push(walkId(item)); goOn(); };
  * made entries (app.ts choiceUndoAct); those with no dates to go by are skipped, and said.
  */
 export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the latest copies…', async page => {
-  const visit = state.visit, home = state.home!, dated = left.filter(item => item.latest), undated = left.filter(item => !item.latest);
+  const visit = state.visit, home = state.home!, passed = walk.passed, dated = left.filter(item => item.latest), undated = left.filter(item => !item.latest);
   const send = { skills: window.centralKnot.applySkills, mcp: window.centralKnot.applyServers, agents: window.centralKnot.applyAgents };
   const sent: { kind: PageKind; keys: Set<string>; result: PassResult }[] = [];
   for (const kind of KINDS) {
@@ -160,7 +165,8 @@ export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the 
   const plugged = plugins.ops.length ? await runSwitches(plugins.ops) : undefined;
   if (plugged) setHome(await window.centralKnot.refresh());
   if (sent.some(({ result }) => result.made?.length)) await putHistory().catch(() => undefined);
-  if (inWalk) {
+  // Only the walk it was pressed in moves on: one left, or left and opened again meanwhile, is not touched (its result still is said).
+  if (inWalk && sameWalk(passed, home.home)) {
     walk.passed.push(...undated.map(walkId));
     passChosen(dated, state.visit === visit);
   }
@@ -189,10 +195,11 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
   const { at, left, number, of } = place(home);
   const close = closeButton(leave, { id: 'walk-leave', label: 'Leave choosing copies', title: 'Leave: what is left stays found, each with its row’s question' });
   const head = (where: string) => h('span.walk-head', {}, icon('diff', 14, 'tone-warning'), h('strong', {}, 'Choosing copies'), h('span.walk-place', {}, ` · ${where}`));
-  const band = (asking: boolean, ...children: (HTMLElement | string | null)[]) => h(`div.band.band-walk${asking ? '.walk-asking' : ''}`, { role: 'region', 'aria-label': 'Choosing copies', id: 'walkthrough' }, ...children);
+  // Focusable from code alone (focusWalk), for an item none of whose copies can be chosen.
+  const band = (asking: boolean, ...children: (HTMLElement | string | null)[]) => h(`div.band.band-walk${asking ? '.walk-asking' : ''}`, { role: 'region', 'aria-label': 'Choosing copies', id: 'walkthrough', tabindex: '-1' }, ...children);
   if (!at) return band(false, head('done'), h('span.band-text', {}, stillWaiting(home)), close);
   if (!kinds.includes(at.kind)) return band(false, head(`${number} of ${of}`), h('span.band-text', {}, `Next: ${at.name} (${kindNouns[at.kind].one}).`),
-    button({ variant: 'outline', size: 'small', label: 'Go on', name: `Go on to ${at.name} in the Library`, id: 'walk-go-on', onclick: goOn }), close);
+    button({ variant: 'outline', size: 'small', label: 'Go on', name: `Go on to ${at.name} in the Library`, id: 'walk-go-on', onclick: () => goOn() }), close);
   const dated = left.filter(item => item.latest).length, passed = walk.passed, visit = state.visit;
   const latestTitle = `For each of the ${plural(left.length, 'item')} left, use the copy changed last${dated < left.length ? `; ${left.length - dated} with no dates to go by ${left.length - dated === 1 ? 'is' : 'are'} skipped` : ''}.${bulkUndoNote(dated)}`;
   const note = `${at.latest ? '' : 'No dates to go by: choose one, or skip it. '}Skip changes no copy.`;
@@ -201,20 +208,23 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
       button({ variant: 'outline', size: 'small', label: 'Use the latest for the rest', id: 'walk-use-latest', disabled: !dated || acting(), attrs: { title: latestTitle }, onclick: () => void useLatest(left) }),
       button({ variant: 'outline', size: 'small', label: 'Skip', id: 'walk-skip', disabled: acting(), attrs: { title: `Leave ${at.name} found, its copies as they are`, 'aria-describedby': 'walk-note' }, onclick: () => skip(at) }),
       close)),
-    // A choice's click ends after its busy draw: it moves this walk on only while it is still open, and the page only on this visit.
-    question(at.kind, at.key, () => { if (walking() && walk.passed === passed) passChosen([at], state.visit === visit); }));
+    // A choice's click ends after its busy draw (which may have ended a walk it finished: copiesLine): it moves this walk on, and the
+    // page and its focus only on this visit.
+    question(at.kind, at.key, () => { if (sameWalk(passed, home.home)) passChosen([at], state.visit === visit); }));
 }
 
 /**
  * The Overview's line for the found items whose copies differ, counted as the walkthrough walks them (waitingForChoice: "1 of N"
  * is that N): they stay as they are until a copy is chosen while the question asks, else wait for a choice; with Choose copies.
  * While the walk is open the band stands in its place, its copy question `question`'s (overview.ts: the Library's, its file marks
- * in the Overview's one file place). A walk with no item left ends here, so none comes back by itself. Nothing where no tool is
- * managed or the home can't be written.
+ * in the Overview's one file place). A walk with no item left, or in a home with no tool managed or that can't be written, ends
+ * here, so none comes back by itself; nothing is drawn in those last two.
  */
 export function copiesLine(home: HomeView, question: Parameters<typeof walkthroughBand>[1]): HTMLElement | null {
-  if (walking() && !walkingAt()) end();
-  if (noToolManaged() || whyReadOnly(home)) return null;
+  const can = !noToolManaged() && !whyReadOnly(home);
+  // A walk that can't go on here ends, its list kept for what finished it (sameWalk).
+  if (walking() && (!can || !walkingAt())) walk.home = undefined;
+  if (!can) return null;
   if (walkingAt()) return walkthroughBand(KINDS, question);
   const count = waitingForChoice(home).length, one = count === 1;
   const rest = asksNow(home) === 'question' ? (one ? 'stays as it is until you choose' : 'stay as they are until you choose') : one ? 'waits for your choice' : 'wait for your choice';

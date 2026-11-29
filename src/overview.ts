@@ -138,7 +138,8 @@ function needsYou(home: HomeView, asked: Asked): HTMLElement | null {
     .filter(problem => !said.has(problem) && said.add(problem))
     .map((problem, at) => line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', `${problem} `,
       link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind)))));
-  const copies = empty ? null : copiesLine(home, askedHere(asked));
+  // Drawn even with no tool managed (it draws nothing then), so an open walk ends.
+  const copies = copiesLine(home, askedHere(asked));
   const offered = state.outcome?.page === 'overview' && state.outcome.act?.id === 'outcome-sync-once';
   const syncOff = empty || whyReadOnly(home) || home.syncOn || offered ? null
     : line('overview-sync-off', 'circle-minus', 'tone-warning', 'Automatic sync is off: edits wait until you turn it on or ',

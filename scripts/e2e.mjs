@@ -18106,6 +18106,13 @@ async function libraryFlow() {
   await done(b);
   same('the agent’s latest copy chosen: Claude Code has it, and the skipped skill still waits', [readNow(join(B.home, '.claude/agents/review.md')).includes('harder'), (await b.text('#walkthrough .band-text'))?.includes('1 skipped item still waits for a choice')], [true, true]);
   await b.click('#walk-leave');
+  // On the Overview the skipped skill is the one left: chosen there, the walk ends with nothing waiting, the focus on the Overview's own button.
+  await b.click('#nav-overview');
+  await b.click('#setup-choose');
+  await b.click(`#${rowPart('walk-use', 'skills', 'review', 'copilot-cli')}`);
+  await done(b);
+  same('the last item chosen on the Overview: Claude Code has its latest copy, the walk ends, no line is left, and the focus is on the Overview’s button',
+    [readNow(join(B.claude, 'review/SKILL.md')).includes('Review hard.'), await b.exists('#walkthrough'), await b.exists('#setup-choosing'), await b.run('document.activeElement?.id')], [true, false, false, 'nav-overview']);
   same('no page errors, first setup on the Library', b.pageErrors, []);
   await b.quit();
 
