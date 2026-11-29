@@ -1582,6 +1582,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
  * header would stop below the toolbar with rows showing through the gap. The pages in this scroller carry that space.
  */
 .market-main { padding-right: max(0px, calc(var(--market-gutter) - var(--scrollbar))); padding-bottom: 32px; padding-left: var(--market-gutter); }
+/* Beside the list, the pages are the pane less a gutter each side whatever the scrollbar takes (it sits in the right gutter). */
+.market-pane > .market-main { padding-right: 0; }
+.market-pane > .market-main > * { max-inline-size: calc(100cqi - 2 * var(--market-gutter)); }
 .market-page, .plugin-page { padding-top: 18px; }
 .market-page { container: market / inline-size; }
 /*
@@ -1606,7 +1609,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .market-item:focus-visible, .market-tab:focus-visible, .market-chip:focus-visible, .crumb-link:focus-visible, .plugin-row-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
 /* The toolbar over the marketplace pane: where you are at the left; at the right, what is chosen or just happened. */
 .plugins-toolbar { gap: 12px; padding-left: var(--market-gutter); padding-right: var(--market-gutter); }
-.market-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.market-pane { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .toolbar-spacer { flex: 1 1 auto; }
 /* The marketplace's find box and category chips, on the tab row at its right; chips wrap rather than scroll sideways. */
 .market-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 6px auto; min-width: 0; }

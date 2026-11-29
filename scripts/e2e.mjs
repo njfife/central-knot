@@ -913,17 +913,24 @@ async function harnessFlow() {
   if (!stayedAfterBody) await a.click('#nav-harnesses');
   // Keyboard Enter on the heading opens the tool, and keyboard Back returns focus to that heading button.
   const pressEnter = async () => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); await a.settle(); };
-  await a.run(`document.querySelector('button#harness-claude-cli.harness-card-head')?.focus()`);
-  await pressEnter();
-  const openedByKey = await a.text('.title-harness');
-  if (await a.exists('#harness-back')) {
-    await a.run(`document.querySelector('#harness-back')?.focus()`);
+  // Another group's window can hold the system focus on a grouped run, which suppresses :focus-visible; emulate focus around this round trip only.
+  await a.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  let openedByKey, returnedFocus;
+  try {
+    await a.run(`document.querySelector('button#harness-claude-cli.harness-card-head')?.focus()`);
     await pressEnter();
+    openedByKey = await a.text('.title-harness');
+    if (await a.exists('#harness-back')) {
+      await a.run(`document.querySelector('#harness-back')?.focus()`);
+      await pressEnter();
+    }
+    returnedFocus = await a.run(`(() => {
+      const el = document.activeElement;
+      return { id: el?.id ?? null, tag: el?.tagName ?? null, head: el?.classList.contains('harness-card-head') ?? false, visible: el?.matches(':focus-visible') ?? false };
+    })()`);
+  } finally {
+    await a.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   }
-  const returnedFocus = await a.run(`(() => {
-    const el = document.activeElement;
-    return { id: el?.id ?? null, tag: el?.tagName ?? null, head: el?.classList.contains('harness-card-head') ?? false, visible: el?.matches(':focus-visible') ?? false };
-  })()`);
   same('keyboard Enter on a card’s heading opens the tool, and keyboard Back returns focus to that heading',
     [openedByKey, returnedFocus], ['Claude Code', { id: 'harness-claude-cli', tag: 'BUTTON', head: true, visible: true }]);
   // Manage switch never navigates, and an unmanaged card's heading and body never navigate.
