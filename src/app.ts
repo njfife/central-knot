@@ -2077,7 +2077,7 @@ export const switchSyncEverything = (on: boolean, answering = false) => busy(on 
     return;
   }
   const { added, undo } = await everythingSwitchedOn(set.event, home), syncOn = !!state.home?.syncOn;
-  const text = !syncOn ? 'Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.'
+  const text = !syncOn ? 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.'
     : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.`;
   const once = { label: 'Sync once', id: 'outcome-sync-once', title: 'Add what is found now; Automatic sync stays off', run: () => void syncNow() };
   tellWritten({ page, band: true, settingsBand: true, ...(undo && set.event ? { everythingUndo: set.event } : {}), text, ...(syncOn ? { act: undo } : { act: once, next: undo }) }, syncOn ? set.reloads : [], !!set.event);

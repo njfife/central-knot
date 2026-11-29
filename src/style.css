@@ -1016,8 +1016,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
-   question under them, as wide as the band, which is the box its three layouts go by (The copy question, above). */
+   question under them, as wide as the band, which is the box its three layouts go by (The copy question, above). On the
+   Overview it is a card among what needs you (firstsetup.ts copiesLine). */
 .band-walk { box-shadow: inset 3px 0 0 var(--warning), inset 0 -1px 0 var(--line); }
+.overview-needs > .band-walk { border: 1px solid var(--line); border-radius: 10px; box-shadow: inset 3px 0 0 var(--warning); }
 .band-walk.walk-asking { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 16px 12px; container: compare / inline-size; --close-room: 0px; }
 .walk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
 .walk-head { display: inline-flex; align-items: center; gap: 6px; flex: none; }
@@ -1141,7 +1143,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
  * The figures (what needs you, first setup's question among it, the cards, the usage strip, the tools) share one width, so their
  * edges meet: the content's, up to 1500px (the page fills it at 1728; what a wider window leaves stays empty).
  */
-.overview-needs, .setup-question, .kind-cards, .overview-usage, .overview-tools { max-width: 1500px; }
+.overview-needs, .kind-cards, .overview-usage, .overview-tools { max-width: 1500px; }
 /* An update to install: the release and its notes, the Update button at the end. */
 .overview-update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); font-size: 13px; line-height: 1.5; color: var(--ink); }
@@ -1174,13 +1176,15 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .kind-card-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 2px 16px 0; font-size: 12.5px; line-height: 20px; color: var(--ink-soft); }
 .kind-card-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 /*
- * What the usage reading says of the kind (overview.ts cardUsage): room for four lines whatever it holds, so the card is as high
- * before a reading lands as after, 4 px apart so the file marks one above another never touch. A line across them
+ * What the usage reading says of the kind (overview.ts cardUsage): room for four lines whatever it holds ("…" while the first
+ * reading runs), so the card is as high before a reading lands as after; none where it says nothing (no item, or no figure), so
+ * the card is as short as its counts. 4 px apart so the file marks one above another never touch. A line across them
  * (.kind-card-line) sizes none of them, its link (Most used) at its end. The three most used share columns: the name (cut at its
  * end where the count leaves no room) and its mark, the sessions.
  */
 .kind-card-usage { display: grid; grid-template-columns: minmax(0, max-content) 1fr; grid-template-rows: repeat(4, 20px); gap: 4px 8px; align-content: start;
   padding: 10px 16px 0; font-size: 12.5px; line-height: 20px; color: var(--ink-soft); }
+.kind-card-usage:empty { display: none; }
 .kind-card-line { display: flex; justify-content: space-between; gap: 8px; grid-column: 1 / -1; margin: 0; white-space: nowrap; }
 .kind-card-top-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; margin: 0; white-space: nowrap; }
 .kind-card-link { position: relative; z-index: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--accent-ink); font: inherit; cursor: pointer; text-align: left; }

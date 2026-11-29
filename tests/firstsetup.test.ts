@@ -15,7 +15,7 @@ import { readHistory } from '../src/history.ts';
 import { entriesNow, everythingAction, everythingDone, everythingPlan, everythingSentence, libraryAction } from '../src/historyactions.ts';
 import { rowClicks } from '../src/libraryrow.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
-import { asksNow, latestDone, takenOutEarlier, waitingForChoice, walkPlace, wayBackIn, whatYesDoes, type Waiting } from '../src/setupcounts.ts';
+import { asksNow, latestDone, takenOutEarlier, waitingForChoice, walkPlace, whatYesDoes, type Waiting } from '../src/setupcounts.ts';
 import { newRecord, readRecord, remember, saveRecord, syncGate, writeAccess, type ShareContext } from '../src/share.ts';
 import { partsRecordPath } from '../src/partsmigrate.ts';
 import { applySkills, restoreSkill, skillsView, takeOver } from '../src/skills.ts';
@@ -390,12 +390,10 @@ test('The walkthrough leaves a plugin’s parts alone: a part’s name, waiting 
   } finally { await box.cleanup(); }
 });
 
-test('The Overview’s way back in starts the walkthrough again once every item left was skipped, though they still wait', () => {
+test('The walkthrough’s place: the first item not passed, its number among them all, and none once every item left was passed, though they still wait', () => {
   const review: Waiting = { kind: 'skills', key: 'review', name: 'review' }, docs: Waiting = { kind: 'mcp', key: 'docs', name: 'docs' };
   assert.deepEqual([walkPlace([review, docs], []).at, walkPlace([review, docs], ['skills:review']).number, walkPlace([review, docs], ['skills:review']).of], [review, 2, 2]);
-  assert.equal(wayBackIn([review, docs], ['skills:review'], true), 'go-on');
-  assert.deepEqual([walkPlace([review, docs], ['skills:review', 'mcp:docs']).at, wayBackIn([review, docs], ['skills:review', 'mcp:docs'], true)], [undefined, 'start']);
-  assert.equal(wayBackIn([review], [], false), 'start');
+  assert.equal(walkPlace([review, docs], ['skills:review', 'mcp:docs']).at, undefined);
 });
 
 test('“Use the latest for the rest” says what happened to each: taken in, skipped with no dates, changed meanwhile, or not chosen because its pass stopped', () => {
