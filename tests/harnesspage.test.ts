@@ -8,7 +8,7 @@ import { findById, findNode, installDom, textOf, type FakeNode } from './domstub
 let rendered: FakeNode | undefined;
 installDom({}, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
-const { setRenderer, state: app } = await import('../src/app.ts');
+const { realHomeName, setRenderer, state: app } = await import('../src/app.ts');
 const { goHarness, harnessesPage } = await import('../src/harnesspage.ts');
 const { failPageData, putPageData } = await import('../src/pagedata.ts');
 const { clickList, drop } = await import('../src/clicklist.ts');
@@ -671,7 +671,9 @@ test('wrapper ids stay distinct from the managed heading id, Manage shares the f
   assert.equal(copilotCard.classList.contains('harness-card-out'), true);
   assert.equal(findById(rendered, 'harness-copilot-cli'), undefined);
   assert.equal(findById(rendered, 'harness-copilot-cli-instructions'), undefined);
-  assert.equal(textOf(findNode(copilotCard, el => el.classList.contains('harness-card-next'))), 'Left out');
+  assert.equal(findNode(copilotCard, el => el.classList.contains('harness-card-next')), undefined);
+  assert.equal(textOf(copilotCard).includes('Left out'), false);
+  assert.equal(textOf(copilotCard).includes('Not managed'), true);
   assert.equal(textOf(findById(copilotCard, 'manage-copilot-cli-info-card')),
     'Central Knot doesn’t read or write Copilot CLI while it’s left out, so its copies and every item stay as they are. Its switch asks before managing it again.');
   const copilotFoot = findNode(copilotCard, el => el.classList.contains('harness-card-foot'))!;
@@ -684,4 +686,33 @@ test('wrapper ids stay distinct from the managed heading id, Manage shares the f
   assert.equal(findById(rendered, 'harness-codex-cli-instructions'), undefined);
   assert.equal(textOf(codexCard).includes('Not found · only its folder is here'), true);
   assert.equal(textOf(codexCard).includes('Install Codex, then Refresh.'), true);
+});
+
+test('practice and folder homes show compact mode label with infoMark instead of the standing sentence, alongside lock and profile notes', () => {
+  const expectedCard = `Installed apps aren’t checked here. Switch to ${realHomeName} in the sidebar to see their versions.`;
+  for (const [mode, label, about] of [['fixture', 'Practice copy', 'About Practice copy'], ['custom', 'A folder', 'About Folder home']] as const) {
+    app.home = { ...makeHome({ managed: ['claude-cli'] }), mode };
+    Object.assign(app, { page: 'harnesses', harness: undefined, busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+    rendered = harnessesPage() as unknown as FakeNode;
+    const note = findNode(rendered, el => el.classList.contains('tools-note'))!;
+    const modeEl = findNode(note, el => el.classList.contains('tools-note-mode'))!;
+    const mark = findById(modeEl, 'tools-mode-info')!;
+    assert.equal(note.children.some(child => typeof child === 'object' && (child as FakeNode).tag === 'svg'), false, `${mode}: no duplicate leading info icon`);
+    assert.equal(findById(rendered, 'tools-open-real'), undefined);
+    assert.equal(modeEl.children[0], label);
+    assert.equal(mark.attrs['aria-label'], about);
+    assert.equal(textOf(findById(modeEl, 'tools-mode-info-card')), expectedCard);
+  }
+  app.home = {
+    ...makeHome({ managed: ['claude-cli'], allowed: false }),
+    mode: 'fixture',
+    profiles: { profiles: [{ id: 'p1', name: 'Incident', items: [], switchesPluginItems: true }] },
+  } as unknown as HomeView;
+  rendered = harnessesPage() as unknown as FakeNode;
+  const note = findNode(rendered, el => el.classList.contains('tools-note'))!;
+  const span = note.children.find(child => typeof child === 'object' && (child as FakeNode).tag === 'span') as FakeNode;
+  assert.equal(note.children.some(child => typeof child === 'object' && (child as FakeNode).tag === 'svg'), true, 'locked note keeps leading icon');
+  assert.match(textOf(span), /^Preview only:/);
+  assert.ok(findById(span, 'tools-mode-info'));
+  assert.ok(findById(span, 'harnesses-profile'));
 });

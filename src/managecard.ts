@@ -160,16 +160,16 @@ function namedItem(counts: JoinCounts): JoinItem | undefined {
  */
 function joiningWords(home: HomeView, tool: HarnessId, { counts, plugins }: Forecast, onHistory: boolean, mark?: HTMLElement): Child[] {
   const n = names[tool], { written, kept, removed, found, takenIn, unread } = counts;
-  const restore = (them: boolean) => (onHistory ? `${them ? 'they' : 'it'} can be restored here` : `History can restore ${them ? 'them' : 'it'}`);
+  const restore = (them: boolean) => (onHistory ? ` (${them ? 'they' : 'it'} can be restored here)` : '');
   const one = namedItem(counts), any = !!(one || kept || written || removed);
   const rest = [
-    !one && kept ? `Saves ${kept} of ${n}’s copies as ${kept === 1 ? 'a version' : 'versions'} (${restore(kept > 1)}).` : '',
+    !one && kept ? `Saves ${kept} of ${n}’s copies as ${kept === 1 ? 'a version' : 'versions'}${restore(kept > 1)}.` : '',
     !one && written ? `Writes Central Knot’s version of ${plural(written, 'item')} in ${n}.` : '',
     !one && removed ? `Removes ${n}’s ${removed === 1 ? 'copy of 1 item that is off' : `copies of ${removed} items that are off`}.` : '',
     any || unread.length ? '' : `Changes no item in ${n}.`,
     takenIn ? `Takes ${takenIn} of ${n}’s items into the Library (Synchronize everything is on).` : '',
     // "Other" only after an item named or counted before it.
-    found ? `${found}${any || takenIn ? ' other' : ''} ${found === 1 ? 'item stays' : 'items stay'} ${n}’s own: ${found === 1 ? 'it' : 'they'} will show under Found in the Library.` : '',
+    found ? `${n} keeps ${plural(found, any || takenIn ? 'other item' : 'item')} as its own.` : '',
     unread.length ? `${n}’s ${andList(unread.map(kind => kindNames[pageOfPart[kind]]))} couldn’t be read, so what it does to them isn’t known.` : '',
     plugins ? `${n} also gets each plugin that is on and not kept out of it.` : '', home.syncOn ? '' : SYNC_OFF,
   ].filter(Boolean).join(' ');
@@ -177,7 +177,7 @@ function joiningWords(home: HomeView, tool: HarnessId, { counts, plugins }: Fore
 }
 /** What it does to the one item it changes in tool `n`, by the name its plan gave (JoinCounts changing), one copy saved at most. */
 function oneChange(n: string, { name, does, saves }: JoinItem, restore: string, mark?: HTMLElement): Child[] {
-  const saved = `Saves ${n}’s copy of ${name} as a version (${restore})`;
+  const saved = `Saves ${n}’s copy of ${name} as a version${restore}`;
   if (does === 'write') return saves
     ? [`${saved}, then replaces it in ${n} with Central Knot’s `, mark ? h('span.manage-question-mark', {}, 'version', mark, '.') : 'version.']
     : [`Writes Central Knot’s ${name}`, mark ?? null, ` in ${n}.`];
