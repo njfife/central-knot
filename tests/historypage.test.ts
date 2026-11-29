@@ -386,7 +386,7 @@ test('History Undo of Use the plugin’s with a held give-back shows the warning
   const madeAt = '2026-11-27T10:00:00.000Z';
   const versions = [
     { hash: 'a', at: madeAt, from: { how: 'found' as const, harness: 'opencode-cli' as HarnessId } },
-    { hash: 'b', at: madeAt, from: { how: 'plugin' as const, plugin: 'kit@team' } },
+    { hash: 'b', at: madeAt, from: { how: 'source' as const, link: 'plugin:kit@team' } },
   ];
   state.home.mcp.library.maps = { key: 'maps', name: 'maps', on: true, hash: 'b', source: 'plugin:kit@team', versions, except: [], applied: { 'pi-cli': 'b', 'opencode-cli': 'a' }, own: {} };
   const took: HistoryEvent = {
