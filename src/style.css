@@ -560,9 +560,12 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tool-mark.mark-blank { visibility: hidden; }
 
 /* ---------- Bands under the toolbar ---------- */
-.bands { display: flex; flex-direction: column; }
+.bands { flex: none; display: flex; flex-direction: column; }
 .bands:has(> .walk-asking) { flex: 0 1 auto; min-height: 0; }
 .band { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 16px; min-width: 0; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 12px; line-height: 16px; }
+/* A result band's file panel sits right under the band, above the list's scroll (historypage.ts, settingspage.ts, filepanel.ts bandBoxRoom). */
+.bands > .details-file-only { flex: none; padding: 6px 16px 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.bands > .details-file-only .file-open-box .content { padding-block: 6px; }
 /* A band that only informs about the page's own read (dom.ts rereadBand): softer than one that asks for something. */
 .band-quiet { color: var(--ink-soft); background: var(--chrome); }
 .band > svg { flex: none; }
@@ -647,13 +650,13 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-row:not(.ov-head) { cursor: pointer; }
 /* A row's hover and focus tint spans the full width, in the tables and in History, so the eye can follow it to its actions. */
 .ov-row:not(.ov-head):hover, .ov-row:not(.ov-head):has(:focus-visible), .history-row:hover, .history-row:has(:focus-visible) { background: var(--row-hover); }
-/* The History row an item's file is open under (historypage.ts), tinted as a table's row is (.ov-file-anchored), its line kept;
+/* The History row an item's file is open under (.file-anchored) or the standing band describes (.history-band-row), tinted as a table's row is (.ov-file-anchored), its line kept;
    its quiet words a step darker there, keeping their contrast on the tint. */
-.history-row.file-anchored { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--line); }
-.history-row.file-anchored :is(.history-when, .history-kind, .history-done, .history-tools-names), .history-undone.file-anchored :is(.history-what, .history-about) { color: var(--ink-soft); }
-.history-undone.file-anchored .history-what strong { color: var(--ink); }
+.history-row:is(.file-anchored, .history-band-row) { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--line); }
+.history-row:is(.file-anchored, .history-band-row) :is(.history-when, .history-kind, .history-done, .history-tools-names), .history-undone:is(.file-anchored, .history-band-row) :is(.history-what, .history-about) { color: var(--ink-soft); }
+.history-undone:is(.file-anchored, .history-band-row) .history-what strong { color: var(--ink); }
 /* A page's file panel stops a row short of the foot, so the next row shows under it (filepanel.ts settleFileBox reads this). */
-.file-anchored > .details-file-only, .file-anchored + .details-file-only, .signin-file .details-file-only, #history-scroll > .details-file-only { scroll-margin-bottom: 48px; }
+.file-anchored > .details-file-only, .file-anchored + .details-file-only, .signin-file .details-file-only { scroll-margin-bottom: 48px; }
 /*
  * A wide table stripes every other row, so the eye can follow a row from its name across to its tools; so does a wide
  * History, from its description across to its actions. (The plugin table has its own, below.)
@@ -662,7 +665,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
   [role="rowgroup"] > .ov-row:nth-child(even of .ov-row):not(:hover):not(.open):not(.ov-file-anchored):not(.row-ticked):not(:has(:focus-visible)) { background: var(--row-stripe); }
 }
 @container content (width >= 1000px) {
-  .history-row:nth-child(even of .history-row):not(:hover):not(.file-anchored):not(:has(:focus-visible)) { background: var(--row-stripe); }
+  .history-row:nth-child(even of .history-row):not(:hover):not(.file-anchored):not(.history-band-row):not(:has(:focus-visible)) { background: var(--row-stripe); }
 }
 /*
  * An opened row and its details under it are one block: one background, one 3px bar down the left of both (the warning colour
@@ -1307,7 +1310,6 @@ span.ins-confirm { margin-top: 0; }
 .history-toolbar .find { flex: 0 1 280px; min-width: 140px; }
 .history-toolbar .history-keep-row { margin-left: auto; flex: none; }
 .history-toolbar .result-count { font-size: 12.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
-#history-scroll > .details-file-only { padding: 10px var(--pad-end) 4px 16px; }
 .history-keep-row { display: inline-flex; align-items: center; gap: 8px; }
 .history-keep-label { font-size: 12.5px; font-weight: 500; color: var(--ink-soft); }
 .history-keep > .setting-message, .history-keep > .setting-confirm { margin-top: 0; }
@@ -1921,7 +1923,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Settings: Central Knot's own preferences, one full-width row each; only the hints keep a reading measure */
 /* Text starts 16px in, as on every other page; the rows reach 8px further each side so their hover fill has room. */
 .settings-scroll { padding: 22px max(0px, calc(8px - var(--scrollbar))) 32px 8px; display: flex; flex-direction: column; gap: 24px; }
-.page > #file-panel-settings { flex: none; padding: 10px 16px 12px; border-bottom: 1px solid var(--line); }
 .settings-section { container-type: inline-size; }
 .settings-section > .eyebrow { padding: 0 8px 4px; border-bottom: 1px solid var(--line); }
 .setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; padding: 12px 8px; border-bottom: 1px solid var(--line); }

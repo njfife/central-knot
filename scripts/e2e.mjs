@@ -4511,8 +4511,8 @@ async function practiceFlow() {
   for (let tries = 0; tries < 30 && !readFileSync(claudeAgent, 'utf8').includes('Edited again.'); tries++) await wait(100);
   await a.click('#nav-history');
   const currentRow = `[...document.querySelectorAll('.history-row[data-kind="current"]')].find(row => row.textContent.includes('code-reviewer'))`;
-  same('an older Make current offers the short "Go back before this", the full sentence its tooltip', await a.run(`[${currentRow}?.querySelector('.history-actions button')?.textContent, ${currentRow}?.querySelector('.history-actions button')?.title]`),
-    ['Go back before this', 'Make the version from before this change current again, in every tool it is on in']);
+  same('an older Make current offers "Use the version before this" with the clarifying tooltip', await a.run(`[${currentRow}?.querySelector('.history-actions button')?.textContent, ${currentRow}?.querySelector('.history-actions button')?.title]`),
+    ['Use the version before this', 'Make the version from before this change current again, in every tool it is on in. Its later changes stay as versions; nothing else changes.']);
   const whens = await a.all('.history-when', 'e.textContent');
   check('every History row says its time in one form', whens.every(when => /\d:\d\d/.test(when)) || whens.every(when => /ago$|^just now$/.test(when)), whens);
   await a.run(`${deletedRow}.querySelector('.history-actions button').click()`);
@@ -9618,9 +9618,10 @@ async function syncEverythingFlow() {
   await b.settle();
   same('Add in the fold takes notes in again from Claude Code’s copy and puts it in Codex; its band says so, and the fold counts one fewer',
     [readNow(join(uCodex, 'notes/SKILL.md')), !!(await b.text('[data-outcome] .band-text')), await takenOut()], [text('notes', 'Take notes.'), true, outBefore - 1]);
-  // Settings Add band naming one item marks notes, opens its text first in the scroll under the band, fits at 860 and 1316, refocuses on Escape, and closes with the band.
+  // Settings Add band naming one item marks notes, opens its text in .bands under the band without moving scroll, fits at 860 and 1316, refocuses on Escape, and closes with the band.
   const ensureSidebar = async page => { if (await page.run(`document.getElementById('sidebar-toggle')?.getAttribute('aria-label') === 'Expand the sidebar'`)) await page.click('#sidebar-toggle'); await page.settle(); };
   await ensureSidebar(b);
+  const settingsScrollBefore = await b.run(`document.getElementById('settings-scroll')?.scrollTop ?? 0`);
   await b.click('#file-skills-notes-band');
   for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Take notes.'); tries++) await wait(100);
   await b.settle();
@@ -9629,8 +9630,9 @@ async function syncEverythingFlow() {
     const scroll = document.getElementById('settings-scroll'), text = band?.querySelector('.band-text'), mark = band?.querySelector('.row-file-btn');
     const btn = band?.querySelector('#outcome-undo') ?? band?.querySelector('.band-dismiss');
     return {
-      betweenBandAndScroll: !!(band && panel && scroll && band.parentElement?.nextElementSibling === panel && panel.nextElementSibling === scroll),
+      inBands: !!(band && panel && panel.parentElement?.classList.contains('bands') && band.nextElementSibling === panel && scroll && !scroll.contains(panel)),
       underBand: !!(band && panel && panel.getBoundingClientRect().top >= band.getBoundingClientRect().bottom - 1),
+      scrollTop: scroll?.scrollTop ?? -1,
       markId: mark?.id ?? '',
       markNoTaller: !!(mark && btn && mark.getBoundingClientRect().height <= btn.getBoundingClientRect().height),
       textNoTaller: !!(text && btn && text.getBoundingClientRect().height <= btn.getBoundingClientRect().height + 1),
@@ -9639,9 +9641,9 @@ async function syncEverythingFlow() {
     };
   })()`);
   const add860 = await addBandCheck();
-  same('at 860, Settings Add band marks notes and opens its current text directly under the band above the scroll, nothing cut off',
-    [add860.betweenBandAndScroll, add860.underBand, add860.markId, add860.markNoTaller, add860.now, add860.text.includes('Take notes.'), await b.run(CUT_OFF)],
-    [true, true, 'file-skills-notes-band', true, ['current version'], true, []]);
+  same('at 860, Settings Add band marks notes and opens its current text in .bands under the band without moving scroll, nothing cut off',
+    [add860.inBands, add860.underBand, add860.scrollTop === settingsScrollBefore, add860.markId, add860.markNoTaller, add860.now, add860.text.includes('Take notes.'), await b.run(CUT_OFF)],
+    [true, true, true, 'file-skills-notes-band', true, ['current version'], true, []]);
   await b.shot('band-marks-settings-add-860-light');
   await sizeTo(b, 1316, 819);
   await ensureSidebar(b);
@@ -9702,8 +9704,8 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Tidy up.'); tries++) await wait(100);
   await b.settle();
   const undoKept = await addBandCheck();
-  same('one-item Settings Undo band’s mark opens tidy’s kept version directly under the band above the scroll, nothing cut off',
-    [undoKept.betweenBandAndScroll, undoKept.underBand, undoKept.now, undoKept.text.includes('Tidy up.'), await b.run(CUT_OFF)],
+  same('one-item Settings Undo band’s mark opens tidy’s kept version in .bands under the band, nothing cut off',
+    [undoKept.inBands, undoKept.underBand, undoKept.now, undoKept.text.includes('Tidy up.'), await b.run(CUT_OFF)],
     [true, true, ['out of Central Knot', 'last version kept'], true, []]);
   await b.shot('band-marks-settings-undo-kept-860-light');
   await sizeTo(b, 1316, 819);
@@ -9725,7 +9727,7 @@ async function syncEverythingFlow() {
   await b.click('#file-skills-tidy-band');
   for (let tries = 0; tries < 40 && !(await b.text('#file-panel-settings pre.content') ?? '').includes('Tidy up.'); tries++) await wait(100);
   const restoredBand = await addBandCheck();
-  same('one-item Restore band’s mark opens tidy’s current version directly under the band above the scroll', [restoredBand.betweenBandAndScroll, restoredBand.now, restoredBand.text.includes('Tidy up.')], [true, ['current version'], true]);
+  same('one-item Restore band’s mark opens tidy’s current version in .bands under the band', [restoredBand.inBands, restoredBand.now, restoredBand.text.includes('Tidy up.')], [true, ['current version'], true]);
   await b.click('#outcome-dismiss');
   await b.settle();
   same('closing Settings Restore band closes its open panel', [await b.exists('[data-outcome]'), await b.exists('#file-panel-settings')], [false, false]);
@@ -9901,7 +9903,7 @@ async function syncEverythingFlow() {
     const scroll = document.getElementById('settings-scroll'), homeHead = document.getElementById('settings-home');
     const panelRect = panel?.getBoundingClientRect(), homeRect = homeHead?.getBoundingClientRect(), scrollRect = scroll?.getBoundingClientRect();
     return {
-      betweenBandAndScroll: !!(band && panel && scroll && band.parentElement?.nextElementSibling === panel && panel.nextElementSibling === scroll),
+      inBands: !!(band && panel && panel.parentElement?.classList.contains('bands') && band.nextElementSibling === panel && scroll && !scroll.contains(panel)),
       scrollTop: scroll?.scrollTop ?? -1,
       thisHomeInView: !!(panelRect && homeRect && scrollRect && homeRect.top >= panelRect.bottom - 1 && homeRect.bottom <= scrollRect.bottom + 1),
     };
@@ -9910,8 +9912,8 @@ async function syncEverythingFlow() {
   await b.press('Escape');
   await b.settle();
   const scrollAfterClose = await b.run(`document.getElementById('settings-scroll')?.scrollTop ?? -1`);
-  same('pressing a Settings band mark opens its kept version directly under the band without moving Settings scroll, keeps THIS HOME in view, and keeps scroll position after closing',
-    [scrollBeforeMark > 0, markOpen.betweenBandAndScroll, markOpen.scrollTop === scrollBeforeMark, markOpen.thisHomeInView,
+  same('pressing a Settings band mark opens its kept version in .bands directly under the band without moving Settings scroll, keeps THIS HOME in view, and keeps scroll position after closing',
+    [scrollBeforeMark > 0, markOpen.inBands, markOpen.scrollTop === scrollBeforeMark, markOpen.thisHomeInView,
       await b.exists('#file-panel-settings'), scrollAfterClose === scrollBeforeMark, await b.run(CUT_OFF)],
     [true, true, true, true, false, true, []]);
   await b.click('[data-outcome] .row-file-btn');
@@ -11968,8 +11970,8 @@ async function foundOwnCopyPage() {
   const findTddRow = () => a.run(`(() => { const row = [...document.querySelectorAll('li.history-row')].find(r => r.textContent.includes('tdd') && r.querySelector('.history-actions button')?.textContent === 'Undo'); return row ? { id: row.querySelector('.history-actions button')?.id ?? '', about: row.querySelector('.history-about')?.textContent?.trim() ?? '', use: row.querySelector('.history-choice-one .btn')?.textContent?.trim() ?? '' } : null; })()`);
   await openHistory(a, '#nav-history', async () => !!(await findTddRow())?.id);
   const tddHistory = await findTddRow();
-  same('History has the tdd let-in entry with Undo and Use Pi’s version', [!!tddHistory?.id, tddHistory?.about, tddHistory?.use],
-    [true, 'Turned on in Pi.', 'Use Pi’s version']);
+  same('History has the tdd let-in entry with its overwritten-copy clause, Undo and Use Pi’s version', [!!tddHistory?.id, tddHistory?.about, tddHistory?.use],
+    [true, 'Turned on in Pi. Pi’s own copy was written over and kept as a version.', 'Use Pi’s version']);
   await a.click(byId(tddHistory.id));
   await done();
   same('History Undo brings Pi’s tdd copy back byte for byte and leaves OpenCode untouched', [readNow(piTddPath), readNow(ocTddPath)], [piTddMine, pluginTdd]);
@@ -19447,7 +19449,7 @@ async function libraryFlow() {
   await seedSkill('legacy', 'Pre-library skill kept after moving to Central Knot.', false, sixIds);
   const one = await seedSkill('one-tool', 'Runs Codex-only lint checks.', true, ['codex-cli']);
   const two = await seedSkill('two-tools', 'Shares review checklists between Claude Code and Codex.', true, ['claude-cli', 'codex-cli']);
-  const overOld = await seedVersion('draft-over', 'Claude Code’s own draft-over copy.');
+  const overOld = await seedVersion('draft-over', ['Claude Code’s own draft-over copy.', ...Array.from({ length: 22 }, (_, i) => `Step ${i + 1}: verify the release checklist before publishing.`)].join('\n'));
   const over = await seedSkill('draft-over', 'Central Knot’s draft-over copy.', true, fiveIds,
     { extra: [{ hash: overOld, at: foldAt(1.5), from: { how: 'was-in', harness: 'claude-cli' } }] });
   sFold.items['draft-over'].versions[1].from.replacedBy = over.hash;
@@ -19477,7 +19479,7 @@ async function libraryFlow() {
     [await rowAbout('draft-rfc'), await rowAbout('draft-over'), await rowAbout('all-six'), await rowAbout('two-tools'), await rowAbout('one-tool'), await rowAbout('release-prose'), await rowAbout('legacy'), await rowAbout('old')],
     [
       { text: 'Turned off: removed from 4 of 6 tools', folds: 1 },
-      { text: 'Turned on: put in 4 of 6 tools', folds: 1 },
+      { text: 'Turned on: put in 4 of 6 tools — Claude Code’s own copy was written over and kept as a version.', folds: 1 },
       { text: 'Turned off: removed from 5 of 6 tools', folds: 1 },
       { text: 'Turned on: put in Claude Code and Codex.', folds: 0 },
       { text: 'Turned on: put in Codex.', folds: 0 },
@@ -19626,10 +19628,10 @@ async function libraryFlow() {
     [['history-row-fold-legacy', 'old: no longer in Central Knot']]);
   await o.run(`document.getElementById('history-row-fold-then').scrollIntoView({ block: 'center' }); document.activeElement?.blur?.()`);
   const draftOver = await o.run(`(() => { const row = document.getElementById('history-row-fold-then'); return { use: row?.querySelector('.history-choice-one .btn')?.textContent?.trim() ?? '', hover: row?.querySelector('.history-choice-one .btn')?.getAttribute('title') ?? '', mark: row?.querySelector('.history-choice-one .row-file-btn')?.getAttribute('title') ?? '' }; })()`);
-  same('draft-over offers Use Claude Code’s version with its why-it-is-here hover, kept-version mark, and fits at 860', [draftOver, await o.run(CUT_OFF)],
-    [{ use: 'Use Claude Code’s version', hover: 'Claude Code’s own copy was written over and kept as a version. Make it current again.', mark: 'Read Claude Code’s version' }, []]);
+  same('draft-over offers Use Claude Code’s version with plain hover, kept-version mark, and fits at 860', [draftOver, await o.run(CUT_OFF)],
+    [{ use: 'Use Claude Code’s version', hover: 'Make Claude Code’s version of draft-over the current one', mark: 'Read Claude Code’s version' }, []]);
   await o.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
-  await historyShot('hh4-draft-over-860-light', 'light');
+  await historyShot('hh5-draft-over-860-light', 'light');
   await o.click('#history-row-fold-then .history-choice-one .row-file-btn');
   await until(async () => (await o.text('#history-row-fold-then .file-open-box pre.content') ?? '').includes('Claude Code’s own draft-over copy.'));
   same('draft-over’s kept-version mark opens Claude Code’s overwritten copy under its row', (await o.text('#history-row-fold-then .file-open-box pre.content') ?? '').includes('Claude Code’s own draft-over copy.'), true);
@@ -19732,23 +19734,30 @@ async function libraryFlow() {
   await done(o);
   const afterPick = await o.run(`(() => {
     const top = document.querySelector('.history-row');
+    const olderBtn = document.getElementById('history-fold-clash');
     return {
       topKind: top?.dataset.kind,
       topItem: top?.querySelector('.history-what strong')?.textContent?.trim(),
       topAbout: top?.querySelector('.history-about')?.textContent?.trim() ?? '',
+      topBandRow: !!top?.classList.contains('history-band-row'),
+      olderLabel: olderBtn?.textContent?.trim() ?? '',
+      olderHover: olderBtn?.getAttribute('title') ?? '',
       band: document.querySelector('[data-outcome] .band-text')?.textContent?.trim() ?? '',
       undo: document.getElementById('outcome-undo')?.textContent?.trim() ?? '',
       remaining: [...document.querySelectorAll('#history-versions-list-fold-clash .history-version-who')].map(el => el.textContent),
       focused: document.activeElement?.id ?? '',
     };
   })()`);
-  same('keyboard Use writes every tool copy, logs current entry, shows History band with pressed choice and Undo, keeps list open and focuses next Use',
+  same('keyboard Use writes every tool copy, logs current entry with whoseVersion, tints the row, updates older button, shows band with Undo, and focuses next Use',
     [activeDirs.length === 5, activeDirs.every(rel => readFileSync(join(O.home, rel, 'active-skill/SKILL.md'), 'utf8').includes('Copilot CLI conflict edit.')),
-      afterPick.topKind, afterPick.topItem, /^The version edited in Copilot CLI \(.*\) was made current, in 5 of 6 tools$/.test(afterPick.topAbout),
+      afterPick.topKind, afterPick.topItem, /^Copilot CLI’s version \(.*\) was made current, in 5 of 6 tools$/.test(afterPick.topAbout),
+      afterPick.topBandRow, afterPick.olderLabel, afterPick.olderHover,
       afterPick.band, afterPick.undo, afterPick.remaining, afterPick.focused],
-    [true, true, 'current', 'active-skill', true, 'active-skill: Copilot CLI’s version is now current.', 'Undo', ['Pi’s version', 'OpenCode’s version'], 'history-fold-clash-pi-cli']);
-  await historyShot('hh2-band-860-light', 'light');
-  // History result band naming one item (active-skill): mark opens its now-current text first in the scroll under the band,
+    [true, true, 'current', 'active-skill', true, true,
+      'Use the version before this', 'Make the version from before this change current again, in every tool it is on in. Its later changes stay as versions; nothing else changes.',
+      'active-skill: Copilot CLI’s version is now current.', 'Undo', ['Pi’s version', 'OpenCode’s version'], 'history-fold-clash-pi-cli']);
+  await historyShot('hh5-band-tinted-860-light', 'light');
+  // History result band naming one item (active-skill): mark opens its now-current text in .bands under the band,
   // fits at 860 (sidebar open) and 1316 (single line no taller than Undo), Escape focuses the mark, Undo still works, and closing the band closes the panel.
   await o.click('#file-skills-active-skill-band');
   await until(async () => (await o.text('#file-panel-history pre.content') ?? '').includes('Copilot CLI conflict edit.'));
@@ -19757,17 +19766,18 @@ async function libraryFlow() {
     const band = document.querySelector('[data-outcome]'), panel = document.getElementById('file-panel-history'), scroll = document.getElementById('history-scroll');
     const mark = band?.querySelector('#file-skills-active-skill-band'), undo = band?.querySelector('#outcome-undo');
     return {
-      firstInScroll: scroll?.firstElementChild === panel,
+      inBands: !!(band && panel && panel.parentElement?.classList.contains('bands') && band.nextElementSibling === panel && scroll && !scroll.contains(panel)),
       underBand: !!(band && panel && panel.getBoundingClientRect().top >= band.getBoundingClientRect().bottom - 1),
       markNoTaller: !!(mark && undo && mark.getBoundingClientRect().height <= undo.getBoundingClientRect().height),
       anchoredRows: document.querySelectorAll('.history-row.file-anchored').length,
+      bandRows: document.querySelectorAll('.history-row.history-band-row').length,
       text: panel?.querySelector('pre.content')?.textContent ?? '',
     };
   })()`);
-  same('at 860, History band mark opens active-skill’s now-current text first in the scroll under the band, nothing cut off',
-    [histBand860.firstInScroll, histBand860.underBand, histBand860.markNoTaller, histBand860.anchoredRows, histBand860.text.includes('Copilot CLI conflict edit.'), await o.run(CUT_OFF)],
-    [true, true, true, 0, true, []]);
-  await historyShot('band-marks-history-open-860-light', 'light');
+  same('at 860, History band mark opens active-skill’s now-current text in .bands under the band, nothing cut off',
+    [histBand860.inBands, histBand860.underBand, histBand860.markNoTaller, histBand860.anchoredRows, histBand860.bandRows, histBand860.text.includes('Copilot CLI conflict edit.'), await o.run(CUT_OFF)],
+    [true, true, true, 0, 1, true, []]);
+  await historyShot('hh5-band-open-860-light', 'light');
   await sizeTo(o, 1316, 819);
   await sidebarOpen();
   const histBand1316 = await o.run(`(() => {
@@ -19775,21 +19785,127 @@ async function libraryFlow() {
     return { textNoTaller: !!(text && undo && text.getBoundingClientRect().height <= undo.getBoundingClientRect().height + 1) };
   })()`);
   same('at 1316, History band’s line is no taller than its Undo button and panel fits without clipping', [histBand1316.textNoTaller, await o.run(CUT_OFF)], [true, []]);
-  await historyShot('band-marks-history-open-1316-dark', 'dark');
+  await historyShot('hh5-band-open-1316-dark', 'dark');
+  await o.press('Escape');
+  await o.settle();
+  await historyShot('hh5-band-tinted-1316-dark', 'dark');
   await sizeTo(o, ...SMALLEST);
   await sidebarOpen();
+  await o.click('#file-skills-active-skill-band');
+  await until(() => o.exists('#file-panel-history pre.content'));
   await o.press('Escape');
   await o.settle();
   same('Escape closes History band’s file panel and returns focus to its mark', [await o.exists('#file-panel-history'), await o.run(`document.activeElement?.id`)], [false, 'file-skills-active-skill-band']);
   await o.click('#outcome-undo');
   await done(o);
   same('band Undo puts active-skill back byte for byte in every tool', snapActive(), activeBefore);
-  // Closing the History band closes its open band panel.
+  // Closing the History band closes its open band panel and clears the band row tint.
   await o.click('#file-skills-active-skill-band');
   await until(() => o.exists('#file-panel-history pre.content'));
   await o.click('#outcome-dismiss');
   await o.settle();
-  same('closing the History band closes its open file panel', [await o.exists('[data-outcome]'), await o.exists('#file-panel-history')], [false, false]);
+  same('closing the History band closes its open file panel and clears the band tint', [await o.exists('[data-outcome]'), await o.exists('#file-panel-history'), await o.run(`document.querySelectorAll('.history-row.history-band-row').length`)], [false, false, 0]);
+  // After Use from far down a long list: the band stands, pressing its mark opens its long text under the band without moving the list,
+  // leaving three rows in sight at 860×560; Escape closes it back to the mark; scrolled to top, the band's row is tinted; Undo restores.
+  await o.run(`document.getElementById('history-row-fold-then').scrollIntoView({ block: 'center' })`);
+  await o.settle();
+  const overSnap = () => Object.fromEntries(oSkillDirs.map(rel => [rel, existsSync(join(O.home, rel, 'draft-over')) ? tree(join(O.home, rel, 'draft-over')) : null]));
+  const overBefore = overSnap();
+  await o.click('#history-fold-then-claude-cli');
+  await done(o);
+  const farScrollBefore = await o.run(`document.getElementById('history-scroll')?.scrollTop ?? 0`);
+  check('after Use from far down the list, scroll stayed far down', farScrollBefore > 200, farScrollBefore);
+  await o.click('#file-skills-draft-over-band');
+  await until(async () => (await o.text('#file-panel-history pre.content') ?? '').includes('Claude Code’s own draft-over copy.'));
+  await o.settle();
+  const farOpen860 = await o.run(`(() => {
+    const band = document.querySelector('[data-outcome]'), panel = document.getElementById('file-panel-history'), scroll = document.getElementById('history-scroll');
+    const pre = panel?.querySelector('pre.content'), sRect = scroll.getBoundingClientRect();
+    const rowsInSight = [...scroll.querySelectorAll('.history-row')].filter(row => {
+      const r = row.getBoundingClientRect();
+      return Math.min(r.bottom, sRect.bottom) - Math.max(r.top, sRect.top) >= 24;
+    }).length;
+    return {
+      inBands: !!(band && panel && panel.parentElement?.classList.contains('bands') && band.nextElementSibling === panel && !scroll.contains(panel)),
+      scrollTop: scroll.scrollTop,
+      bandH: Math.round(band?.getBoundingClientRect().height ?? 0),
+      scrollH: Math.round(sRect.height),
+      panelH: Math.round(panel?.getBoundingClientRect().height ?? 0),
+      preScrolls: !!(pre && pre.scrollHeight > pre.clientHeight),
+      rowsInSight,
+    };
+  })()`);
+  same('at 860, opening the band’s long file from far down keeps scroll in place, caps height with at least three rows in sight, and clips nothing',
+    [farOpen860.inBands, farOpen860.scrollTop === farScrollBefore, farOpen860.preScrolls, farOpen860.rowsInSight >= 3, await o.run(CUT_OFF)],
+    [true, true, true, true, []]);
+  await historyShot('hh5-far-down-open-860-light', 'light');
+  // Expanding Reload steps at 860 (where the pinned toolbar already clamps the long band file to the 120 px floor) keeps the floor, scroll, focus, and clips nothing; collapsing restores it.
+  const bandBoxMetrics = () => o.run(`(() => {
+    const band = document.querySelector('[data-outcome]'), panel = document.getElementById('file-panel-history');
+    const box = panel?.querySelector('.file-open-box'), scroll = document.getElementById('history-scroll');
+    const sRect = scroll.getBoundingClientRect();
+    const rowsInSight = [...scroll.querySelectorAll('.history-row')].filter(row => {
+      const r = row.getBoundingClientRect();
+      return Math.min(r.bottom, sRect.bottom) - Math.max(r.top, sRect.top) >= 24;
+    }).length;
+    return {
+      open: !!document.getElementById('outcome-reloads-fold')?.open,
+      focus: document.activeElement?.id ?? '',
+      bandH: Math.round(band?.getBoundingClientRect().height ?? 0),
+      panelH: Math.round(panel?.getBoundingClientRect().height ?? 0),
+      boxH: Math.round(box?.getBoundingClientRect().height ?? 0),
+      scrollH: Math.round(sRect.height),
+      scrollTop: scroll.scrollTop,
+      rowsInSight,
+    };
+  })()`);
+  await o.run(`document.getElementById('outcome-reloads-toggle').focus()`);
+  await pressEnter(o);
+  const reloadOpen860 = await bandBoxMetrics();
+  same('at 860, expanding Reload steps keeps the 120 px panel floor, list scroll, focus on the toggle, and clips nothing',
+    [reloadOpen860.open, reloadOpen860.focus, reloadOpen860.boxH >= 118, reloadOpen860.scrollTop === farScrollBefore, reloadOpen860.rowsInSight >= 2, await o.run(CUT_OFF)],
+    [true, 'outcome-reloads-toggle', true, true, true, []]);
+  await pressEnter(o);
+  const reloadClosed860 = await bandBoxMetrics();
+  same('at 860, collapsing Reload steps restores the open band file panel height and keeps focus on the toggle',
+    [reloadClosed860.open, reloadClosed860.focus, Math.abs(reloadClosed860.panelH - farOpen860.panelH) <= 2, Math.abs(reloadClosed860.scrollH - farOpen860.scrollH) <= 2, await o.run(CUT_OFF)],
+    [false, 'outcome-reloads-toggle', true, true, []]);
+  await sizeTo(o, 1316, 819);
+  await sidebarOpen();
+  same('at 1316, History with band panel open from far down clips nothing', await o.run(CUT_OFF), []);
+  await historyShot('hh5-far-down-open-1316-dark', 'dark');
+  // At 1316 (above the 120 px floor), expanding Reload steps actively refits the panel to preserve list room; collapsing restores it.
+  const farOpen1316 = await bandBoxMetrics();
+  await o.run(`document.getElementById('outcome-reloads-toggle').focus()`);
+  await pressEnter(o);
+  const reloadOpen1316 = await bandBoxMetrics();
+  const bandGrow1316 = reloadOpen1316.bandH - farOpen1316.bandH;
+  check('at 1316, expanding Reload steps while a long band file is open shrinks the panel to preserve list room',
+    reloadOpen1316.panelH < farOpen1316.panelH - 20 && reloadOpen1316.scrollH >= farOpen1316.scrollH - bandGrow1316 + 20,
+    JSON.stringify({ before: farOpen1316, after: reloadOpen1316 }));
+  same('at 1316, expanding Reload steps keeps the panel floor, focus on the toggle, and clips nothing',
+    [reloadOpen1316.open, reloadOpen1316.focus, reloadOpen1316.boxH >= 118, await o.run(CUT_OFF)],
+    [true, 'outcome-reloads-toggle', true, []]);
+  await pressEnter(o);
+  const reloadClosed1316 = await bandBoxMetrics();
+  same('at 1316, collapsing Reload steps restores the open band file panel height and keeps focus on the toggle',
+    [reloadClosed1316.open, reloadClosed1316.focus, Math.abs(reloadClosed1316.panelH - farOpen1316.panelH) <= 2, Math.abs(reloadClosed1316.scrollH - farOpen1316.scrollH) <= 2, await o.run(CUT_OFF)],
+    [false, 'outcome-reloads-toggle', true, true, []]);
+  await sizeTo(o, ...SMALLEST);
+  await sidebarOpen();
+  await o.press('Escape');
+  await o.settle();
+  same('Escape closes the far-down band panel, focuses its mark, and keeps the list scrolled down',
+    [await o.exists('#file-panel-history'), await o.run(`document.activeElement?.id`), await o.run(`document.getElementById('history-scroll')?.scrollTop > 200`)],
+    [false, 'file-skills-draft-over-band', true]);
+  await o.run(`document.getElementById('history-scroll').scrollTop = 0`);
+  await o.settle();
+  const farTopRow = await o.run(`(() => { const top = document.querySelector('.history-row'); return { tinted: !!top?.classList.contains('history-band-row'), about: top?.querySelector('.history-about')?.textContent?.trim() ?? '' }; })()`);
+  same('scrolled to top, the band’s draft-over row is tinted and uses whoseVersion', [farTopRow.tinted, /^Claude Code’s version \(.*\) was made current, in 4 of 6 tools$/.test(farTopRow.about)], [true, true]);
+  await o.click('#outcome-undo');
+  await done(o);
+  same('Undo after far-down Use puts draft-over back byte for byte', overSnap(), overBefore);
+  if (await o.exists('#outcome-dismiss')) await o.click('#outcome-dismiss');
   // 2→1 by keyboard on fold-chosen: open fold with Enter, focus Copilot CLI's Use, press Enter -> surviving single link takes focus.
   await o.run(`document.getElementById('history-versions-fold-chosen').focus()`);
   await pressEnter(o);

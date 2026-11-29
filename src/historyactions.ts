@@ -41,9 +41,9 @@
 //                                            its own copy
 //   deleted                                  Restore                the item is deleted
 //   a content change: edit, conflict,        Undo; once later       the version from before it (`previous`) is not the
-//     current, and any entry from before     changes came, "Make    current one
+//     current, and any entry from before     changes came, "Use     current one
 //     the library that names `previous`      the version before
-//                                            this current"; a
+//                                            this"; a
 //                                            Replace's, a Merge's
 //                                            or their Undo's
 //                                            (`seen`) puts back the
@@ -63,7 +63,7 @@
 //     cleared (isClearedSwitch)              switch again
 //   a plugin's item let go (edit, `own-now`) none: no version changed, and the item is the person's own
 //   a plugin's version taken over his        Undo: his version      it carries a link, at the version the take made;
-//     (edit, `plugin-taken`: library.ts      current, his own, On   after that, "Go back before this", while it carries
+//     (edit, `plugin-taken`: library.ts      current, his own, On   after that, "Use the version before this", while it carries
 //     TAKE)                                  or Off and kept out    a link or his version is not the current one
 //                                            as before (`took`)
 //   that Undo (current, `plugin-taken`)      none: the plugin's page offers Use the plugin's again
@@ -113,7 +113,7 @@ export function keptOver(name: string, tools: readonly string[]): string {
   const where = andList(tools.map(toolName));
   return tools.length === 1 ? `Your newer ${name} from ${where} is kept as a version.` : `Your newer copies of ${name} in ${where} are kept as versions.`;
 }
-/** Why an `on` entry's overwritten own copy is kept: used inline when no choice is shown and on its Use hover when one is. */
+/** Why an `on` entry's overwritten own copy is kept. */
 export const overClause = (tools: readonly HarnessId[]) => `${andList(tools.map(toolName))}’s own ${tools.length === 1 ? 'copy was' : 'copies were'} written over and kept as a version.`;
 
 /** Optional row-display overrides for librarySentence (historypage.ts): a custom tool-list formatter, shorter wording, and version-choice controls already shown on the row. */
@@ -146,7 +146,7 @@ export function librarySentence(
   const named = (tool: HarnessId) => event.losers.some(loser => loser.tool === tool);
   // A click that wrote over a copy a tool had of its own (tookFrom, and written: in `losers`), which is kept as a version.
   const over = (event.tookFrom ?? []).filter(copy => named(copy.tool)).map(copy => copy.tool);
-  const overSaid = !options?.choices && over.length ? ` ${overClause(over)}` : '';
+  const overSaid = over.length ? ` ${overClause(over)}` : '';
   // Several harnesses' keep-outs changed at once while it stayed On (a profile switch's Undo): each named.
   if (event.exceptOnly && event.wasExcept && event.nowExcept) {
     return { glyph: event.kind === 'off' ? 'circle-off' : 'circle-check', text: `${keptOutWords(event.wasExcept, event.nowExcept, 'Kept out of')}.` };
@@ -197,7 +197,8 @@ export function librarySentence(
       }
       if (event.cause === 'plugin-taken') return { glyph: 'undo-2', text: `Undone: ${event.item} is yours again${also(', in')}.${gaveSaid}` };
       if (undid) return { glyph: 'undo-2', text: `Undone: ${when ? `the version from ${when}` : 'the version before'} is current again${also(', in')}.` };
-      return { glyph: 'undo-2', text: `${made ? `T${theVersion(made.from).slice(1)} (${when})` : 'An earlier version'} was made current${also(', in')}.` };
+      const subject = made ? `${made.from.harness ? whoseVersion([made.from.harness]) : `T${theVersion(made.from).slice(1)}`} (${when})` : 'An earlier version';
+      return { glyph: 'undo-2', text: `${subject} was made current${also(', in')}.` };
     }
     case 'deleted': {
       // One with a `winner` is from before the library (a deletion sync spread from a tool): the general sentence says it.
@@ -366,12 +367,13 @@ export function libraryAction(event: HistoryEvent, item: LibraryItem | undefined
   // A Replace's or a Merge's Undo puts back the source's version the item had taken (`seen`), so where it had been changed here, that waits again;
   // the Undo of that Undo puts back the one it replaced, recorded on its own entry.
   const replaced = event.seen !== undefined ? { seen: event.seen } : {};
-  return { label: latest ? 'Undo' : 'Go back before this', help: `Make the version from before this change current again${everywhere}`, change: { ...now, version: event.previous, ...replaced } };
+  const help = `Make the version from before this change current again${everywhere}${latest ? '' : '. Its later changes stay as versions; nothing else changes.'}`;
+  return { label: latest ? 'Undo' : 'Use the version before this', help, change: { ...now, version: event.previous, ...replaced } };
 }
 
 /**
  * A take's Undo (library.ts TAKE; Change untake): his version current, his own, On or Off and kept out as before it, each tool's
- * own copy the take wrote over given back. Undo while the item is as the take left it; else Go back before this, while there is
+ * own copy the take wrote over given back. Undo while the item is as the take left it; else Use the version before this, while there is
  * something to go back to: it still carries a link (`source`, its plugin recorded or not: a tick's Undo takes the record back
  * first), or his version is not the current one.
  */
@@ -380,7 +382,7 @@ function takeBack(event: HistoryEvent, took: NonNullable<HistoryEvent['took']>, 
   if (!item.source && !isVersion(item, event.previous)) return undefined;
   const help = `Make your ${item.name} from before this current again and your own, in the tools it was in before; the plugin’s stays a version`;
   const change: Change = { key: item.key, on: took.on, except: [...took.except], version: event.previous, untake: { ...took.copies }, ...givenBack(event, item) };
-  return { label: latest ? 'Undo' : 'Go back before this', help, change };
+  return { label: latest ? 'Undo' : 'Use the version before this', help, change };
 }
 
 /**

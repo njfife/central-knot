@@ -4,7 +4,7 @@
 // home" sit two per-home switches: Synchronize everything, kept in the home's sync record (share.ts SyncRecord syncEverything)
 // and switched through app.ts switchSyncEverything (its added lines, each with its own Undo, the items taken out earlier, and the
 // found items waiting for a choice of copy: syncEverythingRow; each item's file mark opens its text under its line, and a
-// single-item result band's opens first in the scroll: settingsFiles → filepanel.ts), and Keep
+// result band naming one to four items opens in .bands under the band: settingsFiles → filepanel.ts), and Keep
 // session costs, kept per canonical home in app-settings.json
 // (sessionkeep.ts). Help's Log row also shows Central Knot's own log under it (Show log: its
 // last lines, read by main.ts readLog, never stored); the log is written by main.ts log. A settings file that couldn't be read at
@@ -26,14 +26,8 @@ import { checkNow, settingUpdateButton, unsavedWork, updates } from './updatevie
 import { checkPluginsNow, checkedWords, pluginUpdates } from './pluginupdateview.ts';
 import { andList, kindNouns, pageNames } from './words.ts';
 
-/** Settings as a file panel's place (filepanel.ts pagePlace): an added item's file opens under its line; the band's opens between the band and the scroll so scrolling stays put. */
-const settingsFiles = pagePlace('settings', {
-  boxRoom: box => {
-    if (box.closest('.scroll')) return undefined;
-    const page = box.closest<HTMLElement>('.page');
-    return page ? { scroller: page, padding: Math.round(page.clientHeight * 0.4) } : undefined;
-  },
-});
+/** Settings as a file panel's place (filepanel.ts pagePlace): an added item's file opens under its line; a band's opens in .bands under the band. */
+const settingsFiles = pagePlace('settings');
 
 /** The settings as last read from the main process; undefined until the page has loaded them. */
 let current: AppPreferences | undefined;
@@ -744,11 +738,8 @@ export function settingsPage(): HTMLElement {
   const every = state.home ? syncEverythingRow([...band.values()]) : undefined;
   if (!every) placePanel(settingsFiles, []);
   const done = showBand ? outcomeBand(undefined, false, band) : null;
-  return h('div.page', {},
-    done ? h('div.bands', {}, done) : null,
-    every?.bandPanel ?? null,
-    h('div.scroll.settings-scroll', { id: 'settings-scroll' },
-      state.home?.settingsUnread ? keptNote(state.home.settingsUnread) : null,
+  return h('div.page', {}, done ? h('div.bands', {}, done, every?.bandPanel ?? null) : null, h('div.scroll.settings-scroll', { id: 'settings-scroll' },
+    state.home?.settingsUnread ? keptNote(state.home.settingsUnread) : null,
     settingsSection('general', 'General',
       settingRow('sign-in', 'Start at sign-in', cannot,
         // Off and unchangeable until main has said, so a click never acts on a guess. No tooltip: the row's title already says it.

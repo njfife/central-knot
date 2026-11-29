@@ -79,10 +79,19 @@ test('A content change offers Undo: the version from before it made current, unl
   assert.equal(offered({ ...edit, previous: 'gone' }, item()), undefined, 'not a version of this agent');
   assert.deepEqual(offered(edit, item({ on: false }))?.[1], { key: 'reviewer', on: false, except: [], version: 'a' }, 'an Off agent’s version changes too; it stays off');
   // Once later changes came, an older entry's action says what it does: it doesn't roll back everything after it.
-  assert.deepEqual(offered(edit, item({ hash: 'x' })), ['Go back before this', { ...asIs, version: 'a' }]);
+  const older = libraryAction(edit, item({ hash: 'x' }), settled);
+  assert.deepEqual([older?.label, older?.help, older?.change], [
+    'Use the version before this',
+    'Make the version from before this change current again, in every tool it is on in. Its later changes stay as versions; nothing else changes.',
+    { ...asIs, version: 'a' },
+  ]);
+  assert.equal(libraryAction(edit, item(), settled)?.help, 'Make the version from before this change current again, in every tool it is on in');
+  assert.equal(libraryAction(edit, item({ on: false, hash: 'x' }), settled)?.help, 'Make the version from before this change current again. Its later changes stay as versions; nothing else changes.');
   const current = entry({ kind: 'current', version: 'a', previous: 'b', losers: [{ tool: 'claude-cli', hash: 'b' }] });
-  // Named as the versions list names it: this agent's versions share a minute, so to the second.
-  assert.match(librarySentence(current, libraryWords.agents, tools, item({ hash: 'a' }))!.text, /^The version found in Claude Code \(.*\d:\d\d:\d\d.*\) was made current, in Claude Code\.$/);
+  // Named via whoseVersion when the kept version names a tool, and as theVersion when it names none; shared minute keeps seconds.
+  assert.match(librarySentence(current, libraryWords.agents, tools, item({ hash: 'a' }))!.text, /^Claude Code’s version \(.*\d:\d\d:\d\d.*\) was made current, in Claude Code\.$/);
+  const pulledItem = item({ hash: 'p', versions: [{ hash: 'p', at, from: { how: 'pulled' } }, ...item().versions] });
+  assert.match(librarySentence({ ...current, version: 'p' }, libraryWords.agents, tools, pulledItem)!.text, /^The version pulled from the Git repo \(.*\d:\d\d:\d\d.*\) was made current, in Claude Code\.$/);
   // An entry that undid another (that one's undoneBy names it) reads as an Undo, so the two never read alike.
   assert.match(librarySentence(current, libraryWords.agents, tools, item({ hash: 'a' }), true)!.text, /^Undone: the version from .*\d:\d\d:\d\d.* is current again, in Claude Code\.$/);
   assert.deepEqual(offered(current, item({ hash: 'a' }))?.[1], { ...asIs, version: 'b' });
@@ -137,7 +146,7 @@ test('A conflict with three or more losing tools formats them through options.to
   assert.equal(formatted?.text, 'Codex’s edit was the latest, so it became the current version. Edits from [3/6] are kept as versions.');
   assert.equal(librarySentence(multi, libraryWords.agents, six)?.text,
     'Codex’s edit was the latest, so it became the current version. Edits from Copilot CLI, Pi and OpenCode are kept as versions.');
-  // When the row offers one or more version choices (options.choices), conflict, chosen and on drop their kept-versions clause; kept-edit stays as it is.
+  // When the row offers one or more version choices (options.choices), conflict and chosen drop their kept-versions clause; kept-edit and on keep theirs.
   const oneConflict = entry({ kind: 'conflict', winner: { tool: 'codex-cli', hash: 'b' }, previous: 'a', losers: [{ tool: 'pi-cli', hash: 'y' }] });
   const twoChosen = entry({ kind: 'chosen', winner: { tool: 'codex-cli', hash: 'b' }, losers: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'y' }] });
   const keptEdit = entry({ kind: 'kept-edit', losers: [{ tool: 'copilot-cli', hash: 'x' }, { tool: 'pi-cli', hash: 'y' }] });
@@ -154,11 +163,11 @@ test('A conflict with three or more losing tools formats them through options.to
   assert.equal(librarySentence(keptEdit, libraryWords.agents, six, undefined, false, { row: true, choices: true })?.text,
     librarySentence(keptEdit, libraryWords.agents, six, undefined, false, { row: true })?.text);
   assert.equal(librarySentence(onOver, libraryWords.agents, six, undefined, false, { row: true, choices: true })?.text,
-    'Turned on: put in Copilot CLI and Pi.');
+    'Turned on: put in Copilot CLI and Pi. Copilot CLI and Pi’s own copies were written over and kept as a version.');
   assert.equal(librarySentence(onOver, libraryWords.agents, six, undefined, false, { row: true })?.text,
     'Turned on: put in Copilot CLI and Pi. Copilot CLI and Pi’s own copies were written over and kept as a version.');
   assert.equal(librarySentence(onOnlyOver, libraryWords.agents, six, undefined, false, { row: true, choices: true })?.text,
-    'Turned on in Pi.');
+    'Turned on in Pi. Pi’s own copy was written over and kept as a version.');
   assert.equal(librarySentence(onOnlyOver, libraryWords.agents, six, undefined, false, { row: true })?.text,
     'Turned on in Pi. Pi’s own copy was written over and kept as a version.');
 });
@@ -371,14 +380,14 @@ test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entr
   assert.equal(everythingSentence(rule('undo', false, { everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: [], left: [], keptIn: [] } } })).text, 'Undone: switched off; nothing it took in was taken back.');
 });
 
-test('Use the plugin’s (library.ts TAKE): its entry says what happened; its Undo makes his version current, his own, On and kept out as before, while it carries the link; then Go back before this; its Undo’s entry offers nothing', () => {
+test('Use the plugin’s (library.ts TAKE): its entry says what happened; its Undo makes his version current, his own, On and kept out as before, while it carries the link; then Use the version before this; its Undo’s entry offers nothing', () => {
   const took = entry({ cause: 'plugin-taken', previous: 'a', version: 'b', link: 'plugin:geo@team', took: { on: false, except: ['codex-cli'], copies: { 'copilot-cli': 'a' } }, losers: [{ tool: 'claude-cli', hash: 'a' }] });
   assert.equal(librarySentence(took, libraryWords.agents, tools)?.text,
     'Use the plugin’s: the plugin geo’s version became current, in Claude Code; yours is kept as a version, and each other tool with your copy keeps it as its own.');
   const back = { key: 'reviewer', on: false, except: ['codex-cli'], version: 'a', untake: { 'copilot-cli': 'a' } };
   assert.deepEqual(offered(took, item({ source: 'geo-id' })), ['Undo', back]);
-  assert.deepEqual(offered(took, item({ source: 'geo-id', hash: 'x' })), ['Go back before this', back], 'the plugin updated meanwhile');
-  assert.deepEqual(offered(took, item())?.[0], 'Go back before this', 'let go by an edit: his first version is not current');
+  assert.deepEqual(offered(took, item({ source: 'geo-id', hash: 'x' })), ['Use the version before this', back], 'the plugin updated meanwhile');
+  assert.deepEqual(offered(took, item())?.[0], 'Use the version before this', 'let go by an edit: his first version is not current');
   assert.equal(offered(took, item({ hash: 'a' })), undefined, 'his own again at his version: nothing to go back to');
   const undone = entry({ kind: 'current', cause: 'plugin-taken', previous: 'b', version: 'a', losers: [{ tool: 'claude-cli', hash: 'b' }] });
   assert.equal(librarySentence(undone, libraryWords.agents, tools, item(), true)?.text, 'Undone: reviewer is yours again, in Claude Code.');
