@@ -139,6 +139,14 @@ export function stopRun<Code>(child: ChildProcessWithoutNullStreams, end: (code:
   };
 }
 
+/** Signals `child` (its process group when `group` off Windows): `stop` sends SIGTERM then SIGKILL after `graceMs`, `kill` sends SIGKILL now, `clear` cancels the timer. */
+export function stopGroup(child: ChildProcess, group: boolean, graceMs = 0): { stop: () => void; kill: () => void; clear: () => void } {
+  let grace: NodeJS.Timeout | undefined;
+  const send = (sig: NodeJS.Signals) => { try { if (child.pid) group && process.platform !== 'win32' ? process.kill(-child.pid, sig) : child.kill(sig); } catch { /* ended */ } };
+  const clear = () => { clearTimeout(grace); grace = undefined; }, kill = () => { clear(); send('SIGKILL'); };
+  return { stop: () => { if (grace) return; if (!graceMs || !group || process.platform === 'win32') return kill(); send('SIGTERM'); grace = setTimeout(kill, graceMs); }, kill, clear };
+}
+
 /**
  * Removes the folder a tool's run worked in, once the run has ended, and never throws. Where the folder can't be removed (on
  * Windows something the run started still holds it), or the run's stop was not known to end everything it started
