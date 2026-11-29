@@ -96,9 +96,10 @@ export const gitEnv = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INT
  * `catchStart`, when true (hookrun.ts), turns a synchronous start throw into `reason: 'error'` instead of rejecting; `graceMs`,
  * when positive (a run in a `group`, off Windows: mcpsigninrun.ts startSignin), a stop asks the group to end (TERM) and kills
  * it that long after if the run hasn't ended by then (what its leader left as it ended, `drainMs` kills); `inOrder`, when true,
- * also keeps both streams' lines in the order they ended (RunResult inOrder).
+ * also keeps both streams' lines in the order they ended (RunResult inOrder); `terminal`, when true (a run of util-linux script,
+ * on Linux: mcpsigninrun.ts runSignin), a stop reaches the session of the terminal it opened too (launch.ts stopGroup).
  */
-export interface RunOptions { signal?: AbortSignal; input?: Buffer | string; maxBytes?: number; env?: NodeJS.ProcessEnv; drainMs?: number; catchStart?: boolean; graceMs?: number; inOrder?: boolean }
+export interface RunOptions { signal?: AbortSignal; input?: Buffer | string; maxBytes?: number; env?: NodeJS.ProcessEnv; drainMs?: number; catchStart?: boolean; graceMs?: number; inOrder?: boolean; terminal?: boolean }
 /**
  * A command's outcome: `output` is both streams as trimmed text (what failures are worded from); `stdout` and `stderr` each
  * stream byte for byte. A run stopped by its `signal` still reports `code: 'timeout'` for existing callers, while `reason`
@@ -143,7 +144,7 @@ export function run(file: string, args: string[], options: { env?: NodeJS.Proces
       return;
     }
     const windows = process.platform === 'win32' ? stopRun<RunResult['code']>(child, (code, whole) => { leftRunning = !whole; end(code); }) : undefined;
-    const grouped = windows ? undefined : stopGroup(child, group, graceMs);
+    const grouped = windows ? undefined : stopGroup(child, group, graceMs, !!options.terminal);
     const kill = windows?.stop ?? grouped!.kill;
     const stop = (why: 'timeout' | 'aborted') => { if (ended) return; stopped ??= why; (grouped?.stop ?? kill)(); };
     const onAbort = () => stop('aborted');

@@ -12,7 +12,7 @@
 // alone. A draft's, sign-in check's or Copilot MCP session's folder is removed by clearRunFolder where it can be, else said in
 // the log. Where a tool's command is found is platform.ts's. The app's other programs are started where they are used, as
 // asked: git and tar are .exe files on Windows, and the login shell, D-Bus, lsappinfo and codesign run only on macOS or Linux.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStdio } from 'node:child_process';
 import { win32 } from 'node:path';
@@ -143,12 +143,38 @@ export function stopRun<Code>(child: ChildProcessWithoutNullStreams, end: (code:
   };
 }
 
-/** Signals `child` (its process group when `group` off Windows): `stop` sends SIGTERM then SIGKILL after `graceMs`, `kill` sends SIGKILL now, `clear` cancels the timer. */
-export function stopGroup(child: ChildProcess, group: boolean, graceMs = 0): { stop: () => void; kill: () => void; clear: () => void } {
-  let grace: NodeJS.Timeout | undefined;
-  const send = (sig: NodeJS.Signals) => { try { if (child.pid) group && process.platform !== 'win32' ? process.kill(-child.pid, sig) : child.kill(sig); } catch { /* ended */ } };
+/** Linux: each process's id, its parent's and its session's, read from /proc (one that ends while it is read is left out). */
+function processes(): { pid: number; parent: number; session: number }[] {
+  return readdirSync('/proc').filter(name => /^\d+$/.test(name)).flatMap(name => {
+    try {
+      const stat = readFileSync(`/proc/${name}/stat`, 'utf8'), [, parent, , session] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      return [{ pid: Number(name), parent: Number(parent), session: Number(session) }];
+    } catch { return []; }
+  });
+}
+
+/**
+ * Signals `child` (its process group when `group` off Windows): `stop` sends SIGTERM then SIGKILL after `graceMs`, `kill` sends
+ * SIGKILL now, `clear` cancels the timer. `terminal` (a run of util-linux script, on Linux: plugins.ts RunOptions terminal): `stop`
+ * first finds, while `child` runs, the session each child of its leads (the terminal it opened for its command), and every signal
+ * after reaches each process still in that session, in any group, so what ignores the terminal's hangup ends too; a process that
+ * left for a session of its own is not reached.
+ */
+export function stopGroup(child: ChildProcess, group: boolean, graceMs = 0, terminal = false): { stop: () => void; kill: () => void; clear: () => void } {
+  let grace: NodeJS.Timeout | undefined, sessions: number[] = [];
+  const send = (sig: NodeJS.Signals) => {
+    try { if (child.pid) group && process.platform !== 'win32' ? process.kill(-child.pid, sig) : child.kill(sig); } catch { /* ended */ }
+    for (const each of sessions.length ? processes() : []) if (sessions.includes(each.session)) try { process.kill(each.pid, sig); } catch { /* ended */ }
+  };
   const clear = () => { clearTimeout(grace); grace = undefined; }, kill = () => { clear(); send('SIGKILL'); };
-  return { stop: () => { if (grace) return; if (!graceMs || !group || process.platform === 'win32') return kill(); send('SIGTERM'); grace = setTimeout(kill, graceMs); }, kill, clear };
+  const stop = () => {
+    if (grace) return;
+    const running = child.exitCode === null && child.signalCode === null;
+    if (terminal && running && process.platform === 'linux') sessions = processes().filter(each => each.parent === child.pid && each.session === each.pid).map(each => each.session);
+    if (!graceMs || !group || process.platform === 'win32') return kill();
+    send('SIGTERM'); grace = setTimeout(kill, graceMs);
+  };
+  return { stop, kill, clear };
 }
 
 /**

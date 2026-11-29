@@ -8,14 +8,15 @@
 // its tools' overrides included (as main.ts overrideFor reads them); any other home with an environment made for it (ownEnv), so
 // none of the tools' own variables reaches it. Central Knot writes nothing and keeps nothing; the tools' own commands write their
 // own logs, caches and, for a sign-in, what they keep of it, in their own folders or stores; a sign-in's tool opens the
-// browser itself, and Central Knot never reads the address it signs in at.
+// browser itself, and Central Knot never reads the address it signs in at. Claude Code's sign-in runs in a terminal of
+// util-linux `script`'s (runSignin).
 import { mkdtemp } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { accessSync, constants } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { accessSync, constants, statSync } from 'node:fs';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { findCli } from './discovery.ts';
-import { cellKey, CHECK_LIMIT_MS, listCommand, offersSignin, readAnswer, signInArgs, signinEnd, SIGNIN_LIMIT_MS, type SigninRow } from './mcpsignin.ts';
+import { cellKey, CHECK_LIMIT_MS, listCommand, offersSignin, readAnswer, shellLine, signInArgs, signinEnd, SIGNIN_LIMIT_MS, type SigninRow } from './mcpsignin.ts';
 import { pathBeside } from './platform.ts';
 import { clearRunFolder, homeVariables, STOP_GRACE_MS } from './launch.ts';
 import { run } from './plugins.ts';
@@ -72,7 +73,7 @@ async function runCheck(where: CheckWhere, tool: HarnessId, args: string[], name
  * `binary` run with `args` for `where`'s home, from an empty folder made for it and removed after, in a process group of its own;
  * undefined where it was stopped while the folder was made, and so never started. `what` names it in the app's log.
  */
-async function runIn(where: CheckWhere, binary: string, args: string[], options: { timeoutMs: number; signal: AbortSignal; graceMs?: number; drainMs?: number; input?: string; inOrder?: boolean; env?: NodeJS.ProcessEnv },
+async function runIn(where: CheckWhere, binary: string, args: string[], options: { timeoutMs: number; signal: AbortSignal; graceMs?: number; drainMs?: number; input?: string; inOrder?: boolean; env?: NodeJS.ProcessEnv; terminal?: boolean },
   what: string, log?: (line: string) => void) {
   const folder = await mkdtemp(join(tmpdir(), 'ck-mcp-signin-'));
   const env = { ...(where.actual ? { ...process.env, HOME: where.home, PATH: pathBeside(binary) } : ownEnv(where.home, binary)), ...options.env };
@@ -122,11 +123,11 @@ export const stopSignin = () => signing?.abort();
  * refused at once, before anything is looked up. Then `now()` is read and the ask refused (signinRefusal), the command line
  * found, and `now()` read and the ask refused again just before the tool starts; a tool that listens on a port of its own for
  * the browser's answer (SigninNow listensOn) is not started where something answers there already (portAnswers). It runs the
- * tool's own command (mcpsignin.ts signInArgs) as checkSignin runs a check, its input closed; the tool opens the browser
- * itself (Codex's set apart: browserApart). It ends as the tool says (mcpsignin.ts signinEnd). Its limit, Stop (stopSignin),
- * Quit (stopChecks: none starts after) and another home opening (main.ts selectHome) stop it alike: its process group asked
- * to end, then killed after STOP_GRACE_MS, what its leader left killed DRAIN_MS after it ends (plugins.ts run graceMs,
- * drainMs). `limitMs`: a shorter limit than SIGNIN_LIMIT_MS (an end-to-end run's).
+ * tool's own command (mcpsignin.ts signInArgs) as checkSignin runs a check, its input closed (Claude Code's in a terminal:
+ * runSignin); the tool opens the browser itself (Codex's set apart: browserApart). It ends as the tool says (mcpsignin.ts
+ * signinEnd). Its limit, Stop (stopSignin), Quit (stopChecks: none starts after) and another home opening (main.ts
+ * selectHome) stop it alike: its process group asked to end, then killed after STOP_GRACE_MS, what its leader left killed
+ * DRAIN_MS after it ends (plugins.ts run graceMs, drainMs). `limitMs`: a shorter limit than SIGNIN_LIMIT_MS (an end-to-end run's).
  */
 export async function startSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs = SIGNIN_LIMIT_MS, log?: (line: string) => void): Promise<SigninEnd> {
   if (signing) return { notStarted: 'Another sign-in is running' };
@@ -136,9 +137,9 @@ export async function startSignin(ask: SigninAsk, now: () => Promise<SigninNow>,
   try { return await ended; } finally { underWay.delete(stop); signing = undefined; }
 }
 
-/** Whether `command` (a path, or a name looked for in `path`) is a program that can be run. */
-const runnable = (command: string, path: string) => (command.includes('/') ? [command] : path.split(delimiter).map(folder => join(folder, command)))
-  .some(file => { try { accessSync(file, constants.X_OK); return true; } catch { return false; } });
+/** The program `command` names (a path, or a name looked for in `path`'s absolute folders), where it is a file that can be run. */
+const runnable = (command: string, path: string) => (command.includes('/') ? [command] : path.split(delimiter).filter(folder => isAbsolute(folder)).map(folder => join(folder, command)))
+  .find(file => { try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; } });
 /**
  * Codex opens the browser itself (webbrowser 1.2.4: the first command of $BROWSER found on its path, else the default browser's
  * own command or xdg-open), spawned as its own child in the process group every ending signals: a browser it started so was
@@ -178,10 +179,19 @@ async function runSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs:
   const name = last.rows.find(row => row.id === ask.row)!.cells[ask.tool]!.name!, port = await last.listensOn(ask.tool, name);
   // Stop wins: pressed before the port is asked, or while it is, nothing is started and the press ends Stopped.
   if (port !== undefined && !signal.aborted && await portAnswers(port, signal) && !signal.aborted) return { portInUse: port };
-  const env = ask.tool === 'codex-cli' ? browserApart(pathBeside(binary)) : undefined;
-  const result = signal.aborted ? undefined : await runIn(last.where, binary, signInArgs(ask.tool, name)!,
-    { timeoutMs: limitMs, signal, graceMs: STOP_GRACE_MS, drainMs: DRAIN_MS, input: '', inOrder: true, env }, `sign-in in ${toolNames[ask.tool]}`, log);
+  // Claude Code signs in only in a terminal (2.1.332, measured): util-linux `script -qfec <line> /dev/null` gives it one, ends
+  // with its exit code and ends it when asked to end; a stop ends what is left in that terminal's session too (plugins.ts
+  // RunOptions terminal). `script -c` hands the line to $SHELL, so /bin/sh, whatever his own; the PATH stays Claude Code's.
+  // Looked for where that PATH finds it; with none, nothing is started (Stop meanwhile: Stopped).
+  const args = signInArgs(ask.tool, name)!, path = pathBeside(binary), script = ask.tool === 'claude-cli' ? runnable('script', path) : undefined;
+  if (ask.tool === 'claude-cli' && !script) return signal.aborted ? { failed: 'stopped' } : { notStarted: 'No script command here' };
+  const [command, given, env] = script ? [script, ['-qfec', shellLine(binary, args), '/dev/null'], { PATH: path, SHELL: '/bin/sh' }]
+    : [binary, args, ask.tool === 'codex-cli' ? browserApart(path) : undefined];
+  const result = signal.aborted ? undefined : await runIn(last.where, command, given,
+    { timeoutMs: limitMs, signal, graceMs: STOP_GRACE_MS, drainMs: DRAIN_MS, input: '', inOrder: true, env, terminal: !!script }, `sign-in in ${toolNames[ask.tool]}`, log);
+  // A stopped run reads Stopped whatever its exit code (script's is 0 after it ends Claude Code), as a run with a drainMs is
+  // stopped by its reason (plugins.ts run).
   if (!result || result.reason === 'aborted') return { failed: 'stopped' };
   if (result.reason === 'timeout' || result.code === 'missing') return { failed: result.reason === 'timeout' ? 'timeout' : 'missing' };
-  return signinEnd(ask.tool, result.code, result.inOrder ?? result.output, port);
+  return signinEnd(ask.tool, name, result.code, result.inOrder ?? result.output, port);
 }
