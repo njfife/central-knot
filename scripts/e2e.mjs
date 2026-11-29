@@ -14127,17 +14127,17 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   /** The page as drawn: the tools' columns, and each row's name, plugin and cells' words (a mark and a Copy's label aside). */
   const page = async () => {
     const tools = await a.all('.signin-head', 'e.dataset.tool');
-    const rows = await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-plugin')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(cell => [...(cell.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : '')).join(''))])`);
+    const rows = await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(cell => [...(cell.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join(''))])`);
     return { tools, rows };
   };
   /** A row by its name, and a plugin's by its name and the plugin's: "issues (tracker)". */
-  const rowName = ([name, plugin]) => `${name}${plugin ? ` (${plugin.replace('In the plugin ', '')})` : ''}`;
+  const rowName = ([name, plugin]) => `${name}${plugin ? ` (${plugin.replace('from ', '')})` : ''}`;
   /** The rows' names in the order drawn. */
   const order = async () => (await page()).rows.map(rowName);
   /** Each row's words in one tool's column, by the row's name (and plugin). */
   const column = async tool => { const { tools, rows } = await page(); return Object.fromEntries(rows.map(row => [rowName(row), row[2 + tools.indexOf(tool)]])); };
   /** A row's id on the page, by its name (and plugin): what its cells' and Copy's ids end with. */
-  const rowIdOf = async name => (await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-plugin')?.textContent ?? '', row.dataset.row])`)).find(row => rowName(row) === name)?.[2];
+  const rowIdOf = async name => (await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', row.dataset.row])`)).find(row => rowName(row) === name)?.[2];
   const cellId = async (tool, name) => `signin-cell-${tool}-${await rowIdOf(name)}`;
   /** A column's head as it reads (a no-break space read as a space, the ends trimmed). */
   const head = async tool => (await a.run(`document.querySelector('.signin-head[data-tool="${tool}"]')?.innerText ?? null`))?.replace(/\u00a0/g, ' ').trim() ?? null;
@@ -14164,6 +14164,11 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   // Each theme's picture once its colours have finished changing (the rows' and buttons' transitions).
   const shoot = async name => { if (!shots) return; for (const theme of ['light', 'dark']) { await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300); await a.shot(`mcp-signin-${name}-${theme}`); } };
   const shape = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
+  /** Whether every visible column header Check button shares one horizontal baseline (within 1 px). */
+  const checksAligned = () => a.run(`(() => {
+    const tops = [...document.querySelectorAll('.signin-head [id^="signin-check-"]')].map(btn => btn.getBoundingClientRect().top);
+    return tops.length > 1 && Math.max(...tops) - Math.min(...tops) <= 1;
+  })()`);
   /** At each size: nothing cut off (the sidebar open, then as a rail), the table no wider than its page; pictures with --shots at 860 and 1316 both ways, 1728 open. */
   const fits = async name => {
     for (const [width, height] of [SMALLEST, [1280, 800], [1316, 819], [1728, 1117], [2560, 1440]]) {
@@ -14174,6 +14179,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
         same(`nothing cut off at ${width}×${height}, the sidebar ${how}: ${name}`, [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
         same(`each (?) keeps with its word, inside its cell, at ${width}×${height}, the sidebar ${how}: ${name}`, await a.run(KEPT), []);
         same(`the table fits its page at ${width}×${height}, the sidebar ${how}: ${name}`, await a.run(`(t => t.getBoundingClientRect().right <= t.parentElement.getBoundingClientRect().right + 1)(document.querySelector('.signin-table'))`), true);
+        if (width === 860 || width === 1316) same(`every header Check button shares one baseline at ${width}×${height}, the sidebar ${how}: ${name}`, await checksAligned(), true);
         if (width === 860 || width === 1316 || (width === 1728 && !rail)) await shoot(`${name}-${width}-${how}`);
       }
     }
@@ -14213,7 +14219,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   same('a session-only mark’s hover says where that tool’s sign-in shows, or that the server is a local one',
     [await hover('copilot-cli', 'plain'), await hover('antigravity-cli', 'plain'), await hover('antigravity-cli', 'notes')],
     ['In Copilot CLI. Sign in inside a session: /mcp auth plain', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Local server.']);
-  same('a plugin’s server is its own row, beside the direct one of its name', opened.rows.filter(([name]) => name === 'issues').map(([, plugin, claude]) => [plugin, claude]), [['', 'Not checked'], ['In the plugin tracker', 'Not checked']]);
+  same('a plugin’s server is its own row, beside the direct one of its name', opened.rows.filter(([name]) => name === 'issues').map(([, plugin, claude]) => [plugin, claude]), [['', 'Not checked'], ['from tracker', 'Not checked']]);
   same('a column’s head holds the tool’s name and its Check; a session-only tool’s says where its sign-in is, Antigravity’s with no command',
     [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await head('antigravity-cli'), await head('pi-cli')],
     [false, 'Copilot CLI\nIn a session: /mcp auth <name>', 'Antigravity\nSign in inside a session', 'Pi\nCheck']);
@@ -14236,7 +14242,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const fileShot = async (name, theme) => { if (!shots) return; await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300); await a.shot(`mcp-signin-file-${name}-${theme}`); await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); };
   const markMetrics = () => a.run(`(() => {
     const ths = [...document.querySelectorAll('.signin-table thead th')].map(e => Math.round(e.getBoundingClientRect().width));
-    const rows = [...document.querySelectorAll('.signin-table tbody tr[data-row]')].filter(r => !r.querySelector('.signin-plugin')).map(r => {
+    const rows = [...document.querySelectorAll('.signin-table tbody tr[data-row]')].filter(r => !r.querySelector('.signin-name > .row-tag')).map(r => {
       const s = r.querySelector('.signin-server'), m = r.querySelector('.row-file-btn'), walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
       const rects = [];
       for (let n; (n = walk.nextNode()); ) { const range = document.createRange(); range.selectNodeContents(n); rects.push(...range.getClientRects()); }
@@ -14251,6 +14257,11 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   same('at 1316 the long hyphenated name keeps its file mark on its last line',
     at1316.rows.find(r => r.name === longName)?.onLast, true);
   await sizeTo(a, ...SMALLEST); await shape(false);
+  same('at 860 every Not checked cell sits on one line', await a.run(`(() => {
+    const cells = [...document.querySelectorAll('.signin-cell .signin-words')].filter(el => el.textContent.trim() === 'Not checked');
+    return cells.length > 0 && cells.every(el => { const range = document.createRange(); range.selectNodeContents(el.firstChild);
+      return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size === 1; });
+  })()`), true);
   const colsBefore = (await markMetrics()).ths;
   write('.claude.json', claudeFile({ Filesystem: { type: 'http', url: P(47215) } }));
   await a.click('#header-refresh');
@@ -14401,7 +14412,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
   /** A Codex cell as drawn, by its row's name: its words, its sign-in button's label, its Copy's, and the line under it. */
-  const codexCell = async name => a.run(`(cell => [[...cell.querySelector('.signin-words').childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : '')).join(''),
+  const codexCell = async name => a.run(`(cell => [[...cell.querySelector('.signin-words').childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join(''),
     ...['[id^="signin-act-"]', '[id^="signin-copy-"]', '.signin-command'].map(part => cell.querySelector(part)?.textContent ?? null)])(document.getElementById(${JSON.stringify(await cellId('codex-cli', name))}))`);
   /** A Codex cell's hover, and whether it is in amber. */
   const codexLook = async name => a.run(`(cell => [cell.title, cell.classList.contains('tone-warning')])(document.getElementById(${JSON.stringify(await cellId('codex-cli', name))}))`);
@@ -14484,6 +14495,8 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   await until(async () => (await codexCell(team))[0].startsWith('Signed in'), 'the sign-in to end');
   const signedIn = await codexCell(team);
   same('signed in: the time, no button, nothing to copy', [/^Signed in \d{1,2}:\d{2}/.test(signedIn[0]), ...signedIn.slice(1)], [true, null, null, null]);
+  same('signed in renders the timestamp muted beside Signed in', await a.run(`(cell => { const words = cell.querySelector('.signin-words'), when = words?.querySelector('.signin-when');
+    return !!when && /^\\d{1,2}:\\d{2}/.test(when.textContent) && getComputedStyle(when).color !== getComputedStyle(words).color; })(document.getElementById(${JSON.stringify(await cellId('codex-cli', team))}))`), true);
   await wait(1500);
   same('… and every browser its sign-ins opened lives on', browserPids().map(lives), browserPids().map(() => true));
   same('no list is run after a sign-in', started().slice(signedFrom).map(([, , , , args]) => args), [`mcp login -- ${team}`]);
@@ -14527,7 +14540,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const [wordsLines, buttonLines, heights] = await a.run(`(() => {
     const cell = document.getElementById(${JSON.stringify(await cellId('codex-cli', 'oauth'))}), words = cell.querySelector('.signin-words');
     const lines = element => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight));
-    const row = name => [...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(each => each.querySelector('.signin-server').textContent === name && !each.querySelector('.signin-plugin'));
+    const row = name => [...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(each => each.querySelector('.signin-server').textContent === name && !each.querySelector('.signin-name > .row-tag'));
     return [lines(words), Math.max(...[...cell.querySelectorAll('.signin-acts .btn .btn-label')].map(lines)), [row('oauth'), row('plain')].map(each => Math.round(each.getBoundingClientRect().height))]; })()`);
   console.log(`(mcpSigninFlow: at 860 the refused row is ${heights[0]} px high, its neighbour plain ${heights[1]} px)`);
   same('at 860 the refused cell is bounded: its words at most three lines, each of its two buttons at most two', [wordsLines <= 3, buttonLines <= 2], [true, true]);
@@ -14624,6 +14637,11 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const ownTimes = (await a.all('.signin-head', '[e.dataset.tool, e.innerText]')).filter(([, words]) => words.includes('Checked'));
   same('a column checked again later shows its own time, unlike the one beside Check all, which stays',
     [ownTimes.map(([tool]) => tool), ownTimes[0]?.[1].split('\n').at(-1) !== allTime, await a.text('#signin-checked')], [['claude-cli'], true, allTime]);
+  for (const [width, height] of [SMALLEST, [1316, 819]]) {
+    await sizeTo(a, width, height); await shape(false);
+    same(`with one column showing its own Checked time, header Check buttons stay aligned at ${width}×${height}`, await checksAligned(), true);
+  }
+  await fullSize(a);
   await owners('own-time');
   // Refresh: the rows with a sign-in to make come first, then those that say a fault, each group by name.
   await a.click('#header-refresh');
@@ -14947,7 +14965,7 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   await preview.click('#nav-mcpsignin');
   await preview.click('#signin-check-codex-cli');
   await until(async () => !(await preview.run(`document.querySelector('.signin-head[data-tool="codex-cli"]')?.innerText ?? 'Checking…'`)).includes('Checking…'), 'Codex’s check in the preview-only home');
-  const previewRow = await preview.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'oauth' && !row.querySelector('.signin-plugin'))?.dataset.row`);
+  const previewRow = await preview.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'oauth' && !row.querySelector('.signin-name > .row-tag'))?.dataset.row`);
   const previewFrom = started().length;
   same('a home it may only preview: Codex’s cell keeps its Copy, and main refuses a sign-in sent all the same, running nothing',
     [await preview.exists(byId(`signin-act-codex-cli-${previewRow}`)), await preview.text(byId(`signin-copy-codex-cli-${previewRow}`)),
@@ -15038,7 +15056,7 @@ const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destr
   const rowId = name => a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === ${JSON.stringify(name)})?.dataset.row`);
   const id = async (part, tool, name) => byId(`signin-${part}-${tool}-${await rowId(name)}`);
   /** A cell as drawn: its words (a mark aside), then each of its buttons' labels and the line under it. */
-  const cell = async (tool, name) => a.run(`(cell => [[...cell.querySelector('.signin-words').childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : '')).join(''),
+  const cell = async (tool, name) => a.run(`(cell => [[...cell.querySelector('.signin-words').childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join(''),
     ...[...cell.querySelectorAll('.btn')].filter(button => !button.closest('.info-wrap')).map(button => button.textContent), cell.querySelector('.signin-command')?.textContent ?? null])(document.querySelector(${JSON.stringify(await id('cell', tool, name))}))`);
   const checkColumn = async tool => {
     await a.click(`#signin-check-${tool}`);

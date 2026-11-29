@@ -243,11 +243,11 @@ export function ownTime(checks: SigninChecks, tool: HarnessId): string | undefin
 // ---------- Words ----------
 
 /**
- * What a cell says, its tone, the line under it (an answer that couldn't be read), the tool's own sign-in command to copy, a mark's
+ * What a cell says, its muted time (`when`, beside `Signed in`), its tone, the line under it (an answer that couldn't be read), the tool's own sign-in command to copy, a mark's
  * whole meaning (`title`, its hover), and its tool's own words behind a (?) after the words (`why`: why it couldn't reach the
  * server, or what it said last when a sign-in didn't finish).
  */
-export interface CellSays { words: string; tone?: 'muted' | 'warning'; line?: string; command?: string; title?: string; why?: string;
+export interface CellSays { words: string; when?: string; tone?: 'muted' | 'warning'; line?: string; command?: string; title?: string; why?: string;
   /** It needs him: a sign-in to make or under way, or what went wrong. Read by grouped alone (with `need`: which rows come first). */
   heed?: true;
   /**
@@ -439,7 +439,7 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
   if (!run?.end || run.gone || run.copy !== cellKey(row, cell) || (began && began > run.at!)) {
     return said.command && offers ? { words: said.words, tone: said.tone, act: { label: 'Sign in', runs: said.command }, heed: true, need: true } : said;
   }
-  if ('signedIn' in run.end) return { words: `Signed in ${timeOrDay(run.at!)}`, need: false };
+  if ('signedIn' in run.end) return { words: SAID['signed-in'], when: timeOrDay(run.at!), need: false };
   // The port's cell has nothing to copy: its command run in a terminal meets the same port.
   const command = signInCommand(tool, cell.name!)!, why = endWhy(tool, run.end);
   return { words: endWords(tool, run.end), tone: 'warning', ...(why ? { why } : {}), ...('portInUse' in run.end ? {} : { command }), act: { label: 'Try again', runs: command }, heed: true, need: true };
