@@ -157,7 +157,7 @@ function needsYou(home: HomeView, asked: Asked): HTMLElement | null {
 /** How many of a kind were used in USAGE_DAYS: "…" while the first reading runs, nothing where no row has a figure (KindUsage figured). */
 function usedWords(total: number, sum: KindUsage | undefined): string {
   if (!total || (!sum && !firstReadingRuns()) || (sum && !sum.figured)) return '';
-  return `Used in the last ${USAGE_DAYS} days: ${sum ? sum.used.length : '…'}`;
+  return `Used in ${USAGE_DAYS} days: ${sum ? sum.used.length : '…'}`;
 }
 
 /**

@@ -1161,8 +1161,13 @@ test('Library copy question card marks open in place without closing the questio
   const qMarks = findAll(findNode(drawnTree, el => el.classList.contains('compare-block')), el => el.classList.contains('row-file-btn'));
   assert.deepEqual(qMarks.map(el => el.attrs.id), ['file-skills-review-card-claude-cli', 'file-skills-review-card-codex-cli']);
   assert.ok(findById(drawnTree, 'diff-skills-review'), 'skill in Library keeps Read both copies');
+  // Each card's mark says Open, the first word of its accessible name, pressed or not: its aria-pressed says whether its copy is open.
+  const cardMarks = () => ['claude-cli', 'codex-cli'].map(tool => findById(drawnTree, `file-skills-review-card-${tool}`)!)
+    .map(mark => [textOf(mark), mark.attrs['aria-label']!.startsWith('Open '), mark.attrs['aria-pressed']]);
+  assert.deepEqual(cardMarks(), [['Open', true, 'false'], ['Open', true, 'false']]);
   findById(drawnTree, 'file-skills-review-card-codex-cli')!.click();
   await settle();
+  assert.deepEqual(cardMarks(), [['Open', true, 'false'], ['Open', true, 'true']]);
   const qBlock = findNode(drawnTree, el => el.classList.contains('compare-block'));
   assert.ok(qBlock, 'copy question stays open when a card mark opens');
   assert.equal(findNode(drawnTree, el => el.classList.contains('file-to-details')), undefined, 'card mark does not replace details');

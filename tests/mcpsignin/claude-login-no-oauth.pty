@@ -1,0 +1,4 @@
+Starting authentication for "plain"…
+[0m[31m[31mCouldn't complete authentication for "plain": SDK auth failed: Dynamic Client Registration rejected (HTTP 404):[39m[0m
+
+[?25h

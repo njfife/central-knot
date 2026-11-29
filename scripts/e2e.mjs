@@ -2770,6 +2770,20 @@ async function fitsAtMinimum(a, where, again = async () => {}) {
   await fullSize(a);
 }
 
+/**
+ * How many of a plugin's tool boxes sit on each row of Your tools, top row first, at `size` with the sidebar open (or folded to
+ * its rail): style.css .plugin-tool-rows never leaves one box alone on a row. The sidebar is put back; the size is left.
+ */
+async function toolBoxRows(a, size, rail = false) {
+  await sizeTo(a, ...size);
+  const flip = await a.run(`document.body.classList.contains('rail')`) !== rail;
+  if (flip) await a.click('#sidebar-toggle');
+  const rows = await a.run(`(() => { const tops = [...document.querySelectorAll('.plugin-tool-rows > .plugin-tool')].map(box => Math.round(box.getBoundingClientRect().top));
+    return [...new Set(tops)].map(top => tops.filter(each => each === top).length); })()`);
+  if (flip) await a.click('#sidebar-toggle');
+  return rows;
+}
+
 /** Checks that the History shortening warning's alert icon sits beside its text, not above it. */
 const warnIconBeside = page => page.run(`(() => { const mark = document.querySelector('#setting-history-question .icon')?.getBoundingClientRect(), text = document.querySelector('#history-shorten-text')?.getBoundingClientRect(); return !!(mark && text && mark.width > 0 && mark.right <= text.left && Math.abs(mark.top - text.top) <= 6); })()`);
 
@@ -8081,6 +8095,7 @@ async function antigravityFlow() {
   same('Antigravity is a column on Plugin marketplaces; a plugin off is in none of the tools', await a.run(`document.querySelector('${cell}')?.dataset.state`), 'absent');
   await a.click('[id^="popen-"][id$="-issue-tracker"]');
   for (let tries = 0; tries < 40 && !(await a.exists('.plugin-items-section')); tries++) await wait(100);
+  same('a plugin’s six tool boxes sit 3 × 2 at 1316 with the sidebar open', await toolBoxRows(a, [1316, 819]), [3, 3]);
   await fitsAtMinimum(a, 'a plugin’s page with six tools');
   await pictures('antigravity-plugin-page');
   await a.click('#nav-harnesses'); await a.click('#harness-antigravity-cli'); await a.click('#harness-tab-plugins');
@@ -8309,6 +8324,7 @@ async function openCodeFlow() {
   await p.click('#nav-plugins');
   await p.click('[id^="popen-"][id$="-issue-tracker"]');
   for (let tries = 0; tries < 40 && !(await p.exists('.plugin-items-section')); tries++) await wait(100);
+  same('a plugin’s five tool boxes sit 3 + 2 at 1316 with the sidebar open, where four would fit but not five', await toolBoxRows(p, [1316, 819]), [3, 2]);
   await fitsAtMinimum(p, 'a plugin’s page with five tools');
   await pictures(p, 'opencode-five-plugin-page');
   same('no page errors, OpenCode in the Practice copy', p.pageErrors, []);
@@ -14956,8 +14972,8 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   // (the page's own ask recorded in main as it came, then sent again after the change: a development run, which opens main).
   const refusedFrom = started().length;
   const ask = (tool, onHome, row, copy) => a.run(`window.centralKnot.startSignin(${JSON.stringify(tool)}, ${JSON.stringify(onHome)}, ${JSON.stringify(row)}, ${JSON.stringify(copy)})`);
-  same('another home, and a tool whose sign-in it doesn’t start, are refused', [await ask('codex-cli', join(scratch, 'another-home'), await rowIdOf(team), 'x'), await ask('claude-cli', home, await rowIdOf('oauth'), 'x')],
-    [{ notStarted: 'Another home is open' }, { notStarted: 'Central Knot doesn’t start Claude Code’s sign-in here' }]);
+  same('another home, and a tool whose sign-in it doesn’t start, are refused', [await ask('codex-cli', join(scratch, 'another-home'), await rowIdOf(team), 'x'), await ask('antigravity-cli', home, await rowIdOf('plain'), 'x')],
+    [{ notStarted: 'Another home is open' }, { notStarted: 'Central Knot doesn’t start Antigravity’s sign-in here' }]);
   if (main) {
     await main.run(`(() => { const handlers = electron.ipcMain._invokeHandlers, real = handlers.get('mcp-signin:start'); globalThis.ckAside = real; globalThis.ckAsks = [];
       handlers.set('mcp-signin:start', (event, ...args) => { globalThis.ckAsks.push(args); return real(event, ...args); }); return true; })()`);
@@ -15008,8 +15024,10 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const allTime = await a.text('#signin-checked');
   same('after Check all, one time beside it, and none under a column', [/^Checked \d{1,2}:\d{2}/.test(allTime ?? ''), (await a.all('.signin-head', '[e.dataset.tool, e.innerText]')).filter(([, words]) => words.includes('Checked'))], [true, []]);
   same('the Copy on each row that needs a sign-in is that row’s', (await copiesOwn()).filter(own => !own), []);
-  same('a row where Codex’s Sign in stands beside another tool’s Copy', [(await codexCell('oauth')).slice(0, 3), await a.text(byId(`signin-copy-claude-cli-${await rowIdOf('oauth')}`))],
-    [['Needs sign-in', 'Sign in', null], 'Copy']);
+  // Claude Code's sign-in is started on Linux alone (mcpsignin.ts offersSignin): its cell offers Sign in there, Copy elsewhere.
+  const claudeStarts = process.platform === 'linux';
+  same(`a row where Codex’s Sign in stands beside Claude Code’s ${claudeStarts ? 'Sign in' : 'Copy'}`,
+    [(await codexCell('oauth')).slice(0, 3), await a.text(byId(`signin-${claudeStarts ? 'act' : 'copy'}-claude-cli-${await rowIdOf('oauth')}`))], [['Needs sign-in', 'Sign in', null], claudeStarts ? 'Sign in' : 'Copy']);
   await picture('beside-copy', SMALLEST, 'light', 'oauth');
   const claudeWords = await column('claude-cli'), openCodeWords = await column('opencode-cli');
   same('Claude Code’s answers, a failure with its reason, the plugin’s server its own, one it doesn’t list', ['plain', 'oauth', 'down', 'silent', 'issues', 'issues (tracker)', 'notes'].map(name => claudeWords[name]),
@@ -15022,7 +15040,10 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     ['SSE error: ECONNREFUSED: Unable to connect. Is the computer able to access the url?', 'Operation timed out after 30000ms']);
   same('Connected’s card, once, on the first: the tools whose Connected doesn’t tell a sign-in from none needed', [await a.all('.signin-cell .info-mark:not([id^="signin-why-"])', 'e.id'), await card('signin-connected-mark', 'connected-card')],
     [['signin-connected-mark'], 'The server answered. Claude Code, Pi and OpenCode don’t say whether it needed a sign-in.']);
-  same('Copy on the plugin’s server gives Claude Code’s name for it', (await copyOn('claude-cli', 'issues (tracker)')).slice(1), ['claude mcp login plugin:tracker:issues', 'Copied: run it in a terminal', ...(main ? ['claude mcp login plugin:tracker:issues'] : [])]);
+  if (claudeStarts) {
+    same('Sign in on the plugin’s server runs Claude Code’s own command with its name for it', await a.run(`document.getElementById(${JSON.stringify(`signin-act-claude-cli-${await rowIdOf('issues (tracker)')}`)}).title`),
+      'Runs claude mcp login plugin:tracker:issues; the sign-in opens in your browser');
+  } else same('Copy on the plugin’s server gives Claude Code’s name for it', (await copyOn('claude-cli', 'issues (tracker)')).slice(1), ['claude mcp login plugin:tracker:issues', 'Copied: run it in a terminal', ...(main ? ['claude mcp login plugin:tracker:issues'] : [])]);
   main?.close();
   await fits('checked');
   // Claude Code checked again two minutes on (the page's clock moved on for it): only its head shows its own time.
@@ -15386,19 +15407,22 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
 }
 
 /**
- * Pi's and OpenCode's sign-in on the MCP sign-in page (mcpsigninrun.ts startSignin, mcpsignin.ts signinEnd), with stand-ins for
+ * Pi's, OpenCode's and Claude Code's sign-in on the MCP sign-in page (mcpsigninrun.ts startSignin, mcpsignin.ts signinEnd), with stand-ins for
  * the six tools found only in this flow's home, never this machine's own. Pi's and OpenCode's stand-ins do what theirs do (read
  * in their code): they print the address and hand it to `xdg-open` themselves, detached from their own group; this home's
  * `xdg-open`, first on the path the app is given, writes the address down and starts a long-lived stand-in browser. Then by
  * a setting: sign in (with their own words), refuse, or wait. Pi takes a server named `--help` as its help, as Pi does, and its
  * stand-in leaves a helper that ignores TERM and listens on a port; OpenCode's ignores TERM itself and listens on its server's
- * callback port (its `oauth.callbackPort`, else 19876), unless something already answers there, as OpenCode does.
+ * callback port (its `oauth.callbackPort`, else 19876), unless something already answers there, as OpenCode does. Claude Code's
+ * refuses without a terminal, as Claude Code does, calls its BROWSER itself, prints what Claude Code 2.1.332 prints (the address in
+ * a terminal link, its reason on the paste prompt's line) and, while it waits, leaves a helper deaf to TERM and HUP that listens:
+ * Central Knot runs it in util-linux script (its Stop, limit and Quit end the terminal's session whole).
  * On Linux a cell that needs a sign-in offers Sign in; a double press starts the tool's own command once, the name one
  * argument (a space and a quote, and `--help`); the tool opens the browser, once; no list runs after; Signed in only where the
  * tool says so; a refusal says the tool's line behind the (?); every ending (signed in, refused, Stop, the limit, another home,
  * Quit) leaves nothing of the tool's running and its port free, and the browser it opened lives on; a port held by a listener
  * of the flow's is said in the cell with its (?), OpenCode not started and the listener untouched, and a server with its own
- * callback port is held to that one. On macOS and Windows the cells keep their Copy. With --shots, six pictures.
+ * callback port is held to that one. On macOS and Windows the cells keep their Copy. With --shots, eight pictures.
  */
 async function mcpSigninPiOpenCodeFlow() {
   const home = join(scratch, 'pio-home'), said = join(scratch, 'pio-said'), bin = join(home, '.local/bin'), opener = join(home, '.local/opener');
@@ -15418,6 +15442,7 @@ async function mcpSigninPiOpenCodeFlow() {
   const lines = file => readNow(file).split('\n').filter(Boolean);
   writeFileSync(at('pi'), JSON.stringify({ servers: [team, 'oauth', '--help'].map(name => ({ name, enabled: true, state: 'needs-auth' })) }));
   writeFileSync(at('opencode'), `┌  MCP Servers\n│\n${[team, 'oauth', 'moved'].map(name => `●  ⚠ ${name} needs authentication\n│      ${P(47231)}\n│\n`).join('')}└  3 server(s)\n`);
+  writeFileSync(at('claude'), `Checking MCP server health...\n\n${Object.entries(both).map(([name, url]) => `${name}: ${url} (HTTP) - ! Needs authentication\n`).join('')}`);
   // What both stand-ins share: their arguments and process written down; the browser opened as theirs open it, apart from their
   // group; and, once that browser is up, what their setting says.
   const shared = tool => `const fs = require('fs'), net = require('net'), { spawn } = require('child_process'), args = process.argv.slice(2), name = args[2];
@@ -15425,7 +15450,7 @@ fs.appendFileSync(${JSON.stringify(logins)}, JSON.stringify([${JSON.stringify(to
 fs.writeFileSync(${JSON.stringify(at(`${tool}.pid`))}, String(process.pid));
 const mode = fs.readFileSync(${JSON.stringify(at(`${tool}.mode`))}, 'utf8').trim(), url = 'http://127.0.0.1:1/authorize?state=' + encodeURIComponent(name);
 const up = () => (fs.existsSync(${JSON.stringify(browsers)}) ? fs.readFileSync(${JSON.stringify(browsers)}, 'utf8').split('\\n').filter(Boolean).length : 0), before = up();
-const browse = () => spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+const browse = (opener = 'xdg-open') => spawn(opener, [url], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
 const then = done => setInterval(() => { if (mode !== 'wait' && up() > before) done(); }, 50);
 `;
   // Pi: its help for a server named --help (exit 0); else the address, its browser, a helper of its own that ignores TERM and listens.
@@ -15447,9 +15472,20 @@ const go = () => {
 };
 const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destroy(); go(); }).once('error', () => net.createServer().listen(port, '127.0.0.1', go));
 `);
+  // Claude Code: without a terminal, its refusal (exit 1); in one, its words as 2.1.332 prints them (tests/mcpsignin/claude-login-*.pty):
+  // the address in a terminal link, the paste prompt with no line's end, then its own line, or why not on the prompt's line in red.
+  // Its BROWSER called apart from its group, as the stand-ins above (how Claude Code's own opener stands is not measured); while it
+  // waits, a helper of its own in the terminal's session, deaf to TERM and HUP, listening.
+  writeFileSync(at('claude-login.cjs'), `${shared('claude')}if (!process.stdin.isTTY || !process.stdout.isTTY) { console.error("Error: this isn't an interactive terminal"); process.exit(1); }
+process.stdout.write('Starting authentication for "' + name + '"…\\nIf the browser didn\\'t open, visit:\\n  \\x1b]8;;' + url + '\\x07\\x1b[94m' + url + '\\x1b[39m\\x1b]8;;\\x07\\n\\nWaiting for authorization… (^C to cancel)\\n\\x1b[1G\\x1b[0JOr paste the redirect URL here: \\x1b[33G');
+browse(process.env.BROWSER);
+if (mode === 'wait') spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); process.on("SIGHUP", () => {}); const s = require("net").createServer().listen(0, "127.0.0.1", () => require("fs").writeFileSync(${JSON.stringify(at('claude.helper'))}, s.address().port + " " + process.pid));'], { stdio: ['ignore', 'inherit', 'inherit'] });
+then(() => { if (mode === 'accept') { console.log('\\nAuthenticated with "' + name + '". Its tools are now available in Claude Code.'); process.exit(0); }
+  console.log('\\x1b[0m\\x1b[31m\\x1b[31mCouldn\\'t complete authentication for "' + name + '": OAuth error: access_denied - The user refused\\x1b[39m\\x1b[0m'); process.exit(1); });
+`);
   const versions = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', copilot: 'GitHub Copilot CLI 1.0.114.', pi: '1.7.0', opencode: '1.19.6', agy: '1.5.14' };
   for (const [tool, version] of Object.entries(versions)) {
-    const verb = { pi: 'mcp login', opencode: 'mcp auth' }[tool];
+    const verb = { claude: 'mcp login', pi: 'mcp login', opencode: 'mcp auth' }[tool];
     writeFileSync(join(bin, tool), [`#!/bin/sh`, `[ "$1" = "--version" ] && echo '${version}' && exit 0`, `echo "${tool}|$*" >> ${calls}`,
       ...(verb ? [`[ "$1 $2" = "${verb}" ] && exec "${process.execPath}" ${at(`${tool}-login.cjs`)} "$@"`] : []), `cat ${at(tool)} 2>/dev/null`, ''].join('\n'));
     chmodSync(join(bin, tool), 0o755);
@@ -15474,13 +15510,13 @@ const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destr
   const opening = async () => {
     await a.click('#home-actual');
     await a.click('#nav-mcpsignin');
-    for (const tool of ['pi-cli', 'opencode-cli']) await checkColumn(tool);
+    for (const tool of ['claude-cli', 'pi-cli', 'opencode-cli']) await checkColumn(tool);
   };
   await opening();
   if (process.platform !== 'linux') {
-    same('on macOS and Windows Pi’s and OpenCode’s cells keep their Copy', [await cell('pi-cli', team), await cell('opencode-cli', team)],
-      [['Needs sign-in', 'Copy', 'pi mcp login \'team\'\\\'\'s docs\''], ['Needs sign-in', 'Copy', 'opencode mcp auth \'team\'\\\'\'s docs\'']]);
-    console.log('(mcpSigninPiOpenCodeFlow: Central Knot starts Pi’s and OpenCode’s sign-in on Linux alone: the rest is not run here)');
+    same('on macOS and Windows Claude Code’s, Pi’s and OpenCode’s cells keep their Copy', [await cell('claude-cli', team), await cell('pi-cli', team), await cell('opencode-cli', team)],
+      [['Needs sign-in', 'Copy', 'claude mcp login \'team\'\\\'\'s docs\''], ['Needs sign-in', 'Copy', 'pi mcp login \'team\'\\\'\'s docs\''], ['Needs sign-in', 'Copy', 'opencode mcp auth \'team\'\\\'\'s docs\'']]);
+    console.log('(mcpSigninPiOpenCodeFlow: Central Knot starts Claude Code’s, Pi’s and OpenCode’s sign-in on Linux alone: the rest is not run here)');
     await a.quit();
     return;
   }
@@ -15499,17 +15535,18 @@ const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destr
   const mode = (tool, now) => writeFileSync(at(`${tool}.mode`), now);
   /** The tool's processes and the ports they listened on after an ending: what is still running or held, once each has had its moment. */
   const leftOf = async tool => {
-    const pids = [readNow(at(`${tool}.pid`)), ...(tool === 'pi' ? [readNow(at('pi.helper')).split(' ')[1]] : [])].filter(Boolean);
-    const ports = [tool === 'pi' ? readNow(at('pi.helper')).split(' ')[0] : readNow(at('opencode.port'))].filter(Boolean);
+    const helper = readNow(at(`${tool}.helper`)).split(' '); // Pi's and Claude Code's helper: its port and its process
+    const pids = [readNow(at(`${tool}.pid`)), helper[1]].filter(Boolean);
+    const ports = [tool === 'opencode' ? readNow(at('opencode.port')) : helper[0]].filter(Boolean);
     const now = async () => [...pids.filter(alive), ...(await Promise.all(ports.map(async port => ((await portFree(port)) ? '' : `port ${port}`)))).filter(Boolean)];
     await until(async () => !(await now()).length, `nothing of ${tool}’s left`);
     return now();
   };
-  const fresh = tool => { for (const file of [`${tool}.pid`, 'pi.helper', 'opencode.port']) rmSync(at(file), { force: true }); };
+  const fresh = tool => { for (const file of [`${tool}.pid`, `${tool}.helper`, 'opencode.port']) rmSync(at(file), { force: true }); };
   const press = async (tool, name, now) => { fresh(tool.replace('-cli', '')); if (now) mode(tool.replace('-cli', ''), now); await a.click(await id('act', tool, name)); };
   const words = async (tool, name) => (await cell(tool, name))[0];
   const ended = (tool, name) => until(async () => !['Finish in your browser…', 'Needs sign-in'].includes(await words(tool, name)), `${tool}’s sign-in on ${name} to end`);
-  const waiting = (tool, name) => until(async () => (await words(tool, name)) === 'Finish in your browser…' && !!readNow(at(`${tool === 'pi-cli' ? 'pi.helper' : 'opencode.port'}`)), `${tool} waiting`);
+  const waiting = (tool, name) => until(async () => (await words(tool, name)) === 'Finish in your browser…' && !!readNow(at(tool === 'opencode-cli' ? 'opencode.port' : `${tool.replace('-cli', '')}.helper`)), `${tool} waiting`);
   const browserLives = () => browserPids().every(alive);
   const browserPids = () => lines(browsers).map(Number);
 
@@ -15619,10 +15656,40 @@ const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destr
   await waiting('opencode-cli', 'oauth');
   await a.click(a.inspect ? '#home-fixture' : '#home-actual');
   same('another home opened: nothing of OpenCode’s left, its port free', await leftOf('opencode'), []);
+
+  // Claude Code signs in only in a terminal: its own command run in util-linux script, the name one argument whatever the shell.
+  await opening();
+  same('where Claude Code says a sign-in is needed its cell offers Sign in, nothing to copy; its hover says what it runs',
+    [await cell('claude-cli', team), await a.run(`document.querySelector(${JSON.stringify(await id('act', 'claude-cli', team))}).title`)], [['Needs sign-in', 'Sign in', null], 'Runs claude mcp login \'team\'\\\'\'s docs\'; the sign-in opens in your browser']);
+  const claudeFrom = lines(calls).length, claudeOpened = lines(opened).length;
+  await press('claude-cli', team, 'accept');
+  await until(async () => (await words('claude-cli', team)).startsWith('Signed in'), 'Claude Code signed in');
+  same('Claude Code’s own command in a terminal (its stand-in refuses without one), the name one argument; its browser opened once; no list after; nothing of its left',
+    [lines(calls).slice(claudeFrom), lines(logins).at(-1), lines(opened).slice(claudeOpened), await leftOf('claude'), browserLives()],
+    [[`claude|mcp login ${team}`], JSON.stringify(['claude', 'mcp', 'login', team]), ['http://127.0.0.1:1/authorize?state=team\'s%20docs'], [], true]);
+  await picture('claude', SMALLEST, 'light', 'claude-cli', 'oauth');
+  // Refused: its reason without the paste prompt before it or the address its terminal link held; Try again and Copy back.
+  await press('claude-cli', 'oauth', 'refuse');
+  await ended('claude-cli', 'oauth');
+  const claudeCard = await cardAt860('claude-cli', 'oauth');
+  await claudeCard.close();
+  same('refused: Claude Code’s reason behind the (?), its paste prompt and the address of its link left out; Try again and Copy command; nothing of its left',
+    [await cell('claude-cli', 'oauth'), claudeCard.words, await leftOf('claude')], [['Sign-in didn’t finish', 'Try again', 'Copy command', null], 'Couldn\'t complete authentication for "oauth": OAuth error: access_denied - The user refused', []]);
+  await picture('claude', [1316, 819], 'dark', 'claude-cli', 'oauth');
+  // Stop and the limit end script, which ends Claude Code, and what is left in its terminal's session: its helper, deaf to TERM and HUP.
+  await press('claude-cli', 'oauth', 'wait');
+  await waiting('claude-cli', 'oauth');
+  await a.click(await id('act', 'claude-cli', 'oauth'));
+  await until(async () => (await words('claude-cli', 'oauth')) === 'Stopped', 'Claude Code stopped');
+  same('Stop: nothing of Claude Code’s left, its helper’s port free; every browser opened lives on', [await leftOf('claude'), browserLives()], [[], true]);
+  await press('claude-cli', 'oauth', 'wait');
+  await until(async () => (await words('claude-cli', 'oauth')) === 'Not finished in 3 minutes', 'Claude Code’s limit');
+  same('the limit: nothing of Claude Code’s left, its helper’s port free', await leftOf('claude'), []);
+
   await opening();
   await press('opencode-cli', 'oauth', 'wait');
   await waiting('opencode-cli', 'oauth');
-  same('no page errors, Pi’s and OpenCode’s sign-in', a.pageErrors, []);
+  same('no page errors, Pi’s, OpenCode’s and Claude Code’s sign-in', a.pageErrors, []);
   await a.quit();
   same('Quit: nothing of OpenCode’s left, its port free', await leftOf('opencode'), []);
   // Quit while Pi waits, its helper ignoring TERM: the same.
@@ -15632,6 +15699,13 @@ const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destr
   await waiting('pi-cli', 'oauth');
   await a.quit();
   same('Quit: nothing of Pi’s left, its helper’s port free', await leftOf('pi'), []);
+  // Quit while Claude Code waits in its terminal, its helper deaf to TERM and HUP: the same.
+  a = await launch(join(scratch, 'pio-data'), [], home, env);
+  await opening();
+  await press('claude-cli', 'oauth', 'wait');
+  await waiting('claude-cli', 'oauth');
+  await a.quit();
+  same('Quit: nothing of Claude Code’s left, its helper’s port free', await leftOf('claude'), []);
   // The stand-in browsers are this flow's own: ended here (each ends by itself after five minutes besides).
   for (const pid of browserPids()) try { process.kill(pid, 'SIGKILL'); } catch { /* already ended */ }
 }
@@ -16146,14 +16220,14 @@ async function usageFlow() {
   await a.settle();
   for (const [width, height] of [[860, 600], [1280, 800]]) { await sizeTo(a, width, height); placesAfter[width] = await places(); }
   same('launched with nothing clicked, the Overview holds each figure’s room while the first reading runs: the line says it is collecting, the Skills card … where its count will be (its four lines’ room held by style.css), every sessions cell …',
-    whileRunning, ['Collecting usage statistics: reading your tools’ session history on this computer. Nothing leaves it.', ['Used in the last 30 days: …'], ['…']]);
+    whileRunning, ['Collecting usage statistics: reading your tools’ session history on this computer. Nothing leaves it.', ['Used in 30 days: …'], ['…']]);
   same('the figures land by themselves, and no card, table row, header cell or the usage line moved, at 1280 and at 860', [placesAfter[1280], placesAfter[860]], [placesWhile[1280], placesWhile[860]]);
   const cardUnusedLinks = await a.all('.kind-card button[id$="-unused"]', 'e.id');
   const unusedLinks = await a.all('#overview-usage #overview-unused', 'e.textContent.trim()');
   const unusedHasArrow = await a.run(`(() => { const b = document.querySelector('#overview-usage #overview-unused'); const svg = b?.lastElementChild; return svg?.tagName.toLowerCase() === 'svg' && /m12 5 7 7-7 7/.test(svg.innerHTML); })()`);
   same('the Skills card says 3 used and the three most used with no per-kind unused link, and the usage strip holds one combined link for all 8 unused items with an arrow',
     [await cardLines(), cardUnusedLinks, unusedLinks, unusedHasArrow, /^Usage collected today at [^.]+\. Update usage statistics · No use seen in 30 days: 8$/.test(await usageSaid() ?? '')],
-    [['Used in the last 30 days: 3Most used', 'alpha2 sessions', 'echo2 sessions', 'charlie1 session'], [], ['No use seen in 30 days: 8'], true, true]);
+    [['Used in 30 days: 3Most used', 'alpha2 sessions', 'echo2 sessions', 'charlie1 session'], [], ['No use seen in 30 days: 8'], true, true]);
   check('every tool’s sessions cell has its figure, or why there is none', (await sessionsSaid()).every(said => said && said !== '…'), await sessionsSaid());
   // Each name and its mark: apart, the marks one above another apart too; the name's hover says where it goes, the mark's the file.
   const marksApart = () => a.run(`(() => {
@@ -16162,7 +16236,8 @@ async function usageFlow() {
     const usage = document.querySelector('#overview-skills-usage'), link = document.querySelector('#overview-skills-most-used'), line = link?.closest('p');
     const end = usage.getBoundingClientRect().right - parseFloat(getComputedStyle(usage).paddingRight);
     return { marks: marks.length, gapsBelow: marks.slice(1).map((box, at) => Math.round(box.top - marks[at].bottom)), nameToMark: names.map((box, at) => Math.round(marks[at].left - box.right)),
-      sorted: [/^Used in the last 30 days/.test(line?.textContent ?? ''), Math.abs(end - (link?.getBoundingClientRect().right ?? 0)) <= 1, !line?.querySelector('.kind-card-top-name')] };
+      sorted: [/^Used in 30 days/.test(line?.textContent ?? ''), Math.abs(end - (link?.getBoundingClientRect().right ?? 0)) <= 1, !line?.querySelector('.kind-card-top-name')],
+      cardRows: new Set([...document.querySelectorAll('.kind-card')].map(card => Math.round(card.getBoundingClientRect().top))).size, rail: document.body.classList.contains('rail') };
   })()`);
   const apart = {};
   for (const [width, height] of [[1316, 819], SMALLEST]) { await sizeTo(a, width, height); apart[width] = await marksApart(); }
@@ -16170,7 +16245,9 @@ async function usageFlow() {
   same('at 1316 and 860 the three marks are 4 px or more apart one above another, each 4 px after its name',
     [apart[1316].marks, apart[1316].gapsBelow.every(gap => gap >= 4), apart[1316].nameToMark, apart[860].gapsBelow.every(gap => gap >= 4), apart[860].nameToMark],
     [3, true, [4, 4, 4], true, [4, 4, 4]]);
-  same('at 1316 and 860 Most used → ends the “Used in the last 30 days” line, at its right end, on no name’s line', [apart[1316].sorted, apart[860].sorted], [[true, true, true], [true, true, true]]);
+  same('at 1316 and 860 Most used → ends the “Used in 30 days” line, at its right end, on no name’s line', [apart[1316].sorted, apart[860].sorted], [[true, true, true], [true, true, true]]);
+  same('at 1316 with the sidebar open and at 860 with it a rail, the three kind cards stand side by side, their usage lines whole (style.css: from 780 px of content)',
+    [apart[1316].rail, apart[1316].cardRows, apart[860].rail, apart[860].cardRows], [false, 1, true, 1]);
   same('a most used name’s hover says it opens its row in the Library; its mark’s, its current version',
     [await a.all('#overview-skills-usage .kind-card-top-name', 'e.title'), await a.all('#overview-skills-usage .row-file-btn', 'e.title')],
     [['alpha', 'echo', 'charlie'].map(name => `${name}: open its row in the Library`), ['Open the current version', 'Open the current version', 'Open the current version']]);
@@ -28066,6 +28143,9 @@ async function pluginPageSaysLessFlow() {
       };
     })()`),
     { display: 'grid', hasDataLayout: false, rows: 2, aligned: true });
+  same('four tool boxes sit 2 × 2 at 860, with the sidebar open and with its rail, and four across at 1316, where four fit',
+    [await toolBoxRows(a, SMALLEST), await toolBoxRows(a, SMALLEST, true), await toolBoxRows(a, [1316, 819])], [[2, 2], [2, 2], [4]]);
+  await sizeTo(a, ...SMALLEST);
   await a.click('#plugin-back');
   await until(() => a.exists('#popen-0-plain-kit'));
   same('returning to the marketplace list at 860 restores the marketplace strip',
@@ -28492,10 +28572,10 @@ async function pluginItemSwitchesFlow() {
   await a.click('#pbox-0-pair-pi-cli');
   await done();
   await until(() => a.exists(sw('pair', 'pi-cli', 'agent', 'checker')));
-  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; an agent: a dash in Antigravity, why on hover',
+  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; an agent: No agents in Antigravity, why on hover',
     [(await switches('pair')).sort(), await cell('skill', 'mine', 'Pi'), await words('skill', 'mine'), await a.exists('#pclash-0-pair-pi-cli-skill-mine'), await cell('agent', 'checker', 'Antigravity'), readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
     [['opencode-cli-skill-mine false', 'antigravity-cli-skill-mine false', `pi-cli-skill-${long} true`, `opencode-cli-skill-${long} false`, `antigravity-cli-skill-${long} false`, 'pi-cli-agent-checker true', 'opencode-cli-agent-checker false'].sort(),
-      ['Use the plugin’s', 'Pi has its own copy of mine. Puts the plugin’s in its place there; Pi’s copy is kept as a version, and Undo puts it back.'], '', true, ['–', 'Antigravity takes no agents.'], mineInPi]);
+      ['Use the plugin’s', 'Pi has its own copy of mine. Puts the plugin’s in its place there; Pi’s copy is kept as a version, and Undo puts it back.'], '', true, ['No agents', 'Antigravity takes no agents.'], mineInPi]);
   await sizeTo(a, ...SMALLEST);
   const railed = await a.run(`document.body.classList.contains('rail')`);
   if (railed) await a.click('#sidebar-toggle');

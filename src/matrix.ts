@@ -953,12 +953,18 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
     if (!said) return null;
     return group === latest ? h('span.version-meta.version-latest', {}, `${said} · ${newest}`) : h('span.version-meta', {}, said);
   };
+  // A card's mark, pinned to its tool's copy, says Open after its glyph, the first word of its hover and accessible name ("Open
+  // Codex’s copy …"). It is a toggle: pressed (its copy open in the question) it keeps the word, its fill and edge saying so.
+  const worded = (mark: HTMLElement | null | undefined) => {
+    mark?.append(h('span.row-file-word', {}, 'Open'));
+    return mark ?? null;
+  };
   const cardMark = (tool: Tool) => {
     const occ = `${surface}-${tool}`;
-    if (!page) return fileButton(t, skill, occ, tool as HarnessId);
+    if (!page) return worded(fileButton(t, skill, occ, tool as HarnessId));
     const mark = itemFile(page.place, skill.kind, skill.key, occ, true, tool as HarnessId);
     page.marks.push(mark);
-    return mark?.mark ?? null;
+    return worded(mark?.mark);
   };
   const choice = (group: Tool[]) => {
     const [tool] = group;
