@@ -561,6 +561,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 
 /* ---------- Bands under the toolbar ---------- */
 .bands { display: flex; flex-direction: column; }
+.bands:has(> .walk-asking) { flex: 0 1 auto; min-height: 0; }
 .band { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 16px; min-width: 0; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 12px; line-height: 16px; }
 /* A band that only informs about the page's own read (dom.ts rereadBand): softer than one that asks for something. */
 .band-quiet { color: var(--ink-soft); background: var(--chrome); }
@@ -906,40 +907,32 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* ---------- The copy question (matrix.ts compareChoices) ---------- */
 /*
  * What an item's details hold while its copies differ: the question and its note, the copies as the rows of one list,
- * then Read both copies and, for an agent, the copies in full. Each row is one button, in three columns every row shares:
- * whose copy it is | its quote, with what choosing it does under it | Use this copy.
- * Three layouts, by the width of the question's own box (.details-differs: under a table row, or in the Files view's pane):
- *   - a box under 560px, as the Files view's pane is on most windows: a row puts whose copy and Use this copy on one line,
- *     and what it says under both;
- *   - 560px to 1279px: the question, its note, the list, Read both copies, the copies in full, one under the other;
- *   - from 1280px (under a table row, that is a window of about 1530px with the sidebar open): the question, its note and
- *     Read both copies in a column beside the list, whose first row is level with the question; the copies in full open
- *     under the list.
- * The list spans the width it is given at every size, and so do the copies in full; only the words keep to a column.
+ * optional Read both copies (skills in the Library and tool tabs) and, when a card's mark is pressed, that copy's file panel
+ * under the list. Each card is one button (.version) in three shared columns (whose copy | quote and effect | Use this copy),
+ * wrapped with a sibling file mark in a reserved left gutter (.compare-choice) outside the Files view.
+ * Three layouts, by the width of the question's own box (.details-differs, .band-walk.walk-asking or .setting-fold-list):
+ *   - under 560px (Files pane, narrow fold): whose copy and Use this copy on one line, what it says under both;
+ *   - 560px to 1279px: the question, its note, the list, Read both copies, the open copy, one under the other;
+ *   - from 1280px: the question, its note and Read both copies in a column beside the list, whose first row is level with the
+ *     question; the open copy opens under the list.
+ * The list spans the width it is given at every size, and so does the open copy; only the words keep to a column.
  */
 /* The question's own box: the width the three layouts go by. */
 .details-differs { container: compare / inline-size; }
 /* --row-top: how far under the list's top edge its first row's words start (the list's border, then the row's padding). */
-.compare-block { --row-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "note" "choices" "read" "copies"; }
+.compare-block { --row-top: 10px; --compare-close: var(--close-room); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "note" "choices" "read" "copies"; }
 .compare-title { grid-area: title; display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; padding-right: var(--close-room); font-size: 12.5px; }
 .compare-title > span { flex: 1 1 auto; }
 .compare-note { grid-area: note; margin: -4px 0 8px; font-size: 12px; color: var(--ink-soft); text-wrap: pretty; }
 /* The name column is as wide as its longest name, up to two fifths of the list, so the quote keeps the larger part. */
 .compare-choices { grid-area: choices; display: grid; grid-template-columns: [who] fit-content(40%) [says] minmax(0, 1fr) [use] max-content; column-gap: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.compare-choices.compare-marked { grid-template-columns: [mark] max-content [who] fit-content(40%) [says] minmax(0, 1fr) [use] max-content; column-gap: 0; }
+.compare-choice { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; border-bottom: 1px solid var(--line); }
+.compare-choice:last-child { border-bottom: 0; }
+.compare-choice > .row-file-btn { grid-column: mark; justify-self: start; margin: calc(var(--row-top) - 3px) 10px 0 10px; }
+.compare-choice > .version { grid-column: who / -1; column-gap: 20px; padding-left: 0; border-bottom: 0; }
 .text-action.compare-read { grid-area: read; justify-self: start; margin: 8px 0 0 -6px; font-size: 12.5px; }
-/*
- * An agent's copies in full, as wide as the list, in equal shares: all side by side where every one gets --copy-least
- * (about 63 characters a line) or more, otherwise all one under the other, each as wide as the list; never some beside
- * each other and one under. A box wider than a file's reading measure (.content's 120ch) keeps its lines to that measure:
- * its right padding takes the rest.
- */
-.compare-copies { --copy-least: 480px; --copy-gap: 12px; grid-area: copies; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px var(--copy-gap); margin: 8px 0 0; max-height: 40vh; overflow: auto; overscroll-behavior: contain; }
-/* A copy's basis is nothing when all of them fit on one line, which they then share, and far wider than the line when
-   they don't, so each takes a line of its own. */
-.compare-copies > .content-block { flex: 1 1 calc((sibling-count() * (var(--copy-least) + var(--copy-gap)) - var(--copy-gap) - 100%) * 999); min-width: 0; }
-/* The gap spaces them, side by side or stacked, in place of the margin stacked files have between them (.content-block). */
-.compare-copies > .content-block + .content-block { margin-top: 0; }
-.compare-copies .content { max-width: none; padding-right: max(12px, 100% - 120ch + 12px); }
+.compare-block > .details-file-only { grid-area: copies; min-width: 0; margin-top: 8px; }
 /*
  * A row. The pointer over it lights Use this copy and nothing else, so it reads as that button, not as a table row that
  * opens; keyboard focus rings that same button, once. A row that can't be clicked (a home that can't be written) lights nothing.
@@ -977,7 +970,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* Narrow: two columns, whose copy and Use this copy; what it says takes a second line across both. */
 @container compare (width < 560px) {
   .compare-choices { grid-template-columns: [who] minmax(0, 1fr) [use] max-content; }
+  .compare-choices.compare-marked { grid-template-columns: [mark] max-content [who] minmax(0, 1fr) [use] max-content; }
   .version { row-gap: 4px; }
+  .compare-choice > .version { column-gap: 12px; }
   .version-says { grid-column: 1 / -1; grid-row: 2; }
 }
 /* Wide: the words in a column that grows with the window, the list (three times as wide) beside them. */
@@ -985,10 +980,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
   /* The fourth row takes whatever height the list has over the words, so the words stay together at the top. */
   .compare-block { grid-template-columns: minmax(300px, 1fr) minmax(0, 3fr); grid-template-rows: auto auto auto 1fr; column-gap: 32px;
     grid-template-areas: "title choices" "note choices" "read choices" ". choices" ". copies"; }
-  /* The question starts level with the first row's words; the list and the copies under it, not the question, now end
+  /* The question starts level with the first row's words; the list and the open copy under it, not the question, now end
      short of the close button. */
   .compare-title { margin-top: var(--row-top); padding-right: 0; }
-  .compare-choices, .compare-copies { margin-right: var(--close-room); }
+  .compare-choices, .compare-block > .details-file-only { margin-right: var(--compare-close); }
   /* Read both copies follows the note directly, where the list did. */
   .compare-note { margin-bottom: 0; }
 }
@@ -1004,7 +999,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
    question under them, as wide as the band, which is the box its three layouts go by (The copy question, above). */
 .band-walk { box-shadow: inset 3px 0 0 var(--warning), inset 0 -1px 0 var(--line); }
-.band-walk.walk-asking { flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 16px 12px; container: compare / inline-size; --close-room: 0px; }
+.band-walk.walk-asking { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 16px 12px; container: compare / inline-size; --close-room: 0px; }
 .walk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
 .walk-head { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .walk-place, .walk-note { color: var(--ink-soft); }
@@ -1975,7 +1970,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* The found items taken out earlier, or waiting for a choice of copy: folds under the added lines (settingspage.ts syncFold). */
 .setting-row > .fold { grid-column: 1 / -1; margin: -8px 0 0; }
 /* One grid, its rows' parts in columns (name and mark, kind, act), so each Add or Choose copy starts where the others do; a head, panel or copy question spans it. */
-.setting-fold-list { display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); gap: 4px 12px; align-items: center; font-size: 12px; line-height: 24px; }
+.setting-fold-list { container: compare / inline-size; --close-room: 0px; display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); gap: 4px 12px; align-items: center; font-size: 12px; line-height: 24px; }
 .setting-fold-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 2px; }
 .setting-fold-row { display: contents; }
 .setting-fold-row .item-name { overflow-wrap: anywhere; white-space: normal; }

@@ -45,7 +45,7 @@ const api = {
   refresh: async () => refreshHome ?? state.home!,
   applySkills: async (...call: unknown[]) => { applySkillCalls.push(call); return { results: [] as unknown[], writes: 1, made: [] as string[], reloads: [] as unknown[] }; },
   applyAgents: async (..._call: unknown[]) => ({ results: [] as unknown[], writes: 0, made: [] as string[], reloads: [] as unknown[] }),
-  skillFoundFile: async (...call: unknown[]) => { fileReads.push(['found', ...call]); return { files: ['SKILL.md'], text: 'Found skill body' }; },
+  skillFoundFile: async (...call: unknown[]) => { fileReads.push(['found', ...call]); return { files: ['SKILL.md'], text: `Found ${call[0]} in ${call[1]}` }; },
   skillVersionFile: async (key: string, hash: string, ...rest: unknown[]) => { fileReads.push(['stored', key, hash, ...rest]); return { files: ['SKILL.md'], text: `${key}@${hash} body.` }; },
   undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return undoAddedImpl ? undoAddedImpl(...call) : { results: [] as unknown[], harnessWrites: 0, reloads: [] as unknown[], undid: [] as { id: string; by: string }[], passed: [] as { id: string; why: string }[] }; },
   pluginText: async (): Promise<PluginTextView> => ({ read: 0, of: 0, elsewhere: 0, reading: false, on: true }),
@@ -935,6 +935,82 @@ test('a failed Keep save on History keeps prior History and shows a retryable er
   assert.equal(settings.historyDays, 7);
   assert.equal(historyReads, readsBefore + 1);
   assert.match(textOf(findById(rendered, 'setting-history-message')), /^Saved, but History before .+ couldn’t be removed\./);
+});
+
+test('Settings copy question cards have sibling file marks outside the choice button, open that tool’s copy under the cards with no Read both copies, respect Escape order, and clear on fold close', async () => {
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const pressEscape = () => {
+    const event = { key: 'Escape', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    dispatch('keydown', event);
+    return event.defaultPrevented;
+  };
+  state.page = 'settings';
+  state.outcome = undefined;
+  state.history.data = undefined;
+  state.dismissed.clear();
+  applySkillCalls.length = 0;
+  fileReads.length = 0;
+  setRenderer(draw);
+  state.home = makeHome({
+    snapshots: waitingSnaps(['review']),
+    skills: { ...emptyKind(), items: [waitingFact('review')] },
+  });
+  draw();
+
+  // Worked example 1: open waiting copy question; sibling marks outside button.version; no Read both copies.
+  findById(rendered, 'setting-waiting-choose-skills-review')!.click();
+  const block = findNode(rendered, el => el.classList.contains('compare-block'));
+  assert.ok(block, 'copy question is open');
+  assert.equal(textOf(rendered).includes('Read both copies'), false, 'no Read both copies on Settings');
+  const claudeMark = findById(block, 'file-skills-review-waiting-claude-cli');
+  const codexMark = findById(block, 'file-skills-review-waiting-codex-cli');
+  const codexChoice = findById(block, 'walk-use-skills-review-codex-cli');
+  assert.ok(claudeMark && codexMark && codexChoice, 'each card has a file mark and choice button');
+  assert.equal(codexMark.closest('button.version'), null, 'file mark is outside the choice button');
+
+  // Press Codex's mark: opens Codex's copy inside the question with head Codex’s copy, no chooser, nothing chosen.
+  codexMark.click();
+  await settle();
+  const panel = findById(findNode(rendered, el => el.classList.contains('compare-block')), 'file-panel-settings');
+  assert.ok(panel, 'panel opens inside the question under the cards');
+  assert.deepEqual([
+    textOf(findNode(panel, el => el.classList.contains('file-open-now'))),
+    !!findNode(panel, el => el.tag === 'select'),
+    textOf(findNode(panel, el => el.tag === 'pre')),
+    applySkillCalls.length,
+  ], ['Codex’s copy', false, 'Found review in codex-cli', 0]);
+
+  // Switch from card mark to row's own mark (has chooser) and back to card mark (no chooser).
+  findById(rendered, 'file-skills-review-waiting')!.click();
+  await settle();
+  assert.equal(!!findNode(findById(rendered, 'file-panel-settings'), el => el.tag === 'select'), true, 'row mark keeps chooser');
+  findById(rendered, 'file-skills-review-waiting-codex-cli')!.click();
+  await settle();
+  assert.equal(!!findNode(findById(rendered, 'file-panel-settings'), el => el.tag === 'select'), false, 'card mark suppresses chooser');
+
+  // Escape closes file first (question stays, focus returns to Codex's mark); second Escape closes question.
+  pressEscape();
+  assert.deepEqual([
+    findById(rendered, 'file-panel-settings'),
+    !!findNode(rendered, el => el.classList.contains('compare-block')),
+    (document.activeElement as unknown as FakeNode | null)?.attrs.id,
+  ], [undefined, true, 'file-skills-review-waiting-codex-cli']);
+  pressEscape();
+  assert.deepEqual([
+    !!findNode(rendered, el => el.classList.contains('compare-block')),
+    (document.activeElement as unknown as FakeNode | null)?.attrs.id,
+  ], [false, 'setting-waiting-choose-skills-review']);
+
+  // Shutting the fold clears an open card file panel.
+  const waitingDetails = () => findById(rendered, 'setting-waiting') as unknown as { ontoggle: (e: { currentTarget: { open: boolean } }) => void };
+  waitingDetails().ontoggle({ currentTarget: { open: true } });
+  findById(rendered, 'setting-waiting-choose-skills-review')!.click();
+  findById(rendered, 'file-skills-review-waiting-codex-cli')!.click();
+  await settle();
+  assert.ok(findById(rendered, 'file-panel-settings'));
+  waitingDetails().ontoggle({ currentTarget: { open: false } });
+  draw();
+  assert.equal(findById(rendered, 'file-panel-settings'), undefined);
 });
 
 test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item and open first in the scroll; 12-item Undo has no mark', async () => {
