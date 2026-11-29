@@ -247,9 +247,11 @@ ul { list-style: none; }
    sentence in two lines, or in one over its first problem line, its buttons shorter there so Undo keeps clear of the window's top.
    Shown whole (.result-whole), a card raised over the page (a lighter surface in dark), as tall as it needs and at most the window
    less 120px; past that it scrolls, its scrollbar always shown, the sentence with Undo and × held at its top; every word wraps,
-   a long name too, and Show less ends what it shows. Under 900px the page's name steps aside. */
+   a long name too, and Show less ends what it shows. Under 900px (780px on the Library) the page's name steps aside. */
 .header-result { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .header-result > .band, .header-result > .toolbar-result { padding: 0; border: 0; background: none; flex-wrap: nowrap; }
+/* At wide widths, align row 2's text under row 1's text when row 1 carries the warning icon; reclaim 20px below 900px. */
+@container content (width >= 900px) { .header-result > .band:not(.band-done) > .band-lines:first-child { padding-left: 20px; } }
 .header-result > .band-two > :is(.band-text, .band-actions) { flex: 0 1 auto; order: 0; padding-left: 0; }
 .header-result :is(.band-done > .band-text, .toolbar-result-text) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .header-result:has(.problem-line) { gap: 0; }
@@ -328,19 +330,28 @@ ul { list-style: none; }
 .band-lines.lines-whole { gap: 4px; }
 .lines-whole .problem-text { display: block; white-space: normal; overflow-wrap: anywhere; }
 #header:has(.header-result, .header-notice, .notices-card) > .page-title { flex: none; }
-@container content (width < 900px) { #header:has(.header-result, .header-notice, .notices-card) > .page-title { display: none; } }
+@container content (width < 900px) {
+  /* Trim 8px of Library header spacing under 900px so a long result still fits beside the visible Library title on the 860 rail. */
+  #header[data-page="library"] { gap: 8px; padding-inline: 12px; }
+  #header:not([data-page="library"]):has(.header-result, .header-notice, .notices-card) > .page-title { display: none; }
+}
+@container content (width < 780px) { #header[data-page="library"]:has(.header-result, .header-notice, .notices-card) > .page-title { display: none; } }
 /* The sync notices in the header (matrix.ts headerNotices, placed by renderer.ts resultHere). With no result there, the newest
-   in its two lines, on a faint fill of the colour of what the app does by itself (the sidebar's dot's), led by its mark and
-   "Automatic change:" in it: its sentence cut where it runs past them, the chevron of the card it opens, its × at the right. It
+   in its two lines, on a faint fill of the colour of what the app does by itself (the sidebar's dot's), led by its compact
+   automatic-change mark: its sentence cut where it runs past them, the chevron of the card it opens, its × at the right. It
    comes on a stronger fill that settles into that one in 2.4 s, once: its delay, set as it is drawn, is the time since it was first
    shown; with reduced motion, at rest at once. Notices, a button as Refresh is with its count on a fill, filled itself while a
    notice is unseen (a primary button), takes its room from the lines, never the header's height. */
 .header-notice { flex: 1 1 0; min-width: 0; display: flex; align-items: center; padding: 4px 6px 4px 8px; border-radius: 8px; font-size: 12px; line-height: 16px; cursor: pointer;
   background: color-mix(in oklab, var(--accent) 9%, var(--surface)); animation: notice-arrives 2.4s ease-out; }
+.header-notice:has(.row-file-btn) { padding-block: 3px; }
 .header-notice:hover { background: color-mix(in oklab, var(--accent) 15%, var(--surface)); }
 @keyframes notice-arrives { from { background: color-mix(in oklab, var(--accent) 32%, var(--surface)); } }
 .header-notice > .sync-notice { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
 .header-notice .notice-text { max-width: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.sync-notice .notice-text:has(.row-file-btn) { line-height: 19px; }
+.sync-notice .row-file-btn { width: 18px; height: 18px; margin: 0 1px 0 4px; vertical-align: -4px; }
+.sync-notice > .details-file-only { flex: 1 0 100%; min-width: 0; max-width: 100%; margin: 6px 0 2px; }
 .notice-source { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-weight: 500; }
 .notice-opens { flex: none; color: var(--accent-ink); }
 .btn.notices-control[aria-expanded="true"] { background: var(--current); }
@@ -2298,15 +2309,17 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-main > .row-tag > svg { flex: none; margin-top: 2px; }
 /* A skill that comes on in Claude Code with the ticked row above it, its plugin being whole there (profilespage.ts withBrought). */
 .pf-row.pf-beneath .pf-name { padding-left: 40px; }
-/* How Claude Code takes a plugin whole, and what a switch turns there, under Find (profilespage.ts claudeBand) */
+/* What a switch turns whole in Claude Code, under Find, with the whole-plugin rule behind (?) (profilespage.ts claudeBand) */
 #profile-claude { align-items: flex-start; }
-.pf-claude-turns { display: block; margin-top: 4px; }
-.pf-claude-turns ul { margin: 2px 0 0; padding-left: 18px; }
+.pf-claude-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#profile-claude ul { margin: 2px 0 0; padding-left: 18px; }
 /* What the profile leaves out reads quieter, so its set reads as a set at any width */
 .pf-row:not(.pf-included):not(.pf-head) .pf-name-text { color: var(--ink-soft); font-weight: 400; }
 /* A plugin's item: under its name, each tool that doesn't switch it, and why, wrapped at any width */
 .pf-name:has(> .pf-notes) { flex-wrap: wrap; row-gap: 2px; }
 .pf-notes { flex: 1 0 100%; display: flex; flex-direction: column; padding-left: 28px; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
+.pf-note .info-wrap { margin-left: 2px; vertical-align: middle; }
+.pf-note .info-mark { width: 18px; height: 16px; }
 .pf-tick { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-left: -4px; border-radius: 6px; color: var(--ink-soft); }
 .pf-tick:hover { background: var(--press); color: var(--ink); }
 .pf-tick .tick-box { margin: 0; }
@@ -2316,10 +2329,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
    wide enough at 1316 with the sidebar open for "Turns off in Codex and Pi" on one line, wrapping only past that */
 .pf-state { padding: 6px 16px; font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
 .pf-state-moves { color: var(--ink); font-weight: 500; }
-/* At the head of a kind, once: a tool that keeps a plugin's items of that kind on */
-.pf-kind-note { padding: 6px 16px; font-size: 12px; line-height: 16px; color: var(--ink-soft); box-shadow: inset 0 -1px 0 var(--control-line); }
 .pf-section { display: flex; align-items: center; height: 33px; padding: 0 16px; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); position: sticky; top: 40px; z-index: 1; }
 .pf-section-label { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
+.pf-section-label > .info-wrap { margin-left: -4px; flex: none; }
 .pf-section-count { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .pf-none { padding: 24px 16px; color: var(--ink-soft); }
 .pf-changes-chip { border-color: var(--control-line); background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 500; }
@@ -2365,6 +2377,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .other-app-says { color: var(--ink-soft); max-width: 90ch; }
 .harness-scroll > * { flex: none; }
 .harness-scroll > .tools-note { margin: 0; max-width: 80ch; }
+.harness-scroll > .tools-note:not(:has(> svg.icon)) { padding-left: 0; text-indent: 0; }
+.tools-note-mode { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; text-indent: 0; }
 .tools-note-profile { white-space: nowrap; }
 /* Cap auto-fit tracks at --tool-count (dom.ts withToolCount) so a full-width file panel (1 / -1) never adds an empty column in a wide window. */
 .harness-cards {
@@ -2405,7 +2419,6 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-attention:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .harness-card-path { display: flex; min-width: 0; font-size: 12px; color: var(--ink-faint); margin-top: auto; padding: 0 14px 10px; }
 .harness-card-path > .path-text { min-width: 0; max-width: 100%; }
-.harness-card-path > .path-text > .middle-tail { flex: none; max-width: 55%; }
 .harness-card-next { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 /* Compact footer: a tool's Manage switch (managecard.ts) and middle-cut config path share one row on installed cards
    (managed and left-out) so switches stay level across a row; when a left-out tool's question opens beneath the switch,
@@ -2416,7 +2429,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-manage:has(> .manage-question) { flex: 1 0 100%; }
 .harness-manage-head { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: 12.5px; font-weight: 600; }
 .harness-manage-head > .info-wrap { margin-left: -4px; flex: none; }
-.harness-card-foot > .harness-card-path { margin: 0; padding: 0; flex: 0 1 auto; min-width: 0; }
+.harness-card-foot > .harness-card-path { margin: 0 0 0 auto; padding: 0; flex: 0 1 auto; min-width: 0; }
 
 /* A harness's page: the window header carries "Harnesses / <harness>"; below it one bar holds the tabs and the switcher. */
 .page-title:has(.title-crumb) { display: flex; align-items: center; gap: 8px; min-width: 0; }
