@@ -1,7 +1,8 @@
 // A git repo as the home of the Managed set, on GitHub, GitLab or any git server. Central Knot keeps a clone in its own store and
 // runs this computer's git, so the sign-in that already works for git here is the one used; Central Knot never asks for or keeps
 // credentials. Pull brings the repo's changes into the tools through the same sync that spreads an edit, so History can undo
-// them. Push commits the Managed set as it is on this computer. Nothing moves until one of them is clicked.
+// them. Push commits the Managed set as it is on this computer. Nothing moves until one of them is clicked. The page's file panel
+// reads the repo's own copy of an item at a commit through repoItemFile.
 //
 // The layout (everything else in the repo is left as it is):
 //   skills/<folder>/…        a skill, byte for byte
@@ -31,10 +32,10 @@ import { readPluginRecord } from './pluginrecord.ts';
 import { gitEnv, gitFailure, runGit, whyGitFailed, whyPushFailed } from './plugins.ts';
 import { PRODUCT } from './values.ts';
 import { leftOutSentence, pageNames } from './words.ts';
-import { copyTree, errorCode, exists, itemKey, libraryGate, managedNow, notCopied, sha256 as sha, plainError, readTree, removeTree, storeDirectory, writeAccess, writeDurably, writeFileChecked, type ShareContext, type Tree } from './share.ts';
+import { copyTree, errorCode, exists, itemKey, libraryGate, managedNow, notCopied, overShown, sha256 as sha, plainError, readTree, removeTree, shownBytes, storeDirectory, writeAccess, writeDurably, writeFileChecked, type ShareContext, type Tree } from './share.ts';
 import { undoBase } from './instructions.ts';
 import { recordedIds, sourceAt } from './sourcestore.ts';
-import type { ApplyResult, BaseUndo, DestinationResult, HarnessId, HistoryEvent, RepoChange, RepoCommit, RepoKind, RepoResult, RepoView, Snapshot } from './types.ts';
+import type { ApplyResult, BaseUndo, DestinationResult, FileRead, HarnessId, HistoryEvent, RepoChange, RepoCommit, RepoKind, RepoResult, RepoView, Snapshot } from './types.ts';
 
 /** The base instructions (instructions.ts repoBase): read for Push, applied on Pull. Without it, instructions/ is left alone. */
 export interface BaseInstructions { read(): Promise<string | undefined>; apply(text: string | undefined): Promise<{ stopped?: string; undo?: BaseUndo }> }
@@ -226,8 +227,10 @@ async function readSideOnce(dir: string, treeish: string, withBase: boolean): Pr
     // A skill folder that is itself a submodule is listed too (held), so Push keeps it rather than reading it as removed.
     if (parts[0] === 'skills' && (parts.length >= 3 || file.mode === '160000')) skills.set(parts[1], [...(skills.get(parts[1]) ?? []), file]);
   }
-  // Each skill's SKILL.md is read too: one no tool could load is said before Pull, never written to sit unread in a tool.
-  const skillFiles = await readBlobs(dir, [...skills].flatMap(([folder, entries]) => entries.filter(file => file.path === `skills/${folder}/SKILL.md`).map(file => file.blob)));
+  // Each skill's SKILL.md is read too: one no tool could load is said before Pull, never written to sit unread in a tool. A
+  // submodule's id is a commit's, not a file's: it is never read (in a batch, a commit the clone holds would run into the next file).
+  const isFile = (file: { mode: string }) => file.mode !== '160000';
+  const skillFiles = await readBlobs(dir, [...skills].flatMap(([folder, entries]) => entries.filter(file => isFile(file) && file.path === `skills/${folder}/SKILL.md`).map(file => file.blob)));
   for (const [folder, entries] of skills) {
     const key = itemKey(folder);
     const skillFile = entries.find(file => file.path === `skills/${folder}/SKILL.md`);
@@ -241,7 +244,7 @@ async function readSideOnce(dir: string, treeish: string, withBase: boolean): Pr
     side.set(key, { key, kind: 'skill', name: folder, folder, id: sha(lines.join('\n')), paths: entries.map(file => file.path), problem });
   }
   const parsed = files.filter(file => /^(mcp\/[^/]+\.json|agents\/[^/]+\.md)$/.test(file.path) || (withBase && file.path === 'instructions/base.md'));
-  const blobs = await readBlobs(dir, parsed.map(file => file.blob));
+  const blobs = await readBlobs(dir, parsed.filter(isFile).map(file => file.blob));
   for (const file of parsed) {
     const text = blobs.get(file.blob)?.toString('utf8') ?? '';
     if (file.path.startsWith('mcp/')) {
@@ -542,6 +545,31 @@ async function buildView(context: ShareContext, { base, syncOn }: RepoOptions): 
     pulledAt: state.pulledAt, pushedAt: state.pushedAt, checkedAt: state.checkedAt, problem: state.problem, held, incoming, outgoing,
     pushBlocked: sides && sides.latestId !== state.base ? PULL_FIRST : undefined, branchGone: sides?.branchGone,
   };
+}
+
+/**
+ * The repo's own copy of one item at a commit the page shows (filepanel.ts RepoTarget): its files, a skill's named within its
+ * folder, else the one file's name, the one opened first leading (a skill's SKILL.md where it has one), and the asked file's text
+ * (share.ts shownBytes; over 1 MB, its size alone says so and its bytes are never read). The key names the item; its paths come from that commit's tree, never from the page, and a submodule has
+ * no file. A commit never changes, so the read waits for no other repo call. Undefined: no repo, not this full commit's id (a
+ * tag's, a tree's or a short one), or no such item or file.
+ */
+export async function repoItemFile(context: ShareContext, commit: string, key: string, file?: string): Promise<FileRead | undefined> {
+  const found = await openClone(context);
+  if (!found || !/^[0-9a-f]{40}$/.test(commit) || (await commitOf(found.dir, commit)) !== commit) return undefined;
+  const item = (await readSide(found.dir, commit, true)).get(key);
+  if (!item) return undefined;
+  const name = (path: string) => (item.kind === 'skill' ? path.slice(`skills/${item.folder}/`.length) : path.slice(path.lastIndexOf('/') + 1));
+  const entries = (await listTree(found.dir, commit)).filter(entry => entry.mode !== '160000' && item.paths.includes(entry.path));
+  const names = entries.map(entry => name(entry.path));
+  const first = names.includes('SKILL.md') ? 'SKILL.md' : names[0];
+  const entry = entries.find(each => name(each.path) === (file ?? first));
+  const sized = entry && await git(found.dir, ['cat-file', '-s', entry.blob]);
+  if (!entry || sized?.code !== 0) return undefined;
+  const files = [first!, ...names.filter(each => each !== first)];
+  const over = overShown(Number(sized.output));
+  const bytes = over ? undefined : (await readBlobs(found.dir, [entry.blob])).get(entry.blob);
+  return over ? { files, ...over } : bytes && { files, ...shownBytes(bytes) };
 }
 
 /**

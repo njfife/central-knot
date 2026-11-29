@@ -16,7 +16,8 @@
 //   whether a refusal is a denial of permission (denied, which discovery.ts and skillfiles.ts read a refusal by);
 // - a skill's folder read as one content (readTree), copied byte for byte (copyTree), staged beside its target and put in
 //   place (stagingFolder, placeCopy);
-// - one file's text for a file panel, at most 1 MB of it (shownText).
+// - one file's text for a file panel, at most 1 MB of it (shownText; for bytes read elsewhere, overShown on their size first, then
+//   shownBytes: gitrepo.ts repoItemFile).
 // Not here: a kind's record (kindstore.ts and each kind's store), History (history.ts), where a tool's folders and files are and
 // how they are read (skillfiles.ts, mcp.ts, agentfiles.ts: shownText reads only the one file they found, for a file panel), and
 // which tools are managed (presence.ts managedTools).
@@ -294,13 +295,19 @@ export function targetFor(harness: HarnessId, directory: string, source: Skill):
 
 const SHOWN_LIMIT = 1024 * 1024;
 const OVER_LIMIT = 'Over 1 MB, so not shown here.';
+/** The note in place of a file `size` bytes long that is too big for a file panel, so its bytes need never be read; none when it isn't. */
+export const overShown = (size: number) => (size > SHOWN_LIMIT ? { note: OVER_LIMIT } : undefined);
+/** A file's bytes as a file panel shows them: its text, or a note in its place when it is over 1 MB or holds a zero byte. */
+export const shownBytes = (bytes: Buffer): { text: string } | { note: string } => overShown(bytes.length)
+  ?? (bytes.includes(0) ? { note: 'Not a text file.' } : { text: bytes.toString('utf8') });
 /**
  * One file's text for a file panel (skills.ts readSkillFile, agentfiles.ts agentFile), read once its caller has found it to be a
- * regular file `size` bytes long: at most 1 MB + 1 byte is read, so a file that grows meanwhile is still refused. A note in its
- * place when it is over 1 MB or holds a zero byte; none when it can't be read.
+ * regular file `size` bytes long: at most 1 MB + 1 byte is read, so a file that grows meanwhile is still refused (shownBytes).
+ * None when it can't be read.
  */
 export async function shownText(path: string, size: number): Promise<{ text: string } | { note: string } | undefined> {
-  if (size > SHOWN_LIMIT) return { note: OVER_LIMIT };
+  const over = overShown(size);
+  if (over) return over;
   let handle;
   try {
     handle = await open(path, 'r');
@@ -312,10 +319,7 @@ export async function shownText(path: string, size: number): Promise<{ text: str
       if (bytesRead === 0) break;
       read += bytesRead;
     }
-    const bytes = buffer.subarray(0, read);
-    if (bytes.length > SHOWN_LIMIT) return { note: OVER_LIMIT };
-    if (bytes.includes(0)) return { note: 'Not a text file.' };
-    return { text: bytes.toString('utf8') };
+    return shownBytes(buffer.subarray(0, read));
   } catch { return undefined; }
   finally { await handle?.close().catch(() => undefined); }
 }

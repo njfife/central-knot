@@ -6640,15 +6640,16 @@ async function repoBaseFlow() {
   const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
   const MANAGED_NOTE = 'Only your Managed set goes to the repo: skills, MCP servers and agents in Central Knot (On or Off, not from plugins) and base instructions.';
 
-  // Not connected: standing intro gone; sign-in note under Repo address; clone/SSH behind its (?); Connect note trimmed; paths and Managed set words folded behind What goes where.
+  // Not connected: standing intro gone; sign-in note under Repo address; clone/SSH behind its (?); Connect's note only its hover; paths and Managed set words folded behind What goes where.
   await first.click('#nav-repo');
   await until(() => first.exists('#repo-url'));
   const startPage = await first.text('.repo-page') ?? '';
-  check('not connected Git repo drops the introduction, puts sign-in under Repo address, trims Connect note, and starts What goes where folded',
+  check('not connected Git repo drops the introduction, puts sign-in under Repo address, leaves Connect’s note to its hover, and starts What goes where folded',
     !(await first.exists('.empty-body')) && !startPage.includes('can live in any git repo')
     && (await first.text('#repo-url-below'))?.trim() === SIGN_IN_NOTE
     && await first.run(`document.getElementById('repo-url')?.getAttribute('aria-describedby')`) === 'repo-url-below repo-url-info-card'
-    && (await first.text('.repo-connect-note'))?.trim() === 'Connecting changes nothing in your tools.'
+    && !(await first.exists('.repo-connect-note'))
+    && await first.run(`document.getElementById('repo-connect')?.title`) === 'Connecting changes nothing in your tools. You choose when to Pull or Push.'
     && await first.run(`(() => { const d = document.getElementById('repo-what-goes-where'), s = document.getElementById('repo-what-goes-where-toggle'), l = document.querySelector('.repo-layout'); return d?.open === false && l?.checkVisibility() === false && d.getBoundingClientRect().height <= s.getBoundingClientRect().height + 2; })()`), startPage);
   await checkCard(first, 'repo-url-info', URL_INFO_CARD, 'Repo address (?) card holds clone and SSH examples');
   if (shots) {
@@ -6760,9 +6761,9 @@ async function repoBaseFlow() {
 
   same('the first home deletes the base and pushes', [await setBase(first, ''), await push(first)], ['saved', 'pushed']);
   const deleting = await rowSays(second, 'Removed');
-  check('before Pull, the page shows the short Removed badge and keeps what Pull does',
+  check('before Pull, the page shows the short Removed badge and says what Pull does, leaving History’s Undo to the Pull result',
     await second.text(`${baseRow} .repo-row-change`) === 'Removed'
-    && deleting.includes('Pull empties the base instructions and takes them out of the tools that get them. History can undo it.'), deleting);
+    && deleting.includes('Pull empties the base instructions and takes them out of the tools that get them.') && !deleting.includes('History'), deleting);
   await pull(second, '');
   same('Pull empties the base and takes it out of Claude Code, which keeps its own text', [baseText('second'), claudeText('second').includes('Be concise.'), claudeText('second').includes('My own notes.')], ['', false, true]);
   await second.click('#nav-history');
@@ -6807,8 +6808,8 @@ async function repoBaseFlow() {
   git('--git-dir', remote, 'symbolic-ref', 'HEAD', 'refs/heads/archived');
   await first.click('#repo-check');
   await until(() => first.exists('div.repo-in-sync #repo-push'));
-  check('Check again finds a gone branch, states the fact once in Repo’s latest, offers Push in div.repo-in-sync, and announces it',
-    (await first.text('.repo-facts') ?? '').includes('The repo no longer has the branch main.')
+  check('Check again finds a gone branch, says Gone in Repo’s latest, offers Push in div.repo-in-sync, and announces it',
+    (await first.text('.repo-facts dd:nth-of-type(2)'))?.trim() === 'Gone' && await first.exists('.repo-facts dd:nth-of-type(2) .tone-warning')
     && !(await first.text('.repo-facts') ?? '').includes('Push puts it back.')
     && (await first.text('div.repo-in-sync') ?? '').startsWith('Push puts the branch main back in the repo.')
     && (await first.text('#announcement') ?? '').includes('Checked the repo: its branch is gone.'), await first.text('.repo-page'));
@@ -6857,12 +6858,16 @@ async function repoBaseFlow() {
     (await first.text('#repo-state') ?? '').includes('Pull and Push are held') && await first.exists('.band-danger'), await first.text('.repo-page'));
   rmSync(firstPlugins, { force: true });
 
-  // The repo deletes brief-skill and tidy-skill is new here: each row opens this computer's copy, inside the row and across it.
+  // The repo changes brief-skill, with a file of its own, and tidy-skill is new here: brief-skill's row opens the repo's copy at the
+  // commit the page shows, never this computer's older one; tidy-skill and the base instructions here open this computer's copies.
   const marksClone = join(scratch, 'repo-marks-clone');
   git('clone', '--quiet', '--branch', 'main', remote, marksClone);
-  git('-C', marksClone, 'rm', '--quiet', '-r', 'skills/brief-skill');
-  git('-C', marksClone, '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'retire brief-skill');
+  writeFileSync(join(marksClone, 'skills/brief-skill/SKILL.md'), text('brief-skill', 'Be brief in the repo.'));
+  writeFileSync(join(marksClone, 'skills/brief-skill/notes.md'), 'Repo notes.\n');
+  git('-C', marksClone, 'add', '-A');
+  git('-C', marksClone, '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'sharpen brief-skill');
   git('-C', marksClone, 'push', '--quiet', 'origin', 'main');
+  const repoSha = git('-C', marksClone, 'rev-parse', 'HEAD').stdout.trim();
   skill(join(homes.second, '.claude/skills'), 'tidy-skill', text('tidy-skill', 'Be tidy.'));
   await second.click('#nav-library');
   await second.click('#header-refresh');
@@ -6870,8 +6875,32 @@ async function repoBaseFlow() {
   await second.click(`#${rowPart('add', 'skills', 'tidy-skill')}`);
   await second.click('#nav-repo');
   const tidyRow = 'section[aria-labelledby="repo-outgoing"] .repo-row[data-key="tidy-skill"]';
-  await until(async () => await second.exists('section[aria-labelledby="repo-incoming"] .repo-row[data-key="brief-skill"] .row-file-btn') && await second.exists(`${tidyRow} .row-file-btn`));
+  const briefRow = 'section[aria-labelledby="repo-incoming"] .repo-row[data-key="brief-skill"]';
+  const hereBase = `section[aria-labelledby="repo-outgoing"] ${baseRow}`;
+  await until(async () => await second.exists(`${briefRow} .row-file-btn`) && await second.exists(`${tidyRow} .row-file-btn`) && await second.exists(`${hereBase} .row-file-btn`));
+  same('every row has a mark, as tall as a row without one', await second.run(`(() => {
+    const rows = [...document.querySelectorAll('.repo-row')];
+    const lines = new Set([...document.querySelectorAll('.repo-row-line')].map(line => Math.round(line.getBoundingClientRect().height)));
+    return [rows.length > 2, rows.filter(row => !row.querySelector('.row-file-btn')).map(row => row.dataset.key), lines.size];
+  })()`), [true, [], 1]);
   await shotAt(second, 'repo-file-marks-860-light', SMALLEST, 'light');
+  await sizeTo(second, ...SMALLEST);
+  /** The open panel's header, tabs, text, and whether it shows a path. */
+  const panelSays = row => second.run(`(() => {
+    const panel = document.querySelector(${JSON.stringify(`${row} #file-panel-repo`)});
+    return panel && [[...panel.querySelectorAll('.file-open-now')].map(part => part.textContent), [...panel.querySelectorAll('.file-tab, .file-open-name')].map(tab => tab.textContent),
+      panel.querySelector('pre')?.textContent.trim(), panel.querySelector('.path-text')?.title ?? null, !!panel.querySelector('.details-path-show')];
+  })()`);
+  await second.click(`${briefRow} .row-file-btn`);
+  await until(async () => (await second.text(`${briefRow} #file-panel-repo`) ?? '').includes('Be brief in the repo.'));
+  same('brief-skill’s mark opens the repo’s copy at the commit shown, its files as tabs, with no path on this computer, and the page fits', [await panelSays(briefRow), await second.run(CUT_OFF)],
+    [[['the repo’s copy', repoSha.slice(0, 7)], ['SKILL.md', 'notes.md'], text('brief-skill', 'Be brief in the repo.').trim(), null, false], []]);
+  await shotAt(second, 'repo-repo-copy-860-light', SMALLEST, 'light');
+  await second.click(`${hereBase} .row-file-btn`);
+  await until(async () => (await second.text(`${hereBase} #file-panel-repo`) ?? '').includes('Be concise.'));
+  same('the base instructions’ mark opens this computer’s base.md, with its path', await panelSays(hereBase),
+    [['this computer’s copy'], ['base.md'], 'Be concise.', join(homes.second, '.central-knot/instructions/base.md'), true]);
+  await shotAt(second, 'repo-base-copy-1316-dark', [1316, 819], 'dark');
   await sizeTo(second, ...SMALLEST);
   await second.click(`${tidyRow} .row-file-btn`);
   await until(async () => (await second.text(`${tidyRow} #file-panel-repo`) ?? '').includes('Be tidy.'));
@@ -6880,6 +6909,14 @@ async function repoBaseFlow() {
     return [Math.abs(panel.left - row.left) <= 1 && Math.abs(panel.right - row.right) <= 1, ${CUT_OFF}];
   })()`), [true, []]);
   await shotAt(second, 'repo-file-open-1316-dark', [1316, 819], 'dark');
+  // Disconnect, then Connect again in the same visit: the same rows come back with no file open.
+  git('--git-dir', remote, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  await second.click('#repo-disconnect');
+  await second.click('#repo-disconnect-confirm');
+  await until(() => second.exists('#repo-connect:not([disabled])'));
+  await second.click('#repo-connect');
+  await until(() => second.exists(`${tidyRow} .row-file-btn`));
+  same('connecting again in the same visit opens no file', [await second.exists('#file-panel-repo'), await second.run(`document.querySelector(${JSON.stringify(`${tidyRow} .row-file-btn`)}).getAttribute('aria-pressed')`)], [false, 'false']);
   same('no page errors on Git repo', [...first.pageErrors, ...second.pageErrors], []);
   await second.quit();
   await first.quit();
@@ -6938,6 +6975,7 @@ async function sourcesFlow() {
   await a.click('#nav-plugins');
   same('the Plugins page’s title says Plugin marketplaces', await a.text('.page-title'), 'Plugin marketplaces');
   const LINK_CARD = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
+  const ADD_CARD = 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.';
   const SYNC_CARD = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
   const WAIT_CARD = 'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.\nReplace mine: takes the source’s version and keeps yours as a version (with Undo).\nKeep mine: leaves yours current and keeps the source’s as a version (with Undo); waits again only if the source changes further.';
   const EMPTY_CARD = 'A link that skills, agents and MCP servers are read from. Each arrives Off.';
@@ -6962,7 +7000,13 @@ async function sourcesFlow() {
   const lookFilesOpen = () => a.run(`(() => { const d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === true && f?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2 && /SKILL\\.md/.test(f.textContent ?? '') && /references\\/checklist\\.md/.test(f.textContent ?? ''); })()`);
   check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with its branch/commit unfolded and its 8 files folded behind 8 files', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered) && await lookFilesClosed() && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
   same('a look keeps nothing and writes no tool', [record(), existsSync(join(home, roots['claude-cli'], 'deslop'))], [undefined, false]);
-  await shotAt(a, 's3-look-860-light', [860, 560], 'light');
+  same('Look preview says Comes in, Off once with no standing .source-note and wires source-add to its (?) card', [
+    (await a.text('#source-preview .source-name[data-key="deslop"] .source-name-state'))?.trim(),
+    await a.exists('#source-preview .source-note'),
+    await a.run(`document.getElementById('source-add')?.getAttribute('aria-describedby')`),
+  ], ['Comes in, Off', false, 'source-add-info-card']);
+  await shotAt(a, 's4-look-860-light', [860, 560], 'light');
+  await checkCard(a, 'source-add-info', ADD_CARD, 'Look Add info card');
   await a.click('#source-files-toggle-look-skill-deslop');
   check('clicking 8 files in Look expands all 8 filenames', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
   const pressEnter = async () => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); await a.settle(); };
@@ -6996,7 +7040,10 @@ async function sourcesFlow() {
   check('after Add, deslop’s held row has its file mark and no .source-files inventory',
     await a.exists(deslopMark) && !(await a.exists(`${deslopLine} .source-files`)) && !(await a.exists(`${deslopLine} details.fold`)),
     await a.text(deslopLine));
-  await shotAt(a, 's3-rows-860-light', [860, 560], 'light');
+  const iconOffset = await a.run(`(() => { const i = document.querySelector('${deslopLine} .source-name-icon svg')?.getBoundingClientRect(), t = document.querySelector('${deslopLine} .source-name-text')?.getBoundingClientRect(); return i && t ? Math.abs((i.top + i.bottom) / 2 - (t.top + t.bottom) / 2) : null; })()`);
+  check('deslop’s wand icon vertical centre aligns within 2 px of its name on a marked row', iconOffset !== null && iconOffset <= 2, iconOffset);
+  await shotAt(a, 's4-rows-860-light', [860, 560], 'light');
+  await shotAt(a, 's4-rows-1316-dark', [1316, 820], 'dark');
   await sizeTo(a, 860, 560);
   await a.click(deslopMark);
   check('deslop’s mark opens its SKILL.md inside its own line with all 8 file tabs and no standing inventory above, at 860×560',
@@ -7004,9 +7051,9 @@ async function sourcesFlow() {
     && (await a.all(`${deslopLine} #file-panel-sources .file-open-tabs button`, 'e.textContent.trim()')).length === 8
     && !(await a.exists(`${deslopLine} .source-files`)),
     await a.text(deslopLine));
-  await shotAt(a, 's3-file-open-860-light', [860, 560], 'light');
+  await shotAt(a, 's4-file-open-860-light', [860, 560], 'light');
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
-  await shotAt(a, 's3-file-open-1316-dark', [1316, 820], 'dark');
+  await shotAt(a, 's4-file-open-1316-dark', [1316, 820], 'dark');
   await a.press('Escape');
   same('Escape closes deslop’s file and gives the focus back to its mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(deslopMark)}) ?? false`)], [false, true]);
   await fullSize(a);
@@ -7024,7 +7071,7 @@ async function sourcesFlow() {
   const foldedWhere = await a.text(`#source-where-${id} .source-where`) ?? '';
   check('opening the source’s fold shows its branch, folder and commit',
     await a.run(`(() => { const d = document.getElementById('source-where-${id}'), s = document.getElementById('source-where-toggle-${id}'), w = d?.querySelector('.source-where'); return d?.open === true && w?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2; })()`)
-    && /Branch main · its root folder · commit [0-9a-f]{7}/.test(foldedWhere), foldedWhere);
+    && /Branch main · commit [0-9a-f]{7}/.test(foldedWhere), foldedWhere);
   await a.click(`#source-check-${id}`);
   check('Sync this source keeps the opened source fold open through the redraw and says Synced when nothing came in',
     await a.run(`(() => { const d = document.getElementById('source-where-${id}'), s = document.getElementById('source-where-toggle-${id}'), w = d?.querySelector('.source-where'); return d?.open === true && w?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2; })()`)

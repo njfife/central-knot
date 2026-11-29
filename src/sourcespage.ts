@@ -59,8 +59,8 @@ export const sources = {
   confirmRemove: undefined as string | undefined,
   /** Saved sources whose branch/folder/commit fold is open on this visit. */
   openWhere: new Set<string>(),
-  /** Non-held multi-file rows whose file list fold is open on this visit. */
-  openFiles: new Set<string>(),
+  /** Lines with no file mark and more than one file, whose file list fold is open on this visit. */
+  openFileLists: new Set<string>(),
 };
 
 /** Leaving the page or the home: its questions, open folds, and (another home) its view and look, belong to it alone. */
@@ -68,10 +68,10 @@ export function forgetSourcePrompts(homeChanged = false): void {
   sources.problem = undefined;
   sources.confirmRemove = undefined;
   sources.openWhere.clear();
-  sources.openFiles.clear();
+  sources.openFileLists.clear();
   if (homeChanged) { sources.view = undefined; sources.preview = undefined; sources.draft = ''; }
 }
-const clearLookFiles = () => { for (const key of sources.openFiles) if (key.startsWith('look-')) sources.openFiles.delete(key); };
+const clearLookFiles = () => { for (const key of sources.openFileLists) if (key.startsWith('look-')) sources.openFileLists.delete(key); };
 
 /** Reads the sources (no network: each one's last read), and redraws. */
 export async function loadSources(): Promise<void> {
@@ -312,6 +312,7 @@ function mergeWords(kind: ItemKind, name: string, merge: MergeDone, into: Harnes
 // ---------- Words ----------
 
 const LINK_INFO = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
+const ADD_INFO = 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.';
 const SYNC_INFO = `Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with ${turnIt(true)} to put them back.`;
 const WAIT_INFO = [
   'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.',
@@ -329,7 +330,7 @@ function stateWords(name: SourceName, preview: boolean): { text: string; warns?:
   const called = name.name ?? name.key, next = preview ? 'Add' : 'the next Sync this source';
   switch (name.state) {
     case 'nothing': case 'same': return { text: name.on ? 'In Central Knot, On' : 'In Central Knot, Off' };
-    case 'make': return { text: preview ? 'Comes in, Off: in no tool until you turn it on' : 'Comes in, Off, at the next Sync this source' };
+    case 'make': return { text: preview ? 'Comes in, Off' : 'Comes in, Off, at the next Sync this source' };
     case 'link': return { text: `Already in Central Knot, the same: ${next} links it to this source` };
     case 'update': return { text: preview ? 'Came from this link before and is unchanged: Add links it again, and the source’s version becomes current' : `Changed at the source: ${next} makes that the current version` };
     // The type check needs `merge`, `keep`, `let-go`, `take` and `alike` here: SourceNameState holds every SourceAnswer, and the
@@ -347,7 +348,7 @@ function stateWords(name: SourceName, preview: boolean): { text: string; warns?:
 }
 
 /** Where a read is: its branch, its folder and its commit, said short. */
-const whereWords = (found: SourceFound) => [`Branch ${found.ref}`, found.folder ? `folder ${found.folder}` : 'its root folder',
+const whereWords = (found: SourceFound) => [`Branch ${found.ref}`, found.folder ? `folder ${found.folder}` : '',
   found.commit ? `commit ${found.commit.slice(0, 7)}${found.commitAt ? ` of ${dayAndTime(found.commitAt)}` : ''}` : ''].filter(Boolean).join(' · ');
 
 /** What of a plugin's own folder doesn't come (types.ts NotComing), as a short line; none when it has none of those. */
@@ -362,12 +363,12 @@ function notComingLine(left: NotComing | undefined, id: string) {
     h('span.source-not-coming', {}, words, ' ', infoMark(id, 'Not brought in', NOT_COMING_INFO))) : null;
 }
 
-/** A non-held multi-file item's paths, folded behind its count until opened. */
-function filesLine(files: string[], slot: string) {
+/** An item's paths when its line has no file mark (nameRow), folded behind its count until opened; none for one file. */
+function filesFold(files: string[], slot: string) {
   return files.length < 2 ? null : fold({
     id: `source-files-${slot}`, toggleId: `source-files-toggle-${slot}`, label: plural(files.length, 'file'),
-    open: sources.openFiles.has(slot), bodyClass: 'source-files',
-    onToggle: open => { if (open) sources.openFiles.add(slot); else sources.openFiles.delete(slot); },
+    open: sources.openFileLists.has(slot), bodyClass: 'source-files',
+    onToggle: open => { if (open) sources.openFileLists.add(slot); else sources.openFileLists.delete(slot); },
   }, files.join(', '));
 }
 /** Where an item sits at the source: at the root of its repository, or in its folder. */
@@ -409,7 +410,7 @@ function nameRow(name: SourceName, preview: boolean, at: string, action?: HTMLEl
       h('span.source-name-line', {}, h('strong.source-name-text', {}, name.name ?? name.there?.folderName ?? name.key), file,
         h('span.source-name-where.tone-muted', {}, `${nouns(name.kind).one}, ${name.there ? whereAt(name.there) : 'not in its last read'}`)),
       h('span.source-name-state', { ...(mark ? { 'data-info-block': true } : {}) }, said.text, mark ? [' ', mark] : null, action ? [' ', action] : null),
-      file ? null : filesLine(name.there?.files ?? [], `${at}-${name.kind}-${name.key}`)));
+      file ? null : filesFold(name.there?.files ?? [], `${at}-${name.kind}-${name.key}`)));
 }
 
 /** Turn it on, on an In Central Knot, Off or removed item's line. */
@@ -467,10 +468,11 @@ function previewPanel(preview: SourcePreview) {
     preview.holds === 'plugin' ? sayLine('puzzle', 'tone-muted', `The link holds a plugin: its ${broughtNames()} come in as this source’s, each with a switch of its own, and follow the link as any source’s do.`) : null,
     notComingLine(preview.notComing, 'source-preview-not-coming-info'),
     preview.names.length ? h('ul.source-names', {}, preview.names.map(name => nameRow(name, true, 'look'))) : null,
-    h('div.source-preview-actions', {},
-      preview.refused ? null : button({ variant: 'primary', size: 'small', icon: 'plus', label: addLabel, id: 'source-add', disabled: !allowed || acting(), onclick: () => void add(preview.token, preview.link, label) }),
+    h('div.source-preview-actions', { 'data-info-block': true },
+      preview.refused ? null : button({ variant: 'primary', size: 'small', icon: 'plus', label: addLabel, id: 'source-add', disabled: !allowed || acting(),
+        attrs: { 'aria-describedby': infoCardId('source-add-info') }, onclick: () => void add(preview.token, preview.link, label) }),
       cancel,
-      preview.refused ? null : h('span.source-note', {}, 'What comes in is Off: in Central Knot, in no tool, until you turn it on. Nothing is ever written to the source.')));
+      preview.refused ? null : infoMark('source-add-info', addLabel, ADD_INFO)));
 }
 
 /** The field and Look. */
