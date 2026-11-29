@@ -20,7 +20,13 @@ const undoCalls: unknown[][] = [];
 const { dispatch } = installDom({
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
   history: async () => ({ events: historyEvents }),
-  undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return { results: [], harnessWrites: 0, reloads: [], undid: [], passed: [] }; },
+  // Every entry sent is taken back, as main's undoAdded does when none changed since; History then says each undone.
+  undoAdded: async (...call: unknown[]) => {
+    undoCalls.push(call);
+    const ids = call[1] as string[];
+    historyEvents = historyEvents.map(event => (ids.includes(event.id) ? { ...event, undoneBy: `del-${event.id}` } : event));
+    return { results: [], harnessWrites: 0, reloads: [], undid: ids.map(id => ({ id, by: `del-${id}` })), passed: [] };
+  },
   search: (text: string) => (nextSearch ? nextSearch(text) : Promise.resolve({ ready: false, home: '', rows: [] })),
   skillFoundFile: async (key: string, tool?: string) => ({ files: ['SKILL.md'], text: `${key} skill in ${tool}` }),
   skillVersionFile: async (key: string, hash: string, file?: string) => ({ files: ['SKILL.md'], text: `${key} stored ${hash} ${file ?? 'SKILL.md'}` }),
@@ -1318,8 +1324,8 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   // Each name has its file mark, kept with its name and its punctuation.
   const marks = findAll(card(), el => el.classList.contains('row-file-btn'));
   assert.deepEqual(marks.map(mark => mark.attrs.id), names.map(name => `file-skills-${name}-notice-take-group`));
-  const kept = findAll(card(), el => el.classList.contains('band-name-mark')).map(textOf);
-  assert.deepEqual([kept.length, kept[0], kept.at(-1)], [14, 'workflow-01,', 'workflow-14.']);
+  const kept = findAll(card(), el => el.classList.contains('band-name-mark'));
+  assert.deepEqual([kept.length, textOf(kept[0]), textOf(kept.at(-1))], [14, 'workflow-01,', 'workflow-14.']);
   // A mark's press opens that item's file under the notice, in the card, and a redraw keeps it.
   findById(card(), 'file-skills-workflow-03-notice-take-group')!.click();
   await settle();
@@ -1331,7 +1337,8 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   await settle();
   assert.equal(anchored(), undefined);
   // One undone by History since, one changed since: the sentence names the 13 left, and the Undo counts the 12 it takes back.
-  state.history.data = historyEvents.map(event => (event.key === 'workflow-01' ? { ...event, undoneBy: 'del-01' } : event));
+  historyEvents = historyEvents.map(event => (event.key === 'workflow-01' ? { ...event, undoneBy: 'del-01' } : event));
+  state.history.data = historyEvents;
   home.skills.library['workflow-02'] = { ...makeItem('workflow-02', true), hash: 'h-later' };
   const twelve = findById(card(), 'notice-undo-take-group');
   assert.deepEqual([textOf(twelve), sentence().includes('workflow-01'), findAll(card(), el => el.classList.contains('row-file-btn')).length], ['Undo 12', false, 13]);
@@ -1340,20 +1347,30 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   twelve!.onclick?.({ currentTarget: twelve, stopPropagation() {} });
   await settle();
   assert.deepEqual(undoCalls.at(-1)?.slice(0, 2), ['skills', names.slice(2).map(name => `h-${name}`)]);
+  // workflow-02 stays: its words and its mark stay too, what the Undo did said under them with its Restore.
+  assert.deepEqual([sentence(), !!findById(card(), 'file-skills-workflow-02-notice-take-group'), textOf(findById(card(), 'outcome-undo')), findById(card(), 'notice-undo-take-group')],
+    ['Synchronize everything took in 1 skill, found in Claude Code: workflow-02.', true, 'Restore', undefined]);
   nextRefresh = undefined;
   state.outcome = undefined;
   if (!headerNotices(false)?.card) (headerNotices(false)!.control as unknown as FakeNode).click();
-  // A notice of one item says Undo.
-  home.skills.notices = [{ ...group, items: ['workflow-05'], keys: ['workflow-05'], histories: ['h-workflow-05'], history: 'take-one' }];
+  // A notice of one item, not undone, says Undo. A long name of several words wraps at its spaces, as the sentence does: only its
+  // last word is kept with its mark and punctuation.
+  historyEvents = names.map(take);
+  state.history.data = historyEvents;
+  state.dismissed.add('take-group');
+  home.skills.notices = [{ ...group, items: ['quarterly incident review summary'], keys: ['workflow-05'], histories: ['h-workflow-05'], history: 'take-one' }];
   card();
   await settle();
-  assert.equal(textOf(findById(card(), 'notice-undo-take-one')), 'Undo');
+  const long = findNode(card(), el => el.classList.contains('band-name-mark'));
+  assert.deepEqual([textOf(findById(card(), 'notice-undo-take-one')), textOf(long), sentence()],
+    ['Undo', 'summary.', 'Synchronize everything took in 1 skill, found in Claude Code: quarterly incident review summary.']);
   // Folded, the line has neither Undo nor marks.
   state.shownWhole = undefined;
   const line = headerNotices(false)?.lines;
   assert.deepEqual([findById(line, 'notice-undo-take-one'), findNode(line, el => el.classList.contains('row-file-btn'))], [undefined, undefined]);
   resetPageData(state.history);
   forgetHistoryReads();
+  state.dismissed.delete('take-group');
   historyEvents = [];
 });
 
@@ -1446,11 +1463,11 @@ test('folded header notices share the sync icon lead and syncNotice opens its oc
 test('settleFileBox inside #notices-card clamps to a 160px minimum when a tall See change sibling pushes the box down', () => {
   const doc = globalThis.document as unknown as { querySelector: (sel: string) => unknown };
   const prevQuery = doc.querySelector, prevStyle = globalThis.getComputedStyle;
-  let boxTop = 620;
+  let boxTop = 620, cardBottom = 528, cardMax: string | undefined;
   const scroller = {
     id: 'notices-card',
     scrollTop: 0,
-    getBoundingClientRect: () => ({ top: 48, bottom: 528, height: 480 }),
+    getBoundingClientRect: () => ({ top: 48, bottom: cardBottom, height: cardBottom - 48 }),
     querySelector: (sel: string) => (sel === '.notices-head' ? { offsetHeight: 28 } : sel === '.file-anchored' ? { getBoundingClientRect: () => ({ top: 84, bottom: 720, height: 636 }) } : null),
   };
   const pre = { offsetHeight: 80 };
@@ -1467,13 +1484,18 @@ test('settleFileBox inside #notices-card clamps to a 160px minimum when a tall S
   doc.querySelector = (sel: string) => (sel === '.file-open-box' ? box : null);
   globalThis.getComputedStyle = ((el: unknown) => (el === pre
     ? { lineHeight: '18px', paddingTop: '8px', paddingBottom: '8px' }
-    : { paddingBottom: '8px', scrollMarginBottom: '0px' })) as unknown as typeof getComputedStyle;
+    : { paddingBottom: '8px', scrollMarginBottom: '0px', maxHeight: cardMax })) as unknown as typeof getComputedStyle;
   try {
     settleFileBox();
     assert.equal(box.style.maxHeight, '160px', 'tall See change sibling leaves a readable 160px file box instead of 0px');
     boxTop = 128;
     settleFileBox();
     assert.equal(box.style.maxHeight, '392px', 'without a tall sibling, file box uses the room available in #notices-card');
+    // The card as tall as its notices so far (it grows to the window less 120px): the box has the room up to that cap.
+    cardBottom = 248;
+    cardMax = '699px';
+    settleFileBox();
+    assert.equal(box.style.maxHeight, '611px', 'a short card leaves the box the room up to its own cap, not 160px');
   } finally {
     doc.querySelector = prevQuery;
     globalThis.getComputedStyle = prevStyle;

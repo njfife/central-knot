@@ -226,7 +226,7 @@ export interface DesktopApi {
   onUpdatesChanged(callback: (view: UpdateView) => void): void;
   /** `choice`: which overwritten edit to put back, for an event with several. */
   restore(eventId: string, home: string, choice?: string): Promise<ApplyResult>;
-  /** Batch Undo of one kind in one pass: Settings' added line (`added`) or Use the latest (`chosen`), or (`putBack`) its Restore (everything.ts undoAdded). */
+  /** Batch Undo of one kind in one pass: a taken-in notice's, on Settings or in the notices card (`added`), or Use the latest's (`chosen`), or (`putBack`) its Restore (everything.ts undoAdded). */
   undoAdded(kind: 'skills' | 'mcp' | 'agents', eventIds: string[], home: string, putBack: boolean, mode?: BatchUndo): Promise<UndoneAdded>;
   /** Each tool's own instruction file (INS-01). */
   instructions(readId?: number): Promise<InstructionFile[] | null>;

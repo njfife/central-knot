@@ -28318,6 +28318,22 @@ async function libraryToolbarFlow() {
     same('at 860 the card’s taken-in notice offers Undo all 14 beside History and a file mark after each name, pointing nowhere else, with nothing cut off',
       [await a.text(`${taken} [id^="notice-undo-"]`), await a.exists(`${taken} [id^="notice-history-"]`), (await a.all(`${taken} .band-name-mark .row-file-btn`)).length, /History can undo/.test(await a.text(taken) ?? ''), await a.run(CUT_OFF)],
       ['Undo all 14', true, 14, false, []]);
+    // At 860 no mark is parted from its name's last word; and a long name of several words (the DOM namesMarked draws for it:
+    // its words before the last, then its last word, mark and punctuation unbroken; set here, measured and put back before any
+    // redraw) wraps at its spaces, its mark after its last word and inside the card.
+    same('at 860 every mark stays on its name’s line, and a long multiword name wraps with its mark kept inside the card', await a.run(`(() => {
+      const rects = node => { const range = document.createRange(); range.selectNodeContents(node); return [...range.getClientRects()]; };
+      const beside = span => { const name = rects(span.firstChild).at(-1), mark = span.querySelector('.row-file-btn').getBoundingClientRect(); return Math.abs(mark.top + mark.height / 2 - (name.top + name.height / 2)) < 8 && mark.left >= name.right - 1; };
+      const spans = [...document.querySelectorAll('${taken} .band-name-mark')], each = spans.every(beside);
+      const span = spans[0], word = span.firstChild, was = word.textContent, head = document.createTextNode('quarterly incident review summary for the leadership team and every on call ');
+      span.before(head);
+      word.textContent = 'rotation';
+      const lines = new Set(rects(head).map(rect => Math.round(rect.top))).size, mark = span.querySelector('.row-file-btn').getBoundingClientRect();
+      const out = [each, lines > 1, beside(span), mark.right <= span.closest('.notice-text').getBoundingClientRect().right + 1];
+      head.remove();
+      word.textContent = was;
+      return out;
+    })()`), [true, true, true, true]);
     await a.shot('notices-taken-in-860-light');
     await closeNotices(a);
   });
@@ -28329,6 +28345,12 @@ async function libraryToolbarFlow() {
   await a.settle();
   same('at 1316 workflow-03’s mark opens its file under the notice, in the card, with nothing cut off',
     [await a.run(`/Run workflow 3\\./.test(document.querySelector('${taken}.file-anchored .file-open-box')?.textContent ?? '')`), await a.run(CUT_OFF)], [true, []]);
+  same('at 1316 its file shows whole, set in from the notice’s mark as See change is, and Undo all 14 sits under the words, not under the mark', await a.run(`(() => {
+    const p = document.querySelector('${taken}.file-anchored'), pre = p.querySelector('.file-open-box pre.content'), box = p.getBoundingClientRect();
+    const text = p.querySelector('.notice-text').getBoundingClientRect().left, undo = p.querySelector('[id^="notice-undo-"]').getBoundingClientRect().left;
+    const file = p.querySelector('.details-file-only').getBoundingClientRect();
+    return [pre.scrollHeight <= pre.clientHeight + 1, Math.abs(undo - text) <= 2, Math.round(file.left - box.left), Math.round(box.right - file.right)];
+  })()`), [true, true, 22, 26]);
   await a.shot('notices-taken-in-file-1316-dark');
   await a.press('Escape');
   await a.settle();

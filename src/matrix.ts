@@ -1865,7 +1865,7 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
  * Synchronize everything's notice for one pass (types.ts TakenInNotice): in the header, how many it took in and where it
  * found them; in the notices card (`whole`), the names it still holds (historyactions.ts addedUndo), each with its file mark
  * (its panel under the notice), and its own Undo of those a batch Undo takes back once History is read (app.ts historyReadFor).
- * `refused`: what that Undo did while the notice stays (it left some), said in its sentence's place.
+ * `refused`: what that Undo did while the notice stays (it left some), said under its words with its Restore (outcomeBand).
  */
 function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, refused?: Outcome) {
   const home = state.home, once = notice.once ?? (!!home && !home.syncOn), say = libraryPages[notice.of].say, occ = `notice-${notice.history}`;
@@ -1875,12 +1875,12 @@ function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, r
   const open = noticeFiles.view.openFile, opened = open?.occurrenceId === occ ? rows.find(row => row && idOf(row) === open.id) : undefined;
   const undo = offer && historyReadFor(offer.named.map(each => each.id)) && offer.takes.size && !whyReadOnly(home!) ? button({ variant: 'outline', size: 'small', label: offer.label,
     id: `notice-undo-${notice.history}`, disabled: !!acting(), attrs: { title: offer.title }, onclick: (event: Event) => actOn(event, notice, () => undoAdded(notice.of, offer.takes)) }) : null;
-  const [glyph, tone] = !refused ? ['plus', 'tone-success'] as const : refused.warn ? ['triangle-alert', 'tone-warning'] as const : ['check', 'tone-success'] as const;
-  const text = refused ? refused.text : offer ? namesMarked(say.takenInParts(offer.words), at => rows[at] && fileButton(noticeFiles, rows[at], occ), 'span.band-name-mark') : say.takenInWords(notice, { lead: false, names: false });
-  return h(`p.sync-notice${opened ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, glyph, tone), noticeKind(t, notice),
-    h('span.notice-text', {}, once && !refused ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`)),
+  const text = offer ? namesMarked(say.takenInParts(offer.words), at => rows[at] && fileButton(noticeFiles, rows[at], occ), 'span.band-name-mark') : say.takenInWords(notice, { lead: false, names: false });
+  return h(`p.sync-notice${opened ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
+    h('span.notice-text', {}, once ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`)),
     whole ? h('span.notice-actions', {}, undo, smallAction('History', `notice-history-${notice.history}`, () => showPage('history'))) : opensCard(),
     closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id: `notice-dismiss-${notice.history}`, label: 'Dismiss this notice of what Synchronize everything took in', title: 'Dismiss', look: '.notice-dismiss' }),
+    refused ? h('div.notice-done', {}, outcomeBand(refused)) : null,
     opened ? filePanel(noticeFiles, opened, open!, true) : null);
 }
 

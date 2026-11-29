@@ -606,7 +606,7 @@ export function everythingAction(event: HistoryEvent, history: HistoryEvent[], a
 // ---------- Settings' added lines, and their own Undo (everything.ts undoAdded) ----------
 
 /**
- * What a taken-in notice names now, as Settings' added line says it: each item no entry has undone since (`named`: its name, key,
+ * What a taken-in notice names now, as Settings' added line and the notices card say it: each item no entry has undone since (`named`: its name, key,
  * History entry id, and that entry once History is read; none where History has pruned it, whose name stays), and its words
  * (`words`, for libraryrow.ts takenInParts: those names, where their take-ins found them, what they changed in a tool's settings).
  */

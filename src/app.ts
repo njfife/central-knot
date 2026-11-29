@@ -1431,9 +1431,10 @@ export function choiceUndoAct(choices: BulkChoices): Outcome['act'] | undefined 
 }
 
 /**
- * Settings' added line's own Undo of these take-ins of one kind (`names`: as the line said them), or (`putBack`) its band's
- * Restore of the deletions it made; said in Settings' band. A line goes once every item it names is undone; a press that ends
- * once he has left Settings says nothing.
+ * A taken-in notice's own Undo of these take-ins of one kind (`names`: as it said them), on Settings' added line or in the
+ * notices card, or (`putBack`) its result's Restore of the deletions it made; said in Settings' band, or in the card in its
+ * notice's place (matrix.ts noticeLines). A notice goes once every item it names is undone; a press that ends once he has left
+ * the page says nothing.
  */
 export const undoAdded = (kind: PageKind, names: Map<string, string>, putBack = false) => undoBatch([{ kind, names }], putBack, 'added');
 
