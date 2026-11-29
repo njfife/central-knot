@@ -12841,13 +12841,10 @@ fs.writeFileSync(record, JSON.stringify(now));
   // so its Off above left that copy where it is, and its On now finds it there: pluginstatus.ts cantUninstall.)
   const failNow = ['plug-04', 'plug-05', 'plug-17'];
   for (const name of failNow) writeFileSync(join(home, `fail-${name}`), '');
-  // 80 px clears sticky .ov-head (min-height 48 px with tool labels, 40 px icon-only) while keeping plug-17 in view; wait for the four switches to rest, enabled and uncovered.
-  await putAt(list, '[data-plugin="plug-04"]', 80);
-  const four = ['plug-04', 'plug-05', 'plug-17', 'plug-10'];
-  await a.run(`(async () => {
+  const waitVisible = names => a.run(`(async () => {
     let prev = '';
     for (let end = performance.now() + 1000; performance.now() < end; await new Promise(r => requestAnimationFrame(r))) {
-      const boxes = ${JSON.stringify(four)}.map(name => {
+      const boxes = ${JSON.stringify(names)}.map(name => {
         const sw = document.querySelector(\`#pswitch-0-\${name}\`), b = sw?.getBoundingClientRect();
         const at = b && document.elementFromPoint(Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2));
         return sw && !sw.disabled && sw.getAttribute('aria-disabled') !== 'true' && at && sw.contains(at) ? [b.left, b.top, b.width, b.height].map(Math.round) : null;
@@ -12875,19 +12872,28 @@ fs.writeFileSync(record, JSON.stringify(now));
       hasFocus: document.hasFocus(),
     };
   })()`);
-  const fourPoints = [];
-  for (const name of four) fourPoints.push([name, await middleOf(`#pswitch-0-${name}`)]);
-  // Another group's window can take the focus mid-press, ending a press with nothing clicked; confirm each row's note in order so the sentence keeps the expected order.
+  const four = ['plug-04', 'plug-05', 'plug-17', 'plug-10'];
   const seen = {};
-  for (const [name, point] of fourPoints) {
-    for (let tries = 0; tries < 5; tries++) {
-      const at = tries ? await middleOf(`#pswitch-0-${name}`) : point;
-      await clickAt(at);
-      await wait(150);
-      if (await a.exists(`[data-plugin="${name}"] .plugin-click`)) break;
-      if (tries === 4) seen[name] = await pressSeen(name, at);
+  // Another group's window can take the focus mid-press, ending a press with nothing clicked; confirm each row's note in order so the sentence keeps the expected order.
+  const pressGroup = async names => {
+    await waitVisible(names);
+    const groupPoints = [];
+    for (const name of names) groupPoints.push([name, await middleOf(`#pswitch-0-${name}`)]);
+    for (const [name, point] of groupPoints) {
+      for (let tries = 0; tries < 5; tries++) {
+        const at = tries ? await middleOf(`#pswitch-0-${name}`) : point;
+        await clickAt(at);
+        await wait(150);
+        if (await a.exists(`[data-plugin="${name}"] .plugin-click`)) break;
+        if (tries === 4) seen[name] = await pressSeen(name, at);
+      }
     }
-  }
+  };
+  // 80 px clears sticky .ov-head (48 px with tool labels, 40 px icon-only) for plug-04..-10; then scroll plug-17 cleanly into view within the same run.
+  await putAt(list, '[data-plugin="plug-04"]', 80);
+  await pressGroup(['plug-04', 'plug-05', 'plug-10']);
+  await putAt(list, '[data-plugin="plug-17"]', 300);
+  await pressGroup(['plug-17']);
   for (let tries = 0; tries < 150 && await a.exists('.plugin-click:not([data-click="ended"])'); tries++) await wait(100);
   await done();
   for (const name of failNow) rmSync(join(home, `fail-${name}`));
