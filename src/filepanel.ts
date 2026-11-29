@@ -186,7 +186,7 @@ const readDefinition = (key: string, hash: string): Promise<PanelRead | null> =>
 const readStored = (of: PageKind, key: string, hash: string, file: string): Promise<PanelRead | null> => (of === 'agents' ? readDefinition(key, hash)
   : of === 'mcp' ? window.centralKnot.serverStored(key, hash) : window.centralKnot.skillVersionFile(key, hash, file));
 /** A repo row's copy: the repo's at its commit (`file` '': the one it opens first), or this computer's base.md with its folder, none while missing (hash ''). */
-const readRepo = (target: RepoTarget, file: string): Promise<PanelRead | null> => (target.at !== 'here' ? window.centralKnot.repoFile(target.at, target.key, file || undefined)
+const readRepo = (target: RepoTarget, file: string): Promise<PanelRead | null> => (target.at !== 'here' ? window.centralKnot.repoItemFile(target.at, target.key, file || undefined)
   : window.centralKnot.instructionBase().then(base => (base?.hash ? { files: [fileName(base.path)], text: base.text, directory: base.path.slice(0, -fileName(base.path).length - 1) } : null)));
 const keptWho = (tool: HarnessId | readonly HarnessId[]) => (typeof tool === 'string' ? toolName(tool) : andList(tool.map(toolName)));
 /**

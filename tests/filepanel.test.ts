@@ -39,7 +39,7 @@ const { dispatch } = installDom({
   }),
   skillPluginFile: async (spec: { plugin: string; from: string }) => ({ files: ['SKILL.md'], directory: `/plugins/${spec.from}/${spec.plugin}`, text: `${spec.plugin} skill in ${spec.from}.` }),
   // The Git repo's copy at a commit (only review and docs are in it), and this computer's base instructions (baseText).
-  repoFile: async (commit: string, key: string, file?: string) => (key === 'review' ? { files: ['SKILL.md', 'notes.md'], text: file === 'notes.md' ? 'the repo’s notes' : `review at ${commit.slice(0, 7)}` }
+  repoItemFile: async (commit: string, key: string, file?: string) => (key === 'review' ? { files: ['SKILL.md', 'notes.md'], text: file === 'notes.md' ? 'the repo’s notes' : `review at ${commit.slice(0, 7)}` }
     : key === 'mcp:docs' ? { files: ['docs.json'], text: '{ "command": "repo-docs" }' } : null),
   instructionBase: async () => ({ path: '/home/.central-knot/instructions/base.md', text: baseText ?? '', hash: baseText === undefined ? '' : 'b1', tools: [], versions: [], drafters: [] }),
   pluginItemTexts: async (plugin: string, _market: string, kind: string, name: string) => (name === 'missing' ? []

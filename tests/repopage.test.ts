@@ -8,8 +8,8 @@ import type { ConnectedRepoView, FileRead, HomeView, RepoChange, RepoView } from
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
-const api: { repo: (check?: boolean) => Promise<RepoView | null>; repoFile: (commit: string, key: string, file?: string) => Promise<FileRead | null>; instructionBase: () => Promise<unknown> } = {
-  repo: async () => null, repoFile: async () => null, instructionBase: async () => null,
+const api: { repo: (check?: boolean) => Promise<RepoView | null>; repoItemFile: (commit: string, key: string, file?: string) => Promise<FileRead | null>; instructionBase: () => Promise<unknown> } = {
+  repo: async () => null, repoItemFile: async () => null, instructionBase: async () => null,
 };
 const { announcement } = installDom(api as unknown as Record<string, unknown>, { byId: id => findById(rendered, id) ?? null });
 
@@ -92,7 +92,7 @@ const marked = (id: string) => (side(id)?.querySelectorAll('.repo-row') ?? []).m
 test('every row has a mark: where the copy that differs is this computer’s, it opens that copy (the Library’s, or the base instructions here); else the repo’s own, at the commit the page shows', async () => {
   libraryHome();
   const asked: unknown[][] = [];
-  api.repoFile = async (...args) => { asked.push(['repo', ...args]); return { files: ['GitHub.json'], text: '{ "command": "in the repo" }' }; };
+  api.repoItemFile = async (...args) => { asked.push(['repo', ...args]); return { files: ['GitHub.json'], text: '{ "command": "in the repo" }' }; };
   api.instructionBase = async () => { asked.push(['here']); return { path: '/home/.central-knot/instructions/base.md', text: 'Be brief.\n', hash: 'b1' }; };
   const view = connected({
     // Coming in: the repo deleted review (this computer's copy differs); the repo's GitHub, helper and base instructions are the repo's copies.
@@ -130,7 +130,7 @@ test('every row has a mark: where the copy that differs is this computer’s, it
 test('a file open on the page is let go on Disconnect: connecting again shows the same rows with none open, and a read still out then never reopens it', async () => {
   libraryHome();
   let finish: ((read: FileRead) => void) | undefined;
-  api.repoFile = () => new Promise(resolve => { finish = resolve; });
+  api.repoItemFile = () => new Promise(resolve => { finish = resolve; });
   const view = connected({ outgoing: [change({ key: 'mcp:GitHub', kind: 'mcp', name: 'GitHub', change: 'changed' })], incoming: [change({ key: 'notes', name: 'notes', change: 'added' })], latest: commit(SHA), pushBlocked: PULL_FIRST });
   const disconnectThenConnect = () => {
     repo.view = { connected: false, access: { allowed: true, reason: '' } };
