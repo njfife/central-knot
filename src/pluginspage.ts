@@ -1,26 +1,28 @@
 // Plugins (titled on screen as words.ts pageNames says; `plugins` in the code): browse marketplaces, and turn each plugin on
 // or off with its one switch (pluginrecord.ts).
 // The list of marketplaces sits at the left; the chosen one shows its plugins or its README, and a plugin opens its own page
-// (pluginpage.ts). A switch's click waits its turn in the page's list (pluginstate.ts turnPlugin), its row saying how it stands;
-// Update, Update all and the switches under a plugin's Skills act at once (pluginstate.ts applyPluginOps). Each tool's
-// mark only says what it has.
+// (pluginpage.ts). Each row's `<N> parts ›` disclosure button (`partsDisclosure`, `detailPartsOf`) expands a full-width sibling
+// panel row (`partsRow`) directly beneath it using shared part rendering (`pluginfiles.ts`) and a bubble-phase Escape listener
+// that closes an open part file first, then the fold, restoring focus. A switch's click waits its turn in the page's list
+// (pluginstate.ts turnPlugin), its row saying how it stands; Update, Update all and the switches under a plugin's Skills act at
+// once (pluginstate.ts applyPluginOps). Each tool's mark only says what it has.
 import { acting, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
 import { noToolsState } from './pages.ts';
-import { afterLayout, button, closeButton, emptyState, h, icon, infoMark, rereadBand, whyOff, withToolCount } from './dom.ts';
+import { button, closeButton, emptyState, h, icon, infoCardId, infoMark, rereadBand, scrollIntoBox, whyOff, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
+import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
 import { pluginPage } from './pluginpage.ts';
 import { clickNote, dotted, libraryLink, markOf, pluginSwitch, pluginTitle, readme, markCell, updateButton, updateOps, versionNote } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, NO_LONGER_OFFERED, blocked, categoriesOf, copyStale, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, versionToCompare, whyNotCarried, type ToolMark } from './pluginstatus.ts';
-import { ACTIVITIES, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, lastLines, market, openLink, overRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, undoLabel, undoLast, undoOps } from './pluginstate.ts';
+import { FIND_FROM, NO_LONGER_OFFERED, blocked, categoriesOf, copyStale, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, versionToCompare, whyNotCarried, type ToolMark } from './pluginstatus.ts';
+import { ACTIVITIES, activeFold, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, lastLines, market, openLink, overRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, togglePluginFold, undoLabel, undoLast, undoOps, type PluginFold } from './pluginstate.ts';
 import { takesPlugins } from './presence.ts';
 import { listResult, problemLines, profileSpan, reloadChips, reloadLines, wholeToggle } from './matrix.ts';
-import type { ReloadAdvice } from './reload.ts';
-import { componentsFrom } from './pluginoutcomes.ts';
+import { hookEventLabel } from './pluginoutcomes.ts';
 import { pluginUpdateNotes } from './pluginupdateview.ts';
-import type { HarnessId, MarketplaceView, PluginView, PluginsView } from './types.ts';
-import { andList, notAllThrough, orList, pageNames, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
+import type { HarnessId, MarketplaceView, PluginDetail, PluginView, PluginsView } from './types.ts';
+import { andList, notAllThrough, orList, pageNames, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
 
 /** The add box: open with no marketplaces yet, otherwise one "Add marketplace" button that opens it. */
 function addBox(first: boolean) {
@@ -30,21 +32,18 @@ function addBox(first: boolean) {
   }
   // One add at a time: Enter while one is being read does nothing (the box is disabled then too).
   const add = () => { if (!acting() && market.draftSource.trim()) void addMarketplace(market.draftSource.trim()); };
-  const input = h('input.market-add-input', { id: 'marketplace-source', type: 'text', disabled: !!acting(), ...whyOff(acting()), placeholder: 'owner/repo, Git URL or folder', 'aria-label': 'Marketplace to add', spellcheck: 'false', value: market.draftSource,
+  const input = h('input.market-add-input', { id: 'marketplace-source', type: 'text', disabled: !!acting(), ...whyOff(acting()), placeholder: 'owner/repo, Git URL or folder', 'aria-label': 'Marketplace to add', 'aria-describedby': infoCardId('market-add-sources-info'), spellcheck: 'false', value: market.draftSource,
     oninput: (event: Event) => { market.draftSource = (event.target as HTMLInputElement).value; const go = document.getElementById('add-marketplace') as HTMLButtonElement | null; if (go) go.disabled = !!acting() || !market.draftSource.trim(); },
-    onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter') add(); if (event.key === 'Escape' && !first) { market.addOpen = false; rerender(); } } });
+    onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter') add(); if (event.key === 'Escape' && !first) { event.preventDefault(); market.addOpen = false; rerender(); } } });
   const close = first ? null : closeButton(() => { market.addOpen = false; market.draftSource = ''; rerender(); }, { id: 'close-add-marketplace', label: 'Close' });
+  const sourcesInfo = infoMark('market-add-sources-info', 'Other links', `Any other link, to a folder of skills, agents or MCP servers, or to one plugin, goes on ${pageNames.sources}.`);
   return h(`div.market-add.market-add-open${first ? '.market-add-first' : ''}`, {},
     h('div.market-add-head', {}, h('label.market-add-label', { for: 'marketplace-source' }, 'Add a marketplace'), close),
-    input,
+    h('div.market-add-field', { 'data-info-block': true }, input, sourcesInfo),
     h('div.market-add-actions', {},
       button({ variant: 'primary', size: 'small', label: 'Add', id: 'add-marketplace', disabled: acting() || !market.draftSource.trim(), onclick: add }),
       button({ variant: 'outline', size: 'small', icon: 'folder-plus', label: 'Folder…', name: 'Choose a marketplace folder', id: 'pick-marketplace-folder', disabled: acting(), onclick: () => void pickMarketplaceFolder().then(folder => { if (folder) void addMarketplace(folder); }) })));
 }
-
-/** Under the open add box: a link that is no marketplace goes on Sources. */
-const toSources = () => h('p.market-add-note', {}, `Any other link, to a folder of skills, agents or MCP servers, or to one plugin, goes on `,
-  button({ variant: 'link', size: 'micro', label: pageNames.sources, id: 'market-add-to-sources', onclick: () => showPage('sources') }), '.');
 
 /**
  * Marketplaces offered without being looked for (suggested.ts): each named with the tools here it is the default of, an
@@ -63,10 +62,13 @@ function suggestions(view: PluginsView, first = false) {
   };
   return h(`div.market-suggested${first ? '.market-suggested-first' : ''}`, { role: 'group', 'aria-label': 'Suggested marketplaces' },
     h('h3.market-suggested-title', {}, 'Suggested'),
-    h('ul', {}, offers.map(offer => h('li.market-suggestion', { title: `${offer.source}. Adding it lists its plugins here and installs nothing.` },
-      h('span.market-suggestion-text', {}, h('span.market-suggestion-name', {}, offer.name), h('span.market-suggestion-meta', {}, `For ${andList(offer.tools.map(tool => names[tool]))}`)),
-      button({ variant: 'outline', size: 'small', label: 'Add', name: `Add ${offer.name}`, id: `suggested-add-${id(offer.source)}`, disabled: acting(), onclick: () => void addMarketplace(offer.source) }),
-      no(offer)))));
+    h('ul', {}, offers.map(offer => {
+      const forTools = `For ${andList(offer.tools.map(tool => names[tool]))}`;
+      return h('li.market-suggestion', { title: `${forTools}. ${offer.source}. Adding it lists its plugins here and installs nothing.` },
+        h('span.market-suggestion-text', {}, h('span.market-suggestion-name', {}, offer.name), h('span.market-suggestion-meta', {}, forTools)),
+        button({ variant: 'outline', size: 'small', label: 'Add', name: `Add ${offer.name}`, id: `suggested-add-${id(offer.source)}`, disabled: acting(), onclick: () => void addMarketplace(offer.source) }),
+        no(offer));
+    })));
 }
 
 /** The picture a bundled build gave its marketplace, drawn small before its name; nothing for any other marketplace. */
@@ -81,21 +83,161 @@ function marketList(view: PluginsView, shown: MarketplaceView) {
       h('span.market-item-name', {}, marketLogo(entry), marketTitle(entry)), h('span.market-item-meta', {}, meta)));
   };
   return h('nav.market-list', { id: 'market-list', 'aria-label': 'Marketplaces' },
-    h('h2.market-list-title', {}, 'Marketplaces'), h('ul', {}, view.marketplaces.map(item)), suggestions(view), addBox(false), market.addOpen ? toSources() : null);
+    h('h2.market-list-title', {}, 'Marketplaces'), h('ul', {}, view.marketplaces.map(item)), suggestions(view), addBox(false));
 }
 
-/** One row per plugin: its switch, what it is and holds, and each tool's mark. The row opens the plugin's page. */
-function pluginRow(view: PluginsView, entry: MarketplaceView, marketIndex: number, plugin: PluginView) {
-  // A plugin kept elsewhere says what it holds once its files have been read; while reading, that; else where it lives.
+interface DetailParts {
+  files: { kind: NamedFileKind; parts: FilePart[] }[];
+  mcp: FilePart[];
+  count: number;
+  summary: string;
+}
+
+/** Collects a plugin's loaded readable file groups, MCP entries, exact part count and hover summary. */
+function detailPartsOf(detail: PluginDetail, offered: string | undefined): DetailParts {
+  const files = NAMED_FILE_KINDS.map(kind => ({ kind, parts: filePartsOf(kind, detail, offered) }));
+  const mcp = mcpPartsOf(detail, offered);
+  const nouns: Record<NamedFileKind, string> = { skills: 'skill', commands: 'command', agents: 'agent', instructions: 'instruction file' };
+  const count = files.reduce((sum, group) => sum + group.parts.length, 0) + mcp.length + detail.hooks.length + detail.lspServers.length + (detail.bin ? 1 : 0);
+  const unreadHooks = detail.hooksUnread ?? [];
+  const summary = [
+    ...files.map(({ kind, parts }) => parts.length && plural(parts.length, nouns[kind])),
+    detail.hooks.length && plural(detail.hooks.length, 'hook'),
+    unreadHooks.length && `${andList(unreadHooks)} couldn’t be read`,
+    mcp.length && plural(mcp.length, 'MCP server'),
+    detail.lspServers.length && plural(detail.lspServers.length, 'language server'),
+    detail.bin && 'a bin/ folder',
+  ].filter(Boolean).join(' · ');
+  return { files, mcp, count, summary };
+}
+
+/**
+ * Label and tooltip for a plugin row's inline parts disclosure, or null when nothing can be inspected:
+ * an unpackaged bundled plugin with no installed copy, or a current completed read with zero parts and no read failures.
+ */
+function partsDisclosure(
+  plugin: PluginView,
+  detail: PluginDetail | null | undefined,
+  parsed: DetailParts | undefined,
+  currentRead: boolean,
+  left: string | undefined,
+  hasInstalled: boolean,
+): { label: string; title: string } | null {
+  if (left && !hasInstalled) return null;
+  if (detail && parsed) {
+    const unreadHooks = detail.hooksUnread ?? [];
+    if (parsed.count) return { label: plural(parsed.count, 'part'), title: parsed.summary };
+    if (detail.problem || unreadHooks.length) {
+      return { label: 'Parts', title: detail.problem || `${andList(unreadHooks)} couldn’t be read` };
+    }
+    // Only a current completed read may suppress disclosure as confirmed-empty; a stale previous read falls through.
+    if (currentRead) return null;
+  }
+  const c = plugin.components;
+  const known = c ? c.skills + c.commands + c.agents + c.mcp + (c.bin ? 1 : 0) : 0;
+  return c && !c.hooks && known > 0
+    ? { label: plural(known, 'part'), title: summaryOf(c) }
+    : { label: 'Parts', title: (c && summaryOf(c)) || 'Show parts' };
+}
+
+/** Keeps an opened part item or short fold row inside `#plugins-scroll` below the sticky table header without jumping past its own top. */
+function scrollFoldTarget(target: Element | null | undefined, foldRow = false): void {
+  const box = target?.closest('.scroll');
+  if (!target || !box) return;
+  const head = box.querySelector('.plugin-table .ov-head')?.getBoundingClientRect().height ?? 0;
+  const view = box.getBoundingClientRect();
+  const top = view.top + head;
+  const rect = target.getBoundingClientRect();
+  if (foldRow && rect.height + 24 > view.bottom - top) {
+    if (rect.top < top || rect.top > view.bottom - 100) scrollIntoBox(target.previousElementSibling ?? target, 'start', head + 8);
+    return;
+  }
+  if (rect.top < top || rect.height + 24 > view.bottom - top) scrollIntoBox(target, 'start', head + 12);
+  else if (rect.bottom > view.bottom) scrollIntoBox(target, 'nearest');
+}
+
+/** Full-width sibling row directly below a plugin row when its parts fold is expanded. */
+function partsRow(
+  view: PluginsView,
+  entry: MarketplaceView,
+  marketIndex: number,
+  plugin: PluginView,
+  detail: PluginDetail | null | undefined,
+  parsed: DetailParts | undefined,
+  panelId: string,
+  left: string | undefined,
+) {
+  const read = market.details.get(pluginKey(entry.source, plugin.name));
+  const unreadHooks = detail?.hooksUnread ?? [];
+  const loading = detail === undefined || (!!read?.reading && !read.quiet && (!detail || !!detail.problem || (!parsed?.count && !unreadHooks.length)));
+  const noteGroup = (title: string, text: string) => h('div.plugin-group', {}, h('h4', {}, title), h('p.plugin-group-note', {}, text));
+  let body: (HTMLElement | null)[];
+  if (loading) {
+    body = [h('p.plugin-muted', {}, 'Loading…')];
+  } else if (!detail || !parsed) {
+    const reason = left ? `Its files aren’t in ${entry.bundled!.app}, and no installed copy could be read.`
+      : plugin.gone ? 'The marketplace no longer has its files, and no tool’s copy could be read.' : 'Its files couldn’t be read.';
+    body = [h('p.plugin-muted.plugin-fold-error', { role: 'status' }, reason)];
+  } else {
+    const fold = market.fold;
+    const prefix = `pfold-${marketIndex}-${plugin.name}`;
+    const idFor = partIds(prefix);
+    if (fold?.partKey) {
+      const stillThere = parsed.files.some(({ kind, parts }) => parts.some(part => `${kind}\u0000${part.key}` === fold.partKey))
+        || parsed.mcp.some(part => `mcp\u0000${part.key}` === fold.partKey);
+      if (!stillThere) {
+        fold.partKey = undefined;
+        fold.partToggleId = undefined;
+      }
+    }
+    const fileState: FileGroupState = {
+      infoPrefix: prefix,
+      isOpen: (kind, rawKey) => fold?.partKey === `${kind}\u0000${rawKey}`,
+      toggle: (kind, rawKey, id) => {
+        if (!market.fold) return;
+        const pk = `${kind}\u0000${rawKey}`;
+        const opening = market.fold.partKey !== pk;
+        market.fold.partKey = opening ? pk : undefined;
+        market.fold.partToggleId = opening ? id : undefined;
+        rerender();
+        if (opening) requestAnimationFrame(() => scrollFoldTarget(document.getElementById(id)?.closest('li')));
+      },
+    };
+    body = [
+      detail.problem ? h('p.plugin-muted.plugin-fold-error', { role: 'status' }, detail.problem) : null,
+      ...parsed.files.map(({ kind, parts }) => fileGroup(idFor, kind, parts, detail.offered, fileState)),
+      fileGroup(idFor, 'mcp', parsed.mcp, detail.offered, fileState),
+      detail.hooks.length || unreadHooks.length
+        ? h('div.plugin-group', {},
+          h('h4', {}, detail.hooks.length ? `Hooks (${detail.hooks.length})` : 'Hooks'),
+          detail.hooks.length ? h('p.plugin-group-note', {}, sentence([...new Set(detail.hooks.map(hook => hookEventLabel(hook)))].join(', '))) : null,
+          unreadHooks.length ? h('p.plugin-group-note.plugin-fold-error', { role: 'status' }, `Couldn’t read ${andList(unreadHooks)}.`) : null)
+        : null,
+      detail.lspServers.length ? noteGroup(`Language servers (${detail.lspServers.length})`, detail.lspServers.join(', ')) : null,
+      detail.bin ? noteGroup('Programs', 'bin/') : null,
+    ];
+  }
+  return h('div.plugin-fold-row', { role: 'row', id: panelId, 'data-plugin-fold': plugin.name },
+    h('div.plugin-fold-cell', { role: 'cell', 'aria-colspan': String(view.tools.length + 3) }, body));
+}
+
+/** One row per plugin: its switch, what it is and holds, and each tool's mark. The row opens the plugin's page; its parts button expands a sibling panel row below it. */
+function pluginRow(view: PluginsView, entry: MarketplaceView, marketIndex: number, plugin: PluginView, fold?: PluginFold): (HTMLElement | null)[] {
   const key = pluginKey(entry.source, plugin.name);
   const detail = shownDetail(key);
   const reading = market.details.get(key);
-  const readContents = detail === undefined && reading?.reading && !reading.quiet ? 'Reading what it holds…' : detail?.offered ? summaryOf(componentsFrom(detail)) : '';
   const offered = offeredVersion(plugin, detail);
   // A plugin a bundled build doesn't carry says so here, where its boxes can't be chosen; About has the reason.
   // (One it no longer offers, kept for the tools that have it, has the No longer offered mark beside its name instead.)
   const left = entry.bundled?.kept?.includes(plugin.name) ? undefined : whyNotCarried(entry, plugin.name);
-  const holds = left ? '' : plugin.components ? summaryOf(plugin.components) : readContents || (plugin.from ? `From ${plugin.from.label}` : '');
+  const hasInstalled = view.tools.some(tool => installed(entry, plugin.name, tool)) || Object.keys(detail?.installed ?? {}).length > 0;
+  const parsed = detail ? detailPartsOf(detail, offered) : undefined;
+  const disclosure = partsDisclosure(plugin, detail, parsed, hasCurrentDetail(key), left, hasInstalled);
+  if (!disclosure && fold?.pluginKey === key) market.fold = undefined;
+  const foldOpen = !!disclosure && market.fold?.pluginKey === key;
+  const toggleId = `pparts-${marketIndex}-${plugin.name}`;
+  const panelId = `pparts-panel-${marketIndex}-${plugin.name}`;
+  const remoteFrom = left || plugin.components || detail?.offered ? '' : detail === undefined && reading?.reading && !reading.quiet ? 'Reading what it holds…' : plugin.from ? `From ${plugin.from.label}` : '';
   // A tool on another version than the marketplace offers is named on the row, so it shows without opening the plugin.
   const compareTo = versionToCompare(plugin, detail);
   const others = otherVersions(view, entry, plugin.name, compareTo);
@@ -107,7 +249,19 @@ function pluginRow(view: PluginsView, entry: MarketplaceView, marketIndex: numbe
   const gone = noLongerOffered(entry, plugin);
   // The standing "No longer offered" sentence sits behind its mark's tooltip on the list rather than taking a row line.
   const about = gone && plugin.description === NO_LONGER_OFFERED ? undefined : plugin.description;
-  return h('div.ov-row.plugin-row', { role: 'row', 'data-plugin': plugin.name, onclick: open },
+  const partsBtn = disclosure ? h('button.plugin-row-parts', {
+    type: 'button',
+    id: toggleId,
+    'aria-expanded': String(foldOpen),
+    'aria-controls': panelId,
+    title: disclosure.title,
+    onclick: (event: Event) => {
+      event.stopPropagation();
+      togglePluginFold(entry.source, plugin.name, toggleId);
+      if (market.fold?.pluginKey === key) requestAnimationFrame(() => scrollFoldTarget(document.getElementById(panelId), true));
+    },
+  }, disclosure.label, icon('chevron-right', 12, 'plugin-parts-chevron')) : null;
+  const row = h(`div.ov-row.plugin-row${foldOpen ? '.plugin-row-expanded' : ''}`, { role: 'row', 'data-plugin': plugin.name, onclick: open },
     h('div.ov-managed.plugin-row-switch', { role: 'cell' }, pluginSwitch(view, entry, plugin, `pswitch-${marketIndex}-${plugin.name}`)),
     h('div.ov-name.plugin-row-name', { role: 'cell' },
       h('button.plugin-row-open', { type: 'button', id: `popen-${marketIndex}-${plugin.name}`, 'aria-label': `Open ${pluginTitle(plugin)}`, onclick: (event: Event) => { event.stopPropagation(); open(); } },
@@ -120,12 +274,13 @@ function pluginRow(view: PluginsView, entry: MarketplaceView, marketIndex: numbe
             gone ? h('span.plugin-chip.plugin-chip-gone', { title: NO_LONGER_OFFERED }, 'No longer offered') : null,
             plugin.category && !market.nav.category ? h('span.plugin-chip', {}, plugin.category) : null)
           : null),
-      // The description (inline when 1–2 lines so counts sit beside its end, clamped to 2 lines when longer) and what it holds / Library link;
+      // The description (clamped to 2 lines) above the row's left-aligned parts/Library action strip;
       // while a click note stands in their place, the line stays hidden in the same grid cell so a click never changes the row's height.
       (() => {
-        const meta = holds || left || library
+        const meta = partsBtn || remoteFrom || left || library
           ? h('span.plugin-row-meta', {},
-            holds ? h('span.plugin-row-holds', { title: holds }, holds) : null,
+            partsBtn,
+            remoteFrom ? h('span.plugin-row-holds', { title: remoteFrom }, remoteFrom) : null,
             // The link sits beside the words: a long app name wraps cleanly, never clipping the link.
             left ? h('span.plugin-row-left', {}, h('span.plugin-row-holds', { title: `Can’t be installed from ${entry.bundled!.app}` }, `Can’t be installed from ${entry.bundled!.app}`), h('span.plugin-row-sep', { 'aria-hidden': 'true' }, '·'),
               h('button.text-action', { type: 'button', id: `pleft-${marketIndex}-${plugin.name}`, onclick: (event: Event) => { event.stopPropagation(); browse({ tab: 'about' }); } }, 'see why')) : null,
@@ -143,7 +298,28 @@ function pluginRow(view: PluginsView, entry: MarketplaceView, marketIndex: numbe
         updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`, { row: true }) : null) : null),
     view.tools.map(tool => markCell(view, entry, plugin, tool, marketIndex, compareTo)),
     h('div.ov-cell.plugin-row-go', { role: 'cell', 'aria-hidden': 'true' }, icon('chevron-right', 14, 'tone-faint')));
+  return [row, foldOpen ? partsRow(view, entry, marketIndex, plugin, detail, parsed, panelId, left) : null];
 }
+
+// Bubble-phase Escape (after renderer.ts capture-phase info/header cards and handled inputs): close part file first, then fold, restoring focus.
+if (typeof document !== 'undefined') document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  const t = event.target as (HTMLElement & { tag?: string; type?: string; value?: string }) | null;
+  const tag = t?.tagName?.toLowerCase() ?? t?.tag;
+  if (t && ((tag === 'input' && (t.type === 'text' || (t.type === 'search' && !!t.value))) || tag === 'textarea' || tag === 'select' || t.isContentEditable)) return;
+  const fold = activeFold();
+  if (!fold) return;
+  const focusId = fold.partKey ? fold.partToggleId : fold.toggleId;
+  event.preventDefault();
+  if (fold.partKey) {
+    fold.partKey = undefined;
+    fold.partToggleId = undefined;
+  } else {
+    market.fold = undefined;
+  }
+  rerender();
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+});
 
 function findBox(entry: MarketplaceView) {
   return h('input.market-find', { id: 'plugin-find', type: 'search', placeholder: `Find in ${plural(entry.plugins.length, 'plugin')}`, 'aria-label': 'Find plugins', value: market.nav.find,
@@ -168,18 +344,9 @@ function filters(entry: MarketplaceView): HTMLElement | null {
 const EVERY_TOOL_CARD = 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. Open a row for one tool.';
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
 
-/** Clamp descriptions over two lines while leaving 1–2 line descriptions inline so counts sit beside their last line. */
-afterLayout(() => {
-  for (const about of document.querySelectorAll<HTMLElement>('.plugin-table .plugin-row-about')) {
-    about.classList.remove('clamped');
-    const range = document.createRange();
-    range.selectNodeContents(about);
-    if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 4))).size > 2) about.classList.add('clamped');
-  }
-});
-
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
   const shown = shownPlugins(entry);
+  const fold = activeFold(entry);
   // One hint line per tool that can't take this marketplace, in the words its boxes use (pluginstatus.blocked).
   // A tool that takes no plugins at all (Pi) explains itself in its own boxes and the key: it is no hint here.
   const pluginColumns = view.tools.filter(tool => takesPlugins(tool));
@@ -213,7 +380,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     view.switchProblem ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, view.switchProblem)) : null,
     updateAll,
     shown.length
-      ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.map(plugin => pluginRow(view, entry, marketIndex, plugin))), view.tools.length)
+      ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold))), view.tools.length)
       : h('p.market-empty', {}, entry.plugins.length ? 'No plugin matches.' : entry.problem ? '' : 'This marketplace lists no plugins.'),
     shown.length ? legend(view, entry) : null,
   ];
@@ -511,12 +678,14 @@ export function pluginsPage() {
     button({ variant: 'outline', label: 'See Harnesses', id: 'plugins-no-tools', onclick: () => showPage('harnesses') })));
   const shown = current();
   // With no marketplaces, adding one is the only thing to do: its box sits in the middle of the page, with examples.
-  const empty = emptyState('puzzle', 'No marketplaces yet', 'A marketplace is a Git repository or folder that lists plugins. Adding one installs nothing.',
+  const addedIn = view.tools.filter(takesPlugins);
+  const emptyTitle = addedIn.length
+    ? ['No marketplaces yet', infoMark('market-empty-info', 'No marketplaces yet', `Marketplaces you added in ${orList(addedIn.map(tool => names[tool]))} show up here by themselves.`)]
+    : 'No marketplaces yet';
+  const empty = emptyState('puzzle', emptyTitle, 'A marketplace is a Git repository or folder that lists plugins. Adding one installs nothing.',
     h('div.market-empty-add', {},
       addBox(true),
-      toSources(),
-      suggestions(view, true),
-      h('p.empty-aside', {}, `Marketplaces you added in ${orList(view.tools.filter(takesPlugins).map(tool => names[tool]))} show up here by themselves.`)));
+      suggestions(view, true)));
   const open = shown && openPlugin(shown.entry);
   return h('div.page.plugins-page', {},
     h('div.bands', {},
