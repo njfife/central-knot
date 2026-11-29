@@ -1074,8 +1074,9 @@ function revealUnderRow(id: string) {
   });
 }
 /**
- * A table as a file panel's place (filepanel.ts FilePlace): a row's own file mark closes an open copy question and opens the
- * file alone; a card's mark (`occurrenceId`) keeps the question open and reveals the panel under its cards.
+ * A table as a file panel's place (filepanel.ts FilePlace): opening a file here closes any open notice file (`clearNoticeFile`);
+ * a row's own file mark closes an open copy question and opens the file alone; a card's mark (`occurrenceId`) keeps the question
+ * open and reveals the panel under its cards.
  */
 const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'reveal'> => ({
   opening: (id, occurrenceId) => {
@@ -1405,12 +1406,14 @@ export function listResult(): HTMLElement[] {
   const done = outcomeBand(undefined, foldProfile), several = new Set([...kept.map(each => each.kind), ...(done ? state.outcome?.kinds ?? [] : [])]).size > 1;
   // The background's lines wait while a result or a click's problem line is on show, and come back with the next read after it.
   const background = !table || done || kept.length ? [] : backgroundProblems();
-  // A tool's refusal is said in parts (problemLines): its kind where several, the item's name, then its tool and what failed. A
-  // removal Automatic sync keeps trying is said as its own, so it never reads as a click's result come back.
+  // A tool's refusal is said in parts (problemLines): its kind where several, the item's name, then its tool and what failed—
+  // except a lone partial Off refusal (`namesShortfall`), whose item and tool line 1 already names. A removal Automatic sync keeps
+  // trying is said as its own, so it never reads as a click's result come back.
+  const singleOff = !!done && !!state.outcome?.namesShortfall && !background.length && kept.length === 1 && !(state.outcome.reasons?.length) && state.outcome.items?.length === 1;
   const refusal = (problem: DestinationResult, kind?: PageKind): Child[] => [several && kind ? `${kindNouns[kind].title}: ` : '', h('strong.item-name', {}, problem.item), `${problem.harness ? ` (${names[problem.harness]})` : ''}: ${problem.message}`];
   const said = ({ problem, retried }: (typeof background)[number]): Child[] => (retried
     ? [`Automatic sync still couldn’t remove ${names[problem.harness!]}’s copy of `, h('strong.item-name', {}, problem.item), '. Central Knot will try again.'] : refusal(problem));
-  const lines: (Child[] | string)[] = [...background.map(said), ...kept.map(({ kind, problem }) => refusal(problem, kind)),
+  const lines: (Child[] | string)[] = [...background.map(said), ...kept.map(({ kind, problem }) => (singleOff ? problem.message : refusal(problem, kind))),
     ...(done ? state.outcome?.reasons ?? [] : []).map(reason => (typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]]))];
   // With no result above them, their × closes them and the click's result they belong to.
   const close = () => { for (const { problem } of background) state.dismissed.add(problemKey(problem)); closeResult(); };
@@ -1810,8 +1813,8 @@ function libraryNotice(lib: LibraryPage, notice: ItemNotice | PluginItemNotice, 
   return ['trash-2', 'tone-muted', text, on];
 }
 
-/** What leads a notice: in the card its mark; in the header's lines, its compact accessible accent mark naming it as an automatic change. */
-const noticeLead = (whole: boolean, glyph: IconName, tone: string) => (whole ? icon(glyph, 14, tone) : h('span.notice-source', { role: 'img', title: 'Automatic change', 'aria-label': 'Automatic change' }, icon(glyph, 14)));
+/** What leads a notice: in the card its own outcome mark; in the header's lines, the accent sync mark naming it as an automatic change. */
+const noticeLead = (whole: boolean, glyph: IconName, tone: string) => (whole ? icon(glyph, 14, tone) : h('span.notice-source', { role: 'img', title: 'Automatic change', 'aria-label': 'Automatic change' }, icon('refresh-cw', 14)));
 /** In the header's lines, where the card has a notice's actions: the chevron of the card the line opens. */
 const opensCard = () => icon('chevron-down', 14, 'notice-opens');
 
@@ -2437,14 +2440,13 @@ function turnOff(t: Table, skill: ItemRow, seen: boolean): Click {
   // "No tool has it" only where none does: a tool whose plugin switch can't be written still has it.
   // A tool's own copy, which Off leaves alone (library.ts), is still there too: said as its mark says it.
   const own = ownCopies(skill, itemOf(skill), tools());
-  const said = (notIn: HarnessId[]) => {
+  const said: Click['said'] = (notIn, _wrote, _recorded, brief = false) => {
     const now = rowByKey(skill.kind, skill.key);
     const ways = now ? [...stillReadWords([{ name, row: now }], tools()), ...switchedOffWords(now, tools())] : [];
-    const refused = [...notIn, ...plugins.leftIn];
-    const still = stillIn(skill, itemOf(skill), refused, tools());
-    return lib.say.said.off(name, still, tools(), leftOutTools(), own, ways, refused.length > 0) + pluginSaid(notIn);
+    const still = stillIn(skill, itemOf(skill), [...notIn, ...plugins.leftIn], tools());
+    return lib.say.said.off(name, still, tools(), leftOutTools(), own, ways, brief) + pluginSaid(notIn);
   };
-  return { ...mainClick(t, skill, false, [{ ...rowClicks.off(skill, itemOf(skill)), seenOn: seen }], plugins, said, plugins.left, focusOn(t, skill)), partialOff: true };
+  return { ...mainClick(t, skill, false, [{ ...rowClicks.off(skill, itemOf(skill)), seenOn: seen }], plugins, said, plugins.left, focusOn(t, skill)), offClick: true };
 }
 
 /** Every tool that can have it: where it is on once it is on everywhere. */
@@ -2499,7 +2501,7 @@ const rowItems = (row: PluginRow): PluginItemAt[] => pluginTools(row).flatMap(to
  * said as a problem. Its words are worked out on the table it was clicked on (`t`), wherever the page is once it has run; its
  * kind, name and key are its row's.
  */
-function mainClick(t: Table, row: ItemRow | PluginRow, on: boolean, changes: Change[], plugins: ReturnType<typeof turnEvery>, said: (notIn: HarnessId[]) => string, also?: string[], focus?: () => string, note?: (done: PluginDone[]) => string): Click {
+function mainClick(t: Table, row: ItemRow | PluginRow, on: boolean, changes: Change[], plugins: ReturnType<typeof turnEvery>, said: Click['said'], also?: string[], focus?: () => string, note?: (done: PluginDone[]) => string): Click {
   const along = plugins.turned.map(item => alongWords(item, plugins.ops)).filter(Boolean).join(' ') || undefined, kind = kindOf(row), name = nameOf(row);
   const pluginsOnly = !changes.length, undone = pluginsOnly ? undoneWords(name, on, toolsPhrase(plugins.turned.map(item => item.tool), toolsFor(t, kind))) : undefined;
   return { kind, items: [name], rows: [rowKey(row)], changes, said, also, focus, pluginsOnly, plugins: plugins.ops.length || pluginsOnly ? { ops: plugins.ops, said: along, ...(note ? { note } : {}) } : undefined, undone };

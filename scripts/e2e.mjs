@@ -22338,14 +22338,14 @@ async function headerResultFlow() {
   same('every skill of the run back on', await a.run(`${JSON.stringify(names.slice(0, 6).map(switchOf))}.map(selector => document.querySelector(selector).getAttribute('aria-checked'))`), Array(6).fill('true'));
   await dismiss();
 
-  // One click with a long unbroken name, Claude Code's folder read-only, at 860×600: single partial Off drops the generic prefix and keeps-it tail, draws one warning icon, and its reason keeps the name first while what failed gives way.
+  // One click with a long unbroken name, Claude Code's folder read-only, at 860×600: single partial Off drops the generic prefix, keeps-it tail, and repeated item+tool prefix on line 2, drawing one warning icon.
   await dismiss();
   chmodSync(claude, 0o555);
   await a.click(switchOf(unbroken));
   await done();
-  same('one partial Off refusal, its name long and unbroken: concise line 1, single warning icon, reason keeps name first',
-    [await a.text(sentence), await a.run(`document.querySelectorAll('#header .header-result .tone-warning').length`), await reasonShows('indiaquarterly')],
-    [`${unbroken} is off, but still in Claude Code.`, 1, true]);
+  same('one partial Off refusal, its name long and unbroken: concise line 1, single warning icon, clean reason without repeated prefix',
+    [await a.text(sentence), await a.run(`document.querySelectorAll('#header .header-result .tone-warning').length`), await a.text('#header .problem-text')],
+    [`${unbroken} is off, but still in Claude Code.`, 1, 'Could not remove Claude Code’s copy yet. Central Knot will try again.']);
   await pictures('one-click-long-name', [860, 600]);
   await pressOn('#problems-show-all');
   same('opened, every word of it can be read: the long name wraps', await hidden(), []);
@@ -27988,10 +27988,11 @@ async function libraryToolbarFlow() {
       const lead = document.querySelector('#header .header-notice .notice-source');
       if (!el || !lead) return null;
       const text = el.textContent.replace(/ · .*$/, '');
-      return { text, leadText: lead.textContent.trim(), leadTitle: lead.title, leadAria: lead.getAttribute('aria-label'), hasName: /workflow-/.test(text), hasSource: text.includes('from Claude Code.'), fitH: el.scrollHeight <= el.clientHeight, fitW: el.scrollWidth <= el.clientWidth };
+      const leadSync = !!lead.querySelector('svg')?.innerHTML.includes('M21 3v5h-5');
+      return { text, leadText: lead.textContent.trim(), leadTitle: lead.title, leadAria: lead.getAttribute('aria-label'), leadSync, hasName: /workflow-/.test(text), hasSource: text.includes('from Claude Code.'), fitH: el.scrollHeight <= el.clientHeight, fitW: el.scrollWidth <= el.clientWidth };
     })()`);
-    same('header taken-in notice gives count with compact icon lead, names none, and fits uncut at 860×560 with sidebar open',
-      foldedNotice, { text: 'Added 14 skills from Claude Code.', leadText: '', leadTitle: 'Automatic change', leadAria: 'Automatic change', hasName: false, hasSource: true, fitH: true, fitW: true });
+    same('header taken-in notice gives count with compact sync icon lead, names none, and fits uncut at 860×560 with sidebar open',
+      foldedNotice, { text: 'Added 14 skills from Claude Code.', leadText: '', leadTitle: 'Automatic change', leadAria: 'Automatic change', leadSync: true, hasName: false, hasSource: true, fitH: true, fitW: true });
   });
   await openNotices(a);
   const cardNoticeText = await a.text('#notices-card .sync-notice[data-kind="taken-in"] .notice-text');
@@ -28329,40 +28330,39 @@ async function libraryToolbarFlow() {
         return {
           l1: l1?.textContent ?? null,
           warns: document.querySelectorAll('#header .header-result .tone-warning').length,
-          l2Starts: (l2?.textContent ?? '').startsWith('workflow-02 (Claude Code): '),
+          l2: l2?.textContent ?? null,
           showAllHidden: !!more?.hidden,
         };
       })()`);
-      same('failed Turn off at 1316 shows concise line 1, single warning icon, item+tool on line 2, and hides Show all when uncut',
-        failed1316, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2Starts: true, showAllHidden: true });
+      same('failed Turn off at 1316 shows concise line 1, single warning icon, clean reason without repeated prefix on line 2, and hides Show all when uncut',
+        failed1316, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', showAllHidden: true });
       same('busiest 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
     await withSidebarOpen(a, 860, 528, async () => {
       b860 = await measureBar();
       const failedAt860 = await a.run(`(() => {
-        const l1 = document.querySelector('#header [data-outcome] .band-text');
-        const name = document.querySelector('#header .problem-text .item-name'), rest = document.querySelector('#header .problem-text .problem-rest');
-        if (!l1 || !name || !rest) return null;
+        const l1 = document.querySelector('#header [data-outcome] .band-text'), l2 = document.querySelector('#header .problem-text');
+        if (!l1 || !l2) return null;
         return {
           l1: l1.textContent,
           warns: document.querySelectorAll('#header .header-result .tone-warning').length,
-          name: name.textContent,
-          nameWhole: name.scrollWidth <= name.clientWidth + 1,
-          toolInRest: rest.textContent.startsWith(' (Claude Code):'),
-          restEllipsis: getComputedStyle(rest).textOverflow === 'ellipsis',
-          restCut: rest.scrollWidth > rest.clientWidth + 1,
+          l2: l2.textContent,
+          noRepeatPrefix: !l2.textContent.includes('workflow-02 (Claude Code):'),
+          l2Ellipsis: getComputedStyle(l2).textOverflow === 'ellipsis',
           titleHidden: document.querySelector('.page-title')?.offsetWidth === 0,
         };
       })()`);
-      same('failed switch at 860 keeps concise line 1, single warning, workflow-02 + tool on line 2, and hides title with sidebar open',
-        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, name: 'workflow-02', nameWhole: true, toolInRest: true, restEllipsis: true, restCut: true, titleHidden: true });
-      await a.click('#problems-show-all');
-      const wholeProblem = await a.run(`(() => {
-        const text = document.querySelector('#result-whole .problem-text');
-        return { shown: !!text, includes: !!text?.textContent?.includes('workflow-02 (Claude Code): Could not remove'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
-      })()`);
-      same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
-      await a.click('#problems-show-all');
+      same('failed switch at 860 keeps concise line 1, single warning, clean reason on line 2 without repeated prefix, and hides title with sidebar open',
+        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', noRepeatPrefix: true, l2Ellipsis: true, titleHidden: true });
+      if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
+        await a.click('#problems-show-all');
+        const wholeProblem = await a.run(`(() => {
+          const text = document.querySelector('#result-whole .problem-text');
+          return { shown: !!text, includes: !!text?.textContent?.includes('Could not remove Claude Code’s copy yet.'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
+        })()`);
+        same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
+        await a.click('#problems-show-all');
+      }
       same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
     // Library keeps its .page-title on the default 860×560 rail with a header result/notice.

@@ -543,9 +543,10 @@ export interface Click {
   items: string[];
   /**
    * What was done, as the result's sentence ("notes is on in all 3 tools"); as a function, given the tools where the click's
-   * write failed or was held, so it never claims those, the tools it wrote, and the History events the click recorded.
+   * write failed or was held, so it never claims those, the tools it wrote, the History events the click recorded, and whether
+   * carryOut decided line 1 already names the shortfall (`namesShortfall`).
    */
-  said: string | ((notIn: HarnessId[], wrote: HarnessId[], recorded?: HistoryEvent[]) => string);
+  said: string | ((notIn: HarnessId[], wrote: HarnessId[], recorded?: HistoryEvent[], namesShortfall?: boolean) => string);
   /** Said as its reasons, a problem line each: what the click left as it is in each tool, and why ("Still on in Codex: its settings file can’t be read."). */
   also?: string[];
   /**
@@ -572,8 +573,8 @@ export interface Click {
   undone?: string;
   /** On Undo of this single-tool click, say History's own sentence rather than "Undone: X is as before." (matrix.ts flipInHarness, for a plugin page's Use the plugin's). */
   undoSentence?: boolean;
-  /** Single-item Off click whose `said` names the tools it is still in on a refusal, so notDoneFirst adds no generic prefix. */
-  partialOff?: boolean;
+  /** Single-item Off click: carryOut decides once whether its shortfall is already named on line 1 (`namesShortfall`). */
+  offClick?: boolean;
 }
 
 /** Each kind's own: how its changes are sent, and where its last result is kept. Its items are itemrow.ts kindSource's. */
@@ -669,7 +670,8 @@ async function carryOut(click: Click, page: Page): Promise<Done> {
   const settings = [...new Set(ours.flatMap(entry => (entry.settingsChanged ? [entry.settingsChanged] : [])))];
   const recorded = made.length && (!click.undoing || typeof click.said === 'function')
     ? (await api().history()).events.filter(event => made.includes(event.id)) : [];
-  const said = [typeof click.said === 'string' ? click.said : click.said(notClaimed, wrote, recorded), ...settings].join(' ');
+  const namesShortfall = !!click.offClick && !refusal && (notClaimed.length > 0 || !!click.also?.length);
+  const said = [typeof click.said === 'string' ? click.said : click.said(notClaimed, wrote, recorded, namesShortfall), ...settings].join(' ');
   const choose = differs ? ` ${copiesDiffer(click.items)}` : '';
   const along = plugged && !switchProblems(plugged).length ? click.plugins?.said : undefined;
   const text = done || !refusal ? [said, along].filter(Boolean).join(' ') + choose : refusal.message;
@@ -678,7 +680,6 @@ async function carryOut(click: Click, page: Page): Promise<Done> {
   const warned = failed || !!plugged?.failed.length || !!plugged?.stopped;
   const own = click.changes.length ? reloadsFor(result.reloads, new Set(click.changes.map(change => change.key))) : result.reloads;
   const reloads = [...own, ...(plugged ? pluginReloads(plugged.done) : [])];
-  const namesShortfall = !!click.partialOff && !refusal && (notClaimed.length > 0 || !!click.also?.length);
   return { kept, did: done, reloads, refused: done || !refusal ? undefined : refusal.message, changed, undo, along, focus: click.focus?.(),
     outcome: withReloads({ page, items: click.items, rows: click.rows, warn: warned || !!click.also?.length || !!refusal, ...(namesShortfall ? { namesShortfall: true } : {}), band: true, fade: click.undoing && !warned,
       text, reasons: [...(done && refusal ? [refusal.message] : []), ...switchReasons(plugged, click.also)], plugins: [...new Set([...back.map(op => op.plugin), ...turns.map(turn => turn.plugin)])], act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: () => void undoClick({ rows: changed, focus: click.focus, regroups: click.regroups, sentence: click.undoSentence }, [undo]) } }, reloads) };
@@ -1567,7 +1568,7 @@ export interface Outcome {
   reasons?: Reason[];
   /** Something was left undone: a warning icon, not a tick. */
   warn?: boolean;
-  /** The sentence already says where the click fell short (`<item> is off, but still in <Tool>.`), so notDoneFirst adds no generic prefix. */
+  /** The sentence already names where a single Off click fell short (`<item> is off, but still in <Tool>.`): notDoneFirst adds no generic prefix, and matrix.ts listResult omits the repeated item/tool prefix on a lone refused problem. */
   namesShortfall?: boolean;
   note?: string;
   /** The names it says, for its words alone (bold in its band), each with its kind where another kind's has its name (words.ts rowNames): `rows` is whose it is. */

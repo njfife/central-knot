@@ -6,6 +6,7 @@ import { newItem, type LibraryItem } from '../src/library.ts';
 import { pin, type RowOrder } from '../src/itemrow.ts';
 import { reloadAdvice } from '../src/reload.ts';
 import type { Outcome } from '../src/app.ts';
+import { icons } from '../src/icons.ts';
 import { pluginLink } from '../src/sourcelink.ts';
 import type { HarnessId, HomeView, ItemNotice, LibraryFacts, ToolCopy } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
@@ -28,6 +29,7 @@ await import('../src/settingspage.ts');
 const { drawPage, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
+const { settleFileBox } = await import('../src/filepanel.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
 const { selecting, startSelecting, stopSelecting } = await import('../src/selection.ts');
 const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
@@ -1282,20 +1284,34 @@ test('A taken-in notice gives only a count in the header line and lists every na
   state.shownWhole = undefined;
 });
 
-test('listResult and pluginsResult draw only one warning icon when line 1 already warns, keeping one when problemBand stands alone', () => {
+test('listResult and pluginsResult draw only one warning icon when line 1 already warns, and omit item+tool on line 2 only for a lone partial Off refusal', () => {
   installFiveToolFixture();
   const prevPage = app.page, prevOutcome = app.outcome, prevSkillsRes = app.skillsResult, prevRun = market.lastRun, prevProb = market.problem;
   try {
     app.page = 'library';
     app.libraryKind = 'all';
     app.libraryView = 'list';
-    app.outcome = { page: 'library', items: ['alpha'], rows: [{ kind: 'skills', key: 'alpha' }], warn: true, band: true, text: 'alpha is off, but still in Claude Code.' };
-    app.skillsResult = { results: [{ item: 'alpha', harness: 'claude-cli', outcome: 'failed', message: 'Could not remove Claude Code’s copy yet.' }], writes: 0, reloads: [] };
-    const withWarn = listResult() as unknown as FakeNode[];
-    assert.equal(withWarn.flatMap(node => findAll(node, el => el.classList.contains('tone-warning'))).length, 1);
+    const failClaude = { item: 'alpha', harness: 'claude-cli' as const, outcome: 'failed' as const, message: 'Could not remove Claude Code’s copy yet.' };
+    const failCopilot = { item: 'alpha', harness: 'copilot-cli' as const, outcome: 'failed' as const, message: 'Could not remove Copilot CLI’s copy yet.' };
+    app.outcome = { page: 'library', items: ['alpha'], rows: [{ kind: 'skills', key: 'alpha' }], warn: true, namesShortfall: true, band: true, text: 'alpha is off, but still in Claude Code.' };
+    app.skillsResult = { results: [failClaude], writes: 0, reloads: [] };
+    const singleOff = listResult() as unknown as FakeNode[];
+    assert.equal(singleOff.flatMap(node => findAll(node, el => el.classList.contains('tone-warning'))).length, 1);
+    assert.equal(textOf(findNode(singleOff[1], el => el.classList.contains('problem-text'))), 'Could not remove Claude Code’s copy yet.');
+    // Two refused tools on the same Off click keep item (Tool): on line 2.
+    app.skillsResult = { results: [failClaude, failCopilot], writes: 0, reloads: [] };
+    const multiTool = listResult() as unknown as FakeNode[];
+    assert.equal(textOf(findNode(multiTool[1], el => el.classList.contains('problem-text'))), 'alpha (Claude Code): Could not remove Claude Code’s copy yet.');
+    // An On failure (no namesShortfall) keeps item (Tool): on line 2.
+    app.outcome = { page: 'library', items: ['alpha'], rows: [{ kind: 'skills', key: 'alpha' }], warn: true, band: true, text: 'Didn’t go through in every tool: alpha is on.' };
+    app.skillsResult = { results: [failClaude], writes: 0, reloads: [] };
+    const onFail = listResult() as unknown as FakeNode[];
+    assert.equal(textOf(findNode(onFail[1], el => el.classList.contains('problem-text'))), 'alpha (Claude Code): Could not remove Claude Code’s copy yet.');
+    // Standalone problem band keeps both its warning icon and item (Tool): prefix.
     app.outcome = undefined;
     const alone = listResult() as unknown as FakeNode[];
     assert.equal(alone.flatMap(node => findAll(node, el => el.classList.contains('tone-warning'))).length, 1);
+    assert.equal(textOf(findNode(alone[0], el => el.classList.contains('problem-text'))), 'alpha (Claude Code): Could not remove Claude Code’s copy yet.');
     app.page = 'plugins';
     const failStep = { source: 'm', marketName: 'team', plugin: 'bad', tool: 'claude-cli' as const, action: 'install' as const, report: { tool: 'claude-cli' as const, outcome: 'failed' as const, changed: false, message: 'failed', runs: [] } };
     market.lastRun = { done: [failStep], undo: false, home: app.home!.home, place: 'plugins' };
@@ -1311,7 +1327,7 @@ test('listResult and pluginsResult draw only one warning icon when line 1 alread
   }
 });
 
-test('folded header notices share an accessible icon-only lead and syncNotice opens its occurrence-safe file inside Notices', async () => {
+test('folded header notices share the sync icon lead and syncNotice opens its occurrence-safe file inside Notices', async () => {
   const alpha = { ...makeItem('alpha', true), hash: 'h-alpha' };
   const home = makeFiveToolHome([makeFact('alpha', { on: true, copies: { 'claude-cli': makeCopy('alpha') } })], { alpha });
   home.home = '/notice-file-unit';
@@ -1326,6 +1342,7 @@ test('folded header notices share an accessible icon-only lead and syncNotice op
   const foldedEdit = headerNotices(false);
   const lead = findNode(foldedEdit?.lines, el => el.classList.contains('notice-source'));
   assert.deepEqual([textOf(lead), lead?.attrs.title, lead?.attrs['aria-label']], ['', 'Automatic change', 'Automatic change']);
+  assert.ok(findNode(lead, el => el.tag === 'svg')?.attrs['data-svg']?.includes(icons['refresh-cw']), 'folded syncNotice lead uses refresh-cw sync glyph');
   const mark = findById(foldedEdit?.lines, 'file-skills-alpha-notice-ev-alpha-l3');
   assert.ok(mark, 'folded syncNotice draws occurrence-specific file mark');
   mark!.click();
@@ -1334,12 +1351,57 @@ test('folded header notices share an accessible icon-only lead and syncNotice op
   assert.equal(opened?.card, true, 'pressing folded notice file mark opens Notices card');
   assert.ok(findNode(opened?.lines, el => el.classList.contains('file-open-box')), 'file panel opens inside Notices card');
   assert.match(textOf(findNode(opened?.lines, el => el.classList.contains('file-open-box'))), /alpha stored h-alpha SKILL\.md/);
-  // Closing the card or changing segment clears the notice file cleanly.
+  // Closing the card clears the notice file cleanly.
   state.shownWhole = undefined;
   assert.equal(findNode(headerNotices(false)?.lines, el => el.classList.contains('file-open-box')), undefined);
+  // Changing the Library segment while the card is open also clears the notice file cleanly.
+  findById(headerNotices(false)?.lines, 'file-skills-alpha-notice-ev-alpha-l3')!.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(findNode(headerNotices(false)?.lines, el => el.classList.contains('file-open-box')));
+  openKind('skills');
+  assert.equal(findNode(headerNotices(false)?.lines, el => el.classList.contains('file-open-box')), undefined);
+  openKind('all');
   home.skills.notices = [{ kind: 'taken-in', items: ['alpha'], keys: ['alpha'], from: ['claude-cli'], history: 'ev-take-l3-2', histories: ['h-alpha'] }];
   const foldedTaken = headerNotices(false);
   const takenLead = findNode(foldedTaken?.lines, el => el.classList.contains('notice-source'));
   assert.deepEqual([textOf(takenLead), takenLead?.attrs.title, takenLead?.attrs['aria-label']], ['', 'Automatic change', 'Automatic change']);
+  assert.ok(findNode(takenLead, el => el.tag === 'svg')?.attrs['data-svg']?.includes(icons['refresh-cw']), 'folded takenInNotice lead uses refresh-cw sync glyph');
   assert.equal(findNode(foldedTaken?.lines, el => el.classList.contains('row-file-btn')), undefined, 'takenInNotice has no file mark');
+});
+
+test('settleFileBox inside #notices-card clamps to a 160px minimum when a tall See change sibling pushes the box down', () => {
+  const doc = globalThis.document as unknown as { querySelector: (sel: string) => unknown };
+  const prevQuery = doc.querySelector, prevStyle = globalThis.getComputedStyle;
+  let boxTop = 620;
+  const scroller = {
+    id: 'notices-card',
+    scrollTop: 0,
+    getBoundingClientRect: () => ({ top: 48, bottom: 528, height: 480 }),
+    querySelector: (sel: string) => (sel === '.notices-head' ? { offsetHeight: 28 } : sel === '.file-anchored' ? { getBoundingClientRect: () => ({ top: 84, bottom: 720, height: 636 }) } : null),
+  };
+  const pre = { offsetHeight: 80 };
+  const box = {
+    style: {} as Record<string, string>,
+    offsetHeight: 160,
+    clientHeight: 160,
+    scrollHeight: 160,
+    parentElement: { id: '', previousElementSibling: null },
+    closest: (sel: string) => (sel.includes('#notices-card') ? scroller : null),
+    getBoundingClientRect: () => ({ top: boxTop, bottom: boxTop + 160, height: 160 }),
+    querySelectorAll: (sel: string) => (sel === 'pre.content' ? [pre] : []),
+  };
+  doc.querySelector = (sel: string) => (sel === '.file-open-box' ? box : null);
+  globalThis.getComputedStyle = ((el: unknown) => (el === pre
+    ? { lineHeight: '18px', paddingTop: '8px', paddingBottom: '8px' }
+    : { paddingBottom: '8px', scrollMarginBottom: '0px' })) as typeof getComputedStyle;
+  try {
+    settleFileBox();
+    assert.equal(box.style.maxHeight, '160px', 'tall See change sibling leaves a readable 160px file box instead of 0px');
+    boxTop = 128;
+    settleFileBox();
+    assert.equal(box.style.maxHeight, '392px', 'without a tall sibling, file box uses the room available in #notices-card');
+  } finally {
+    doc.querySelector = prevQuery;
+    globalThis.getComputedStyle = prevStyle;
+  }
 });

@@ -9,6 +9,7 @@
 // fileButton, itemFile and nameMark, resolved before skill deduplication): it suppresses the chooser, names the item and copy in the
 // head, and closes if that copy disappears rather than falling back to another tool's. Where a panel is drawn is its caller's, a FilePlace: a table
 // (matrix.ts Table: under a closed row, or in an open row's details' place, matrix.ts openedPart; Escape there is matrix.ts's),
+// a header sync notice inside the Notices card (matrix.ts noticeFiles; closes with the card, Escape or a table file opening),
 // or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, Harnesses' Manage
 // question), in three calls: pagePlace once, for its place and its Escape; itemFile at each name, for the Library's mark there,
 // at that name's occurrence where the page names an item more than once (a name that may be of an item Central Knot deleted: `itemFile(…) ?? keptFile(…)`, its last version kept;
@@ -194,7 +195,8 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { versi
  * no tool has an entry), or a kept version's, or closes the file, refocusing its mark when asked. An agent has one file, its
  * holder's (or its definition), so `asked` is not read for it; nor for a kept agent or server (its definition).
  * The place is told as a file opens (FilePlace opening: a table closes the row's copy question unless opened at a card's occurrence) and
- * once one newly opened is read (FilePlace reveal).
+ * once one newly opened is read (FilePlace reveal). `pin` may set `pinned: true` to lock to one tool's copy with no fallback,
+ * or pass `occurrenceId` alone to scope an unpinned open file to one occurrence (such as a notice) while keeping its copy chooser.
  */
 export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refocus = false, event?: Event, draw = true, copy?: FileCopy, pin?: { pinned?: true; occurrenceId?: string }) {
   event?.stopPropagation();
@@ -473,11 +475,12 @@ export function settleFileBox(): void {
   const from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
   // A page's panel leaves its scroll margin under it (style.css: a row's height); inside the walkthrough band, also leave its
   // bottom padding plus 1px bottom border so the panel stays inside .page, capping to `under` when at least 110px remain (header,
-  // footer and a few lines) and otherwise letting .band-walk scroll.
+  // footer and a few lines) and otherwise letting .band-walk scroll. Inside #notices-card, clamp to at least 160px so a tall
+  // sibling (such as an open See change diff) scrolls the card instead of collapsing the file box.
   const end = Math.max(8, parseFloat(getComputedStyle(band ?? scroller).paddingBottom) + (custom?.padding ?? (band ? 1 : 0)))
     + (parseFloat(getComputedStyle(box.parentElement!).scrollMarginBottom) || 0);
   const room = Math.floor(sides.height - sticky - (top - from) - end), under = Math.floor(sides.bottom - top - end);
-  const limit = band && under >= 110 ? Math.min(room, under) : room;
+  const limit = band && under >= 110 ? Math.min(room, under) : inNotices ? Math.max(160, room) : room;
   const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
   const least = !pre || !text ? box.scrollHeight + box.offsetHeight - box.clientHeight
     : box.offsetHeight - pre.offsetHeight + 8 * parseFloat(text.lineHeight) + parseFloat(text.paddingTop) + parseFloat(text.paddingBottom);

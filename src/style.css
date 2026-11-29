@@ -250,6 +250,7 @@ ul { list-style: none; }
    a long name too, and Show less ends what it shows. Under 900px (780px on the Library) the page's name steps aside. */
 .header-result { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .header-result > .band, .header-result > .toolbar-result { padding: 0; border: 0; background: none; flex-wrap: nowrap; }
+/* At wide widths, align row 2's text under row 1's text when row 1 carries the warning icon; reclaim 20px below 900px. */
 @container content (width >= 900px) { .header-result > .band:not(.band-done) > .band-lines:first-child { padding-left: 20px; } }
 .header-result > .band-two > :is(.band-text, .band-actions) { flex: 0 1 auto; order: 0; padding-left: 0; }
 .header-result :is(.band-done > .band-text, .toolbar-result-text) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -330,6 +331,7 @@ ul { list-style: none; }
 .lines-whole .problem-text { display: block; white-space: normal; overflow-wrap: anywhere; }
 #header:has(.header-result, .header-notice, .notices-card) > .page-title { flex: none; }
 @container content (width < 900px) {
+  /* Trim 8px of Library header spacing under 900px so a long result still fits beside the visible Library title on the 860 rail. */
   #header[data-page="library"] { gap: 8px; padding-inline: 12px; }
   #header:not([data-page="library"]):has(.header-result, .header-notice, .notices-card) > .page-title { display: none; }
 }
