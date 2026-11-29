@@ -281,8 +281,8 @@ export function tell(outcome: Outcome | undefined, otherwise = '', options?: { c
 export const toolWays = () => waysFrom(state.home?.snapshots);
 /** A result as the status bar and screen readers say it: its sentence, reload advice, then its reasons. */
 const spoken = (outcome: Outcome) => [outcome.text, outcome.reloads ? reloadAdvice(outcome.reloads, toolWays()).text : '', ...(outcome.reasons ?? []).map(reason => (typeof reason === 'string' ? reason : reason.join('')))].filter(Boolean).join(' ');
-/** One click's own result: where it left something undone it says so first, before its name can take the header's room. */
-export const notDoneFirst = (outcome: Outcome): Outcome => (outcome.warn ? { ...outcome, text: `Didn’t go through in every tool: ${outcome.text}` } : outcome);
+/** One click's own result: where it left something undone it says so first, unless its sentence already names the shortfall (`namesShortfall`). */
+export const notDoneFirst = (outcome: Outcome): Outcome => (outcome.warn && !outcome.namesShortfall ? { ...outcome, text: `Didn’t go through in every tool: ${outcome.text}` } : outcome);
 
 /**
  * How long a result stays once the page stops acting, when it goes by itself: in a list page's header (matrix.ts resultInHeader),
@@ -572,6 +572,8 @@ export interface Click {
   undone?: string;
   /** On Undo of this single-tool click, say History's own sentence rather than "Undone: X is as before." (matrix.ts flipInHarness, for a plugin page's Use the plugin's). */
   undoSentence?: boolean;
+  /** Single-item Off click whose `said` names the tools it is still in on a refusal, so notDoneFirst adds no generic prefix. */
+  partialOff?: boolean;
 }
 
 /** Each kind's own: how its changes are sent, and where its last result is kept. Its items are itemrow.ts kindSource's. */
@@ -676,8 +678,9 @@ async function carryOut(click: Click, page: Page): Promise<Done> {
   const warned = failed || !!plugged?.failed.length || !!plugged?.stopped;
   const own = click.changes.length ? reloadsFor(result.reloads, new Set(click.changes.map(change => change.key))) : result.reloads;
   const reloads = [...own, ...(plugged ? pluginReloads(plugged.done) : [])];
+  const namesShortfall = !!click.partialOff && !refusal && (notClaimed.length > 0 || !!click.also?.length);
   return { kept, did: done, reloads, refused: done || !refusal ? undefined : refusal.message, changed, undo, along, focus: click.focus?.(),
-    outcome: withReloads({ page, items: click.items, rows: click.rows, warn: warned || !!click.also?.length || !!refusal, band: true, fade: click.undoing && !warned,
+    outcome: withReloads({ page, items: click.items, rows: click.rows, warn: warned || !!click.also?.length || !!refusal, ...(namesShortfall ? { namesShortfall: true } : {}), band: true, fade: click.undoing && !warned,
       text, reasons: [...(done && refusal ? [refusal.message] : []), ...switchReasons(plugged, click.also)], plugins: [...new Set([...back.map(op => op.plugin), ...turns.map(turn => turn.plugin)])], act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: () => void undoClick({ rows: changed, focus: click.focus, regroups: click.regroups, sentence: click.undoSentence }, [undo]) } }, reloads) };
 }
 
@@ -1564,6 +1567,8 @@ export interface Outcome {
   reasons?: Reason[];
   /** Something was left undone: a warning icon, not a tick. */
   warn?: boolean;
+  /** The sentence already says where the click fell short (`<item> is off, but still in <Tool>.`), so notDoneFirst adds no generic prefix. */
+  namesShortfall?: boolean;
   note?: string;
   /** The names it says, for its words alone (bold in its band), each with its kind where another kind's has its name (words.ts rowNames): `rows` is whose it is. */
   item?: string;

@@ -17,6 +17,7 @@ const { dispatch } = installDom({
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
   search: (text: string) => (nextSearch ? nextSearch(text) : Promise.resolve({ ready: false, home: '', rows: [] })),
   skillFoundFile: async (key: string, tool?: string) => ({ files: ['SKILL.md'], text: `${key} skill in ${tool}` }),
+  skillVersionFile: async (key: string, hash: string, file?: string) => ({ files: ['SKILL.md'], text: `${key} stored ${hash} ${file ?? 'SKILL.md'}` }),
   agentFile: async (_home: string, key: string, tool?: string) => ({ files: [tool === 'codex-cli' ? `${key}.toml` : `${key}.md`], directory: `/home/.${tool}/agents`, text: `${key} agent in ${tool}` }),
   serverEntry: async (_home: string, key: string, tool?: string) => ({ files: [tool === 'codex-cli' ? 'config.toml' : '.claude.json'], directory: '/home', holder: tool === 'codex-cli' ? 'mcp_servers' : 'mcpServers', text: `{ "server": "${key}", "tool": "${tool}" }` }),
   pluginItemTexts: async (_plugin: string, _market: string, kind: string, name: string) => [{ tool: 'claude-cli', text: kind === 'mcp' ? `{\n  "command": "${name}"\n}` : `Prompt for ${name}.` }],
@@ -1279,4 +1280,66 @@ test('A taken-in notice gives only a count in the header line and lists every na
   assert.equal(cardText.includes(piNote), true);
   assert.match(cardText, /History can undo each\.$/);
   state.shownWhole = undefined;
+});
+
+test('listResult and pluginsResult draw only one warning icon when line 1 already warns, keeping one when problemBand stands alone', () => {
+  installFiveToolFixture();
+  const prevPage = app.page, prevOutcome = app.outcome, prevSkillsRes = app.skillsResult, prevRun = market.lastRun, prevProb = market.problem;
+  try {
+    app.page = 'library';
+    app.libraryKind = 'all';
+    app.libraryView = 'list';
+    app.outcome = { page: 'library', items: ['alpha'], rows: [{ kind: 'skills', key: 'alpha' }], warn: true, band: true, text: 'alpha is off, but still in Claude Code.' };
+    app.skillsResult = { results: [{ item: 'alpha', harness: 'claude-cli', outcome: 'failed', message: 'Could not remove Claude Code’s copy yet.' }], writes: 0, reloads: [] };
+    const withWarn = listResult() as unknown as FakeNode[];
+    assert.equal(withWarn.flatMap(node => findAll(node, el => el.classList.contains('tone-warning'))).length, 1);
+    app.outcome = undefined;
+    const alone = listResult() as unknown as FakeNode[];
+    assert.equal(alone.flatMap(node => findAll(node, el => el.classList.contains('tone-warning'))).length, 1);
+    app.page = 'plugins';
+    const failStep = { source: 'm', marketName: 'team', plugin: 'bad', tool: 'claude-cli' as const, action: 'install' as const, report: { tool: 'claude-cli' as const, outcome: 'failed' as const, changed: false, message: 'failed', runs: [] } };
+    market.lastRun = { done: [failStep], undo: false, home: app.home!.home, place: 'plugins' };
+    market.problem = undefined;
+    const plugWithWarn = pluginsResult() as unknown as FakeNode[];
+    assert.equal(plugWithWarn.flatMap(node => findAll(node, el => el.classList.contains('tone-warning'))).length, 1);
+    market.lastRun = undefined;
+    market.problem = 'Marketplace unreachable.';
+    const plugAlone = pluginsResult() as unknown as FakeNode[];
+    assert.equal(plugAlone.flatMap(node => findAll(node, el => el.classList.contains('tone-warning'))).length, 1);
+  } finally {
+    app.page = prevPage; app.outcome = prevOutcome; app.skillsResult = prevSkillsRes; market.lastRun = prevRun; market.problem = prevProb;
+  }
+});
+
+test('folded header notices share an accessible icon-only lead and syncNotice opens its occurrence-safe file inside Notices', async () => {
+  const alpha = { ...makeItem('alpha', true), hash: 'h-alpha' };
+  const home = makeFiveToolHome([makeFact('alpha', { on: true, copies: { 'claude-cli': makeCopy('alpha') } })], { alpha });
+  home.home = '/notice-file-unit';
+  home.skills.notices = [
+    { kind: 'taken-in', items: ['alpha'], keys: ['alpha'], from: ['claude-cli'], history: 'ev-take-l3', histories: ['h-alpha'] },
+    { kind: 'edit', key: 'alpha', item: 'alpha', history: 'ev-alpha-l3', winner: 'claude-cli', losers: [], orderProved: true },
+  ];
+  state.home = home;
+  Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 33, shownWhole: undefined, outcome: undefined });
+  openKind('all');
+  libraryTable();
+  const foldedEdit = headerNotices(false);
+  const lead = findNode(foldedEdit?.lines, el => el.classList.contains('notice-source'));
+  assert.deepEqual([textOf(lead), lead?.attrs.title, lead?.attrs['aria-label']], ['', 'Automatic change', 'Automatic change']);
+  const mark = findById(foldedEdit?.lines, 'file-skills-alpha-notice-ev-alpha-l3');
+  assert.ok(mark, 'folded syncNotice draws occurrence-specific file mark');
+  mark!.click();
+  await new Promise(resolve => setImmediate(resolve));
+  const opened = headerNotices(false);
+  assert.equal(opened?.card, true, 'pressing folded notice file mark opens Notices card');
+  assert.ok(findNode(opened?.lines, el => el.classList.contains('file-open-box')), 'file panel opens inside Notices card');
+  assert.match(textOf(findNode(opened?.lines, el => el.classList.contains('file-open-box'))), /alpha stored h-alpha SKILL\.md/);
+  // Closing the card or changing segment clears the notice file cleanly.
+  state.shownWhole = undefined;
+  assert.equal(findNode(headerNotices(false)?.lines, el => el.classList.contains('file-open-box')), undefined);
+  home.skills.notices = [{ kind: 'taken-in', items: ['alpha'], keys: ['alpha'], from: ['claude-cli'], history: 'ev-take-l3-2', histories: ['h-alpha'] }];
+  const foldedTaken = headerNotices(false);
+  const takenLead = findNode(foldedTaken?.lines, el => el.classList.contains('notice-source'));
+  assert.deepEqual([textOf(takenLead), takenLead?.attrs.title, takenLead?.attrs['aria-label']], ['', 'Automatic change', 'Automatic change']);
+  assert.equal(findNode(foldedTaken?.lines, el => el.classList.contains('row-file-btn')), undefined, 'takenInNotice has no file mark');
 });

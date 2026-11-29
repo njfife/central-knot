@@ -1415,7 +1415,8 @@ export function listResult(): HTMLElement[] {
   if (done && !lines.length) done.querySelector('.band-text')!.after(wholeToggle(state.outcome, 0, hasAdvice));
   const chips = !whole && advice ? reloadChips(advice, of) : null;
   const profile = profileSpan(done && !whole ? state.outcome?.profileLine : undefined);
-  const problem = lines.length ? h(`div.band${chips || profile ? '.result-row2' : ''}`, { role: 'status' }, profile, icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of, hasAdvice), chips, done ? null : closeButton(close, { id: 'problems-dismiss' })) : null;
+  const warned = !!(done && state.outcome?.warn);
+  const problem = lines.length ? h(`div.band${chips || profile ? '.result-row2' : ''}`, { role: 'status' }, profile, warned ? null : icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of, hasAdvice), chips, done ? null : closeButton(close, { id: 'problems-dismiss' })) : null;
   const row2 = whole && advice ? reloadLines(advice, 'whole') : problem ? null : profile ? h('div.result-row2.result-profile-row', {}, profile, chips) : chips;
   return [done, problem, row2].filter((band): band is HTMLElement => !!band);
 }
@@ -1497,7 +1498,12 @@ const tableHomes: Partial<Record<keyof typeof views | 'notices', string>> = {};
  */
 function forgetOtherHomes(t: Table, name: keyof typeof views) {
   const now = state.home?.home, was = tableHomes[name];
-  if (tableHomes.notices !== now) { keptNotices.clear(); foldedNotices.clear(); tableHomes.notices = now; }
+  if (tableHomes.notices !== now) {
+    keptNotices.clear();
+    foldedNotices.clear();
+    clearNoticeFile();
+    tableHomes.notices = now;
+  }
   if (now === was) return;
   tableHomes[name] = now;
   // A view's first table has no other home's to forget (a link may have opened its row before it was drawn).
@@ -1634,6 +1640,29 @@ function noticesTable(): Table | undefined {
 /** The kinds whose notices the header shows: the sidebar's dot leaves them to the Notices control (renderer.ts). */
 export const noticeKindsShown = (): PageKind[] => noticesTable()?.kinds ?? [];
 
+/** The live row a single-item sync notice names, across all rows of its kind (never narrowed by Find, From or chips). */
+const noticeRow = (notice: Pick<ItemNotice | PluginItemNotice, 'item'> & Pick<Told, 'of'>) =>
+  rowsOf(notice.of).find(skill => skill.name === notice.item || skill.key === notice.item.toLowerCase());
+/** Open file inside the Notices card (filepanel.ts FilePlace): bound to its open card (`noticeFileCard`), never touching a filtered table row. */
+let noticeFileCard: NoticesCard | undefined;
+function clearNoticeFile() {
+  noticeFiles.view.openFile = undefined;
+  noticeFileCard = undefined;
+}
+const noticeFiles: FilePlace = {
+  view: {},
+  named: true,
+  opening: () => {
+    const table = useTableShown();
+    if (table?.view.openFile) table.view.openFile = undefined;
+    const t = noticesTable();
+    if (!t) return;
+    const cur = (state.shownWhole as NoticesCard | undefined)?.noticesOf === cardOf(t) ? state.shownWhole as NoticesCard : undefined;
+    noticeFileCard = cur ?? (state.shownWhole = { noticesOf: cardOf(t), upTo: arrivals.size });
+  },
+  reveal: () => requestAnimationFrame(() => document.querySelector('#notices-card .file-open-box')?.scrollIntoView({ block: 'nearest' })),
+};
+
 /**
  * The header's notices, for renderer.ts resultHere to place: the Notices control while the list keeps one, and in the header's two
  * lines either the card, while it is open, or the newest notice, while no result has them (`resultShown`). Drawn before the control,
@@ -1643,11 +1672,25 @@ export function headerNotices(resultShown: boolean): { lines?: HTMLElement; card
   const t = noticesTable();
   const card = t && (state.shownWhole as NoticesCard | undefined)?.noticesOf === cardOf(t) ? state.shownWhole as NoticesCard : undefined;
   if (!card) actedOn = undefined;
+  if (!card || noticeFileCard !== card) clearNoticeFile();
   const list = t ? visibleNotices(t, card) : [];
-  if (!t || !list.length) return undefined;
+  if (!t || !list.length) {
+    clearNoticeFile();
+    return undefined;
+  }
+  noticeFiles.tool = t.tool;
   // The names two kinds share, which a notice's words name its kind beside (kindWord).
   t.shared = sharedNames(t);
   const open = () => { state.shownWhole = { noticesOf: cardOf(t), upTo: arrivals.size }; rerender(); };
+  if (card && noticeFiles.view.openFile) {
+    const occ = noticeFiles.view.openFile.occurrenceId;
+    const shown = list.flatMap(notice => {
+      if (notice.kind === 'taken-in' || occ !== `notice-${notice.history}`) return [];
+      const row = noticeRow(notice);
+      return row ? [row] : [];
+    });
+    keepOpenFile(noticeFiles, shown);
+  }
   const lines = card ? noticesCard(t, list, card) : resultShown ? undefined : noticeLine(t, list[0]!, open);
   return { lines, card: !!card, control: noticesControl(list, !!card, open) };
 }
@@ -1760,8 +1803,8 @@ function libraryNotice(lib: LibraryPage, notice: ItemNotice | PluginItemNotice, 
   return ['trash-2', 'tone-muted', text, on];
 }
 
-/** What leads a notice: in the card its mark; in the header's lines, where a click's result is said, its mark and that it is an automatic change. */
-const noticeLead = (whole: boolean, glyph: IconName, tone: string) => (whole ? icon(glyph, 14, tone) : h('span.notice-source', {}, icon(glyph, 14), 'Automatic change:'));
+/** What leads a notice: in the card its mark; in the header's lines, its compact accessible accent mark naming it as an automatic change. */
+const noticeLead = (whole: boolean, glyph: IconName, tone: string) => (whole ? icon(glyph, 14, tone) : h('span.notice-source', { role: 'img', title: 'Automatic change', 'aria-label': 'Automatic change' }, icon(glyph, 14)));
 /** In the header's lines, where the card has a notice's actions: the chevron of the card the line opens. */
 const opensCard = () => icon('chevron-down', 14, 'notice-opens');
 
@@ -1779,8 +1822,9 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
   const look = libraryNotice(libraryPages[notice.of], notice, undo, act), action = look[3];
   const [glyph, tone, text] = refused ? ['triangle-alert', 'tone-warning', refused.text] as const : look;
   // The item's name opens its row here, so "what changed" is one click from the change itself.
-  const told = rowsOf(notice.of).find(skill => skill.name === notice.item || skill.key === notice.item.toLowerCase());
+  const told = noticeRow(notice);
   const noticeKey = notice.history;
+  const occ = `notice-${noticeKey}`;
   markSeen(notice.history);
   // The rows a notice just told about show a brief highlight: on a draw in the next 3 s.
   if (told && !firstShown.has(noticeKey)) askFlash(idOf(told), Date.now() + 3000);
@@ -1788,17 +1832,23 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
   const name = whole && told && t.view.comparing !== idOf(told)
     ? h('button.item-name.notice-name', { type: 'button', id: `notice-open-${notice.history}`, title: `Show ${notice.item}’s details`, onclick: (event: Event) => { event.stopPropagation(); if (t.tool) reveal(t, told); else showRow(told.kind, told.key); } }, notice.item)
     : h('strong.item-name', {}, notice.item);
-  const said = notice.item && text.startsWith(notice.item) ? [name, text.slice(notice.item.length)] : [text];
+  const fileMark = told && notice.item && text.startsWith(notice.item) ? fileButton(noticeFiles, told, occ) : null;
+  const rest = text.slice(notice.item.length);
+  const punct = fileMark && rest.startsWith(':') ? ':' : '';
+  const named = fileMark ? h('span.band-name-mark', {}, name, fileMark, punct) : name;
+  const said = notice.item && text.startsWith(notice.item) ? [named, rest.slice(punct.length)] : [text];
+  const fileOpen = whole && !!fileMark && !!told && noticeFiles.view.openFile?.id === idOf(told) && noticeFiles.view.openFile.occurrenceId === occ;
   // With sync off, a notice can only come from Sync now: say sync stays off, and offer to turn it on.
   const off = !!state.home && !state.home.syncOn;
   const history = !off ? smallAction('History', `notice-history-${notice.history}`, () => showPage('history')) : null;
-  return h('p.sync-notice', { 'data-kind': notice.kind }, noticeLead(whole, glyph, tone), noticeKind(t, notice),
+  return h(`p.sync-notice${fileOpen ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, glyph, tone), noticeKind(t, notice),
     h('span.notice-text', {}, !refused && offNow && notice.kind !== 'deleted-by-hand' ? 'Synced once: ' : '', ...said.map(part => typeof part === 'string' && !/\.\s/.test(part) ? part.replace(/\.$/, '') : part), '', h('span.notice-age', {}, ` · ${age(notice.history)}`)),
     whole ? h('span.notice-actions', {},
       notice.kind === 'edit' || notice.kind === 'conflict' ? seeChangeLink(notice.history, notice.of) : null,
       action, history, off ? smallAction('Turn sync on', `notice-sync-on-${notice.history}`, () => void setSync(true)) : null) : opensCard(),
     closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id: `notice-dismiss-${notice.history}`, label: `Dismiss this notice about ${notice.item}`, title: 'Dismiss', look: '.notice-dismiss' }),
-    whole && notice.history ? changePanel(notice.history) : null);
+    whole && notice.history ? changePanel(notice.history) : null,
+    fileOpen ? filePanel(noticeFiles, told!, noticeFiles.view.openFile!, true) : null);
 }
 
 /**
@@ -2383,10 +2433,11 @@ function turnOff(t: Table, skill: ItemRow, seen: boolean): Click {
   const said = (notIn: HarnessId[]) => {
     const now = rowByKey(skill.kind, skill.key);
     const ways = now ? [...stillReadWords([{ name, row: now }], tools()), ...switchedOffWords(now, tools())] : [];
-    const still = stillIn(skill, itemOf(skill), [...notIn, ...plugins.leftIn], tools());
-    return lib.say.said.off(name, still, tools(), leftOutTools(), own, ways) + pluginSaid(notIn);
+    const refused = [...notIn, ...plugins.leftIn];
+    const still = stillIn(skill, itemOf(skill), refused, tools());
+    return lib.say.said.off(name, still, tools(), leftOutTools(), own, ways, refused.length > 0) + pluginSaid(notIn);
   };
-  return mainClick(t, skill, false, [{ ...rowClicks.off(skill, itemOf(skill)), seenOn: seen }], plugins, said, plugins.left, focusOn(t, skill));
+  return { ...mainClick(t, skill, false, [{ ...rowClicks.off(skill, itemOf(skill)), seenOn: seen }], plugins, said, plugins.left, focusOn(t, skill)), partialOff: true };
 }
 
 /** Every tool that can have it: where it is on once it is on everywhere. */

@@ -247,9 +247,10 @@ ul { list-style: none; }
    sentence in two lines, or in one over its first problem line, its buttons shorter there so Undo keeps clear of the window's top.
    Shown whole (.result-whole), a card raised over the page (a lighter surface in dark), as tall as it needs and at most the window
    less 120px; past that it scrolls, its scrollbar always shown, the sentence with Undo and × held at its top; every word wraps,
-   a long name too, and Show less ends what it shows. Under 900px the page's name steps aside. */
+   a long name too, and Show less ends what it shows. Under 900px (780px on the Library) the page's name steps aside. */
 .header-result { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .header-result > .band, .header-result > .toolbar-result { padding: 0; border: 0; background: none; flex-wrap: nowrap; }
+@container content (width >= 900px) { .header-result > .band:not(.band-done) > .band-lines:first-child { padding-left: 20px; } }
 .header-result > .band-two > :is(.band-text, .band-actions) { flex: 0 1 auto; order: 0; padding-left: 0; }
 .header-result :is(.band-done > .band-text, .toolbar-result-text) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .header-result:has(.problem-line) { gap: 0; }
@@ -328,19 +329,27 @@ ul { list-style: none; }
 .band-lines.lines-whole { gap: 4px; }
 .lines-whole .problem-text { display: block; white-space: normal; overflow-wrap: anywhere; }
 #header:has(.header-result, .header-notice, .notices-card) > .page-title { flex: none; }
-@container content (width < 900px) { #header:has(.header-result, .header-notice, .notices-card) > .page-title { display: none; } }
+@container content (width < 900px) {
+  #header[data-page="library"] { gap: 8px; padding-inline: 12px; }
+  #header:not([data-page="library"]):has(.header-result, .header-notice, .notices-card) > .page-title { display: none; }
+}
+@container content (width < 780px) { #header[data-page="library"]:has(.header-result, .header-notice, .notices-card) > .page-title { display: none; } }
 /* The sync notices in the header (matrix.ts headerNotices, placed by renderer.ts resultHere). With no result there, the newest
-   in its two lines, on a faint fill of the colour of what the app does by itself (the sidebar's dot's), led by its mark and
-   "Automatic change:" in it: its sentence cut where it runs past them, the chevron of the card it opens, its × at the right. It
+   in its two lines, on a faint fill of the colour of what the app does by itself (the sidebar's dot's), led by its compact
+   automatic-change mark: its sentence cut where it runs past them, the chevron of the card it opens, its × at the right. It
    comes on a stronger fill that settles into that one in 2.4 s, once: its delay, set as it is drawn, is the time since it was first
    shown; with reduced motion, at rest at once. Notices, a button as Refresh is with its count on a fill, filled itself while a
    notice is unseen (a primary button), takes its room from the lines, never the header's height. */
 .header-notice { flex: 1 1 0; min-width: 0; display: flex; align-items: center; padding: 4px 6px 4px 8px; border-radius: 8px; font-size: 12px; line-height: 16px; cursor: pointer;
   background: color-mix(in oklab, var(--accent) 9%, var(--surface)); animation: notice-arrives 2.4s ease-out; }
+.header-notice:has(.row-file-btn) { padding-block: 3px; }
 .header-notice:hover { background: color-mix(in oklab, var(--accent) 15%, var(--surface)); }
 @keyframes notice-arrives { from { background: color-mix(in oklab, var(--accent) 32%, var(--surface)); } }
 .header-notice > .sync-notice { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
 .header-notice .notice-text { max-width: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.sync-notice .notice-text:has(.row-file-btn) { line-height: 19px; }
+.sync-notice .row-file-btn { width: 18px; height: 18px; margin: 0 1px 0 4px; vertical-align: -4px; }
+.sync-notice > .details-file-only { flex: 1 0 100%; min-width: 0; max-width: 100%; margin: 6px 0 2px; }
 .notice-source { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-weight: 500; }
 .notice-opens { flex: none; color: var(--accent-ink); }
 .btn.notices-control[aria-expanded="true"] { background: var(--current); }

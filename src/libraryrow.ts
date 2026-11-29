@@ -724,12 +724,13 @@ export function sentences(words: RowWords) {
   /**
    * What the result says after each click. `notIn`: the harnesses where the click's write or removal didn't go through; `own`
    * (Off's): those with a copy of their own, which Off leaves alone (ownCopies). `ways`: the tools still reading it another way (stillReadWords).
+   * `brief` (Off's): drops the trailing copy-restoration sentence when `notIn` is non-empty (partial Off refusal).
    */
   const said = {
-    off(name: string, notIn: readonly string[], tools: readonly string[], leftOut: readonly string[] = [], own: readonly string[] = [], ways: readonly string[] = []): string {
+    off(name: string, notIn: readonly string[], tools: readonly string[], leftOut: readonly string[] = [], own: readonly string[] = [], ways: readonly string[] = [], brief = false): string {
       const left = notIn.length ? `, but still in ${named(notIn, tools)}` : own.length ? `, but ${named(own, tools)} ${own.length === 1 ? 'has a copy' : 'have copies'} Central Knot didn’t put there`
         : ways.length ? '' : leftOut.length ? ': no tool Central Knot manages has it' : ': no tool has it';
-      return [`${name} is off${left}.`, ...ways, `Central Knot keeps it, and turning it on puts each ${copy} back as it was.`].join(' ');
+      return [`${name} is off${left}.`, ...ways, ...(brief && notIn.length ? [] : [`Central Knot keeps it, and turning it on puts each ${copy} back as it was.`])].join(' ');
     },
     /** A found item taken in; `use`: the harness whose copy was chosen where they differed. */
     takenIn(name: string, on: readonly string[], tools: readonly string[], use?: string, another: readonly string[] = []): string {

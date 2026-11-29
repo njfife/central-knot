@@ -156,6 +156,7 @@ function renderSidebar() {
 }
 
 function renderHeader(rail: boolean) {
+  region('header').dataset.page = state.page;
   region('header').replaceChildren(
     button({
       variant: 'ghost', icon: 'panel-left', name: rail ? 'Expand the sidebar' : 'Collapse the sidebar', id: 'sidebar-toggle',

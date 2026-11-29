@@ -837,3 +837,10 @@ test('takenInWords keeps History and lead by default, drops either when asked fo
   assert.deepEqual(takenInParts(three, { history: true, lead: false }), ['Added 3 skills from Claude Code: ', { index: 0, name: 'alpha' }, ', ', { index: 1, name: 'beta' }, ' and ', { index: 2, name: 'gamma' }, '.', ' History can undo each.']);
   assert.deepEqual(takenInParts(two), ['Synchronize everything took in 2 skills, found in Claude Code and Codex: ', { index: 0, name: 'notes' }, ' and ', { index: 1, name: 'lint' }, '.', ' History can undo each.']);
 });
+
+test('said.off drops the copy-restoration tail only for brief partial Off refusals, never for unseen copies or clean Off', () => {
+  const skills = sentences(libraryWords.skills);
+  assert.equal(skills.said.off('workflow-02', ['claude-cli'], tools, [], [], [], true), 'workflow-02 is off, but still in Claude Code.');
+  assert.equal(skills.said.off('workflow-02', ['claude-cli'], tools, [], [], [], false), 'workflow-02 is off, but still in Claude Code. Central Knot keeps it, and turning it on puts each folder back as it was.');
+  assert.equal(skills.said.off('workflow-02', [], tools, [], [], [], true), 'workflow-02 is off: no tool has it. Central Knot keeps it, and turning it on puts each folder back as it was.');
+});
