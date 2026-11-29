@@ -326,13 +326,13 @@ export const marketTitle = (entry: MarketplaceView) => entry.bundled?.displayNam
 
 /**
  * A tool's limits (already filtered by `pluginoutcomes.ts limitsIn`), short, in the words "In each tool" uses up to its
- * colon: "MCP servers may not start", "Agents are ignored +1". A limit with no colon says only "limited". Empty when none.
+ * colon: "MCP servers may not start", "Agents are ignored, and 1 more". A limit with no colon says only "limited". Empty when none.
  */
 export function limitNote(limits: Outcome[]): string {
   const first = limits[0];
   if (!first) return '';
   const effect = first.text.includes(':') ? first.text.slice(0, first.text.indexOf(':')) : 'limited';
-  return `${first.component} ${effect}${limits.length > 1 ? ` +${limits.length - 1}` : ''}`;
+  return `${first.component} ${effect}${limits.length > 1 ? `, and ${limits.length - 1} more` : ''}`;
 }
 
 /** "3 skills · 1 MCP server", from a plugin's counts. */
@@ -466,6 +466,8 @@ export const MARK_WORDS: Record<ToolMark, string> = {
   installed: 'Installed', outdated: 'Installed', items: 'Its items', 'kept-off': 'Off, kept installed', stays: 'Still installed', waits: 'Goes in at the next check', 'not-brought': 'Not brought here: off in a tool’s own settings',
   missing: 'Not in it, though on', 'parts-waiting': 'Waits to be moved', cannot: 'Not available', absent: 'Not installed', unknown: 'Can’t be read now', 'not-known': 'Unknown',
 };
+/** Short words under one tool's box (`MARK_WORDS`, with `None of its items` for absent item-only tools). */
+export const markWords = (mark: ToolMark, tool: HarnessId) => (mark === 'absent' && !takesPlugins(tool) ? 'None of its items' : MARK_WORDS[mark]);
 
 /**
  * A copy the plugins record keeps installed and off (pluginrecord.ts row 9): the plugin isn't wanted in that tool, and the tool's own
