@@ -27998,16 +27998,23 @@ async function libraryToolbarFlow() {
     const tabbed = [];
     for (let i = 0; i < 3; i++) { await a.press('Tab', 'Tab'); tabbed.push(await a.run(`document.activeElement?.id`)); }
     same('Tab walks From, No use seen, then Sort', tabbed, ['item-from', 'chip-unused', 'item-order']);
-    // Real native picker: Alt+ArrowDown opens select; first Escape closes picker keeping focus on From & panel open; second Escape closes panel & focuses Filter.
     await a.run(`document.getElementById('item-from').focus()`);
-    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 1 });
-    await wait(120);
-    await a.press('Escape');
-    same('first Escape with native select open closes the select only: focus stays on From and panel stays open',
-      [await a.run(`document.activeElement?.id`), await a.exists('#library-filter-panel')], ['item-from', true]);
-    await a.press('Escape');
-    same('second Escape closes Filter panel and returns focus to Filter',
-      [await a.exists('#library-filter-panel'), await a.run(`document.activeElement?.id`)], [false, 'library-filter']);
+    if (process.platform !== 'darwin') {
+      // Real native picker: Alt+ArrowDown opens select; first Escape closes picker keeping focus on From & panel open; second Escape closes panel & focuses Filter.
+      for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 1 });
+      await wait(120);
+      await a.press('Escape');
+      same('first Escape with native select open closes the select only: focus stays on From and panel stays open',
+        [await a.run(`document.activeElement?.id`), await a.exists('#library-filter-panel')], ['item-from', true]);
+      await a.press('Escape');
+      same('second Escape closes Filter panel and returns focus to Filter',
+        [await a.exists('#library-filter-panel'), await a.run(`document.activeElement?.id`)], [false, 'library-filter']);
+    } else {
+      // On macOS, CDP Alt+ArrowDown does not open the native <select> popup, so Escape from From closes Filter directly.
+      await a.press('Escape');
+      same('Escape from focused From closes Filter panel and returns focus to Filter',
+        [await a.exists('#library-filter-panel'), await a.run(`document.activeElement?.id`)], [false, 'library-filter']);
+    }
     // Press elsewhere closes panel and keeps target & focus.
     await a.click('#library-filter');
     const findPt = await a.run(`(r => ({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }))(document.getElementById('find').getBoundingClientRect())`);
@@ -28188,6 +28195,9 @@ async function libraryToolbarFlow() {
     '.claude/agents/reviewer.md': md('reviewer', 'Reviews pull requests.'),
     '.claude/agents/planner.md': md('planner', 'Plans work.'),
   });
+  // Backdate both agent files so Synchronize everything takes them in on Refresh instead of delaying them through the settle window.
+  utimesSync(join(H.home, '.claude/agents/reviewer.md'), old, old);
+  utimesSync(join(H.home, '.claude/agents/planner.md'), old, old);
   skill(H.claude, 'api-diff', md('api-diff', 'Compare API specs (Claude).'));
   skill(H.copilot, 'api-diff', md('api-diff', 'Compare API specs (Copilot).'));
   await a.click('#header-refresh');
