@@ -144,7 +144,7 @@ test('In each tool lists tools with limits first in tool order using data-outcom
   assert.deepEqual(rows.map(row => [row.attrs['data-outcome-tools'], textOf(findNode(row, el => el.tag === 'strong'))]),
     [['copilot-cli', 'Copilot CLI'], ['codex-cli', 'Codex'], ['claude-cli', 'Claude Code']]);
   assert.equal(rows.every(row => row.attrs['data-tools'] === undefined), true, 'outcome rows use data-outcome-tools, never data-tools');
-  assert.equal(textOf(findById(page, 'plimit-0-helper-codex-cli')), 'MCP servers won’t start, and 2 more');
+  assert.equal(textOf(findById(page, 'plimit-0-helper-codex-cli')), 'MCP servers won’t start, and 2 more limits');
 });
 
 test('A box’s hover carries the box’s reason and a (?) only when the line is the reason’s own; other lines keep their own words', () => {
@@ -315,6 +315,43 @@ test('Its items file marks open/close inline panels, box wording drops repeated 
     setRenderer(() => {});
     delete api.skillVersionFile;
   }
+});
+
+test('Its items heading has a (?) saying its lines are Central Knot’s copies, and an agent’s place in a tool that takes no agents reads “No agents”, why on hover', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'antigravity-cli'];
+  setup(tools);
+  const fromPlugin = { link: 'plugin:pair@team', label: 'plugin pair', removed: false };
+  const checker = { key: 'checker', name: 'checker', hash: 'h-checker', on: true, except: [], applied: { 'pi-cli': 'h-checker' }, source: 'plugin-pair', versions: [{ hash: 'h-checker', at: '2026-11-28T00:00:00Z' }] };
+  state.home = {
+    ...baseHome(tools),
+    agents: {
+      tools,
+      items: [{ key: 'checker', name: 'checker', copies: { 'pi-cli': { hash: 'h-checker', at: 1 } }, paths: {}, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli'] } }],
+      notices: [],
+      library: { checker },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'pair', version: '1.0.0', description: 'Pair', folder: 'plugins/pair' }],
+    states: { pair: {} },
+    items: { pair: { lines: [{ kind: 'agent', key: 'checker', name: 'checker', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } },
+  };
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: ['claude-cli', 'antigravity-cli'] });
+  const section = findNode(renderPage({ ...base, marketplaces: [switched] }, switched), el => el.className.includes('plugin-items-section'))!;
+
+  // The (?) sits on the heading, whose block its card opens clear of, as Your tools' does.
+  const head = findNode(section, el => el.className.includes('plugin-section-head'))!;
+  assert.ok('data-info-block' in head.attrs);
+  assert.equal(findById(head, 'plugin-items-info')?.attrs['aria-label'], 'About Its items');
+  assert.equal(textOf(findById(head, 'plugin-items-info-card')),
+    'Central Knot’s copies of the plugin’s skills, agents and MCP servers, turned on one by one in tools that take no plugins. The plugin’s own files are listed below.');
+
+  // Antigravity takes no agents: its place on checker's line says so in two words, the sentence on hover and to a screen reader.
+  const noKind = findAll(section, el => el.attrs['data-cell'] === 'kind');
+  assert.deepEqual(noKind.map(cell => [textOf(cell), cell.attrs.title, cell.attrs['aria-label']]), [['No agents', 'Antigravity takes no agents.', 'Antigravity takes no agents.']]);
 });
 
 test('Refused flipInHarness on an item switch still refreshes plugins so clashes and counts update immediately', async () => {
