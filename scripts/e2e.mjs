@@ -21300,18 +21300,30 @@ async function hookRunFlow() {
   await a.click('#nav-instructions');
   await waitFor(`!!document.querySelector('#session-codex-cli')`);
   await steady();
-  // INSTRUCTIONS-I4: at 1316×819 (sidebar open), all three tool cards sit one a row across the full inner width (~1076 px) with nothing cut off.
-  await sizeTo(a, 1316, 819);
-  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
-  await steady();
-  const i4Layout = await a.run(`(() => {
-    const cards = [...document.querySelectorAll('.ins-tool-cards > .ins-card')];
-    const base = Math.round(document.getElementById('base-card')?.getBoundingClientRect().width ?? 0);
-    return { cards: cards.length, rows: new Set(cards.map(c => Math.round(c.getBoundingClientRect().top))).size,
-      widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base };
-  })()`);
+  // Under 2,000 inner px (1316 and 1728, sidebar open), all three tool cards sit one a row at full inner width, and head/strip fill the card while preview keeps the 1,226 px measure.
+  const measureCards = async (width, height) => {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await steady();
+    return a.run(`(() => {
+      const cards = [...document.querySelectorAll('.ins-tool-cards > .ins-card')];
+      const base = Math.round(document.getElementById('base-card')?.getBoundingClientRect().width ?? 0);
+      const inner = cards.map(c => Math.round(c.clientWidth - 32));
+      const heads = cards.map(c => Math.round(c.querySelector('.ins-head')?.getBoundingClientRect().width ?? 0));
+      const strips = cards.map(c => Math.round(c.querySelector('.session-strip')?.getBoundingClientRect().width ?? 0));
+      const preview = Math.round(document.querySelector('.ins-tool-cards .ins-preview')?.getBoundingClientRect().width ?? 0);
+      return { cards: cards.length, rows: new Set(cards.map(c => Math.round(c.getBoundingClientRect().top))).size,
+        widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base, inner, heads, strips, preview };
+    })()`);
+  };
+  const at1316 = await measureCards(1316, 819);
   check('at 1316×819 (sidebar open) the three tool cards sit one a row at full inner width with nothing cut off',
-    i4Layout.cards === 3 && i4Layout.rows === 3 && i4Layout.widths.every(w => w >= 1000 && Math.abs(w - i4Layout.base) <= 1) && (await a.run(CUT_OFF)).length === 0, i4Layout);
+    at1316.cards === 3 && at1316.rows === 3 && at1316.widths.every(w => w >= 1000 && Math.abs(w - at1316.base) <= 1) && (await a.run(CUT_OFF)).length === 0, at1316);
+  const at1728 = await measureCards(1728, 1080);
+  check('at 1728×1080 (sidebar open) each tool card’s head and hooks strip span the full card width while preview keeps the 1,226 px measure',
+    at1728.rows === 3 && at1728.heads.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
+    && at1728.strips.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
+    && at1728.preview <= 1226 && (await a.run(CUT_OFF)).length === 0, at1728);
   await fullSize(a);
 
   // Check 5: nothing runs by itself on opening, Refresh, or a redraw landing.
@@ -22050,16 +22062,22 @@ async function hookRunFlow() {
     await a.run(`document.querySelector('#ins-head-codex-cli')?.scrollIntoView({ block: 'start' })`);
     await a.run(`document.activeElement?.blur?.()`);
     await steady();
-    await a.shot('i4-860-light');
+    await a.shot('instructions-cards-860-light');
     await sizeTo(a, 1316, 819);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     await a.run(`(() => { const sc = document.getElementById('instructions-scroll'), cop = document.getElementById('ins-head-copilot-cli')?.closest('.ins-card'); if (sc && cop) sc.scrollTop = Math.max(0, cop.offsetTop - 150); })()`);
     await a.run(`document.activeElement?.blur?.()`);
     await steady();
-    await a.shot('i4-1316-light');
+    await a.shot('instructions-cards-1316-light');
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
     await steady();
-    await a.shot('i4-1316-dark');
+    await a.shot('instructions-cards-1316-dark');
+    await sizeTo(a, 1728, 1080);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`(() => { const sc = document.getElementById('instructions-scroll'), cop = document.getElementById('ins-head-copilot-cli')?.closest('.ins-card'); if (sc && cop) sc.scrollTop = Math.max(0, cop.offsetTop - 150); })()`);
+    await a.run(`document.activeElement?.blur?.()`);
+    await steady();
+    await a.shot('instructions-cards-1728-dark');
     await a.send('Emulation.setEmulatedMedia', { features: [] });
     await fullSize(a);
   }
@@ -22106,9 +22124,13 @@ async function hookRunFlow() {
 
   // Forget hello.sh before restart check so restart verifies both kept (two-lines.sh) and forgotten/plugin-closed (hello.sh).
   await a.click('#harness-switch-claude-cli');
-  await waitFor(`!!document.querySelector('#session-claude-cli .hook-run')`);
+  await waitFor(`!![...document.querySelectorAll('#session-claude-cli .session-hook')].find(x => x.querySelector('.session-command')?.textContent.includes('hello.sh'))?.querySelector('.hook-run button[aria-label="Forget this result"]')`);
   await a.run(`document.getElementById(${JSON.stringify((await rowOf('session-claude-cli', 'hello.sh')).runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Forget this result"]')?.click()`);
-  for (let tries = 0; tries < 40 && readNow(join(data, 'hook-results.json')).includes('hello.sh'); tries++) await wait(50);
+  const hasClaudeHello = () => {
+    try { return Object.keys(JSON.parse(readNow(join(data, 'hook-results.json'))).entries ?? {}).some(k => { const p = JSON.parse(k); return p[2] === 'claude-cli' && p[4] === 'release-helper'; }); }
+    catch { return false; }
+  };
+  for (let tries = 0; tries < 40 && hasClaudeHello(); tries++) await wait(50);
   const countBeforeRestart = markerCount();
   same('hookRunFlow: no page errors', a.pageErrors, []);
   await a.quit();
