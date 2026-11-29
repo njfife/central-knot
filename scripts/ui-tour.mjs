@@ -1154,7 +1154,7 @@ if (wanted('sync-everything')) {
   await atEverySize('skills-on-review', 'Opened review, left found: its copies differ, so it asks which copy every tool uses, as Add would; the row and its question are one block, its bar the warning colour', false, '.ov-row.open', 'start');
   await closeRow('skills', 'review');
   await openKind(a, 'mcp');
-  await atEverySize('mcp-on', 'Opened MCP servers: its notice names the servers it took in and where, and that History can undo each; Claude Code has them too', true);
+  await atEverySize('mcp-on', 'Opened MCP servers: its notice says how many servers it took in and where, the names and their file marks in the card it opens; Claude Code has them too', true);
   await openKind(a, 'agents');
   await atEverySize('agents-on', 'Opened Agents: its notice names the agents it took in and where they were found');
   await a.click('#nav-history');

@@ -18,12 +18,13 @@
 // itemFile gives a deleted item nothing where the place opens no found rows; `versionFile` for a live item's kept version by hash and tool(s); `repoFile` for a Git repo row's; and `bandMark` for a result band naming one to four items); then placePanel with those marks, for the one
 // open and its panel, which the page puts under that name's row, marking the row .file-anchored (its tint on History;
 // settleFileBox measures from it). Two rows naming one item need an occurrenceId each: two names that would share a mark in one
-// draw get one, the first's.
+// draw get one, the first's. A sentence naming several items (Settings' added line, a taken-in notice in the card) keeps each
+// name with its mark and the punctuation after it (namesMarked).
 import { rerender, saidInStatusBar, shownPath, state, type Page, type PageKind } from './app.ts';
-import { afterLayout, closeButton, fileBlocks, h, icon, pathText } from './dom.ts';
+import { afterLayout, closeButton, fileBlocks, h, icon, pathText, type Child } from './dom.ts';
 import { partId, rowId, type ItemRow, type Tool } from './itemrow.ts';
 import { itemKey } from './library.ts';
-import { asksWhichCopy, inLibrary } from './libraryrow.ts';
+import { asksWhichCopy, inLibrary, type SentencePart } from './libraryrow.ts';
 import { libraryPages } from './librarypages.ts';
 import { bandNames, idOf, isPluginRow, itemOf, reloadButton, rowOf, showInFolder, toolsFor } from './matrix.ts';
 import type { PluginRow } from './pluginrows.ts';
@@ -295,6 +296,23 @@ export function fileButton(t: FilePlace, target: FileTarget, occurrenceId?: stri
   return markButton(target, markId(id, occurrenceId), title, open, event => setFile(t, open ? undefined : target, undefined, false, event, true, copy, pin), !!pinTool);
 }
 /**
+ * A sentence naming items (libraryrow.ts takenInParts) with each name's mark after it (`markAt` its index), the name's last word,
+ * its mark and the punctuation after it kept in one unbroken `look` (Settings' added line, a notice in the notices card), so
+ * wrapping leaves none alone; the words before it wrap as the sentence does, so a long name never pushes its mark out of sight.
+ */
+export function namesMarked(parts: readonly SentencePart[], markAt: (index: number) => HTMLElement | null | undefined, look: string): Child[] {
+  const LEADING_PUNCT = /^[,.;:]/;
+  return parts.flatMap<Child>((part, at) => {
+    if (typeof part !== 'string') {
+      const next = parts[at + 1], punct = typeof next === 'string' && LEADING_PUNCT.test(next) ? next[0] : '';
+      const mark = markAt(part.index), cut = part.name.lastIndexOf(' ') + 1;
+      return mark ? [part.name.slice(0, cut) || null, h(look, {}, part.name.slice(cut), mark, punct)] : `${part.name}${punct}`;
+    }
+    const prev = parts[at - 1];
+    return prev && typeof prev !== 'string' && LEADING_PUNCT.test(part) ? part.slice(1) : part;
+  });
+}
+/**
  * A skill's, an agent's or a server's open file: wrapping tabs (an agent's and a server's one: a label), copy chooser where copies
  * differ (suppressed when pinned to one card's tool), close mark, fileBlocks
  * body and path footer (a server's entry: its settings file), the item's name first where the place asks (FilePlace named) or when pinned.
@@ -520,7 +538,9 @@ export function settleFileBox(): void {
   // sibling (such as an open See change diff) scrolls the card instead of collapsing the file box.
   const end = Math.max(8, parseFloat(getComputedStyle(band ?? scroller).paddingBottom) + (custom?.padding ?? (band ? 1 : 0)))
     + (parseFloat(getComputedStyle(box.parentElement!).scrollMarginBottom) || 0);
-  const room = Math.floor(sides.height - sticky - (top - from) - end), under = Math.floor(sides.bottom - top - end);
+  // The notices card is as tall as its notices up to its cap (style.css .result-whole): the box may grow it up to that cap.
+  const cap = inNotices ? parseFloat(getComputedStyle(scroller).maxHeight) : NaN, height = Number.isNaN(cap) ? sides.height : cap;
+  const room = Math.floor(height - sticky - (top - from) - end), under = Math.floor(sides.top + height - top - end);
   const limit = band && under >= 110 ? Math.min(room, under) : inNotices ? Math.max(160, room) : room;
   const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
   const least = !pre || !text ? box.scrollHeight + box.offsetHeight - box.clientHeight

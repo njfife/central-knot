@@ -1789,7 +1789,7 @@ app.whenReady().then(async () => {
       return { stopped: restored.stopped, results: restored.results, harnessWrites: restored.writes, made: restored.made, reloads: restored.reloads };
     })()
     : { stopped: elsewhere, results: [], harnessWrites: 0, reloads: [] } satisfies ApplyResult));
-  // Batch Undo of one kind in one pass: Settings' added line (`added`) or Use the latest (`chosen`), or that Undo's Restore (everything.ts undoAdded).
+  // Batch Undo of one kind in one pass: a taken-in notice's, on Settings or in the notices card (`added`), or Use the latest's (`chosen`), or that Undo's Restore (everything.ts undoAdded).
   handle('history:undo-added', async (kind, eventIds, home, putBack, mode) => (home === current?.home && (kind === 'skills' || kind === 'mcp' || kind === 'agents')
     ? undoAdded(context(), await toolsNow(), kind, strings(eventIds) ?? [], putBack === true, mode === 'chosen' ? 'chosen' : 'added')
     : { stopped: elsewhere, results: [], harnessWrites: 0, reloads: [], undid: [], passed: [] }));

@@ -9552,8 +9552,39 @@ async function syncEverythingFlow() {
   const notice = '.sync-notice[data-kind="taken-in"] .notice-text';
   await openNotices(a);
   same('one notice per pass says how many it took in, where they were found, and their names, in the notices’ card', await a.all(`#notices-card ${notice}`, 'e.textContent.replace(/ · .*$/, "")'),
-    ['Synchronize everything took in 1 skill, found in Claude Code: fresh. History can undo it.', 'Synchronize everything took in 1 skill, found in Claude Code: notes. History can undo it.']);
+    ['Synchronize everything took in 1 skill, found in Claude Code: fresh.', 'Synchronize everything took in 1 skill, found in Claude Code: notes.']);
   await closeNotices(a);
+  // In the card each name has its file mark and each notice its own Undo: at 860 notes's mark opens its text under its notice,
+  // nothing cut off, and Escape folds both; fresh's Undo takes it back there, its result in the notice's place, whose Restore puts it back.
+  const takenIn = name => `[...document.querySelectorAll('#notices-card .sync-notice[data-kind="taken-in"]')].find(p => p.querySelector('.notice-text')?.textContent.includes(': ${name}.'))`;
+  await sizeTo(a, ...SMALLEST);
+  await openNotices(a);
+  await a.click(`#${await a.run(`${takenIn('notes')}?.querySelector('.row-file-btn')?.id`)}`);
+  for (let tries = 0; tries < 40 && !(await a.run(`/Take notes\\./.test(${takenIn('notes')}?.querySelector('.file-open-box')?.textContent ?? '')`)); tries++) await wait(100);
+  await a.settle();
+  same('at 860, notes’s mark in the card opens its text under its notice, with nothing cut off',
+    [await a.run(`${takenIn('notes')}?.classList.contains('file-anchored')`), await a.run(`/Take notes\\./.test(${takenIn('notes')}?.querySelector('.file-open-box')?.textContent ?? '')`), await a.run(CUT_OFF)], [true, true, []]);
+  await a.shot('everything-notice-file-860');
+  await a.press('Escape');
+  await a.settle();
+  same('Escape folds the card and its open file together, the focus back on Notices', [await a.exists('#notices-card'), await a.run(`document.activeElement?.id`)], [false, 'notices']);
+  await fullSize(a);
+  await openNotices(a);
+  const freshUndo = `${takenIn('fresh')}?.querySelector('[id^="notice-undo-"]')`;
+  for (let tries = 0; tries < 40 && !(await a.run(`!!${freshUndo}`)); tries++) await wait(100);
+  same('fresh’s notice in the card has its own Undo, beside History', [await a.run(`${freshUndo}?.textContent`), await a.run(`!!${takenIn('fresh')}?.querySelector('[id^="notice-history-"]')`)], ['Undo', true]);
+  await a.run(`${freshUndo}.click()`);
+  for (let tries = 0; tries < 60 && existsSync(join(codex, 'fresh')); tries++) await wait(100);
+  for (let tries = 0; tries < 40 && !(await a.exists('#notices-card .notice-done #outcome-undo')); tries++) await wait(100);
+  same('its Undo takes fresh back in the card: Codex’s copy goes, Claude Code keeps its own, and the result says so in its place with Restore',
+    [existsSync(join(codex, 'fresh')), readNow(join(claude, 'fresh/SKILL.md')), (await a.text('#notices-card .notice-done'))?.startsWith('fresh is out of Central Knot again.'), await a.text('#notices-card .notice-done #outcome-undo'), await a.run(`!!${takenIn('fresh')}`)],
+    [false, text('fresh', 'Just saved.'), true, 'Restore', false]);
+  await a.click('#notices-card .notice-done #outcome-undo');
+  for (let tries = 0; tries < 60 && !existsSync(join(codex, 'fresh')); tries++) await wait(100);
+  same('and its Restore there puts fresh back in Codex, byte for byte', readNow(join(codex, 'fresh/SKILL.md')), text('fresh', 'Just saved.'));
+  await closeNotices(a);
+  // Its result let go, so the header's lines show the newest notice again.
+  await a.click('#outcome-dismiss');
   same('review’s row says why the rule leaves it: its copies differ, and opening it asks which', [await a.text(`#${rowPart('decide', 'skills', 'review')}`), await (async () => { await a.click(`#${rowPart('open', 'skills', 'review')}`); return a.exists('.details-differs'); })()], ['copies differ', true]);
   await fitsAtMinimum(a, 'Skills with Synchronize everything on');
   await a.shot('everything-skills');
@@ -28387,6 +28418,55 @@ async function libraryToolbarFlow() {
     Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`).every(name => cardNoticeText?.includes(name)),
     true);
   await closeNotices(a);
+  // In the card the 14 have their own Undo beside History and a file mark after each name, nothing cut off at 860 light, nor
+  // at 1316 dark with workflow-03's file open under the notice.
+  const colorScheme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+  const taken = '#notices-card .sync-notice[data-kind="taken-in"]';
+  await withSidebarOpen(a, 860, 560, async () => {
+    await colorScheme('light');
+    await openNotices(a);
+    await until(() => a.exists(`${taken} [id^="notice-undo-"]`));
+    same('at 860 the card’s taken-in notice offers Undo all 14 beside History and a file mark after each name, pointing nowhere else, with nothing cut off',
+      [await a.text(`${taken} [id^="notice-undo-"]`), await a.exists(`${taken} [id^="notice-history-"]`), (await a.all(`${taken} .band-name-mark .row-file-btn`)).length, /History can undo/.test(await a.text(taken) ?? ''), await a.run(CUT_OFF)],
+      ['Undo all 14', true, 14, false, []]);
+    // At 860 no mark is parted from its name's last word; and a long name of several words (the DOM namesMarked draws for it:
+    // its words before the last, then its last word, mark and punctuation unbroken; set here, measured and put back before any
+    // redraw) wraps at its spaces, its mark after its last word and inside the card.
+    same('at 860 every mark stays on its name’s line, and a long multiword name wraps with its mark kept inside the card', await a.run(`(() => {
+      const rects = node => { const range = document.createRange(); range.selectNodeContents(node); return [...range.getClientRects()]; };
+      const beside = span => { const name = rects(span.firstChild).at(-1), mark = span.querySelector('.row-file-btn').getBoundingClientRect(); return Math.abs(mark.top + mark.height / 2 - (name.top + name.height / 2)) < 8 && mark.left >= name.right - 1; };
+      const spans = [...document.querySelectorAll('${taken} .band-name-mark')], each = spans.every(beside);
+      const span = spans[0], word = span.firstChild, was = word.textContent, head = document.createTextNode('quarterly incident review summary for the leadership team and every on call ');
+      span.before(head);
+      word.textContent = 'rotation';
+      const lines = new Set(rects(head).map(rect => Math.round(rect.top))).size, mark = span.querySelector('.row-file-btn').getBoundingClientRect();
+      const out = [each, lines > 1, beside(span), mark.right <= span.closest('.notice-text').getBoundingClientRect().right + 1];
+      head.remove();
+      word.textContent = was;
+      return out;
+    })()`), [true, true, true, true]);
+    await a.shot('notices-taken-in-860-light');
+    await closeNotices(a);
+  });
+  await sizeTo(a, 1316, 819);
+  await colorScheme('dark');
+  await openNotices(a);
+  await a.click(`${taken} .row-file-btn[id^="file-skills-workflow-03-"]`);
+  await until(() => a.run(`/Run workflow 3\\./.test(document.querySelector('${taken}.file-anchored .file-open-box')?.textContent ?? '')`));
+  await a.settle();
+  same('at 1316 workflow-03’s mark opens its file under the notice, in the card, with nothing cut off',
+    [await a.run(`/Run workflow 3\\./.test(document.querySelector('${taken}.file-anchored .file-open-box')?.textContent ?? '')`), await a.run(CUT_OFF)], [true, []]);
+  same('at 1316 its file shows whole, set in from the notice’s mark as See change is, and Undo all 14 sits under the words, not under the mark', await a.run(`(() => {
+    const p = document.querySelector('${taken}.file-anchored'), pre = p.querySelector('.file-open-box pre.content'), box = p.getBoundingClientRect();
+    const text = p.querySelector('.notice-text').getBoundingClientRect().left, undo = p.querySelector('[id^="notice-undo-"]').getBoundingClientRect().left;
+    const file = p.querySelector('.details-file-only').getBoundingClientRect();
+    return [pre.scrollHeight <= pre.clientHeight + 1, Math.abs(undo - text) <= 2, Math.round(file.left - box.left), Math.round(box.right - file.right)];
+  })()`), [true, true, 22, 26]);
+  await a.shot('notices-taken-in-file-1316-dark');
+  await a.press('Escape');
+  await a.settle();
+  await colorScheme('');
+  await fullSize(a);
 
   const measureBar = () => a.run(`(() => {
     const bar = document.querySelector('.ov-page .toolbar');
