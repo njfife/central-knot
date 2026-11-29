@@ -32,9 +32,11 @@ const words = (tool: HarnessId, stdout: string, names: string[]) => {
 const four = ['plain', 'oauth', 'down', 'silent'];
 
 test('Codex’s three statuses become three words: no sign-in needed, needs sign-in, can’t tell', () => {
+  const codex = readAnswer('codex-cli', captured('codex-list.stdout'), '', four);
   assert.deepEqual(words('codex-cli', captured('codex-list.stdout'), four), {
-    plain: 'No sign-in needed', oauth: 'Needs sign-in', down: 'Codex can’t tell if it needs a sign-in', silent: 'Codex can’t tell if it needs a sign-in',
+    plain: 'No sign-in needed', oauth: 'Needs sign-in', down: 'Can’t tell', silent: 'Can’t tell',
   });
+  assert.equal(cellSays('codex-cli', server('down'), codex).title, 'Codex can’t tell if it needs a sign-in');
   // Signed in, as the groundwork of 2026-11-20 saw it (not captured again: no sign-in is made here): o_auth and bearer_token.
   const signedIn = JSON.stringify([{ name: 'a', auth_status: 'o_auth' }, { name: 'b', auth_status: 'bearer_token' }]);
   assert.deepEqual(words('codex-cli', signedIn, ['a', 'b']), { a: 'Signed in', b: 'Signed in' });
@@ -53,7 +55,7 @@ test('Claude Code’s line is its server’s by the longest name it starts with:
     foo: 'Connected', 'foo: bar': 'Needs sign-in', 'O\'Reilly': 'Needs sign-in', 'with space': 'Needs sign-in',
   });
   assert.deepEqual(words('opencode-cli', captured('opencode-colon-names.stdout'), ['foo', 'foo: bar', 'with space']), {
-    foo: 'Not reported by OpenCode', 'foo: bar': 'Needs sign-in', 'with space': 'Needs sign-in',
+    foo: 'Not reported', 'foo: bar': 'Needs sign-in', 'with space': 'Needs sign-in',
   });
 });
 
@@ -106,10 +108,10 @@ test('An answer in a shape the reader doesn’t know says so for every server, w
 test('A cell says what its tool’s answer says of it, and only that: not checked, not reported, switched off, the column’s failure', () => {
   const answer = readAnswer('claude-cli', captured('claude-list.stdout'), '', four);
   assert.deepEqual(cellSays('claude-cli', server('plain'), undefined), { words: 'Not checked', tone: 'muted' });
-  assert.equal(cellSays('claude-cli', server('elsewhere'), answer).words, 'Not reported by Claude Code');
-  assert.equal(cellSays('claude-cli', { id: 'unnamed', name: 'unnamed', cells: { 'claude-cli': { off: false } } }, answer).words, 'Not reported by Claude Code');
+  assert.equal(cellSays('claude-cli', server('elsewhere'), answer).words, 'Not reported');
+  assert.equal(cellSays('claude-cli', { id: 'unnamed', name: 'unnamed', cells: { 'claude-cli': { off: false } } }, answer).words, 'Not reported');
   // A name that is also a member every object has is a server like any other.
-  assert.equal(cellSays('claude-cli', server('constructor'), answer).words, 'Not reported by Claude Code');
+  assert.equal(cellSays('claude-cli', server('constructor'), answer).words, 'Not reported');
   // Switched off with the tool's own switch: said so, never matched against the answer.
   assert.deepEqual(cellSays('claude-cli', server('oauth', true), answer), { words: 'Off in Claude Code', tone: 'muted', need: false });
   assert.equal(cellSays('codex-cli', server('plain'), { failed: 'missing' }).words, 'No Codex command line here');
@@ -270,12 +272,23 @@ test('Where a sign-in is needed the cell offers Sign in on this computer’s hom
   assert.deepEqual(cellNow({ ...checks, columns: {} }, 'codex-cli', oauth, true), { words: 'Not checked', tone: 'muted' });
 });
 
-test('A sign-in’s cell: Stop while it waits, Signed in with its time, and on any other end what happened, in amber, Try again and the command to copy', () => {
-  const oauth = server('oauth'), copy = cellKey(oauth, oauth.cells['codex-cli']!), at = '2026-11-27T10:05:00Z';
-  const says = (end?: SigninEnd) => cellNow(needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, ...(end ? { at, end } : {}) }]), 'codex-cli', oauth, true);
+test('A sign-in’s cell: Stop while it waits, Signed in (omitting a time already in its head), and on any other end what happened, in amber, Try again and the command to copy', () => {
+  const oauth = server('oauth'), copy = cellKey(oauth, oauth.cells['codex-cli']!), at = '2026-11-28T10:05:00Z';
+  const says = (end?: SigninEnd, runAt = at, more: Partial<SigninChecks> = {}) => cellNow({ ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, ...(end ? { at: runAt, end } : {}) }]), ...more }, 'codex-cli', oauth, true);
   const again = { tone: 'warning', command: 'codex mcp login -- oauth', act: { label: 'Try again', runs: 'codex mcp login -- oauth' }, heed: true, need: true };
   assert.deepEqual(says(), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: true });
   assert.deepEqual(says({ signedIn: true }), { words: 'Signed in', when: timeOrDay(at), need: false });
+  // Same formatted time as its column's header (ownTime), or as Check all's header when ownTime is deferred to it: omit `when`.
+  const today = (minutes: number, seconds = 0) => { const d = new Date(); d.setHours(10, minutes, seconds, 0); return d.toISOString(); };
+  const sameMinute = (all?: string) => {
+    const checks = needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at: today(0, 45), end: { signedIn: true } }]);
+    checks.columns['codex-cli']!.at = today(0, 10);
+    if (all) checks.all = all;
+    return cellNow(checks, 'codex-cli', oauth, true);
+  };
+  assert.deepEqual(sameMinute(), { words: 'Signed in', need: false });
+  assert.deepEqual(sameMinute(today(0, 50)), { words: 'Signed in', need: false });
+  assert.deepEqual(says({ signedIn: true }, today(5), { all: today(0, 50), columns: { 'codex-cli': { ...needing([oauth]).columns['codex-cli']!, at: today(0, 10) } } }), { words: 'Signed in', when: timeOrDay(today(5)), need: false });
   // What Codex said last is behind a (?) after the words, not a line under it.
   assert.deepEqual(says({ unfinished: 'Error: the server refused the sign-in' }), { words: 'Sign-in didn’t finish', why: 'Error: the server refused the sign-in', ...again });
   assert.deepEqual(says({ failed: 'timeout' }), { words: 'Not finished in 3 minutes', ...again });
@@ -292,7 +305,7 @@ test('A sign-in’s cell: Stop while it waits, Signed in with its time, and on a
   assert.deepEqual(cellNow(needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy }]), 'codex-cli', elsewhere, true), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: false });
   // A Check of the column begun after it ended says what Codex answers then; one begun before it ended doesn't.
   const checked = (began: string) => ({ ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { signedIn: true } }]), columns: { 'codex-cli': { ...needing([oauth]).columns['codex-cli']!, began } } });
-  assert.deepEqual([cellNow(checked('2026-11-27T10:06:00Z'), 'codex-cli', oauth, true).words, cellNow(checked('2026-11-27T10:04:00Z'), 'codex-cli', oauth, true)], ['Needs sign-in', { words: 'Signed in', when: timeOrDay(at), need: false }]);
+  assert.deepEqual([cellNow(checked('2026-11-28T10:06:00Z'), 'codex-cli', oauth, true).words, cellNow(checked('2026-11-28T10:04:00Z'), 'codex-cli', oauth, true)], ['Needs sign-in', { words: 'Signed in', when: timeOrDay(at), need: false }]);
   // Signed in needs nothing more of him: its row isn't put first; one that didn't finish is.
   const plain = server('plain');
   assert.deepEqual(grouped([plain, oauth], needing([plain, oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at, end: { signedIn: true } }])).map(each => each.name), ['plain', 'oauth']);
@@ -329,12 +342,12 @@ test('The head counts the sign-ins needed: each cell that needs one, “At least
   const checks: SigninChecks = { home: '/h', columns: { 'claude-cli': { at, answer: claude, asked: asked('claude-cli', [oauth, down]) },
     'codex-cli': { at, answer: { servers: { oauth: { is: 'needs-sign-in' } } }, asked: asked('codex-cli', [oauth]) } } };
   // Claude Code and Codex both need oauth signed in; Claude Code couldn't reach down, which isn't counted. Pi, which can be checked
-  // here, isn't yet: at least two. Copilot CLI's sign-in shows only in its own sessions: it is never waited for.
-  assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { words: 'At least 2 sign-ins needed', stillToCheck: 'Still to check: Pi' });
-  // Pi's check failed, or its answer couldn't be read: still at least.
+  // here, isn't yet: its (?) holds "At least 2: still to check Pi". Copilot CLI's sign-in shows only in its own sessions: it is never waited for.
+  assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { words: '2 sign-ins needed', stillToCheck: 'At least 2: still to check Pi' });
+  // Pi's check failed, or its answer couldn't be read: still to check.
   for (const answer of [{ failed: 'timeout' }, { unreadable: 'Error' }] as const) {
     checks.columns['pi-cli'] = { at, answer, asked: asked('pi-cli', [oauth]) };
-    assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { words: 'At least 2 sign-ins needed', stillToCheck: 'Still to check: Pi' }, Object.keys(answer)[0]);
+    assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { words: '2 sign-ins needed', stillToCheck: 'At least 2: still to check Pi' }, Object.keys(answer)[0]);
   }
   // Pi answered, needing nothing; a fault and the session-only column leave the count whole.
   checks.columns['pi-cli'] = { at, answer: { servers: { oauth: { is: 'connected' } } }, asked: asked('pi-cli', [oauth]) };
@@ -456,7 +469,7 @@ test('A plugin’s server in Claude Code beside a direct server of the same bare
   assert.deepEqual(rows.map(row => cellSays('claude-cli', row, claude).words), ['Connected', 'Needs sign-in']);
   // Codex reports only the direct server: the plugin's row isn't given the direct one's status.
   const codex = readAnswer('codex-cli', JSON.stringify([{ name: 'issues', enabled: true, auth_status: 'unsupported' }]), '');
-  assert.deepEqual(rows.map(row => cellSays('codex-cli', row, codex).words), ['No sign-in needed', 'Not reported by Codex']);
+  assert.deepEqual(rows.map(row => cellSays('codex-cli', row, codex).words), ['No sign-in needed', 'Not reported']);
 });
 
 test('A row runs as its Library row or its plugin’s copy says, and isn’t said to where neither does', () => {
