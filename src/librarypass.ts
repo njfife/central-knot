@@ -338,13 +338,13 @@ export async function joinCounts<C, E extends Seen, D extends Disk<E>>(
   if (unreadIn(look.disk, [joining]).length) return { ...counts, unread: [kind.kind] };
   const leaving = new Set<string>();
   for (const item of items) {
-    const made = plan(item, copiesOf(look, item));
+    const copies = copiesOf(look, item), made = plan(item, copies);
     const kept = [...made.keep, ...(look.givingWay.get(item.key) ?? [])].filter(copy => copy.harness === joining).length;
     counts.kept += kept;
     const does = made.write.includes(joining) ? 'write' : made.remove.includes(joining) ? 'remove' : kept ? 'keep' : undefined;
     if (does === 'write') counts.written++;
     if (does === 'remove') { counts.removed++; leaving.add(item.key); }
-    if (does) counts.changing.push({ kind: kind.kind, key: item.key, name: item.name, does, saves: kept });
+    if (does) counts.changing.push({ kind: kind.kind, key: item.key, name: item.name, does, saves: kept, ...(kept || copies[joining]?.is === 'present' ? { present: true as const } : {}) });
   }
   // Found there: each key it has a copy of that can be taken in (its own, or one it has another way: foundCopies) with no live
   // item for it, but a deleted item's copy the pass removes there.
