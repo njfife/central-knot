@@ -1272,7 +1272,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ins-editable { cursor: text; }
 .ins-editable:hover { border-color: var(--control-line); }
 /* A file's text, its editor and its changes use the card's width up to the measure, which only a wide card passes. */
-.ins-card .ins-preview, .ins-card .ins-text, .ins-card .ins-diff, .ins-card .session-hooks { max-width: var(--ins-measure); }
+.ins-card .ins-preview, .ins-card .ins-text, .ins-card .ins-diff { max-width: var(--ins-measure); }
 .ins-empty { font-size: 12.5px; color: var(--ink-soft); }
 /* A card's actions, and a discard confirmation, wrap by the card's width rather than spill out of it. */
 .ins-actions, .ins-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px; min-width: 0; }
@@ -2082,13 +2082,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .session-strip-head { display: flex; flex-direction: column; gap: 6px; }
 .session-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .session-title { font-size: 12.5px; font-weight: 600; }
+.info-mark.session-cant-cue { gap: 3px; width: auto; padding: 0 2px 0 5px; font: inherit; font-size: 12px; }
 .plugin-group .session-title { margin: 0; color: var(--ink); }
 .session-strip > .plugin-group-note { margin: 0; }
 /* A plugin run made from this strip, said under it (pluginspage.ts runBand): the band's look without its own frame inside the strip's. */
 .session-strip > .plugin-run { padding: 6px 0 0; border: 0; border-top: 1px solid var(--line); background: none; }
 .plugin-hook-as { margin-left: auto; }
 .session-run-warn { font-size: 12px; color: var(--ink); font-weight: 500; }
-.session-note { font-size: 12px; color: var(--ink-soft); }
 .session-cant-run { color: var(--ink); font-weight: 500; }
 .session-groups { display: flex; flex-direction: column; gap: 8px; }
 .session-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -2105,6 +2105,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .session-hooks { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 2px 16px; }
 .session-hooks.plugin-session-hooks { padding-left: 4px; }
 .session-hook { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; min-width: 0; }
+/* On a tool's card, a strip's rows share one grid (subgrids down to each row): the commands' column is as wide as the longest
+   command that fits, so every row's actions line up just after it, and the rest of the line, a source or a result span the strip. */
+.ins-card .session-groups { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); }
+.ins-card :is(.session-group, .session-hooks, .session-hook) { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: 8px; }
+.ins-card .session-group > :not(.session-hooks) { grid-column: 1 / -1; }
 .session-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .session-when { font-size: 12px; color: var(--ink-soft); }
 .session-command { min-width: 0; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

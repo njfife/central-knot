@@ -21012,12 +21012,12 @@ esac
   same('on the card: the file, the base strip, the files read with it, this strip, then Earlier versions', await a.run(`(() => { const card = document.querySelector('article[aria-label="Claude Code instructions"]');
     const parts = ['.ins-body > :first-child', '.base-strip', '#ins-parts-claude-cli', '#session-claude-cli', 'details.ins-versions'].map(selector => card.querySelector(selector));
     return [parts.map(part => !!part), parts.every((part, at) => at === 0 || (parts[at - 1].compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING))]; })()`), [[true, true, true, true, true], true]);
-  same('Codex’s strip: chosen-folder reason then its note behind its (?), then the same plugin in Codex’s form, when each runs as its matcher says',
-    [await a.text('#session-codex-cli .session-note'), await a.text('#session-hooks-info-codex-cli-card'), await groups('codex-cli')],
-    [null, '“See what it adds” works only on this computer’s home. Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
+  same('Codex’s strip: “Can’t be run here” on its (?), whose card has the chosen-folder reason then its note, then the same plugin in Codex’s form, when each runs as its matcher says',
+    [await a.text('#session-hooks-info-codex-cli'), await a.text('#session-hooks-info-codex-cli-card'), await groups('codex-cli')],
+    ['Can’t be run here', '“See what it adds” works only on this computer’s home. Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
   same('Copilot CLI with only a prompt hook: no row, no standing paragraph, its (?) says why',
-    [await groups('copilot-cli'), await a.text('#session-copilot-cli .session-note'), await a.text('#session-hooks-info-copilot-cli-card')],
-    [[], null, 'Copilot CLI ignores what prompt hooks print.']);
+    [await groups('copilot-cli'), await a.run(`document.querySelectorAll('#session-copilot-cli .session-strip-head > p:not(.session-run-warn)').length`), await a.text('#session-hooks-info-copilot-cli-card')],
+    [[], 0, 'Copilot CLI ignores what prompt hooks print.']);
   same('in another folder, no See what it adds button and no standing run warning appear anywhere, and the first strip’s (?) says why',
     [await a.run(`document.querySelectorAll('button[data-hook-run]').length`), await a.run(`document.querySelectorAll('.session-run-warn').length`),
       await a.text('#session-hooks-info-card')],
@@ -21073,11 +21073,11 @@ esac
           getComputedStyle(script).userSelect === 'text',
           scroll.scrollWidth <= scroll.clientWidth + 1,
           Math.abs(script.getBoundingClientRect().right - panel.getBoundingClientRect().right) <= 2,
-          Math.abs(btn.getBoundingClientRect().right - row.getBoundingClientRect().right) <= 2,
+          Math.abs(btn.getBoundingClientRect().right - btn.closest('.hook-actions').getBoundingClientRect().right) <= 2 && btn.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1,
         ];
       })()`);
     };
-    same('at 860×528 the opened script block fills its card width, scrolls, wraps, and the button sits at the right edge', await checkBlockFit(860, 528), [true, true, true, true, true, true, true]);
+    same('at 860×528 the opened script block fills its card width, scrolls, wraps, and the button ends its row’s actions inside the row', await checkBlockFit(860, 528), [true, true, true, true, true, true, true]);
     same('a wrapped script line has a hanging indent and the following line returns to the left edge', await a.run(`(() => {
       const pre = document.querySelector('#session-claude-cli .session-group .session-hook .hook-source pre');
       const text = pre?.firstChild?.textContent ?? '', start = text.indexOf('# long-note-'), end = text.indexOf('\\n', start), nextEnd = text.indexOf('\\n', end + 1);
@@ -21487,8 +21487,13 @@ async function hookRunFlow() {
       const heads = cards.map(c => Math.round(c.querySelector('.ins-head')?.getBoundingClientRect().width ?? 0));
       const strips = cards.map(c => Math.round(c.querySelector('.session-strip')?.getBoundingClientRect().width ?? 0));
       const preview = Math.round(document.querySelector('.ins-tool-cards .ins-preview')?.getBoundingClientRect().width ?? 0);
+      // Per strip: from the longest command to the actions' column, whether the actions end in one line, and whether each list spans the strip.
+      const hooks = cards.filter(c => c.querySelector('.session-hook')).map(c => { const boxes = sel => [...c.querySelectorAll(sel)].map(el => el.getBoundingClientRect()), acts = boxes('.session-hook > .hook-actions');
+        const groups = c.querySelector('.session-groups').getBoundingClientRect();
+        return { gap: Math.round(Math.min(...acts.map(b => b.left)) - Math.max(...boxes('.session-lead > *').map(b => b.right))), aligned: Math.max(...acts.map(b => b.right)) - Math.min(...acts.map(b => b.right)) <= 1,
+          flush: boxes('.session-hooks').every(b => Math.abs(b.right - groups.right) <= 1) }; });
       return { cards: cards.length, rows: new Set(cards.map(c => Math.round(c.getBoundingClientRect().top))).size,
-        widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base, inner, heads, strips, preview };
+        widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base, inner, heads, strips, preview, hooks };
     })()`);
   };
   const at1316 = await measureCards(1316, 819);
@@ -21499,6 +21504,8 @@ async function hookRunFlow() {
     at1728.rows === 3 && at1728.heads.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
     && at1728.strips.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
     && at1728.preview <= 1226 && (await a.run(CUT_OFF)).length === 0, at1728);
+  check('at 1316 and 1728 each strip’s actions line up just after its longest command, and its rows span the strip',
+    [at1316, at1728].every(at => at.hooks.length && at.hooks.every(x => x.gap >= 0 && x.gap <= 12 && x.aligned && x.flush)), [at1316.hooks, at1728.hooks]);
   await fullSize(a);
 
   // Check 5: nothing runs by itself on opening, Refresh, or a redraw landing.
@@ -21508,18 +21515,18 @@ async function hookRunFlow() {
   await redrawUnder(a, '#session-claude-cli .session-title');
   same('nothing ran on opening Instructions, Refresh, or a redraw landing', [markerCount(), existsSync(pluginMarker)], [0, false]);
 
-  // Check 3: single standing line on runnable strips (true for both button states), no standing .session-note, at most one (?) a strip.
+  // Check 3: single standing line on runnable strips (true for both button states), no standing note, at most one (?) a strip.
   const runWarn = 'Collecting what a hook adds runs its command on this computer. Nothing is added to any session, but the command may change your files.';
   const codexRunWarn = 'Collecting what a hook adds runs its command on this computer, whether or not you have trusted it in Codex’s /hooks command. Nothing is added to any session, but the command may change your files.';
   const helpCardText = 'This lists session-start and prompt hooks, not URL, MCP, project or organisation. “See what it adds” uses your home or the hook’s folder, and plugin hooks can change installed files.';
   same('standing warning is on Claude Code and Codex strips (Codex one sentence) and absent on Copilot CLI prompt-only strip',
     [await a.text('#session-claude-cli .session-run-warn'), await a.text('#session-codex-cli .session-run-warn'), await a.text('#session-copilot-cli .session-run-warn')],
     [runWarn, codexRunWarn, null]);
-  same('Codex runnable strip and Copilot CLI prompt-only strip draw no standing .session-note; each (?) holds its note',
-    [await a.text('#session-codex-cli .session-note'), await a.text('#session-copilot-cli .session-note'),
+  same('Codex runnable strip and Copilot CLI prompt-only strip draw no standing note; each (?) holds its note',
+    [await a.run(`document.querySelectorAll(':is(#session-codex-cli, #session-copilot-cli) .session-strip-head > p:not(.session-run-warn)').length`),
       await a.text('#session-hooks-info-codex-cli-card'), await a.text('#session-hooks-info-copilot-cli-card'),
       await a.run(`document.querySelectorAll('#session-copilot-cli button[data-hook-run]').length`)],
-    [null, null, 'Codex runs a hook only after you trust it in its /hooks command.', 'Copilot CLI ignores what prompt hooks print.', 0]);
+    [0, 'Codex runs a hook only after you trust it in its /hooks command.', 'Copilot CLI ignores what prompt hooks print.', 0]);
   const helpInfo = await a.run(`(() => {
     const perStrip = [...document.querySelectorAll('.session-strip')].map(s => s.querySelectorAll('.info-mark').length);
     const ids = [...document.querySelectorAll('.session-strip .info-mark')].map(m => m.id);
@@ -21884,9 +21891,9 @@ async function hookRunFlow() {
   await steady();
   await waitFor(`!!document.querySelector('#session-copilot-cli button[data-hook-run]')`);
   const copilotPluginRow = await rowOf('session-copilot-cli', 'hello.sh');
-  same('Copilot CLI installed plugin hook offers See what it adds beside View source, no standing .session-note, and (?) holds only Copilot CLI’s output rule',
-    [!!copilotPluginRow?.srcId, !!copilotPluginRow?.runId, await a.text('#session-copilot-cli .session-note'), await a.text('#session-hooks-info-copilot-cli-card'), existsSync(copilotPluginData)],
-    [true, true, null, 'Copilot CLI uses only top-level additionalContext from start-of-session hooks (not hookSpecificOutput) and ignores what prompt hooks print.', false]);
+  same('Copilot CLI installed plugin hook offers See what it adds beside View source, no standing note, and (?) holds only Copilot CLI’s output rule',
+    [!!copilotPluginRow?.srcId, !!copilotPluginRow?.runId, await a.run(`document.querySelectorAll('#session-copilot-cli .session-strip-head > p:not(.session-run-warn)').length`), await a.text('#session-hooks-info-copilot-cli-card'), existsSync(copilotPluginData)],
+    [true, true, 0, 'Copilot CLI uses only top-level additionalContext from start-of-session hooks (not hookSpecificOutput) and ignores what prompt hooks print.', false]);
   const copPluginRes = await runAndWait('session-copilot-cli', 'hello.sh');
   check('Copilot CLI installed plugin hook runs with plugin root cwd, verbatim data dir created, COPILOT_HOOK_DIR, and PLUGIN_DATA unset',
     /^Would add Collected today at /.test(copPluginRes)
@@ -22129,9 +22136,9 @@ async function hookRunFlow() {
   await a.run(`(() => { const s = document.getElementById('plugin-hook-tool'); s.value = 'codex-cli'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await waitFor(`document.querySelector('#plugin-session-hooks .session-command')?.textContent?.includes('codex-hello.sh')`);
   const asCodexWarn = await a.text('#plugin-session-hooks .session-run-warn');
-  same('switching to As Codex shows Codex’s warning in .session-run-warn with no .session-note',
-    [asCodexWarn !== runWarn && !!asCodexWarn?.includes('Codex’s /hooks command'), await a.text('#plugin-session-hooks .session-note'), await a.text('#plugin-session-hooks .session-command')],
-    [true, null, '${PLUGIN_ROOT}/hooks/codex-hello.sh']);
+  same('switching to As Codex shows Codex’s warning in .session-run-warn',
+    [asCodexWarn !== runWarn && !!asCodexWarn?.includes('Codex’s /hooks command'), await a.text('#plugin-session-hooks .session-command')],
+    [true, '${PLUGIN_ROOT}/hooks/codex-hello.sh']);
   const codexPageIds = await rowOf('plugin-session-hooks', 'codex-hello.sh');
   const codexPageRes = await runAndWait('plugin-session-hooks', 'codex-hello.sh');
   check('Run it as Codex on plugin page runs Codex installed hook with Collected time, hover tool & plugin version and trust note',
@@ -22201,12 +22208,12 @@ async function hookRunFlow() {
   await a.click('#nav-instructions');
   await waitFor(`!!document.querySelector('#session-codex-cli')`);
   await steady();
-  same('Instructions strip whose tool has no command line hides Run it and says why behind its (?), before Codex’s note',
+  same('Instructions strip whose tool has no command line hides Run it and says “Can’t be run here” on its (?), whose card says why before Codex’s note',
     [await a.run(`document.querySelectorAll('#session-codex-cli button[data-hook-run]').length`),
       await a.text('#session-codex-cli .session-run-warn'),
-      await a.run(`document.querySelectorAll('#session-codex-cli .session-cant-run').length`),
+      await a.text('#session-hooks-info-codex-cli'),
       await a.text('#session-hooks-info-codex-cli-card')],
-    [0, null, 0, 'Codex’s command line isn’t on this computer, so these can’t be run here. Codex runs a hook only after you trust it in its /hooks command.']);
+    [0, null, 'Can’t be run here', 'Codex’s command line isn’t on this computer, so these can’t be run here. Codex runs a hook only after you trust it in its /hooks command.']);
   await waitFor(`!!document.querySelector('#session-codex-cli .session-why-text')`, 5000);
   const codexWhy = await a.run(`(() => {
     const g = [...document.querySelectorAll('#session-codex-cli .session-group')].find(x => x.querySelector('.session-name')?.textContent === 'release-helper');

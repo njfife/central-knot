@@ -1224,7 +1224,6 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   const codexText = dom.textOf(codexPage);
   const codexWarn = dom.textOf(dom.findAll(codexPage, n => n.className === 'session-run-warn')[0]);
   assert.ok(codexWarn !== HOOK_RUN_WARN && codexWarn.includes('Codex’s /hooks command'));
-  assert.equal(dom.findAll(codexPage, n => n.className === 'session-note').length, 0);
   assert.match(codexText, /echo codex-installed/);
   assert.match(codexText, /echo market-only/, 'marketplace-only text hook stays listed with View source');
   assert.match(codexText, /marketplace only/, 'same version as marketplace tags row as marketplace only');
@@ -1329,12 +1328,11 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
     const [claude, copilot, codex] = [mkFile('claude-cli', ownClaude), mkFile('copilot-cli'), mkFile('codex-cli')].map(f => instructionCard(f, { hookInfo: info }));
     assert.deepEqual([claude, copilot, codex].map(c => dom.findAll(c, n => n.className.includes('info-mark')).map(n => n.id)),
       [['session-hooks-info'], ['session-hooks-info-copilot-cli'], ['session-hooks-info-codex-cli']]);
-    assert.equal(dom.findAll(copilot, n => n.className.includes('session-note')).length, 0);
     const copTip = dom.textOf(dom.findAll(copilot, n => n.id === 'session-hooks-info-copilot-cli-card')[0]);
     assert.equal(copTip, sessionTextCardNote('copilot-cli', true));
     assert.doesNotMatch(dom.textOf(dom.findAll(claude, n => n.id === 'session-hooks-info-card')[0]), /this computer’s home/);
     assert.equal(dom.textOf(dom.findAll(codex, n => n.id === 'session-hooks-info-codex-cli-card')[0]), 'Codex runs a hook only after you trust it in its /hooks command.');
-    assert.equal(dom.findAll(codex, n => n.className.includes('session-note')).length, 0);
+    assert.equal(dom.textOf(dom.findAll(codex, n => n.id === 'session-hooks-info-codex-cli')[0]), '', 'a runnable strip’s (?) has no cue');
     // Tool's own Instructions tab (first strip with a tool note) stays one mark with both in its card.
     const copTab = instructionCard(mkFile('copilot-cli'));
     assert.deepEqual(dom.findAll(copTab, n => n.className.includes('info-mark')).map(n => n.id), ['session-hooks-info']);
@@ -1342,6 +1340,7 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
     const folderCard = instructionCard(mkFile('claude-cli', ownClaude), { hookInfo: { marked: false, anyRunnable: false } });
     assert.equal(dom.findAll(folderCard, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
     assert.match(dom.textOf(dom.findAll(folderCard, n => n.id === 'session-hooks-info-card')[0]), /^“See what it adds” works only on this computer’s home\. This lists /);
+    assert.equal(dom.textOf(dom.findAll(folderCard, n => n.id === 'session-hooks-info')[0]), 'Can’t be run here');
     state.home!.mode = 'actual';
   });
 });
@@ -1483,8 +1482,8 @@ test('View-only and Other hooks on plugin page use one plain heading, plain even
     readers: 'Claude Code', notes: [], versions: [],
     ownHooks: [{ declaredIn: '/tmp/h/.claude/settings.json', event: 'SessionStart', at: 0, launch: { shell: 'echo mine' } }],
   } as any);
-  // On Instructions the missing command line is the strip's (?) card, not a standing line; Codex's card adds its trust note.
-  assert.equal(dom.findAll(insCard, n => n.className.includes('session-cant-run')).length, 0);
+  // On Instructions the missing command line is the strip's (?) card, opened from its cue; Codex's card adds its trust note.
+  assert.equal(dom.textOf(dom.findAll(insCard, n => n.id === 'session-hooks-info')[0]), 'Can’t be run here');
   assert.equal(dom.textOf(dom.findAll(insCard, n => n.id === 'session-hooks-info-card')[0]),
     `Claude Code’s command line isn’t on this computer, so these can’t be run here. ${hookStripHelp('claude-cli', false)}`);
   const codexIns = instructionCard({
@@ -1492,7 +1491,7 @@ test('View-only and Other hooks on plugin page use one plain heading, plain even
     readers: 'Codex', notes: [], versions: [],
     ownHooks: [{ declaredIn: '/tmp/h/.codex/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo mine' } }],
   } as any);
-  assert.equal(dom.findAll(codexIns, n => n.className.includes('session-cant-run')).length, 0);
+  assert.equal(dom.textOf(dom.findAll(codexIns, n => n.id === 'session-hooks-info')[0]), 'Can’t be run here');
   assert.equal(dom.textOf(dom.findAll(codexIns, n => n.id === 'session-hooks-info-card')[0]),
     'Codex’s command line isn’t on this computer, so these can’t be run here. Codex runs a hook only after you trust it in its /hooks command.');
 });

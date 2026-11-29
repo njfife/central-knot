@@ -289,10 +289,11 @@ function sessionStripView(file: InstructionFile, hookInfo?: HookStripPage) {
   const hasRunnable = stripHasRunnable(strip);
   const first = isHooks && (!hookInfo || !hookInfo.marked);
   if (first && hookInfo) hookInfo.marked = true;
-  const cantRun = isHooks ? stripCantRunReason(strip.groups.flatMap(group => group.hooks.map(hook => hook.source))) : undefined;
-  const whyNot = isHooks && !hasRunnable && strip.groups.some(group => group.hooks.length) ? hookCantRunReason(file.tool) : undefined;
-  const card = isHooks ? hookStripCard(file.tool, strip, { first, anyRunnable: hookInfo ? hookInfo.anyRunnable : hasRunnable, cantRun: cantRun ?? whyNot }) : undefined;
-  const mark = card ? infoMark(first ? 'session-hooks-info' : `session-hooks-info-${file.tool}`, `${toolNames[file.tool]}: ${strip.heading}`, card) : null;
+  const cantRun = !isHooks ? undefined : stripCantRunReason(strip.groups.flatMap(group => group.hooks.map(hook => hook.source)))
+    ?? (!hasRunnable && strip.groups.some(group => group.hooks.length) ? hookCantRunReason(file.tool) : undefined);
+  const card = isHooks ? hookStripCard(file.tool, strip, { first, anyRunnable: hookInfo ? hookInfo.anyRunnable : hasRunnable, cantRun }) : undefined;
+  const mark = card ? infoMark(first ? 'session-hooks-info' : `session-hooks-info-${file.tool}`, `${toolNames[file.tool]}: ${strip.heading}`, card,
+    cantRun ? { face: ['Can’t be run here', icon('circle-question-mark', 14)], look: 'session-cant-cue' } : {}) : null;
   const controlOf = ({ plugin, settings }: SessionGroup): { head: Node | null; why?: string; detail?: string; whyId?: string; warn?: true } => {
     if (!plugin) return { head: settings ? h('span.session-in', {}, 'in ', pathText(shownPath(settings), settings)) : null };
     const { box, source, entry } = plugin.listed ? lineBox(plugin.plugin, plugin.marketName, plugin.source, file.tool) : { box: undefined, source: undefined, entry: undefined };
@@ -384,6 +385,7 @@ export function instructionsPage() {
     scrollIntoBox(card);
     const target = card?.querySelector<HTMLElement>('#base-review-keep:not(:disabled), #base-keep:not(:disabled)')
       ?? card?.querySelector<HTMLElement>('#base-text:not(:disabled), #base-save:not(:disabled), #base-edit:not(:disabled), #base-write:not(:disabled)')
+      // Not a (?) mark: focusing one would open its card.
       ?? card?.querySelector<HTMLElement>('button:not(:disabled):not(.info-mark), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, [tabindex="0"]')
       ?? card;
     target?.focus({ preventScroll: true });
