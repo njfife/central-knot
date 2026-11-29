@@ -24323,7 +24323,7 @@ async function profilePluginsFlow() {
   writeFileSync(join(oldHome, '.copilot/config.json'), JSON.stringify({ installedPlugins: [] }));
   writeFileSync(oldCopilotSettings, `${JSON.stringify({ ...JSON.parse(readNow(oldCopilotSettings)), disabledMcpServers: ['issues'] }, null, 2)}\n`);
   if (b.inspect) {
-    const beforeMenu = await lastProfileEvent();
+    const beforeMenu = await lastProfileEvent(), bandBefore = await b.text('.band-done .band-text');
     const menu = await mainHelpers(b.inspect);
     try {
       let clicked = 0;
@@ -24335,7 +24335,8 @@ async function profilePluginsFlow() {
     } finally { menu.close(); }
     for (let tries = 0; tries < 80 && JSON.parse(readNow(oldCopilotSettings)).disabledMcpServers; tries++) await wait(100);
     await bDone();
-    for (let tries = 0; tries < 50 && !(await b.exists('.band-done')); tries++) await wait(100);
+    // The switch's result reaches the page after its files are written: until then the header shows what it had before (example 5's, or none).
+    for (let tries = 0; tries < 50 && (await b.text('.band-done .band-text')) === bandBefore; tries++) await wait(100);
     same('native menu switch to Old work clears the orphan disabledMcpServers rule', JSON.parse(readNow(oldCopilotSettings)).disabledMcpServers, undefined);
     // Worked example 1 (menu bar): header result keeps the off-switch sentence with no Undo switch; History offers none either.
     same('worked example 1 (menu bar): header result says the off-switch was cleared and offers no Undo switch',
