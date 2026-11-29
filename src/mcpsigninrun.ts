@@ -17,7 +17,7 @@ import { delimiter, join } from 'node:path';
 import { findCli } from './discovery.ts';
 import { cellKey, CHECK_LIMIT_MS, listCommand, offersSignin, readAnswer, signInArgs, signinEnd, SIGNIN_LIMIT_MS, type SigninRow } from './mcpsignin.ts';
 import { pathBeside } from './platform.ts';
-import { clearRunFolder, homeVariables } from './launch.ts';
+import { clearRunFolder, homeVariables, STOP_GRACE_MS } from './launch.ts';
 import { run } from './plugins.ts';
 import { toolNames } from './words.ts';
 import type { HarnessId, SigninAnswer, SigninEnd } from './types.ts';
@@ -88,8 +88,8 @@ async function runIn(where: CheckWhere, binary: string, args: string[], options:
 
 // ---------- One sign-in ----------
 
-/** A stopped sign-in's time to end once asked before it is killed; how long its output may stay open after it ends (startSignin). */
-const STOP_GRACE_MS = 3000, DRAIN_MS = 1000;
+/** How long a stopped sign-in's output may stay open after it ends (startSignin; its TERM→KILL grace is launch.ts STOP_GRACE_MS). */
+const DRAIN_MS = 1000;
 /** What the page asks a sign-in for: the home it was drawn for, the tool, the server's row and the copy the cell showed (mcpsignin.ts cellKey). */
 export interface SigninAsk { home: string; tool: HarnessId; row: string; copy: string }
 /**

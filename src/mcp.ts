@@ -67,10 +67,10 @@ export const SERVER_PARTS: [keyof NeutralServer, string, string?][] = [['transpo
 
 // ---------- Files ----------
 
-const rootOf = (context: ShareContext, tool: HarnessId) => configRoot(harnesses[tool], context.home, context.overrides?.[tool]);
+const rootOf = (context: Pick<ShareContext, 'home' | 'overrides'>, tool: HarnessId) => configRoot(harnesses[tool], context.home, context.overrides?.[tool]);
 
 /** Where each tool keeps user-wide MCP servers. Claude Code's moves with CLAUDE_CONFIG_DIR. */
-export function mcpFile(context: ShareContext, tool: HarnessId): string {
+export function mcpFile(context: Pick<ShareContext, 'home' | 'overrides'>, tool: HarnessId): string {
   switch (tool) {
     case 'claude-cli': return context.overrides?.[tool] ? join(context.overrides[tool]!, '.claude.json') : join(context.home, '.claude.json');
     case 'copilot-cli': return join(rootOf(context, tool), 'mcp-config.json');
@@ -193,7 +193,7 @@ function jsonServers(text: string, tool: HarnessId): { name: string; place: stri
  * Reads one tool's servers. A file that cannot be read gives a problem, never a guess. `text` is the file as read, so a write can
  * check nothing changed since.
  */
-export async function readTool(context: ShareContext, tool: HarnessId): Promise<{ entries: McpEntry[]; problem?: string; exists: boolean; text?: string; /** Server names whose entry is there but is not a server (say, null), or is written in a form Central Knot does not edit: held, never read as absent or written. */ invalid?: string[] }> {
+export async function readTool(context: Pick<ShareContext, 'home' | 'overrides'>, tool: HarnessId): Promise<{ entries: McpEntry[]; problem?: string; exists: boolean; text?: string; /** Server names whose entry is there but is not a server (say, null), or is written in a form Central Knot does not edit: held, never read as absent or written. */ invalid?: string[] }> {
   const file = mcpFile(context, tool);
   let text: string;
   try { text = await readFile(file, 'utf8'); } catch (error) { return { entries: [], exists: false, problem: errorCode(error) === 'ENOENT' ? undefined : `${file} could not be read.` }; }
