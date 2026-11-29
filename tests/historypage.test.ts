@@ -19,7 +19,7 @@ installDom({
   onSettingsChanged: noop, onSyncChanged: noop, onSessionCostsChanged: noop, onSaid: noop,
 }, { byId: id => findById(rendered, id) ?? null });
 
-const { setRenderer, state } = await import('../src/app.ts');
+const { saidInStatusBar, setRenderer, state } = await import('../src/app.ts');
 const { loadSettings } = await import('../src/settingspage.ts');
 const { forgetHistoryFolds, historyPage } = await import('../src/historypage.ts');
 
@@ -384,6 +384,56 @@ test('History band after Use names the pressed version choice with Undo, groups 
     findById(page, 'outcome-undo'),
     !!findNode(page, el => el.classList.contains('tone-warning')),
   ], ['active-skill: That version is no longer in Central Knot’s store, so it can’t be made current.', undefined, true]);
+  onRestore = undefined;
+  state.outcome = undefined;
+  forgetHistoryFolds();
+});
+
+test('History Undo of Use the plugin’s with a held give-back shows the warning band on History, while non-History status-bar warnings stay in the status bar', async () => {
+  forgetHistoryFolds();
+  state.page = 'history';
+  state.busy = undefined;
+  state.outcome = undefined;
+  state.home = makeHome(six, six);
+  const madeAt = '2026-11-27T10:00:00.000Z';
+  const versions = [
+    { hash: 'a', at: madeAt, from: { how: 'found' as const, harness: 'opencode-cli' as HarnessId } },
+    { hash: 'b', at: madeAt, from: { how: 'source' as const, link: 'plugin:kit@team' } },
+  ];
+  state.home.mcp.library.maps = { key: 'maps', name: 'maps', on: true, hash: 'b', source: 'plugin:kit@team', versions, except: [], applied: { 'pi-cli': 'b', 'opencode-cli': 'a' }, own: {} };
+  const took: HistoryEvent = {
+    id: 'took-1', at: madeAt, key: 'mcp:maps', of: 'mcp', item: 'maps', kind: 'edit', cause: 'plugin-taken',
+    previous: 'a', version: 'b', link: 'plugin:kit@team',
+    took: { on: true, except: ['pi-cli'], copies: { 'opencode-cli': 'a' } },
+    losers: [{ tool: 'pi-cli', hash: 'pi-own' }], orderProved: true,
+  };
+  state.history.state = 'ready';
+  state.history.data = [took];
+  onRestore = () => {
+    state.home!.mcp.library.maps = { key: 'maps', name: 'maps', on: true, hash: 'a', versions, except: ['pi-cli'], applied: { 'opencode-cli': 'a' }, own: {} };
+    state.history.data = [
+      { ...took, undoneBy: 'undone-1' },
+      { id: 'undone-1', at: '2026-11-27T10:01:00.000Z', key: 'mcp:maps', of: 'mcp', item: 'maps', kind: 'current', cause: 'plugin-taken', previous: 'b', version: 'a', losers: [], orderProved: true },
+    ];
+    return {
+      results: [{ item: 'maps', harness: 'pi-cli', outcome: 'held', message: 'Couldn’t put Pi’s own copy back: it keeps the copy it has.' }],
+      harnessWrites: 0, reloads: [], made: ['undone-1'],
+    };
+  };
+  draw();
+  const undoBtn = findById(rendered, 'history-took-1');
+  assert.ok(undoBtn, 'History row offers Undo for the plugin-taken entry');
+  undoBtn.onclick?.({ detail: 1, stopPropagation() {} });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const page = draw();
+  const band = findNode(page, el => el.classList.contains('band-done'));
+  assert.equal(saidInStatusBar(state.outcome!), false, 'refused History Undo must not be routed to the status bar');
+  assert.ok(band, 'warning band renders on History');
+  assert.equal(!!findNode(band, el => el.classList.contains('tone-warning')), true, 'band shows warning icon');
+  assert.equal(findById(band, 'outcome-undo'), undefined, 'plugin-taken Undo has no Restore button');
+  assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'maps: undone: maps is yours again. Couldn’t put Pi’s own copy back: it keeps the copy it has.');
+  // A non-History status-bar warning (e.g. Plugins’ feed check) stays in the status bar.
+  assert.equal(saidInStatusBar({ page: 'plugins', item: 'team', warn: true, text: 'Newer team couldn’t be used. The ones here stay in use.' }), true);
   onRestore = undefined;
   state.outcome = undefined;
   forgetHistoryFolds();

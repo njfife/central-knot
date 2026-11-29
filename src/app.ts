@@ -1507,7 +1507,7 @@ function sayLibraryAction(page: Page, past: HistoryEvent, result: ApplyResult, d
   const back = made && libraryAction(made, item, entriesNow(state.home!)(made).now);
   const notDone = result.results.filter(keptBack).map(entry => entry.message);
   const text = [`${past.item}: ${body}`, ...notDone].filter(Boolean).join(' ');
-  tellWritten({ page, item: past.item, rows, warn: notDone.length > 0, historyBand: !!choice && !!made, text,
+  tellWritten({ page, item: past.item, rows, warn: notDone.length > 0, ...(notDone.length > 0 ? { band: true } : {}), historyBand: !!choice && !!made, text,
     undo: back && made ? { id: made.id, label: back.label } : undefined }, result.reloads, did);
   flashRow(entry);
 }

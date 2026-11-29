@@ -611,8 +611,8 @@ test('Mixed-blocked real-file bulk Undo does not claim a blocked item went back 
     const bandText = textOf(band?.querySelector('.band-text'));
     const reasons = (band?.querySelectorAll('.band-reason') ?? []).map(textOf);
     assert.equal(bandText,
-      'alpha is out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Agents: writer (Claude Code): Could not write Claude Code’s copy.');
-    assert.deepEqual(reasons, ['Agents: writer (Claude Code): Could not write Claude Code’s copy.']);
+      'alpha is out of Central Knot again, and listed with the removed items below. Each tool has what it had before. Agents: writer (Claude Code): Couldn’t put Claude Code’s own copy back: it keeps the copy it has.');
+    assert.deepEqual(reasons, ['Agents: writer (Claude Code): Couldn’t put Claude Code’s own copy back: it keeps the copy it has.']);
     assert.equal(bandText.match(/\bwriter\b/g)?.length, 1, 'blocked item is named once, with its tool and failure, and not in the success sentence');
     assert.deepEqual([textOf(findById(rendered, 'outcome-undo')), findById(rendered, 'outcome-undo')?.attrs.title],
       ['Restore all 2', 'Put alpha and writer back in Central Knot as they were']);
@@ -637,7 +637,7 @@ test('Mixed-blocked real-file bulk Undo does not claim a blocked item went back 
     await waitIdle();
     const onlyBand = findNode(rendered, el => 'data-outcome' in el.attrs && !!el.querySelector('.band-text'));
     assert.deepEqual([textOf(onlyBand?.querySelector('.band-text')), textOf(findById(rendered, 'outcome-undo'))],
-      ['Could not put every tool’s copy back. solo (Claude Code): Could not write Claude Code’s copy.', 'Restore']);
+      ['Could not put every tool’s copy back. solo (Claude Code): Couldn’t put Claude Code’s own copy back: it keeps the copy it has.', 'Restore']);
   } finally {
     await chmod(claudeAgentsDir, 0o755).catch(() => undefined);
     await chmod(claudeAgent, 0o644).catch(() => undefined);

@@ -20,9 +20,11 @@
 //   guardFolders   on the items as the clicks left them: a harness managed again (library.ts managedAgain, for every item at
 //                  once), a folder moved, made again or gone
 //   syncItem       the library's plan for the item (copiesOf, plan), carried out by carryOut: History first (logItem), then
-//                  versions and the record, then each harness's copy (writeCopy, removeCopy, through the kind); a write or
-//                  removal held is then taken out of what History was told (untell); a harness's own settings that follow
-//                  its copy (Kind.follow: Pi's skills list) are kept in step, and what that changed is added to what was told
+//                  versions and the record, then each harness's copy (writeCopy, removeCopy, giveBackCopy, through the kind);
+//                  on a refused give-back, the `remove` path releases `applied` and saves at once so the harness keeps the copy
+//                  it has (the fallback give-back loop after carryOut does not release); a write or removal held is then taken
+//                  out of what History was told (untell); a harness's own settings that follow its copy (Kind.follow: Pi's
+//                  skills list) are kept in step, and what that changed is added to what was told
 //   keepFolders    the folder identities the next pass compares with
 //
 // Also here: the page's look (lookFor: the same reading, guards applied in memory, nothing saved; or the read a pass just before
@@ -783,8 +785,15 @@ async function syncItem(pass: Pass, item: LibraryItem) {
     },
     log: async () => { told = logItem(pass, item, made, slot, copies); await appendHistory(context, told.events); },
     write: harness => writeCopy(pass, item, harness, slot[harness]),
-    // An Undo gives a harness back the copy its click took over, as that harness's own, instead of removing what is there.
-    remove: harness => (giveBack[harness] ? giveBackCopy(pass, item, harness, slot[harness], giveBack[harness]!) : removeCopy(pass, item, slot[harness]!)),
+    // An Undo gives a harness back the copy its click took over, as that harness's own, instead of removing what is there;
+    // if that write is refused, `applied` is released and saved at once so later syncs leave the copy it has alone.
+    remove: async harness => {
+      if (!giveBack[harness]) return removeCopy(pass, item, slot[harness]!);
+      if (await giveBackCopy(pass, item, harness, slot[harness], giveBack[harness]!)) return true;
+      delete item.applied[harness];
+      await pass.shelf.save();
+      return false;
+    },
   });
   if (held.length) await untell(pass, told, held);
   // Where the plan neither writes nor removes (the harness can't take the current version, or has no copy now), an Undo gives
@@ -859,15 +868,16 @@ async function removeCopy(pass: Pass, item: LibraryItem, here: Seen): Promise<bo
 
 /**
  * Gives a harness back its own copy (`hash`, a version) over the one Central Knot applied there, or where it has none now, which
- * carryOut then no longer counts as applied: the harness's copy is its own again, as before the click this undoes. True when it is there.
+ * carryOut then no longer counts as applied: the harness's copy is its own again, as before the click this undoes. True when it is there;
+ * when refused, says the harness keeps the copy it has (when one is there), and `remove` above releases `applied` at once.
  */
 async function giveBackCopy(pass: Pass, item: LibraryItem, tool: HarnessId, here: Seen | undefined, hash: string): Promise<boolean> {
   const where = toolName(tool), result = (outcome: 'written' | 'held', message: string) => pass.results.push({ item: item.name, harness: tool, outcome, message });
   if (here?.hash === hash) { pass.results.push({ item: item.name, harness: tool, outcome: 'kept', message: `${where} keeps its own copy, as before.` }); return true; }
   const content = await pass.kind.readVersion(pass.context, item.key, hash);
-  if (!content) { result('held', `${where}’s own copy is no longer in Central Knot’s store, so it can’t be given back.`); return false; }
+  if (!content) { result('held', `${where}’s own copy is no longer in Central Knot’s store, so it can’t be given back${here ? '; it keeps the copy it has' : ''}.`); return false; }
   const refused = await pass.kind.write(pass.context, item, tool, here, content);
-  if (refused && 'stopped' in refused) { result('held', refused.stopped); return false; }
+  if (refused && 'stopped' in refused) { result('held', `Couldn’t put ${where}’s own copy back${here ? ': it keeps the copy it has' : ''}.`); return false; }
   pass.writes++;
   const switchedOff = !!pass.disk.switchedOff?.get(item.key)?.includes(tool);
   pass.results.push({ item: item.name, harness: tool, outcome: 'written', message: `${where} has its own copy back, as before.`, ...(switchedOff ? { switchedOff: true as const } : {}) });
