@@ -9367,7 +9367,10 @@ async function syncEverythingFlow() {
   let claudeFiles;
   for (let tries = 0; tries < 300 && claudeFiles !== 'files-mcp'; tries++) { claudeFiles = JSON.parse(readNow(join(home, '.claude.json')) || '{}').mcpServers?.files?.command; if (claudeFiles !== 'files-mcp') await wait(100); }
   same('on the Library’s MCP servers files, found in Codex, is On, and in Claude Code’s file too', [await sectionsNow(a, 'mcp'), claudeFiles], [[['on', ['files']]], 'files-mcp']);
-  check('and its notice, from the pass before the one that took fresh in, is still there to name it and Codex', /^Synchronize everything took in 1 MCP server, found in Codex: files\./.test(await a.text(notice) ?? ''), await a.text('#header'));
+  check('and its header notice, from the pass before the one that took fresh in, gives the count and Codex', /^Added 1 MCP server from Codex\./.test(await a.text(notice) ?? ''), await a.text('#header'));
+  await openNotices(a);
+  check('and the notices’ card still names files and Codex', /^Synchronize everything took in 1 MCP server, found in Codex: files\./.test(await a.text(`#notices-card ${notice}`) ?? ''), await a.text('#notices-card'));
+  await closeNotices(a);
   await a.click('#nav-history');
   for (let tries = 0; tries < 30 && !(await a.exists('.history-row')); tries++) await wait(100);
   // The skill notes's own row, by its name and kind (release-notes, an agent, has one too).
@@ -21798,9 +21801,8 @@ async function headerResultFlow() {
   const freePoint = selector => a.run(`(node => { if (!node) return null; const box = node.getBoundingClientRect(); for (const fy of [0.9, 0.75, 0.5, 0.25]) for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) { const x = Math.round(box.left + box.width * fx), y = Math.round(box.top + box.height * fy); if (node.contains(document.elementFromPoint(x, y))) return { x, y }; } return null; })(document.querySelector(${JSON.stringify(selector)}))`);
   const openCard = async () => { if ((await toggle())?.[1] !== 'true') await pressOn('#problems-show-all'); };
   const findSays = value => a.run(`(find => { find.value = ${JSON.stringify(value)}; find.dispatchEvent(new Event('input', { bubbles: true })); })(document.querySelector('#find'))`);
-  /** Whether `words` show whole on the first reason's folded line (its tool, what failed), however long the name before them. */
+  /** Whether `words` show whole on the first reason's folded line (its item's name or tool). */
   const reasonShows = words => a.run(`((text, words) => { const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT); for (let node = walk.nextNode(); node; node = walk.nextNode()) { const at = node.textContent.indexOf(words); if (at < 0) continue; const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + words.length); const right = range.getBoundingClientRect().right; return right <= node.parentElement.getBoundingClientRect().right + 1 && right <= text.getBoundingClientRect().right + 1; } return false; })(document.querySelector('#header .problem-text'), ${JSON.stringify(words)})`);
-  const failedInView = () => reasonShows('copy yet.');
   const theme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
   /** In dark, whether the opened card is raised over the page: its surface is not the header's own. */
   const raised = async () => { await theme('dark'); const [card, header] = await a.run(`[getComputedStyle(document.querySelector('#header .result-whole')).backgroundColor, getComputedStyle(document.querySelector('#header')).backgroundColor]`); await theme('light'); return card !== header; };
@@ -21988,13 +21990,13 @@ async function headerResultFlow() {
   await dismiss();
 
   // One click with a long unbroken name, Claude Code's folder read-only, at 860×600: its first words say what wasn't done, its
-  // reason says what failed before the name is cut, and opened, every word can be read.
+  // reason keeps the name first while what failed gives way, and opened, every word can be read.
   await dismiss();
   chmodSync(claude, 0o555);
   await a.click(switchOf(unbroken));
   await done();
-  same('one click a tool refused, its name long and unbroken: the sentence says first that it didn’t go through, the reason what failed',
-    [(await a.text(sentence))?.startsWith('Didn’t go through in every tool: '), await failedInView()], [true, true]);
+  same('one click a tool refused, its name long and unbroken: the sentence says first that it didn’t go through, the reason keeps the name first',
+    [(await a.text(sentence))?.startsWith('Didn’t go through in every tool: '), await reasonShows('indiaquarterly')], [true, true]);
   await pictures('one-click-long-name', [860, 600]);
   await pressOn('#problems-show-all');
   same('opened, every word of it can be read: the long name wraps', await hidden(), []);
@@ -22019,8 +22021,8 @@ async function headerResultFlow() {
     const was = await places(), at = `at ${size.join('×')}`;
     chmodSync(claude, 0o555);
     await clickRun(names.slice(0, 3));
-    same(`${at}, three refused removals: the first reason, its tool and what failed in view, then Show all 3 reasons, Undo clear of the window’s top, and nothing moved`,
-      [await lines(), await reasonShows('(Claude Code)'), await failedInView(), await toggle(), await a.run(`document.querySelector('#outcome-undo').getBoundingClientRect().top >= 5`), await places()], [1, true, true, ['Show all 3 reasons', 'false'], true, was]);
+    same(`${at}, three refused removals: the first reason keeps its item’s name and tool in view, then Show all 3 reasons, Undo clear of the window’s top, and nothing moved`,
+      [await lines(), await reasonShows(names[0]), await reasonShows('(Claude Code)'), await toggle(), await a.run(`document.querySelector('#outcome-undo').getBoundingClientRect().top >= 5`), await places()], [1, true, true, ['Show all 3 reasons', 'false'], true, was]);
     same(`${at}, beside it the kind switch, Find, the chip and Sort are in view`, await toolbarInView(), [true, true, true, true]);
     if (size[0] === 1316) await pictures('three-problems', size);
     await pressOn('#problems-show-all');
@@ -27590,10 +27592,32 @@ async function libraryToolbarFlow() {
   await a.click('#nav-overview');
   await a.click('#setup-yes');
   await done(a);
+  // Settings' added line still names the 14 skills Synchronize everything took in.
+  await a.click('#nav-settings');
+  await until(() => a.exists('.setting-added .setting-message-text'));
+  const settingsAdded = await a.text('.setting-added .setting-message-text');
+  check('Settings’ added line still names its 14 skills', settingsAdded?.includes('workflow-01') && settingsAdded?.includes('workflow-14'), settingsAdded);
   await openKind(a, 'all');
   await until(() => a.exists(`#${rowPart('switch', 'skills', 'workflow-01')}`));
   await until(() => a.run(`/^Collected /.test(document.querySelector('#usage-when')?.textContent ?? '')`));
   await withFilter(a, () => until(() => a.exists('#chip-unused')));
+  // Header notice gives count with no names and fits uncut at 860×560 with the sidebar open; its chevron card lists all 14.
+  await withSidebarOpen(a, 860, 560, async () => {
+    const foldedNotice = await a.run(`(() => {
+      const el = document.querySelector('#header .header-notice .sync-notice[data-kind="taken-in"] .notice-text');
+      if (!el) return null;
+      const text = el.textContent.replace(/ · .*$/, '');
+      return { text, hasName: /workflow-/.test(text), hasSource: text.includes('from Claude Code.'), fitH: el.scrollHeight <= el.clientHeight, fitW: el.scrollWidth <= el.clientWidth };
+    })()`);
+    same('header taken-in notice gives count with source tool, names none, and fits uncut at 860×560 with sidebar open',
+      foldedNotice, { text: 'Added 14 skills from Claude Code.', hasName: false, hasSource: true, fitH: true, fitW: true });
+  });
+  await openNotices(a);
+  const cardNoticeText = await a.text('#notices-card .sync-notice[data-kind="taken-in"] .notice-text');
+  same('notices card still lists all 14 skills taken in',
+    Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`).every(name => cardNoticeText?.includes(name)),
+    true);
+  await closeNotices(a);
 
   const measureBar = () => a.run(`(() => {
     const bar = document.querySelector('.ov-page .toolbar');
@@ -27822,6 +27846,14 @@ async function libraryToolbarFlow() {
   let q1316, q860;
   await withSidebarOpen(a, 1316, 819, async () => {
     q1316 = await measureBar();
+    const homeRow1316 = await a.run(`(() => {
+      const btn = document.getElementById('home-custom'), name = btn?.querySelector('.home-label > span:first-child');
+      if (!btn || !name) return null;
+      const cs = getComputedStyle(name);
+      return { text: name.textContent, aria: btn.getAttribute('aria-label'), titleHasPath: btn.title.includes(${JSON.stringify(H.home)}), ellipsis: cs.textOverflow === 'ellipsis', whole: name.scrollWidth <= name.clientWidth + 1 };
+    })()`);
+    same('sidebar custom home at 1316 reads folder name alone whole, accessible name matches, hover keeps full path',
+      homeRow1316, { text: 'library-toolbar-words', aria: 'Home: library-toolbar-words', titleHasPath: true, ellipsis: true, whole: true });
     same('truly quiet 1316: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
   });
   await withSidebarOpen(a, 860, 528, async () => {
@@ -27837,6 +27869,19 @@ async function libraryToolbarFlow() {
     [2, false, [], true, null, null, 'Sort']);
   await snap('toolbar-quiet-860-light', 860, 528, 'light');
   await snap('toolbar-quiet-1316-dark', 1316, 819, 'dark');
+  // Status bar read message drops "from <home>" and stays uncut at 860 with a chosen folder.
+  await withSidebarOpen(a, 860, 528, async () => {
+    await a.click('#header-refresh');
+    await done(a);
+    const readBar = await a.run(`(() => {
+      const el = document.getElementById('announcement'), first = el?.querySelector('.said-first'), mark = document.getElementById('message-mark');
+      return { text: el?.textContent?.trim() ?? null, hidden: !!el?.classList.contains('visually-hidden'), whole: !!first && first.scrollWidth <= first.clientWidth + 1, markHidden: !!mark && getComputedStyle(mark).display === 'none' };
+    })()`);
+    same('status bar after Refresh drops "from <home>" and stays whole at 860',
+      readBar, { text: 'Read 16 skills, 0 MCP servers and 0 agents.', hidden: false, whole: true, markHidden: true });
+  });
+  await snap('status-read-860-light', 860, 528, 'light');
+  await snap('status-read-1316-dark', 1316, 819, 'dark');
 
   // 6. Busiest bar: every kind with items, Copies differ, first wait moving no clicked row at the waiting-reserve boundary width, Put in order in words at held slot width.
   put(H.home, {
@@ -27892,6 +27937,25 @@ async function libraryToolbarFlow() {
     });
     await withSidebarOpen(a, 860, 528, async () => {
       b860 = await measureBar();
+      const failedAt860 = await a.run(`(() => {
+        const name = document.querySelector('#header .problem-text .item-name'), rest = document.querySelector('#header .problem-text .problem-rest');
+        if (!name || !rest) return null;
+        return {
+          name: name.textContent,
+          nameWhole: name.scrollWidth <= name.clientWidth + 1,
+          restEllipsis: getComputedStyle(rest).textOverflow === 'ellipsis',
+          restCut: rest.scrollWidth > rest.clientWidth + 1,
+        };
+      })()`);
+      same('failed switch at 860 keeps workflow-02 whole while its message elides',
+        failedAt860, { name: 'workflow-02', nameWhole: true, restEllipsis: true, restCut: true });
+      await a.click('#problems-show-all');
+      const wholeProblem = await a.run(`(() => {
+        const text = document.querySelector('#result-whole .problem-text');
+        return { shown: !!text, includes: !!text?.textContent?.includes('workflow-02 (Claude Code): Could not remove'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
+      })()`);
+      same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
+      await a.click('#problems-show-all');
       same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
     console.log(`l2b busiest 1316=${JSON.stringify(b1316)} 860=${JSON.stringify(b860)}`);
@@ -27966,6 +28030,40 @@ async function libraryToolbarFlow() {
   }
   same('no page errors, library toolbar', a.pageErrors, []);
   await a.quit();
+
+  // 8. A 40-letter chosen folder name elides cleanly in the sidebar with hover keeping the whole path and no " (folder)".
+  const longName = 'a-forty-character-chosen-folder-name-dir';
+  const L = homeWith(longName);
+  skill(L.claude, 'alpha', md('alpha', 'Alpha skill.'));
+  const b = await launch(L.data, [], L.real);
+  await openKind(b, 'all');
+  const snapLong = async (name, w, h, theme) => {
+    if (!shots) return;
+    await withSidebarOpen(b, w, h, async () => {
+      await b.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+      await wait(120);
+      await b.shot(name);
+    });
+    await b.run(`window.centralKnot.setAppearance('system')`);
+    await wait(120);
+  };
+  for (const [w, h] of [[860, 528], [1316, 819]]) {
+    await withSidebarOpen(b, w, h, async () => {
+      const longRow = await b.run(`(() => {
+        const btn = document.getElementById('home-custom'), name = btn?.querySelector('.home-label > span:first-child');
+        if (!btn || !name) return null;
+        const cs = getComputedStyle(name);
+        return { text: name.textContent, aria: btn.getAttribute('aria-label'), titleHasPath: btn.title.includes(${JSON.stringify(L.home)}), ellipsis: cs.textOverflow === 'ellipsis', hidden: cs.overflowX === 'hidden', elided: name.scrollWidth > name.clientWidth + 1 };
+      })()`);
+      same(`40-letter folder name elides in sidebar at ${w}×${h} with full path on hover and no (folder)`,
+        [longRow, ...await b.run(CUT_OFF), ...await b.run(SIDEBAR_CUT)],
+        [{ text: longName, aria: `Home: ${longName}`, titleHasPath: true, ellipsis: true, hidden: true, elided: true }]);
+    });
+  }
+  await snapLong('sidebar-long-860-light', 860, 528, 'light');
+  await snapLong('sidebar-long-1316-dark', 1316, 819, 'dark');
+  same('no page errors, 40-letter sidebar home', b.pageErrors, []);
+  await b.quit();
 }
 
 const groups = [
