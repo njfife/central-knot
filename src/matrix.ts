@@ -50,7 +50,7 @@ import { addLabel, asksWhichCopy, canAdd, copiesDiffer, waitsForSync, fromSource
 import { libraryPages, type LibraryPage } from './librarypages.ts';
 import { versionList, type VersionText } from './versionlist.ts';
 import { itemKey, listed, type Version } from './library.ts';
-import { fileButton, filePanel, keepOpenFile, setFile, type CatalogTarget, type FilePlace, type OpenFile } from './filepanel.ts';
+import { fileButton, filePanel, itemFile, keepOpenFile, setFile, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
 import { keptBack } from './clickplan.ts';
 import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, PluginItemNotice, PluginTextView, SearchHit, SyncGate, SyncNotice } from './types.ts';
 import type { HarnessId, InstalledPlugin, PartKind, TakenInNotice, UsageReading } from './types.ts';
@@ -237,7 +237,7 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
 
 /** A plugin item's row: its switch (each tool's switch for one item), its name with the plugin's mark, and a mark per tool. */
 function pluginRowEl(t: Table, row: PluginRow) {
-  const id = idOf(row), open = t.view.comparing === id, fileOpen = t.view.openFile?.id === id, tools = toolsFor(t, kindOf(row)), shown = markTools(t, tools);
+  const id = idOf(row), open = t.view.comparing === id, fileOpen = t.view.openFile?.id === id && !t.view.openFile.occurrenceId, tools = toolsFor(t, kindOf(row)), shown = markTools(t, tools);
   const mark = (tool: Tool) => {
     const look: MarkLook = !row.copies[tool as HarnessId] ? 'none' : offIn(row, tool as HarnessId) ? 'off' : 'on';
     const drawn = toolMark(look, tool);
@@ -427,10 +427,8 @@ const newView = () => ({
   // A row's fields name it by its row id (itemrow.ts rowId).
   /** The row whose details are open. */
   comparing: undefined as string | undefined,
-  /** The row whose file is open (filepanel.ts OpenFile): alone, or in its details' place where it is `comparing` too (fileInDetails). */
+  /** The row whose file is open (filepanel.ts OpenFile): alone, in its details' place (fileInDetails), or pinned from a copy-question card. */
   openFile: undefined as OpenFile | undefined,
-  /** The row whose copy question shows every copy's body side by side (RowWords body). */
-  reading: undefined as string | undefined,
   /** The row whose versions list shows every version, not only its newest few. */
   versionsUnfolded: undefined as string | undefined,
   /** The version being read in an opened row (its row, and its place in the list). */
@@ -913,18 +911,25 @@ function copyQuote(skill: ItemRow, tool: Tool, others: Tool[]): Child[] | undefi
   return text ? [inMarks(text)] : undefined;
 }
 
+type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out';
+/** Each card's tool group in column order (same-hash copies grouped into one card, its first tool the representative). */
+const copyGroups = (t: Table, skill: ItemRow): Tool[][] => {
+  const compared = toolsFor(t, skill.kind).filter(tool => skill.copies[tool] !== undefined && !skill.cannot?.[tool]);
+  return [...groupBy(compared, tool => skill.hashes?.[tool] ?? tool).values()];
+};
+
 /**
  * The copy question, for an item whose copies differ: the question ("Which copy of <name> should every tool use?", or "both
  * tools") and its note, then one row per choice, each saying what it does, and doing it at once; the latest copy's is the main
  * one. Copies that are the same are one choice. Its layout at each width is style.css "The copy question"; its words' rules are
- * copywords.ts. `then`: run once a choice's click is done (first setup's walkthrough goes on). `prefix`: its controls' ids' own
- * part, "walk-" in first setup's walkthrough, which draws the question while the row's own may be open (copyQuestion).
+ * copywords.ts. `then`: run once a choice's click is done (first setup's walkthrough goes on). `surface`: which surface draws
+ * the question (`'card'` in Library/tool tabs, `'walk'` in the walkthrough band, `'waiting'` or `'taken-out'` on Settings),
+ * deciding button IDs, card-mark occurrences, title wording, and whether Read both copies is offered.
  */
-function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, prefix = '') {
-  const versions = skill.versions ?? {}, tools = toolsFor(t, skill.kind), view = t.view;
+function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, surface: CopySurface = 'card', page?: { place: PagePlace; marks: (FileMark | undefined)[] }) {
+  const versions = skill.versions ?? {}, tools = toolsFor(t, skill.kind);
   // The copies that count: each tool's own, but where a tool can't take the item (it keeps its own copy).
-  const compared = tools.filter(tool => skill.copies[tool] !== undefined && !skill.cannot?.[tool]);
-  const groups = [...groupBy(compared, tool => skill.hashes?.[tool] ?? tool).values()];
+  const groups = copyGroups(t, skill), compared = groups.flat();
   // A choice turns it on everywhere: every tool that can hold it and has no copy gets the chosen one.
   const receiving = tools.filter(tool => !skill.cannot?.[tool] && skill.copies[tool] === undefined);
   // The copy changed last is the engine's answer (library.ts latestCopy, in the take-in answer); none where no date tells.
@@ -940,12 +945,19 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
   const factsOf = (tool: Tool, at: number) => [sizesDiffer ? versions[tool]!.lines : '', Number.isFinite(at) ? `edited ${sinceThen(at)}` : versions[tool]!.changed];
   const facts = groups.map(([tool], index) => (versions[tool] ? factsOf(tool, editedAt[index]).filter(Boolean).join(' · ') : ''));
   // The copies say when each was edited, and the latest one is marked.
-  const lib = libraryPages[skill.kind], id = idOf(skill);
+  const lib = libraryPages[skill.kind], id = idOf(skill), prefix = surface === 'card' ? '' : 'walk-';
   const newest = groups.length > 2 ? 'Newest' : 'Newer';
   const about = (group: Tool[]) => {
     const said = facts[groups.indexOf(group)];
     if (!said) return null;
     return group === latest ? h('span.version-meta.version-latest', {}, `${said} · ${newest}`) : h('span.version-meta', {}, said);
+  };
+  const cardMark = (tool: Tool) => {
+    const occ = `${surface}-${tool}`;
+    if (!page) return fileButton(t, skill, occ, tool as HarnessId);
+    const mark = itemFile(page.place, skill.kind, skill.key, occ, true, tool as HarnessId);
+    page.marks.push(mark);
+    return mark?.mark ?? null;
   };
   const choice = (group: Tool[]) => {
     const [tool] = group;
@@ -955,42 +967,52 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
     // A block counts only for a tool it syncs to that can load the skill.
     const block = skill.blocks?.[tool]?.find(entry => !skill.except.includes(entry.tool) && !skill.cannot?.[entry.tool]);
     // A copy that can't be chosen keeps its row: why, where its quote would be, and no Use this copy.
-    if (block) return h('button.version.version-blocked', { type: 'button', id: elId(`${prefix}use`, skill, tool), disabled: true, title: block.reason },
-      who, h('span.version-says', {}, h('span.version-effect.version-why', {}, icon('circle-alert', 12, 'tone-warning'), cantUse(block.reason))));
-    const others = compared.filter(entry => !group.includes(entry));
-    // A tool whose copy is one it has another way keeps it: Central Knot writes nothing there (library.ts, "held").
-    const replaced = others.filter(entry => !skill.anotherWay?.[entry]), keeping = others.filter(entry => skill.anotherWay?.[entry]);
-    const said = copyQuote(skill, tool, others);
-    return h('button.version', { type: 'button', id: elId(`${prefix}use`, skill, tool), 'aria-label': `Use ${tools}’s copy`, disabled: !!writeOff(kindStops(skill.kind)), ...whyOff(selectOff()), onclick: () => void applyClick(turnOn(t, skill, tool)).then(then) },
-      who,
-      h('span.version-says', {},
-        said ? h('span.version-text', {}, ...said) : null,
-        h('span.version-effect', {}, choiceEffect(replaced.map(entry => names[entry]), receiving.map(entry => names[entry]), keeping.map(entry => names[entry])))),
-      h(`span.version-cta${group === latest ? '.version-cta-main' : ''}`, { 'aria-hidden': 'true' }, 'Use this copy'));
+    const card = block
+      ? h('button.version.version-blocked', { type: 'button', id: elId(`${prefix}use`, skill, tool), disabled: true, title: block.reason },
+        who, h('span.version-says', {}, h('span.version-effect.version-why', {}, icon('circle-alert', 12, 'tone-warning'), cantUse(block.reason))))
+      : (() => {
+        const others = compared.filter(entry => !group.includes(entry));
+        // A tool whose copy is one it has another way keeps it: Central Knot writes nothing there (library.ts, "held").
+        const replaced = others.filter(entry => !skill.anotherWay?.[entry]), keeping = others.filter(entry => skill.anotherWay?.[entry]);
+        const said = copyQuote(skill, tool, others);
+        return h('button.version', { type: 'button', id: elId(`${prefix}use`, skill, tool), 'aria-label': `Use ${tools}’s copy`, disabled: !!writeOff(kindStops(skill.kind)), ...whyOff(selectOff()), onclick: () => void applyClick(turnOn(t, skill, tool)).then(then) },
+          who,
+          h('span.version-says', {},
+            said ? h('span.version-text', {}, ...said) : null,
+            h('span.version-effect', {}, choiceEffect(replaced.map(entry => names[entry]), receiving.map(entry => names[entry]), keeping.map(entry => names[entry])))),
+          h(`span.version-cta${group === latest ? '.version-cta-main' : ''}`, { 'aria-hidden': 'true' }, 'Use this copy'));
+      })();
+    // Outside the Files view (which already stacks every copy), wrap each card with its sibling file mark in the left gutter.
+    return inFiles ? card : h('div.compare-choice', {}, cardMark(tool), card);
   };
-  // Comparing comes before choosing: the full copies side by side, a click from the choices (the Files view shows them already;
-  // a kind with one, skills, opens it there). A kind with neither (MCP servers) quotes each whole in its row.
+  // Each card's mark opens its copy in place; Read both copies stays on Library/tool-tab skills for the stacked Files view.
   const every = compared.length > 2 ? 'Read every copy' : 'Read both copies';
-  const read = inFiles ? null : lib.files ? smallAction(every, elId(`${prefix}diff`, skill), () => openFiles(skill.key), '.compare-read')
-    : lib.words.body ? smallAction(view.reading === id ? 'Hide the copies' : every, elId(`${prefix}diff`, skill), () => { view.reading = view.reading === id ? undefined : id; rerender(); }, '.compare-read') : null;
-  const bodies = lib.words.body && view.reading === id
-    ? h('div.compare-copies', { id: elId(`${prefix}copies`, skill) }, fileBlocks(elId(`${prefix}body`, skill), lib.words.body, compared.map(tool => ({ tool, text: versions[tool]?.body ?? '' })), holders => `${lib.words.body} · ${andList(holders.map(holder => names[holder.tool]))}`, { named: true }))
-    : null;
+  const read = !inFiles && surface === 'card' && lib.files ? smallAction(every, elId('diff', skill), () => openFiles(skill.key), '.compare-read') : null;
+  const open = page ? page.place.view.openFile : t.view.openFile;
+  const openOcc = page ? page.place.occurrenceId : open?.occurrenceId;
+  const showing = !inFiles && !!open && open.id === id && !!openOcc?.startsWith(`${surface}-`);
+  const panel = !page && showing ? filePanel(t, skill, open!, true) : null;
   return h('div.compare-block', {},
-    h('p.compare-title', {}, icon('circle-question-mark', 14, 'tone-warning'), h('span', {}, 'Which copy of ', prefix ? `the ${lib.words.item} ` : '', h('strong.item-name', {}, skill.name ?? skill.key), ` should ${compared.length + receiving.length > 2 ? 'every tool' : 'both tools'} use?`)),
+    h('p.compare-title', {}, icon('circle-question-mark', 14, 'tone-warning'), h('span', {}, 'Which copy of ', surface === 'card' ? '' : `the ${lib.words.item} `, h('strong.item-name', {}, skill.name ?? skill.key), ` should ${compared.length + receiving.length > 2 ? 'every tool' : 'both tools'} use?`)),
     // The choice takes it into Central Knot: the copies not chosen become its versions, each of which can be made current later.
     h('p.compare-note', {}, `Choosing applies at once: the ${lib.words.item} is taken into Central Knot with that copy, and turned on everywhere. The other copies are kept as its versions.`),
-    h('div.compare-choices', {}, groups.map(choice)),
-    read, bodies);
+    h(`div.compare-choices${inFiles ? '' : '.compare-marked'}${showing ? '.file-anchored' : ''}`, {}, groups.map(choice)),
+    read, panel);
 }
 
 /** The copy question of the found item of `kind` keyed `key`, for first setup's walkthrough (firstsetup.ts): `then` runs once a choice's click is done. */
 export function copyQuestion(t: Table, kind: PageKind, key: string, then: () => void): HTMLElement | null {
   const skill = rowByKey(kind, key);
-  return skill && isDiffering(skill) ? compareChoices(t, skill, false, then, 'walk-') : null;
+  return skill && isDiffering(skill) ? compareChoices(t, skill, false, then, 'walk') : null;
 }
-/** The same question on the Library's table, for a page with none of its own (Settings' waiting and taken-out lists: settingspage.ts). */
-export const libraryCopyQuestion = (kind: PageKind, key: string, then: () => void) => copyQuestion(useLibrary(), kind, key, then);
+/** The same question on the Library's table, for a page with none of its own (Settings' waiting and taken-out lists: settingspage.ts), returning its block and card marks for placePanel. */
+export function libraryCopyQuestion(kind: PageKind, key: string, then: () => void, place: PagePlace, surface: 'waiting' | 'taken-out'): { block: HTMLElement; marks: (FileMark | undefined)[] } | null {
+  const skill = rowByKey(kind, key);
+  if (!skill || !isDiffering(skill)) return null;
+  const marks: (FileMark | undefined)[] = [];
+  const block = compareChoices(useLibrary(), skill, false, then, surface, { place, marks });
+  return { block, marks };
+}
 
 /** Whether an open row's details dock beside the table: the content is wide enough (renderer.ts sets state.wide). */
 const docked = () => state.wide;
@@ -1001,8 +1023,8 @@ const asksCopy = (t: Table, id: string) => rowsIn(t).some(skill => idOf(skill) =
  * every width for a copy question, so the question opens where the switch was clicked.
  */
 const underRow = (t: Table, id: string) => !docked() || asksCopy(t, id);
-/** Whether row `id` is open and its file open too: the file is drawn in its details' place (openedPart), and goes when they close. */
-const fileInDetails = (view: View, id: string | undefined) => !!id && view.comparing === id && view.openFile?.id === id;
+/** Whether row `id` is open and its row file open too: the file is drawn in its details' place (openedPart), and goes when they close (never a card's pinned file). */
+const fileInDetails = (view: View, id: string | undefined) => !!id && view.comparing === id && view.openFile?.id === id && !view.openFile.occurrenceId;
 /** The dock's ×: closes the open row's details, and its file where it is in their place (markOpen). */
 function closeOpened(t: Table) {
   markOpen(t.view, undefined);
@@ -1052,12 +1074,15 @@ function revealUnderRow(id: string) {
   });
 }
 /**
- * A table as a file panel's place (filepanel.ts FilePlace): a file opening for a row whose copy question is open closes the
- * question, the file opening alone; once read, a file under its row is brought into view (in the dock nothing is under the row).
+ * A table as a file panel's place (filepanel.ts FilePlace): a row's own file mark closes an open copy question and opens the
+ * file alone; a card's mark (`occurrenceId`) keeps the question open and reveals the panel under its cards.
  */
 const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'reveal'> => ({
-  opening: id => { if (t.view.comparing === id && asksCopy(t, id)) t.view.comparing = undefined; },
-  reveal: id => { if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(id); },
+  opening: (id, occurrenceId) => { if (!occurrenceId && t.view.comparing === id && asksCopy(t, id)) t.view.comparing = undefined; },
+  reveal: (id, occurrenceId) => {
+    if (occurrenceId) requestAnimationFrame(() => document.querySelector(`.${occurrenceId.startsWith('walk-') ? 'band-walk' : 'details-differs'} .file-open-box`)?.scrollIntoView({ block: 'nearest' }));
+    else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(id);
+  },
 });
 /** Opening a row's details brings them into view, so a choice below the fold is not missed. */
 function openRow(t: Table, row: ItemRow | PluginRow) {
@@ -1829,8 +1854,20 @@ function tableOf(name: keyof typeof views, kinds: PageKind[], harness?: Tool, fi
   if (view.comparing && view.openedOn !== state.visit && rowsIn(t).some(skill => idOf(skill) === view.comparing && isDiffering(skill))) view.comparing = undefined;
   if (view.comparing && !holds(view.comparing)) view.comparing = undefined;
   if (view.confirmDelete && !holds(view.confirmDelete)) view.confirmDelete = undefined;
+  const walkAt = walkingAt();
+  const walkIdNow = walkAt && t.kinds.includes(walkAt.kind) ? rowId(walkAt.kind, walkAt.key) : undefined;
+  const walkRow = walkAt && view.openFile?.occurrenceId?.startsWith('walk-') ? rowByKey(walkAt.kind, walkAt.key) : undefined;
+  // Reconcile any pinned copy-question card file in one place against the current representative cards (closes on close, resolve, Skip/Leave, or 3-way regrouping).
+  if (view.openFile?.pinned) {
+    const occ = view.openFile.occurrenceId, surface = occ?.startsWith('walk-') ? 'walk' : 'card';
+    const owner = surface === 'walk'
+      ? (walkIdNow === view.openFile.id ? walkRow : undefined)
+      : occ?.startsWith('card-') && view.comparing === view.openFile.id && walkIdNow !== view.openFile.id
+        ? shown.find(row => idOf(row) === view.openFile!.id) : undefined;
+    if (!owner || !isDiffering(owner) || !copyGroups(t, owner).some(([tool]) => occ === `${surface}-${tool}`)) view.openFile = undefined;
+  }
   const inPlugins = searching(t) ? catalogHits(t) : undefined;
-  if (view.openFile) keepOpenFile(t, [...drawn, ...shownCatalog(t, inPlugins)]);
+  if (view.openFile) keepOpenFile(t, [...drawn, ...shownCatalog(t, inPlugins), ...(walkRow ? [walkRow] : [])]);
   return t;
 }
 /** The segment, visit and home the Library was last drawn for (useLibrary), so another starts its list afresh. */
@@ -2006,7 +2043,7 @@ function catalogGroup(t: Table, hits: SearchHit[]) {
  * or its description. No switch: it is not here.
  */
 function catalogRow(t: Table, target: CatalogTarget) {
-  const { hit } = target, item = hit.item!, fileOpen = t.view.openFile?.id === hit.id;
+  const { hit } = target, item = hit.item!, fileOpen = t.view.openFile?.id === hit.id && !t.view.openFile.occurrenceId;
   const open = () => openPlugin({ source: item.source, plugin: item.plugin, marketplace: item.marketName });
   const link = h('button.inline-link.ov-name-text', { type: 'button', id: partId('name', hit.id), title: `Open the plugin ${item.plugin} in ${pageNames.plugins}`, onclick: open }, item.name);
   return [
@@ -2622,7 +2659,7 @@ function markLegend(t: Table, list: ItemRow[], plugins: PluginRow[]) {
 
 /** One row: its switch (in Select's mode, its tick), its name, a mark per tool, and the chevron that opens its details. */
 function row(t: Table, skill: ItemRow, heading: Role) {
-  const id = idOf(skill), open = t.view.comparing === id, fileOpen = t.view.openFile?.id === id, when = dated(t);
+  const id = idOf(skill), open = t.view.comparing === id, fileOpen = t.view.openFile?.id === id && !t.view.openFile.occurrenceId, when = dated(t);
   return [
     h(`div.ov-row.ov-switch-row${takeFlash(id) ? '.row-flash' : ''}${skill.on ? '' : '.unmanaged'}${open ? '.open' : ''}${fileOpen ? '.ov-file-anchored' : ''}${when ? '.ov-dated' : ''}${t.used ? '.ov-usage' : ''}${tickedLook(t, skill)}`, { role: 'row', 'data-key': id, 'aria-expanded': String(open), onclick: rowClick(t, skill) },
       h('div.ov-managed', { role: 'cell' }, t.selectable ? tickOf(t, skill) : itemSwitch(t, skill)),
