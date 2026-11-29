@@ -40,7 +40,7 @@ import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHIN
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type CantSay, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
-import { noteMove, acting, applyByKind, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
+import { noteMove, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
 import { afterLayout, button, cardPlace, closeButton, emptyState, fileBlocks, findInput, fold, h, icon, infoMark, middle, pathText, toggle, whyOff, withToolCount, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
@@ -50,8 +50,9 @@ import { addLabel, asksWhichCopy, canAdd, copiesDiffer, waitsForSync, fromSource
 import { libraryPages, type LibraryPage } from './librarypages.ts';
 import { versionList, type VersionText } from './versionlist.ts';
 import { itemKey, listed, type Version } from './library.ts';
-import { fileButton, filePanel, itemFile, keepOpenFile, setFile, settleFileBox, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
+import { fileButton, filePanel, itemFile, keepOpenFile, namesMarked, setFile, settleFileBox, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
 import { keptBack } from './clickplan.ts';
+import { addedUndo, entriesNow } from './historyactions.ts';
 import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, PluginItemNotice, PluginTextView, SearchHit, SyncGate, SyncNotice } from './types.ts';
 import type { HarnessId, InstalledPlugin, PartKind, TakenInNotice, UsageReading } from './types.ts';
 import { pluginMarketOf, pluginOf } from './sourcelink.ts';
@@ -1695,9 +1696,8 @@ export function headerNotices(resultShown: boolean): { lines?: HTMLElement; card
   if (card && noticeFiles.view.openFile) {
     const occ = noticeFiles.view.openFile.occurrenceId;
     const shown = list.flatMap(notice => {
-      if (notice.kind === 'taken-in' || occ !== `notice-${notice.history}`) return [];
-      const row = noticeRow(notice);
-      return row ? [row] : [];
+      if (occ !== `notice-${notice.history}`) return [];
+      return (notice.kind === 'taken-in' ? notice.keys.map(key => rowByKey(notice.of, key)) : [noticeRow(notice)]).filter(row => !!row);
     });
     keepOpenFile(noticeFiles, shown);
   }
@@ -1753,15 +1753,15 @@ function noticesCard(t: Table, list: Told[], card: NoticesCard) {
 type Acted = { notice: Told; height: number; said?: Outcome };
 /** The notices acted on in the open card (`card`), in the order clicked: each keeps its place until the card closes (noticeLines). */
 let actedOn: { card: NoticesCard; places: Acted[] } | undefined;
-/** An Undo or Turn it on in the card: its notice's place is kept (actedOn), then History's action runs (app.ts restoreEvent). */
-function actOn(event: Event, notice: Told) {
+/** An Undo or Turn it on in the card: its notice's place is kept (actedOn), then its action runs (`run`: History's, app.ts restoreEvent). */
+function actOn(event: Event, notice: Told, run = () => restoreEvent(notice.history)) {
   const card = state.shownWhole as NoticesCard;
   const height = (event.currentTarget as Element).closest('.sync-notice')?.getBoundingClientRect().height ?? 0;
   const places = (actedOn?.card === card ? actedOn.places : []).filter(place => place.notice.history !== notice.history);
   const last = places.at(-1);
   if (last) last.said ??= state.outcome;
   actedOn = { card, places: [...places, { notice, height }] };
-  void restoreEvent(notice.history);
+  void run();
 }
 /**
  * The card's notices, each whole, each acted on (actedOn) keeping its place, at least as tall as it was: a done one's result there
@@ -1823,7 +1823,7 @@ const opensCard = () => icon('chevron-down', 14, 'notice-opens');
  * panel. `refused`: its action's refusal, said by its mark and words in its sentence's place, its actions there for another try.
  */
 function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
-  if (notice.kind === 'taken-in') return takenInNotice(t, notice, whole);
+  if (notice.kind === 'taken-in') return takenInNotice(t, notice, whole, refused);
   // Undo is the one action here that writes files: a small outlined button, apart from the quieter links. It says "Undo", as
   // every strip's result does; its tooltip says where.
   const act = (event: Event) => actOn(event, notice);
@@ -1863,16 +1863,25 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
 
 /**
  * Synchronize everything's notice for one pass (types.ts TakenInNotice): in the header, how many it took in and where it
- * found them; in the notices card (`whole`), their names too and History, where each one's own Undo is. Nothing to undo here:
- * each item has its own entry.
+ * found them; in the notices card (`whole`), the names it still holds (historyactions.ts addedUndo), each with its file mark
+ * (its panel under the notice), and its own Undo of those a batch Undo takes back once History is read (app.ts historyReadFor).
+ * `refused`: what that Undo did while the notice stays (it left some), said under its words with its Restore (outcomeBand).
  */
-function takenInNotice(t: Table, notice: TakenInNotice & Pick<Told, 'of' | 'once'>, whole: boolean) {
-  const off = !!state.home && !state.home.syncOn, once = notice.once ?? off;
+function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, refused?: Outcome) {
+  const home = state.home, once = notice.once ?? (!!home && !home.syncOn), say = libraryPages[notice.of].say, occ = `notice-${notice.history}`;
   markSeen(notice.history);
-  return h('p.sync-notice', { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
-    h('span.notice-text', {}, once ? 'Synced once: ' : '', libraryPages[notice.of].say.takenInWords(notice, whole ? undefined : { lead: false, names: false, history: false }), h('span.notice-age', {}, ` · ${age(notice.history)}`)),
-    whole ? h('span.notice-actions', {}, smallAction('History', `notice-history-${notice.history}`, () => showPage('history'))) : opensCard(),
-    closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id: `notice-dismiss-${notice.history}`, label: 'Dismiss this notice of what Synchronize everything took in', title: 'Dismiss', look: '.notice-dismiss' }));
+  const offer = whole && home ? addedUndo(notice, state.history.data, entriesNow(home)) : undefined;
+  const rows = offer?.named.map(each => rowByKey(notice.of, each.key)) ?? [];
+  const open = noticeFiles.view.openFile, opened = open?.occurrenceId === occ ? rows.find(row => row && idOf(row) === open.id) : undefined;
+  const undo = offer && historyReadFor(offer.named.map(each => each.id)) && offer.takes.size && !whyReadOnly(home!) ? button({ variant: 'outline', size: 'small', label: offer.label,
+    id: `notice-undo-${notice.history}`, disabled: !!acting(), attrs: { title: offer.title }, onclick: (event: Event) => actOn(event, notice, () => undoAdded(notice.of, offer.takes)) }) : null;
+  const text = offer ? namesMarked(say.takenInParts(offer.words), at => rows[at] && fileButton(noticeFiles, rows[at], occ), 'span.band-name-mark') : say.takenInWords(notice, { lead: false, names: false });
+  return h(`p.sync-notice${opened ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
+    h('span.notice-text', {}, once ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`)),
+    whole ? h('span.notice-actions', {}, undo, smallAction('History', `notice-history-${notice.history}`, () => showPage('history'))) : opensCard(),
+    closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id: `notice-dismiss-${notice.history}`, label: 'Dismiss this notice of what Synchronize everything took in', title: 'Dismiss', look: '.notice-dismiss' }),
+    refused ? h('div.notice-done', {}, outcomeBand(refused)) : null,
+    opened ? filePanel(noticeFiles, opened, open!, true) : null);
 }
 
 /**

@@ -10,7 +10,7 @@
 // a switch stands is the Library's rule (itemCells → libraryrow.ts toolSwitch).
 // Fold state lives here while that plugin's page is drawn (shownFolds, drawnPlugin; cleared by afterPluginPageDrawn).
 import { acting, rerender, state as app, whyKindReadOnly, type Click } from './app.ts';
-import { afterLayout, button, fileBlocks, h, icon, infoMark, toggle as switchToggle, withToolCount } from './dom.ts';
+import { afterLayout, button, h, icon, infoMark, toggle as switchToggle, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { itemFile, keptFile, pagePlace, placePanel } from './filepanel.ts';
 import { libraryEntry, librarySentence } from './historyactions.ts';
@@ -18,11 +18,12 @@ import { kindSource, type ItemRow } from './itemrow.ts';
 import { libraryPages } from './librarypages.ts';
 import { inHarnessDoes, libraryWords, rowClicks, switchDrawn, TOOL_STATE_WORDS, toolSwitch, type ToolSwitch } from './libraryrow.ts';
 import { groupBy } from './model.ts';
+import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type RowExtras } from './pluginfiles.ts';
 import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHooksAbout } from './pluginoutcomes.ts';
 import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun, versionNote } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey } from './pluginplan.ts';
-import { DIRECTORY, boxOf, cantSwitchSkill, comparableText, copyOff, itemsAllIn, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, NO_SKILL_SWITCH, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, prettyJson, skillOff, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
+import { DIRECTORY, boxOf, cantSwitchSkill, copyOff, itemsAllIn, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, NO_SKILL_SWITCH, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, skillOff, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { applyPluginOps, loadPlugins, market, openLink, shownDetail, toggleOpened, usePlugins } from './pluginstate.ts';
 import { pluginLink } from './sourcelink.ts';
@@ -355,9 +356,6 @@ function skillSwitch(view: PluginsView, entry: MarketplaceView, plugin: PluginVi
   return h(`span.skill-switch${why ? '.skill-switch-stuck' : ''}`, { 'data-state': on ? 'on' : 'off' }, control, why ? icon('lock', 13, 'skill-switch-lock') : null);
 }
 
-/** What the skills' rows add beside them (see fileGroup): an optional heading card, lines above the list, and per skill an end column and a note under it. */
-interface RowExtras { info?: string; head: (HTMLElement | null)[]; end?: (skill: string) => HTMLElement; note: (skill: string) => string | undefined }
-
 /**
  * What the skills' rows add: where the plugin is installed, a switch per skill under each tool that can turn one skill off
  * (ENB-06). Any installed tool with no per-skill switch (`NO_SKILL_SWITCH`) puts its whole-plugin rule on a `(?)` beside
@@ -398,21 +396,6 @@ function markClamped(): void {
   }
 }
 
-/** One copy of a part's file: who holds it (the marketplace or a tool), at which version, and its text. */
-interface FileCopy { who: string; version?: string; text: string; marketplace: boolean }
-/**
- * A skill, command, agent or instruction file as listed: where it sits in the plugin (`key`, the same in every copy, so two
- * parts that share a name stay apart), its name, what it says it does, and its file in each copy that has it.
- */
-interface FilePart { key: string; name: string; description: string; copies: FileCopy[] }
-type NamedFileKind = 'skills' | 'commands' | 'agents' | 'instructions';
-type FileKind = NamedFileKind | 'mcp';
-/** Each kind of part with a file or entry: its group heading, optional heading suffix, info card and mono description, and what its block is called above its text. */
-const fileKinds: Record<FileKind, { title: string; file: string; suffix?: string; info?: string; mono?: true }> = {
-  skills: { title: 'Skills', file: 'SKILL.md' }, commands: { title: 'Commands', file: 'Command file' }, agents: { title: 'Agents', file: 'Agent file' },
-  instructions: { title: 'Instruction files', file: 'Instruction file', suffix: ', read by no tool', info: 'The model sees one only when something tells it to read the file, such as one of the plugin’s skills.' },
-  mcp: { title: 'MCP servers', file: 'Entry', mono: true },
-};
 /** A hook of the marketplace's copy that can add text in one of the tools that take plugins (pluginoutcomes.ts addsText). */
 const addsTextSomewhere = (hook: DeclaredHook) => pluginTools.some(tool => addsText(tool, hook));
 
@@ -486,97 +469,6 @@ function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: Plu
 // What depends on width, once the page is drawn and whenever the content changes width: which descriptions are cut.
 afterLayout(markClamped);
 
-
-/** One kind of part across the marketplace's copy and each tool's installed copy, matched by place in the plugin, each copy with its version. */
-function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: string | undefined): FilePart[] {
-  const sources = [{ who: 'Marketplace', version: offered, marketplace: true, parts: detail[kind] },
-    ...Object.entries(detail.installed ?? {}).map(([tool, copy]) => ({ who: names[tool as HarnessId], version: copy.version, marketplace: false, parts: copy[kind] }))];
-  const byKey = new Map<string, FilePart>();
-  for (const { parts, ...holder } of sources) {
-    for (const part of parts) {
-      if (!byKey.has(part.path)) byKey.set(part.path, { key: part.path, name: part.name, description: part.description, copies: [] });
-      byKey.get(part.path)!.copies.push({ ...holder, text: part.text });
-    }
-  }
-  return [...byKey.values()].sort((first, second) => first.name.localeCompare(second.name) || first.key.localeCompare(second.key));
-}
-
-/** Who holds one text, each with its version: "Marketplace (1.2.0), Codex (1.2.0) and Claude Code (1.1.0)". */
-const holdersLine = (holders: FileCopy[]) => andList(holders.map(holder => (holder.version ? `${holder.who} (${holder.version})` : holder.who)));
-
-/**
- * The tools whose copy of a part's file differs from the marketplace's, with their versions (none when the marketplace's
- * isn't known). Line endings alone are no difference (see comparableText in pluginstatus.ts).
- */
-function differsIn(part: FilePart): FileCopy[] {
-  const offered = part.copies.find(copy => copy.marketplace);
-  return offered ? part.copies.filter(copy => !copy.marketplace && comparableText(copy.text) !== comparableText(offered.text)) : [];
-}
-
-/**
- * The line above one text of a part's file: the file, then who holds that text ("SKILL.md · Claude Code (1.1.0)"). When
- * every copy has the same text (`distinct` is 1) and there is more than one copy, it says so ("SKILL.md · the same in …").
- */
-const fileCaption = (kind: FileKind, holders: FileCopy[], distinct: number) =>
-  `${fileKinds[kind].file} · ${distinct === 1 && holders.length > 1 ? 'the same in ' : ''}${holdersLine(holders)}`;
-
-/**
- * Under a closed row's description: which tools' copies differ from the marketplace's; or, for a part the marketplace's
- * copy doesn't have while its files were read (`offeredRead`), which tools have it ("Only in Claude Code (0.9.0)", as when
- * a skill moved between releases). Nothing otherwise.
- */
-function differsNote(part: FilePart, differs: FileCopy[], offeredRead: boolean) {
-  if (differs.length) return versionNote(`${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy`);
-  return offeredRead && !part.copies.some(copy => copy.marketplace) ? versionNote(`Only in ${holdersLine(part.copies)}`) : null;
-}
-
-/**
- * Element ids for parts, readable and unique on one page: "skills/pdf-reader" gives "skills-pdf-reader"; a second part
- * that would read the same (commands/git/commit.md and commands/git-commit.md) gets "-2" after it.
- */
-function partIds(prefix: string) {
-  const used = new Set<string>();
-  return (key: string) => {
-    const base = `${prefix}-${key.replace(/[^\w-]+/g, '-')}`;
-    let id = base;
-    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
-    used.add(id);
-    return id;
-  };
-}
-
-/**
- * One group of skills, commands, agents, instruction files or MCP servers, with its heading suffix and info card where it has them (fileKinds, or extras.info for skills). A row
- * opens its file as written (or its parsed MCP entry formatted as JSON), in the view the Library's Files view gives a standalone SKILL.md, each text named by who holds it, and
- * a text that differs from the marketplace's in the warning tone. A closed row says which tools' copies differ. A description stays at two lines, since the file holds it whole.
- * `owner` (the plugin's key) keeps what is opened its own; `idFor` gives each part its element id; `offeredRead` says the
- * marketplace's own copy was read (see differsNote); `extras` adds the skills' switches (see skillColumns).
- */
-function fileGroup(owner: string, idFor: (key: string) => string, kind: FileKind, parts: FilePart[], offeredRead: boolean, extras?: RowExtras) {
-  if (!parts.length) return null;
-  const { title, suffix = '', info } = fileKinds[kind];
-  const card = info ?? extras?.info;
-  const heading = h('h4', {}, `${title} (${parts.length})${suffix}`);
-  return h(`div.plugin-group${extras ? '.plugin-skills' : ''}`, {},
-    card ? h('div.plugin-group-head', { 'data-info-block': true }, heading, infoMark(`plugin-${kind}-info`, title, card)) : heading,
-    ...(extras?.head ?? []), h('ul.plugin-parts', {}, parts.map(part => {
-    const opened = `${owner}\u0000${kind}\u0000${part.key}`;
-    const open = market.opened.has(opened);
-    const id = idFor(part.key);
-    const differs = differsIn(part);
-    const label = `${part.name}: ${fileKinds[kind].file}`;
-    const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
-    const end = extras?.end?.(part.name), note = extras?.note(part.name);
-    return h(`li${open ? '.open' : ''}${end ? '.with-end' : ''}`, {},
-      h('button.plugin-file-toggle', { type: 'button', id, 'aria-expanded': String(open), title: `${open ? 'Hide' : 'Show'} ${label}`, onclick: () => toggleOpened(opened) },
-        h('span.plugin-file-name', {}, icon(open ? 'chevron-down' : 'chevron-right', 13), h('code.plugin-name', {}, part.name)),
-        h('span.plugin-part-body', {}, part.description ? h(`span.plugin-part-what${fileKinds[kind].mono ? '.mono' : ''}`, { title: part.description }, part.description) : null, differsNote(part, differs, offeredRead))),
-      end ?? null,
-      note ? h('span.plugin-part-note', {}, ...inlineMarkdown(note, openLink)) : null,
-      open ? h('div.plugin-file', {}, fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText })) : null);
-  })));
-}
-
 /**
  * The plugin's parts by name, with what each says it does; skills, commands, agents, instruction files and MCP servers open their files or entries.
  * The hooks that can add text come first (`sessionHookStrip`: runnable installed-copy rows with any marketplace-only text
@@ -589,20 +481,23 @@ function contentsBlock(view: PluginsView, entry: MarketplaceView, marketIndex: n
   if (reading) return section(h('p.plugin-muted', {}, plugin.folder ? 'Reading…' : `Reading its files from ${plugin.from?.label ?? 'its repository'}…`));
   if (!detail) return section(h('p.plugin-muted', {}, whyNotCarried(entry, plugin.name) ? `Its files aren’t in ${entry.bundled!.app}, so what it holds can’t be shown here.`
     : plugin.folder ? 'Its files couldn’t be read.' : plugin.gone ? 'The marketplace no longer has its files, and no tool’s copy could be read.' : 'Its files live outside this marketplace and couldn’t be read, so what it holds shows once a tool installs it.'));
-  const files = (['skills', 'commands', 'agents', 'instructions'] as const).map(kind => ({ kind, parts: filePartsOf(kind, detail, offered) }));
+  const files = NAMED_FILE_KINDS.map(kind => ({ kind, parts: filePartsOf(kind, detail, offered) }));
   const sessionHooks = sessionHookStrip(view, entry, plugin, detail, owner, versionToCompare(plugin, detail));
   const empty = files.every(({ parts }) => !parts.length) && !sessionHooks && !detail.hooks.length && !detail.mcpServers.length && !detail.lspServers.length && !detail.bin;
   const idFor = partIds(`pfile-${marketIndex}`);
+  const fileState: FileGroupState = {
+    isOpen: (kind, key) => market.opened.has(`${owner}\u0000${kind}\u0000${key}`),
+    toggle: (kind, key) => toggleOpened(`${owner}\u0000${kind}\u0000${key}`),
+  };
   return section(
     detail.problem ? h('p.plugin-muted', {}, detail.problem)
       : !detail.offered ? h('p.plugin-muted', {}, plugin.gone ? 'The marketplace no longer has its files, so its skills, commands, agents and instruction files are read from the tools that still have it.'
         : 'Its files live outside this marketplace, so its skills, commands, agents and instruction files are read from the tools that installed it.') : null,
     empty && !detail.problem ? h('p.plugin-muted', {}, 'Nothing Central Knot recognizes: no skills, commands, agents, instruction files, hooks or servers.') : null,
-    ...files.map(({ kind, parts }) => fileGroup(owner, idFor, kind, parts, detail.offered, kind === 'skills' ? skillColumns(view, entry, plugin, marketIndex, parts.map(part => part.name)) : undefined)),
+    ...files.map(({ kind, parts }) => fileGroup(idFor, kind, parts, detail.offered, fileState, kind === 'skills' ? skillColumns(view, entry, plugin, marketIndex, parts.map(part => part.name)) : undefined)),
     sessionHooks,
     hookGroup(`${owner}\u0000hooks`, 'hook-source-other', entry.name, plugin.name, 'Other hooks', detail.hooks.filter(hook => !addsTextSomewhere(hook))),
-    fileGroup(owner, idFor, 'mcp', detail.mcpServers.map(server => ({ key: `mcp/${server.name}`, name: server.name, description: server.runs,
-      copies: [{ who: 'Marketplace', version: offered, marketplace: true, text: prettyJson(server.entry) }] })), detail.offered),
+    fileGroup(idFor, 'mcp', mcpPartsOf(detail, offered), detail.offered, fileState),
     detail.lspServers.length ? h('div.plugin-group', {}, h('h4', {}, `Language servers (${detail.lspServers.length})`), partList(`${owner}\u0000lsp`, detail.lspServers.map(name => ({ name, text: '' })))) : null,
     detail.bin ? h('div.plugin-group', {}, h('h4', {}, 'Programs'), partList(`${owner}\u0000bin`, [{ name: 'bin/', text: 'A folder of programs the plugin puts on the tool’s path.' }])) : null);
 }

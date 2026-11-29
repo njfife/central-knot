@@ -9,7 +9,7 @@
 // state and actions are app.ts's; each page is drawn by its own module (pages.ts and the *page.ts modules, matrix.ts for the item tables).
 import { settingsPage } from './settingspage.ts';
 import packageInfo from '../package.json' with { type: 'json' };
-import { absentKinds, acting, drawPage, keepingFocus, noToolManaged, noToolManagedSentence, loadHome, paintStatusMessage, readAgain, realHomeName, startHome, rerender, setRenderer, setSync, showPage, state, type Page } from './app.ts';
+import { absentKinds, acting, drawPage, keepingFocus, noToolManaged, noToolManagedSentence, loadHome, paintStatusMessage, readAgain, realHomeName, startHome, rerender, setPlaceDrawn, setRenderer, setSync, showPage, state, type Page } from './app.ts';
 import { afterLayout, button, closeInfoCard, fitBars, h, icon, keepClicksAcrossRedraws, keepSelection, runAfterLayout, syncInfoCard, whyOff } from './dom.ts';
 import { afterPageDrawn } from './selection.ts';
 import type { IconName } from './icons.ts';
@@ -36,8 +36,7 @@ import { anyOn } from './itemrow.ts';
 import { followUpdates, sidebarEnd, statusEnd } from './updateview.ts';
 import { followPluginUpdates } from './pluginupdateview.ts';
 import { forgetHeldResult, heldBy, heldScreen } from './otherbuildview.ts';
-import { fullPlace, listenForTravel, offsetsNow, putBack, recordDraw, restoring } from './places.ts';
-import { placeKey } from './visits.ts';
+import { listenForTravel, offsetsNow, placeDrawn, putBack, recordDraw, restoring } from './places.ts';
 
 const region = (id: string) => document.getElementById(id)!;
 /** Each page's title, in the header and the sidebar: Instructions' and the plugins' page by their kind's title (words.ts kindNouns). */
@@ -368,7 +367,8 @@ function renderWindow() {
 
 setRenderer(render);
 listenForTravel();
-keepClicksAcrossRedraws(() => JSON.stringify([state.home?.home, placeKey(fullPlace())]));
+keepClicksAcrossRedraws(placeDrawn);
+setPlaceDrawn(placeDrawn);
 // The status bar's mark for a message too narrow to show (app.ts paintStatusMessage): drawn once.
 region('message-mark').replaceChildren(icon('info', 14));
 

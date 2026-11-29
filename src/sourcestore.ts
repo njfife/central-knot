@@ -4,7 +4,8 @@
 //   sources/<id>/                 a source's last read: its repository one commit deep, swapped in by each Check now that
 //                                 fetched it, whole or not
 //   sources/.look-<token>/        a link looked at and not added yet (sources.ts previewSource), with what it resolved to
-//                                 beside it (.look-<token>.json); the next look drops it, Add moves it to sources/<id>/
+//                                 and its `previews` manifest beside it (.look-<token>.json, read by sources.ts lookItemFile);
+//                                 the next look drops both, Add moves the folder to sources/<id>/ and removes the sidecar
 //   sources/.stage-<uuid>/        a Check now's fetch, until its turn swaps it in
 //
 // The last read is a cache, not a record: what reads it are the source's row on the Sources page (what each skill there is to

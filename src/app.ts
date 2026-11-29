@@ -17,7 +17,7 @@ import { forgetRepoPrompts, loadRepo, loadRepoSoon } from './repopage.ts';
 import { forgetSourcePrompts, loadSources } from './sourcespage.ts';
 import { forgetHistoryFolds } from './historypage.ts';
 import { forgetManageQuestion } from './managecard.ts';
-import { forgetAddedReads, loadSettings, openHistoryWindow, openSettings } from './settingspage.ts';
+import { loadSettings, openHistoryWindow, openSettings } from './settingspage.ts';
 import { checkNow } from './updateview.ts';
 import { loadPluginUpdates } from './pluginupdateview.ts';
 import type { Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, BaseApply, BaseResult, BaseUndo, BaseView, Change, DesktopApi, DestinationResult, HarnessId, InstructionFile, HistoryEvent, HistoryDays, HomeMode, HomeView, PassResult, SessionCostsView, SyncNotice, TakenInNotice, UsageReading } from './types.ts';
@@ -210,11 +210,37 @@ export const unpin = () => { state.pinned = noPins(); };
 
 let render = () => {};
 export const setRenderer = (next: () => void) => { render = next; };
-/** Draws, then puts focus back on the control that had it, found by id and without scrolling to it: a control drawn again is a new element. */
+/** The place drawn, home included (places.ts placeDrawn, handed in by renderer.ts): where a waiting focus belongs. */
+let placeDrawn = () => '';
+export const setPlaceDrawn = (place: () => string) => { placeDrawn = place; };
+/**
+ * A control that was to have the focus but is drawn disabled for now (a strip's Turn off on Instructions while the marketplaces
+ * are read again after its Undo): the next draw that enables it gives it the focus, in the same place (placeDrawn), while the
+ * focus is still on the body before and after that draw. A disabled control takes no focus, so without this the focus would
+ * stay on the body.
+ */
+let waitingFocus: { id: string; place: string } | undefined;
+/** Whether nothing has the focus. */
+const focusOnBody = () => !document.activeElement || document.activeElement === document.body;
+/** Focuses the control; one drawn disabled is kept as waitingFocus. */
+const giveFocus = (control: HTMLElement | null, preventScroll: boolean) => {
+  control?.focus({ preventScroll });
+  const disabled = control && document.activeElement !== control && (control as HTMLButtonElement).disabled;
+  waitingFocus = disabled ? { id: control.id, place: placeDrawn() } : undefined;
+};
+/** Draws, then puts focus back on the control that had it (or waitingFocus), found by id and without scrolling to it: a control drawn again is a new element. */
 export const keepingFocus = (draw: () => void) => {
-  const focused = document.activeElement?.id;
+  const active = document.activeElement;
+  const wait = waitingFocus;
+  const samePlace = wait?.place === placeDrawn();
+  const waited = focusOnBody() && samePlace ? wait!.id : undefined;
+  const focused = active?.id || waited;
+  waitingFocus = undefined;
   draw();
-  if (focused && document.activeElement?.id !== focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  if (!focused || document.activeElement?.id === focused) return;
+  // A waiting focus never takes over from a control the draw itself focused.
+  if (focused === waited && !focusOnBody()) return;
+  giveFocus(document.getElementById(focused), true);
 };
 /** Re-renders (renderer.ts render, which keeps the focus where it was). */
 export const rerender = () => render();
@@ -432,7 +458,7 @@ export async function busy(message: string, work: (page: Page) => Promise<void>)
   rerender();
   // Back on the control that had it without scrolling to it; a control the work put in its place is scrolled to.
   const next = [focusAfterBusy, focused].map(id => (id ? document.getElementById(id) : null)).find(Boolean);
-  next?.focus({ preventScroll: next.id === focused });
+  if (next) giveFocus(next, next.id === focused);
   focusAfterBusy = undefined;
   // Any change may change what differs from the git repo.
   afterActing();
@@ -461,7 +487,7 @@ function accept(view: HomeView): HomeView {
   state.draftPick = undefined;
   resetPageData(state.instructions);
   resetPageData(state.history);
-  forgetAddedReads();
+  forgetHistoryReads();
   forgetHistoryFolds();
   forgetManageQuestion();
   if (state.page === 'history') openHistoryWindow();
@@ -1323,9 +1349,20 @@ export const loadHistory = async (): Promise<void> => {
   if (result === 'dropped') return;
   if (result === 'ready') state.historyDays = days;
   rerender();
-  // After that draw, so Settings' lines ask again at the next one, not in a loop while reads keep failing.
-  if (result === 'failed') forgetAddedReads();
+  // After that draw, so a taken-in line asks again at the next one, not in a loop while reads keep failing.
+  if (result === 'failed') forgetHistoryReads();
 };
+/** The take-ins History was read for (Settings' added lines, the notices card's taken-in notices): one naming another reads it once. */
+const readFor = new Set<string>();
+let readAsked: Promise<void> | undefined;
+/** What was read for no longer stands: History's slot was reset (another home), its read failed, or Settings opened afresh. */
+export const forgetHistoryReads = () => readFor.clear();
+/** Whether History is read for each of these take-ins' entries (`ids`), asking once a draw for those not asked for yet: a pass may come with any view. */
+export function historyReadFor(ids: readonly string[]) {
+  const unread = ids.filter(id => !readFor.has(id));
+  if (unread.length) { for (const id of unread) readFor.add(id); readAsked ??= Promise.resolve().then(() => { readAsked = undefined; return loadHistory(); }); }
+  return state.history.state === 'ready' && !unread.length;
+}
 
 /** History as an action read it, after what it changed: its events and window, the newest. */
 export async function putHistory() {
@@ -1420,9 +1457,10 @@ export function choiceUndoAct(choices: BulkChoices): Outcome['act'] | undefined 
 }
 
 /**
- * Settings' added line's own Undo of these take-ins of one kind (`names`: as the line said them), or (`putBack`) its band's
- * Restore of the deletions it made; said in Settings' band. A line goes once every item it names is undone; a press that ends
- * once he has left Settings says nothing.
+ * A taken-in notice's own Undo of these take-ins of one kind (`names`: as it said them), on Settings' added line or in the
+ * notices card, or (`putBack`) its result's Restore of the deletions it made; said in Settings' band, or in the card in its
+ * notice's place (matrix.ts noticeLines). A notice goes once every item it names is undone; a press that ends once he has left
+ * the page says nothing.
  */
 export const undoAdded = (kind: PageKind, names: Map<string, string>, putBack = false) => undoBatch([{ kind, names }], putBack, 'added');
 
