@@ -642,8 +642,11 @@ async function backPlaceFlow() {
   writeFileSync(join(P.home, '.claude/CLAUDE.md'), lines(60, 'Follow project convention'));
   mkdirSync(join(P.home, '.copilot'), { recursive: true });
   writeFileSync(join(P.home, '.copilot/copilot-instructions.md'), lines(60, 'Follow project convention'));
-  // Enough tools for the Overview to scroll at 1316×819 too.
+  // Enough tools, and the Overview's line for an MCP server whose copies differ in Claude Code and Copilot CLI, for the Overview to
+  // scroll at 1316×819 too.
   for (const folder of ['.codex', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(P.home, folder), { recursive: true });
+  writeFileSync(join(P.home, '.claude.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' } } }));
+  writeFileSync(join(P.home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp/v2' } } }));
   // A folder marketplace of 30 plugins in two categories; pack-16, installed in Claude Code, brings 20 skills to the Library. pack-16's
   // and pack-17's pages hold those skills and a long README.
   const plugins = numbered('pack', 30), pluginSkills = Object.fromEntries(numbered('plugin-skill', 20).map(name => [`skills/${name}/SKILL.md`, text(name)]));
@@ -6948,8 +6951,21 @@ async function sourcesFlow() {
   await a.press('Enter');
   await until(() => a.exists('#source-preview'));
   const offered = await a.text('.source-name[data-key="deslop"]') ?? '';
-  check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with its branch/commit unfolded and its files', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered) && /8 files/.test(offered) && /references\/checklist\.md/.test(offered) && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
+  const lookFilesClosed = () => a.run(`(() => { const r = document.querySelector('#source-preview .source-name[data-key="deslop"]'), d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === false && f?.checkVisibility() === false && d.getBoundingClientRect().height <= s.getBoundingClientRect().height + 2 && s.textContent.trim() === '8 files' && !r?.innerText.includes('references/checklist.md'); })()`);
+  const lookFilesOpen = () => a.run(`(() => { const d = document.getElementById('source-files-look-skill-deslop'), s = document.getElementById('source-files-toggle-look-skill-deslop'), f = d?.querySelector('.source-files'); return d?.open === true && f?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2 && /SKILL\\.md/.test(f.textContent ?? '') && /references\\/checklist\\.md/.test(f.textContent ?? ''); })()`);
+  check('keyboard Look offers one skill, deslop, at the root of skill-deslop, coming in Off, with its branch/commit unfolded and its 8 files folded behind 8 files', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'deslop' && /deslop\s*skill, at the root of skill-deslop/.test(offered) && /Comes in, Off/.test(offered) && await lookFilesClosed() && /Branch main/.test(await a.text('#source-preview .source-where') ?? ''), offered);
   same('a look keeps nothing and writes no tool', [record(), existsSync(join(home, roots['claude-cli'], 'deslop'))], [undefined, false]);
+  await shotAt(a, 's3-look-860-light', [860, 560], 'light');
+  await a.click('#source-files-toggle-look-skill-deslop');
+  check('clicking 8 files in Look expands all 8 filenames', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
+  const pressEnter = async () => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); await a.settle(); };
+  await a.run(`document.getElementById('source-files-toggle-look-skill-deslop')?.focus()`);
+  await pressEnter();
+  check('pressing Enter on the 8 files disclosure closes it again', await lookFilesClosed(), await a.text('#source-files-look-skill-deslop'));
+  await a.press(' ', 'Space');
+  check('pressing Space on the 8 files disclosure reopens it', await lookFilesOpen(), await a.text('#source-files-look-skill-deslop'));
+  await pressEnter();
+  check('pressing Enter again closes the 8 files disclosure cleanly', await lookFilesClosed(), await a.text('#source-files-look-skill-deslop'));
   await a.shot('sources-look');
   await a.click('#source-add');
   await until(() => a.exists('.source-row'));
@@ -6970,12 +6986,20 @@ async function sourcesFlow() {
   // Rule 2 on Library sources: deslop's mark, beside its name, opens its text inside its own line; Escape closes it there and
   // gives the focus back to the mark.
   const deslopLine = '.source-row .source-name[data-key="deslop"]', deslopMark = `${deslopLine} .row-file-btn`;
-  await shotAt(a, 's2-rows-860-light', [860, 560], 'light');
+  check('after Add, deslop’s held row has its file mark and no .source-files inventory',
+    await a.exists(deslopMark) && !(await a.exists(`${deslopLine} .source-files`)) && !(await a.exists(`${deslopLine} details.fold`)),
+    await a.text(deslopLine));
+  await shotAt(a, 's3-rows-860-light', [860, 560], 'light');
   await sizeTo(a, 860, 560);
   await a.click(deslopMark);
-  check('deslop’s mark opens its SKILL.md inside its own line, at 860×560', await until(async () => /Remove slop\./.test(await a.text(`${deslopLine} #file-panel-sources pre.content`) ?? '')), await a.text('#file-panel-sources'));
-  await shotAt(a, 's2-file-open-860-light', [860, 560], 'light');
-  await shotAt(a, 's2-file-open-1316-dark', [1316, 820], 'dark');
+  check('deslop’s mark opens its SKILL.md inside its own line with all 8 file tabs and no standing inventory above, at 860×560',
+    await until(async () => /Remove slop\./.test(await a.text(`${deslopLine} #file-panel-sources pre.content`) ?? ''))
+    && (await a.all(`${deslopLine} #file-panel-sources .file-open-tabs button`, 'e.textContent.trim()')).length === 8
+    && !(await a.exists(`${deslopLine} .source-files`)),
+    await a.text(deslopLine));
+  await shotAt(a, 's3-file-open-860-light', [860, 560], 'light');
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  await shotAt(a, 's3-file-open-1316-dark', [1316, 820], 'dark');
   await a.press('Escape');
   same('Escape closes deslop’s file and gives the focus back to its mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(deslopMark)}) ?? false`)], [false, true]);
   await fullSize(a);
@@ -7158,9 +7182,10 @@ async function sourcesFlow() {
   await a.click('#source-look');
   await until(() => a.exists('#source-preview'));
   const kitLook = await a.text('#source-preview') ?? '';
-  check('Look lists the skill, the agent and the server, each with its kind and where it sits, coming in Off, and Add says all three', (await a.all('#source-preview .source-name', 'e.dataset.kind + " " + e.dataset.key')).join() === 'skill notes,agent reviewer,mcp relay'
-    && /reviewer\s*agent, in the folder agents/.test(await a.text('#source-preview .source-name[data-kind="agent"]') ?? '') && /1 file: reviewer\.md/.test(await a.text('#source-preview .source-name[data-kind="agent"]') ?? '')
-    && /relay\s*MCP server, at the root of kit/.test(await a.text('#source-preview .source-name[data-kind="mcp"]') ?? '') && /1 file: \.mcp\.json/.test(await a.text('#source-preview .source-name[data-kind="mcp"]') ?? '')
+  check('Look lists the skill, the agent and the server, each with its kind and where it sits, coming in Off, with no .source-files on single-file rows, and Add says all three', (await a.all('#source-preview .source-name', 'e.dataset.kind + " " + e.dataset.key')).join() === 'skill notes,agent reviewer,mcp relay'
+    && /reviewer\s*agent, in the folder agents/.test(await a.text('#source-preview .source-name[data-kind="agent"]') ?? '')
+    && /relay\s*MCP server, at the root of kit/.test(await a.text('#source-preview .source-name[data-kind="mcp"]') ?? '')
+    && !(await a.exists('#source-preview .source-files')) && !(await a.exists('#source-preview details.fold'))
     && (await a.text('#source-add'))?.trim() === 'Add 1 skill, 1 agent and 1 MCP server', kitLook);
   await a.shot('sources-look-agent');
   const everyday = await a.run(`window.centralKnot.saveProfile({ name: 'Everyday', items: ['skill:deslop'] }, ${JSON.stringify(home)})`);
@@ -9462,7 +9487,6 @@ async function syncEverythingFlow() {
   same('closing the band gives each take-in line its own Undo', await a.all('.setting-added .setting-message', 'e.textContent'),
     ['Added skill notes from Claude Code.Undo', 'Added skill fresh from Claude Code.Undo', 'Added MCP server files from Codex.Undo']);
   await a.click('#nav-overview');
-  same('the Overview’s foot is one sentence, where every change is kept: Automatic sync is the status bar’s to say', (await a.text('#overview-kept'))?.trim(), 'Every change Central Knot makes in your tools is kept in History, with Undo where it can be undone.');
   await openKind(a, 'skills');
   same('on the Library’s skills notes and fresh are On and review stays found', await sectionsNow(a, 'skills'), [['on', ['fresh', 'notes']], ['found', ['review']]]);
   same('the Found heading’s live line counts what waits for a choice',
@@ -9627,7 +9651,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('with Automatic sync off, the band shows its second sentence and Undo without reloads, and no dead added line or Undo shows',
     [await uBand(), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Nothing added yet: Automatic sync is off.', 'Undo', twoHelp, false, false], [], []]);
+    [['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -9639,7 +9663,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('turning it on again when already on shows no band Undo',
     [uRecord().syncEverything, await b.text('[data-outcome] .band-text'), await b.exists('#outcome-undo')],
-    [true, 'Synchronize everything is on. Nothing added yet: Automatic sync is off.', false]);
+    [true, 'Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', false]);
   if (b.inspect) {
     for (const name of ['s1', 's2', 's3', 's4']) settleOld([skill(uCodex, name, text(name, `Skill ${name}.`)), join(uCodex, `${name}/SKILL.md`)]);
     const menu = await mainHelpers(b.inspect);
@@ -10252,6 +10276,12 @@ async function firstSetupFlow() {
     const covers = selector => { const box = document.querySelector(selector).getBoundingClientRect(); return card.left < box.right && box.left < card.right && card.top < box.bottom && box.top < card.bottom; };
     return [scroll.offsetWidth > scroll.clientWidth && card.right + 8 <= scroll.getBoundingClientRect().left + scroll.clientWidth, covers('.setup-actions'), covers('#setup-undo-note')]; })()`), [true, false, false]);
   await a.click('#setup-question-info');
+  // The question's card has the edges of the cards' row under it: the left and right edges' distances from the row's.
+  const spansCards = () => a.run(`(() => { const card = document.querySelector('#setup-question').getBoundingClientRect(), row = document.querySelector('.kind-cards').getBoundingClientRect();
+    return [Math.round(card.left - row.left), Math.round(card.right - row.right)]; })()`);
+  same('at 860, the question’s card is as wide as the cards’ row under it', await spansCards(), [0, 0]);
+  await sizeTo(a, 1316, 819);
+  same('at 1316, the question’s card is as wide as the cards’ row under it', await spansCards(), [0, 0]);
   await fullSize(a);
   await a.shot('setup-question');
   await shotAt(a, '01-card-860-light', SMALLEST, 'light');
@@ -10404,7 +10434,7 @@ async function firstSetupFlow() {
   await d.click('#setup-yes');
   same('Yes with Automatic sync off: the band says when items are added and offers Sync once, the switch-on’s Undo beside it; nothing is written yet',
     [await d.text('[data-outcome] .band-text'), await d.all('[data-outcome] .band-actions button', 'e.id + " " + e.textContent'), existsSync(join(third.codex, 'notes'))],
-    ['Synchronize everything is on. Nothing added yet: Automatic sync is off.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
+    ['Synchronize everything is on. Items will be added when you select Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
   await shotAt(d, '06-after-yes-sync-off-860-light', SMALLEST, 'light');
   // The Overview's result is a band above its cards, which stays until acted on or closed: past the header's 8 seconds.
   await wait(10000);

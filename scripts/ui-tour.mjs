@@ -2663,7 +2663,7 @@ if (wanted('sources')) {
   await lookAt(`https://github.com/stephenturner/skill-deslop/blob/main/SKILL.md`);
   await atEverySize('look-file-link', 'Pasted the link to the skill’s own SKILL.md (…/blob/main/SKILL.md) and clicked Look: it reads the folder that holds the file, the repository’s root, on branch main, and offers deslop as the folder link does', false, '#source-preview');
   await lookAt(DESLOP);
-  await atEverySize('look', `Pasted the owner’s link, ${DESLOP}, and clicked Look: where it read (branch main, its root folder, the commit), one skill, deslop, named by its SKILL.md, at the root of skill-deslop; it comes in Off; its 8 files listed, SKILL.md and the four references among them. Add 1 skill, Cancel, and the line that what comes in is Off and nothing is written to the source`, true, '#source-preview');
+  await atEverySize('look', `Pasted the owner’s link, ${DESLOP}, and clicked Look: where it read (branch main, its root folder, the commit), one skill, deslop, named by its SKILL.md, at the root of skill-deslop; it comes in Off, with its 8 files folded behind 8 files. Add 1 skill, Cancel, and the line that what comes in is Off and nothing is written to the source`, true, '#source-preview');
   await a.size(860, 560); await focusOn('#source-add'); await shot(a, 'look-focus-860', 'Tabbed to Add 1 skill at 860×560: its focus ring'); await a.run('document.activeElement?.blur()'); await a.size(1280, 800);
   await a.click('#source-add'); await busyDone(); await a.settle();
   await atEverySize('source-row', 'Clicked Add 1 skill: the band says deslop is in Central Knot and is off, to turn on in the Library, with Open in the Library; the source’s row: its link, branch, folder, commit and when it was read, the line saying what Check now can do in your tools, Check now and Remove…, and deslop, at the root of skill-deslop, In Central Knot, Off', true, '.source-row');
@@ -3209,13 +3209,13 @@ if (wanted('overview')) {
   renameSync(join(HOME, '.claude/projects'), join(HOME, '.claude/projects-away'));
   renameSync(join(HOME, '.pi/agent/sessions'), join(HOME, '.pi/agent/sessions-away'));
   await a.click(requests ? '#overview-collect-again' : '#overview-collect-usage');
-  await must(`/can’t say/.test(document.querySelector('#overview-mcp-usage')?.textContent ?? '')`, 30000, 'a kind no tool can tell about');
+  await must(`document.querySelector('#overview-mcp-usage')?.textContent === ''`, 30000, 'a kind no tool can tell about');
   await top();
-  await shot(a, 'cant-say-1280', 'Only Copilot CLI’s history left: it tells which skills ran, so Skills has its figures; no tool here that has them on can tell about MCP servers or agents, so those cards say can’t say (1280×800)');
+  await shot(a, 'cant-say-1280', 'Only Copilot CLI’s history left: it tells which skills ran, so Skills has its figures; no tool here that has them on can tell about MCP servers or agents, so those cards say only their counts (1280×800)');
   renameSync(join(HOME, '.claude/projects-away'), join(HOME, '.claude/projects'));
   renameSync(join(HOME, '.pi/agent/sessions-away'), join(HOME, '.pi/agent/sessions'));
   await a.click('#overview-collect-usage');
-  await must(`!/can’t say/.test(document.querySelector('#overview-mcp-usage')?.textContent ?? '') && /Usage collected/.test(document.querySelector('#overview-usage .overview-usage-text:not(.band-unshown)')?.textContent ?? '')`, 30000, 'the history back');
+  await must(`/Used in the last/.test(document.querySelector('#overview-mcp-usage')?.textContent ?? '') && /Usage collected/.test(document.querySelector('#overview-usage .overview-usage-text:not(.band-unshown)')?.textContent ?? '')`, 30000, 'the history back');
   // A problem waiting: Copilot CLI's MCP file can't be read; and Claude Code's own record of its plugins can't either.
   writeFileSync(join(HOME, '.copilot/mcp-config.json'), '{ "mcpServers": { "github": ');
   const installed = join(HOME, '.claude/plugins/installed_plugins.json'), installedText = readFileSync(installed, 'utf8');
