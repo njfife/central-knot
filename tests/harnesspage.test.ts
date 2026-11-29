@@ -174,7 +174,6 @@ test('locked home keeps every Manage switch named for its tool with lock reason 
   Object.assign(app, { page: 'harnesses', harness: undefined, busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
   rendered = harnessesPage() as unknown as FakeNode;
 
-  assert.equal(findById(rendered, 'manage-info'), undefined);
   assert.equal(findById(rendered, 'manage-claude-cli-info'), undefined);
   for (const tool of ALL_SIX) {
     const sw: FakeNode = findById(rendered, `manage-${tool}`)!;
@@ -661,6 +660,9 @@ test('wrapper ids stay distinct from the managed heading id, Manage shares the f
   assert.equal(textOf(claudeCard).includes('Plugins?its record couldn’t be read'), true);
   const claudeFoot = findNode(claudeCard, el => el.classList.contains('harness-card-foot'))!;
   assert.ok(findNode(claudeFoot, el => el.classList.contains('harness-manage')));
+  // A managed card's switch says it all on its own hover: no (?) beside Managed, on the first managed card or any other.
+  assert.deepEqual(['claude-cli', 'pi-cli'].map(tool => findNode(findNode(findById(rendered, `harness-card-${tool}`), el => el.classList.contains('harness-manage')), el => el.classList.contains('info-mark'))?.attrs.id),
+    [undefined, undefined]);
   const claudePath = findNode(claudeFoot, el => el.classList.contains('harness-card-path'))!;
   assert.equal(textOf(findNode(claudePath, el => el.classList.contains('middle-tail'))), '/.claude');
 

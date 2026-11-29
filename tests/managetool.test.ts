@@ -71,7 +71,7 @@ type Box = Awaited<ReturnType<typeof box>>;
 /**
  * What a pass did in one tool, counted as the question before the click counts it (types.ts JoinCounts): writes, removals and
  * writes that wait from its results; copies kept from that tool from the versions it added; the items those are about, by name;
- * items taken in from the items it made live; and the found items there from the pages' own rows (a copy of its own, or one it
+ * items taken in from the items it made live; and the found items there, by kind, from the pages' own rows (a copy of its own, or one it
  * has another way) after it.
  */
 async function didIn(b: Box, tool: HarnessId, done: { skills?: PassResult; servers?: PassResult; agents?: PassResult }, before: Items): Promise<Said> {
@@ -82,14 +82,14 @@ async function didIn(b: Box, tool: HarnessId, done: { skills?: PassResult; serve
   const changed = results.filter(result => result.outcome === 'written' || result.outcome === 'removed').map(result => result.item);
   const live = (list: Record<string, LibraryItem> | undefined, key: string) => !!list?.[key] && !list[key].deleted;
   const takenIn = Object.entries(after).flatMap(([kind, list]) => Object.keys(list).filter(key => live(list, key) && !live(before[kind], key)));
-  const views = [await skillsView(b.context, managed), await serversView(b.context, managed), await agentsView(b.context, managed)];
-  const found = views.flatMap(view => view.items.filter(fact => !live(view.library, fact.key) && (fact.copies[tool] || fact.anotherWay?.[tool])));
+  const views = [['skill', await skillsView(b.context, managed)], ['mcp', await serversView(b.context, managed)], ['agent', await agentsView(b.context, managed)]] as const;
+  const found = views.map(([kind, view]) => [kind, view.items.filter(fact => !live(view.library, fact.key) && (fact.copies[tool] || fact.anotherWay?.[tool])).length] as const);
   return { written: results.filter(result => result.outcome === 'written').length, kept: kept.length, removed: results.filter(result => result.outcome === 'removed').length,
-    found: found.length, takenIn: takenIn.length, changing: [...new Set([...changed, ...kept])].sort(), unread: [] };
+    found: Object.fromEntries(found.filter(([, count]) => count)), takenIn: takenIn.length, changing: [...new Set([...changed, ...kept])].sort(), unread: [] };
 }
 /** What a question said or a pass did (types.ts JoinCounts), the items written, removed or with a copy saved there by name, sorted. */
 type Said = Omit<JoinCounts, 'changing'> & { changing: string[] };
-const counts = (some: Partial<Said>): Said => ({ written: 0, kept: 0, removed: 0, found: 0, takenIn: 0, changing: [], unread: [], ...some });
+const counts = (some: Partial<Said>): Said => ({ written: 0, kept: 0, removed: 0, found: {}, takenIn: 0, changing: [], unread: [], ...some });
 
 /** A tool turned on, with what its question said before the click, and what the pass then did there. */
 async function turnOnTool(b: Box, tool: HarnessId = 'codex-cli', rule = false) {
@@ -262,7 +262,7 @@ test('A skill a tool left out has through a link is counted as found, and with S
     await mkdir(join(b.home, 'depot/later'), { recursive: true });
     await writeFile(join(b.home, 'depot/later/SKILL.md'), '---\nname: later\ndescription: Later.\n---\n\nA linked skill.\n');
     await symlink(join(b.home, 'depot/later'), join(b.home, '.codex/skills/later'));
-    assert.equal((await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false)).found, 1);
+    assert.deepEqual((await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false)).found, { skill: 1 });
     await setSyncEverything(b.context, true);
     const { said, did } = await turnOnTool(b, 'codex-cli', true);
     assert.deepEqual([said, did], [counts({ takenIn: 1 }), counts({ takenIn: 1 })]);
@@ -293,7 +293,7 @@ test('A tool turned on counts a skill only it has as found, and with Synchronize
     await mkdir(join(b.home, '.codex/skills/later'), { recursive: true });
     await writeFile(join(b.home, '.codex/skills/later/SKILL.md'), '---\nname: later\ndescription: Later.\n---\n\nLater.\n');
     const managed = await b.managed();
-    assert.deepEqual([(await whatJoiningDoes(b.context, managed, 'codex-cli', false)).found, (await whatJoiningDoes(b.context, managed, 'codex-cli', true)).takenIn], [1, 1]);
+    assert.deepEqual([(await whatJoiningDoes(b.context, managed, 'codex-cli', false)).found, (await whatJoiningDoes(b.context, managed, 'codex-cli', true)).takenIn], [{ skill: 1 }, 1]);
     await setSyncEverything(b.context, true);
     await chooseTools(b.context, 'codex-cli', true);
     await b.pass();

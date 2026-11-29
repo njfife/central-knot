@@ -328,7 +328,7 @@ export async function lookFor<C, E extends Seen, D extends Disk<E>>(kind: Kind<C
 export async function joinCounts<C, E extends Seen, D extends Disk<E>>(
   kind: Kind<C, E, D>, context: ShareContext, tools: readonly HarnessId[], joining: HarnessId, rule: boolean,
 ): Promise<JoinCounts> {
-  const counts: JoinCounts = { written: 0, kept: 0, removed: 0, found: 0, takenIn: 0, changing: [], unread: [] };
+  const counts: JoinCounts = { written: 0, kept: 0, removed: 0, found: {}, takenIn: 0, changing: [], unread: [] };
   if (!kind.harnesses([joining]).length) return counts;
   const { library, problem } = await kind.open(context);
   if (problem) return { ...counts, unread: [kind.kind] };
@@ -351,8 +351,8 @@ export async function joinCounts<C, E extends Seen, D extends Disk<E>>(
   for (const key of new Set([...look.disk.byKey.keys(), ...(look.disk.outside?.keys() ?? [])])) {
     if ((library.items[key] && !library.items[key].deleted) || leaving.has(key) || !foundCopies(look, key, []).some(copy => copy.tool === joining)) continue;
     const taken = rule && 'take' in takeInAnswer('rule', foundKey(look, key));
-    counts[taken ? 'takenIn' : 'found']++;
-    if (taken) counts.changing.push({ kind: kind.kind, key, name: key, does: 'take', saves: 0 });
+    if (!taken) counts.found[kind.kind] = (counts.found[kind.kind] ?? 0) + 1;
+    else { counts.takenIn++; counts.changing.push({ kind: kind.kind, key, name: key, does: 'take', saves: 0 }); }
   }
   return counts;
 }
