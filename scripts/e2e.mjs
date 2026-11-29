@@ -14771,8 +14771,8 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   // (the page's own ask recorded in main as it came, then sent again after the change: a development run, which opens main).
   const refusedFrom = started().length;
   const ask = (tool, onHome, row, copy) => a.run(`window.centralKnot.startSignin(${JSON.stringify(tool)}, ${JSON.stringify(onHome)}, ${JSON.stringify(row)}, ${JSON.stringify(copy)})`);
-  same('another home, and a tool whose sign-in it doesn’t start, are refused', [await ask('codex-cli', join(scratch, 'another-home'), await rowIdOf(team), 'x'), await ask('claude-cli', home, await rowIdOf('oauth'), 'x')],
-    [{ notStarted: 'Another home is open' }, { notStarted: 'Central Knot doesn’t start Claude Code’s sign-in here' }]);
+  same('another home, and a tool whose sign-in it doesn’t start, are refused', [await ask('codex-cli', join(scratch, 'another-home'), await rowIdOf(team), 'x'), await ask('antigravity-cli', home, await rowIdOf('plain'), 'x')],
+    [{ notStarted: 'Another home is open' }, { notStarted: 'Central Knot doesn’t start Antigravity’s sign-in here' }]);
   if (main) {
     await main.run(`(() => { const handlers = electron.ipcMain._invokeHandlers, real = handlers.get('mcp-signin:start'); globalThis.ckAside = real; globalThis.ckAsks = [];
       handlers.set('mcp-signin:start', (event, ...args) => { globalThis.ckAsks.push(args); return real(event, ...args); }); return true; })()`);
@@ -14823,8 +14823,10 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
   const allTime = await a.text('#signin-checked');
   same('after Check all, one time beside it, and none under a column', [/^Checked \d{1,2}:\d{2}/.test(allTime ?? ''), (await a.all('.signin-head', '[e.dataset.tool, e.innerText]')).filter(([, words]) => words.includes('Checked'))], [true, []]);
   same('the Copy on each row that needs a sign-in is that row’s', (await copiesOwn()).filter(own => !own), []);
-  same('a row where Codex’s Sign in stands beside another tool’s Copy', [(await codexCell('oauth')).slice(0, 3), await a.text(byId(`signin-copy-claude-cli-${await rowIdOf('oauth')}`))],
-    [['Needs sign-in', 'Sign in', null], 'Copy']);
+  // Claude Code's sign-in is started on Linux alone (mcpsignin.ts offersSignin): its cell offers Sign in there, Copy elsewhere.
+  const claudeStarts = process.platform === 'linux';
+  same(`a row where Codex’s Sign in stands beside Claude Code’s ${claudeStarts ? 'Sign in' : 'Copy'}`,
+    [(await codexCell('oauth')).slice(0, 3), await a.text(byId(`signin-${claudeStarts ? 'act' : 'copy'}-claude-cli-${await rowIdOf('oauth')}`))], [['Needs sign-in', 'Sign in', null], claudeStarts ? 'Sign in' : 'Copy']);
   await picture('beside-copy', SMALLEST, 'light', 'oauth');
   const claudeWords = await column('claude-cli'), openCodeWords = await column('opencode-cli');
   same('Claude Code’s answers, a failure with its reason, the plugin’s server its own, one it doesn’t list', ['plain', 'oauth', 'down', 'silent', 'issues', 'issues (tracker)', 'notes'].map(name => claudeWords[name]),
@@ -14837,7 +14839,10 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
     ['SSE error: ECONNREFUSED: Unable to connect. Is the computer able to access the url?', 'Operation timed out after 30000ms']);
   same('Connected’s card, once, on the first: the tools whose Connected doesn’t tell a sign-in from none needed', [await a.all('.signin-cell .info-mark:not([id^="signin-why-"])', 'e.id'), await card('signin-connected-mark', 'connected-card')],
     [['signin-connected-mark'], 'The server answered. Claude Code, Pi and OpenCode don’t say whether it needed a sign-in.']);
-  same('Copy on the plugin’s server gives Claude Code’s name for it', (await copyOn('claude-cli', 'issues (tracker)')).slice(1), ['claude mcp login plugin:tracker:issues', 'Copied: run it in a terminal', ...(main ? ['claude mcp login plugin:tracker:issues'] : [])]);
+  if (claudeStarts) {
+    same('Sign in on the plugin’s server runs Claude Code’s own command with its name for it', await a.run(`document.getElementById(${JSON.stringify(`signin-act-claude-cli-${await rowIdOf('issues (tracker)')}`)}).title`),
+      'Runs claude mcp login plugin:tracker:issues; the sign-in opens in your browser');
+  } else same('Copy on the plugin’s server gives Claude Code’s name for it', (await copyOn('claude-cli', 'issues (tracker)')).slice(1), ['claude mcp login plugin:tracker:issues', 'Copied: run it in a terminal', ...(main ? ['claude mcp login plugin:tracker:issues'] : [])]);
   main?.close();
   await fits('checked');
   // Claude Code checked again two minutes on (the page's clock moved on for it): only its head shows its own time.
@@ -15194,19 +15199,21 @@ ${listen(`const [opener, ...words] = (process.env.BROWSER || '').split(':').map(
 }
 
 /**
- * Pi's and OpenCode's sign-in on the MCP sign-in page (mcpsigninrun.ts startSignin, mcpsignin.ts signinEnd), with stand-ins for
+ * Pi's, OpenCode's and Claude Code's sign-in on the MCP sign-in page (mcpsigninrun.ts startSignin, mcpsignin.ts signinEnd), with stand-ins for
  * the six tools found only in this flow's home, never this machine's own. Pi's and OpenCode's stand-ins do what theirs do (read
  * in their code): they print the address and hand it to `xdg-open` themselves, detached from their own group; this home's
  * `xdg-open`, first on the path the app is given, writes the address down and starts a long-lived stand-in browser. Then by
  * a setting: sign in (with their own words), refuse, or wait. Pi takes a server named `--help` as its help, as Pi does, and its
  * stand-in leaves a helper that ignores TERM and listens on a port; OpenCode's ignores TERM itself and listens on its server's
- * callback port (its `oauth.callbackPort`, else 19876), unless something already answers there, as OpenCode does.
+ * callback port (its `oauth.callbackPort`, else 19876), unless something already answers there, as OpenCode does. Claude Code's
+ * refuses without a terminal, as Claude Code does, calls its BROWSER itself, says why not through a terminal link (OSC 8) and leaves a
+ * helper that ignores TERM and listens: Central Knot runs it in util-linux script (its Stop, limit and Quit end it whole).
  * On Linux a cell that needs a sign-in offers Sign in; a double press starts the tool's own command once, the name one
  * argument (a space and a quote, and `--help`); the tool opens the browser, once; no list runs after; Signed in only where the
  * tool says so; a refusal says the tool's line behind the (?); every ending (signed in, refused, Stop, the limit, another home,
  * Quit) leaves nothing of the tool's running and its port free, and the browser it opened lives on; a port held by a listener
  * of the flow's is said in the cell with its (?), OpenCode not started and the listener untouched, and a server with its own
- * callback port is held to that one. On macOS and Windows the cells keep their Copy. With --shots, six pictures.
+ * callback port is held to that one. On macOS and Windows the cells keep their Copy. With --shots, eight pictures.
  */
 async function mcpSigninPiOpenCodeFlow() {
   const home = join(scratch, 'pio-home'), said = join(scratch, 'pio-said'), bin = join(home, '.local/bin'), opener = join(home, '.local/opener');
@@ -15226,6 +15233,7 @@ async function mcpSigninPiOpenCodeFlow() {
   const lines = file => readNow(file).split('\n').filter(Boolean);
   writeFileSync(at('pi'), JSON.stringify({ servers: [team, 'oauth', '--help'].map(name => ({ name, enabled: true, state: 'needs-auth' })) }));
   writeFileSync(at('opencode'), `┌  MCP Servers\n│\n${[team, 'oauth', 'moved'].map(name => `●  ⚠ ${name} needs authentication\n│      ${P(47231)}\n│\n`).join('')}└  3 server(s)\n`);
+  writeFileSync(at('claude'), `Checking MCP server health...\n\n${Object.entries(both).map(([name, url]) => `${name}: ${url} (HTTP) - ! Needs authentication\n`).join('')}`);
   // What both stand-ins share: their arguments and process written down; the browser opened as theirs open it, apart from their
   // group; and, once that browser is up, what their setting says.
   const shared = tool => `const fs = require('fs'), net = require('net'), { spawn } = require('child_process'), args = process.argv.slice(2), name = args[2];
@@ -15233,7 +15241,7 @@ fs.appendFileSync(${JSON.stringify(logins)}, JSON.stringify([${JSON.stringify(to
 fs.writeFileSync(${JSON.stringify(at(`${tool}.pid`))}, String(process.pid));
 const mode = fs.readFileSync(${JSON.stringify(at(`${tool}.mode`))}, 'utf8').trim(), url = 'http://127.0.0.1:1/authorize?state=' + encodeURIComponent(name);
 const up = () => (fs.existsSync(${JSON.stringify(browsers)}) ? fs.readFileSync(${JSON.stringify(browsers)}, 'utf8').split('\\n').filter(Boolean).length : 0), before = up();
-const browse = () => spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+const browse = (opener = 'xdg-open') => spawn(opener, [url], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
 const then = done => setInterval(() => { if (mode !== 'wait' && up() > before) done(); }, 50);
 `;
   // Pi: its help for a server named --help (exit 0); else the address, its browser, a helper of its own that ignores TERM and listens.
@@ -15255,9 +15263,17 @@ const go = () => {
 };
 const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destroy(); go(); }).once('error', () => net.createServer().listen(port, '127.0.0.1', go));
 `);
+  // Claude Code: without a terminal, its refusal (exit 1); in one, its BROWSER called (apart from its group, as the stand-ins above:
+  // how Claude Code's own opener stands is not measured), a helper of its own that ignores TERM and listens, then its own line, or
+  // why not with a terminal link (the address in the escape).
+  writeFileSync(at('claude-login.cjs'), `${shared('claude')}if (!process.stdin.isTTY || !process.stdout.isTTY) { console.error("Error: this isn't an interactive terminal"); process.exit(1); }
+browse(process.env.BROWSER);
+spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); const s = require("net").createServer().listen(0, "127.0.0.1", () => require("fs").writeFileSync(${JSON.stringify(at('claude.helper'))}, s.address().port + " " + process.pid));'], { stdio: ['ignore', 'inherit', 'inherit'] });
+then(() => { if (mode === 'accept') { console.log('Authenticated with "' + name + '"'); process.exit(0); } console.log('Error: \\x1b]8;;' + url + '\\x07the sign-in page\\x1b]8;;\\x07 refused access'); process.exit(1); });
+`);
   const versions = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', copilot: 'GitHub Copilot CLI 1.0.114.', pi: '1.7.0', opencode: '1.19.6', agy: '1.5.14' };
   for (const [tool, version] of Object.entries(versions)) {
-    const verb = { pi: 'mcp login', opencode: 'mcp auth' }[tool];
+    const verb = { claude: 'mcp login', pi: 'mcp login', opencode: 'mcp auth' }[tool];
     writeFileSync(join(bin, tool), [`#!/bin/sh`, `[ "$1" = "--version" ] && echo '${version}' && exit 0`, `echo "${tool}|$*" >> ${calls}`,
       ...(verb ? [`[ "$1 $2" = "${verb}" ] && exec "${process.execPath}" ${at(`${tool}-login.cjs`)} "$@"`] : []), `cat ${at(tool)} 2>/dev/null`, ''].join('\n'));
     chmodSync(join(bin, tool), 0o755);
@@ -15282,13 +15298,13 @@ const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destr
   const opening = async () => {
     await a.click('#home-actual');
     await a.click('#nav-mcpsignin');
-    for (const tool of ['pi-cli', 'opencode-cli']) await checkColumn(tool);
+    for (const tool of ['claude-cli', 'pi-cli', 'opencode-cli']) await checkColumn(tool);
   };
   await opening();
   if (process.platform !== 'linux') {
-    same('on macOS and Windows Pi’s and OpenCode’s cells keep their Copy', [await cell('pi-cli', team), await cell('opencode-cli', team)],
-      [['Needs sign-in', 'Copy', 'pi mcp login \'team\'\\\'\'s docs\''], ['Needs sign-in', 'Copy', 'opencode mcp auth \'team\'\\\'\'s docs\'']]);
-    console.log('(mcpSigninPiOpenCodeFlow: Central Knot starts Pi’s and OpenCode’s sign-in on Linux alone: the rest is not run here)');
+    same('on macOS and Windows Claude Code’s, Pi’s and OpenCode’s cells keep their Copy', [await cell('claude-cli', team), await cell('pi-cli', team), await cell('opencode-cli', team)],
+      [['Needs sign-in', 'Copy', 'claude mcp login \'team\'\\\'\'s docs\''], ['Needs sign-in', 'Copy', 'pi mcp login \'team\'\\\'\'s docs\''], ['Needs sign-in', 'Copy', 'opencode mcp auth \'team\'\\\'\'s docs\'']]);
+    console.log('(mcpSigninPiOpenCodeFlow: Central Knot starts Claude Code’s, Pi’s and OpenCode’s sign-in on Linux alone: the rest is not run here)');
     await a.quit();
     return;
   }
@@ -15307,17 +15323,18 @@ const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destr
   const mode = (tool, now) => writeFileSync(at(`${tool}.mode`), now);
   /** The tool's processes and the ports they listened on after an ending: what is still running or held, once each has had its moment. */
   const leftOf = async tool => {
-    const pids = [readNow(at(`${tool}.pid`)), ...(tool === 'pi' ? [readNow(at('pi.helper')).split(' ')[1]] : [])].filter(Boolean);
-    const ports = [tool === 'pi' ? readNow(at('pi.helper')).split(' ')[0] : readNow(at('opencode.port'))].filter(Boolean);
+    const helper = readNow(at(`${tool}.helper`)).split(' '); // Pi's and Claude Code's helper: its port and its process
+    const pids = [readNow(at(`${tool}.pid`)), helper[1]].filter(Boolean);
+    const ports = [tool === 'opencode' ? readNow(at('opencode.port')) : helper[0]].filter(Boolean);
     const now = async () => [...pids.filter(alive), ...(await Promise.all(ports.map(async port => ((await portFree(port)) ? '' : `port ${port}`)))).filter(Boolean)];
     await until(async () => !(await now()).length, `nothing of ${tool}’s left`);
     return now();
   };
-  const fresh = tool => { for (const file of [`${tool}.pid`, 'pi.helper', 'opencode.port']) rmSync(at(file), { force: true }); };
+  const fresh = tool => { for (const file of [`${tool}.pid`, `${tool}.helper`, 'opencode.port']) rmSync(at(file), { force: true }); };
   const press = async (tool, name, now) => { fresh(tool.replace('-cli', '')); if (now) mode(tool.replace('-cli', ''), now); await a.click(await id('act', tool, name)); };
   const words = async (tool, name) => (await cell(tool, name))[0];
   const ended = (tool, name) => until(async () => !['Finish in your browser…', 'Needs sign-in'].includes(await words(tool, name)), `${tool}’s sign-in on ${name} to end`);
-  const waiting = (tool, name) => until(async () => (await words(tool, name)) === 'Finish in your browser…' && !!readNow(at(`${tool === 'pi-cli' ? 'pi.helper' : 'opencode.port'}`)), `${tool} waiting`);
+  const waiting = (tool, name) => until(async () => (await words(tool, name)) === 'Finish in your browser…' && !!readNow(at(tool === 'opencode-cli' ? 'opencode.port' : `${tool.replace('-cli', '')}.helper`)), `${tool} waiting`);
   const browserLives = () => browserPids().every(alive);
   const browserPids = () => lines(browsers).map(Number);
 
@@ -15427,10 +15444,40 @@ const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destr
   await waiting('opencode-cli', 'oauth');
   await a.click(a.inspect ? '#home-fixture' : '#home-actual');
   same('another home opened: nothing of OpenCode’s left, its port free', await leftOf('opencode'), []);
+
+  // Claude Code signs in only in a terminal: its own command run in util-linux script, the name one argument whatever the shell.
+  await opening();
+  same('where Claude Code says a sign-in is needed its cell offers Sign in, nothing to copy; its hover says what it runs',
+    [await cell('claude-cli', team), await a.run(`document.querySelector(${JSON.stringify(await id('act', 'claude-cli', team))}).title`)], [['Needs sign-in', 'Sign in', null], 'Runs claude mcp login \'team\'\\\'\'s docs\'; the sign-in opens in your browser']);
+  const claudeFrom = lines(calls).length, claudeOpened = lines(opened).length;
+  await press('claude-cli', team, 'accept');
+  await until(async () => (await words('claude-cli', team)).startsWith('Signed in'), 'Claude Code signed in');
+  same('Claude Code’s own command in a terminal (its stand-in refuses without one), the name one argument; its browser opened once; no list after; nothing of its left',
+    [lines(calls).slice(claudeFrom), lines(logins).at(-1), lines(opened).slice(claudeOpened), await leftOf('claude'), browserLives()],
+    [[`claude|mcp login ${team}`], JSON.stringify(['claude', 'mcp', 'login', team]), ['http://127.0.0.1:1/authorize?state=team\'s%20docs'], [], true]);
+  await picture('claude', SMALLEST, 'light', 'claude-cli', 'oauth');
+  // Refused: its reason without the address its terminal link held; Try again and Copy back.
+  await press('claude-cli', 'oauth', 'refuse');
+  await ended('claude-cli', 'oauth');
+  const claudeCard = await cardAt860('claude-cli', 'oauth');
+  await claudeCard.close();
+  same('refused: Claude Code’s line behind the (?), the address of its link left out; Try again and Copy command; nothing of its left',
+    [await cell('claude-cli', 'oauth'), claudeCard.words, await leftOf('claude')], [['Sign-in didn’t finish', 'Try again', 'Copy command', null], 'Error: the sign-in page refused access', []]);
+  await picture('claude', [1316, 819], 'dark', 'claude-cli', 'oauth');
+  // Stop and the limit end script, which ends Claude Code; its helper, which ignores TERM, goes with the terminal.
+  await press('claude-cli', 'oauth', 'wait');
+  await waiting('claude-cli', 'oauth');
+  await a.click(await id('act', 'claude-cli', 'oauth'));
+  await until(async () => (await words('claude-cli', 'oauth')) === 'Stopped', 'Claude Code stopped');
+  same('Stop: nothing of Claude Code’s left, its helper’s port free; every browser opened lives on', [await leftOf('claude'), browserLives()], [[], true]);
+  await press('claude-cli', 'oauth', 'wait');
+  await until(async () => (await words('claude-cli', 'oauth')) === 'Not finished in 3 minutes', 'Claude Code’s limit');
+  same('the limit: nothing of Claude Code’s left, its helper’s port free', await leftOf('claude'), []);
+
   await opening();
   await press('opencode-cli', 'oauth', 'wait');
   await waiting('opencode-cli', 'oauth');
-  same('no page errors, Pi’s and OpenCode’s sign-in', a.pageErrors, []);
+  same('no page errors, Pi’s, OpenCode’s and Claude Code’s sign-in', a.pageErrors, []);
   await a.quit();
   same('Quit: nothing of OpenCode’s left, its port free', await leftOf('opencode'), []);
   // Quit while Pi waits, its helper ignoring TERM: the same.
@@ -15440,6 +15487,13 @@ const probe = net.connect(port, '127.0.0.1').once('connect', () => { probe.destr
   await waiting('pi-cli', 'oauth');
   await a.quit();
   same('Quit: nothing of Pi’s left, its helper’s port free', await leftOf('pi'), []);
+  // Quit while Claude Code waits in its terminal, its helper ignoring TERM: the same.
+  a = await launch(join(scratch, 'pio-data'), [], home, env);
+  await opening();
+  await press('claude-cli', 'oauth', 'wait');
+  await waiting('claude-cli', 'oauth');
+  await a.quit();
+  same('Quit: nothing of Claude Code’s left, its helper’s port free', await leftOf('claude'), []);
   // The stand-in browsers are this flow's own: ended here (each ends by itself after five minutes besides).
   for (const pid of browserPids()) try { process.kill(pid, 'SIGKILL'); } catch { /* already ended */ }
 }

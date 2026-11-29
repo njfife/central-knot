@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { answerFor, askedNow, callbackPort, cannotRun, hasOwnPort, cellKey, cellNow, cellSays, cellTools, checkLine, connectedCard, followView, grouped, lastSaid, ownTime, readAnswer, signInArgs, signInCommand,
+import { answerFor, askedNow, callbackPort, cannotRun, hasOwnPort, cellKey, cellNow, cellSays, cellTools, checkLine, connectedCard, followView, grouped, lastSaid, ownTime, readAnswer, shellLine, signInArgs, signInCommand,
   signinEnd, signinKey, signinRows, signinStarted, offersSignin, signinsNeeded, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import { timeOrDay } from '../src/model.ts';
@@ -207,6 +207,14 @@ test('The tool’s own sign-in command, with the server as one literal argument 
   });
 });
 
+test('Claude Code’s sign-in is one command line for /bin/sh (util-linux script -c hands it to a shell): its binary and each argument one literal word', { skip: posixShellSkip }, () => {
+  for (const name of ['team\'s "docs"', 'my server', '$(touch x)', '']) {
+    const line = shellLine('/opt/my tools/claude', signInArgs('claude-cli', name)!);
+    const said = spawnSync('/bin/sh', ['-c', `set -- ${line}; printf '%s|' "$#" "$@"`], { encoding: 'utf8' });
+    assert.equal(said.stdout, `4|/opt/my tools/claude|mcp|login|${name}|`, name);
+  }
+});
+
 // ---------- A sign-in started on a click: its cell ----------
 
 /** Sign-ins as the page keeps them, each in its cell's place (mcpsignin.ts SigninRun). */
@@ -247,6 +255,17 @@ test('A sign-in’s reason never shows an address its tool printed: Pi’s last 
   assert.deepEqual(signinEnd('opencode-cli', 0, '■  Authentication failed\n│\n■  Could not reach https://auth.example.com/token?code=abc: ECONNREFUSED\n│\n└  Done\n'), { unfinished: 'Could not reach: ECONNREFUSED' });
 });
 
+test('Claude Code’s sign-in, in a terminal: Signed in on its own line alone; why not, its last line, never the address a link of its holds', () => {
+  // Claude Code 2.1.332 on Linux (groundwork): `Authenticated with "<name>"`, exit 0; a terminal ends each line \r\n.
+  assert.deepEqual(signinEnd('claude-cli', 0, 'Authenticated with "oauthy"\r\n'), { signedIn: true });
+  // Exit 0 without that line isn't Signed in: its words for a server that needs no sign-in aren't measured.
+  assert.deepEqual(signinEnd('claude-cli', 0, 'Nothing to sign in to\r\n'), { unfinished: 'Nothing to sign in to' });
+  // Its links are a terminal's (OSC 8: the address in the escape, ended by BEL or ESC \\), its charset escapes beside: neither
+  // the escape's address nor one shown as the link's words reaches the page.
+  assert.deepEqual(signinEnd('claude-cli', 1, '\x1b(BError: \x1b]8;;https://auth.example.com/x?code=1\x07the sign-in page\x1b]8;;\x07 refused access\r\n'), { unfinished: 'Error: the sign-in page refused access' });
+  assert.deepEqual(signinEnd('claude-cli', 1, 'Open \x1b]8;;https://auth.example.com/a\x1b\\https://auth.example.com/a\x1b]8;;\x1b\\ to finish.\r\n'), { unfinished: 'Open to finish.' });
+});
+
 test('A sign-in that ended signed in reads Signed in, an EADDRINUSE in what it printed (in an address) notwithstanding; the port is read only from one that failed', () => {
   const said = '◇  Authorize in your browser:\n│\n●  http://127.0.0.1:1/authorize?state=EADDRINUSE\n│\n◇  Authentication successful!\n│\n└  Done\n';
   assert.deepEqual(signinEnd('opencode-cli', 0, said, 19876), { signedIn: true });
@@ -260,10 +279,10 @@ test('The port OpenCode’s sign-in listens on is the server’s own: its redire
   assert.deepEqual(harnessIds.filter(hasOwnPort), ['opencode-cli']);
 });
 
-test('Where a sign-in is needed the cell offers Sign in on this computer’s home: Codex off Windows, Pi and OpenCode on Linux alone; elsewhere, and in every other tool, Copy', () => {
+test('Where a sign-in is needed the cell offers Sign in on this computer’s home: Codex off Windows, Claude Code, Pi and OpenCode on Linux alone; elsewhere, and in every other tool, Copy', () => {
   const platforms = ['linux', 'darwin', 'win32'];
   const offered = (here: boolean) => Object.fromEntries(harnessIds.map(tool => [tool, platforms.filter(platform => offersSignin(tool, here, platform))]));
-  assert.deepEqual(offered(true), { 'claude-cli': [], 'copilot-cli': [], 'codex-cli': ['linux', 'darwin'], 'pi-cli': ['linux'], 'opencode-cli': ['linux'], 'antigravity-cli': [] });
+  assert.deepEqual(offered(true), { 'claude-cli': ['linux'], 'copilot-cli': [], 'codex-cli': ['linux', 'darwin'], 'pi-cli': ['linux'], 'opencode-cli': ['linux'], 'antigravity-cli': [] });
   assert.deepEqual(Object.values(offered(false)).flat(), []);
   const oauth = server('oauth'), checks = needing([oauth]);
   assert.deepEqual(cellNow(checks, 'codex-cli', oauth, true), { words: 'Needs sign-in', tone: 'warning', act: { label: 'Sign in', runs: 'codex mcp login -- oauth' }, heed: true, need: true });
@@ -434,7 +453,9 @@ test('Main starts a sign-in only for the home open, a managed tool it starts sig
     ['another home open', { home: '/other' }, {}, 'linux', 'Another home is open'],
     ['the Practice copy or another folder', {}, where({ actual: false }), 'linux', 'Central Knot doesn’t start Codex’s sign-in here'],
     ['Windows', {}, {}, 'win32', 'Central Knot doesn’t start Codex’s sign-in here'],
-    ['a tool whose sign-in it doesn’t start', { tool: 'claude-cli', copy: cellKey(oauth, oauth.cells['claude-cli']!) }, {}, 'linux', 'Central Knot doesn’t start Claude Code’s sign-in here'],
+    ['a tool whose sign-in it doesn’t start', { tool: 'antigravity-cli', copy: cellKey(oauth, oauth.cells['antigravity-cli']!) }, {}, 'linux', 'Central Knot doesn’t start Antigravity’s sign-in here'],
+    ['Claude Code on macOS', { tool: 'claude-cli', copy: cellKey(oauth, oauth.cells['claude-cli']!) }, { managed: ['claude-cli'] }, 'darwin', 'Central Knot doesn’t start Claude Code’s sign-in here'],
+    ['Claude Code on Linux', { tool: 'claude-cli', copy: cellKey(oauth, oauth.cells['claude-cli']!) }, { managed: ['claude-cli'] }, 'linux', undefined],
     ['Pi on macOS', { tool: 'pi-cli', copy: cellKey(oauth, oauth.cells['pi-cli']!) }, { managed: ['pi-cli'] }, 'darwin', 'Central Knot doesn’t start Pi’s sign-in here'],
     ['Pi on Linux', { tool: 'pi-cli', copy: cellKey(oauth, oauth.cells['pi-cli']!) }, { managed: ['pi-cli'] }, 'linux', undefined],
     ['a tool not managed', {}, { managed: ['pi-cli'] }, 'linux', 'Codex isn’t managed here'],
@@ -739,9 +760,9 @@ async function signinStandIn(sandbox: Awaited<ReturnType<typeof standIns>>, mode
 const closeBrowsers = async (sandbox: Awaited<ReturnType<typeof standIns>>) => {
   for (const pid of (await readFile(join(sandbox.base, 'browsers'), 'utf8').catch(() => '')).split('\n').filter(Boolean)) try { process.kill(Number(pid), 'SIGKILL'); } catch { /* already ended */ }
 };
-/** What main has now for `rows` (the home open, Codex managed) in the sandbox's home. */
-const nowIn = (sandbox: Awaited<ReturnType<typeof standIns>>, rows: SigninRow[]) => async (): Promise<SigninNow> => ({ where: sandbox.where(), writable: true, managed: ['codex-cli'], rows, listensOn: async () => undefined });
-const askFor = (sandbox: Awaited<ReturnType<typeof standIns>>, row: SigninRow): SigninAsk => ({ home: sandbox.home, tool: 'codex-cli', row: row.id, copy: cellKey(row, row.cells['codex-cli']!) });
+/** What main has now for `rows` (the home open, `tool` managed: Codex unless said) in the sandbox's home. */
+const nowIn = (sandbox: Awaited<ReturnType<typeof standIns>>, rows: SigninRow[], tool: HarnessId = 'codex-cli') => async (): Promise<SigninNow> => ({ where: sandbox.where(), writable: true, managed: [tool], rows, listensOn: async () => undefined });
+const askFor = (sandbox: Awaited<ReturnType<typeof standIns>>, row: SigninRow, tool: HarnessId = 'codex-cli'): SigninAsk => ({ home: sandbox.home, tool, row: row.id, copy: cellKey(row, row.cells[tool]!) });
 /** Whether something listens on `port` (on 127.0.0.1) still: a new listener there can't be opened. */
 const portTaken = (port: number) => new Promise<boolean>(done => { const probe = createServer().once('error', () => done(true)).listen(port, '127.0.0.1', () => probe.close(() => done(false))); });
 /** Whether `pid` still runs and `port` is still held, once each has had its moment to go (a killed process ends a moment after its kill). */
@@ -846,6 +867,65 @@ test('No ending reaches the browser Codex opened: it lives on after Signed in, a
     } finally { await closeBrowsers(sandbox); await sandbox.done(); }
   }
   assert.deepEqual(lives, [[{ signedIn: true }, true], [{ failed: 'stopped' }, true], [{ failed: 'timeout' }, true]]);
+});
+
+const noClaudeSignInHere = process.platform !== 'linux' && 'Central Knot starts Claude Code’s sign-in on Linux alone (mcpsignin.ts offersSignin), in util-linux script.';
+/**
+ * A stand-in Claude Code whose `mcp login` refuses without a terminal, as Claude Code 2.1.332 does (groundwork: exit 1); in one, it
+ * writes its arguments one a line, then by `mode` says it signed in, or waits with a helper that ignores TERM and listens on a
+ * port (its port and process written down).
+ */
+async function claudeStandIn(sandbox: Awaited<ReturnType<typeof standIns>>, mode: 'accept' | 'wait') {
+  const [args, port] = ['args', 'port'].map(file => join(sandbox.base, file));
+  const helper = `process.on("SIGTERM", () => {}); const s = require("net").createServer().listen(0, "127.0.0.1", () => require("fs").writeFileSync(${JSON.stringify(port)}, s.address().port + " " + process.pid));`;
+  const then = { accept: 'echo "Authenticated with \\"$3\\""', wait: `"${process.execPath}" -e '${helper}' &\nwait` }[mode];
+  await sandbox.put('claude', `[ -t 0 ] && [ -t 1 ] || { echo "Error: this isn't an interactive terminal" >&2; exit 1; }\nprintf '%s\\n' "$@" > ${args}\n${then}`, '');
+  const listening = async () => { await until(async () => !!(await readFile(port, 'utf8').catch(() => ''))); return (await readFile(port, 'utf8')).split(' ').map(Number); };
+  return { args: async () => (await readFile(args, 'utf8')).split('\n').slice(0, -1), listening };
+}
+
+test('Claude Code’s Sign in runs its own `mcp login` in a terminal (util-linux script), the name one argument whatever his own shell; its own line is Signed in', { skip: noClaudeSignInHere, timeout: 15_000 }, async () => {
+  const sandbox = await standIns(), shell = process.env.SHELL;
+  try {
+    const fake = await claudeStandIn(sandbox, 'accept'), team = server('team\'s "docs"');
+    // script -c hands the command line to $SHELL: his own (fish, say) never reads it.
+    process.env.SHELL = join(sandbox.base, 'no-such-shell');
+    assert.deepEqual(await startSignin(askFor(sandbox, team, 'claude-cli'), nowIn(sandbox, [team], 'claude-cli')), { signedIn: true });
+    assert.deepEqual(await fake.args(), ['mcp', 'login', 'team\'s "docs"']);
+    const calls = await sandbox.calledWith();
+    assert.deepEqual([calls.length, calls[0][1], calls[0][2]], [1, '0', sandbox.home], 'once, from an empty folder, no list after');
+    await assert.rejects(readdir(calls[0][0]), { code: 'ENOENT' });
+  } finally {
+    if (shell === undefined) delete process.env.SHELL; else process.env.SHELL = shell;
+    await sandbox.done();
+  }
+});
+
+test('Without util-linux script Claude Code’s sign-in isn’t started: the cell says so, and nothing is run', { skip: noClaudeSignInHere, timeout: 15_000 }, async () => {
+  const sandbox = await standIns(), path = process.env.PATH;
+  try {
+    await claudeStandIn(sandbox, 'accept');
+    const oauth = server('oauth');
+    // Looked for where Claude Code's run would find it: beside Claude Code, then on the app's PATH (here, a folder without it).
+    process.env.PATH = join(sandbox.base, 'empty');
+    assert.deepEqual(await startSignin(askFor(sandbox, oauth, 'claude-cli'), nowIn(sandbox, [oauth], 'claude-cli')), { notStarted: 'No script command here' });
+    assert.deepEqual(await sandbox.calledWith(), []);
+  } finally { process.env.PATH = path; await sandbox.done(); }
+});
+
+test('Stop and the limit end Claude Code’s sign-in whole: script ends it, and its helper that ignores TERM goes with the terminal, its port free', { skip: noClaudeSignInHere, timeout: 20_000 }, async () => {
+  const ends: unknown[] = [];
+  for (const limit of [undefined, 500]) {
+    const sandbox = await standIns();
+    try {
+      const fake = await claudeStandIn(sandbox, 'wait'), oauth = server('oauth');
+      const run = startSignin(askFor(sandbox, oauth, 'claude-cli'), nowIn(sandbox, [oauth], 'claude-cli'), limit);
+      const [port, helper] = await fake.listening();
+      if (!limit) stopSignin();
+      ends.push([await run, ...await left(helper, port)]);
+    } finally { await sandbox.done(); }
+  }
+  assert.deepEqual(ends, [[{ failed: 'stopped' }, false, false], [{ failed: 'timeout' }, false, false]]);
 });
 
 test('Stop before OpenCode’s port has been asked wins: nothing is started and the press ends Stopped, though something answers on that port', { skip: noSignInHere || process.platform !== 'linux', timeout: 15_000 }, async () => {

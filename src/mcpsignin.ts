@@ -5,7 +5,7 @@
 // (signinsNeeded, from each cell's need: cellNow), which cells a check holds for as views come (askedNow, followView, answerFor), a
 // cell's words (cellSays), the time a column shows of its own (ownTime; a time in words: model.ts timeOrDay), the line saying what a check does on this
 // computer (checkLine, for the tools whose check can run here: cannotRun), a session-only tool's card and hover (IN_SESSION), the marks'
-// cards (connectedCard, LOCAL_CARD), each tool's own sign-in command, run and copied (signInArgs, signInCommand),
+// cards (connectedCard, LOCAL_CARD), each tool's own sign-in command, run and copied (signInArgs, signInCommand; as one line for a shell: shellLine),
 // the tools whose sign-in Central Knot offers to start on a click (offersSignin), the port OpenCode's listens on (hasOwnPort, callbackPort),
 // how a sign-in ended by what its tool said (signinEnd), and a cell as the page shows it, a sign-in started there included
 // (cellNow; what the page keeps of a sign-in: SigninRun). Pure, for the page and main alike. Elsewhere: the runs, in main
@@ -34,7 +34,8 @@ export const CHECK_LIMIT_MS = 70_000;
 type Servers = Record<string, SigninSaid>;
 const lines = (text: string) => text.replace(/\r/g, '').split('\n');
 const json = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
-const COLOUR = /\x1b\[[0-9;?]*[A-Za-z]/g;
+/** A terminal's escapes: colours and the like (CSI), links and titles (OSC, ended by BEL or ESC \), and character sets. */
+const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]/g;
 /** A server's state kept as its own member whatever its name (`__proto__` too). */
 const put = (servers: Servers, name: string, said: SigninSaid) => Object.defineProperty(servers, name, { value: said, enumerable: true, writable: true, configurable: true });
 /** The server, of `names`, whose name a line gives before `after`: the longest first, so `foo: bar`'s line is never `foo`'s. */
@@ -88,7 +89,7 @@ function fromPi(stdout: string): Servers | undefined {
 // A server's line in another state is its unread line.
 const OPENCODE = new Map<string, (why: string) => SigninSaid>([['connected', () => ({ is: 'connected' })], ['needs authentication', () => ({ is: 'needs-sign-in' })], ['failed', why => ({ is: 'unreachable', why: why || 'failed' })]]);
 function fromOpenCode(stdout: string, names: string[]): Servers | undefined {
-  const text = lines(stdout.replace(COLOUR, '')).map(line => line.trim()), servers: Servers = {};
+  const text = lines(stdout.replace(ESCAPES, '')).map(line => line.trim()), servers: Servers = {};
   if (!text.some(line => /^└\s+\d+ server\(s\)$/.test(line) || line.endsWith('No MCP servers configured'))) return undefined;
   text.forEach((line, at) => {
     const listed = /^●\s+\S+\s+(.*)$/.exec(line)?.[1] ?? '', name = whose(listed, names, ' ');
@@ -107,13 +108,13 @@ function cut(line: string): string {
 }
 /** The first line a tool printed that says something (its colours, frame and heading left out), cut. */
 function firstLine(text: string): string | undefined {
-  const line = lines(text.replace(COLOUR, '')).map(each => each.replace(/^[┌│└●\s]+/, '').trim()).find(each => each && !/^(Checking MCP server health|MCP Servers$)/.test(each));
+  const line = lines(text.replace(ESCAPES, '')).map(each => each.replace(/^[┌│└●\s]+/, '').trim()).find(each => each && !/^(Checking MCP server health|MCP Servers$)/.test(each));
   return line && cut(line);
 }
 /** Every control character but a line's end. */
 const CONTROL = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/g;
 /** The last line a tool printed (`output`: both streams) that says something, as text: its colours and every other control character left out, cut. */
-export const lastSaid = (output: string) => cut(lines(output.replace(COLOUR, '').replace(CONTROL, '')).map(each => each.trim()).filter(Boolean).at(-1) ?? '');
+export const lastSaid = (output: string) => cut(lines(output.replace(ESCAPES, '').replace(CONTROL, '')).map(each => each.trim()).filter(Boolean).at(-1) ?? '');
 
 /**
  * What a tool's command said of the servers asked about (`names`, as it names them), read from what it printed on its standard
@@ -338,7 +339,7 @@ const shellWord = (text: string) => (/^[A-Za-z0-9._:/@-]+$/.test(text) ? text : 
  * Each tool's own command that signs in to one server (Copilot CLI's is typed inside a session: IN_SESSION). Codex's ends its
  * options with `--`, so a server's name that begins with a dash is never taken for one (its `--help` ends with exit 0). Pi's and
  * OpenCode's are run as their tools take them (Pi takes a `--help` or `-h` anywhere for its help, `--` or not, so its sign-in
- * is read from its own words: SAYS_IT); Claude Code's is copied only.
+ * is read from its own words: SAYS_IT); Claude Code's needs a terminal (mcpsigninrun.ts runSignin).
  */
 const SIGN_IN: Partial<Record<HarnessId, string[]>> = { 'claude-cli': ['claude', 'mcp', 'login'], 'codex-cli': ['codex', 'mcp', 'login', '--'], 'pi-cli': ['pi', 'mcp', 'login'], 'opencode-cli': ['opencode', 'mcp', 'auth'] };
 /** The command to copy or name, as a shell takes it, the server one shell word. */
@@ -349,16 +350,18 @@ export const SIGNIN_LIMIT_MS = 180_000;
 const RUN_ALSO: Partial<Record<HarnessId, string[]>> = { 'pi-cli': ['--timeout', String(SIGNIN_LIMIT_MS / 1000)] };
 /** The same command's arguments after its binary, as a sign-in runs them (mcpsigninrun.ts startSignin): the server one argument whatever it holds. */
 export const signInArgs = (tool: HarnessId, server: string) => (SIGN_IN[tool] ? [...SIGN_IN[tool]!.slice(1), server, ...(RUN_ALSO[tool] ?? [])] : undefined);
+/** `binary` run with `args` as one command line a POSIX shell takes, each a literal word: what util-linux `script -c` is given. */
+export const shellLine = (binary: string, args: string[]) => [binary, ...args].map(shellWord).join(' ');
 
 /**
  * Where Central Knot starts each tool's sign-in on a click, by platform (process.platform's names), said here alone; elsewhere,
- * and in every other tool, the cell keeps its Copy. Each opens the browser itself and needs no terminal: Codex (measured on
- * Linux, Codex 0.172.0; offered on macOS too, where it is owed a measure before a release); Pi and OpenCode, on Linux alone (read
- * in their code; who owns the browser they open on macOS isn't measured, and their sign-in on Linux is owed a measure with a
- * real opener before a release). None on Windows.
+ * and in every other tool, the cell keeps its Copy. Each opens the browser itself: Codex (measured on Linux, Codex 0.172.0;
+ * offered on macOS too, where it is owed a measure before a release); Pi and OpenCode, on Linux alone (read in their code; who
+ * owns the browser they open on macOS isn't measured, and their sign-in on Linux is owed a measure with a real opener before a
+ * release); Claude Code, on Linux alone, in a terminal (measured on Linux, Claude Code 2.1.332; macOS's `script` isn't). None on Windows.
  */
 const STARTS_SIGNIN: Partial<Record<HarnessId, (platform: string) => boolean>> = {
-  'codex-cli': platform => platform !== 'win32', 'pi-cli': platform => platform === 'linux', 'opencode-cli': platform => platform === 'linux',
+  'claude-cli': platform => platform === 'linux', 'codex-cli': platform => platform !== 'win32', 'pi-cli': platform => platform === 'linux', 'opencode-cli': platform => platform === 'linux',
 };
 /**
  * Whether a cell of `tool` offers Sign in, on `platform`, in a home that is this computer's own and one Central Knot may write
@@ -384,9 +387,10 @@ export function callbackPort(extras: Record<string, unknown> | undefined): numbe
  * Where a tool's exit code alone doesn't say it signed in, the line that does, as its tool prints it (its colours left out),
  * whole: Pi 1.7.0 ends 0 after its help where a server's name is `--help` or `-h`; OpenCode 1.19.6 ends 0 and `└  Done` whether
  * it signed in or not, and says why not on its last line marked an error, its `Authentication failed` aside (`failed`; read
- * in their code).
+ * in their code); Claude Code 2.1.332 says `Authenticated with "<name>"` (measured), and its words where none is needed aren't.
  */
 const SAYS_IT: Partial<Record<HarnessId, { signedIn: RegExp; failed?: RegExp }>> = {
+  'claude-cli': { signedIn: /^Authenticated with / },
   'pi-cli': { signedIn: /^(?:Already s|S)igned in to MCP server "/ },
   'opencode-cli': { signedIn: /^◇\s+Authentication successful!$/, failed: /^[■▲]\s+(?!Authentication failed$)(.+)$/ },
 };
@@ -402,7 +406,7 @@ const withoutAddress = (line: string) => line.replace(/\s*[a-z][a-z0-9+.-]*:\/\/
  * last line, its address taken out (withoutAddress).
  */
 export function signinEnd(tool: HarnessId, code: number | 'timeout' | 'missing', said: string, port?: number): SigninEnd {
-  const own = SAYS_IT[tool], plain = lines(said.replace(COLOUR, '')).map(line => line.trim());
+  const own = SAYS_IT[tool], plain = lines(said.replace(ESCAPES, '')).map(line => line.trim());
   if (code === 0 && (!own || plain.some(line => own.signedIn.test(line)))) return { signedIn: true };
   if (port !== undefined && plain.some(line => line.includes('EADDRINUSE'))) return { portInUse: port };
   if (!own) return { unfinished: lastSaid(said) };
