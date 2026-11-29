@@ -1571,7 +1571,7 @@ if (wanted('instructions')) {
   await a.click('#header-refresh'); await waitFor(a, `!!document.querySelector('#ins-orphan')`);
   await shot(a, 'instructions-orphan-draft', 'Typed a draft for Copilot CLI, then moved Copilot CLI\'s folder away outside the app and clicked Refresh: the card is gone, and the draft is offered to copy or discard.');
   await a.click('#ins-orphan-discard');
-  await instructionsAtSizes('two-tools', 'Two tools (Claude Code and Codex): one card a row, two a row once the cards area is 1,000 px wide (1280+).');
+  await instructionsAtSizes('two-tools', 'Two tools (Claude Code and Codex): one card a row, two a row once the cards area is 2,000 px wide (2560).');
   // Five tools, Pi's file long: one card a row at every size, each text at a reading measure.
   renameSync(join(practice, '.copilot-away'), join(practice, '.copilot'));
   mkdirSync(join(practice, '.pi/agent'), { recursive: true });
@@ -1579,7 +1579,7 @@ if (wanted('instructions')) {
   writeFileSync(join(practice, '.pi/agent/AGENTS.md'), `## Driving GUI apps\n\n${Array.from({ length: 95 }, (_, line) => `- Step ${line + 1}: use the narrowest tool that reaches the outcome, and say which one was used and why it was the narrowest.`).join('\n')}\n`);
   writeFileSync(join(practice, '.config/opencode/AGENTS.md'), '# OpenCode\n- Keep sessions short.\n');
   await a.click('#header-refresh'); await waitFor(a, `!!document.querySelector('#ins-edit-pi-cli')`, 15000);
-  await instructionsAtSizes('five-tools', 'Five tools, Pi\'s file 97 lines long: one card a row, two a row once the cards area is 1,000 px wide (1280+).');
+  await instructionsAtSizes('five-tools', 'Five tools, Pi\'s file 97 lines long: one card a row, two a row once the cards area is 2,000 px wide (2560).');
   // A click deep in a long text at the smallest window: the caret's line is under the card's head, with its actions.
   await a.size(860, 600);
   await a.click('#ins-more-pi-cli');
