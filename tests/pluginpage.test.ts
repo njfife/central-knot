@@ -7,6 +7,7 @@ import { findById, findNode, installDom, textOf, type FakeNode } from './domstub
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
 
 let renderedRoot: FakeNode | undefined;
+const api: Record<string, (...args: unknown[]) => unknown> = {};
 const findAll = (node: unknown, match: (el: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] => {
   if (!node || typeof node !== 'object') return out;
   const el = node as FakeNode;
@@ -15,12 +16,12 @@ const findAll = (node: unknown, match: (el: FakeNode) => boolean, out: FakeNode[
   return out;
 };
 
-installDom({}, {
+const dom = installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
   userAgent: 'Linux',
   byId: id => (renderedRoot ? findById(renderedRoot, id) : undefined),
 });
 
-const { state } = await import('../src/app.ts');
+const { setRenderer, state } = await import('../src/app.ts');
 const { market, resetMarket } = await import('../src/pluginstate.ts');
 const { afterPluginPageDrawn, pluginPage } = await import('../src/pluginpage.ts');
 const { FROM_DIRECTORY, PREVIEW_ONLY, toolNow } = await import('../src/pluginstatus.ts');
@@ -40,12 +41,13 @@ const withSwitches = (view: PluginsView, entry: MarketplaceView, swEntry?: { on:
 const baseHome = (tools: HarnessId[]) => ({
   home: '/tmp/h',
   mode: 'custom' as const,
-  sync: { managed: tools, present: tools, gate: { state: 'open' } },
+  sync: { managed: tools, present: tools, access: { allowed: true }, gate: { state: 'open' } },
   snapshots: tools.map(harness => ({ harness, detection: 'Installed', probe: { version: '1.0.0' }, root: `/tmp/h/.${harness}`, skills: [], issues: [] })),
-  skills: { tools, items: [], notices: [], library: {} },
-  mcp: { tools, items: [], notices: [], library: {} },
-  agents: { tools, items: [], notices: [], library: {} },
+  skills: { tools, items: [], notices: [], library: {}, gate: { state: 'open' } },
+  mcp: { tools, items: [], notices: [], library: {}, gate: { state: 'open' } },
+  agents: { tools, items: [], notices: [], library: {}, gate: { state: 'open' } },
   pluginItems: [],
+  profiles: { profiles: [], plugins: [] },
 });
 
 const baseView = (tools: HarnessId[], entry: MarketplaceView): PluginsView => ({
@@ -142,7 +144,7 @@ test('In each tool lists tools with limits first in tool order using data-outcom
   assert.deepEqual(rows.map(row => [row.attrs['data-outcome-tools'], textOf(findNode(row, el => el.tag === 'strong'))]),
     [['copilot-cli', 'Copilot CLI'], ['codex-cli', 'Codex'], ['claude-cli', 'Claude Code']]);
   assert.equal(rows.every(row => row.attrs['data-tools'] === undefined), true, 'outcome rows use data-outcome-tools, never data-tools');
-  assert.equal(textOf(findById(page, 'plimit-0-helper-codex-cli')), 'MCP servers won’t start +2');
+  assert.equal(textOf(findById(page, 'plimit-0-helper-codex-cli')), 'MCP servers won’t start, and 2 more');
 });
 
 test('A box’s hover carries the box’s reason and a (?) only when the line is the reason’s own; other lines keep their own words', () => {
@@ -186,4 +188,185 @@ test('A box’s hover carries the box’s reason and a (?) only when the line is
   assert.equal(codexState.attrs.title, 'Not installed in Codex, and kept out of it: nothing puts it there by itself.');
   assert.notEqual(codexState.attrs.title, PREVIEW_ONLY);
   assert.equal(findById(codexBox, 'pwhy-0-kept-codex-cli'), undefined);
+});
+
+test('Its items file marks open/close inline panels, box wording drops repeated tool name and uses None of its items, another-way names the short reason, and itemSwitch forecasts profile-ending clicks', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const reads: unknown[][] = [];
+  api.skillVersionFile = async (...args: unknown[]) => {
+    reads.push(args);
+    return { files: ['SKILL.md'], text: 'Plugin draft body.' };
+  };
+  const fromPlugin = { link: 'plugin:trio@team', label: 'plugin trio', removed: false };
+  const draftItem = { key: 'draft', name: 'draft', hash: 'h-draft', on: true, except: [], applied: { 'pi-cli': 'h-draft' }, source: 'plugin-trio', versions: [{ hash: 'h-draft', at: '2026-11-28T00:00:00Z' }] };
+  const sharedItem = { key: 'shared-skill', name: 'shared-skill', hash: 'h-shared', on: true, except: ['pi-cli'], applied: {}, source: 'plugin-trio', versions: [{ hash: 'h-shared', at: '2026-11-28T00:00:00Z' }] };
+  const deletedItem = { key: 'gone-skill', name: 'gone-skill', hash: 'h-gone', on: false, except: [], deleted: true, applied: {}, versions: [{ hash: 'h-gone', at: '2026-11-28T00:00:00Z' }] };
+  const claudeWay = 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.';
+  const sharedWay = 'OpenCode also reads a copy at ~/.agents/skills, which is not Central Knot’s.';
+  state.home = {
+    ...baseHome(tools),
+    readId: 7,
+    skills: {
+      tools,
+      items: [
+        { key: 'draft', name: 'draft', copies: { 'pi-cli': { hash: 'h-draft', at: 1 } }, paths: { 'pi-cli': '/tmp/h/.pi/agent/skills/draft' }, cannot: {}, fromSource: fromPlugin, readsFrom: { 'opencode-cli': 'claude-cli' }, anotherWay: { 'opencode-cli': claudeWay }, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli'] } },
+        { key: 'shared-skill', name: 'shared-skill', copies: {}, paths: {}, cannot: {}, fromSource: fromPlugin, takeOver: { 'opencode-cli': { kind: 'shared', path: '/tmp/h/.agents/skills/shared-skill' } }, anotherWay: { 'opencode-cli': sharedWay }, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] } },
+      ],
+      notices: [],
+      library: { draft: draftItem, 'shared-skill': sharedItem, 'gone-skill': deletedItem },
+      gate: { state: 'open' },
+    },
+    profiles: { profiles: [{ id: 'everyday', name: 'Everyday', items: ['skill:draft', 'skill:shared-skill'], out: { 'skill:shared-skill': ['pi-cli'] }, switchesPluginItems: true }], plugins: [] },
+  } as unknown as typeof state.home;
+
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio', folder: 'plugins/trio' }],
+    states: { trio: {} },
+    items: {
+      trio: {
+        lines: [
+          { kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: [] },
+          { kind: 'skill', key: 'shared-skill', name: 'shared-skill', state: 'linked', on: true, except: ['pi-cli'] },
+          { kind: 'skill', key: 'gone-skill', name: 'gone-skill', state: 'deleted' },
+          { kind: 'skill', key: 'brand-new', name: 'brand-new', state: 'new' },
+          { kind: 'skill', key: 'mine', name: 'mine', state: 'not-brought', why: 'you keep your own' },
+        ],
+        on: { 'pi-cli': 1 },
+        of: { 'pi-cli': 2, 'opencode-cli': 2, 'antigravity-cli': 2 },
+      },
+    },
+  };
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: ['claude-cli', 'opencode-cli', 'antigravity-cli'] });
+  const fullView = { ...base, marketplaces: [switched] };
+  const redraw = () => renderPage(fullView, switched);
+  setRenderer(redraw);
+  try {
+    let page = redraw();
+
+    // Box wording: drops repeated tool name in Pi, uses None of its items for absent item tools, keeps Not installed for Claude Code.
+    const boxState = (tool: HarnessId) => textOf(findNode(findNode(page, el => el.className.split(/\s+/).includes('plugin-tool') && el.attrs['data-tool'] === tool)!, el => el.className.split(/\s+/).includes('plugin-tool-state'))!);
+    assert.equal(boxState('pi-cli'), '1 of its 2 items is on. A click takes all 2 out.');
+    assert.equal(boxState('antigravity-cli'), 'None of its items');
+    assert.equal(boxState('claude-cli'), 'Not installed');
+
+    // File marks: linked & deleted rows get marks; new & not-brought do not.
+    const draftMark = findById(page, 'file-skills-draft');
+    const deletedMark = findById(page, 'file-kept-skills-gone-skill-h-gone');
+    assert.ok(draftMark, 'linked row has file mark');
+    assert.ok(deletedMark, 'deleted row has kept-file mark');
+    const rowOf = (key: string) => findNode(page, el => el.attrs['data-key'] === key)!;
+    assert.equal(findNode(rowOf('skill:brand-new'), el => el.className.includes('row-file-btn')), undefined);
+    assert.equal(findNode(rowOf('skill:mine'), el => el.className.includes('row-file-btn')), undefined);
+
+    // Another-way cells show plain short reasons with full text on hover.
+    const draftWhy = findAll(rowOf('skill:draft'), el => el.attrs['data-cell'] === 'another-way')[0]!;
+    const sharedWhy = findAll(rowOf('skill:shared-skill'), el => el.attrs['data-cell'] === 'another-way')[0]!;
+    assert.deepEqual([textOf(draftWhy), draftWhy.attrs.title], ['Via Claude Code', claudeWay]);
+    assert.deepEqual([textOf(sharedWhy), sharedWhy.attrs.title], ['Shared copy', sharedWay]);
+
+    // itemSwitch forecasts profile-ending clicks on hover.
+    const draftSwitch = findById(page, 'pitem-0-trio-pi-cli-skill-draft') as FakeNode & { onmouseenter?: (e: unknown) => void };
+    assert.equal(typeof draftSwitch.onmouseenter, 'function');
+    draftSwitch.onmouseenter!({ currentTarget: draftSwitch });
+    assert.match(draftSwitch.attrs['aria-description'] ?? '', /Everyday/);
+    assert.match(draftSwitch.attrs.title ?? '', /Everyday/);
+
+    // Clicking the file mark opens the inline panel immediately under the anchored row; second click closes it.
+    draftMark!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    page = renderedRoot!;
+    const itemsList = findNode(page, el => el.className.includes('plugin-items-list'))!;
+    const draftIdx = itemsList.children.findIndex(ch => (ch as FakeNode)?.attrs?.['data-key'] === 'skill:draft');
+    assert.ok((itemsList.children[draftIdx] as FakeNode).className.includes('file-anchored'));
+    const panelLi = itemsList.children[draftIdx + 1] as FakeNode;
+    assert.ok(panelLi?.className.includes('plugin-item-file'));
+    assert.ok(findById(panelLi, 'file-panel-plugins'));
+    assert.match(textOf(panelLi), /Plugin draft body\./);
+    assert.equal(reads.length, 1);
+
+    // Second click closes.
+    findById(page, 'file-skills-draft')!.click();
+    page = renderedRoot!;
+    assert.equal(findById(page, 'file-panel-plugins'), undefined);
+
+    // Re-open, then Escape closes and returns focus to the mark button.
+    findById(page, 'file-skills-draft')!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    page = renderedRoot!;
+    assert.ok(findById(page, 'file-panel-plugins'));
+    dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false });
+    page = renderedRoot!;
+    assert.equal(findById(page, 'file-panel-plugins'), undefined);
+    assert.ok(findById(page, 'file-skills-draft')!.focused > 0);
+
+    // Re-open, then render without Its items: clears stale open panel cleanly.
+    findById(page, 'file-skills-draft')!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.ok(findById(renderedRoot!, 'file-panel-plugins'));
+    const noItems = { ...switched, items: undefined };
+    renderPage({ ...fullView, marketplaces: [noItems] }, noItems);
+    page = redraw();
+    assert.equal(findById(page, 'file-panel-plugins'), undefined);
+  } finally {
+    setRenderer(() => {});
+    delete api.skillVersionFile;
+  }
+});
+
+test('Refused flipInHarness on an item switch still refreshes plugins so clashes and counts update immediately', async () => {
+  const tools: HarnessId[] = ['pi-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const fromPlugin = { link: 'plugin:trio@team', label: 'plugin trio', removed: false };
+  const draftOn = { key: 'draft', name: 'draft', hash: 'h-draft', on: true, except: [], applied: { 'pi-cli': 'h-draft' }, source: 'plugin-trio', versions: [{ hash: 'h-draft', at: '2026-11-28T00:00:00Z' }] };
+  const homeBefore = {
+    ...baseHome(tools),
+    readId: 10,
+    skills: {
+      tools,
+      items: [{ key: 'draft', name: 'draft', copies: { 'pi-cli': { hash: 'h-draft', at: 1 } }, paths: { 'pi-cli': '/tmp/h/.pi/agent/skills/draft' }, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli'] } }],
+      notices: [],
+      library: { draft: draftOn },
+      gate: { state: 'open' },
+    },
+  };
+  const homeAfter = {
+    ...homeBefore,
+    readId: 11,
+    skills: {
+      ...homeBefore.skills,
+      library: { draft: { ...draftOn, on: false } },
+    },
+  };
+  state.home = homeBefore as unknown as typeof state.home;
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio', folder: 'plugins/trio' }],
+    states: { trio: {} },
+    items: { trio: { lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } },
+  };
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: [] });
+  const fullView = { ...base, marketplaces: [switched] };
+  const pluginReads: unknown[][] = [];
+  api.look = async () => homeAfter;
+  api.plugins = async (...args: unknown[]) => {
+    pluginReads.push(args);
+    return fullView;
+  };
+  try {
+    const page = renderPage(fullView, switched);
+    const sw = findById(page, 'pitem-0-trio-pi-cli-skill-draft')!;
+    sw.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(pluginReads, [[false, 11]]);
+    assert.equal(state.outcome?.refused, true);
+  } finally {
+    delete api.look;
+    delete api.plugins;
+  }
 });

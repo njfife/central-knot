@@ -11333,7 +11333,7 @@ esac
   for (let tries = 0; tries < 50 && !(await a.exists(take)); tries++) await wait(100);
   const piBox = () => a.run(`document.querySelector('#pbox-0-issue-tracker-pi-cli')?.getAttribute('aria-checked')`);
   check('under Pi’s box: 1 of its 2 items, a part tick; triage his, said as a state, Use the plugin’s triage under it, and once what that keeps',
-    /1 of its 2 items is on in Pi\. A click takes all 2 out\.\s*triage: you keep your own skill by that name, not the plugin’s\.\s*Use the plugin’s triage\s*Using the plugin’s keeps yours as a version, and your other tools keep their copies\./.test(await piLine() ?? '') && await piBox() === 'mixed', [await piLine(), await piBox()]);
+    /1 of its 2 items is on\. A click takes all 2 out\.\s*triage: you keep your own skill by that name, not the plugin’s\.\s*Use the plugin’s triage\s*Using the plugin’s keeps yours as a version, and your other tools keep their copies\./.test(await piLine() ?? '') && await piBox() === 'mixed', [await piLine(), await piBox()]);
   if (shots) for (const theme of ['light', 'dark']) {
     await a.run(`window.centralKnot.setAppearance('${theme}')`);
     for (const [width, height] of [SMALLEST, [1316, 819]]) { await sizeTo(a, width, height); await a.shot(`name-conflict-${theme}-${width}`); }
@@ -11345,7 +11345,7 @@ esac
   await done();
   const clashAfter = toolFiles(), changedFiles = Object.keys(clashAfter).filter(path => clashAfter[path] !== clashBefore[path]);
   same('Use the plugin’s writes the plugin’s triage over his in Pi, and nothing else: Pi’s list and Claude Code as they were', [changedFiles, clashAfter['.pi/agent/skills/triage/SKILL.md'] === readFileSync(triage, 'utf8')], [['.pi/agent/skills/triage/SKILL.md'], true]);
-  check('then both its items are on in Pi, the tick full', /2 of its 2 items are on in Pi\./.test(await piLine() ?? '') && await piBox() === 'true', [await piLine(), await piBox()]);
+  check('then both its items are on in Pi, the tick full', /2 of its 2 items are on\./.test(await piLine() ?? '') && await piBox() === 'true', [await piLine(), await piBox()]);
   if (shots) { await a.run(`window.centralKnot.setAppearance('light')`); await sizeTo(a, 1316, 819); await a.shot('name-conflict-after-click-1316'); await fullSize(a); await a.run(`window.centralKnot.setAppearance('system')`); }
   check('one result, with Undo', /^Its items put in Pi\./.test(await a.text('#plugins-result') ?? '') && await a.exists('#plugins-undo'), await a.text('#plugins-result'));
   await a.click('#plugins-undo');
@@ -12047,8 +12047,8 @@ async function foundOwnCopyPage() {
     [readNow(piTddPath), readNow(ocTddPath), readNow(join(home, '.pi/agent/skills/a/SKILL.md')),
       await stateOf('opencode-cli'), await buttonsOf('opencode-cli'),
       await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(ownBtn), ownHover],
-    [piTddMine, pluginTdd, md('a', 'Plugin a.'), '2 of its 2 items are on in OpenCode.', [],
-      '1 of its 2 items is on in Pi. A click takes all 2 out.', [], [], true,
+    [piTddMine, pluginTdd, md('a', 'Plugin a.'), '2 of its 2 items are on.', [],
+      '1 of its 2 items is on. A click takes all 2 out.', [], [], true,
       'Pi has its own copy of tdd. Puts the plugin’s in its place there; Pi’s copy is kept as a version, and Undo puts it back.']);
   if (shots) {
     for (const theme of ['light', 'dark']) {
@@ -12069,13 +12069,13 @@ async function foundOwnCopyPage() {
   const afterOwnText = await a.text('#header [data-outcome] .band-text');
   same('Use the plugin’s tdd lets Pi in, says History’s own wording, leaves OpenCode untouched, refreshes the box and offers Undo',
     [readNow(piTddPath), readNow(ocTddPath), await stateOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists('#outcome-undo'), afterOwnText],
-    [pluginTdd, pluginTdd, '2 of its 2 items are on in Pi.', [], true, 'tdd: turned on in Pi. Pi’s own copy was written over and kept as a version.']);
+    [pluginTdd, pluginTdd, '2 of its 2 items are on.', [], true, 'tdd: turned on in Pi. Pi’s own copy was written over and kept as a version.']);
   await a.click('#outcome-undo');
   await done();
   const afterUndo = await a.run(`({ text: document.querySelector('#header [data-outcome] .band-text')?.textContent ?? '', warn: !!document.querySelector('#header [data-outcome].band-warn'), problems: [...document.querySelectorAll('#header .problem-line')].map(e => e.textContent) })`);
   same('header Undo puts Pi’s own tdd back byte for byte, leaves Claude Code and OpenCode untouched, names Pi only with no warning, and refreshes the box',
     [readNow(piTddPath), readNow(ocTddPath), existsSync(join(home, '.claude/skills/tdd')), await stateOf('pi-cli'), await a.exists(ownBtn), afterUndo],
-    [piTddMine, pluginTdd, false, '1 of its 2 items is on in Pi. A click takes all 2 out.', true, { text: 'tdd: kept out of Pi: Pi has its own copy back, as before. Central Knot keeps it.', warn: false, problems: [] }]);
+    [piTddMine, pluginTdd, false, '1 of its 2 items is on. A click takes all 2 out.', true, { text: 'tdd: kept out of Pi: Pi has its own copy back, as before. Central Knot keeps it.', warn: false, problems: [] }]);
   // Click again and undo from History: check History's own sentence and byte-exact restoration of Pi's copy.
   await a.click(ownBtn);
   await done();
@@ -12100,7 +12100,7 @@ async function foundOwnCopyPage() {
   await done();
   same('solo Use the plugin’s solo puts the plugin’s solo in Pi and refreshes the box',
     [readNow(piSoloPath), await stateOf('pi-cli'), await buttonsOf('pi-cli'), await a.text('#header [data-outcome] .band-text')],
-    [pluginSolo, '1 of its 1 items is on in Pi.', [], 'solo: turned on in Pi. Pi’s own copy was written over and kept as a version.']);
+    [pluginSolo, '1 of its 1 items is on.', [], 'solo: turned on in Pi. Pi’s own copy was written over and kept as a version.']);
   await a.click('#outcome-undo');
   await done();
   same('solo Undo restores Pi’s solo copy byte for byte and shows the clash button again',
@@ -12156,8 +12156,8 @@ async function foundOwnCopyPage() {
       await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'),
       await stateOf('opencode-cli'), await reasonsOf('opencode-cli'), await buttonsOf('opencode-cli')],
     [md('b', 'Plugin b.'), false, sharedMine,
-      '1 of its 2 items is on in Pi. A click takes all 2 out.', ['shared-tdd: Pi reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.'], [],
-      '1 of its 2 items is on in OpenCode. A click takes all 2 out.', ['shared-tdd: OpenCode reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.'], []]);
+      '1 of its 2 items is on. A click takes all 2 out.', ['shared-tdd: Pi reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.'], [],
+      '1 of its 2 items is on. A click takes all 2 out.', ['shared-tdd: OpenCode reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.'], []]);
   await a.click('#plugin-back');
   // Worked example 2 (Library item On, and Off): unchanged, Use the plugin's offered, no duplicate line.
   await openAndTick('kit-lib-on', 'pi-cli');
@@ -27655,11 +27655,11 @@ async function pluginPageSaysLessFlow() {
   await openPluginPage('plain-kit');
   await fullSize(a);
 
-  // 2. Absent kept-out boxes (Pi unticked earlier, OpenCode never installed) show Not installed (no Kept out: tick to put it back),
+  // 2. Absent kept-out boxes (Pi unticked earlier, OpenCode never installed) show None of its items (no Kept out: tick to put it back),
   // and Uninstall… sits flush with the line above it in the link's own colour.
-  same('Pi (unticked earlier) and OpenCode (never installed) read Not installed while Claude Code and Codex show Installed',
+  same('Pi (unticked earlier) and OpenCode (never installed) read None of its items while Claude Code and Codex show Installed',
     [await stateUnder('claude-cli'), await stateUnder('codex-cli'), await stateUnder('pi-cli'), await stateUnder('opencode-cli')],
-    ['Installed · 1.0.0', 'Installed · 1.0.0', 'Not installed', 'Not installed']);
+    ['Installed · 1.0.0', 'Installed · 1.0.0', 'None of its items', 'None of its items']);
   same('Uninstall… aligns flush with the state line as a quiet 24 px link, distinct from blue jump links',
     await a.run(`(() => {
       const box = document.querySelector('.plugin-tool[data-tool="claude-cli"]');
@@ -27710,7 +27710,7 @@ async function pluginPageSaysLessFlow() {
     [existsSync(join(home, '.pi/agent/skills/alpha/SKILL.md')), existsSync(join(home, '.pi/agent/skills/beta/SKILL.md')),
       existsSync(join(home, '.config/opencode/skills/alpha/SKILL.md')), existsSync(join(home, '.config/opencode/skills/beta/SKILL.md')),
       await stateUnder('pi-cli'), await stateUnder('opencode-cli')],
-    [true, true, true, true, '2 of its 2 items are on in Pi.', '2 of its 2 items are on in OpenCode.']);
+    [true, true, true, true, '2 of its 2 items are on.', '2 of its 2 items are on.']);
 
   // 3. Standing words are gone; Claude Code's whole-plugin rule is on Skills (2) (?).
   const pageText = await a.text('.plugin-page') ?? '';
@@ -27733,16 +27733,16 @@ async function pluginPageSaysLessFlow() {
     await a.run(`[document.getElementById('plugin-outcomes')?.open ?? null, document.getElementById('plugin-readme')?.open ?? null]`),
     [false, false]);
 
-  // Limited outcome installed in Codex (Sequence 3): In each tool starts shut naming Codex in its summary while Codex's installed box shows no limit; Readme stays closed; ordinary absence reads Not installed; Skills has no (?) when not installed in Claude Code.
+  // Limited outcome installed in Codex (Sequence 3): In each tool starts shut naming Codex in its summary while Codex's installed box shows no limit; Readme stays closed; ordinary absence reads Not installed / None of its items; Skills has no (?) when not installed in Claude Code.
   await openPluginPage('limited-kit');
-  same('limited-kit keeps In each tool shut naming installed Codex in its summary (no limit under Codex’s installed box), keeps Readme closed, shows ordinary Not installed, and omits Skills (?) when not installed in Claude Code',
+  same('limited-kit keeps In each tool shut naming installed Codex in its summary (no limit under Codex’s installed box), keeps Readme closed, shows Not installed for Claude Code and None of its items for item tools, and omits Skills (?) when not installed in Claude Code',
     [await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`),
       await a.text('#plugin-outcomes-toggle'),
       await stateUnder('codex-cli'),
       await a.run(`document.getElementById('plugin-readme')?.open ?? null`),
       await stateUnder('claude-cli'), await stateUnder('pi-cli'), await stateUnder('opencode-cli'),
       await a.exists('#plugin-skills-info')],
-    [false, 'In each tool · limits in Codex', 'Installed · 1.0.0', false, 'Not installed', 'Not installed', 'Not installed', false]);
+    [false, 'In each tool · limits in Codex', 'Installed · 1.0.0', false, 'Not installed', 'None of its items', 'None of its items', false]);
   await a.run(`document.getElementById('plugin-outcomes-toggle')?.focus()`);
   await sendKey('Enter', 'Enter', 13, '\r');
   await a.click('#pfile-0-skills-helper');
@@ -27988,6 +27988,24 @@ async function pluginItemSwitchesFlow() {
       'draft in Pi: on. Click to keep it out of Pi: its copy there goes, and Central Knot keeps it.']);
   check('a switch is a target 24px tall: 2px above its drawing is still the switch', await a.run(`(() => { const s = document.querySelector('${sw('trio', 'pi-cli', 'skill', 'draft')}'), r = s.getBoundingClientRect();
     return r.height === 18 && document.elementFromPoint(r.left + r.width / 2, r.top - 2) === s && document.elementFromPoint(r.left + r.width / 2, r.bottom + 2) === s; })()`));
+  // 1-click file mark beside draft opens SKILL.md inline under its row, Escape closes and refocuses the mark, and the name still opens the Library.
+  await a.click('#file-skills-draft');
+  await until(() => a.run(`(document.querySelector('#file-panel-plugins')?.textContent ?? '').includes('Plugin draft.')`));
+  same('file mark beside draft opens its file inline full-width under its anchored row', await a.run(`(() => {
+    const row = document.querySelector('.plugin-items-list [data-key="skill:draft"]'), next = row?.nextElementSibling, panel = document.getElementById('file-panel-plugins');
+    const lr = document.querySelector('.plugin-items-list').getBoundingClientRect(), pr = next?.getBoundingClientRect();
+    return { anchored: !!row?.classList.contains('file-anchored'), under: !!next?.classList.contains('plugin-item-file') && !!next.contains(panel),
+      fullWidth: !!pr && Math.abs(pr.left - (lr.left + 1)) <= 2 && Math.abs(pr.right - (lr.right - 1)) <= 2,
+      text: (panel?.textContent ?? '').includes('Plugin draft.') };
+  })()`), { anchored: true, under: true, fullWidth: true, text: true });
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await a.settle();
+  same('Escape closes the open file panel and returns focus to draft’s file mark', [await a.exists('#file-panel-plugins'), await a.run(`document.activeElement?.id ?? null`)], [false, 'file-skills-draft']);
+  await a.click('.plugin-items-list [data-key="skill:draft"] .plugin-part-link');
+  await until(() => a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'draft')}"]`));
+  same('clicking draft’s name still opens draft in the Library', await a.all('.ov-row.open', 'e.dataset.key'), [rowPart('', 'skills', 'draft')]);
+  await a.click('#nav-plugins');
+  await until(() => a.exists(sw('trio', 'pi-cli', 'skill', 'draft')));
   await shot('item-switches-light-860', SMALLEST, 'light');
   await shot('item-switches-dark-1316', [1316, 819], 'dark', '.plugin-items-section', '.plugin-items-list [data-key="skill:polish"]');
   await fitsAtMinimum(a, 'a plugin’s page with its items’ switches');
@@ -27997,20 +28015,20 @@ async function pluginItemSwitchesFlow() {
   same('draft kept out of Pi: its copy goes, the header says the Library switch’s sentence with Undo, its switch is off, the box a dash at 2 of its 3',
     [existsSync(join(home, '.pi/agent/skills/draft')), await header(), await a.exists('#outcome-undo'), await a.run(`document.querySelector('${sw('trio', 'pi-cli', 'skill', 'draft')}').getAttribute('aria-checked')`),
       await a.run(`document.querySelector('#pbox-0-trio-pi-cli').getAttribute('aria-checked')`), await toolSays('pi-cli')],
-    [false, 'draft is kept out of Pi. Central Knot keeps its folder for when you turn it on there.', true, 'false', 'mixed', '2 of its 3 items are on in Pi. A click takes all 3 out.']);
+    [false, 'draft is kept out of Pi. Central Knot keeps its folder for when you turn it on there.', true, 'false', 'mixed', '2 of its 3 items are on. A click takes all 3 out.']);
   await shot('item-switches-result-light-860', SMALLEST, 'light');
   await a.click(sw('trio', 'pi-cli', 'skill', 'polish'));
   await done();
   same('polish kept out too: the box says 1 of its 3, and relay alone is in Pi', [existsSync(join(home, '.pi/agent/skills/polish')), await toolSays('pi-cli'), Object.keys(JSON.parse(readNow(join(home, '.pi/agent/mcp.json')) || '{}').mcpServers ?? {})],
-    [false, '1 of its 3 items is on in Pi. A click takes all 3 out.', ['relay']]);
+    [false, '1 of its 3 items is on. A click takes all 3 out.', ['relay']]);
   await a.click('#outcome-undo');
   await done();
-  same('the header’s Undo puts polish back in Pi byte for byte, draft still out', [readNow(join(home, '.pi/agent/skills/polish/SKILL.md')), existsSync(join(home, '.pi/agent/skills/draft')), await toolSays('pi-cli')], [polishMd, false, '2 of its 3 items are on in Pi. A click takes all 3 out.']);
+  same('the header’s Undo puts polish back in Pi byte for byte, draft still out', [readNow(join(home, '.pi/agent/skills/polish/SKILL.md')), existsSync(join(home, '.pi/agent/skills/draft')), await toolSays('pi-cli')], [polishMd, false, '2 of its 3 items are on. A click takes all 3 out.']);
   // relay let into OpenCode, whose box stays unticked: its line counts it, as a ticked box's does.
   await a.click(sw('trio', 'opencode-cli', 'mcp', 'relay'));
   await done();
   same('relay in OpenCode with its box unticked: the line under the box counts it, and the box is a dash, never a full tick', [await toolSays('opencode-cli'), await a.run(`document.querySelector('#pbox-0-trio-opencode-cli').getAttribute('aria-checked')`),
-    (readNow(join(home, '.config/opencode/opencode.json')) || readNow(join(home, '.config/opencode/opencode.jsonc'))).includes('relay')], ['1 of its 3 items is on in OpenCode. A click takes all 3 out.', 'mixed', true]);
+    (readNow(join(home, '.config/opencode/opencode.json')) || readNow(join(home, '.config/opencode/opencode.jsonc'))).includes('relay')], ['1 of its 3 items is on. A click takes all 3 out.', 'mixed', true]);
   await shot('item-switches-one-in-light-860', SMALLEST, 'light', '.plugin-panel');
   await a.click('#outcome-undo');
   await done();
@@ -28027,10 +28045,10 @@ async function pluginItemSwitchesFlow() {
   put(join(home, '.pi/agent/skills/draft/SKILL.md'), draftInPi);
   await a.click(sw('trio', 'pi-cli', 'skill', 'draft'));
   await done();
-  // The refusal is said from the home alone: its place says his copy is there; Use the plugin's comes with the page's next read of its plugins.
-  same('a switch over a copy of his that came behind the page is refused; his copy byte for byte; then his copy is said once, in its place',
-    [await header(), readNow(join(home, '.pi/agent/skills/draft/SKILL.md')), await a.exists(sw('trio', 'pi-cli', 'skill', 'draft')), (await cell('skill', 'draft', 'Pi'))?.[0], await words('skill', 'draft')],
-    ['draft changed since the page was read. Nothing was changed.', draftInPi, false, 'Its own copy', '']);
+  // Plugins are re-read on refusal too, so Use the plugin's shows immediately in draft's cell.
+  same('a switch over a copy of his that came behind the page is refused; his copy byte for byte; plugins re-read so Use the plugin’s shows at once',
+    [await header(), readNow(join(home, '.pi/agent/skills/draft/SKILL.md')), await a.exists(sw('trio', 'pi-cli', 'skill', 'draft')), (await cell('skill', 'draft', 'Pi'))?.[0], await a.exists('#pclash-0-trio-pi-cli-skill-draft'), await words('skill', 'draft')],
+    ['draft changed since the page was read. Nothing was changed.', draftInPi, false, 'Use the plugin’s', true, '']);
   // The Library's own row, by the same rule: polish kept out of Pi there and let into OpenCode, then a copy of his named polish comes
   // in the shared skills folder behind the page. The refused click leaves every tool's files (outside OpenCode's copy) as they were and makes no click entry.
   await openKind(a, 'skills');

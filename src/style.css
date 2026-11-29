@@ -667,7 +667,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .history-row:is(.file-anchored, .history-band-row) :is(.history-when, .history-kind, .history-done, .history-tools-names), .history-undone:is(.file-anchored, .history-band-row) :is(.history-what, .history-about) { color: var(--ink-soft); }
 .history-undone:is(.file-anchored, .history-band-row) .history-what strong { color: var(--ink); }
 /* A page's file panel stops a row short of the foot, so the next row shows under it (filepanel.ts settleFileBox reads this). */
-.file-anchored > .details-file-only, .file-anchored + .details-file-only, .signin-file .details-file-only { scroll-margin-bottom: 48px; }
+.file-anchored > .details-file-only, .file-anchored + .details-file-only, .signin-file .details-file-only, .plugin-item-file .details-file-only { scroll-margin-bottom: 48px; }
 /*
  * A wide table stripes every other row, so the eye can follow a row from its name across to its tools; so does a wide
  * History, from its description across to its actions. (The plugin table has its own, below.)
@@ -1818,16 +1818,22 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .skill-switches { display: inline-flex; align-self: start; }
 /* Its items with switches: each line's places at its end, under the marks above the list (its border and padding: 13px); a long
    name shrinks, cut by .plugin-name's ellipsis (its button's title has it whole), before it pushes a switch out. */
+.plugin-items-list { overflow: clip; }
+.plugin-items-list .plugin-outcome-row { align-items: center; }
 .plugin-items-list .plugin-outcome-row.with-end { grid-template-columns: minmax(96px, max-content) minmax(96px, 1fr) auto; }
 .plugin-items-list .plugin-outcome-row.with-end:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.plugin-items-list .plugin-outcome-row.file-anchored, .plugin-items-list .plugin-outcome-row.file-anchored:hover { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
+.plugin-items-list .plugin-item-file { padding: 4px 12px 10px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
+.plugin-items-list .plugin-item-file + .plugin-outcome-row { border-top: 1px solid var(--line); }
 /* A box's count line wraps without leaving its last word alone ("Pi."). */
 .plugin-tool-state { text-wrap: pretty; }
 .plugin-items-section .skill-switch-cols { padding-right: 13px; }
-.plugin-items-name { display: flex; gap: 4px; align-items: baseline; min-width: 0; }
+.plugin-items-name { display: flex; gap: 4px; align-items: center; min-width: 0; white-space: nowrap; }
 .plugin-items-name > .plugin-part-link, .plugin-items-name > code { min-width: 0; }
+.plugin-items-name > .row-file-btn { width: 20px; height: 20px; margin-left: 2px; }
 /* A switch's click target 24px tall, its drawing as it is. */
 .plugin-items-list .switch::after { content: ''; position: absolute; inset: -3px -2px; }
-.item-cell-why { font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); text-align: center; cursor: default; }
+.item-cell-why { height: auto; min-height: 22px; font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); text-align: center; cursor: default; }
 .skill-switch, .skill-switch-head { width: 96px; display: inline-flex; justify-content: center; align-items: center; }
 .skill-switch-head { flex-direction: column; font-size: 11.5px; color: var(--ink); white-space: nowrap; }
 .skill-switch-tool { display: inline-flex; align-items: center; gap: 5px; }
@@ -2025,7 +2031,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-panel-hint { margin: -4px 0 10px; font-size: 12px; color: var(--ink-soft); }
 .plugin-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 28px; }
 .plugin-outcome-what code { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
-.plugin-part-link .plugin-name { color: var(--accent); }
+.plugin-part-link .plugin-name { color: var(--accent-ink); }
 .plugin-part-link:hover .plugin-name { text-decoration: underline; }
 /* A short phrase and its link stay on one line, so a link never wraps away from the words that lead to it. */
 .keep-together { white-space: nowrap; }
