@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { setSyncEverything } from '../src/everything.ts';
 import { readHistory } from '../src/history.ts';
 import { libraryAction, librarySentence } from '../src/historyactions.ts';
-import { asItIs, libraryWords, sentences, statusLine } from '../src/libraryrow.ts';
+import { asItIs, libraryWords, sentences, statusLine, writtenEveryWay } from '../src/libraryrow.ts';
 import { readTool, writeEntry } from '../src/mcp.ts';
 import { discover } from '../src/discovery.ts';
 import { homePass, passTells, syncOnceReport } from '../src/homepass.ts';
@@ -178,6 +178,49 @@ test('Copilot CLI’s copy chosen where Claude Code has that server through a pl
     assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), Object.keys((await box.row('issues'))?.plugin ?? {})], [undefined, ['claude-cli']]);
     assert.equal((await backgroundPass(box)).writes, 0);
   } finally { await box.cleanup(); }
+});
+
+/**
+ * Where `use`'s copy of the found server `issues` is chosen, the tools the pass writes it to that had no copy of it: what the
+ * copy question's answer for that copy (LibraryFacts choiceWrites) must name.
+ */
+async function writtenIfChosen(box: Box, use: HarnessId) {
+  const row = (await box.row('issues'))!, done = await box.send({ key: 'issues', on: true, except: [], seenOn: false, use, useHash: row.copies[use]!.hash });
+  return done.results.flatMap(entry => (entry.outcome === 'written' && entry.harness && !row.copies[entry.harness] ? [entry.harness] : []));
+}
+
+test('A found server whose copies differ, one of them the content Claude Code has through a plugin: Claude Code gets an entry only if the other copy is chosen, so the copy question names only Pi and OpenCode, which get it either way, as the pass then writes', async () => {
+  const setUp = async (box: Box) => {
+    await claudePluginWith(box, { command: 'npx', args: ['-y', 'issues-mcp'] });
+    await writeFile(box.path('claude-cli'), '{\n  "numStartups": 7\n}\n');
+    await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { issues: { type: 'local', command: 'npx', args: ['-y', 'issues-mcp'], tools: ['*'] } } }));
+    await writeFile(box.path('codex-cli'), '[mcp_servers.issues]\ncommand = "npx"\nargs = ["-y", "my-issues-mcp"]\n');
+  };
+  const box = await sandbox(), other = await sandbox();
+  try {
+    await setUp(box);
+    await setUp(other);
+    const row = (await box.row('issues'))!, copilot = row.copies['copilot-cli']!.hash, codex = row.copies['codex-cli']!.hash;
+    assert.deepEqual(row.choiceWrites, { [copilot]: ['pi-cli', 'opencode-cli'], [codex]: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+    assert.deepEqual(writtenEveryWay(row.choiceWrites, [copilot, codex]), ['pi-cli', 'opencode-cli']);
+    assert.deepEqual([await writtenIfChosen(box, 'copilot-cli'), await writtenIfChosen(other, 'codex-cli')], [row.choiceWrites![copilot], row.choiceWrites![codex]]);
+  } finally { await box.cleanup(); await other.cleanup(); }
+});
+
+test('A found server whose copies differ in transport, an SSE entry in Copilot CLI and a command in Claude Code: the tools without it can’t hold SSE, so they get it only if Claude Code’s copy is chosen, and the copy question names none of them, as the pass then writes', async () => {
+  const setUp = async (box: Box) => {
+    await writeFile(box.path('claude-cli'), JSON.stringify({ mcpServers: { issues: { type: 'stdio', command: 'npx', args: ['-y', 'issues-mcp'] } } }));
+    await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { issues: { type: 'sse', url: 'https://issues.example/sse', tools: ['*'] } } }));
+  };
+  const box = await sandbox(), other = await sandbox();
+  try {
+    await setUp(box);
+    await setUp(other);
+    const row = (await box.row('issues'))!, claude = row.copies['claude-cli']!.hash, copilot = row.copies['copilot-cli']!.hash;
+    assert.deepEqual(row.choiceWrites, { [claude]: ['codex-cli', 'pi-cli', 'opencode-cli'], [copilot]: [] });
+    assert.deepEqual(writtenEveryWay(row.choiceWrites, [claude, copilot]), []);
+    assert.deepEqual([await writtenIfChosen(box, 'claude-cli'), await writtenIfChosen(other, 'copilot-cli')], [row.choiceWrites![claude], row.choiceWrites![copilot]]);
+  } finally { await box.cleanup(); await other.cleanup(); }
 });
 
 test('Copilot CLI’s copy chosen there, then its Undo before the next pass: Claude Code’s own entry stays where it was, as it was, and is its own again', async () => {

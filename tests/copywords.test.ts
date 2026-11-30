@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { QUOTE_LIMIT, cantUse, choiceEffect, nearestLine, shortQuote } from '../src/copywords.ts';
+import { QUOTE_LIMIT, cantUse, choiceSummary, keepsReading, nearestLine, shortQuote } from '../src/copywords.ts';
 
 const long = 'Turn the notes, the ticket and the related commits into a first draft that a reviewer can read in one sitting, with every open question listed last and each claim tied to the commit or note it came from.';
 
@@ -77,19 +77,16 @@ test('a copy’s own words are marked against the other copies’ line that shar
   assert.equal(nearestLine('Nothing in common here', theirs), undefined);
 });
 
-test('choosing a copy names the one or two copies it replaces, and the tools it adds the item to', () => {
-  assert.equal(choiceEffect(['Codex'], []), 'Replaces Codex’s copy.');
-  assert.equal(choiceEffect(['Claude Code', 'Copilot CLI'], []), 'Replaces Claude Code’s copy and Copilot CLI’s copy.');
-  assert.equal(choiceEffect(['Codex'], ['Claude Code']), 'Replaces Codex’s copy; adds it to Claude Code.');
-  assert.equal(choiceEffect([], ['Codex', 'Pi']), 'Adds it to Codex and Pi.');
-  // A tool whose differing copy it has another way (~/.agents/skills) is not written: it goes on reading that copy.
-  assert.equal(choiceEffect([], [], ['Copilot CLI', 'Codex']), 'Copilot CLI and Codex keep reading their copy from elsewhere, which Central Knot doesn’t write.');
-  assert.equal(choiceEffect(['Claude Code'], [], ['Codex']), 'Replaces Claude Code’s copy; Codex keeps reading its copy from elsewhere, which Central Knot doesn’t write.');
+test('the copy question says once what any choice does: the tools it adds the item to, and that the copies it replaces are kept as versions', () => {
+  assert.equal(choiceSummary(['Codex']), 'Applies at once: adds it to Codex, and keeps any replaced copies as versions.');
+  assert.equal(choiceSummary(['Codex', 'Pi', 'OpenCode', 'Antigravity']), 'Applies at once: adds it to Codex, Pi, OpenCode and Antigravity, and keeps any replaced copies as versions.');
+  // Every tool that can take it has a copy already (or has it another way): there is no tool to add it to.
+  assert.equal(choiceSummary([]), 'Applies at once and keeps any replaced copies as versions.');
 });
 
-test('more than two replaced copies are counted, not named: five choices do not each repeat four names', () => {
-  assert.equal(choiceEffect(['Copilot CLI', 'Codex', 'Pi', 'OpenCode'], []), 'Replaces the other 4 copies.');
-  assert.equal(choiceEffect(['Codex', 'Pi', 'OpenCode'], ['Claude Code']), 'Replaces the other 3 copies; adds it to Claude Code.');
+test('a choice’s own line names the tools whose different copy is one they have another way: Central Knot doesn’t write it, so they go on reading it', () => {
+  assert.equal(keepsReading(['Codex']), 'Codex keeps reading its copy from elsewhere, which Central Knot doesn’t write.');
+  assert.equal(keepsReading(['Copilot CLI', 'Codex']), 'Copilot CLI and Codex keep reading their copy from elsewhere, which Central Knot doesn’t write.');
 });
 
 test('why a copy can’t be chosen is said once: a row under the copy’s name, a result naming the copy', () => {

@@ -37,8 +37,8 @@ const readProblems = (snapshot: Snapshot) => (snapshot.discovery === 'missing' ?
 const listed = (home: HomeView) => home.snapshots.filter(snapshot => home.mode === 'actual' || home.sync.present.includes(snapshot.harness));
 
 const supports = (home: HomeView, kind: PageKind, tool: HarnessId) => kindSource(home, kind).tools.includes(tool);
-/** Said on the card, the tab's tooltip and the empty tab when Central Knot doesn't handle a kind for a tool (Antigravity's agents). */
-const kindNotUsed = (tool: HarnessId, kind: PageKind) => `Central Knot doesn’t handle ${kindNouns[kind].many} for ${names[tool]}.`;
+/** Said on the card, the tab's tooltip, the empty tab and the Overview's dash when Central Knot doesn't handle a kind for a tool (Antigravity's agents). */
+export const kindNotUsed = (tool: HarnessId, kind: PageKind) => `Central Knot doesn’t handle ${kindNouns[kind].many} for ${names[tool]}.`;
 
 /**
  * What one tool has of one kind: its total, the synced subtotal (for skills, only copies managed there), and copies that

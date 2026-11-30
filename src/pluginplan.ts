@@ -354,11 +354,27 @@ export const noUndoNote = (last: LastRun | undefined, hasUndo: boolean): string 
  */
 export type RunPlace = 'plugins' | HarnessId | 'instructions' | `instructions:${HarnessId}`;
 
-/** The Plugins page's last run (a click, a plugin's switch or an Undo): each tool's report, whether it was an Undo, in which home, and for an Undo the reversals that didn't succeed. */
+/** One plugin turn's reversal: its record before the turn (`null`: none) and the tool operations to reverse it (`back`, possibly empty for a record-only change). */
+export interface PluginTurnUndo {
+  source: string;
+  plugin: string;
+  before: PluginEntry | null;
+  back: PluginOp[];
+}
+
+/** The Plugins page's last run (a click, a plugin's switch, a bulk turn or an Undo): each tool's report, whether it was an Undo, in which home, and for an Undo the reversals that didn't succeed. */
 export interface LastRun { done: PluginDone[]; undo: boolean; home: string; /** Where the run was made (default `'plugins'`). */ place?: RunPlace; rest?: PluginOp[]; /** Read again since (Refresh): what the tools have now may differ from what this run says it did. */ reread?: boolean;
   /** The stop main gave the click that made the run, as its plugin's line: said once the list's clicks are gone (pluginstate.ts lastLines). */
   stop?: ResultLine;
-  /** The plugins a run that stopped never reached (pluginstate.ts applyPluginOps). */
+  /** Extra refusal or failure lines from a bulk run or its Undo. */
+  stops?: ResultLine[];
+  /** Record-only plugin results with no tool operations (e.g. Off on an On record with no active copies, or its Undo). */
+  recordLines?: ResultLine[];
+  /** Tail sentence appended to a bulk result (e.g. skipped rows already in the asked state or ineligible). */
+  tail?: string;
+  /** Explanations for skipped ineligible rows in a bulk run, shown in the problem band. */
+  notes?: string[];
+  /** The plugins a run that stopped never reached (pluginstate.ts applyPluginOps, turnPluginsBulk, undoTurns). */
   unreached?: { source: string; plugin: string }[];
   /** Appended app.ts profileEndedLine words (`Everyday · changed`, or profileLeftUse's sentence) when the run ended every profile in use (pluginstate.ts, pluginspage.ts). */
   profileLine?: string;
@@ -367,7 +383,12 @@ export interface LastRun { done: PluginDone[]; undo: boolean; home: string; /** 
   /**
    * Set when a plugin's switch made the run (marketplaces.ts turn): the plugin's entry before it (null: none) and its Undo as main gave it (`back`).
    */
-  turn?: { source: string; plugin: string; before: PluginEntry | null; back: PluginOp[] } }
+  turn?: PluginTurnUndo;
+  /**
+   * Set when a bulk selection made the run (pluginstate.ts turnPluginsBulk): one reversal per changed plugin in execution order
+   * (Undo reverses them in reverse order; after a partial Undo, holds only the remaining unfinished entries).
+   */
+  turns?: PluginTurnUndo[] }
 
 /** The calls a run needs, as the page's API gives them (tests pass their own). */
 export interface PlanApi {

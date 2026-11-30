@@ -23,9 +23,9 @@ import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHo
 import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun, versionNote } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey } from './pluginplan.ts';
-import { DIRECTORY, boxOf, cantSwitchSkill, copyOff, itemsAllIn, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, NO_SKILL_SWITCH, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, skillOff, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
+import { DIRECTORY, ONLY_INSTRUCTIONS, boxOf, cantSwitchSkill, copyOff, itemsAllIn, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, NO_SKILL_SWITCH, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, skillOff, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
-import { applyPluginOps, loadPlugins, market, openLink, shownDetail, toggleOpened, usePlugins } from './pluginstate.ts';
+import { applyPluginOps, loadPlugins, market, onlyInstructionsNow, openLink, shownDetail, toggleOpened, usePlugins } from './pluginstate.ts';
 import { pluginLink } from './sourcelink.ts';
 import type { Components, DeclaredHook, HarnessId, HookSourceRef, InstalledPlugin, MarketplaceView, Outcome, PluginDetail, PluginItemClash, PluginItemLine, PluginView, PluginsView, YourName } from './types.ts';
 import { canRun, hookCantRunReason, hookRow, hookSourceControls } from './hooksourceview.ts';
@@ -132,49 +132,57 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
   const notIncluded = whyNotCarried(entry, plugin.name);
   // Parts of it from before the library wait to be moved: why, and what ends it, said once on the page, not only on hover.
   const waiting = waitsToMove(entry, plugin.name) ? view.tools.filter(tool => !takesPlugins(tool)) : [];
+  // Instructions-only plugin: suppress live install controls when nothing is installed; keep Your tools for turning off / uninstalling existing copies.
+  const onlyIns = onlyInstructionsNow(entry, plugin);
+  const anyInstalled = view.tools.some(tool => installed(entry, plugin.name, tool) || itemsIn(entry, plugin.name, tool)) || !!entry.switches?.[plugin.name]?.entry?.on;
+  const suppressBoxes = onlyIns && !anyInstalled;
   // Cowork has no box: with Claude desktop here, the Your tools card carries its route after the box help.
   const toolsCard = `Tick to turn the plugin or its items on in that tool. Untick to turn them off.${hasCowork(app.home?.snapshots ?? []) ? ` ${coworkWords.plugin}` : ''}`;
+  let ask: HTMLElement | null = null;
+  const toolRows = suppressBoxes ? [] : view.tools.map(tool => {
+    const { mark, words } = markOf(view, entry, plugin, tool, compareTo);
+    const box = boxOf(view, entry, plugin.name, tool, { mark, words });
+    // Under the box: what it has, or what the box says more (why it is off); in Pi, OpenCode and Antigravity, where none
+    // of its items is on, each non-clash reason on its own line, then shared-folder clashes and each name of his (yourLines);
+    // his own copy's Use the plugin's is on its item's row (useOverOwnCopy).
+    const items = entry.items?.[plugin.name];
+    const notIn = items?.notIn?.[tool];
+    const why = notIn?.nonClash ?? notIn?.reasons ?? [];
+    const clashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'shared');
+    const yours = items?.yours?.[tool] ?? [];
+    const stateSpan = h('span.plugin-tool-state', { title: box.line ? box.off : words }, box.line ?? status(tool, mark));
+    const state = why.length ? why.map(reason => h('span.plugin-tool-state.plugin-tool-why', {}, reason))
+      : box.held && (yours.length || clashes.length) ? null
+        : !box.held && box.line && box.off ? h('span.plugin-tool-state-row', {}, stateSpan, infoMark(`pwhy-${marketIndex}-${plugin.name}-${tool}`, `${names[tool]}: ${box.line}`, box.off))
+          : stateSpan;
+    // Uninstall… under the box uses the original boxOf result; its single open confirmation renders below the full tool grid
+    // while a visually hidden slot keeps the trigger's height reserved so row 2 never shifts upward.
+    const [uninstall, question] = uninstallControl(entry, plugin, tool, `puninstall-${marketIndex}-${plugin.name}-${tool}`, box);
+    if (question) ask = question;
+    const uninstallSlot = uninstall ?? (question ? h('span.plugin-uninstall.plugin-uninstall-slot', { 'aria-hidden': 'true' }, 'Uninstall…') : null);
+    return h('div.plugin-tool', { 'data-tool': tool }, toolBox(view, entry, plugin, tool, marketIndex, compareTo),
+      h('span.plugin-tool-text', {}, h('span.plugin-tool-name', {}, brandMark(tool, 14), names[tool]),
+        state, clashLines(plugin, tool, clashes), yourLines(view, entry, plugin, tool, yours, marketIndex),
+        // With no CLI, its plugin commands run through the copy its desktop app carries: said so, never as the CLI.
+        view.via?.[tool] ? h('span.plugin-tool-state.plugin-tool-via', { title: `${names[tool]}’s command-line tool wasn’t found, so its plugin commands run through ${view.via[tool]}.` }, `Through ${view.via[tool]}`) : null,
+        uninstallSlot));
+  });
   return h('section.plugin-panel', { 'aria-label': 'Your tools', 'data-info-block': true },
     h('div.plugin-panel-head', {},
       h('span.plugin-panel-switch', {},
-        pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`),
+        suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`),
         h('span.plugin-head-label', {},
           h('h3', {}, 'Your tools'),
-          infoMark('plugin-tools-info', 'Your tools', toolsCard))),
+          suppressBoxes ? null : infoMark('plugin-tools-info', 'Your tools', toolsCard))),
       updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`) : null),
     clickNote(entry, plugin.name),
     // A plugin a bundled build doesn't include says why here, on the page, once for every tool.
     notIncluded ? h('p.plugin-panel-hint', { id: 'plugin-not-included' }, notIncluded) : null,
     waiting.length ? h('p.plugin-panel-hint', { id: 'plugin-parts-waiting' }, waitingWords(view, entry, plugin.name, waiting)) : null,
-    // A plugin of instruction files alone, as read from the marketplace's copy (a detail with no such read says false): ticking a
-    // box would install files no tool reads.
-    shownDetail(pluginKey(entry.source, plugin.name))?.onlyInstructions
-      ? h('p.plugin-panel-hint', { id: 'plugin-only-instructions' }, 'No tool reads these files by itself: copy the text into your own instructions.') : null,
-    withToolCount(h('div.plugin-tool-rows', {}, view.tools.flatMap(tool => {
-      const { mark, words } = markOf(view, entry, plugin, tool, compareTo);
-      const box = boxOf(view, entry, plugin.name, tool, { mark, words });
-      // Under the box: what it has, or what the box says more (why it is off); in Pi, OpenCode and Antigravity, where none
-      // of its items is on, each non-clash reason on its own line, then shared-folder clashes and each name of his (yourLines);
-      // his own copy's Use the plugin's is on its item's row (useOverOwnCopy).
-      const items = entry.items?.[plugin.name];
-      const notIn = items?.notIn?.[tool];
-      const why = notIn?.nonClash ?? notIn?.reasons ?? [];
-      const clashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'shared');
-      const yours = items?.yours?.[tool] ?? [];
-      const stateSpan = h('span.plugin-tool-state', { title: box.line ? box.off : words }, box.line ?? status(tool, mark));
-      const state = why.length ? why.map(reason => h('span.plugin-tool-state.plugin-tool-why', {}, reason))
-        : box.held && (yours.length || clashes.length) ? null
-          : !box.held && box.line && box.off ? h('span.plugin-tool-state-row', {}, stateSpan, infoMark(`pwhy-${marketIndex}-${plugin.name}-${tool}`, `${names[tool]}: ${box.line}`, box.off))
-            : stateSpan;
-      // Uninstall… under the box; its question, open, on a line of its own after this tool's.
-      const [uninstall, question] = uninstallControl(entry, plugin, tool, `puninstall-${marketIndex}-${plugin.name}-${tool}`, box);
-      return [h('div.plugin-tool', { 'data-tool': tool }, toolBox(view, entry, plugin, tool, marketIndex, compareTo),
-        h('span.plugin-tool-text', {}, h('span.plugin-tool-name', {}, brandMark(tool, 14), names[tool]),
-          state, clashLines(plugin, tool, clashes), yourLines(view, entry, plugin, tool, yours, marketIndex),
-          // With no CLI, its plugin commands run through the copy its desktop app carries: said so, never as the CLI.
-          view.via?.[tool] ? h('span.plugin-tool-state.plugin-tool-via', { title: `${names[tool]}’s command-line tool wasn’t found, so its plugin commands run through ${view.via[tool]}.` }, `Through ${view.via[tool]}`) : null,
-          uninstall)), question];
-    })), Math.max(1, view.tools.length)));
+    // A plugin of instruction files alone: ticking a box would install files no tool reads.
+    onlyIns ? h('p.plugin-panel-hint', { id: 'plugin-only-instructions' }, ONLY_INSTRUCTIONS) : null,
+    suppressBoxes ? null : withToolCount(h('div.plugin-tool-rows', {}, toolRows), Math.max(1, view.tools.length)),
+    ask);
 }
 
 /** A plugin's item as the Library has it, its row and item, while it is still linked to this plugin and On; else none. */

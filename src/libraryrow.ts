@@ -244,6 +244,14 @@ const KEPT_FIRST = 'before it is written over, a copy Central Knot doesn’t hav
 
 /** A found row's Add asks which copy to take in: the take-in table's answer for a click is to wait for a choice. A library item never asks. */
 export const asksWhichCopy = (row: LibraryRow) => !!row.takeInAnswers && 'wait' in row.takeInAnswers.click;
+/**
+ * Of a found row whose copies differ, the tools taking it in writes to whichever of these copies (by content: `hashes`, those
+ * that can be chosen) is chosen, from the engine's answer for each (types.ts LibraryFacts choiceWrites): the copy question names
+ * only these. None where no copy can be chosen, or the view has no answer.
+ */
+export const writtenEveryWay = (writes: LibraryFacts['choiceWrites'], hashes: readonly string[]): HarnessId[] =>
+  hashes.length ? (writes?.[hashes[0]!] ?? []).filter(tool => hashes.every(hash => writes?.[hash]?.includes(tool))) : [];
+
 /** A found row's Add does something (the take-in table's answer for a click): takes it in, or asks which copy. */
 export const canAdd = (row: LibraryRow) => !!row.takeInAnswers && !('leave' in row.takeInAnswers.click);
 

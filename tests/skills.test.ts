@@ -14,7 +14,7 @@ import { colonNameSkip, posixModeSkip, slashPath } from './wincompat.ts';
 import { dirname, join } from 'node:path';
 import { readHistory } from '../src/history.ts';
 import { libraryEntry, librarySentence } from '../src/historyactions.ts';
-import { addLabel, canAdd, harnessIs, isPartial, libraryWords, ownCopies, placeOf, rowClicks, sentences, statusLine, switchLabel } from '../src/libraryrow.ts';
+import { addLabel, canAdd, harnessIs, isPartial, libraryWords, ownCopies, placeOf, rowClicks, sentences, statusLine, switchLabel, writtenEveryWay } from '../src/libraryrow.ts';
 import { readTree, type ShareContext } from '../src/share.ts';
 import { applySkills, clearSwitch, readDisk, skillChange, skillFoundFile, skillKind, skillPluginFile, skillsView, skillVersion, skillVersionFile, takeOver } from '../src/skills.ts';
 import { serversView } from '../src/servers.ts';
@@ -1262,6 +1262,25 @@ test('A found copy another tool wouldn’t load is no choice for that tool: the 
     assert.deepEqual(fact!.choiceBlocks!['claude-cli']!.map(block => block.tool), ['codex-cli']);
     assert.match(fact!.choiceBlocks!['claude-cli']![0]!.reason, /^Codex will not load a skill with no YAML frontmatter\./);
   } finally { await box.cleanup(); }
+});
+
+test('A found skill whose copies differ in their frontmatter, Copilot CLI’s with no description: Codex, which won’t load that one, gets the skill only if Claude Code’s copy is chosen, so the copy question names no tool, as the pass then writes', async () => {
+  const setUp = async () => {
+    const box = await sandbox();
+    await put(box, 'claude-cli', { 'SKILL.md': skillText('Claude Code’s notes.') });
+    await put(box, 'copilot-cli', { 'SKILL.md': '---\nname: notes\n---\n\nCopilot CLI’s notes.\n' });
+    return box;
+  };
+  const box = await setUp(), other = await setUp();
+  try {
+    const { fact } = await seen(box), claude = fact!.copies['claude-cli']!.hash, copilot = fact!.copies['copilot-cli']!.hash;
+    // Both copies can be chosen (Claude Code and Copilot CLI load either); what each choice writes is asked of that copy.
+    assert.deepEqual([fact!.choiceBlocks, fact!.choiceWrites], [{ 'claude-cli': [], 'copilot-cli': [] }, { [claude]: ['codex-cli'], [copilot]: [] }]);
+    assert.deepEqual(writtenEveryWay(fact!.choiceWrites, [claude, copilot]), []);
+    await choose(box, 'claude-cli');
+    await choose(other, 'copilot-cli');
+    assert.deepEqual([await readFile(join(folderOf(box, 'codex-cli'), 'SKILL.md'), 'utf8'), await bytes(folderOf(other, 'codex-cli'))], [skillText('Claude Code’s notes.'), undefined]);
+  } finally { await box.cleanup(); await other.cleanup(); }
 });
 
 test('The tool choice lets go of a tool’s folder: a tool left out and back gets the library’s version, its own edit kept as a version', async () => {

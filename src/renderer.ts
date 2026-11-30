@@ -25,6 +25,8 @@ import { afterPluginPageDrawn } from './pluginpage.ts';
 import { backFromFiles, headerNotices, listResult, noticeKindsShown, resultInHeader, unseenNotices, unshownReloadRows } from './matrix.ts';
 import { historyPage } from './historypage.ts';
 import { mcpSigninPage } from './mcpsigninpage.ts';
+import { neededInHome } from './mcpsignin.ts';
+import { pagePlatform } from './machine.ts';
 import { sessionsPage } from './sessionspage.ts';
 import { instructionsPage } from './instructionspage.ts';
 import { repo, repoPage, waitingCounts, waitingWords } from './repopage.ts';
@@ -60,13 +62,16 @@ function applyLayout(): { rail: boolean; wide: boolean } {
 }
 
 /** A page's row: its name, how many it holds, and a dot while a change sync made on its own is unseen. `countTitle` says the
- * count in words (the tooltip and screen readers); `quiet` greys it (the Git repo's counts while unreachable). */
-function navRow(page: Page, label: string, glyph: IconName, count?: number | string, countTitle?: string, quiet = false) {
-  const current = state.page === page, news = unseen(page);
+ * count in words (the tooltip, the rail's included, and screen readers); `look` greys it (`quiet`: the Git repo's counts while
+ * unreachable) or puts it in amber (`alert`: MCP sign-ins needed), with an amber dot in its place on the rail. */
+function navRow(page: Page, label: string, glyph: IconName, count?: number | string, countTitle?: string, look?: 'quiet' | 'alert') {
+  const current = state.page === page, news = unseen(page), named = countTitle ? `${label}: ${countTitle}` : label;
+  const countLook = count === 0 || look === 'quiet' ? '.nav-count-zero' : look === 'alert' ? '.nav-count-warn' : '';
   return h('button.nav-row', {
-    type: 'button', id: `nav-${page}`, 'aria-current': current ? 'page' : undefined, 'aria-label': countTitle ? `${label}: ${countTitle}` : label, title: label,
+    type: 'button', id: `nav-${page}`, 'aria-current': current ? 'page' : undefined, 'aria-label': named, title: named,
     onclick: () => showPage(page),
-  }, icon(glyph), h('span.nav-label', {}, label), count !== undefined && h(`span.nav-count${count === 0 || quiet ? '.nav-count-zero' : ''}`, { 'aria-hidden': 'true', title: countTitle }, String(count)),
+  }, icon(glyph), h('span.nav-label', {}, label), count !== undefined && h(`span.nav-count${countLook}`, { 'aria-hidden': 'true', title: countTitle }, String(count)),
+    look === 'alert' ? h('span.nav-alert-dot', { 'aria-hidden': 'true' }) : null,
     // A change sync made on its own shows as a dot on its page until that notice is seen (matrix.ts noticeUnseen).
     news.length ? h('span.nav-unseen', { title: unseenText(news) }) : null);
 }
@@ -111,7 +116,7 @@ function repoRow() {
   const words = waitingWords(counts);
   const said = [blocked, words.pull, words.retry, newer ? 'A newer commit to pull' : '', words.push].filter(Boolean).join(' · ');
   // While the repo can't be reached or is held, the counts are last seen: quiet, as on the page.
-  return navRow('repo', 'Git repo', 'git-branch', shown || undefined, said || undefined, !!blocked);
+  return navRow('repo', 'Git repo', 'git-branch', shown || undefined, said || undefined, blocked ? 'quiet' : undefined);
 }
 
 function renderSidebar() {
@@ -123,12 +128,14 @@ function renderSidebar() {
   const row = (page: Extract<HomeKind, Page>, glyph: IconName) => (absent.includes(page) ? null : navRow(page, titles[page], glyph));
   // The Library's total: every row of the kinds a tool here can hold, a plugin's items included, whatever its filters say.
   const held = home ? heldKinds(home) : [];
+  // The MCP sign-ins needed now, the MCP sign-in page's own count, on every page.
+  const needed = home && !absent.includes('mcp') ? neededInHome(home, state.mcpSignin, pagePlatform(navigator.userAgent)) : undefined;
   region('nav').replaceChildren(...[
     navRow('overview', titles.overview, 'layout-grid'),
     navRow('harnesses', titles.harnesses, 'boxes'),
     home && !held.length ? null : navRow('library', titles.library, 'layers', home ? held.reduce((sum, kind) => sum + rowCount(home, kind), 0) : undefined),
     // Each MCP server's sign-in in each tool, as the tools' own commands say it, where a tool here can hold MCP servers.
-    absent.includes('mcp') ? null : navRow('mcpsignin', titles.mcpsignin, 'plug'),
+    absent.includes('mcp') ? null : navRow('mcpsignin', titles.mcpsignin, 'plug', needed?.count, needed?.words, needed ? 'alert' : undefined),
     row('instructions', 'pencil-line'),
     row('plugins', 'puzzle'),
     // Where items come from, beside the plugins' page: how many links are added, once there is one.

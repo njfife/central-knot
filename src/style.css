@@ -187,6 +187,9 @@ ul { list-style: none; }
 .nav-count { font-size: 11px; line-height: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .nav-count:empty, .nav-count-zero { opacity: 0.45; }
 .nav-unseen { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 6px; flex: none; }
+/* MCP sign-ins needed: amber ink and outline on no fill (a tinted fill would drop the light theme's amber under 4.5:1); on the rail, a dot. */
+.nav-count-warn { padding: 0 5px; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 999px; color: var(--warning); font-weight: 600; }
+.nav-alert-dot { display: none; }
 .nav-divider { height: 1px; margin: 6px 8px; background: var(--line); flex: none; }
 #homes { flex: none; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
 .homes-title { padding: 0 8px 6px; font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
@@ -226,9 +229,10 @@ ul { list-style: none; }
 .rail .wordmark, .rail .nav-label, .rail .nav-count { display: none; }
 .rail .homes-title { height: 0; padding: 0; margin: 4px 10px 8px; border-top: 1px solid var(--line); overflow: hidden; }
 .rail .nav-row, .rail .home-row { justify-content: center; padding: 0; }
-/* On the rail the unseen dot sits at the icon's top right, so the icons stay in one straight column. */
+/* On the rail the unseen dot and the sign-ins' dot sit at the icon's top right, so the icons stay in one straight column. */
 .rail .nav-row { position: relative; }
 .rail .nav-unseen { position: absolute; top: 5px; left: calc(50% + 4px); margin: 0; }
+.rail .nav-alert-dot { display: block; position: absolute; top: 5px; left: calc(50% + 4px); width: 7px; height: 7px; border-radius: 50%; background: var(--warning); pointer-events: none; }
 
 /* A short window: tighter rows, and each home on one line, so nothing in the sidebar scrolls (#nav's own scroll is for a
    sidebar taller still). The smallest window, 860×560, leaves the page 528px under the Mac's title bar: every page, the
@@ -239,6 +243,8 @@ ul { list-style: none; }
   #nav, #homes { padding-top: 4px; padding-bottom: 4px; }
   .homes-title { padding-bottom: 4px; }
   #sidebar-end { padding-bottom: 6px; }
+  /* The 22px row: the dot above the 16px icon's top right corner, off its body. */
+  .rail .nav-alert-dot { top: 2px; }
 }
 
 #header { position: relative; z-index: 4; height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
@@ -357,7 +363,7 @@ ul { list-style: none; }
 .header-notice > .sync-notice { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
 .header-notice .notice-text { max-width: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .sync-notice .notice-text:has(.row-file-btn) { line-height: 19px; }
-.sync-notice .row-file-btn { width: 18px; height: 18px; margin: 0 1px 0 4px; vertical-align: -4px; }
+.sync-notice .row-file-btn { width: 18px; height: 18px; margin: 0 0 0 4px; vertical-align: -4px; }
 /* An item's file under its notice, set in from the notice's mark as See change is (.change-panel). */
 .sync-notice > .details-file-only { flex: 1 0 calc(100% - 22px); min-width: 0; max-width: calc(100% - 22px); margin: 6px 0 2px 22px; }
 .notice-source { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-weight: 500; }
@@ -602,7 +608,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* A single item's file mark after its bold name in a result band (matrix.ts outcomeBand): kept with its name and punctuation, no taller than the band's buttons. */
 .band-name-mark { white-space: nowrap; }
 .band-name-mark > .item-name { white-space: normal; overflow-wrap: anywhere; }
-.band-done .row-file-btn { width: 20px; height: 20px; margin: 0 1px 0 4px; vertical-align: -5px; }
+.band-done .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 4px; vertical-align: -5px; }
 .band-actions { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .band-actions:empty { display: none; }
 /* A result with two buttons in a narrow window: the buttons take their own line under the words, which keep the width. */
@@ -1039,6 +1045,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* Balanced, so a question that wraps never leaves its (?) alone on the last line. */
 .setup-title { max-width: var(--measure); font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
 .setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
+/* What of the found items Yes doesn't add, under the question: a quiet line, close under the title it explains. */
+.setup-breakdown { margin-top: -6px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
@@ -1244,6 +1252,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-table thead th.num { white-space: normal; }
 .tools-table td.num { color: var(--ink); font-weight: 600; }
 .tools-table td.num.tone-faint { color: var(--ink-soft); font-weight: 400; }
+/* A "—" with its (?) (overview.ts countCell): inside the narrowest count column (64px, 40px inside its padding), the mark's
+   box taking no more height than the figure's line, so a row with one is as tall as one without. */
+.tools-table .tools-dash { gap: 3px; width: auto; height: 20px; margin: -2px -3px -2px 0; padding: 0 3px 0 4px; font: inherit; }
 .tools-table .tools-sessions { width: 190px; padding-left: 20px; white-space: nowrap; }
 @container content (width >= 1200px) { .tools-table .num { width: 11%; } .tools-table .tools-sessions { width: 21%; } }
 .tools-count { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -1424,7 +1435,7 @@ span.ins-confirm { margin-top: 0; }
 .manage-question-named { cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); text-underline-offset: 2px; }
 .manage-question-named:hover { color: var(--accent-ink); text-decoration-color: var(--accent-ink); }
 .manage-question-named:hover .row-file-btn:not([aria-pressed="true"]) { background: color-mix(in oklab, var(--accent) 18%, var(--surface)); border-color: var(--accent); }
-.manage-question .row-file-btn { width: 20px; height: 20px; margin: 0 1px 0 4px; vertical-align: -2px; text-decoration: none; }
+.manage-question .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 4px; vertical-align: -2px; text-decoration: none; }
 .manage-question-changed { display: block; }
 /* The buttons keep to the box: one that doesn't fit beside the other goes whole to the next line. */
 .manage-question-actions { flex: 0 1 auto; min-width: 0; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
@@ -1437,9 +1448,17 @@ span.ins-confirm { margin-top: 0; }
 .signin-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .signin-check-all { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .signin-need { font-size: 12.5px; font-weight: 600; }
+/* The count, a switch (mcpsigninpage.ts neededFilter): amber outline, filled amber while pressed; its (?) beside it on its line. */
+#signin-needed { display: inline-flex; align-items: center; gap: 4px; }
+.signin-need-btn { all: unset; box-sizing: border-box; padding: 1px 8px; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 999px;
+  background: var(--surface); color: var(--warning); white-space: nowrap; cursor: pointer; }
+.signin-need-btn:hover { border-color: var(--warning); }
+.signin-need-btn[aria-pressed="true"] { background: var(--warning); border-color: var(--warning); color: var(--surface); }
+.signin-need-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .signin-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 12.5px; line-height: 1.45; }
 .signin-table th, .signin-table td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; overflow-wrap: anywhere; }
-.signin-table tbody tr:last-child > * { border-bottom: 0; }
+/* The last body's last row: the rows, or Local servers' bar while closed, or its rows while open. */
+.signin-table tbody:last-child tr:last-child > * { border-bottom: 0; }
 /* A server's name breaks at a hyphen or a space while it fits, or inside an unbroken word wider than its 16% column (inheriting overflow-wrap: anywhere) so neither the word nor its mark widens the column; 2px right padding leaves room for a 10-letter name + mark at 860. */
 .signin-table th.signin-name { width: 16%; padding-right: 2px; }
 /* height: 1px lets .signin-head-box height: 100% fill the header row's actual height so tool names top-align and Check/session pin to the bottom. */
@@ -1464,8 +1483,12 @@ span.ins-confirm { margin-top: 0; }
 .signin-table tbody tr.signin-file > td { padding: 4px 10px 10px; background: var(--picked); overflow-wrap: normal; }
 /* Spanning the whole auto-layout table: the panel contributes no intrinsic width so a long one-line path shortens instead of widening the columns. */
 .signin-table tbody tr.signin-file > td > .details-file-only { width: 0; min-width: 100%; }
-.signin-table tbody tr:last-child > :first-child { border-bottom-left-radius: 9px; }
-.signin-table tbody tr:last-child > :last-child { border-bottom-right-radius: 9px; }
+.signin-table tbody:last-child tr:last-child > :first-child { border-bottom-left-radius: 9px; }
+.signin-table tbody:last-child tr:last-child > :last-child { border-bottom-right-radius: 9px; }
+/* Local servers' bar: its fold and Local's (?) on one line, at the names' edge. */
+.signin-local-head { display: flex; align-items: center; gap: 2px; }
+/* Its focus ring inside the summary, so it stays in the cell's padding, off the table's border. */
+.signin-local-head > .fold > summary:focus-visible { outline-offset: -2px; }
 /* The shared plugin tag wraps cleanly inside the 16% name column without widening it (matching Profiles). */
 .signin-name > .row-tag.row-part { display: flex; max-width: 100%; white-space: normal; align-items: flex-start; }
 .signin-name > .row-tag.row-part > svg { flex: none; margin-top: 2px; }
@@ -1473,10 +1496,18 @@ span.ins-confirm { margin-top: 0; }
 .signin-keep { display: inline-flex; align-items: center; white-space: nowrap; }
 .signin-cell .signin-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
 .signin-words .btn { flex: none; }
+.signin-words .btn.ghost { color: var(--accent-ink); }
+/* Signed in stands out from No sign-in needed (muted): a green check and medium weight; its time stays quiet. */
+.signin-words.signin-signed-in { font-weight: 500; }
+.signin-signed-in > .icon { align-self: center; }
+.signin-signed-in > .signin-when { font-weight: 400; }
 /* A sign-in's button and its Copy, stacked on one edge under the words; each wraps within the column (a word too, where one is wider), its icon left out, so a failed cell never widens its column. */
 .signin-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
 .signin-acts .btn { height: auto; max-width: 100%; padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .signin-acts .btn svg { display: none; }
+/* Copy command reads as a link, its words on the column's edge where Try again's box starts. */
+.signin-acts .btn.ghost { padding-inline: 0; border-inline: 0; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.signin-acts .btn.ghost:hover:not(:disabled) { background: transparent; color: var(--accent-hover); }
 .signin-command { display: block; margin-top: 2px; font-family: var(--mono); font-size: 11px; line-height: 16px; color: var(--ink); }
 /* Stack every tool mark above its name before any column wraps, so all six tool names share one baseline at 860 (open & rail). */
 @container content (width < 920px) {
@@ -1572,6 +1603,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* ---------- Plugins: marketplaces at the left, the chosen marketplace or plugin at the right ---------- */
 .plugins-page { --market-list-width: 236px; --market-gutter: 24px; }
 .market-layout { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: var(--market-list-width) minmax(0, 1fr); }
+.market-layout.market-plugin-open { grid-template-columns: minmax(0, 1fr); }
+.market-layout.market-plugin-open > .market-list { display: none; }
 .market-list { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; padding: 14px 10px; border-right: 1px solid var(--line); }
 .market-list-title { margin: 0 6px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); }
 .market-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -1666,6 +1699,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* The marketplace's find box and category chips, on the tab row at its right; chips wrap rather than scroll sideways. */
 .market-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 6px auto; min-width: 0; }
 .market-filter .market-find { flex: none; width: 220px; height: 26px; }
+.plugins-select-bar { margin: -10px 0 8px; padding: 6px 8px; }
+.plugins-select-bar > .select-line { flex-wrap: wrap; }
 .market-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .plugins-toolbar.bar-wrap { padding-top: 6px; padding-bottom: 6px; }
 .market-chip { all: unset; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--ink-soft); cursor: pointer; }
@@ -1686,7 +1721,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-table { container: table / inline-size; }
 /* It stripes sooner than the skills table: its taller rows sit further apart, and beside the marketplaces it is narrower. */
 @container table (width >= 700px) {
-  .plugin-table > .plugin-row:nth-child(even of .plugin-row):not(:hover):not(.plugin-row-expanded):not(:has(:focus-visible)) { background: var(--row-stripe); }
+  .plugin-table > .plugin-row:nth-child(even of .plugin-row):not(:hover):not(.plugin-row-expanded):not(.row-ticked):not(:has(:focus-visible)) { background: var(--row-stripe); }
 }
 /*
  * A row's name, version and chips show at any width and with any number of tools: nothing in them hides or breaks mid-token.
@@ -1729,8 +1764,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-icons-only-note, .plugin-columns-only-icons { display: none; }
 .market-hint > span { max-width: 110ch; }
 .plugin-row { cursor: pointer; }
-/* A plugin's one switch heads its row; each tool's mark only says what it has, drawn plain, with no box and no hover look (no
-   click: the switch and the boxes on the plugin's page act). */
+/* A plugin's one switch heads its row; actionable tool boxes act for that tool, while held or off marks stay plain with no box. */
 .plugin-row-switch { justify-content: flex-start; padding-left: 8px; }
 .cell-button.cell-plain, .cell-button.cell-plain:hover { cursor: inherit; border-color: transparent; background: transparent; filter: none; }
 .cell-not-brought { color: var(--ink-soft); border-style: dotted; }
@@ -1956,7 +1990,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container content (width < 880px) {
   .market-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .market-layout.market-plugin-open { grid-template-rows: minmax(0, 1fr); }
-  .market-layout.market-plugin-open > .market-list { display: none; }
   .market-list { flex-direction: row; align-items: center; gap: 8px; padding: 8px 16px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--line); }
   .market-list-title { display: none; }
   .market-list ul { flex-direction: row; }
@@ -1978,6 +2011,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   /* Less height around the table, and two-line rows (the name, then what it holds and what it does), so several show. */
   .market-page, .plugin-page { padding-top: 12px; }
   .market-tabs { margin: 8px 0 6px; }
+  .plugins-select-bar { margin-top: -6px; }
   .market-tab { padding: 5px 10px; }
   .plugin-row-name { padding: 7px 12px 7px 0; }
   /* The strip above names the marketplace: the toolbar keeps only a result or the way back, and isn't drawn without one. */
@@ -2033,7 +2067,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-added > .setting-message:has(.row-file-btn) > .icon { margin-top: 5px; }
 .setting-added > .setting-message.file-anchored { color: var(--ink); }
 .setting-added-name { white-space: nowrap; }
-.setting-added .row-file-btn, .setting-fold-row .row-file-btn { width: 20px; height: 20px; margin: 0 1px 0 4px; vertical-align: -5px; }
+.setting-added .row-file-btn, .setting-fold-row .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 4px; vertical-align: -5px; }
 /* Marked lines use line-height 24px (20px marks) while a following (i) notice uses 16px, so keep the same gap as between lines. */
 .setting-added:has(> .setting-message:last-child .row-file-btn) + .setting-message { margin-top: -4px; }
 .setting-added > .details-file-only { min-width: 0; margin: -6px 0 8px; }
@@ -2548,16 +2582,18 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-plugin-version { font-variant-numeric: tabular-nums; }
 .harness-plugin-state { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .harness-plugin-state-line { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
-/* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and across the tool
-   rows on a plugin's page; its words, then its two buttons side by side. */
+/* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and below the
+   tool rows on a plugin's page; its words, then its two buttons side by side. */
 .harness-plugin:has(> .uninstall-ask) { flex-wrap: wrap; }
-:is(.harness-plugin, .plugin-tool-rows) > .uninstall-ask { flex-basis: 100%; grid-column: 1 / -1; justify-self: stretch; }
+.harness-plugin > .uninstall-ask { flex-basis: 100%; }
+.plugin-panel > .uninstall-ask { margin-top: 10px; }
 .plugin-uninstall { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; font-size: 12px; line-height: 16px; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink-soft) 45%, transparent); text-underline-offset: 3px; }
 .plugin-uninstall:hover:not(:disabled), .plugin-uninstall:focus-visible { text-decoration-color: currentColor; }
 .plugin-uninstall:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .plugin-uninstall:disabled { opacity: 0.5; text-decoration: none; }
 .plugin-tool-text > .btn { align-self: flex-start; }
 .plugin-tool-text > .plugin-uninstall { align-self: flex-start; padding: 0; border-radius: 3px; }
+.plugin-uninstall-slot { visibility: hidden; pointer-events: none; }
 .uninstall-ask { flex-direction: column; align-items: flex-start; border: 1px solid var(--cell-line); border-radius: 8px; padding: 6px 10px; }
 .uninstall-ask-actions { display: flex; gap: 6px; }
 .uninstall-ask .btn { height: 24px; padding: 0 10px; }
@@ -2816,6 +2852,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
    in either theme, and kept under it; the bar under the toolbar, its lines in one place (.band-stack) so it is as high whichever
    shows; the rows a Delete of many leaves, and why, over the rows below it. Select is always its word. */
 .row-tick { display: grid; place-items: center; width: 32px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-soft); cursor: pointer; }
+.row-tick:disabled { opacity: 0.35; cursor: default; }
 .row-tick[aria-checked="true"], .row-tick[aria-checked="mixed"] { color: var(--accent); }
 .ov-section-label > .row-tick { margin-right: 4px; }
 .ov-row.row-ticked:not(.open) { background: var(--ticked); }

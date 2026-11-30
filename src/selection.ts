@@ -19,13 +19,11 @@ import { andList, fewNames } from './words.ts';
 
 /** A row the Library lists, as Select reads it: its id (matrix.ts selectId), its name as the page says it, why the action can't take it (`cant`), and whether it is already as asked (`already`). */
 export interface Listed { id: string; name: string; cant?: string; already?: boolean }
+/** Shared tick state for row selection, Shift-ranges, and heading select-all (Library's `mode` and pluginstate.ts `PluginSelect`). */
+export interface TickState { ticked: Set<string>; from?: string }
 /** What a Delete of many counted when its question was asked: the ids of the ticked rows listed it takes, and of those it leaves. */
 interface Counted { takes: string[]; leaves: string[] }
-interface Mode {
-  /** The rows ticked, by id, listed now or not. */
-  ticked: Set<string>;
-  /** Where a Shift-click's run starts: the last row a click ticked or unticked. */
-  from?: string;
+interface Mode extends TickState {
   /** A Delete of many's question while it is asked: what it counted. */
   asked?: Counted;
   /** Whether "N can't be deleted" shows its rows' names and reasons, on the bar or the question. */
@@ -53,22 +51,24 @@ export const isTicked = (id: string) => !!mode?.ticked.has(id);
  * clicked to this one ticked, in `order` (the rows listed, in their order on screen, across headings). Where the last one
  * clicked isn't listed now, a Shift-click is a click.
  */
-export function tickRow(id: string, order: string[], run: boolean) {
-  if (!mode) return;
-  const from = run && mode.from ? order.indexOf(mode.from) : -1, to = order.indexOf(id);
-  if (from >= 0 && to >= 0) for (const each of order.slice(Math.min(from, to), Math.max(from, to) + 1)) mode.ticked.add(each);
-  else if (!mode.ticked.delete(id)) mode.ticked.add(id);
-  mode.from = id;
+export function tickRow(id: string, order: string[], run: boolean, state: TickState | undefined = mode) {
+  if (!state) return;
+  const from = run && state.from ? order.indexOf(state.from) : -1, to = order.indexOf(id);
+  if (from >= 0 && to >= 0) for (const each of order.slice(Math.min(from, to), Math.max(from, to) + 1)) state.ticked.add(each);
+  else if (!state.ticked.delete(id)) state.ticked.add(id);
+  state.from = id;
 }
 /** A heading's tick as it reads (its aria-checked): every row under it (`ids`) ticked, some, or none. */
-export function headingState(ids: string[]): 'true' | 'mixed' | 'false' {
-  const ticked = ids.filter(isTicked).length;
+export function headingState(ids: string[], state: TickState | undefined = mode): 'true' | 'mixed' | 'false' {
+  if (!state || !ids.length) return 'false';
+  const ticked = ids.filter(id => state.ticked.has(id)).length;
   return !ticked ? 'false' : ticked === ids.length ? 'true' : 'mixed';
 }
 /** A heading's tick clicked: every row under it ticked, or, all of them ticked already, none. */
-export function tickHeading(ids: string[]) {
-  const all = headingState(ids) === 'true';
-  for (const id of ids) if (all) mode?.ticked.delete(id); else mode?.ticked.add(id);
+export function tickHeading(ids: string[], state: TickState | undefined = mode) {
+  if (!state || !ids.length) return;
+  const all = headingState(ids, state) === 'true';
+  for (const id of ids) if (all) state.ticked.delete(id); else state.ticked.add(id);
 }
 
 /** Of the rows listed, in their order: those ticked (counted by the bar), and of them what the action takes, skips as already so, and leaves with a reason. */

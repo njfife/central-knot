@@ -13,8 +13,8 @@ import { readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, connectedCard, COPILOT_MIN_VERSION, followView, grouped, hasOwnPort, isSupportedCopilotVersion, lastSaid, listCommand, offersSignin, ownTime, readAnswer, shellLine, signInArgs, signInCommand,
-  signinEnd, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
+import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, connectedCard, COPILOT_MIN_VERSION, followView, grouped, hasOwnPort, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, neededInHome, offersSignin, ownTime, readAnswer, rowNeedsSignin, shellLine, signInArgs, signInCommand,
+  signinColumns, signinEnd, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import { timeOrDay } from '../src/model.ts';
 import { checkLimit, checkSignin, signinRefusal, startSignin, stopChecks, stopCopilotCheck, stopSignin, type SigninAsk, type SigninNow } from '../src/mcpsigninrun.ts';
@@ -389,18 +389,18 @@ test('The head counts the sign-ins needed: each cell that needs one, “At least
     'codex-cli': { at, answer: { servers: { oauth: { is: 'needs-sign-in' } } }, asked: asked('codex-cli', [oauth]) } } };
   // Claude Code and Codex both need oauth signed in; Claude Code couldn't reach down, which isn't counted. Pi, which can be checked
   // here, isn't yet: its (?) holds "At least 2: still to check Pi". Copilot CLI's sign-in shows only in its own sessions: it is never waited for.
-  assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { words: '2 sign-ins needed', stillToCheck: 'At least 2: still to check Pi' });
+  assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { count: 2, words: '2 sign-ins needed', stillToCheck: 'At least 2: still to check Pi' });
   // Pi's check failed, or its answer couldn't be read: still to check.
   for (const answer of [{ failed: 'timeout' }, { unreadable: 'Error' }] as const) {
     checks.columns['pi-cli'] = { at, answer, asked: asked('pi-cli', [oauth]) };
-    assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { words: '2 sign-ins needed', stillToCheck: 'At least 2: still to check Pi' }, Object.keys(answer)[0]);
+    assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { count: 2, words: '2 sign-ins needed', stillToCheck: 'At least 2: still to check Pi' }, Object.keys(answer)[0]);
   }
   // Pi answered, needing nothing; a fault and the session-only column leave the count whole.
   checks.columns['pi-cli'] = { at, answer: { servers: { oauth: { is: 'connected' } } }, asked: asked('pi-cli', [oauth]) };
-  assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { words: '2 sign-ins needed' });
+  assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { count: 2, words: '2 sign-ins needed' });
   // Codex's sign-in of oauth made: one.
   checks.signins = kept({ tool: 'codex-cli', row: 'oauth', copy: cellKey(oauth, oauth.cells['codex-cli']!), at: '2026-11-27T10:05:00Z', end: { signedIn: true } });
-  assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { words: '1 sign-in needed' });
+  assert.deepEqual(signinsNeeded([down, oauth], checks, ['claude-cli', 'codex-cli', 'pi-cli']), { count: 1, words: '1 sign-in needed' });
   // None needed (another home opened: its checks start empty): nothing is said.
   assert.equal(signinsNeeded([down, oauth], { home: '/h', columns: {} }, ['claude-cli', 'codex-cli', 'pi-cli']), undefined);
 });
@@ -412,7 +412,7 @@ test('A sign-in that waits keeps its Stop whatever became of its copy; the cell 
   const now = (cell?: SigninCell): SigninRow => ({ ...oauth, cells: cell ? { ...oauth.cells, 'codex-cli': cell } : { 'claude-cli': oauth.cells['claude-cli'] } });
   const stop = { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true };
   for (const [what, each, need, count] of [
-    ['the copy it started on', now(oauth.cells['codex-cli']), true, { words: '1 sign-in needed' }],
+    ['the copy it started on', now(oauth.cells['codex-cli']), true, { count: 1, words: '1 sign-in needed' }],
     ['switched off in Codex', now({ name: 'oauth', off: true }), false, undefined],
     ['another copy, not checked', now({ name: 'oauth', copy: 'oauth#2', off: false }), undefined, undefined],
     ['gone from Codex', now(), false, undefined],
@@ -1026,7 +1026,7 @@ test('Copilot CLI capability decision is pure and unified: actual Linux home, ve
   assert.equal(canCheckSignin('copilot-cli', { mode: 'actual', platform: 'linux', version: snapshotVersion(copilotHome('1.0.114'), 'copilot-cli'), checks }), false);
 });
 
-test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first, manual dot for stdio/divergent-stdio/missing-url/builtin/plugin, live check for divergent remote', () => {
+test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first, Local for a stdio copy and In a session for missing-url/builtin/plugin ones (a mark in a column that doesn’t check), live check for divergent remote', () => {
   const home = view(['claude-cli', 'copilot-cli'], [
     fact('remote', {}, { transport: 'http', copies: { 'copilot-cli': { folder: 'remote', hash: 'r#1', transport: 'http', remoteUrl: true } } as LibraryFacts['copies'] }),
     fact('off-remote', {}, { transport: 'http', switchedOff: ['copilot-cli'], copies: { 'copilot-cli': { folder: 'off-remote', hash: 'o#1', transport: 'http', remoteUrl: true } } as LibraryFacts['copies'] }),
@@ -1047,15 +1047,18 @@ test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first
   assert.deepEqual(rows.map(each => [each.name, cellCheckable('copilot-cli', each)]), [
     ['div-remote', true], ['div-stdio', false], ['github-mcp-server', false], ['issues', false], ['missing-url-flag', false], ['no-url', false], ['off-remote', true], ['remote', true], ['unknown-copy', false],
   ]);
-  // Off comes first, ineligible copies stay manual with copy-accurate hover, eligible copies show Not checked.
+  // Off comes first; in a column that checks, an ineligible copy says in words what it is (Local, or In a session for one only a
+  // session signs in to), its hover copy-accurate; eligible copies show Not checked.
   assert.deepEqual(cellSays('copilot-cli', byName('off-remote'), undefined, true), { words: 'Off in Copilot CLI', tone: 'muted', need: false });
-  assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Local server.' });
-  assert.deepEqual(cellSays('copilot-cli', byName('no-url'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth no-url' });
-  assert.deepEqual(cellSays('copilot-cli', byName('unknown-copy'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth unknown-copy' });
-  assert.deepEqual(cellSays('copilot-cli', byName('missing-url-flag'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth missing-url-flag' });
+  assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true), { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Local server.' });
+  assert.deepEqual(cellSays('copilot-cli', byName('no-url'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth no-url' });
+  assert.deepEqual(cellSays('copilot-cli', byName('unknown-copy'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth unknown-copy' });
+  assert.deepEqual(cellSays('copilot-cli', byName('missing-url-flag'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth missing-url-flag' });
   assert.deepEqual(checkLine([byName('unknown-copy'), byName('missing-url-flag')], ['copilot-cli'], undefined), undefined);
-  assert.deepEqual(cellSays('copilot-cli', byName('github-mcp-server'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server' });
-  assert.deepEqual(cellSays('copilot-cli', byName('issues'), undefined, true), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth issues' });
+  assert.deepEqual(cellSays('copilot-cli', byName('github-mcp-server'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server' });
+  assert.deepEqual(cellSays('copilot-cli', byName('issues'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth issues' });
+  // A column that doesn't check (a session-only one) keeps its mark, which its head's (?) card explains.
+  assert.deepEqual([cellSays('copilot-cli', byName('div-stdio'), undefined, false), cellSays('copilot-cli', byName('issues'), undefined, false)].map(said => said.words), ['•', '•']);
   assert.deepEqual(cellSays('copilot-cli', byName('div-remote'), undefined, true), { words: 'Not checked', tone: 'muted' });
   assert.deepEqual(cellSays('copilot-cli', byName('remote'), undefined, true), { words: 'Not checked', tone: 'muted' });
 });
@@ -1074,7 +1077,7 @@ test('Copilot expired and needs-sign-in statuses count, group first, carry Copil
   };
   // Both needs-sign-in and expired are counted and grouped first; the ineligible local cell does NOT trigger "still to check Copilot CLI".
   assert.deepEqual(grouped([plain, local, exp, oauth], checks, ['copilot-cli']).map(r => r.name), ['exp', 'oauth', 'plain', 'local']);
-  assert.deepEqual(signinsNeeded([plain, local, exp, oauth], checks, ['copilot-cli'], ['copilot-cli']), { words: '2 sign-ins needed' });
+  assert.deepEqual(signinsNeeded([plain, local, exp, oauth], checks, ['copilot-cli'], ['copilot-cli']), { count: 2, words: '2 sign-ins needed' });
   // Replacing column answer with fallback clears cells, counts and grouping immediately in the same state.
   checks.columns['copilot-cli'] = { at: '2026-11-29T10:01:00Z', answer: { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' }, asked: [], version: '1.0.114' };
   assert.deepEqual(cellNow(checks, 'copilot-cli', exp, false, false), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth exp' });
@@ -1833,4 +1836,50 @@ test('Quit stops every check and sign-in, the check just clicked too, each secon
     assert.deepEqual((await sandbox.calledWith()).map(call => call[4]), ['mcp list', ...(fake ? ['mcp login -- oauth'] : [])]);
     await running;
   } finally { await closeBrowsers(sandbox); await sandbox.done(); }
+});
+
+test('No sign-in needed is muted, as Off and Not checked are, so Signed in stands out beside it', () => {
+  assert.deepEqual(cellSays('codex-cli', server('plain'), { servers: { plain: { is: 'no-sign-in' } } }, true), { words: 'No sign-in needed', tone: 'muted', need: false });
+  assert.deepEqual(cellSays('codex-cli', server('plain'), { servers: { plain: { is: 'signed-in' } } }, true), { words: 'Signed in', need: false });
+});
+
+test('A local server is one whose every copy runs on this computer: one whose transport isn’t known, or that a tool runs remotely, isn’t', () => {
+  assert.equal(isLocalRow(row('notes', 'stdio', ['claude-cli', 'pi-cli'])), true);
+  // A copy that says nothing of its own runs as its row does.
+  assert.equal(isLocalRow({ id: 'bare', name: 'bare', transport: 'stdio', cells: { 'claude-cli': { name: 'bare', off: false } } }), true);
+  const mixed = row('mixed', 'stdio', ['claude-cli', 'copilot-cli']);
+  mixed.cells['copilot-cli'] = { ...mixed.cells['copilot-cli']!, transport: 'http', remoteUrl: true };
+  assert.deepEqual([isLocalRow(mixed), isLocalRow(row('broken', undefined, ['claude-cli'])), isLocalRow(row('plain', 'http', ['claude-cli']))], [false, false, false]);
+});
+
+test('A row has a sign-in in hand while a cell of it has one to make (the count’s need) or one under way, on a copy switched off since too', () => {
+  const tools: HarnessId[] = ['codex-cli'], oauth = row('oauth', 'http', tools), plain = row('plain', 'http', tools), copy = cellKey(oauth, oauth.cells['codex-cli']!);
+  // Codex says oauth needs a sign-in; plain wasn't asked about (Not checked).
+  const checks = needing([oauth]);
+  assert.deepEqual([rowNeedsSignin(checks, oauth, tools), rowNeedsSignin(checks, plain, tools)], [true, false]);
+  checks.signins = kept({ tool: 'codex-cli', row: 'oauth', copy, at: '2026-11-27T10:05:00Z', end: { signedIn: true } });
+  assert.equal(rowNeedsSignin(checks, oauth, tools), false, 'signed in: none to make');
+  // Under way on a copy switched off since it started: its cell needs none and the count counts none, but the row keeps its Stop in sight.
+  const off = row('oauth', 'http', tools, true), waiting = needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy }]);
+  assert.deepEqual([cellNow(waiting, 'codex-cli', off, false, true).need, signinsNeeded([off], waiting, tools), rowNeedsSignin(waiting, off, tools)], [false, undefined, true]);
+});
+
+test('The sidebar’s count is the page’s own: none at once before anything was checked or started, then each cell that needs a sign-in, its “still to check” too', () => {
+  const at = '2026-11-27T10:00:00Z';
+  const homeWith = (more: Partial<LibraryFacts> = {}) => ({ ...view(['claude-cli', 'codex-cli'], [fact('oauth', { 'claude-cli': 'oauth', 'codex-cli': 'oauth' }, more), fact('plain', { 'codex-cli': 'plain' })]), mode: 'custom' }) as unknown as HomeView;
+  const home = homeWith(), [oauth, plain] = signinRows(home), checks: SigninChecks = { home: '/h', columns: {} };
+  assert.equal(neededInHome(home, checks, 'linux'), undefined);
+  checks.columns['codex-cli'] = { at, answer: { servers: { oauth: { is: 'needs-sign-in' }, plain: { is: 'connected' } } }, asked: [oauth, plain].map(each => cellKey(each, each.cells['codex-cli']!)) };
+  assert.deepEqual(neededInHome(home, checks, 'linux'), { count: 1, words: '1 sign-in needed', stillToCheck: 'At least 1: still to check Claude Code' });
+  // Worked out as the page works it out: its columns, those whose Check can run here, and of those, the ones whose command line is here.
+  const { tools, checked, runs } = signinColumns(home, signinRows(home), checks, 'linux');
+  assert.deepEqual([tools, checked, runs], [['claude-cli', 'codex-cli'], ['claude-cli', 'codex-cli'], ['claude-cli', 'codex-cli']]);
+  assert.deepEqual(neededInHome(home, checks, 'linux'), signinsNeeded(signinRows(home), checks, runs, checked));
+  // oauth switched off in Codex since its check (a view taken: followView): the count goes.
+  const off = homeWith({ switchedOff: ['codex-cli'] });
+  followView(checks, off);
+  assert.equal(neededInHome(off, checks, 'linux'), undefined);
+  // A sign-in under way and no column checked: counted, so the shortcut for a home with nothing checked never hides one.
+  const waiting: SigninChecks = { home: '/h', columns: {}, signins: kept({ tool: 'codex-cli', row: 'oauth', copy: cellKey(oauth, oauth.cells['codex-cli']!) }) };
+  assert.equal(neededInHome(home, waiting, 'linux')?.count, 1);
 });

@@ -26,7 +26,7 @@ import { appendHistory, readHistory, replaceHistory } from './history.ts';
 import { isClearedSwitch, libraryAction, libraryEntry } from './historyactions.ts';
 import { keepVersion, listed, noteAgainst, pendingEdits, plan, wantedIn } from './library.ts';
 import type { LibraryItem, Version, VersionChange } from './library.ts';
-import { copiesOf, foundCopies, lookFor, restore, runPass, takeInAnswers, unreadIn, unseenIn, type Disk, type Kind, type Look, type PassOptions, type Wanted } from './librarypass.ts';
+import { copiesOf, foundCopies, foundFacts, lookFor, restore, runPass, unreadIn, unseenIn, type Disk, type Kind, type Look, type PassOptions, type Wanted } from './librarypass.ts';
 import { libraryWords } from './libraryrow.ts';
 import type { PluginCopy } from './marketplaces.ts';
 import { comparableText } from './pluginstatus.ts';
@@ -249,7 +249,7 @@ function anotherWay(disk: SkillDisk, managed: HarnessId[], item: Wanted, tool: H
   // A plugin's item, in a tool that takes the plugin, has no other way than the plugin (cannotTake says the rest).
   const linked = disk.linked(item, tool);
   if (linked) return linked.anotherWay ? { why: linked.why } : undefined;
-  const given = pluginFor(disk, item.key, tool);
+  const given = pluginFor(disk, item, tool);
   if (given) return { why: throughPlugin(tool, given) };
   const way = disk.ways.get(item.key)?.[tool];
   if (way) return way;
@@ -277,7 +277,7 @@ function readers(context: ShareContext, disk: SkillDisk, managed: HarnessId[], i
   const shape = disk.shapes.get(item.key);
   const target: SwitchTarget = { folder: item.name, name: shape && !shape.opencodeProblem ? shape.name : item.name, skillFile: join(rootOf(context, source), item.name, 'SKILL.md') };
   return managed.filter(tool => disk.readsFrom[tool] === source && !disk.byKey.get(item.key)?.[tool] && !unseenIn(disk, tool, item.key)
-    && !disk.cannotTake(item, tool) && !disk.linked(item, tool) && !pluginFor(disk, item.key, tool) && !disk.ways.get(item.key)?.[tool]
+    && !disk.cannotTake(item, tool) && !disk.linked(item, tool) && !pluginFor(disk, item, tool) && !disk.ways.get(item.key)?.[tool]
     && !isDisabled(context, disk.switches.get(tool)!, target));
 }
 
@@ -329,13 +329,21 @@ function lostShared(context: ShareContext, disk: SkillDisk, item: Wanted, tool: 
 }
 
 /**
+ * The SKILL.md a tool would be given for `item` as asked: the found copy whose content is the item's version, where one is (a
+ * choice of copy asks of the copy chosen: librarypass.ts choiceWrites), else readDisk's shape, the current version's or a copy's.
+ */
+const shapeOf = (disk: SkillDisk, item: Pick<Wanted, 'key' | 'hash'>): Skill | undefined =>
+  [...Object.values(disk.byKey.get(item.key) ?? {}), ...Object.values(disk.outside.get(item.key) ?? {})].find(copy => copy && copy.hash === item.hash)?.skill
+    ?? disk.shapes.get(item.key);
+
+/**
  * The plugin a tool has this skill through, if it does: a plugin skill of that name is this one when its SKILL.md is the
- * skill's, or when the skill is linked to that plugin (`link`, as pluginrows.ts onOwnRow folds it: a version taken back in Pi,
+ * skill's as asked (shapeOf), or when the skill is linked to that plugin (`link`, as pluginrows.ts onOwnRow folds it: a version taken back in Pi,
  * library.ts TAKEN BACK); another one that only shares the name is not. Turned off there or not, as for every kind (plugins.ts
  * partsHolding).
  */
-function pluginFor(disk: SkillDisk, key: string, tool: HarnessId, link?: string): ThroughPlugin | undefined {
-  const given = disk.through.get(tool)?.get(key), shape = disk.shapes.get(key);
+function pluginFor(disk: SkillDisk, item: Pick<Wanted, 'key' | 'hash'>, tool: HarnessId, link?: string): ThroughPlugin | undefined {
+  const given = disk.through.get(tool)?.get(item.key), shape = shapeOf(disk, item);
   if (!given) return undefined;
   const same = given.text !== undefined && !!shape && comparableText(given.text) === comparableText(shape.content);
   if (!same && link !== pluginLink(given.plugin, given.marketplace)) return undefined;
@@ -348,7 +356,7 @@ function cannotTake(context: ShareContext, disk: SkillDisk, item: Wanted, tool: 
   const linked = disk.linked(item, tool);
   if (linked && !linked.anotherWay) return linked.why;
   if (harnesses[tool].reservedSkills.includes(item.name)) return `${nameOf(tool)} reserves the name “${item.name}”.`;
-  const shape = disk.shapes.get(item.key);
+  const shape = shapeOf(disk, item);
   return shape ? wontLoad(context, tool, item.name, shape) : undefined;
 }
 
@@ -826,7 +834,7 @@ async function rowFacts(look: SkillLook, key: string, item: LibraryItem | undefi
   return {
     key, name, description, copies, on: !!item?.on, except: item?.except ?? [], cannot: facts.cannot, edited,
     ...(made && item ? { plan: { ...made, keep: [...made.keep, ...(look.givingWay.get(key) ?? [])] }, versionChanges: await changesOf(look.context, item) }
-      : { takeInAnswers: takeInAnswers(look, key), choiceBlocks: choiceBlocksOf(entries), ...some('folderHashes', folderHashes) }),
+      : { ...foundFacts(look, key), choiceBlocks: choiceBlocksOf(entries), ...some('folderHashes', folderHashes) }),
     ...some('plugin', facts.plugin), ...some('unseen', facts.unseen), ...some('anotherWay', facts.anotherWay),
     ...some('readsFrom', facts.readsFrom), ...some('readBy', facts.readBy), ...some('takeOver', facts.takeOver),
     ...some('loads', facts.loads), ...some('alsoLoads', facts.alsoLoads), ...some('switchedOff', Object.keys(facts.loads).filter(tool => facts.loads[tool as HarnessId]!.switchedOff)), ...some('switchProblem', switchProblem),
@@ -852,7 +860,7 @@ function toolFacts(look: SkillLook, row: RowOf, tool: HarnessId, facts: ToolFact
   const here = disk.byKey.get(key)?.[tool], outsideCopy = disk.outside.get(key)?.[tool], copy = copiesNow?.[tool];
   // A found skill is asked about as taking it in would leave it: On everywhere, nothing applied yet.
   const asIf: Wanted = item ?? { key, name, on: true, except: [], applied: {} };
-  const given = pluginFor(disk, key, tool, link);
+  const given = pluginFor(disk, asIf, tool, link);
   if (given && !here) facts.plugin[tool] = given;
   const hidden = copy?.is === 'unseen' ? copy.why : !copiesNow ? unseenIn(disk, tool, key) : undefined;
   if (hidden) facts.unseen[tool] = hidden;
