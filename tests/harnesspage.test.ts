@@ -740,7 +740,7 @@ test('wrapper ids stay distinct from the managed heading id, Manage shares the f
   assert.equal(textOf(codexCard).includes('Install Codex, then Refresh.'), true);
 });
 
-test('practice and folder homes show compact mode label with infoMark instead of the standing sentence, alongside lock and profile notes', () => {
+test('practice and folder homes show compact mode label with infoMark instead of the standing sentence, alongside lock note, and omit the redundant profile banner', () => {
   const expectedCard = `Installed apps aren’t checked here. Switch to ${realHomeName} in the sidebar to see their versions.`;
   for (const [mode, label, about] of [['fixture', 'Practice copy', 'About Practice copy'], ['custom', 'A folder', 'About Folder home']] as const) {
     app.home = { ...makeHome({ managed: ['claude-cli'] }), mode };
@@ -766,5 +766,79 @@ test('practice and folder homes show compact mode label with infoMark instead of
   assert.equal(note.children.some(child => typeof child === 'object' && (child as FakeNode).tag === 'svg'), true, 'locked note keeps leading icon');
   assert.match(textOf(span), /^Preview only:/);
   assert.ok(findById(span, 'tools-mode-info'));
-  assert.ok(findById(span, 'harnesses-profile'));
+  assert.equal(findById(rendered, 'harnesses-profile'), undefined, 'redundant Profile in use banner is omitted from Harnesses');
+  assert.equal(findNode(rendered, el => el.classList.contains('tools-note-profile')), undefined);
+});
+
+test('Harnesses shows Plugins 0 when known-zero (preserving ? when unread) and reports cross-tool loads via loads[tool].in separately from unsynced own copies', () => {
+  const viaClaude = (key: string) => ({
+    key, name: key, description: '', copies: {}, on: false, except: [], cannot: {}, edited: [],
+    loads: { 'opencode-cli': { folder: key, name: key, skillFile: `/home/.claude/skills/${key}/SKILL.md`, in: 'claude-cli', switchedOff: false } },
+  });
+  const viaCodex = (key: string) => ({
+    key, name: key, description: '', copies: {}, on: false, except: [], cannot: {}, edited: [],
+    loads: { 'opencode-cli': { folder: key, name: key, skillFile: `/home/.codex/skills/${key}/SKILL.md`, in: 'codex-cli', switchedOff: false } },
+  });
+  const viaUnknown = (key: string) => ({
+    key, name: key, description: '', copies: {}, on: false, except: [], cannot: {}, edited: [],
+    loads: { 'opencode-cli': { folder: key, name: key, skillFile: `/home/.agents/skills/${key}/SKILL.md`, switchedOff: false } },
+  });
+  const ownAndLoads = {
+    key: 'own-copy', name: 'own-copy', description: '',
+    copies: { 'opencode-cli': { hash: 'h1', directory: '/home/.config/opencode/skills/own-copy', rootLabel: '~/.config/opencode/skills', lines: 3, modified: '2026-10-01T00:00:00Z', summary: '', writable: true, folder: 'own-copy' } },
+    loads: { 'opencode-cli': { folder: 'own-copy', name: 'own-copy', skillFile: '/home/.config/opencode/skills/own-copy/SKILL.md', in: 'claude-cli', switchedOff: false } },
+    on: false, except: [], cannot: {}, edited: [],
+  };
+  const pluginAndLoads = {
+    key: 'from-plug', name: 'from-plug', description: '', copies: {}, on: false, except: [], cannot: {}, edited: [],
+    plugin: { 'opencode-cli': { plugin: 'kit', marketplace: 'team' } },
+    loads: { 'opencode-cli': { folder: 'from-plug', name: 'from-plug', skillFile: '/home/.claude/skills/from-plug/SKILL.md', in: 'claude-cli', switchedOff: false } },
+  };
+  app.home = makeHome({
+    managed: ['claude-cli', 'codex-cli', 'opencode-cli'],
+    pluginRecordsUnread: ['claude-cli'],
+    skills: [viaClaude('s1'), viaClaude('s2'), ownAndLoads, pluginAndLoads],
+    pluginItems: [],
+  });
+  Object.assign(app, { page: 'harnesses', harness: undefined, busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  rendered = harnessesPage() as unknown as FakeNode;
+
+  const rowIn = (card: FakeNode, label: string) => findAll(card, el => el.classList.contains('harness-count')).find(row => textOf(row.children[0]) === label);
+  // Codex has known 0 plugins -> renders Plugins 0 with aria-description "0 installed plugins".
+  const codexPlugins = rowIn(findById(rendered, 'harness-card-codex-cli')!, 'Plugins');
+  assert.ok(codexPlugins, 'Codex card renders Plugins row even at 0');
+  const codexPluginsVal = findNode(codexPlugins, el => el.classList.contains('harness-count-value'))!;
+  assert.equal(textOf(codexPluginsVal), '0');
+  assert.equal(codexPluginsVal.attrs['aria-description'], '0 installed plugins');
+  // Claude Code has unreadable plugin record -> still shows ?, NOT 0.
+  const claudePlugins = rowIn(findById(rendered, 'harness-card-claude-cli')!, 'Plugins')!;
+  assert.equal(textOf(findNode(claudePlugins, el => el.classList.contains('harness-count-value'))), '?');
+
+  // OpenCode: 2 via Claude Code (loads.in === 'claude-cli', no own copy, no plugin), 2 unsynced (own-copy + from-plug).
+  const ocSkills = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
+  assert.equal(textOf(findNode(ocSkills, el => el.classList.contains('harness-count-value'))), '4');
+  const ocParts = findAll(ocSkills, el => el.classList.contains('harness-count-part')).map(textOf);
+  assert.deepEqual(ocParts, ['2 not synced', '2 via Claude Code']);
+
+  // Pure uniform cross-tool reads: no "not synced" at all.
+  app.home = makeHome({ managed: ['claude-cli', 'opencode-cli'], skills: [viaClaude('s1'), viaClaude('s2')] });
+  rendered = harnessesPage() as unknown as FakeNode;
+  const ocUniform = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
+  assert.equal(textOf(findNode(ocUniform, el => el.classList.contains('harness-count-note'))), '2 via Claude Code');
+
+  // Mixed distinct other tools -> generic "read from other tools".
+  app.home = makeHome({ managed: ['claude-cli', 'codex-cli', 'opencode-cli'], skills: [viaClaude('s1'), viaCodex('s2')] });
+  rendered = harnessesPage() as unknown as FakeNode;
+  const ocMixed = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
+  assert.equal(textOf(findNode(ocMixed, el => el.classList.contains('harness-count-note'))), '2 read from other tools');
+
+  // Symlink / ~/.agents/skills (no loads.in) or self-tool loads.in stay in "not synced", never "read from other tools".
+  const viaSelf = {
+    key: 'self-link', name: 'self-link', description: '', copies: {}, on: false, except: [], cannot: {}, edited: [],
+    loads: { 'opencode-cli': { folder: 'self-link', name: 'self-link', skillFile: '/home/.config/opencode/skills/self-link/SKILL.md', in: 'opencode-cli' as const, switchedOff: false } },
+  };
+  app.home = makeHome({ managed: ['claude-cli', 'opencode-cli'], skills: [viaUnknown('s1'), viaSelf] });
+  rendered = harnessesPage() as unknown as FakeNode;
+  const ocLocalLinks = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
+  assert.equal(textOf(findNode(ocLocalLinks, el => el.classList.contains('harness-count-note'))), '2 not synced');
 });

@@ -21,6 +21,9 @@
 //   that isn't on screen, on the page it was pressed on (LineAim page): the Library's header, or Profiles' band, whose Turn on
 //   <plugin> in <Tool> is the line's Turn the plugin on (profilespage.ts turnOnControl). It sets no market.lastRun: the Plugins
 //   page's own result is its own clicks'. An act on a plugin from any page retires that plugin's earlier results and Undo (retire).
+// - Library Find's uninstalled catalog hit (matrix.ts catalogRow) evaluates whole-plugin Install/Add via catalogInstallState
+//   (pluginstatus.ts catalogInstallPlan) and runs installCatalogPlugin / undoCatalogInstall sequentially under app.ts busy,
+//   reusing readAgain and publishing a Library header Outcome with Undo (setting no market.lastRun).
 // Steps that run by themselves (pluginupdates.ts) take their turn with the page's in main's one queue.
 // The marketplaces list's single open inline parts fold lives on `market.fold` (`PluginFold`), checked and cleared in one place
 // (`activeFold`) across visit/page/marketplace/tab/row changes, toggled by `togglePluginFold`, and read through `readPluginDetail`
@@ -31,8 +34,8 @@ import { clickList, drop, endRun, join, runAt, type Turn } from './clicklist.ts'
 import { pin, placeIn } from './itemrow.ts';
 import { failPageData, pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
 import { plural } from './model.ts';
-import { consequentialRun, noUndoNote, notUndone, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, succeeded, unreachedOps, type LastRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, ONLY_INSTRUCTIONS, boxOf, bulkPluginCheck, categoriesOf, copiesToCompare, foundIn, installedFrom, marketTitle, matches, pluginOnlyInstructions, pluginPlace, samePart, toolMark } from './pluginstatus.ts';
+import { consequentialRun, noUndoNote, notUndone, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, succeeded, undoTitle, unreachedOps, type LastRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
+import { FIND_FROM, ONLY_INSTRUCTIONS, boxOf, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, marketTitle, matches, pluginOnlyInstructions, pluginPlace, recordUnread, samePart, toolMark, type CatalogInstallPlan } from './pluginstatus.ts';
 import { turnTail, whyLines, type Listed, type TickState } from './selection.ts';
 import { counted, wholeAlso } from './pluginswitch.ts';
 import { yoursStay } from './pluginline.ts';
@@ -671,16 +674,17 @@ export async function turnPluginsBulk(entry: MarketplaceView, plugins: PluginVie
   });
 }
 
-/** What each tool now has changed: the home first (app.ts readHomeOnce), then the marketplaces for the returned home's readId. */
-async function readAgain(): Promise<void> {
+/** What each tool now has changed: the home first (app.ts readHomeOnce), then the marketplaces for the returned home's readId. Returns true when both reads succeeded. */
+async function readAgain(): Promise<boolean> {
   // The item lists show what plugins bring, each with its switch in each tool, and a plugin's items in Pi, OpenCode and Antigravity: every
   // plugin change is seen there (and where it came from) at once.
-  await readHomeOnce();
+  const homeOk = await readHomeOnce();
   const readId = app.home?.readId;
   const view = await api().plugins(false, readId).catch(() => null);
   viewFor = readId;
   if (view) showView(view);
   else failPageData(market.read);
+  return homeOk && !!view;
 }
 
 /**
@@ -1275,3 +1279,140 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[]) =>
   const did = result.done.some(step => succeeded(step.report)) || (!result.stopped && !back.length);
   sayResult({ aim, words: [words, ...failures].join(' '), next: reloadAdvice(settleReloads(pluginReloads(result.done)), toolWays()).text, failed: !worked }, pluginReloads(result.done), { checkProfile: did });
 });
+
+// ---------- Whole-plugin Install from Library Find's "In plugins you don't have" (matrix.ts catalogRow) ----------
+
+/**
+ * Enabled state and tooltip for an uninstalled catalog hit's inline Install button: gated on a current view matching
+ * the exact marketplace source and plugin, then evaluated under the proposed On/Add rules (pluginstatus.ts catalogInstallPlan).
+ */
+export function catalogInstallState(source: string, plugin: string): CatalogInstallPlan {
+  if (!viewCurrent()) {
+    return { canRun: false, reason: market.read.state === 'failed' ? 'Marketplaces couldn’t be read now.' : 'Reading marketplaces…' };
+  }
+  const entry = market.view?.marketplaces.find(each => each.source === source);
+  const listed = entry?.plugins.find(each => each.name === plugin);
+  if (!entry || !listed) return { canRun: false, reason: 'It is no longer listed here.' };
+  return catalogInstallPlan(market.view!, entry, listed, onlyInstructionsNow(entry, listed));
+}
+
+/** Shared Library header Outcome builder for whole-plugin catalog Install and Undo. */
+function publishCatalogOutcome(args: {
+  page: Page; source: string; plugin: string; marketName: string; undo: boolean;
+  result: { stopped?: string; done: PluginDone[] }; readOk: boolean; did: boolean;
+  textOf: (named: string, lines: ResultLine[], label: (item: { source: string; plugin: string }) => string, stopReason?: string) => { text: string; okSaid: string };
+  act?: (named: string) => Outcome['act'];
+}) {
+  const { page, source, plugin, marketName, undo, result, readOk, did, textOf } = args;
+  const lines = resultLines(result.done, undo);
+  const label = pluginLabeler([...lines, ...result.done, { source, plugin, marketName }]);
+  const named = label({ source, plugin });
+  const failReasons = lines.filter(line => !line.ok).map(line => line.text);
+  const stopReason = result.stopped && !failReasons.includes(result.stopped) ? result.stopped : undefined;
+  const { text, okSaid } = textOf(named, lines, label, stopReason);
+  const reasons = [
+    ...failReasons,
+    ...(stopReason && (okSaid || failReasons.length) ? [stopReason] : []),
+    ...(readOk ? [] : ['The page couldn’t be read again after it: Refresh shows where things stand.']),
+  ];
+  const warn = !!result.stopped || failReasons.length > 0 || !readOk;
+  const act = args.act?.(named);
+  tell(withReloads({ page, text, band: true, warn, ...(undo && !warn ? { fade: true } : {}), plugins: [plugin], ...(reasons.length ? { reasons } : {}), ...(act ? { act } : {}) }, pluginReloads(result.done)), '', { checkProfile: did });
+  return act;
+}
+
+/** Whether a failed/held step came from an unreadable or unknown tool record rather than a confirmed non-install. */
+const isUnknownToolStep = (step: PluginDone, sw?: MarketplaceView['switches']) =>
+  step.report.outcome === 'not-known' || step.report.message === recordUnread(step.tool) || sw?.[step.plugin]?.tools[step.tool]?.has === 'unknown';
+
+/**
+ * Installs (or adds when found externally) a whole plugin directly from a Library Find catalog hit under `busy`:
+ * retires earlier results for that plugin, calls `turnPlugin`, refreshes home + marketplaces via `readAgain` (so
+ * `onSearchPublished` reissues Find), publishes a Library header `Outcome` with Undo whenever reverse ops exist or the
+ * plugin record changed (preserving Undo if refresh fails; no Undo on preflight refusal or confirmed no-op), and moves
+ * focus to a surviving control when the catalog row disappears.
+ */
+export async function installCatalogPlugin(source: string, plugin: string): Promise<void> {
+  if (acting() || !app.home || !viewCurrent()) return;
+  const entry = market.view?.marketplaces.find(each => each.source === source);
+  const listed = entry?.plugins.find(each => each.name === plugin);
+  if (!entry || !listed) return;
+  const plan = catalogInstallPlan(market.view!, entry, listed, onlyInstructionsNow(entry, listed));
+  if (!plan.canRun) return;
+  const home = app.home.home, marketName = entry.name, what = plan.what;
+  await busy(`Installing ${plugin}…`, async page => {
+    retire(plugin);
+    const result = await api().turnPlugin(source, plugin, what, undefined, home)
+      .catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
+    const readOk = await readAgain();
+    const before = result.before ?? null;
+    const recordChanged = result.back !== undefined && before?.on !== true;
+    const canUndoTurn = result.back !== undefined && (result.back.length > 0 || recordChanged);
+    const did = result.done.some(step => succeeded(step.report)) || recordChanged;
+    const back = result.back ?? [];
+    const listedEntry = market.view?.marketplaces.find(each => each.source === source);
+    const failedSteps = result.done.filter(step => !succeeded(step.report));
+    const unknown = [...new Set(failedSteps.filter(step => isUnknownToolStep(step, listedEntry?.switches)).map(step => toolNames[step.tool]))];
+    const notIn = [...new Set(failedSteps.filter(step => !isUnknownToolStep(step, listedEntry?.switches)).map(step => toolNames[step.tool]))];
+    const failTail = [notIn.length ? `not in ${andList(notIn)}` : '', unknown.length ? `couldn’t check ${andList(unknown)}` : ''].filter(Boolean).join('; ');
+    const act = publishCatalogOutcome({
+      page, source, plugin, marketName, undo: false, result, readOk, did,
+      textOf: (named, lines, label, stopReason) => {
+        const okLines = lines.filter(line => line.ok).map(line => (failTail ? { ...line, text: `${line.text}, ${failTail}` } : line));
+        const okSaid = resultSentence(okLines, false, label);
+        const failOnly = notIn.length ? `${named}: not installed in ${andList(notIn)}${unknown.length ? `; couldn’t check ${andList(unknown)}` : ''}.`
+          : unknown.length ? `${named}: couldn’t check ${andList(unknown)}.` : '';
+        const text = okSaid
+          || (stopReason && !lines.some(line => !line.ok) ? stopReason : '')
+          || failOnly
+          || (recordChanged ? `${named}: ${what === 'add' ? 'added' : 'turned on'}.` : `Nothing changed for ${named}.`);
+        return { text, okSaid };
+      },
+      act: canUndoTurn ? named => ({
+        label: 'Undo',
+        id: 'outcome-undo',
+        title: back.length ? undoTitle(back, { plugin: named }) : `Put ${named} back as it was.`,
+        run: () => void undoCatalogInstall(source, plugin, marketName, before, back, home),
+      }) : undefined,
+    });
+    const stillListed = !!listedEntry?.plugins.some(p => p.name === plugin);
+    const stillUninstalled = stillListed && !!app.home && !app.home.pluginRecordsUnread?.length
+      && !(app.home.pluginItems ?? []).some(item => item.plugin === plugin && (!item.source || item.source === source))
+      && !Object.values(listedEntry!.switches?.[plugin]?.tools ?? {}).some(owed => owed && owed.has !== 'none');
+    if (act) focusWhenDone('outcome-undo');
+    else if (did || !stillUninstalled || !readOk) focusWhenDone('find');
+  });
+  const active = document.activeElement;
+  const lost = !active || active === document.body || (!!active.id && document.getElementById(active.id) !== active);
+  if (app.page === 'library' && lost) document.getElementById('find')?.focus({ preventScroll: true });
+}
+
+/** Reverses a Library Find catalog Install (including record-only restores when `back` is empty), refreshing home and moving focus to a surviving control. */
+function undoCatalogInstall(source: string, plugin: string, marketName: string, before: PluginEntry | null, back: PluginOp[], home: string): Promise<void> {
+  return busy('Undoing…', async page => {
+    retire(plugin);
+    const result = await api().undoPluginTurn(source, plugin, before, back, home)
+      .catch((): { stopped?: string; done: PluginDone[] } => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
+    const readOk = await readAgain();
+    const remaining = back.length ? notUndone(back, result.done) : [];
+    const hasRetry = remaining.length > 0 || (back.length === 0 && !!result.stopped);
+    const did = result.done.some(step => succeeded(step.report)) || (!result.stopped && back.length === 0);
+    const act = publishCatalogOutcome({
+      page, source, plugin, marketName, undo: true, result, readOk, did,
+      textOf: (named, lines, label, stopReason) => {
+        const okSaid = resultSentence(lines, true, label);
+        const text = okSaid
+          || (stopReason && !lines.some(line => !line.ok) ? stopReason : '')
+          || (lines.some(line => !line.ok) ? `Could not undo ${named}.` : `Undone: ${named} is back as it was.`);
+        return { text, okSaid };
+      },
+      act: hasRetry ? named => ({
+        label: remaining.length < back.length && remaining.length > 0 ? 'Undo the rest' : 'Undo',
+        id: 'outcome-undo',
+        title: remaining.length ? undoTitle(remaining, { plugin: named }) : `Put ${named} back as it was.`,
+        run: () => void undoCatalogInstall(source, plugin, marketName, before, remaining, home),
+      }) : undefined,
+    });
+    focusWhenDone(act ? 'outcome-undo' : 'find');
+  });
+}
