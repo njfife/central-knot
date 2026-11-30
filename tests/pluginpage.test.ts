@@ -452,8 +452,10 @@ test('Uninstall confirmation sits as a full-width sibling after .plugin-tool-row
     assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-confirm'), 'Confirm keeps exact ID');
     assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-cancel')!.focused > 0, 'Cancel gets focus after opening');
 
-    // Escape closes the confirmation and restores focus to Uninstall….
-    (ask as FakeNode & { onkeydown?: (event: { key: string }) => void }).onkeydown!({ key: 'Escape' });
+    // Escape closes the confirmation, and only it (it goes no further up the page), and restores focus to Uninstall….
+    let stopped = false;
+    (ask as FakeNode & { onkeydown?: (event: { key: string; stopPropagation(): void }) => void }).onkeydown!({ key: 'Escape', stopPropagation: () => { stopped = true; } });
+    assert.ok(stopped, 'Escape stops at the question');
     page = renderedRoot!;
     assert.equal(findNode(page, el => el.className.split(/\s+/).includes('uninstall-ask')), undefined);
     assert.ok(findById(page, 'puninstall-0-deploy-kit-claude-cli')!.focused > 0, 'Uninstall… regains focus on Escape');

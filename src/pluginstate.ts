@@ -16,7 +16,7 @@
 //   which also says why), so a click on one lands on a disabled control and is dropped, never run twice. A switch is off under
 //   busy too.
 // - A tool's line on a plugin's item in the Library (pluginline.ts) makes a tool's box's own turn (Install the plugin, Put its
-//   items here, Turn the plugin on or off): turnFromLine joins the page's one list as a run of its own; its line says it waits and runs
+//   items here or Put only <item> here, Turn the plugin on or off, or its Uninstall…): turnFromLine joins the page's one list as a run of its own; its line says it waits and runs
 //   (lineBusy), and its result, with the turn's Undo (undoLine), is a LineResult (its one lifetime is there), on its line or, when
 //   that isn't on screen, on the page it was pressed on (LineAim page): the Library's header, or Profiles' band, whose Turn on
 //   <plugin> in <Tool> is the line's Turn the plugin on (profilespage.ts turnOnControl). It sets no market.lastRun: the Plugins
@@ -1099,12 +1099,14 @@ export function wantView(readId: number | undefined): void {
 /**
  * A line's click: the home it is made in, the plugin as listed (`source`, the listing's own spelling), the tool, and the item whose line
  * it is (`item`), with the names his own there it said stay his (`yours`). Install, Put its items here and Turn the plugin on are
- * its box ticked (`let-in`); Turn the plugin off is its box unticked (`keep-out`). `page`: where it was pressed, where its result is
- * told while no line of its item is on screen; `fromProfile`: pressed for a held profile (on Profiles or from the status-bar menu), so
- * stillOnFromProfiles notes it after Undo switch.
+ * its box ticked (`let-in`); Put only <item> here is that tick with the one item to put (`only`: pluginline.ts LineControl); Turn
+ * the plugin off is its box unticked (`keep-out`); Uninstall… is the tool's own uninstall (`uninstall`, pluginparts.ts uninstallControl's
+ * confirm). `page`: where it was pressed, where its result is told while no line of its item is on screen; `fromProfile`: pressed for a
+ * held profile (on Profiles or from the status-bar menu), so stillOnFromProfiles notes it after Undo switch.
  */
 export interface LineAim {
-  home: string; source: string; marketName: string; plugin: string; tool: HarnessId; act: 'install' | 'place' | 'keep-out' | 'let-in'; item: PartRef; yours?: PartRef[];
+  home: string; source: string; marketName: string; plugin: string; tool: HarnessId; act: 'install' | 'place' | 'keep-out' | 'let-in' | 'uninstall'; item: PartRef; yours?: PartRef[];
+  only?: Pick<YourName, 'kind' | 'key'>;
   page: Page;
   fromProfile?: boolean;
 }
@@ -1116,6 +1118,12 @@ const LINE_WORDS: Record<LineAim['act'], { waiting: string; running: string; don
   place: { waiting: 'Waiting to put its items', running: 'Putting its items', done: 'Put', not: 'Not put in' },
   'keep-out': { waiting: 'Waiting to turn off', running: 'Turning off', done: 'Turned off', not: 'Not turned off in' },
   'let-in': { waiting: 'Waiting to turn on', running: 'Turning on', done: 'Turned on', not: 'Not turned on in' },
+  uninstall: { waiting: 'Waiting to uninstall', running: 'Uninstalling', done: 'Uninstalled', not: 'Not uninstalled from' },
+};
+/** What a line's click acts on, and where: "alpha in Copilot CLI", "alpha from Claude Code" (Uninstall…), "triage in Pi" (Put only), "of alpha in Pi" (a placement running). */
+const lineWhat = (aim: LineAim, running: boolean) => {
+  const what = aim.only ? aim.item.name : aim.act !== 'place' ? aim.plugin : running ? `of ${aim.plugin}` : '';
+  return [what, aim.act === 'uninstall' ? 'from' : 'in', toolNames[aim.tool]].filter(Boolean).join(' ');
 };
 
 /**
@@ -1163,8 +1171,10 @@ export function lineBusy(plugin: string, marketName: string, tool: HarnessId): s
   const click = clickList.turns.filter(isLineClick).findLast(turn => turn.state !== 'ended' && turn.aim.plugin === plugin && turn.aim.marketName === marketName && turn.aim.tool === tool);
   if (!click) return undefined;
   const { aim } = click, words = LINE_WORDS[aim.act];
-  if (click.state === 'waiting') return `${words.waiting} ${aim.act === 'place' ? 'in' : `${aim.plugin} in`} ${toolNames[aim.tool]}…`;
-  return `${words.running} ${aim.act === 'place' ? `of ${aim.plugin} in` : `${aim.plugin} in`} ${toolNames[aim.tool]}…${aim.act === 'install' ? ' This can take a few minutes.' : ''}`;
+  // Put only <item> here waits and runs as "Waiting to put triage in Pi…": its own words, not a placement's.
+  const [waiting, running] = aim.only ? ['Waiting to put', 'Putting'] : [words.waiting, words.running];
+  if (click.state === 'waiting') return `${waiting} ${lineWhat(aim, false)}…`;
+  return `${running} ${lineWhat(aim, true)}…${aim.act === 'install' ? ' This can take a few minutes.' : ''}`;
 }
 
 /**
@@ -1189,7 +1199,7 @@ async function runLine(click: LineClick): Promise<void> {
   const also = before ? wholeAlso({ ...aim.item, tool: aim.tool, install: before }).words : '';
   retire(aim.plugin);
   rerender();
-  const result = await api().turnPlugin(aim.source, aim.plugin, aim.act === 'keep-out' ? 'keep-out' : 'let-in', aim.tool, aim.home)
+  const result = await api().turnPlugin(aim.source, aim.plugin, aim.act === 'keep-out' || aim.act === 'uninstall' ? aim.act : 'let-in', aim.tool, aim.home, aim.only)
     .catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
   if (!clickList.turns.includes(click)) return;
   const mine = result.done.filter(step => step.tool === aim.tool), problem = result.stopped ?? mine.find(step => !succeeded(step.report))?.report.message;
@@ -1202,24 +1212,27 @@ async function runLine(click: LineClick): Promise<void> {
     showView(view);
   } catch { read = false; }
   const where = toolNames[aim.tool], words = LINE_WORDS[aim.act], ran = mine.length > 0 || !!result.stopped;
-  const already = !ran || (!problem && aim.act === 'keep-out' && !mine.some(step => step.report.changed));
+  const already = aim.act !== 'uninstall' && (!ran || (!problem && aim.act === 'keep-out' && !mine.some(step => step.report.changed)));
   // The record as the plugin's page reads it now: a click that ran nothing (the tool was already as it asked, since the line was
   // drawn) may still have changed which tools the plugin is kept out of.
   const now = market.view?.marketplaces.find(each => each.source === aim.source)?.switches?.[aim.plugin]?.entry;
   const recordChanged = !!now && (!result.before || now.on !== result.before.on || now.except.join() !== result.before.except.join());
   // The tool's own words, without the "Not installed." its report leads with (plugins.ts install).
-  const theirs = problem?.replace(/^Not (installed|put in|turned on|turned off)\.\s*/, '').replace(/\.$/, '');
+  const theirs = problem?.replace(/^Not (installed|uninstalled|put in|turned on|turned off)\.\s*/, '').replace(/\.$/, '');
   // A placement says what it put there and what it left, as its own report counts and names them (pluginlibrary.ts reportIn).
   const said = already
     ? (aim.act === 'keep-out'
       ? `${aim.plugin} was already off in ${where}${recordChanged ? '; Central Knot now keeps it out' : ''}.`
       : `${aim.plugin} was already in ${where}${recordChanged ? '; Central Knot now keeps it there' : ''}.`)
     : problem ? `${words.not} ${where}: ${theirs}.`
+    : aim.only ? `Put ${aim.item.name} in ${where}.`
     : aim.act === 'place' ? `Placed ${aim.plugin}: ${mine[0]!.report.message}`
-    : `${words.done} ${aim.plugin} in ${where}${aim.act === 'install' ? installedNow(aim) : also ? `, with its ${also}` : ''}.${aim.yours?.length ? ` ${yoursStay(aim.yours)}` : ''}`;
+    : `${words.done} ${lineWhat(aim, false)}${aim.act === 'install' ? installedNow(aim) : also ? `, with its ${also}` : ''}.${aim.yours?.length ? ` ${yoursStay(aim.yours)}` : ''}`;
+  // An Undo only where the turn gives steps to put back (an uninstall that can't be installed again gives none: its question says so),
+  // or where a click that ran nothing changed the record.
   const back = result.back ?? [], undoes = back.length > 0 || (already && recordChanged);
   const did = mine.some(step => succeeded(step.report)) || (already && recordChanged);
-  const kept = earlier ? `${toolNames[earlier.aim.tool]} stays ${earlier.aim.act === 'keep-out' ? 'off' : 'on'}${undoes ? `; Undo is for ${where}` : ''}.` : '';
+  const kept = earlier ? `${toolNames[earlier.aim.tool]} stays ${{ 'keep-out': 'off', uninstall: 'uninstalled' }[earlier.aim.act as string] ?? 'on'}${undoes ? `; Undo is for ${where}` : ''}.` : '';
   const headerNote = problem ? lineBox(aim.plugin, aim.marketName, aim.source, aim.tool).words : undefined;
   sayResult({ aim, words: [said, kept, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'].filter(Boolean).join(' '),
     next: reloadAdvice(settleReloads(pluginReloads(mine)), toolWays()).text, failed: !!problem, ...(undoes ? { undo: () => void undoLine(aim, result.before ?? null, back) } : {}) },

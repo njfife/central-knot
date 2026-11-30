@@ -24,7 +24,7 @@ import { clockTimesApart, dayAndTime } from './model.ts';
 import { agentsKeptIn } from './presence.ts';
 import { linkLabel, pluginOf } from './sourcelink.ts';
 import type { Change, HarnessId, ItemNotice, LibraryFacts, PluginItemNotice, TakenInNotice } from './types.ts';
-import { andList, andParts, deletedIn, harnessIds, kindNouns, pageNames, readsIt, sentence, toolName, toolsPhrase } from './words.ts';
+import { andList, andParts, byToolOrder, deletedIn, harnessIds, kindNouns, pageNames, readsIt, sentence, toolName, toolsPhrase } from './words.ts';
 
 /** One part of a sentence naming items (`sentences().takenInParts`): plain text, or an item's name with its index in `notice.items`. */
 export type SentencePart = string | { index: number; name: string };
@@ -619,10 +619,11 @@ export function sentences(words: RowWords) {
   function detailLine(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string, own: readonly string[] = []): DetailPart[] {
     const inLib = inLibrary(item), has = row.hashes?.[tool] !== undefined, is = harnessIs(row, item, tool);
     const parts: DetailPart[] = [];
-    const reads = is === 'another-way' && !(inLib?.on && !wantedIn(inLib, tool as HarnessId)) ? row.readsFrom?.[tool as HarnessId] : undefined;
+    // Reading another tool's copy, kept out or not: one short label; kept out, the whole kept-out sentence is its card.
+    const reads = is === 'another-way' ? row.readsFrom?.[tool as HarnessId] : undefined;
     if (reads) {
-      const from = toolName(reads);
-      parts.push({ text: `Reads ${from}’s copy`, card: `${where} reads this skill from ${from}’s folder; Central Knot writes nothing to ${where} meanwhile.` });
+      const from = toolName(reads), keptOut = !!inLib?.on && !wantedIn(inLib, tool as HarnessId);
+      parts.push({ text: `Reads ${from}’s copy`, card: keptOut ? hasLine(row, item, tool, where) : `${where} reads this skill from ${from}’s folder; Central Knot writes nothing to ${where} meanwhile.` });
     } else if (is === 'none' && inLib) {
       if (inLib.except.includes(tool as HarnessId)) parts.push({ text: 'Kept out' });
       const also = !inLib.on && !pluginOf(row.fromSource?.link ?? '') ? row.readBy?.[tool as HarnessId] : undefined;
@@ -643,6 +644,9 @@ export function sentences(words: RowWords) {
     }
     const ownText = own.length ? words.own(own) : '';
     if (ownText) parts.push({ text: ownText });
+    // The tools that read this tool's copy now (row.readsFrom), on its own line.
+    const readers = (Object.keys(row.readsFrom ?? {}) as HarnessId[]).filter(reader => row.readsFrom![reader] === tool).sort(byToolOrder);
+    if (readers.length) parts.push({ text: `${andList(readers.map(toolName))} ${readers.length === 1 ? 'reads' : 'read'} this copy too` });
     return parts;
   }
   function hasLine(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string): string {

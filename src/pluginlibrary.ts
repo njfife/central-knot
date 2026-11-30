@@ -4,7 +4,8 @@
 //   (marketplaces.ts locate, never a tool's installed copy), made into one SourceRead per kind by the one reader of a plugin's
 //   items (atlink.ts pluginItems, its `marketplace` route), and whether each kind was read whole;
 // - running it (runItems): each kind's pass (sources.ts sourceKinds) with that read and the clicks the plugin's switch makes on
-//   its items, one pass per kind, as a profile switch makes them, or Use the plugin's (library.ts TAKE); and its Undo (itemsBack);
+//   its items, one pass per kind, as a profile switch makes them, or Use the plugin's (library.ts TAKE), or Put only one item (onlyReads);
+//   and its Undo (itemsBack);
 //   with the one-time move of a root skill an earlier build named otherwise (movedFrom, movedTicks: library.ts A PLUGIN, THE MOVE);
 // - what the Plugins page shows of them (itemsView: "Its items", and "has it" in each tool), from one look at the home that every
 //   plugin of a view shares (lookAtKinds), with why none of them is on in such a tool, which the run's report says too
@@ -125,23 +126,27 @@ const onThere = (looks: KindLooks, items: Linked[], tool: HarnessId) => items.fi
  * `letIn`; an item that comes On from Off is kept out of every other tool: clickOn); a box unticked keeps that tool out (`outOf`). Or a read alone: the page's Update (`click`, which brings back a name of its own he
  * deleted), the automatic check, and its install in a tool new here (`bring`, which counts as where the plugin is). Or Use the
  * plugin's (`take`, with `into` its one tool): a read of that one name, his taken in that tool (library.ts TAKE), and nothing else.
- * `into`, `outOf` and `read` name the tools its result reports on.
+ * Or Put only one item (`only`, a box ticked with `into` its one tool: a tool's line, Put only <item> here): that item let into that
+ * tool as a tick lets it (clickOn), with only the plugin's names Central Knot has no item of made beside it, kept out of every
+ * tool (onlyReads); its result is whether that item is there. `into`, `outOf` and `read` name the tools its result reports on.
  */
-export type ItemsAsk = { into: HarnessId[]; on?: true; letIn?: true; take?: Pick<YourName, 'kind' | 'key'> } | { outOf: HarnessId[]; off?: true } | { read: HarnessId[]; bring?: true; click?: true };
+export type ItemsAsk = { into: HarnessId[]; on?: true; letIn?: true; take?: Pick<YourName, 'kind' | 'key'>; only?: Pick<YourName, 'kind' | 'key'> }
+  | { outOf: HarnessId[]; off?: true } | { read: HarnessId[]; bring?: true; click?: true };
 
 /**
  * A plugin's switch on its items (pluginrecord.ts rows 5 and 10, Update, a tool new here), one kind at a time: the plugin's
  * read first where the ask has one, then each item linked to it after that read clicked (clickOn), taken only while it is still
  * linked (types.ts Change forPlugin). Answers one report per tool named, and the items' states before, for the Undo.
  */
-export async function runItems(context: ShareContext, tools: HarnessId[], entry: PluginEntry, ask: ItemsAsk, files: Files, op: Op): Promise<Ran & { back?: ItemState[] }> {
+export async function runItems(context: ShareContext, tools: HarnessId[], entry: PluginEntry, ask: ItemsAsk, files: ItemFiles, op: Op): Promise<Ran & { back?: ItemState[] }> {
   const before = await linkedItems(context, entry.id), named = 'into' in ask ? ask.into : 'outOf' in ask ? ask.outOf : ask.read;
-  const brought = 'into' in ask || ('read' in ask && ask.bring) ? named : [];
+  const brought = 'into' in ask || ('read' in ask && ask.bring) ? named : [], only = 'into' in ask ? ask.only : undefined;
   const recorded = (await recordedIds(context.home)).ids, plain = files.files && !('outOf' in ask) ? await readPlugin(files.files, entry, files.commitAt, recorded, [], brought) : [];
-  // His items of the same content put the plugin in each tool they are wanted in, as its own items do.
-  const alike = await alikeIn(context, plain), outOf = pluginOutOf(entry, tools, [...before, ...alike], brought);
+  // His items of the same content put the plugin in each tool they are wanted in, as its own items do. What Put only makes beside
+  // its item goes nowhere (onlyReads).
+  const alike = await alikeIn(context, plain), outOf = only ? itemTools(harnessIds) : pluginOutOf(entry, tools, [...before, ...alike], brought);
   // THE MOVE (library.ts A PLUGIN): the root skill is made where the earlier build's copy was.
-  const folder = files.files && basename(files.files.folder), moved = 'take' in ask ? undefined : movedFrom(before, plain, entry, folder);
+  const folder = files.files && basename(files.files.folder), moved = 'take' in ask || only ? undefined : movedFrom(before, plain, entry, folder);
   // Its Update's click alone brings back the version he took an item back from (library.ts TAKEN BACK).
   const update = 'read' in ask && ask.click ? { update: true as const } : {};
   const read = plain.map(each => ({ ...each, plugin: { ...each.plugin!, ...update, ...(moved && each.kind === 'skill' ? { on: moved.on, outOf: moved.except } : { outOf }) } }));
@@ -150,7 +155,8 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   // Use the plugin's reads its one name, as not read whole, so nothing else of the plugin changes.
   const taken = 'take' in ask && ask.take, bringsBack = ('into' in ask && ask.on) || ('read' in ask && ask.click);
   const one = (each: SourceRead<unknown>, key: string) => ({ ...each, whole: false, names: new Map([...each.names].filter(([name]) => name === key)), take: new Set([key]) });
-  const reads = taken ? read.filter(each => each.kind === taken.kind).map(each => one(each, taken.key)) : read.map(each => (bringsBack ? { ...each, bringBack: new Set(each.names.keys()) } : each));
+  const reads = taken ? read.filter(each => each.kind === taken.kind).map(each => one(each, taken.key))
+    : only ? await onlyReads(context, read, only) : read.map(each => (bringsBack ? { ...each, bringBack: new Set(each.names.keys()) } : each));
   const results: Passed[] = [];
   for (const kind of sourceKinds()) {
     const read = reads.find(each => each.kind === kind.kind.kind), passed = (result: PassResult) => results.push({ kind: kind.kind.kind, result });
@@ -160,7 +166,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     // A tool let in stays out of each item it has a copy of its own of (Central Knot never applied it there): never written over.
     const disk = 'into' in ask && ask.letIn ? (await lookFor(kind.kind, context, tools)).look.disk.byKey : undefined;
     const own = (item: LibraryItem) => (tool: HarnessId) => !!disk?.get(item.key)?.[tool] && item.applied[tool] === undefined;
-    const linked = 'read' in ask || taken ? [] : (await linkedItems(context, entry.id)).filter(each => each.kind === kind.kind.kind);
+    const linked = 'read' in ask || taken ? [] : (await linkedItems(context, entry.id)).filter(each => each.kind === kind.kind.kind && (!only || isOnly(only, each)));
     if (linked.length) passed(await kind.apply(context, tools, linked.map(({ item }) => clickOn(ask, item, own(item), entry.id)), { only: new Set() }));
     if (results.at(-1)?.result.stopped) break;
   }
@@ -182,6 +188,12 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const madeOut = (tool: HarnessId) => (item: LibraryItem, kind: ItemKind) => item.except.includes(tool) && made.has(`${kind}:${item.name}`);
   const outs = (tool: HarnessId) => outsIn(tool, lines, after, madeOut(tool), heldByShared(looks, tool));
   const why = (tool: HarnessId) => files.problem ?? `Nothing of ${entry.plugin} is on in ${toolNames[tool]}. ${notInWhy(tool, entry.plugin, outs(tool)).join(' ')}`;
+  // Put only: whether its one item is on in the tool (his of the same content counts, as for the box), and if not, why that item isn't.
+  const landed = (tool: HarnessId) => !!only && onThere(looks, [...after, ...alike].filter(each => isOnly(only, each)), tool) > 0;
+  const onlyWhy = (tool: HarnessId) => {
+    const mine = outs(tool).filter(out => isOnly(only!, { kind: out.kind, item: out }));
+    return mine.length ? notInWhy(tool, entry.plugin, mine).join(' ') : `${onlyName(read, only!)} isn’t on in ${toolNames[tool]}.`;
+  };
   // Where some are on and not all, why the others aren't, each named: what the report says after its count.
   const left = (tool: HarnessId) => (on(tool) > 0 && on(tool) < of(tool) && outs(tool).length ? notInWhy(tool, entry.plugin, outs(tool)).join(' ') : '');
   // A take that can't land says why, and nothing changed. What is on in each tool, and of how many, is counted as the box counts it
@@ -191,9 +203,38 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const on = (tool: HarnessId) => onThere(looks, [...after, ...(!('outOf' in ask) && entry.on && !entry.except.includes(tool) ? alike : [])], tool);
   const ticks = await movedTicks(context, entry, before, after, moved, folder);
   const done = named.map((tool): PluginDone => ({ ...op, tool, report: refused ? { tool, outcome: 'held', message: `${refused.name}: ${refused.held}`, runs: [], changed: false }
+    : only && !landed(tool) ? { tool, outcome: 'held', message: onlyWhy(tool), runs: [], changed: wroteIn(results, tool) }
     : reportIn(tool, ask, before, after, results, why(tool), !!files.problem, on(tool), of(tool), [left(tool), ticks].filter(Boolean).join(' ')) }));
   return { ...ran(done, results), ...(undo.length ? { back: undo } : {}) };
 }
+/** Whether a linked item is Put only's one item (ItemsAsk `only`), by its kind and key. */
+const isOnly = (only: Pick<YourName, 'kind' | 'key'>, { kind, item }: { kind: ItemKind; item: Pick<LibraryItem, 'key'> }) => kind === only.kind && item.key === only.key;
+/** Put only's item by its name in the plugin's read, as its result names it. */
+const onlyName = (reads: SourceRead<unknown>[], only: Pick<YourName, 'kind' | 'key'>) => {
+  const there = reads.find(read => read.kind === only.kind)?.names.get(only.key);
+  return there && 'name' in there ? there.name : only.key;
+};
+
+/**
+ * Put only's read (ItemsAsk `only`), each kind's read cut down to: its one item, brought back if he deleted it; and each other name
+ * Central Knot has no item of at all, deleted or not, made where it arrives kept out of every tool (runItems' `outOf`). No kind is
+ * read whole. So no other item of the plugin is updated, dropped, linked again or brought back, and nothing but its one item is written.
+ */
+async function onlyReads(context: ShareContext, reads: SourceRead<unknown>[], only: Pick<YourName, 'kind' | 'key'>): Promise<SourceRead<unknown>[]> {
+  return Promise.all(reads.map(async read => {
+    const items = (await sourceKinds().find(each => each.kind.kind === read.kind)!.kind.open(context)).library.items, mine = read.kind === only.kind ? only.key : undefined;
+    return { ...read, whole: false, names: new Map([...read.names].filter(([key]) => key === mine || !items[key])), ...(mine ? { bringBack: new Set([mine]) } : {}) };
+  }));
+}
+
+/**
+ * Whether a plugin's files as read (`files`) hold one item, readable, by the keys its read gives (readPlugin): what Put only checks
+ * before anything is written (marketplaces.ts turn).
+ */
+export async function holdsItem(files: PluginFiles, plugin: string, item: Pick<YourName, 'kind' | 'key'>): Promise<boolean> {
+  return (await pluginItems(files, files.folder, plugin, 'marketplace'))[item.kind].items.some(each => each.key === item.key && !('unreadable' in each));
+}
+
 /**
  * THE MOVE (library.ts A PLUGIN): the one skill linked to the plugin, under a name an earlier build gave its root skill (`folder`:
  * the folder the plugin is read from), where the whole read's one skill is that root skill under the plugin's name; else none.
@@ -220,7 +261,7 @@ async function movedTicks(context: ShareContext, entry: PluginEntry, before: Lin
 }
 type Op = Pick<PluginOp, 'source' | 'marketName' | 'plugin' | 'action'>;
 /** A plugin's files as its marketplace's copy gives them now (none: not listed, or unreadable, `problem` says why), and when that copy was read. */
-type Files = { files?: PluginFiles; commitAt: string; problem?: string };
+export type ItemFiles = { files?: PluginFiles; commitAt: string; problem?: string };
 /** What a run on a plugin's items answers: each tool's report, why it stopped, and each kind's notices for its page. */
 type Ran = { done: PluginDone[]; stopped?: string; notices: { kind: ItemKind; notices: SyncNotice[] }[] };
 type Passed = { kind: ItemKind; result: PassResult };

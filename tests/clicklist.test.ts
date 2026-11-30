@@ -110,6 +110,13 @@ const findById = (node: any, id: string): any => {
   for (const child of node.children ?? []) { const hit = findById(child, id); if (hit) return hit; }
   return undefined;
 };
+/** The first element under `node` with the class `name`. */
+const byClass = (node: any, name: string): any => {
+  if (!node || typeof node !== 'object') return undefined;
+  if (String(node.className ?? '').split(/\s+/).includes(name)) return node;
+  for (const child of node.children ?? []) { const hit = byClass(child, name); if (hit) return hit; }
+  return undefined;
+};
 const textOf = (node: any): string => (typeof node === 'string' ? node : (node?.children ?? []).map(textOf).join(''));
 const announcement = element();
 const isHidden = (node: any): boolean => !!node?.classList?.contains('visually-hidden') || String(node?.className ?? '').split(/\s+/).includes('visually-hidden');
@@ -129,7 +136,7 @@ const { settingsPage } = await import('../src/settingspage.ts');
 const { acting, announce, applyByKind, applyClick, askFlash, busy, closeResult, deleteProfileDef, drawPage, flashRequests, lastResult, leaveResults, pinnedRows, profileEndedLine, profilesBefore, saveProfileDef, selectOff, switchToProfile, whyKindReadOnly, whyReadOnly,
   addTakenOut, loadHome, problemKey, queueClick, readAgain, restoreEvent, setHome, setRenderer, showPage, syncNow, tell, undoAdded, state: app } = await import('../src/app.ts');
 const { repo, repoPage } = await import('../src/repopage.ts');
-const { addMarketplace, applyPluginOps, clickOn, closeRun, forgetMarketplace, lastLines, lineBox, market, pluginBusy, resetMarket, resultOn, runReloads, sessionOffId, shownPlugins, turnFromLine, turnPlugin, undoLabel, undoLast, undoOps, usePlugins, viewCurrent } = await import('../src/pluginstate.ts');
+const { addMarketplace, applyPluginOps, clickOn, closeRun, forgetMarketplace, lastLines, lineBox, lineBusy, market, pluginBusy, resetMarket, resultOn, runReloads, sessionOffId, shownPlugins, turnFromLine, turnPlugin, undoLabel, undoLast, undoOps, usePlugins, viewCurrent } = await import('../src/pluginstate.ts');
 const { clickList, drop, endRun, takeBack, wantedOn } = await import('../src/clicklist.ts');
 const { pin, rowId } = await import('../src/itemrow.ts');
 const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
@@ -3289,7 +3296,10 @@ test('Before a click, a row’s switch says on hover the profile in use it would
   assert.deepEqual([notes.attrs['aria-label'], notes.attrs['aria-description']], [notes.attrs.title.replace(/ Everyday stays.*$/, ''), 'Everyday stays saved but stops being the profile in use.'], 'focused, its name stays; what it ends is its description');
   assert.match(hover('standup'), / Everyday stays saved but stops being the profile in use\.$/, 'its On ends Everyday');
   findById(libraryTable(), 'open-skills-notes').onclick({ stopPropagation() {} });
-  assert.equal(textOf(findById(libraryTable(), 'profile-ends-skills-notes')), 'If off, only this item changes: Everyday stays saved but stops being the profile in use.');
+  const ends = findById(libraryTable(), 'profile-ends-skills-notes');
+  assert.deepEqual([textOf(ends), ends.attrs.title], ['If off, would leave Everyday.',
+    'If off, only this item changes: Everyday stays saved but stops being the profile in use. Undo, or switching to it again, puts it back in use.'], 'short on the row’s last line, the whole forecast on hover');
+  assert.ok(findById(byClass(libraryTable(), 'details-danger'), 'profile-ends-skills-notes'), 'beside Delete…');
   flip('notes', false);
   await settled();
   assert.equal(findById(libraryTable(), 'profile-ends-skills-notes'), undefined, 'its own click out, its head says nothing');
@@ -5023,3 +5033,75 @@ test('Undo of an Add on Plugin marketplaces focuses padd even when the stale DOM
 });
 
 
+
+/** A line's click world on the Library: CSS.escape for its result's key, and main's turn recorded with every argument. */
+function lineWorld(t: TestContext) {
+  start();
+  app.page = 'library';
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  t.after(() => { (globalThis as Record<string, unknown>).CSS = prevCss; });
+  const sent: unknown[][] = [], home = app.home;
+  t.mock.method(api, 'turnPlugin', (...args: unknown[]) => { sent.push(args); return new Promise<PluginTurnResult>(done => main.answers.push(done)); });
+  t.mock.method(api, 'refresh', async () => home);
+  const onScreen = t.mock.method(document, 'querySelector', () => null);
+  return { sent, onScreen };
+}
+const step = (tool: HarnessId, action: 'remove' | 'install-items', outcome: 'uninstalled' | 'installed' | 'held', message: string) =>
+  ({ source: '/market', marketName: 'team', plugin: 'alpha', tool, action, report: { tool, outcome, changed: outcome !== 'held', message, runs: [] } });
+const alphaEntry = { id: 'e1', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: [] as HarnessId[] };
+
+test('Uninstall… on a tool’s line: main gets that tool’s uninstall; the line says it waits and runs from that tool; the result names the tool, and its Undo reinstalls with the turn’s own steps', async t => {
+  const { sent, onScreen } = lineWorld(t);
+  onScreen.mock.mockImplementation(() => element());
+  const undone: unknown[][] = [];
+  t.mock.method(api, 'undoPluginTurn', async (...args: unknown[]) => { undone.push(args); return { done: [] }; });
+  const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, act: 'uninstall' as const, item: { kind: 'skill' as const, name: 'triage' }, page: 'library' as const };
+  turnFromLine(aim);
+  await settled();
+  assert.equal(lineBusy('alpha', 'team', 'claude-cli'), 'Uninstalling alpha from Claude Code…');
+  assert.deepEqual(sent[0]!.slice(0, 4), ['/market', 'alpha', 'uninstall', 'claude-cli']);
+  const back = [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, action: 'install' as const }];
+  await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: alphaEntry, back });
+  const said = resultOn('claude-cli', { kind: 'skill', name: 'triage' });
+  assert.equal(said?.words, 'Uninstalled alpha from Claude Code.');
+  said!.undo!();
+  await settled();
+  assert.deepEqual(undone[0]!.slice(1, 4), ['alpha', alphaEntry, back]);
+});
+
+test('Uninstall… whose turn gives nothing to put back (the plugin can’t be installed again): no Undo, though the record changed; with the row gone, the result is the Library header’s, and with an Undo its header Undo', async t => {
+  const { onScreen } = lineWorld(t);
+  const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, act: 'uninstall' as const, item: { kind: 'skill' as const, name: 'triage' }, page: 'library' as const };
+  onScreen.mock.mockImplementation(() => element());
+  turnFromLine(aim);
+  await settled();
+  await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: { ...alphaEntry, except: ['copilot-cli'] }, back: [] });
+  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' })?.undo, undefined, 'no record-only Undo for an uninstall');
+  // Claude Code’s copy was the only one: its row goes, so the result and its Undo are the Library header’s.
+  onScreen.mock.mockImplementation(() => null);
+  turnFromLine(aim);
+  await settled();
+  await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: alphaEntry, back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install' }] });
+  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.id], ['library', 'Uninstalled alpha from Claude Code.', 'outcome-undo']);
+});
+
+test('Put only <item> here on Pi’s line: main gets Pi’s box ticked with that item alone, and the result names the item put there; the whole plugin’s placement keeps its own words', async t => {
+  const { sent } = lineWorld(t);
+  const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'pi-cli' as HarnessId, act: 'place' as const, item: { kind: 'skill' as const, name: 'triage' }, page: 'library' as const };
+  turnFromLine({ ...aim, only: { kind: 'skill', key: 'triage' } });
+  await settled();
+  assert.equal(lineBusy('alpha', 'team', 'pi-cli'), 'Putting triage in Pi…');
+  assert.deepEqual(sent[0]!.slice(2), ['let-in', 'pi-cli', '/home', { kind: 'skill', key: 'triage' }]);
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 items is on in Pi.')], before: alphaEntry, back: [] });
+  assert.equal(app.outcome?.text, 'Put triage in Pi.');
+  turnFromLine(aim);
+  await settled();
+  assert.deepEqual(sent[1]!.slice(2), ['let-in', 'pi-cli', '/home', undefined]);
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '3 of its 3 items are on in Pi.')], before: alphaEntry, back: [] });
+  assert.equal(app.outcome?.text, 'Placed alpha: 3 of its 3 items are on in Pi.');
+  turnFromLine({ ...aim, only: { kind: 'skill', key: 'triage' } });
+  await settled();
+  await main.answer({ done: [step('pi-cli', 'install-items', 'held', 'triage: Pi has a skill of its own by that name.')], before: alphaEntry, back: [] });
+  assert.equal(app.outcome?.text, 'Not put in Pi: triage: Pi has a skill of its own by that name.');
+});
