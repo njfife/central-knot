@@ -8355,7 +8355,8 @@ async function openCodeFlow() {
   await p.click('#nav-plugins');
   await p.click('[id^="popen-"][id$="-issue-tracker"]');
   for (let tries = 0; tries < 40 && !(await p.exists('.plugin-items-section')); tries++) await wait(100);
-  same('a plugin’s five tool boxes sit 3 + 2 at 1316 with the sidebar open, where four would fit but not five', await toolBoxRows(p, [1316, 819]), [3, 2]);
+  same('a plugin’s five tool boxes sit in one row at 1316 with the sidebar open, and wrap 3 + 2 at 1100 where five no longer fit',
+    [await toolBoxRows(p, [1316, 819]), await toolBoxRows(p, [1100, 819])], [[5], [3, 2]]);
   await fitsAtMinimum(p, 'a plugin’s page with five tools');
   await pictures(p, 'opencode-five-plugin-page');
   same('no page errors, OpenCode in the Practice copy', p.pageErrors, []);
@@ -8409,7 +8410,7 @@ async function pluginRowsFitFlow() {
     5: [['Claude Code', 'Claude'], ['Copilot CLI', 'Copilot'], ['Codex', 'Codex'], ['Pi', 'Pi'], ['OpenCode', 'OpenCode']],
     6: [['Claude Code', 'Claude'], ['Copilot CLI', 'Copilot'], ['Codex', 'Codex'], ['Pi', 'Pi'], ['OpenCode', 'OpenCode'], ['Antigravity', 'Antigravity']],
   };
-  const EVERY_CARD_BASE = 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. Open a row for one tool.';
+  const EVERY_CARD_BASE = 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. Click a tool’s box for one tool.';
   const everyCard = tools => `${EVERY_CARD_BASE} Columns: ${tools.map(([full]) => full).join(', ')}.`;
   const readHeaders = () => a.run(`(() => {
     const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
@@ -11512,7 +11513,7 @@ async function pluginSwitchFlow() {
   const copy = join(home, '.claude/plugins/cache/ck-test-market/issue-tracker/2.0.0'), triage = join(market, 'plugins/issue-tracker/skills/triage/SKILL.md');
   // Claude Code's stand-in does to its files what its own commands do (measured on 2.1.332): disable and enable write enabledPlugins;
   // uninstall deletes the plugin's saved options (pluginConfigs) and its enabledPlugins entry, and its data folder unless --keep-data.
-  const settingsEdit = change => `const fs = require('fs'), f = process.env.HOME + '/.claude/settings.json', id = 'issue-tracker@ck-test-market', now = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}; ${change} fs.writeFileSync(f, JSON.stringify(now))`;
+  const settingsEdit = (change, id = 'issue-tracker@ck-test-market') => `const fs = require('fs'), f = process.env.HOME + '/.claude/settings.json', id = '${id}', now = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}; ${change} fs.writeFileSync(f, JSON.stringify(now))`;
   mkdirSync(join(tools, '.local/bin'), { recursive: true });
   writeFileSync(join(tools, '.local/bin/claude'), `#!/bin/sh
 [ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0
@@ -11524,6 +11525,10 @@ case "$*" in
     "${process.execPath}" -e "${settingsEdit('delete now.pluginConfigs?.[id]; delete now.enabledPlugins?.[id];')}" ;;
   "plugin disable issue-tracker@ck-test-market --scope user") "${process.execPath}" -e "${settingsEdit('now.enabledPlugins = { ...now.enabledPlugins, [id]: false };')}" ;;
   "plugin enable issue-tracker@ck-test-market --scope user") "${process.execPath}" -e "${settingsEdit('now.enabledPlugins = { ...now.enabledPlugins, [id]: true };')}" ;;
+  "plugin disable starter-skills@ck-test-market --scope user") "${process.execPath}" -e "${settingsEdit('now.enabledPlugins = { ...now.enabledPlugins, [id]: false };', 'starter-skills@ck-test-market')}" ;;
+  "plugin enable starter-skills@ck-test-market --scope user") "${process.execPath}" -e "${settingsEdit('now.enabledPlugins = { ...now.enabledPlugins, [id]: true };', 'starter-skills@ck-test-market')}" ;;
+  "plugin disable release-helper@ck-test-market --scope user") "${process.execPath}" -e "${settingsEdit('now.enabledPlugins = { ...now.enabledPlugins, [id]: false };', 'release-helper@ck-test-market')}" ;;
+  "plugin enable release-helper@ck-test-market --scope user") "${process.execPath}" -e "${settingsEdit('now.enabledPlugins = { ...now.enabledPlugins, [id]: true };', 'release-helper@ck-test-market')}" ;;
   "plugin install starter-skills@ck-test-market --scope user") [ -f "$HOME/slow" ] && sleep 3; "${process.execPath}" -e "const fs = require('fs'), file = '$HOME/.claude/plugins/installed_plugins.json', now = JSON.parse(fs.readFileSync(file, 'utf8')); now.plugins['starter-skills@ck-test-market'] = [{ scope: 'user', installPath: '${market}', version: '1.0.0' }]; fs.writeFileSync(file, JSON.stringify(now))" ;;
   *) exit 9 ;;
 esac
@@ -11548,7 +11553,7 @@ esac
     return [every?.innerText.trim(), every?.getAttribute('aria-label'), !!head.querySelector('.hint-long, .hint-short, .plugin-hint'), tools];
   })()`), ['Every tool', 'Every tool', false, [[true, 'Claude', 'Claude Code', 'Claude Code'], [true, 'Pi', 'Pi', 'Pi']]]);
   if (await a.exists('#plugin-switch-info')) {
-    await checkCard(a, 'plugin-switch-info', 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. Open a row for one tool. Columns: Claude Code, Pi.',
+    await checkCard(a, 'plugin-switch-info', 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. Click a tool’s box for one tool. Columns: Claude Code, Pi.',
       'Plugin marketplaces’ Every tool (?) card explains On, Off, stripes, Add, choosing one tool and column order');
   } else check('Plugin marketplaces’ Every tool (?) info mark exists', false);
   const marks = (plugin = 'issue-tracker') => a.run(`[...document.querySelectorAll('[data-plugin="${plugin}"] .cell-button')].map(cell => cell.dataset.state)`);
@@ -12005,6 +12010,74 @@ esac
   same('Off leaves his name+path block byte for byte and adds a name-only rule', readFileSync(codexConfig, 'utf8'), `${codexBoth}\n[[skills.config]]\nname = "document-tools:pdf-reader"\nenabled = false\n`);
   await flipSkill(pdfSwitch, 'true');
   same('On removes only the added rule, restoring his file byte for byte', readFileSync(codexConfig, 'utf8'), codexBoth);
+
+  // Marketplaces direct tool cell click (A2a): clicking #pcell-* toggles that single tool without opening the plugin page, and Undo reverses it.
+  await a.click('#plugin-back');
+  for (let tries = 0; tries < 50 && !(await a.exists('#pcell-0-starter-skills-pi-cli')); tries++) await wait(100);
+  same('list tool cell for starter-skills in Pi is an interactive checkbox button preserving data-state=missing',
+    await a.run(`(() => { const el = document.querySelector('#pcell-0-starter-skills-pi-cli'); return [el?.tagName, el?.getAttribute('role'), el?.getAttribute('aria-checked'), el?.dataset.state]; })()`),
+    ['BUTTON', 'checkbox', 'false', 'missing']);
+  await a.click('#pcell-0-starter-skills-pi-cli');
+  await done();
+  same('clicking #pcell-* keeps the list open, puts its items in Pi, and leaves Claude Code kept-off',
+    [await a.exists('#plugin-back'),
+      await a.run(`document.querySelector('#pcell-0-starter-skills-pi-cli')?.dataset.state`),
+      await a.run(`document.querySelector('#pcell-0-starter-skills-claude-cli')?.dataset.state`),
+      existsSync(join(home, '.pi/agent/skills/hello/SKILL.md')),
+      await a.exists('#plugins-undo')],
+    [false, 'items', 'kept-off', true, true]);
+  await a.click('#plugins-undo');
+  await done();
+  same('Undo restores the single tool toggled from #pcell-*',
+    [await a.run(`document.querySelector('#pcell-0-starter-skills-pi-cli')?.dataset.state`), existsSync(join(home, '.pi/agent/skills/hello/SKILL.md'))],
+    ['missing', false]);
+
+  // Marketplaces Select bulk mode (A2b): #plugins-select stays visible at narrow width, Shift-range and Select all work,
+  // #pcell-* disables while selecting, Turn off produces one combined result, and one Undo reverses every plugin in the batch.
+  await sizeTo(a, 860, 560);
+  same('#plugins-select stays visible at 860×560 when .toolbar-title-only hides',
+    await a.run(`(() => { const el = document.getElementById('plugins-select'); return !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }); })()`), true);
+  await fullSize(a);
+  const beforeBulkSwitches = [await switchIs('#pswitch-0-release-helper'), await switchIs('#pswitch-0-issue-tracker'), await switchIs('#pswitch-0-starter-skills')];
+  await a.click('#plugins-select');
+  same('Select opens #plugins-select-bar, puts #plugins-tick-all in the sticky header, and disables #pcell-* boxes',
+    [await a.exists('#plugins-select-bar'), await a.exists('.plugin-table .ov-head #plugins-tick-all'),
+      await a.run(`document.querySelector('#pcell-0-starter-skills-pi-cli')?.disabled`),
+      await a.run(`document.getElementById('plugins-select-on')?.disabled`),
+      await a.run(`document.getElementById('plugins-select-off')?.disabled`)],
+    [true, true, true, true, true]);
+  await a.click('#plugins-tick-all');
+  check('#plugins-tick-all ticks every visible eligible plugin',
+    await a.run(`document.getElementById('plugins-tick-all')?.getAttribute('aria-checked') === 'true' && document.querySelectorAll('.plugin-row.row-ticked').length >= 3`),
+    await a.text('#plugins-select-bar'));
+  await a.click('#plugins-tick-all');
+  const visibleOrder = await a.run(`[...document.querySelectorAll('.plugin-row:has(.row-tick:not(:disabled))')].map(el => el.dataset.plugin)`);
+  await a.click(`#ptick-0-${visibleOrder[0]}`);
+  await a.run(`document.getElementById(${JSON.stringify(`ptick-0-${visibleOrder[2]}`)}).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))`);
+  same('Shift-clicking from the first to third visible eligible row selects all three rows in the run',
+    await a.run(`[...document.querySelectorAll('.plugin-row.row-ticked')].map(el => el.dataset.plugin)`),
+    visibleOrder.slice(0, 3));
+  // Clear selection, then pick release-helper, issue-tracker, and starter-skills for one bulk Turn off + one Undo.
+  if (await a.run(`document.getElementById('plugins-tick-all')?.getAttribute('aria-checked') !== 'true'`)) await a.click('#plugins-tick-all');
+  await a.click('#plugins-tick-all');
+  for (const name of ['release-helper', 'issue-tracker', 'starter-skills']) await a.click(`#ptick-0-${name}`);
+  await a.click('#plugins-select-off');
+  await done();
+  const bulkOffSaid = await a.text('#plugins-result .toolbar-result-text') ?? '';
+  check('bulk Turn off exits Select, turns all three off in one combined result, and offers one Undo',
+    !(await a.exists('#plugins-select-bar'))
+    && /release-helper/.test(bulkOffSaid) && /issue-tracker/.test(bulkOffSaid) && /starter-skills/.test(bulkOffSaid)
+    && await a.exists('#plugins-undo'),
+    bulkOffSaid);
+  same('bulk Turn off switched all three plugins Off',
+    [await switchIs('#pswitch-0-release-helper'), await switchIs('#pswitch-0-issue-tracker'), await switchIs('#pswitch-0-starter-skills')],
+    ['false', 'false', 'false']);
+  await a.click('#plugins-undo');
+  await done();
+  same('one Undo reverses all three plugins from the bulk Turn off back to their prior switch states',
+    [await switchIs('#pswitch-0-release-helper'), await switchIs('#pswitch-0-issue-tracker'), await switchIs('#pswitch-0-starter-skills')],
+    beforeBulkSwitches);
+
   same('no page errors, a plugin’s switch', a.pageErrors, []);
   await a.quit();
   await toolPluginsTabCases();
@@ -28548,7 +28621,7 @@ async function pluginPageSaysLessFlow() {
   same('Your tools has an infoMark whose card explains ticking and unticking without Cowork when Claude desktop is absent',
     [await a.exists('#plugin-cowork-note'), await openCard('plugin-tools-info')],
     [false, [true, 'Tick to turn the plugin or its items on in that tool. Untick to turn them off.']]);
-  for (const [width, height, stripHidden] of [[...SMALLEST, true], [1316, 819, false]]) {
+  for (const [width, height, stripHidden] of [[...SMALLEST, true], [1316, 819, true]]) {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     await a.click('#plugin-tools-info');
@@ -28594,6 +28667,9 @@ async function pluginPageSaysLessFlow() {
   await until(() => a.exists('#popen-0-plain-kit'));
   same('returning to the marketplace list at 860 restores the marketplace strip',
     await a.run(`(() => { const strip = document.querySelector('.market-list'); return !!strip && getComputedStyle(strip).display !== 'none' && strip.getBoundingClientRect().height > 0; })()`), true);
+  await sizeTo(a, 1316, 819);
+  same('returning to the marketplace list at 1316 restores the marketplace pane',
+    await a.run(`(() => { const strip = document.querySelector('.market-list'); return !!strip && getComputedStyle(strip).display !== 'none' && strip.getBoundingClientRect().width > 0; })()`), true);
   await openPluginPage('plain-kit');
   await fullSize(a);
 
@@ -28616,6 +28692,36 @@ async function pluginPageSaysLessFlow() {
       };
     })()`),
     { quiet: true, flush: true, tall: true, underlined: true });
+
+  // A1a: Uninstall… confirmation sits full-width below .plugin-tool-rows inside section.plugin-panel, keeping every tool's grid
+  // position intact; Cancel receives focus and scrolls into view at 860×528, and Escape returns focus to Uninstall….
+  await sizeTo(a, ...SMALLEST);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  const beforeGrid = await a.run(`[...document.querySelectorAll('.plugin-tool-rows > .plugin-tool')].map(el => { const r = el.getBoundingClientRect(); return [el.dataset.tool, Math.round(r.left), Math.round(r.top)]; })`);
+  await a.click('#puninstall-0-plain-kit-claude-cli');
+  const askState = await a.run(`(() => {
+    const panel = document.querySelector('section.plugin-panel');
+    const rows = panel.querySelector(':scope > .plugin-tool-rows');
+    const ask = panel.querySelector(':scope > .uninstall-ask');
+    const cancel = document.getElementById('puninstall-0-plain-kit-claude-cli-cancel');
+    const scroll = document.getElementById('plugins-scroll').getBoundingClientRect();
+    const cr = cancel?.getBoundingClientRect();
+    const afterGrid = [...rows.querySelectorAll(':scope > .plugin-tool')].map(el => { const r = el.getBoundingClientRect(); return [el.dataset.tool, Math.round(r.left), Math.round(r.top)]; });
+    return {
+      afterRows: !!ask && rows.nextElementSibling === ask && !rows.querySelector('.uninstall-ask'),
+      fullWidth: !!ask && Math.abs(ask.getBoundingClientRect().width - rows.getBoundingClientRect().width) <= 2,
+      focused: document.activeElement?.id === 'puninstall-0-plain-kit-claude-cli-cancel',
+      inView: !!cr && cr.top >= scroll.top - 1 && cr.bottom <= scroll.bottom + 1,
+      afterGrid,
+    };
+  })()`);
+  same('at 860×528 Uninstall… places .uninstall-ask full-width after .plugin-tool-rows without shifting tools, focuses Cancel in view',
+    askState, { afterRows: true, fullWidth: true, focused: true, inView: true, afterGrid: beforeGrid });
+  await sendKey('Escape', 'Escape', 27);
+  same('Escape dismisses .uninstall-ask and restores focus to Uninstall…',
+    [await a.exists('.uninstall-ask'), await a.run(`document.activeElement?.id`)],
+    [false, 'puninstall-0-plain-kit-claude-cli']);
+  await fullSize(a);
 
   // 5. Folds on plain-kit (plain outcomes only): Readme closed and In each tool closed at open without limits; keyboard opens/closes both; state survives redraws.
   same('on a plain plugin, both In each tool (plain heading) and Readme start folded closed',
@@ -28777,13 +28883,25 @@ async function pluginPageSaysLessFlow() {
     [['Can’t be turned off here', 'Claude Code has its copy from the Anthropic Directory: update or uninstall it in Claude Code (/plugin).'],
       [true, 'Claude Code has its copy from the Anthropic Directory: update or uninstall it in Claude Code (/plugin).']]);
 
-  // Instructions-only plugin: concise advice with no jump to Instructions; file opens right here.
+  // Instructions-only plugin: disabled switch and quiet cells on the list; concise advice without live install controls on detail; file opens right here.
+  await a.click('#plugin-back');
+  await until(() => a.exists('#pswitch-0-only-notes'));
+  same('on the list, an uninstalled instructions-only plugin disables its switch and keeps tool cells non-interactive',
+    await a.run(`(() => {
+      const sw = document.getElementById('pswitch-0-only-notes');
+      const cell = document.getElementById('pcell-0-only-notes-pi-cli');
+      return [sw?.disabled, /No tool reads these files by itself/.test(sw?.getAttribute('aria-label') ?? ''), cell?.tagName, cell?.getAttribute('role')];
+    })()`),
+    [true, true, 'SPAN', 'img']);
   await openPluginPage('only-notes');
-  same('instructions-only plugin keeps the plain advice with no link or button to Instructions',
+  await until(() => a.exists('#pfile-0-CLAUDE-md'));
+  same('instructions-only plugin keeps the plain advice with no link or button to Instructions and omits live install controls',
     [await a.text('#plugin-only-instructions'),
       await a.exists('#plugin-only-instructions button, #plugin-only-instructions a'),
-      await a.exists('#plugin-only-instructions-open')],
-    ['No tool reads these files by itself: copy the text into your own instructions.', false, false]);
+      await a.exists('#plugin-only-instructions-open'),
+      await a.exists('#pswitch-page-0-only-notes'),
+      await a.exists('.plugin-tool-rows')],
+    ['No tool reads these files by itself: copy the text into your own instructions.', false, false, false, false]);
   await a.click('#pfile-0-CLAUDE-md');
   check('its instruction file opens right here on the plugin page', (await a.text('.plugin-file') ?? '').includes('Copy these conventions into your own instructions.'), await a.text('.plugin-page'));
 
