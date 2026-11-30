@@ -14,6 +14,7 @@ export interface FakeNode {
   scrollTop: number;
   tabIndex?: number;
   rect: { top: number; bottom: number; height: number };
+  id: string;
   childElementCount: number;
   textContent: string;
   setAttribute: (key: string, value: string) => void;
@@ -87,6 +88,12 @@ export const makeElement = (tag = 'div'): FakeNode => {
     focused: 0,
     scrollTop: 0,
     rect: { top: 0, bottom: 0, height: 0 },
+    get id() {
+      return node.attrs.id ?? '';
+    },
+    set id(value: string) {
+      node.attrs.id = value;
+    },
     get childElementCount() {
       return node.children.filter(child => typeof child === 'object' && child !== null).length;
     },

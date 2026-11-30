@@ -14588,10 +14588,19 @@ process.stdin.on('data', chunk => {
   /** The page as drawn: the tools' columns, and each row's name, plugin and cells' words (a mark and a Copy's label aside). */
   /** A cell's words, as the page's own expression: its text, a kept answer's and its time (a mark and a Copy's label aside). */
   const cellWords = `cell => [...(cell?.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join('')`;
+  const ROW = `row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(${cellWords})]`;
   const page = async () => {
     const tools = await a.all('.signin-head', 'e.dataset.tool');
-    const rows = await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(${cellWords})])`);
+    const rows = await a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].map(${ROW})`);
     return { tools, rows };
+  };
+  /** The rows drawn as page() reads them, a list for each of the table's bodies that holds any: the servers, then (Local servers open) the local ones. */
+  const groups = () => a.run(`[...document.querySelectorAll('.signin-table tbody')].map(body => [...body.querySelectorAll('tr[data-row]')].map(${ROW})).filter(rows => rows.length)`);
+  /** Local servers opened or closed as a press on its summary does, once the page shows it so. */
+  const foldLocal = async open => {
+    if (!!(await a.exists('#signin-local-rows')) === open) return;
+    await a.click('#signin-local-toggle');
+    await until(async () => (await a.exists('#signin-local-rows')) === open, `Local servers ${open ? 'opened' : 'closed'}`);
   };
   /** A row by its name, and a plugin's by its name and the plugin's: "issues (tracker)". */
   const rowName = ([name, plugin]) => `${name}${plugin ? ` (${plugin.replace('from ', '')})` : ''}`;
@@ -14659,6 +14668,17 @@ process.stdin.on('data', chunk => {
     }
     await fullSize(a);
   };
+  /** A state's pictures with --shots: 1316×822 dark with the sidebar open, and 860 light with it open and as a rail; `at` scrolled to the top where named. */
+  const stateShots = async (name, at) => {
+    if (!shots) return;
+    for (const [[width, height], theme, rail] of [[[1316, 822], 'dark', false], [SMALLEST, 'light', false], [SMALLEST, 'light', true]]) {
+      await sizeTo(a, width, height); await shape(rail);
+      if (at) await a.run(`document.querySelector(${JSON.stringify(at)}).scrollIntoView({ block: 'start' })`);
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300);
+      await a.shot(`mcp-signin-m7-${name}-${width}-${rail ? 'rail' : 'open'}-${theme}`);
+    }
+    await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); await fullSize(a);
+  };
   /** A picture of one state in the owner's window, 1316×819 with the sidebar open. */
   const owners = async name => { await sizeTo(a, 1316, 819); await shape(false); await shoot(name); await fullSize(a); };
   /**
@@ -14686,7 +14706,10 @@ process.stdin.on('data', chunk => {
   await wait(500);
   same('opening the page runs no tool and starts no server', [started().length, existsSync(marker)], [before, false]);
   const opened = await page();
-  same('fourteen servers by six tools', [opened.rows.length, opened.tools], [14, ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']]);
+  same('fourteen servers by six tools: eleven drawn, the three that run on this computer folded under Local servers, closed',
+    [opened.rows.length, opened.tools, await a.text('#signin-local-toggle'), await a.exists('#signin-local-rows')], [11, ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], 'Local servers (3)', false]);
+  await foldLocal(true);
+  same('… opened, all fourteen', (await page()).rows.length, 14);
   same('every cell with a server says Not checked, a session-only tool’s a mark; a tool without the server is blank',
     ['plain', 'github'].map(name => opened.rows.find(row => rowName(row) === name)), [['plain', '', 'Not checked', '•', 'Not checked', 'Not checked', 'Not checked', '•'], ['github', '', '', '•', '', '', '', '']]);
   const hover = async (tool, name) => a.run(`document.getElementById(${JSON.stringify(await cellId(tool, name))}).title`);
@@ -14706,13 +14729,31 @@ process.stdin.on('data', chunk => {
   same('what a check does is behind a (?) right beside Check all, not a sentence on the page', await a.run(`(() => {
     const button = document.querySelector('#signin-check-all').getBoundingClientRect(), mark = document.querySelector('#signin-line-mark')?.getBoundingClientRect();
     return [!!document.querySelector('#signin-line'), !!mark && mark.left >= button.right && mark.left - button.right <= 8 && Math.abs(mark.top + mark.bottom - button.top - button.bottom) <= 4]; })()`), [false, true]);
-  same('Local under a server that runs on this computer, by its transport alone: not under a remote one, nor one whose transport isn’t known; its card on the first',
-    [await a.all('.signin-local', '[e.closest("tr").querySelector(".signin-server").textContent, e.firstChild.textContent]'), await a.all('.signin-name .info-mark', 'e.closest("tr").querySelector(".signin-server").textContent'), await a.exists(`tr[data-row="${await rowIdOf('broken (tracker)')}"] .signin-local`)],
-    [[['notes', 'Local'], ['search', 'Local'], ['tickets', 'Local']], ['notes'], false]);
+  same('Local under a server that runs on this computer, by its transport alone: not under a remote one, nor one whose transport isn’t known; its card on Local servers’ own (?)',
+    [await a.all('.signin-local', '[e.closest("tr").querySelector(".signin-server").textContent, e.firstChild.textContent]'), await a.all('.signin-name .info-mark', 'e.closest("tr").querySelector(".signin-server").textContent'), await a.exists(`tr[data-row="${await rowIdOf('broken (tracker)')}"] .signin-local`), await a.exists('.signin-local-head > #signin-local-fold + .info-wrap > #signin-local-mark')],
+    [[['notes', 'Local'], ['search', 'Local'], ['tickets', 'Local']], [], false, true]);
   same('each session-only column has its own (?) with its instruction and what • and blank stand for',
     [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
     [['copilot-cli', 'antigravity-cli'], 'Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
   same('Local’s card says where the server runs and nothing more', await card('signin-local-mark', 'local-card'), 'Runs on this computer.');
+  // Local servers opens and closes from the keyboard as from the pointer (Space, Enter on its summary), the focus kept on it.
+  const key = async (name, code, keyCode, text) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text } : {}) }); await a.settle(); };
+  await a.run(`document.getElementById('signin-local-toggle').focus()`);
+  await key(' ', 'Space', 32, ' ');
+  const afterSpace = [await a.exists('#signin-local-rows'), await a.run(`document.activeElement?.id`)];
+  await key('Enter', 'Enter', 13, '\r');
+  same('Space on Local servers’ summary closes it and Enter opens it, the focus staying on it', [afterSpace, await a.exists('#signin-local-rows'), await a.run(`document.activeElement?.id`)], [[false, 'signin-local-toggle'], true, 'signin-local-toggle']);
+  // In the same table: at 860 opening them moves no column, and each of their cells starts under its column's head.
+  await sizeTo(a, ...SMALLEST); await shape(false);
+  const headWidths = () => a.all('.signin-table thead th', 'Math.round(e.getBoundingClientRect().width)');
+  await foldLocal(false);
+  const closedWidths = await headWidths();
+  await foldLocal(true);
+  same('at 860 Local servers open in the same table: every column keeps its width, their cells under the heads', [await headWidths(), await a.run(`(() => {
+    const heads = [...document.querySelectorAll('.signin-table thead th')].map(th => Math.round(th.getBoundingClientRect().left));
+    return [...document.querySelectorAll('#signin-local-rows tr[data-row]')].every(row => [...row.children].every((cell, at) => Math.round(cell.getBoundingClientRect().left) === heads[at])); })()`), ...await a.run(CUT_OFF)], [closedWidths, true]);
+  await fullSize(a);
+  await foldLocal(false);
   await fits('not-checked');
   const fileShot = async (name, theme) => { if (!shots) return; await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300); await a.shot(`mcp-signin-file-${name}-${theme}`); await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); };
   const markMetrics = () => a.run(`(() => {
@@ -15015,6 +15056,12 @@ process.stdin.on('data', chunk => {
     const cell = document.getElementById(${JSON.stringify(await cellId('codex-cli', 'oauth'))}).getBoundingClientRect();
     const [first, second] = [...document.getElementById(${JSON.stringify(await cellId('codex-cli', 'oauth'))}).querySelectorAll('.signin-acts .btn')].map(button => button.getBoundingClientRect());
     return [Math.abs(${NAME_WIDTH} - ${JSON.stringify(nameWidth)}) <= 0.5, Math.abs(first.left - second.left) <= 1 && second.top > first.top, Math.max(first.right, second.right) <= cell.right + 0.5]; })()`), [true, true, true]);
+  same('at 860 Copy command reads as a link in the accent ink, its words starting at the edge where Try again’s box starts', await a.run(`(() => {
+    const cell = document.getElementById(${JSON.stringify(await cellId('codex-cli', 'oauth'))}), [, copy] = cell.querySelectorAll('.signin-acts .btn'), probe = cell.appendChild(document.createElement('span'));
+    probe.style.color = 'var(--accent-ink)';
+    const ink = getComputedStyle(probe).color;
+    probe.remove();
+    return [getComputedStyle(copy).color === ink, getComputedStyle(copy).textDecorationLine, Math.round(copy.querySelector('.btn-label').getBoundingClientRect().left - copy.getBoundingClientRect().left)]; })()`), [true, 'underline', 0]);
   // Bounded: its words at most three lines, each of its two buttons at most two (a button may wrap); said beside its neighbour's.
   const [wordsLines, buttonLines, heights] = await a.run(`(() => {
     const cell = document.getElementById(${JSON.stringify(await cellId('codex-cli', 'oauth'))}), words = cell.querySelector('.signin-words');
@@ -15074,6 +15121,8 @@ process.stdin.on('data', chunk => {
   await checked('pi-cli');
   same('a second press while it ran did nothing', started().length, during);
   rmSync(join(said, 'pi.wait'));
+  // The local servers' words are read below: Local servers open from here on (until another home).
+  await foldLocal(true);
   const piWords = await column('pi-cli');
   same('Pi’s answers read though it ended with exit code 1', ['plain', 'oauth', 'down', 'silent', 'tickets', 'calendar'].map(name => piWords[name]), ['Connected', 'Needs sign-in', 'Couldn’t reach', 'Couldn’t reach', 'Connected', 'Needs sign-in']);
   same('… Pi’s own words for those it couldn’t reach are behind their (?)', [await whyOf('pi-cli', 'down'), await whyOf('pi-cli', 'silent')], ['fetch failed', 'MCP request timed out after 60000ms']);
@@ -15129,12 +15178,12 @@ process.stdin.on('data', chunk => {
   await owners('own-time');
   // Refresh: the rows with a sign-in to make come first, then those that say a fault, each group by name.
   await a.click('#header-refresh');
-  const drawn = (await page()).rows, needs = row => row.slice(2).some(cell => /^(Needs sign-in|Finish in your browser)/.test(cell));
+  const drawn = await groups(), needs = row => row.slice(2).some(cell => /^(Needs sign-in|Finish in your browser)/.test(cell));
   const heeds = row => !needs(row) && row.slice(2).some(cell => /^(Couldn’t |Not reported$|No .* command line here|Didn’t answer)/.test(cell));
   const byName = (first, second) => first[0].localeCompare(second[0]);
-  same('on Refresh the rows with a sign-in to make come first, then those that say a fault, each group by name', drawn.map(rowName),
-    [...drawn.filter(needs).sort(byName), ...drawn.filter(heeds).sort(byName), ...drawn.filter(row => !needs(row) && !heeds(row)).sort(byName)].map(rowName));
-  same('first the sign-ins to make, then the faults', drawn.filter(row => needs(row) || heeds(row)).map(rowName), ['calendar', 'issues (tracker)', 'oauth', longName, 'broken (tracker)', 'down', 'notes', 'silent']);
+  same('on Refresh, in the servers and in Local servers apart, the rows with a sign-in to make come first, then those that say a fault, each group by name', drawn.map(rows => rows.map(rowName)),
+    drawn.map(rows => [...rows.filter(needs).sort(byName), ...rows.filter(heeds).sort(byName), ...rows.filter(row => !needs(row) && !heeds(row)).sort(byName)].map(rowName)));
+  same('first the sign-ins to make, then the faults', drawn.map(rows => rows.filter(row => needs(row) || heeds(row)).map(rowName)), [['calendar', 'issues (tracker)', 'oauth', longName, 'broken (tracker)', 'down', 'silent'], ['notes']]);
   await owners('grouped');
   // Scrolled to the end, in the smallest window and in the owner's: the tools' names stay at the top as the rows go under them.
   for (const [width, height] of [SMALLEST, [1316, 819]]) {
@@ -15241,8 +15290,7 @@ process.stdin.on('data', chunk => {
   // made yesterday and three days ago (the page's clock set back by calendar days while each ran) say so, on one line, when the page
   // is drawn again; this home opened again says nothing of them.
   /** The count as it reads (its (?) aside), and what its (?) holds. */
-  const needed = async () => [await a.run(`(count => count && [...count.childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-keep') ? node.firstChild.textContent : '')).join(''))(document.querySelector('#signin-needed'))`),
-    await a.text('#signin-needed-mark-card')];
+  const needed = async () => [await a.text('#signin-needed-filter'), await a.text('#signin-needed-mark-card')];
   /**
    * At this size, each (?) after a cell's words: the ids of those more than a pixel and a half off the middle of their word, or
    * whose word sits off the row of the words before it on that line.
@@ -15383,9 +15431,73 @@ process.stdin.on('data', chunk => {
   same('this home opened again: no count, and nothing started', [await a.exists('#signin-needed'), started().length - switchFrom], [false, 0]);
   writeFileSync(join(said, 'claude'), outputs.claude);
   rmSync(ports);
+
+  // The sidebar counts the sign-ins needed, the page's own count, on every page: in amber with the sidebar open, as a dot at the
+  // plug's top right on the rail, in words on its hover. "N sign-ins needed" pressed shows only the rows with a sign-in to make,
+  // every column kept; one made there keeps its row, the head saying none is left, until Show all; another home lets it go.
+  const badge = () => a.run(`(row => [row.querySelector('.nav-count-warn')?.textContent ?? null, row.title, !!row.querySelector('.nav-alert-dot')])(document.getElementById('nav-mcpsignin'))`);
+  const pressed = () => a.run(`document.getElementById('signin-needed-filter')?.getAttribute('aria-pressed') ?? null`);
+  same('nothing checked: the sidebar counts no sign-in', await badge(), [null, 'MCP sign-in', false]);
+  await a.click('#signin-check-codex-cli');
+  await checked('codex-cli');
+  same('Codex checked: the sidebar counts the sign-in it needs, in words on its hover', await badge(), ['1', 'MCP sign-in: 1 sign-in needed', true]);
+  await a.click('#nav-library');
+  same('… on another page too', await badge(), ['1', 'MCP sign-in: 1 sign-in needed', true]);
+  await a.click('#nav-mcpsignin');
+  await sizeTo(a, ...SMALLEST); await shape(true);
+  same('at 860 as a rail the count gives way to a dot at the plug’s top right, clear of the pointer', await a.run(`(() => {
+    const row = document.getElementById('nav-mcpsignin'), box = row.getBoundingClientRect(), plug = row.querySelector('.icon').getBoundingClientRect(), dot = row.querySelector('.nav-alert-dot'), at = dot.getBoundingClientRect();
+    return [getComputedStyle(row.querySelector('.nav-count')).display, getComputedStyle(dot).display, getComputedStyle(dot).pointerEvents, Math.round(at.width),
+      at.left >= plug.left + plug.width / 2 && at.right <= box.right && at.top >= box.top && at.bottom <= plug.top + plug.height / 2]; })()`), ['none', 'block', 'none', 7, true]);
+  await shape(false);
+  same('at 860 with the sidebar open the count shows and the dot doesn’t, nothing cut off', [await a.run(`['.nav-count-warn', '.nav-alert-dot'].map(part => getComputedStyle(document.querySelector('#nav-mcpsignin ' + part)).display)`), ...await a.run(SIDEBAR_CUT)], [['block', 'none']]);
+  await fullSize(a);
+  await stateShots('badge-local-closed');
+  await a.click('#signin-needed-filter');
+  same('pressed: only the row with a sign-in to make, every column kept, no Local servers, and Show all beside it',
+    [await order(), (await page()).tools, await a.exists('#signin-local-fold'), await pressed(), await a.text('#signin-show-all')], [['oauth'], opened.tools, false, 'true', 'Show all']);
+  writeFileSync(join(said, 'codex.login'), 'accept');
+  await a.click(await act('oauth'));
+  await until(async () => (await codexCell('oauth'))[0].startsWith('Signed in'), 'Codex’s sign-in of oauth, only the needed rows showing');
+  same('its sign-in made: the row stays, signed in, the head saying none is left, with Show all; the sidebar counts none',
+    [await order(), await a.exists('#signin-needed-filter'), await a.text('#signin-needed-done'), await a.exists('#signin-show-all'), await badge()],
+    [['oauth'], false, 'Showing needed · 0 left', true, [null, 'MCP sign-in', false]]);
+  await stateShots('needed-signed-in');
+  await a.click('#signin-check-claude-cli');
+  await checked('claude-cli');
+  same('Claude Code checked meanwhile: the count is back, still pressed, and the row it finds needing a sign-in joins', [(await needed())[0], await pressed(), (await order()).sort()],
+    ['2 sign-ins needed', 'true', ['issues (tracker)', 'oauth']]);
+  await a.click('#signin-show-all');
+  same('Show all: every row, Local servers folded under them, the focus back on the count', [(await groups()).map(rows => rows.length), await a.text('#signin-local-toggle'), await pressed(), await a.run(`document.activeElement?.id`)],
+    [[11], 'Local servers (3)', 'false', 'signin-needed-filter']);
+  await foldLocal(true);
+  await stateShots('local-open', '.signin-local-group');
+  await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
+  // Codex checked again (oauth needs its sign-in once more there), which it refuses: pressed, the two rows, each cell's words whole.
+  await a.click('#signin-check-codex-cli');
+  await checked('codex-cli');
+  writeFileSync(join(said, 'codex.login'), 'refuse');
+  await a.click(await act('oauth'));
+  await until(async () => (await codexCell('oauth'))[0] === 'Sign-in didn’t finish', 'the refused sign-in, every row showing');
+  await a.click('#signin-needed-filter');
+  same('pressed again: the rows with a sign-in to make, Local servers not drawn', [(await order()).sort(), (await needed())[0], await a.exists('#signin-local-fold')], [['issues (tracker)', 'oauth'], '3 sign-ins needed', false]);
+  await sizeTo(a, ...SMALLEST); await shape(false);
+  same('at 860 with the sidebar open “Needs sign-in” never breaks at its hyphen, and nothing is cut off', [await a.run(`(() => {
+    const kept = [...document.querySelectorAll('.signin-cell .signin-words')].filter(words => words.textContent === 'Needs sign-in').map(words => words.querySelector('.signin-keep'));
+    return kept.length > 1 && kept.every(keep => { const range = document.createRange(); range.selectNodeContents(keep); return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size === 1; }); })()`),
+    ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], [true]);
+  await fullSize(a);
+  await stateShots('needed-copy');
+  // What those sign-ins listened on, as the sections before leave none for the Quit below.
+  rmSync(ports);
+  await a.click('#home-actual');
+  await a.click('#nav-mcpsignin');
+  same('another home: the sidebar counts nothing, and every row shows again, Local servers closed', [await badge(), await a.exists('#signin-show-all'), (await groups()).map(rows => rows.length), await a.exists('#signin-local-rows')],
+    [[null, 'MCP sign-in', false], false, [11], false]);
   // A tool's only local server switched off there (Pi's tickets): it isn't started, so Pi, with only remote servers on, isn't named.
   write('.pi/agent/mcp.json', piFile({ tickets: { command: server, enabled: false } }));
   await a.click('#header-refresh');
+  await foldLocal(true);
   same('a local server switched off in its tool isn’t counted in the line; its cell says Off', [await line(), (await column('pi-cli')).tickets],
     ['Check starts local servers in Claude Code and OpenCode; OpenCode adds $schema to its config files.', 'Off in Pi']);
   await owners('local-off');
@@ -15410,10 +15522,10 @@ process.stdin.on('data', chunk => {
     write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'] }));
     writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.114.\n');
     await a.click('#header-refresh');
-    same('Copilot CLI 1.0.114 on Linux actual home gains Check; eligible remotes say Not checked, stdio stays • (Local server.), Off stays Off',
+    same('Copilot CLI 1.0.114 on Linux actual home gains Check; eligible remotes say Not checked, stdio says Local (Local server.), Off stays Off',
       [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await a.exists('#signin-session-copilot-cli'),
         (await column('copilot-cli')).plain, (await column('copilot-cli')).notes, await hover('copilot-cli', 'notes'), (await column('copilot-cli'))['off-remote']],
-      [true, 'Copilot CLI\nCheck', false, 'Not checked', '•', 'In Copilot CLI. Local server.', 'Off in Copilot CLI']);
+      [true, 'Copilot CLI\nCheck', false, 'Not checked', 'Local', 'In Copilot CLI. Local server.', 'Off in Copilot CLI']);
     same('checkLine and Copilot Check hover include Copilot CLI’s remote contact, brief start and process log/lock wording even alongside local starts',
       [await line(), await a.run(`document.getElementById('signin-check-copilot-cli').title`)],
       ['Check starts local servers in Claude Code, Pi and OpenCode; Copilot CLI starts briefly to contact remote servers and keeps a small process log and lock; OpenCode adds $schema to its config files.',
@@ -15442,7 +15554,7 @@ process.stdin.on('data', chunk => {
     const copilotP4 = await column('copilot-cli');
     same('Copilot protocol-4 reports Connected, Needs sign-in and Sign-in expired while keeping stdio manual and Off untouched',
       [copilotP4.plain, copilotP4.calendar, copilotP4.oauth, copilotP4.github, copilotP4.notes, copilotP4['off-remote']],
-      ['Connected', 'Connected', 'Needs sign-in', 'Sign-in expired', '•', 'Off in Copilot CLI']);
+      ['Connected', 'Connected', 'Needs sign-in', 'Sign-in expired', 'Local', 'Off in Copilot CLI']);
     same('Copilot Needs sign-in and Sign-in expired are warning tone, counted in N sign-ins needed, and Connected card names Copilot CLI',
       [await a.run(`document.getElementById(${JSON.stringify(await cellId('copilot-cli', 'github'))}).classList.contains('tone-warning')`),
         await a.run(`document.getElementById(${JSON.stringify(await cellId('copilot-cli', 'oauth'))}).classList.contains('tone-warning')`),

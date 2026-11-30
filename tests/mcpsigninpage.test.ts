@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cellKey, followView, signinKey, signinRows } from '../src/mcpsignin.ts';
 import { timeOrDay } from '../src/model.ts';
-import type { HarnessId, HomeView, LibraryFacts, SigninAnswer } from '../src/types.ts';
+import type { HarnessId, HomeView, LibraryFacts, SigninAnswer, SigninSaid } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
@@ -52,6 +52,15 @@ setRenderer(() => { draw(); });
 state.page = 'mcpsignin';
 const bodyRows = (page: FakeNode) => (findNode(page, el => el.tag === 'tbody')?.children ?? []) as FakeNode[];
 const rowById = (page: FakeNode, id: string) => bodyRows(page).find(tr => tr.dataset.row === id)!;
+/** The table's bodies: the rows, then Local servers' fold and, opened, its rows. */
+const bodies = (page: FakeNode) => (findNode(page, el => el.tag === 'table')?.children ?? []).filter(el => (el as FakeNode).tag === 'tbody') as FakeNode[];
+/** The servers' ids in a body, in their order. */
+const idsIn = (body: FakeNode | undefined) => ((body?.children ?? []) as FakeNode[]).flatMap(tr => (tr.dataset?.row ? [tr.dataset.row] : []));
+/** Local servers opened or closed as its summary's press does (dom.ts fold ontoggle), the page drawn again: that page. */
+const openLocal = (page: FakeNode, open = true) => {
+  (findById(page, 'signin-local-fold') as unknown as { ontoggle: (event: unknown) => void }).ontoggle({ currentTarget: { open } });
+  return rendered!;
+};
 
 test('MCP sign-in marks own servers and plugin servers, opens each row’s own entry in a full-width row under it, and forgets it when drawn without managed tools or servers', async () => {
   state.home = makeHome();
@@ -110,6 +119,9 @@ test('MCP sign-in renders the shared pluginTag on plugin rows and muted .signin-
   const words = findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'));
   const when = findNode(words, el => el.classList.contains('signin-when'));
   assert.deepEqual([!!when, textOf(when), textOf(words)], [true, expectedWhen, `Signed in ${expectedWhen}`]);
+  // Signed in has a check before its words, in the words themselves (what reads the words reads past it).
+  const check = words?.children[0] as FakeNode | undefined;
+  assert.deepEqual([words?.classList.contains('signin-signed-in'), check?.tag, check?.className], [true, 'svg', 'icon tone-success']);
 });
 
 test('MCP sign-in wraps column heads in .signin-head-box, gives each session-only column In a session + (?), hides repeated Signed-in time, and tightens wording', () => {
@@ -216,7 +228,11 @@ test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+ce
   let page = draw();
   assert.ok(findById(page, 'signin-check-copilot-cli'), 'Copilot CLI has Check button on Linux actual home >= 1.0.113');
   assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-plain'), el => el.classList.contains('signin-words'))), 'Not checked');
-  assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-notes'), el => el.classList.contains('signin-words'))), '•');
+  // notes, a local server, is folded under Local servers; opened, in a column that checks it says Local, its hover why.
+  assert.equal(findById(page, 'signin-cell-copilot-cli-notes'), undefined);
+  page = openLocal(page);
+  assert.deepEqual([textOf(findNode(findById(page, 'signin-cell-copilot-cli-notes'), el => el.classList.contains('signin-words'))), findById(page, 'signin-cell-copilot-cli-notes')?.attrs.title],
+    ['Local', 'In Copilot CLI. Local server.']);
 
   // Protocol-4 check: expired + connected, Connected card names Copilot CLI, count includes expired.
   const calls: [HarnessId, string[]][] = [];
@@ -484,4 +500,162 @@ test('MCP sign-in discards stale Copilot sign-in completion (Signed in or Try ag
     assert.ok(findById(page, 'signin-check-copilot-cli'), 'late fallback after same-version Refresh does not revert column to manual');
     assert.equal(state.mcpSignin.signins?.[signinKey('copilot-cli', 'exp')], undefined);
   }
+});
+
+// ---------- The needed-only view, Local servers, and the cells' words ----------
+
+/** A server of the person's own that runs on this computer in each of `managed`. */
+const localFact = (name: string, managed: HarnessId[] = tools): LibraryFacts => ({
+  key: name, name, description: '', on: false, except: [], cannot: {}, edited: [], transport: 'stdio',
+  copies: Object.fromEntries(managed.map(tool => [tool, { folder: name, hash: `${name}#1`, transport: 'stdio', directory: '/tmp/signin-page/.claude.json' }])),
+}) as unknown as LibraryFacts;
+/** Each column's check of `home` with `servers` answered, holding for every cell it has. */
+const checksOf = (home: HomeView, servers: Partial<Record<HarnessId, Record<string, SigninSaid>>>) => {
+  const rows = signinRows(home);
+  return { home: home.home, columns: Object.fromEntries(Object.entries(servers).map(([tool, said]) => [tool,
+    { at: '2026-11-27T10:00:00Z', answer: { servers: said }, asked: rows.flatMap(row => (row.cells[tool as HarnessId] ? [cellKey(row, row.cells[tool as HarnessId]!)] : [])) }])) };
+};
+const heads = (page: FakeNode) => ((findNode(page, el => el.tag === 'thead')?.children[0] as FakeNode | undefined)?.children ?? []).map(th => (th as FakeNode).dataset.tool ?? '');
+const signedIn = (row: string, tool: HarnessId = 'codex-cli') => {
+  const each = signinRows(state.home!).find(one => one.id === row)!;
+  return { [signinKey(tool, row)]: { tool, row, copy: cellKey(each, each.cells[tool]!), at: '2026-11-27T10:05:00Z', end: { signedIn: true as const } } };
+};
+
+test('“N sign-ins needed” is a switch: pressed, only the rows with a sign-in to make, every column kept; one signed in meanwhile stays, with Show all, until it is let go', () => {
+  state.home = makeHome();
+  state.mcpSignin = checksOf(state.home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } }, 'claude-cli': { OAuth: { is: 'connected' }, plain: { is: 'connected' }, issues: { is: 'connected' } } });
+  let page = draw();
+  const all = idsIn(bodies(page)[0]).sort();
+  const filter = () => findById(page, 'signin-needed-filter');
+  assert.deepEqual([textOf(filter()), filter()?.attrs['aria-pressed'], !!findById(page, 'signin-show-all'), all.length], ['1 sign-in needed', 'false', false, 4]);
+  filter()!.click();
+  page = rendered!;
+  assert.deepEqual([idsIn(bodies(page)[0]), heads(page), filter()?.attrs['aria-pressed'], !!findById(page, 'signin-show-all')], [['oauth'], ['', 'claude-cli', 'codex-cli'], 'true', true]);
+  // Its sign-in made (as one that ends while he waits): no sign-in needed now, the row stays, signed in, the head saying none is left.
+  state.mcpSignin.signins = signedIn('oauth');
+  page = draw();
+  assert.deepEqual([idsIn(bodies(page)[0]), textOf(findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'))), !!filter(),
+    textOf(findById(page, 'signin-needed-done')), !!findById(page, 'signin-show-all')], [['oauth'], 'Signed in', false, 'Showing needed · 0 left', true]);
+  // Show all: every row again; the count gone with what it counted, the focus goes to Check all.
+  findById(page, 'signin-show-all')!.click();
+  page = rendered!;
+  assert.deepEqual([idsIn(bodies(page)[0]).sort(), !!findById(page, 'signin-show-all'), !!findById(page, 'signin-needed-done'), (document.activeElement as unknown as FakeNode)?.attrs.id], [all, false, false, 'signin-check-all']);
+  // While a sign-in is still needed, Show all gives the focus back to the count, and pressing the count again lets go too.
+  delete state.mcpSignin.signins;
+  draw().querySelector('#signin-needed-filter')!.click();
+  findById(rendered!, 'signin-show-all')!.click();
+  page = rendered!;
+  assert.deepEqual([idsIn(bodies(page)[0]).length, (document.activeElement as unknown as FakeNode)?.attrs.id, filter()?.attrs['aria-pressed']], [4, 'signin-needed-filter', 'false']);
+  findById(rendered!, 'signin-needed-filter')!.click();
+  assert.deepEqual(idsIn(bodies(rendered!)[0]), ['oauth']);
+  findById(rendered!, 'signin-needed-filter')!.click();
+  page = rendered!;
+  assert.deepEqual([idsIn(bodies(page)[0]).length, !!findById(page, 'signin-show-all')], [4, false]);
+});
+
+test('While only the needed rows show: a row a later check finds needing a sign-in joins them; every row gone from the tools lets the view go; another home’s checks start with all rows', () => {
+  state.home = makeHome();
+  state.mcpSignin = checksOf(state.home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } } });
+  draw().querySelector('#signin-needed-filter')!.click();
+  assert.deepEqual(idsIn(bodies(rendered!)[0]), ['oauth']);
+  // Claude Code checked meanwhile: plain needs a sign-in there, and joins; once it needs none again it stays until he lets go.
+  Object.assign(state.mcpSignin.columns, checksOf(state.home, { 'claude-cli': { plain: { is: 'needs-sign-in' } } }).columns);
+  assert.deepEqual(idsIn(bodies(draw())[0]), ['oauth', 'plain']);
+  Object.assign(state.mcpSignin.columns, checksOf(state.home, { 'claude-cli': { plain: { is: 'connected' } } }).columns);
+  assert.deepEqual(idsIn(bodies(draw())[0]), ['oauth', 'plain']);
+  // The same checks made again (another home opened, or this one again): all rows, the count not pressed.
+  state.mcpSignin = { ...state.mcpSignin, columns: { ...state.mcpSignin.columns } };
+  let page = draw();
+  assert.deepEqual([idsIn(bodies(page)[0]).length, findById(page, 'signin-needed-filter')?.attrs['aria-pressed']], [4, 'false']);
+  // Pressed, then both rows it holds removed from the tools: every row there is shows, and nothing says the view is on.
+  findById(page, 'signin-needed-filter')!.click();
+  const home = makeHome();
+  home.mcp.items = home.mcp.items.filter(fact => !['oauth', 'plain'].includes(fact.key));
+  state.home = home;
+  page = draw();
+  assert.deepEqual([idsIn(bodies(page)[0]), !!findById(page, 'signin-show-all'), !!findById(page, 'signin-needed-done')], [['issues', 'tracker@probe-market/issues'], false, false]);
+});
+
+test('While only the needed rows show, a redraw that takes away the focused count (or its (?)) gives the focus to Show all, never taking it from another control', async () => {
+  const { runAfterLayout } = await import('../src/dom.ts');
+  const doc = document as unknown as { activeElement: unknown; body: unknown };
+  state.home = makeHome();
+  // Claude Code not checked yet: the count's (?) says it is still to check.
+  state.mcpSignin = checksOf(state.home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } } });
+  for (const [focused, other] of [['signin-needed-filter', false], ['signin-needed-mark', false], ['signin-needed-filter', true]] as const) {
+    state.mcpSignin = { home: state.home.home, columns: { 'codex-cli': state.mcpSignin.columns['codex-cli']! } };
+    draw().querySelector('#signin-needed-filter')!.click();
+    findById(rendered!, focused)!.focus();
+    // Its sign-in made while he waits: the count goes, and the (?) with it.
+    state.mcpSignin.signins = signedIn('oauth');
+    draw();
+    // The browser puts the focus on the body when its control goes; or he had moved it to Check all.
+    doc.activeElement = other ? findById(rendered!, 'signin-check-all') : doc.body;
+    runAfterLayout();
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, other ? 'signin-check-all' : 'signin-show-all', `${focused}${other ? ', the focus elsewhere' : ''}`);
+  }
+});
+
+test('Local servers fold under the others in the same table, closed at first: opened, their rows in a body of their own; an entry open under one closes with them', async () => {
+  const home = makeHome();
+  home.mcp.items.push(localFact('notes'), localFact('search'));
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  let page = draw();
+  const [rows, fold, opened] = bodies(page);
+  assert.deepEqual([idsIn(rows), fold?.className, textOf(findById(fold, 'signin-local-toggle')), !!findById(fold, 'signin-local-mark'), opened, findById(fold, 'signin-local-toggle')?.attrs['aria-controls']],
+    [['issues', 'tracker@probe-market/issues', 'oauth', 'plain'], 'signin-local-group', 'Local servers (2)', true, undefined, 'signin-local-rows']);
+  assert.equal((findNode(fold, el => el.tag === 'td') as FakeNode).attrs.colspan, '3');
+  page = openLocal(page);
+  const local = bodies(page)[2];
+  // Opened: its rows, each saying Local, the card already on the fold's own (?).
+  assert.deepEqual([local?.attrs.id, idsIn(local), textOf(findNode(local, el => el.classList.contains('signin-local'))), !!findNode(local, el => el.classList.contains('info-mark'))],
+    ['signin-local-rows', ['notes', 'search'], 'Local', false]);
+  findNode(findNode(local, el => el.dataset.row === 'notes'), el => el.classList.contains('row-file-btn'))!.click();
+  await new Promise(done => setImmediate(done));
+  page = draw();
+  const afterOpen = bodies(page)[2]!.children as FakeNode[];
+  assert.deepEqual(afterOpen.map(tr => tr.dataset.row ?? tr.className), ['notes', 'signin-file', 'search']);
+  // Closed with the entry open under notes: the entry goes, and stays gone when they open again.
+  page = openLocal(page, false);
+  assert.deepEqual([bodies(page).length, !!findById(page, 'file-panel-mcpsignin')], [2, false]);
+  page = openLocal(page);
+  assert.deepEqual([idsIn(bodies(page)[2]), !!findById(page, 'file-panel-mcpsignin')], [['notes', 'search'], false]);
+});
+
+test('A local server with a sign-in to make, or one under way, stands with the others; a home of local servers alone has no fold; the needed-only view has none', () => {
+  const home = makeHome(true);
+  home.mcp.items.push(localFact('notes'), localFact('search'));
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  let page = draw();
+  // Local servers alone: drawn as they are, the first with Local's card.
+  assert.deepEqual([bodies(page).length, idsIn(bodies(page)[0]), findNode(bodies(page)[0], el => el.classList.contains('info-mark'))?.attrs.id], [1, ['notes', 'search'], 'signin-local-mark']);
+  // One with a sign-in to make in Codex: it stands alone above Local servers (1), the card on the fold's (?).
+  state.mcpSignin = checksOf(home, { 'codex-cli': { notes: { is: 'needs-sign-in' } } });
+  page = draw();
+  assert.deepEqual([idsIn(bodies(page)[0]), textOf(findById(page, 'signin-local-toggle')), findNode(bodies(page)[1], el => el.classList.contains('info-mark'))?.attrs.id, !!findNode(bodies(page)[0], el => el.classList.contains('info-mark') && el.attrs.id === 'signin-local-mark')],
+    [['notes'], 'Local servers (1)', 'signin-local-mark', false]);
+  // Pressed, the needed-only view: no fold.
+  findById(page, 'signin-needed-filter')!.click();
+  page = rendered!;
+  assert.deepEqual([bodies(page).length, idsIn(bodies(page)[0])], [1, ['notes']]);
+  // A sign-in under way on search's Codex copy, switched off there since: no count, but its Stop stays in sight with the others.
+  const off = makeHome(true);
+  off.mcp.items.push(localFact('notes'), { ...localFact('search'), switchedOff: ['codex-cli'] } as LibraryFacts);
+  state.home = off;
+  const search = signinRows(home).find(row => row.id === 'search')!;
+  state.mcpSignin = { home: off.home, columns: {}, signins: { [signinKey('codex-cli', 'search')]: { tool: 'codex-cli', row: 'search', copy: cellKey(search, search.cells['codex-cli']!) } } };
+  page = draw();
+  assert.deepEqual([idsIn(bodies(page)[0]), textOf(findById(page, 'signin-local-toggle')), !!findById(page, 'signin-needed'), textOf(findById(page, 'signin-act-codex-cli-search'))],
+    [['search'], 'Local servers (1)', false, 'Stop']);
+});
+
+test('“sign-in” keeps whole on its line in a cell’s words, the words still read as they are', () => {
+  state.home = makeHome();
+  state.mcpSignin = checksOf(state.home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } } });
+  // Its Copy beside the words (this home offers no Sign in).
+  const words = findNode(findById(draw(), 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'))!;
+  const [first, kept, copy] = words.children as [string, FakeNode, FakeNode];
+  assert.deepEqual([first, kept.className, textOf(kept), copy.attrs.id], ['Needs ', 'signin-keep', 'sign-in', 'signin-copy-codex-cli-oauth']);
 });

@@ -1,16 +1,18 @@
 // MCP sign-in (MAP.md, "MCP sign-in"): what each tool's own command says of its MCP servers, read and put in words. Here: the
 // command each tool reports with (listCommand; Copilot CLI has none), one reader per tool turning what it printed into what it
 // said of each server it was asked about (readAnswer), the page's rows and cells from the view the Library already has
-// (signinRows), the tools a row has a cell in (cellTools), those that need him first (grouped), how many cells need a sign-in now
-// (signinsNeeded, from each cell's need: cellNow), which cells a check holds for as views come (askedNow, followView, answerFor), a
-// cell's words (cellSays), the time a column shows of its own (ownTime; a time in words: model.ts timeOrDay), the line saying what a check does on this
-// computer (checkLine, for the tools whose check can run here: cannotRun), a session-only tool's card and hover (IN_SESSION), the marks'
-// cards (connectedCard, LOCAL_CARD), each tool's own sign-in command, run and copied (signInArgs, signInCommand; as one line for a shell: shellLine),
+// (signinRows), the tools a row has a cell in (cellTools), the page's columns (signinColumns), those that need him first (grouped),
+// which rows have a sign-in in hand (rowNeedsSignin) and which run on this computer alone (isLocalRow), how many cells need a sign-in
+// now (signinsNeeded, from each cell's need: cellNow; the sidebar's, for a whole home: neededInHome), which cells a check holds for as
+// views come (askedNow, followView, answerFor), a cell's words (cellSays), the time a column shows of its own (ownTime; a time in
+// words: model.ts timeOrDay), the line saying what a check does on this computer (checkLine, for the tools whose check can run
+// here: cannotRun), a session-only tool's card and hover (IN_SESSION), the marks' cards (connectedCard, LOCAL_CARD), each tool's
+// own sign-in command, run and copied (signInArgs, signInCommand; as one line for a shell: shellLine),
 // the tools whose sign-in Central Knot offers to start on a click (offersSignin), the port OpenCode's listens on (hasOwnPort, callbackPort),
 // how a sign-in ended by what its tool said (signinEnd), and a cell as the page shows it, a sign-in started there included
 // (cellNow; what the page keeps of a sign-in: SigninRun). Pure, for the page and main alike. Elsewhere: the runs, in main
-// (mcpsigninrun.ts checkSignin, startSignin); the page, its clicks and the order it holds its rows in (mcpsigninpage.ts); its state (app.ts
-// state.mcpSignin); the shapes (types.ts SigninAnswer, SigninSaid, SigninEnd).
+// (mcpsigninrun.ts checkSignin, startSignin); the page, its clicks, the order it holds its rows in and which it shows (mcpsigninpage.ts);
+// the sidebar's count (renderer.ts renderSidebar); its state (app.ts state.mcpSignin); the shapes (types.ts SigninAnswer, SigninSaid, SigninEnd).
 // Only what a tool's command prints is read, and what can't be read is said so, never made a status: Central Knot reads, keeps and
 // shows no token, credential file, cache or keychain entry; a sign-in it starts is the tool's own. The words each tool prints were measured on
 // 2026-11-21 against stand-in servers in throwaway homes (tests/mcpsignin/: Claude Code 2.1.330, Codex 0.169.1 and 0.171.0, Pi
@@ -169,6 +171,12 @@ export interface SigninRow { id: string; name: string; plugin?: string; transpor
 
 /** Transport of `row`'s copy in `tool`, preferring that tool's own copy metadata over the row's shared transport. */
 const cellTransport = (row: SigninRow, cell: SigninCell) => cell.transport ?? row.transport;
+/**
+ * Whether `row` runs on this computer in every tool (stdio, by each copy's own transport where it says, else the row's): one whose
+ * transport isn't known, or that one tool runs remotely, isn't. By transport alone, so a check never moves a row in or out of
+ * the page's Local servers (mcpsigninpage.ts rowGroups).
+ */
+export const isLocalRow = (row: SigninRow) => row.transport === 'stdio' && Object.values(row.cells).every(cell => !cell || cellTransport(row, cell) === 'stdio');
 
 /**
  * Whether `row`'s cell in `tool` is eligible for `tool`'s Check (assuming the column is check-capable): ordinary list-command tools
@@ -210,6 +218,16 @@ export function signinRows(home: Pick<HomeView, 'pluginItems' | 'skills' | 'mcp'
 
 /** The tools in which `row` has a cell on the page: each that has the server, and one where a sign-in started there still waits (its Stop stays). */
 export const cellTools = (checks: SigninChecks, row: SigninRow) => harnessIds.filter(tool => !!row.cells[tool] || signinWaits(checks, tool, row));
+/**
+ * The page's columns for `rows` (all of them, whatever the page shows): the managed tools with a cell in some row (cellTools), in
+ * the tools' order; of those, the ones whose Check can run in this home on `platform` (`checked`: canCheckSignin), which say each
+ * cell's status and count; and of those, the ones whose command line is here (`runs`: cannotRun), still to check while unanswered.
+ */
+export function signinColumns(home: HomeView, rows: SigninRow[], checks: SigninChecks, platform: string) {
+  const tools = home.mcp.tools.filter(tool => rows.some(row => cellTools(checks, row).includes(tool)));
+  const checked = tools.filter(tool => canCheckSignin(tool, { mode: home.mode, platform, version: snapshotVersion(home, tool), checks }));
+  return { tools, checked, runs: checked.filter(tool => !cannotRun(checks, home, tool)) };
+}
 /** The rows that need him first, each group in the order given: a cell with a sign-in to make (CellSays need), then one that says what went wrong (heed). */
 export function grouped(rows: SigninRow[], checks: SigninChecks, checkable: readonly HarnessId[]): SigninRow[] {
   const ranked = rows.map(row => {
@@ -219,19 +237,37 @@ export function grouped(rows: SigninRow[], checks: SigninChecks, checkable: read
   return [0, 1, 2].flatMap(at => ranked.filter(each => each.at === at).map(each => each.row));
 }
 /**
- * The head's count (mcpsigninpage.ts): how many of the cells the page draws (cellTools) need a sign-in now (CellSays need), in
+ * Whether `row` has a sign-in in hand: a cell with one to make (CellSays need, as signinsNeeded counts it) or one under way
+ * (signinWaits), a copy switched off since it started included, whose cell needs none. The rows the page never hides
+ * (mcpsigninpage.ts rowGroups); the count is signinsNeeded's alone.
+ */
+export const rowNeedsSignin = (checks: SigninChecks, row: SigninRow, checkable: readonly HarnessId[]) =>
+  cellTools(checks, row).some(tool => signinWaits(checks, tool, row) || cellNow(checks, tool, row, false, checkable.includes(tool)).need === true);
+/**
+ * The head's count (mcpsigninpage.ts): how many of the cells the page draws (cellTools) need a sign-in now (CellSays need), and in
  * words; while a column whose check can run here (`checkable`) has an eligible cell its check hasn't answered, not checked since
  * or its check failed, `stillToCheck` holds "At least N: still to check …" for its (?); a session-only tool's, an ineligible
  * Copilot copy, one that can't tell or a server it couldn't reach never makes it so. None while no cell needs one.
  */
-export function signinsNeeded(rows: SigninRow[], checks: SigninChecks, checkable: HarnessId[], capable: readonly HarnessId[] = checkable): { words: string; stillToCheck?: string } | undefined {
+export function signinsNeeded(rows: SigninRow[], checks: SigninChecks, checkable: HarnessId[], capable: readonly HarnessId[] = checkable)
+  : { count: number; words: string; stillToCheck?: string } | undefined {
   const cells = rows.flatMap(row => cellTools(checks, row).map(tool => ({ tool, row, need: cellNow(checks, tool, row, false, capable.includes(tool)).need })));
   const count = cells.filter(cell => cell.need).length;
   if (!count) return undefined;
   const unanswered = (tool: HarnessId, row: SigninRow) => { const answer = answerFor(checks, tool, row); return !answer || 'failed' in answer || 'unreadable' in answer; };
   const toCheck = checkable.filter(tool => cells.some(cell => cell.tool === tool && cell.need === undefined && (!cell.row.cells[tool] || cellCheckable(tool, cell.row)) && unanswered(tool, cell.row)));
   const words = `${plural(count, 'sign-in')} needed`;
-  return toCheck.length ? { words, stillToCheck: `At least ${count}: still to check ${andList(toCheck.map(tool => toolNames[tool]))}` } : { words };
+  return toCheck.length ? { count, words, stillToCheck: `At least ${count}: still to check ${andList(toCheck.map(tool => toolNames[tool]))}` } : { count, words };
+}
+/**
+ * The page's count for a whole home (signinsNeeded of all its rows, in its columns: signinColumns), for the sidebar
+ * (renderer.ts), so the two never differ. None at once while no column was checked and no sign-in started in these checks: no
+ * cell can need one then.
+ */
+export function neededInHome(home: HomeView, checks: SigninChecks, platform: string) {
+  if (!Object.keys(checks.columns).length && !Object.keys(checks.signins ?? {}).length) return undefined;
+  const rows = signinRows(home), { checked, runs } = signinColumns(home, rows, checks, platform);
+  return signinsNeeded(rows, checks, runs, checked);
 }
 
 // ---------- Which cells a check holds for ----------
@@ -374,16 +410,17 @@ export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (serve
 };
 
 /**
- * What a row's cell in `tool` says: its tool's switch first (never matched against an answer); for a session-only column or an
- * ineligible Copilot copy, a mark whose hover says where its sign-in shows or that the server is a local one; else its column's
- * answer of this server.
+ * What a row's cell in `tool` says: its tool's switch first (never matched against an answer); for a session-only column, a mark
+ * (its head's card says what • means) whose hover says where its sign-in shows or that the server is a local one; in a column
+ * that checks, a copy its check can't ask about (an ineligible Copilot copy: cellCheckable) in words, Local or In a session, with
+ * the same hover; else its column's answer of this server.
  */
 export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer | undefined, checkable: boolean): CellSays {
   const name = toolNames[tool], cell = row.cells[tool]!;
   if (cell.off) return { words: `Off in ${name}`, tone: 'muted', need: false };
-  if (!checkable || !cellCheckable(tool, row, cell) || (answer && 'fallback' in answer)) {
-    return { words: '•', tone: 'muted', title: cellTransport(row, cell) === 'stdio' ? `In ${name}. Local server.` : IN_SESSION[tool]?.hover(cell.name ?? row.name) };
-  }
+  const local = cellTransport(row, cell) === 'stdio', hover = local ? `In ${name}. Local server.` : IN_SESSION[tool]?.hover(cell.name ?? row.name);
+  if (!checkable || (answer && 'fallback' in answer)) return { words: '•', tone: 'muted', title: hover };
+  if (!cellCheckable(tool, row, cell)) return { words: local ? 'Local' : 'In a session', tone: 'muted', title: hover };
   if (!answer) return { words: 'Not checked', tone: 'muted' };
   if ('failed' in answer) return { words: answer.failed === 'missing' ? `No ${name} command line here` : `Didn’t answer in ${CHECK_LIMIT_MS / 1000} s`, heed: true };
   if ('unreadable' in answer) return { words: `Couldn’t read ${name}’s answer`, line: answer.unreadable, heed: true };
@@ -395,7 +432,9 @@ export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer |
   const hint = !command ? IN_SESSION[tool]?.hover(cell.name!) : undefined;
   if (said.is === 'needs-sign-in') return { words: 'Needs sign-in', tone: 'warning', ...(command ? { command } : hint ? { title: hint } : {}), heed: true, need: true };
   if (said.is === 'expired') return { words: 'Sign-in expired', tone: 'warning', ...(command ? { command } : hint ? { title: hint } : {}), heed: true, need: true };
-  return said.is === 'not-known' ? { words: 'Can’t tell', title: `${name} can’t tell if it needs a sign-in` } : { words: SAID[said.is], need: false };
+  if (said.is === 'not-known') return { words: 'Can’t tell', title: `${name} can’t tell if it needs a sign-in` };
+  // Nothing to do, said quietly, as Off and Not checked are; Signed in keeps the page's ink (and its check: mcpsigninpage.ts cellView).
+  return { words: SAID[said.is], ...(said.is === 'no-sign-in' ? { tone: 'muted' as const } : {}), need: false };
 }
 
 /** The card on the first Local: where the server runs, and nothing of signing in, which its transport doesn't tell. */

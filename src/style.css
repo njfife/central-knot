@@ -187,6 +187,9 @@ ul { list-style: none; }
 .nav-count { font-size: 11px; line-height: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .nav-count:empty, .nav-count-zero { opacity: 0.45; }
 .nav-unseen { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 6px; flex: none; }
+/* MCP sign-ins needed: amber ink and outline on no fill (a tinted fill would drop the light theme's amber under 4.5:1); on the rail, a dot. */
+.nav-count-warn { padding: 0 5px; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 999px; color: var(--warning); font-weight: 600; }
+.nav-alert-dot { display: none; }
 .nav-divider { height: 1px; margin: 6px 8px; background: var(--line); flex: none; }
 #homes { flex: none; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
 .homes-title { padding: 0 8px 6px; font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
@@ -226,9 +229,10 @@ ul { list-style: none; }
 .rail .wordmark, .rail .nav-label, .rail .nav-count { display: none; }
 .rail .homes-title { height: 0; padding: 0; margin: 4px 10px 8px; border-top: 1px solid var(--line); overflow: hidden; }
 .rail .nav-row, .rail .home-row { justify-content: center; padding: 0; }
-/* On the rail the unseen dot sits at the icon's top right, so the icons stay in one straight column. */
+/* On the rail the unseen dot and the sign-ins' dot sit at the icon's top right, so the icons stay in one straight column. */
 .rail .nav-row { position: relative; }
 .rail .nav-unseen { position: absolute; top: 5px; left: calc(50% + 4px); margin: 0; }
+.rail .nav-alert-dot { display: block; position: absolute; top: 5px; left: calc(50% + 4px); width: 7px; height: 7px; border-radius: 50%; background: var(--warning); pointer-events: none; }
 
 /* A short window: tighter rows, and each home on one line, so nothing in the sidebar scrolls (#nav's own scroll is for a
    sidebar taller still). The smallest window, 860×560, leaves the page 528px under the Mac's title bar: every page, the
@@ -239,6 +243,8 @@ ul { list-style: none; }
   #nav, #homes { padding-top: 4px; padding-bottom: 4px; }
   .homes-title { padding-bottom: 4px; }
   #sidebar-end { padding-bottom: 6px; }
+  /* The 22px row: the dot above the 16px icon's top right corner, off its body. */
+  .rail .nav-alert-dot { top: 2px; }
 }
 
 #header { position: relative; z-index: 4; height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
@@ -1430,9 +1436,17 @@ span.ins-confirm { margin-top: 0; }
 .signin-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .signin-check-all { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .signin-need { font-size: 12.5px; font-weight: 600; }
+/* The count, a switch (mcpsigninpage.ts neededFilter): amber outline, filled amber while pressed; its (?) beside it on its line. */
+#signin-needed { display: inline-flex; align-items: center; gap: 4px; }
+.signin-need-btn { all: unset; box-sizing: border-box; padding: 1px 8px; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 999px;
+  background: var(--surface); color: var(--warning); white-space: nowrap; cursor: pointer; }
+.signin-need-btn:hover { border-color: var(--warning); }
+.signin-need-btn[aria-pressed="true"] { background: var(--warning); border-color: var(--warning); color: var(--surface); }
+.signin-need-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .signin-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 12.5px; line-height: 1.45; }
 .signin-table th, .signin-table td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; overflow-wrap: anywhere; }
-.signin-table tbody tr:last-child > * { border-bottom: 0; }
+/* The last body's last row: the rows, or Local servers' bar while closed, or its rows while open. */
+.signin-table tbody:last-child tr:last-child > * { border-bottom: 0; }
 /* A server's name breaks at a hyphen or a space while it fits, or inside an unbroken word wider than its 16% column (inheriting overflow-wrap: anywhere) so neither the word nor its mark widens the column; 2px right padding leaves room for a 10-letter name + mark at 860. */
 .signin-table th.signin-name { width: 16%; padding-right: 2px; }
 /* height: 1px lets .signin-head-box height: 100% fill the header row's actual height so tool names top-align and Check/session pin to the bottom. */
@@ -1457,8 +1471,10 @@ span.ins-confirm { margin-top: 0; }
 .signin-table tbody tr.signin-file > td { padding: 4px 10px 10px; background: var(--picked); overflow-wrap: normal; }
 /* Spanning the whole auto-layout table: the panel contributes no intrinsic width so a long one-line path shortens instead of widening the columns. */
 .signin-table tbody tr.signin-file > td > .details-file-only { width: 0; min-width: 100%; }
-.signin-table tbody tr:last-child > :first-child { border-bottom-left-radius: 9px; }
-.signin-table tbody tr:last-child > :last-child { border-bottom-right-radius: 9px; }
+.signin-table tbody:last-child tr:last-child > :first-child { border-bottom-left-radius: 9px; }
+.signin-table tbody:last-child tr:last-child > :last-child { border-bottom-right-radius: 9px; }
+/* Local servers' bar: its fold and Local's (?) on one line, at the names' edge. */
+.signin-local-head { display: flex; align-items: center; gap: 2px; }
 /* The shared plugin tag wraps cleanly inside the 16% name column without widening it (matching Profiles). */
 .signin-name > .row-tag.row-part { display: flex; max-width: 100%; white-space: normal; align-items: flex-start; }
 .signin-name > .row-tag.row-part > svg { flex: none; margin-top: 2px; }
@@ -1466,10 +1482,18 @@ span.ins-confirm { margin-top: 0; }
 .signin-keep { display: inline-flex; align-items: center; white-space: nowrap; }
 .signin-cell .signin-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
 .signin-words .btn { flex: none; }
+.signin-words .btn.ghost { color: var(--accent-ink); }
+/* Signed in stands out from No sign-in needed (muted): a green check and medium weight; its time stays quiet. */
+.signin-words.signin-signed-in { font-weight: 500; }
+.signin-signed-in > .icon { align-self: center; }
+.signin-signed-in > .signin-when { font-weight: 400; }
 /* A sign-in's button and its Copy, stacked on one edge under the words; each wraps within the column (a word too, where one is wider), its icon left out, so a failed cell never widens its column. */
 .signin-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
 .signin-acts .btn { height: auto; max-width: 100%; padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .signin-acts .btn svg { display: none; }
+/* Copy command reads as a link, its words on the column's edge where Try again's box starts. */
+.signin-acts .btn.ghost { padding-inline: 0; border-inline: 0; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.signin-acts .btn.ghost:hover:not(:disabled) { background: transparent; color: var(--accent-hover); }
 .signin-command { display: block; margin-top: 2px; font-family: var(--mono); font-size: 11px; line-height: 16px; color: var(--ink); }
 /* Stack every tool mark above its name before any column wraps, so all six tool names share one baseline at 860 (open & rail). */
 @container content (width < 920px) {
