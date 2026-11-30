@@ -378,8 +378,11 @@ export interface PluginActionResult { stopped?: string; reports: ActionReport[] 
  * installed there), or Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command).
  */
 export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall';
-/** What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), and its Undo (`back`). */
-export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[] }
+/**
+ * What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), its Undo (`back`), and
+ * whether it wrote the entry changed (`recorded`: its `except` alone counts, which a Undo with no steps puts back).
+ */
+export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[]; recorded?: true }
 
 // ---------- Managing skills across tools ----------
 
@@ -530,6 +533,8 @@ export interface Change {
    * plugin (library.ts A PLUGIN). Made in main alone, never sent by the page.
    */
   forPlugin?: string;
+  /** With `forPlugin`, its Undo's: the item goes back to placed in no tool (library.ts LibraryItem unplaced). Made in main alone. */
+  unplaced?: true;
   /**
    * With `version`, `on` and `except`, the Undo of a take (HistoryEvent cause `plugin-taken`; library.ts TAKE): the item made his
    * own again, unlinked, at his version, On or Off and kept out as before the take; each tool the take let go, with the copy it

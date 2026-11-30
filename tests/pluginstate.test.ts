@@ -227,7 +227,7 @@ test('Bulk Off handles record-only restores (back: []), partial Undo keeps unfin
   let undoRound = 0;
 
   api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => {
-    if (plugin === 'rec-only') return { done: [], before: recBefore, back: [] };
+    if (plugin === 'rec-only') return { done: [], before: recBefore, back: [], recorded: true };
     return {
       done: [
         { source: source as string, marketName: 'team', plugin: 'both-tools', tool: 'claude-cli', action: 'plugin-off', report: okReport('claude-cli', 'plugin-off', true) },
@@ -372,6 +372,7 @@ test('Bulk Off retains record reversal when externally installed plugin (before:
     done: [{ source: source as string, marketName: 'team', plugin: 'ext-kit', tool: 'claude-cli', action: 'plugin-off', report: failReport('claude-cli', 'CLI refused.') }],
     before: null,
     back: [],
+    recorded: true,
   });
   api.undoPluginTurn = async (...args: unknown[]) => {
     undoCalls.push(args);
@@ -1121,5 +1122,107 @@ test('Single-item Undo preserves deliberate user focus movement, refused 2nd cli
     delete api.plugins;
     delete api.look;
     delete api.refresh;
+  }
+});
+
+/** A marketplace with `striped`, On and kept out of Codex and Copilot CLI (installed in Claude Code), and `held-stripe`, On and kept out of Codex, whose record there can't be read. */
+function stripedWorld() {
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'copilot-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'striped', description: 'Striped.' }, { name: 'held-stripe', description: 'Kept out where it can’t be read.' }],
+    states: { striped: { 'claude-cli': { state: 'installed', path: '/tmp/s' } }, 'held-stripe': { 'claude-cli': { state: 'installed', path: '/tmp/h' }, 'codex-cli': { state: 'not-known', reason: 'Codex’s plugin list couldn’t be read.' } } },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, { striped: { on: true, except: ['codex-cli', 'copilot-cli'] }, 'held-stripe': { on: true, except: ['codex-cli'] } });
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+  return { view, entry, striped: entry.plugins[0]!, held: entry.plugins[1]! };
+}
+const turned = (plugin: string, tool: HarnessId, ops: boolean, except: HarnessId[]): PluginTurnResult => ({
+  done: ops ? [{ source: '/markets/team', marketName: 'team', plugin, tool, action: 'install', report: okReport(tool, 'installed', true) }] : [],
+  before: makeEntry(plugin, true, except), back: ops ? [{ source: '/markets/team', marketName: 'team', plugin, tool, action: 'remove' }] : [], recorded: true });
+
+test('Select’s Turn on takes a striped plugin where a tool’s box would let it in, and lets it into each such tool by that box’s own click; a box that can’t act takes nothing', () => {
+  const { view, entry, striped, held } = stripedWorld();
+  assert.deepEqual(bulkPluginCheck(view, entry, striped, true, false), { takes: true });
+  assert.deepEqual(bulkPluginCheck(view, entry, held, true, false), { takes: false, already: true }, 'its one off tool can’t be read: nothing to turn on');
+  assert.deepEqual(bulkPluginCheck(view, entry, striped, true, true), { takes: false, already: true }, 'instructions alone: no tool’s box lets it in');
+});
+
+test('Bulk Turn on of a striped plugin: one let-in per tool it is off in, each kept for the Undo (one that changed only the record too), undone newest first', async () => {
+  const { entry, striped, held } = stripedWorld();
+  const turnCalls: unknown[][] = [], undoCalls: [string, PluginEntry | null, string[]][] = [];
+  api.turnPlugin = async (_source: unknown, plugin: unknown, what: unknown, tool: unknown) => {
+    turnCalls.push([plugin, what, tool]);
+    return tool === 'codex-cli' ? turned('striped', 'codex-cli', true, ['codex-cli', 'copilot-cli']) : turned('striped', 'copilot-cli', false, ['copilot-cli']);
+  };
+  api.undoPluginTurn = async (_source: unknown, _plugin: unknown, before: unknown, back: unknown) => {
+    undoCalls.push([(before as PluginEntry).except.join(','), before as PluginEntry, (back as PluginOp[]).map(op => `${op.tool}:${op.action}`)]);
+    return { done: (back as PluginOp[]).map(op => ({ ...op, report: okReport(op.tool, 'uninstalled', true) })) };
+  };
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+  try {
+    await turnPluginsBulk(entry, [striped, held], true);
+    assert.deepEqual(turnCalls, [['striped', 'let-in', 'codex-cli'], ['striped', 'let-in', 'copilot-cli']]);
+    undoLast();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(undoCalls.map(([except, , ops]) => [except, ops]), [['copilot-cli', []], ['codex-cli,copilot-cli', ['codex-cli:remove']]], 'the record-only turn too, then the first one’s entry last');
+  } finally {
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    delete api.refresh;
+    delete api.plugins;
+  }
+});
+
+test('An Undo whose newer step on a plugin fails leaves that plugin’s older steps for Undo the rest, so they run after it, never before', async () => {
+  const { entry, striped } = stripedWorld();
+  const undoCalls: string[][] = [];
+  let failCopilot = true;
+  api.turnPlugin = async (_source: unknown, _plugin: unknown, _what: unknown, tool: unknown) =>
+    turned('striped', tool as HarnessId, true, tool === 'codex-cli' ? ['codex-cli', 'copilot-cli'] : ['copilot-cli']);
+  api.undoPluginTurn = async (_source: unknown, _plugin: unknown, _before: unknown, back: unknown) => {
+    const ops = back as PluginOp[];
+    undoCalls.push(ops.map(op => op.tool));
+    return { done: ops.map(op => ({ ...op, report: op.tool === 'copilot-cli' && failCopilot ? failReport(op.tool, 'Copilot CLI failed.') : okReport(op.tool, 'uninstalled', true) })) };
+  };
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+  try {
+    await turnPluginsBulk(entry, [striped], true);
+    undoLast();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual([undoCalls, undoLabel()], [[['copilot-cli']], 'Undo the rest'], 'the older step waits for the newer');
+    failCopilot = false;
+    undoLast();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual([undoCalls.slice(1), canUndo()], [[['copilot-cli'], ['codex-cli']], false]);
+  } finally {
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    delete api.refresh;
+    delete api.plugins;
+  }
+});
+
+test('A held let-in of Select’s Turn on (the plugin turned off or gone before main read it) writes nothing, so offers no Undo', async () => {
+  const { entry, striped } = stripedWorld();
+  const undoCalls: unknown[] = [];
+  for (const before of [makeEntry('striped', false, ['codex-cli', 'copilot-cli']), null]) {
+    api.turnPlugin = async (_source: unknown, _plugin: unknown, _what: unknown, tool: unknown): Promise<PluginTurnResult> => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'striped', tool: tool as HarnessId, action: 'install', report: { tool: tool as HarnessId, outcome: 'held', message: 'It is no longer listed here.', runs: [] } }], before, back: [] });
+    api.undoPluginTurn = async (...args: unknown[]) => { undoCalls.push(args); return { done: [] }; };
+    api.refresh = async () => state.home;
+    api.plugins = async () => market.view;
+    try {
+      await turnPluginsBulk(entry, [striped], true);
+      assert.deepEqual([canUndo(), undoCalls], [false, []], `before: ${before ? 'Off' : 'none'}`);
+    } finally {
+      delete api.turnPlugin;
+      delete api.undoPluginTurn;
+      delete api.refresh;
+      delete api.plugins;
+    }
   }
 });

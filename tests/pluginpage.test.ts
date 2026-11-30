@@ -983,3 +983,39 @@ test('Plugin page handles constructor skill key in empty Library, surfaces front
   const fallback = findNode(probPage, el => el.className.includes('plugin-items-section'))!;
   assert.deepEqual(findAll(fallback, el => !!el.attrs['data-key']).map(el => el.attrs['data-key']), ['mcp:orphan'], 'only unmatched residual line falls back to Its items');
 });
+
+test('A waiting item’s row carries the page’s own Update beside its words, named as the header names it, its words leaving the act to it; a row with nothing to bring in has none', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const fromPlugin = { link: 'plugin:trio@team', label: 'plugin trio', removed: false };
+  const libraryItem = (key: string) => ({ key, name: key, hash: `h-${key}`, on: true, except: [], applied: { 'pi-cli': `h-${key}`, 'opencode-cli': `h-${key}` }, source: 'plugin-trio', versions: [{ hash: `h-${key}`, at: '2026-11-28T00:00:00Z' }] });
+  const homeItem = (key: string) => ({ key, name: key, copies: { 'pi-cli': { hash: `h-${key}`, at: 1 }, 'opencode-cli': { hash: `h-${key}`, at: 1 } }, paths: {}, cannot: {}, fromSource: fromPlugin,
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli', 'opencode-cli'] } });
+  state.home = { ...baseHome(tools), readId: 9, skills: { tools, items: [homeItem('draft'), homeItem('polish')], notices: [], library: { draft: libraryItem('draft'), polish: libraryItem('polish') }, gate: { state: 'open' } } } as unknown as typeof state.home;
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio.', folder: 'plugins/trio' }],
+    states: { trio: {} },
+    items: { trio: { lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'update', on: true, except: [] }, { kind: 'skill', key: 'polish', name: 'polish', state: 'linked', on: true, except: [] }],
+      on: { 'pi-cli': 2, 'opencode-cli': 2 }, of: { 'pi-cli': 2, 'opencode-cli': 2 }, ready: true } },
+  };
+  market.details.set('/markets/team\u0000trio', { reading: false, value: {
+    skills: [{ name: 'draft', description: 'Draft.', text: '# Draft', path: 'skills/draft' }, { name: 'polish', description: 'Polish.', text: '# Polish', path: 'skills/polish' }],
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    offeredItems: [{ kind: 'skill', path: 'skills/draft', key: 'draft', name: 'draft' }, { kind: 'skill', path: 'skills/polish', key: 'polish', name: 'polish' }],
+  } as unknown as PluginDetail });
+  const base = baseView(tools, entry), switched = withSwitches(base, entry, { on: true, except: ['claude-cli'] });
+  try {
+    const page = renderPage({ ...base, marketplaces: [switched] }, switched);
+    const draft = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!, polish = findNode(page, el => el.attrs['data-key'] === 'skill:polish')!;
+    const inline = findById(draft, 'pupdate-item-0-trio-skill-draft')!;
+    assert.deepEqual([textOf(inline), textOf(findById(page, 'pupdate-0-trio')), inline.attrs.title, textOf(findNode(draft, el => el.className.includes('plugin-part-note')))],
+      ['Update in Pi and OpenCode', 'Update in Pi and OpenCode', findById(page, 'pupdate-0-trio')!.attrs.title, 'An update is ready']);
+    assert.ok(findNode(draft, el => el.className.includes('plugin-part-actions') && !!findById(el, 'pupdate-item-0-trio-skill-draft')), 'among the row’s actions, outside its file toggle');
+    assert.equal(findNode(polish, el => (el.id ?? '').startsWith('pupdate-item-')), undefined);
+    const readOnly = renderPage({ ...base, canWrite: false, marketplaces: [switched] }, switched);
+    assert.deepEqual([findById(readOnly, 'pupdate-item-0-trio-skill-draft'), textOf(findNode(findNode(readOnly, el => el.attrs['data-key'] === 'skill:draft')!, el => el.className.includes('plugin-part-note')))],
+      [undefined, 'An update is ready: Update brings it in'], 'a home that can’t be written offers no Update, and its words say what Update does');
+  } finally { setRenderer(() => {}); }
+});

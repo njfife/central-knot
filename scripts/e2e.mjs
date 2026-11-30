@@ -11812,7 +11812,10 @@ esac
   if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-issue-tracker');
   await a.click('#header-refresh');
   for (let tries = 0; tries < 50 && !(await a.exists('#pupdate-0-issue-tracker')); tries++) await wait(100);
-  check('its page says an update is ready for issues, and that triage is his own', /An update is ready/.test(await a.text('.plugin-parts [data-key="mcp:issues"] .plugin-part-note') ?? '') && /Not brought in: you keep your own/.test(await a.text('.plugin-parts [data-key="skill:triage"] .plugin-part-note') ?? ''), [await a.text('.plugin-parts [data-key="mcp:issues"]'), await a.text('.plugin-parts [data-key="skill:triage"]')]);
+  // The rows are drawn again once the plugin's files are read again after Refresh, which can come after its Update.
+  const issuesSaid = async () => /An update is ready/.test(await a.text('.plugin-parts [data-key="mcp:issues"] .plugin-part-note') ?? '') && /Not brought in: you keep your own/.test(await a.text('.plugin-parts [data-key="skill:triage"] .plugin-part-note') ?? '');
+  for (let tries = 0; tries < 50 && !(await issuesSaid()); tries++) await wait(100);
+  check('its page says an update is ready for issues, and that triage is his own', await issuesSaid(), [await a.text('.plugin-parts [data-key="mcp:issues"]'), await a.text('.plugin-parts [data-key="skill:triage"]')]);
   await pictures('plugin-items-page');
   await a.click('#pupdate-0-issue-tracker');
   await done();
@@ -12544,8 +12547,9 @@ async function rootSkillPage() {
   await a.click('#nav-plugins');
   if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-root-fixture');
   for (let tries = 0; tries < 100 && !(await a.exists('#pupdate-0-root-fixture')); tries++) await wait(100);
-  same('its page offers Update for it, and no Use the plugin’s', [await a.text('.plugin-parts [data-key="skill:root-fixture"] .plugin-part-note'), await a.exists('#pupdate-0-root-fixture'), await a.exists('.plugin-tool-yours')],
-    ['An update is ready: Update brings it in', true, false]);
+  same('its page offers Update for it, on its row too, and no Use the plugin’s', [await a.text('.plugin-parts [data-key="skill:root-fixture"] .plugin-part-note'), await a.exists('#pupdate-0-root-fixture'),
+    await a.exists('.plugin-parts [data-key="skill:root-fixture"] [id^="pupdate-item-0-root-fixture-skill-"]'), await a.exists('.plugin-tool-yours')],
+    ['An update is ready', true, true, false]);
   await a.click('#pupdate-0-root-fixture');
   await busy();
   same('Update brings the plugin’s second text back', await seen(), [['root-fixture'], ['skill:root-fixture'], 'Second root text.']);
@@ -25843,7 +25847,8 @@ async function stillLoadsFlow() {
   // The switch beside "Its own copy" does what it always did (rowClicks.inHarness): Claude Code is let in again.
   await a.click(`#${rowPart('enable', 'mcp', 'issues', 'claude-cli')}`);
   await done();
-  same('a click there does what it did before this step: Claude Code is let in again, its file as it was, his copy still running there', [claudeIssues(), (await a.text('.band-done'))?.startsWith('issues is on in Claude Code again.')], [mine.args, true]);
+  // The plugin's item now: what keeps it out of Claude Code isn't told apart from where a placement never put it, so no "again".
+  same('a click there does what it did before this step: Claude Code is let in again, its file as it was, his copy still running there', [claudeIssues(), (await a.text('.band-done'))?.startsWith('issues is on in Claude Code.')], [mine.args, true]);
   await a.click('#outcome-undo');
   await done();
   same('its Undo gives the row back as the take left it', await rowNow(), taken);
@@ -26592,9 +26597,9 @@ if (tool === 'claude') {
   await open('agents', lead);
   await until(() => a.exists(act('agents', lead, 'copilot-cli')));
   // Example 1: an agent only through a plugin that is in Claude Code and not in Copilot CLI.
-  same('an agent only through a plugin: Copilot CLI’s line offers Install <plugin>, naming what comes whole with it there (its agent; skills and servers can then be switched one by one, on hover)',
+  same('an agent only through a plugin: Copilot CLI’s line offers Install <plugin>, saying it comes whole (nothing else of it beside this agent runs there whatever is switched; skills and servers can then be switched one by one, on hover)',
     [await label(act('agents', lead, 'copilot-cli')), await lineOf('Copilot CLI'), await a.run(`document.querySelector(${JSON.stringify(act('agents', lead, 'copilot-cli'))})?.title`)],
-    ['Install varo-incident-response', 'Comes whole, with 1 agent', 'Installs varo-incident-response in Copilot CLI. Its skills and MCP servers can then be switched off one by one.']);
+    ['Install varo-incident-response', 'Comes whole', 'Installs varo-incident-response in Copilot CLI. Its skills and MCP servers can then be switched off one by one.']);
   same('Uninstall… only where a tool that takes plugins has this one installed whole: Claude Code, not Copilot CLI (not installed), Pi or Codex',
     await a.run(`['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'].map(tool => !!document.getElementById(${JSON.stringify(rowPart('uninstall', 'agents', lead))} + '-' + tool))`), [true, false, false, false]);
   await openedRowShots(a, 'librow-copilot-before-install');
@@ -26621,7 +26626,7 @@ if (tool === 'claude') {
   await until(async () => /^Not installed in Copilot CLI/.test((await resultOf('Copilot CLI'))?.[0] ?? ''));
   const failedLine = (await resultOf('Copilot CLI'))?.[0];
   check('a failed install says so on its own line in Copilot CLI’s words; the button is still there',
-    /^Not installed in Copilot CLI: Failed to install varo-incident-response@ck-test-market: the network is unreachable\.$/.test(failedLine ?? '') && await lineOf('Copilot CLI') === 'Comes whole, with 1 agent'
+    /^Not installed in Copilot CLI: Failed to install varo-incident-response@ck-test-market: the network is unreachable\.$/.test(failedLine ?? '') && await lineOf('Copilot CLI') === 'Comes whole'
     && await a.run(`!!document.querySelector('${act('agents', lead, 'copilot-cli')}') && !document.querySelector('${act('agents', lead, 'copilot-cli')}').disabled`), failedLine);
   same('after the failed install, the plugins record and Copilot CLI’s files are byte for byte what the box’s failed tick left', left(home), failedByBox);
   rmSync(join(home, 'fail-copilot'));
@@ -26900,7 +26905,7 @@ if (tool === 'claude') {
   await open('skills', 'incident-triage');
   await until(() => a.exists(act('skills', 'incident-triage', 'claude-cli')));
   same('a library item from the plugin, Off: Claude Code’s line installs the plugin, from its listing', [await label(act('skills', 'incident-triage', 'claude-cli')), await lineOf('Claude Code'), await switchOn(a, 'skills', 'incident-triage')],
-    ['Install varo-incident-response', 'With 1 skill, 1 agent and 1 MCP server', false]);
+    ['Install varo-incident-response', 'Comes whole, with 1 MCP server and 1 agent', false]);
   await a.click(`.ov-row[data-key="${row('skills', 'incident-triage')}"] .switch`);
   await idle();
   same('On, the same', [await label(act('skills', 'incident-triage', 'claude-cli')), await switchOn(a, 'skills', 'incident-triage')], ['Install varo-incident-response', true]);
@@ -29591,7 +29596,7 @@ async function pluginItemSwitchesFlow() {
     const menu = await mainHelpers(a.inspect);
     try { await menu.tellPage('sync:changed'); } finally { menu.close(); }
     await until(async () => (await drawnNow())?.[0] === 'false');
-    same('after a background refresh under the open page, checker’s switch says what the home it acts on has: kept out of OpenCode', await drawnNow(), ['false', 'checker in OpenCode: kept out']);
+    same('after a background refresh under the open page, checker’s switch says what the home it acts on has: off in OpenCode', await drawnNow(), ['false', 'checker in OpenCode: off']);
     await a.click(ocChecker);
     await done();
     same('its click does what it said: checker is on in OpenCode again', await drawnNow(), ['true', 'checker in OpenCode: on']);
