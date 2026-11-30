@@ -227,7 +227,7 @@ test('Bulk Off handles record-only restores (back: []), partial Undo keeps unfin
   let undoRound = 0;
 
   api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => {
-    if (plugin === 'rec-only') return { done: [], before: recBefore, back: [] };
+    if (plugin === 'rec-only') return { done: [], before: recBefore, back: [], recorded: true };
     return {
       done: [
         { source: source as string, marketName: 'team', plugin: 'both-tools', tool: 'claude-cli', action: 'plugin-off', report: okReport('claude-cli', 'plugin-off', true) },
@@ -372,6 +372,7 @@ test('Bulk Off retains record reversal when externally installed plugin (before:
     done: [{ source: source as string, marketName: 'team', plugin: 'ext-kit', tool: 'claude-cli', action: 'plugin-off', report: failReport('claude-cli', 'CLI refused.') }],
     before: null,
     back: [],
+    recorded: true,
   });
   api.undoPluginTurn = async (...args: unknown[]) => {
     undoCalls.push(args);
@@ -1202,5 +1203,26 @@ test('An Undo whose newer step on a plugin fails leaves that plugin’s older st
     delete api.undoPluginTurn;
     delete api.refresh;
     delete api.plugins;
+  }
+});
+
+test('A held let-in of Select’s Turn on (the plugin turned off or gone before main read it) writes nothing, so offers no Undo', async () => {
+  const { entry, striped } = stripedWorld();
+  const undoCalls: unknown[] = [];
+  for (const before of [makeEntry('striped', false, ['codex-cli', 'copilot-cli']), null]) {
+    api.turnPlugin = async (_source: unknown, _plugin: unknown, _what: unknown, tool: unknown): Promise<PluginTurnResult> => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'striped', tool: tool as HarnessId, action: 'install', report: { tool: tool as HarnessId, outcome: 'held', message: 'It is no longer listed here.', runs: [] } }], before, back: [] });
+    api.undoPluginTurn = async (...args: unknown[]) => { undoCalls.push(args); return { done: [] }; };
+    api.refresh = async () => state.home;
+    api.plugins = async () => market.view;
+    try {
+      await turnPluginsBulk(entry, [striped], true);
+      assert.deepEqual([canUndo(), undoCalls], [false, []], `before: ${before ? 'Off' : 'none'}`);
+    } finally {
+      delete api.turnPlugin;
+      delete api.undoPluginTurn;
+      delete api.refresh;
+      delete api.plugins;
+    }
   }
 });

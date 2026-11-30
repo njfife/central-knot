@@ -116,7 +116,9 @@ function install({ tool, kind, plugin, marketName, box, parts, yours = [], item 
   const switches = parts ? ' Its skills and MCP servers can then be switched off one by one.' : '';
   if (tool === 'copilot-cli') return button('install', `Install ${plugin}`, sentence, [`Installs ${plugin} in ${where}.${switches}`, mine].filter(Boolean).join(' '));
   const counts = parts && tool === 'claude-cli' ? countOf(parts) : '';
-  const title = `Installs ${plugin} in ${where}${counts ? `, with its ${counts} on` : ''}.${yours.length ? ` ${mine}` : ''}`;
+  // Codex's line names its first limit; the hover names each, as "In each tool" says them.
+  const limits = parts && tool === 'codex-cli' ? limitsIn(tool, parts).map(limit => `${limit.component} ${limit.text}`) : [];
+  const title = `Installs ${plugin} in ${where}${counts ? `, with its ${counts} on` : ''}.${limits.length ? ` In ${where}: ${limits.join('; ')}.` : ''}${yours.length ? ` ${mine}` : ''}`;
   return button('install', `Install ${plugin}`, sentence, title);
 }
 

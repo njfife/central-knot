@@ -3554,8 +3554,8 @@ function toolSwitchWords(lib: LibraryPage, skill: ItemRow, item: LibraryItem, to
   if (!item.on) return { word: 'Off', readers, label: `${name} in ${where}: off. Click to turn it on in ${also ? `${where}; ${also}` : `${where} only`}.` };
   const out = item.except.includes(tool as HarnessId), loads = loadingIn(skill, item, [tool]);
   const runs = loads.own.length ? 'its own copy' : loads.another.length ? 'another way' : undefined;
-  const now = out ? `kept out${runs ? `, running ${runs}` : ''}` : 'on';
-  const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy, !!pluginOf(skill.fromSource?.link ?? '')), readers].filter(Boolean).join(' ');
+  const plugin = !!pluginOf(skill.fromSource?.link ?? ''), now = out ? (plugin ? (runs ? `running ${runs}` : 'off') : `kept out${runs ? `, running ${runs}` : ''}`) : 'on';
+  const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy, plugin), readers].filter(Boolean).join(' ');
   return { word: runs ? sentence(runs) : out ? 'Off' : 'On', readers, label };
 }
 

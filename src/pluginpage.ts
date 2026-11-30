@@ -265,7 +265,8 @@ const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, li
  */
 function itemLineState(line: PluginItemLine, cells: (ToolSwitch | 'kind')[] | undefined, tools: HarnessId[], updateBeside = false): string {
   const out = cells ? [] : tools.filter(tool => holds(tool, line.kind) && line.except?.includes(tool)).map(tool => names[tool]);
-  const where = line.on === false ? 'Off' : out.length ? `Kept out of ${andList(out)}` : '';
+  // A plugin's item is kept out of each tool a placement never put it in too (library.ts LibraryItem except): not in it.
+  const where = line.on === false ? 'Off' : out.length ? `Not in ${andList(out)}` : '';
   const said = {
     linked: where, update: 'An update is ready', going: 'No longer in the plugin',
     new: 'New in the plugin', removed: 'Removed by the plugin’s update, so it is off. Turning it on keeps it as yours',

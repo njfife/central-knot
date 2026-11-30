@@ -25847,7 +25847,8 @@ async function stillLoadsFlow() {
   // The switch beside "Its own copy" does what it always did (rowClicks.inHarness): Claude Code is let in again.
   await a.click(`#${rowPart('enable', 'mcp', 'issues', 'claude-cli')}`);
   await done();
-  same('a click there does what it did before this step: Claude Code is let in again, its file as it was, his copy still running there', [claudeIssues(), (await a.text('.band-done'))?.startsWith('issues is on in Claude Code again.')], [mine.args, true]);
+  // The plugin's item now: what keeps it out of Claude Code isn't told apart from where a placement never put it, so no "again".
+  same('a click there does what it did before this step: Claude Code is let in again, its file as it was, his copy still running there', [claudeIssues(), (await a.text('.band-done'))?.startsWith('issues is on in Claude Code.')], [mine.args, true]);
   await a.click('#outcome-undo');
   await done();
   same('its Undo gives the row back as the take left it', await rowNow(), taken);

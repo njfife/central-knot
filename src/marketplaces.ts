@@ -846,7 +846,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     }
     // Written onto the record as it is then, so what a check wrote while this click was reading (a tool joining) stays. Put only's
     // waits for its item to be in its tool (below).
-    if (after !== before && !checked) await changeRecord(shown.home, now => withEntry(now, source, plugin, after));
+    const written = after !== before && !checked ? await changeRecord(shown.home, now => withEntry(now, source, plugin, after)) : undefined;
     const ran = ops.length ? await runPlan(ops, ownApi, String(home)) : { done: [] as PluginDone[] };
     // Uninstall's Undo puts it back as it was: the marketplace's copy installed (what the uninstall deleted with it staying deleted:
     // `deleted`), then turned off again where it was off; none where it can't be installed again (cantInstallAgain).
@@ -865,8 +865,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       if (items?.back && share) await itemsBack(share, (await host.read()).tools, after.id, items.back, { source: entry.source, marketName, plugin, action: 'items-back' }, [tool], tool);
       return { done: items?.done ?? [], before: before ?? null, back: [], ...(items?.stopped ? { stopped: items.stopped } : {}) };
     }
-    if (put && after !== before) await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record);
-    const recorded = JSON.stringify(after) !== JSON.stringify(before) ? { recorded: true as const } : {};
+    const putWritten = put && after !== before ? await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record) : undefined;
+    // Whether the entry on disk changed, from the record each write was made on: a write never made changes nothing.
+    const wrote = written ?? putWritten, recorded = wrote && JSON.stringify(entryOf(wrote, source, plugin)) !== JSON.stringify(after) ? { recorded: true as const } : {};
     if (items?.back) back.push({ source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back', items: items.back, tools: itemsIn, ...(put ? { alone: true as const } : {}) });
     const ended = ran.stopped ?? items?.stopped;
     return { done: [...ran.done, ...(items?.done ?? []), ...held], before: before ?? null, back, ...recorded, ...(ended ? { stopped: ended } : {}) };
@@ -915,12 +916,16 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const id = current?.id ?? before?.id;
     if (problem || !(await changeRecord(String(home), now => withEntry(now, source, plugin, before ?? undefined)))) return { stopped: problem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
     // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it, said for the tools its turn
-    // named; then the tools' own steps. A restore that stopped says so and leaves its step for Undo the rest, with nothing after it run.
+    // named; then the tools' own steps. A restore that stopped says so and leaves its step for Undo the rest, with nothing after it
+    // run and the entry as this Undo found it, so that retry finds the plugin's id again.
     const items = back.filter(op => op.action === 'items-back'), tools = (await host.read()).tools;
     const done: PluginDone[] = [];
     for (const op of items) if (id && host.share) {
       const ran = await itemsBack(host.share(), tools, id, op.items ?? [], op, op.tools ?? itemTools(tools), op.alone ? op.tool : undefined);
-      if (ran.stopped) return { stopped: ran.stopped, done };
+      if (ran.stopped) {
+        await changeRecord(String(home), now => withEntry(now, source, plugin, current));
+        return { stopped: ran.stopped, done };
+      }
       done.push(...ran.done);
     }
     const installs = await runPlan(back.filter(op => op.action === 'install'), ownApi, String(home));
@@ -1158,9 +1163,11 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
       && (step.keptOff === undefined || step.keptOff === true) && (step.deleted === undefined || step.deleted === true || step.deleted === 'unknown')
       && (step.items === undefined || (step.action === 'items-back' && Array.isArray(step.items) && step.items.length <= 5000 && step.items.every(isItemState)))
       && (step.alone === undefined || (step.alone === true && step.action === 'items-back'))
-      && (step.tools === undefined || (step.action === 'items-back' && Array.isArray(step.tools)
-        && step.tools.every(tool => harnessIds.includes(tool as HarnessId) && !takesPlugins(tool as HarnessId))));
+      && (step.tools === undefined || isItemsTools(step.tools, step));
   };
+  /** An items-back step's tools (PluginOp `tools`): tools with no installer, each once, its own `tool` (its key) among them. */
+  const isItemsTools = (tools: unknown, step: Record<string, unknown>) => step.action === 'items-back' && Array.isArray(tools) && tools.includes(step.tool)
+    && new Set(tools).size === tools.length && tools.every(tool => harnessIds.includes(tool as HarnessId) && !takesPlugins(tool as HarnessId));
   const isEntry = (source: string, plugin: string) => (value: unknown): value is PluginEntry => {
     const entry = record(value);
     return !!entry && typeof entry.id === 'string' && engine.sameSource(String(entry.source), source) && entry.plugin === plugin && isName(entry.marketName) && typeof entry.on === 'boolean'

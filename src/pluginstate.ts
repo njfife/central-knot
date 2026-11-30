@@ -637,9 +637,8 @@ export async function turnPluginsBulk(entry: MarketplaceView, plugins: PluginVie
           done.push(...result.done);
           if (result.back !== undefined) {
             const before = result.before ?? null;
-            // A turn that wrote the entry changed is undone even with no step to reverse (its except alone, say).
-            const recordChanged = before?.on !== (what !== 'off') || !!result.recorded;
-            if (result.back.length > 0 || recordChanged) {
+            // A turn that wrote the entry changed (main's `recorded`) is undone even with no step to reverse: its except alone, say.
+            if (result.back.length > 0 || result.recorded) {
               turns.push({ source: entry.source, plugin: plugin.name, before, back: result.back });
               if (result.back.length === 0 && !result.stopped && result.done.length === 0) {
                 const verb = what === 'off' ? 'turned off' : what === 'add' ? 'added' : 'turned on';

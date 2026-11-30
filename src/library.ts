@@ -431,7 +431,8 @@ export interface LibraryItem {
   /**
    * A plugin's item its click made, as that click's Undo left it (pluginlibrary.ts itemsBack): Off and placed in no tool, so no
    * tool has a copy of it (profileplan.ts pluginLive); `except` stays as the click left it, for its own On. The plugin's next On
-   * places it as it places a name it makes (pluginlibrary.ts clickOn). Dropped when it turns On (librarypass.ts turn).
+   * places it as it places a name it makes (pluginlibrary.ts clickOn). Dropped when it is placed or taken in (librarypass.ts turn
+   * for an On, fromSourceStep's make, take, takeIn).
    */
   unplaced?: true;
   /** The source it is linked to (sources.ts SourceRecord `id`): linked only while that source is recorded (the header's A SOURCE). */

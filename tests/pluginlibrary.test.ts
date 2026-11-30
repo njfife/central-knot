@@ -609,6 +609,85 @@ test('A box’s Undo that stops while its items are put back says so and leaves 
   } finally { await box.cleanup(); }
 });
 
+test('A first Pi tick’s Undo that stops while its items are put back keeps the plugin’s entry, so Undo the rest finds it and takes Pi’s file and the entry out', async () => {
+  const box = await kitHome();
+  try {
+    const click = await box.turn('let-in', 'pi-cli');
+    assert.equal(click.before, null, 'no entry before the click');
+    const record = join(box.home, '.central-knot/agents.json'), kept = await readFile(record, 'utf8'), entries = async () => (await box.markets.view()).marketplaces.find(entry => entry.source === box.root)!.switches?.kit?.entry;
+    await writeFile(record, '{');
+    const stopped = await box.markets.undoTurn(box.root, 'kit', click.before!, click.back!, box.home);
+    assert.deepEqual([typeof stopped.stopped, !!(await entries())], ['string', true], 'stopped, the entry kept for the retry');
+    await writeFile(record, kept);
+    const rest = await box.markets.undoTurn(box.root, 'kit', click.before!, notUndone(click.back!, stopped.done), box.home);
+    assert.deepEqual([rest.stopped, notUndone(click.back!, rest.done), await exists(box.pi('skills/notes')), await entries()], [undefined, [], false, undefined]);
+  } finally { await box.cleanup(); }
+});
+
+test('A box’s Undo whose removal fails in a tool says so for that tool and leaves its step for Undo the rest, which takes the copy out', { skip: lockSkip }, async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await box.turn('on');
+    await box.turn('keep-out', 'opencode-cli');
+    const click = await box.turn('let-in', 'opencode-cli'), skills = join(box.home, '.config/opencode/skills');
+    assert.equal(await exists(join(skills, 'notes/SKILL.md')), true);
+    const undone = await withLock(skills, 'dir-readonly', () => box.markets.undoTurn(box.root, 'kit', click.before!, click.back!, box.home));
+    assert.deepEqual([undone.done.find(step => step.tool === 'opencode-cli')?.report.outcome, notUndone(click.back!, undone.done).map(op => op.action), await exists(join(skills, 'notes'))],
+      ['failed', ['items-back'], true]);
+    const rest = await box.markets.undoTurn(box.root, 'kit', click.before!, notUndone(click.back!, undone.done), box.home);
+    assert.deepEqual([notUndone(click.back!, rest.done), await exists(join(skills, 'notes'))], [[], false]);
+  } finally { await box.cleanup(); }
+});
+
+test('An item of the plugin’s he turned on by hand after Put only’s Undo, linked again by a fresh tick: that tick’s Undo leaves it on where it was', async () => {
+  const box = await kitHome();
+  try {
+    await box.undo(await box.only('notes'));
+    const notes = (await box.library()).skill.notes!;
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: true, except: notes.except }]);
+    const own = (await box.library()).skill.notes!;
+    assert.deepEqual([own.on, await exists(box.pi('skills/notes/SKILL.md'))], [true, true], 'on in Pi by its own switch');
+    const tick = await box.turn('let-in', 'pi-cli');
+    assert.equal((await box.library()).skill.notes!.source !== undefined, true, 'linked again by the tick');
+    await box.undo(tick);
+    const after = (await box.library()).skill.notes!;
+    assert.deepEqual([after.on, after.except, after.unplaced, await exists(box.pi('skills/notes/SKILL.md'))], [true, own.except, undefined, true]);
+  } finally { await box.cleanup(); }
+});
+
+test('An item placed in no tool by a box’s Undo is kept out, at the plugin’s next On, of a tool whose copy can’t be seen for sure, as a name it makes would be, and stays out once it can be seen', { skip: lockSkip }, async () => {
+  const tools: HarnessId[] = ['claude-cli'];
+  const box = await kitHome({ tools });
+  try {
+    await box.turn('on');
+    tools.push('pi-cli', 'opencode-cli');
+    const skills = join(box.home, '.config/opencode/skills');
+    await mkdir(skills, { recursive: true });
+    await box.undo(await box.turn('let-in', 'pi-cli'));
+    await box.turn('off');
+    await withLock(skills, 'dir-unreadable', () => box.turn('on'));
+    assert.deepEqual([(await box.library()).skill.notes!.except.includes('opencode-cli'), await exists(box.pi('skills/notes/SKILL.md'))], [true, true]);
+    await applySkills(box.share, box.tools, []);
+    assert.deepEqual([(await box.library()).skill.notes!.except.includes('opencode-cli'), await exists(join(skills, 'notes'))], [true, false]);
+  } finally { await box.cleanup(); }
+});
+
+test('An Undo’s items step from the page names its tools as its turn did: each a tool with no installer, once, its own tool among them; anything else is malformed and nothing runs', async () => {
+  const box = await kitHome();
+  try {
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { home: () => ({ home: box.home, actual: true }), read: async () => ({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'], snapshots: [] }),
+      writeAccess: async () => ({ allowed: false, reason: 'Preview only here.' }), dataDir: join(box.base, 'ipc-data'), pickFolder: async () => undefined, openExternal: async () => {} });
+    const step = (tools: unknown) => ({ source: box.root, marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'items-back', items: [], ...(tools === undefined ? {} : { tools }) });
+    const undo = (tools: unknown) => handlers.get('plugins:undo-turn')!(box.root, 'kit', null, [step(tools)], box.home) as Promise<{ stopped?: string }>;
+    for (const tools of [undefined, ['pi-cli'], ['pi-cli', 'opencode-cli']]) assert.equal((await undo(tools)).stopped, 'Preview only here.', JSON.stringify(tools));
+    for (const tools of [[], ['pi-cli', 'pi-cli'], ['opencode-cli'], ['pi-cli', 'claude-cli'], 'pi-cli']) {
+      assert.equal((await undo(tools)).stopped, 'That request was malformed, so nothing ran.', JSON.stringify(tools));
+    }
+  } finally { await box.cleanup(); }
+});
+
 test('Every item switched off on its own row: ticking Pi’s box turns them on there', async () => {
   const box = await kitHome();
   try {

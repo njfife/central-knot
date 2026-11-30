@@ -264,6 +264,9 @@ test('A plugin’s item says only what its keep-outs prove (a placement keeps it
   assert.deepEqual([said.inHarness('triage', 'pi-cli', false, false, true), said.inHarness('triage', 'pi-cli', true, false, true)],
     ['triage is on in Pi.', 'triage is kept out of Pi. Central Knot keeps its file for when you turn it on there.'], 'a take-out he clicks is still said as one');
   assert.deepEqual([inHarnessDoes('Pi', true, 'file', true), inHarnessDoes('Pi', false, 'file', true)], ['Click to put it in Pi.', 'Click to keep it out of Pi: its copy there goes, and Central Knot keeps it.']);
+  // A tool kept out that runs a copy of its own is said as running it, not as not having it.
+  const running: LibraryRow = { ...triage, hashes: { 'opencode-cli': 'b', 'pi-cli': 'x' } };
+  assert.deepEqual(placeTag(running, kept, two), { text: 'in 2 of 2 tools · 1 runs its own copy', title: 'Pi runs its own copy. Its switch there, in the opened row, puts it in.' });
   // His own item: kept out is his choice, so it is said as one.
   const his = { ...triage, fromSource: undefined };
   assert.deepEqual([placeTag(his, kept, two)?.text, said.inHarness('triage', 'pi-cli', false, false), inHarnessDoes('Pi', true, 'file')],

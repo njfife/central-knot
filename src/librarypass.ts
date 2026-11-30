@@ -361,6 +361,12 @@ export async function joinCounts<C, E extends Seen, D extends Disk<E>>(
 /** The tools whose whole file or folder of this kind can't be seen for sure (`harness:*`): what they hold of it isn't known (LibraryView unread). */
 export const unreadIn = (disk: Disk<Seen>, tools: readonly HarnessId[]) => tools.filter(tool => disk.unseen.has(`${tool}:*`));
 export const unseenIn = (disk: Disk<Seen>, tool: HarnessId, key: string) => disk.unseen.get(`${tool}:${key}`) ?? disk.unseen.get(`${tool}:*`);
+/**
+ * The managed tools a plugin's name placed for the first time is kept out of for its own sake, so arriving On writes over nothing
+ * (library.ts A PLUGIN): each with a copy of that name, or where a copy can't be seen for sure. fromSourceStep's for a name it
+ * makes, and pluginlibrary.ts clickOn's for an item placed in no tool.
+ */
+export const firstPlacedOut = (disk: Disk<Seen>, managed: readonly HarnessId[], key: string) => managed.filter(tool => disk.byKey.get(key)?.[tool] || unseenIn(disk, tool, key));
 
 /**
  * "H unseen is never H gone" for a whole folder, and a harness managed again, on `items` as a pass's clicks left them. A
@@ -1262,7 +1268,7 @@ async function takeIn(pass: Pass, key: string, answer: { take: FoundCopy; chosen
   const found = foundCopies(pass, key, except), source = found.find(entry => entry.tool === answer.take.harness)!;
   const item = pass.library.items[key] ?? newItem(key, source.name);
   Object.assign(item, { on: true, except: [...except], name: source.name } satisfies Partial<LibraryItem>);
-  delete item.deleted;
+  delete item.deleted; delete item.unplaced;
   // Taken in from a tool, it is no longer a source's: the next read links it again only as a name the library has (library.ts A SOURCE).
   delete item.source; delete item.seen;
   pass.library.items[key] = item;
@@ -1361,7 +1367,7 @@ async function letGo(pass: Pass, { ids, plugins }: Recorded) {
 async function fromSourceStep(pass: Pass, read: SourceRead<unknown>): Promise<Set<string>> {
   const clicked = { bringBack: read.bringBack, replace: read.replace, merge: read.merge, keep: read.keep, take: read.take };
   // A name a plugin makes arrives with its On, kept out of each tool it is not in now and each with a copy of that name (A PLUGIN).
-  const outOf = (key: string) => read.plugin && [...new Set([...read.plugin.outOf, ...pass.managed.filter(tool => pass.disk.byKey.get(key)?.[tool] || unseenIn(pass.disk, tool, key))])].sort(byToolOrder);
+  const outOf = (key: string) => read.plugin && [...new Set([...read.plugin.outOf, ...firstPlacedOut(pass.disk, pass.managed, key)])].sort(byToolOrder);
   const answers = sourceAnswers(pass.library.items, read, read.recorded, { ...clicked, copies: item => copiesOf(pass, item) });
   const origin: Origin = { how: 'source', link: read.link }, link = read.link;
   for (const [key, answer] of answers) {
@@ -1389,7 +1395,7 @@ async function fromSourceStep(pass: Pass, read: SourceRead<unknown>): Promise<Se
     if (answer === 'make') {
       const made = item ?? newItem(key, entry.name), except = outOf(key);
       Object.assign(made, { on: !!read.plugin?.on, name: entry.name, source: read.id, seen: entry.hash, ...(except ? { except } : {}) } satisfies Partial<LibraryItem>);
-      delete made.deleted;
+      delete made.deleted; delete made.unplaced;
       pass.library.items[key] = made;
       if (made.hash !== entry.hash) await setCurrent(pass.shelf, made, { hash: entry.hash, at: read.commitAt, from: origin }, entry.content);
       pass.asked.set(key, made.on ? { kind: 'on', cause: 'source', link, fill: 'written' } : { kind: 'off', cause: 'source', link });
@@ -1429,6 +1435,7 @@ async function take(pass: Pass, item: LibraryItem, there: { hash: string; conten
   const took = { on: item.on, except: item.except, copies: Object.fromEntries(letGo.map(tool => [tool, at(tool) ?? item.applied[tool]!])) };
   for (const tool of [...letGo, ...into.filter(tool => (at(tool) ?? previous) !== previous)]) delete item.applied[tool];
   Object.assign(item, { on: !!read.plugin?.on, except: harnessIds.filter(tool => !into.includes(tool)), source: read.id, seen: there.hash } satisfies Partial<LibraryItem>);
+  delete item.unplaced;
   await setCurrent(pass.shelf, item, { hash: there.hash, at: read.commitAt, from: { how: 'source', link: read.link } }, there.content);
   pass.asked.set(item.key, { kind: 'edit', cause: 'plugin-taken', previous, version: there.hash, link: read.link, fill: 'written', took });
   await keepSourceOwn(pass, item, there);
