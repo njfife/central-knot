@@ -376,3 +376,32 @@ test('Instructions top jump strip scrolls to tool heads and focuses their headin
     assert.equal(findNode(partAt(blocked), el => el.classList.contains('details-path-show')), undefined, `no Show in folder for ${blocked}`);
   }
 });
+
+test('OpenCode extensions render declaring config provenance without a trailing comma on .session-name, while Claude hooks and Pi keep theirs', () => {
+  const openCodeConfig = '/home/.config/opencode/opencode.jsonc';
+  const claudeSettings = '/home/.claude/settings.json';
+  setupBase([
+    makeFile('claude-cli', 'same', {
+      ownHooks: [{ declaredIn: claudeSettings, event: 'SessionStart', at: 0, launch: { shell: 'echo hi' } }],
+    }),
+    makeFile('pi-cli', 'same', { extensions: ['npm:@example/pi-tools@1.0.0'] }),
+    makeFile('opencode-cli', 'same', { extensions: ['opencode-context'], extensionsSettings: openCodeConfig }),
+  ]);
+  rendered = instructionsPage() as unknown as FakeNode;
+
+  const openCodeStrip = findById(rendered, 'session-opencode-cli')!;
+  const openCodeName = findNode(openCodeStrip, el => el.classList.contains('session-name'))!;
+  const openCodeIn = findNode(openCodeStrip, el => el.classList.contains('session-in'))!;
+  const openCodePath = findNode(openCodeIn, el => el.classList.contains('path-text'))!;
+  assert.equal(textOf(openCodeName), 'opencode-context', 'OpenCode extension name has no trailing comma');
+  assert.equal(textOf(openCodeIn), 'listed in ~/.config/opencode/opencode.jsonc');
+  assert.equal(openCodePath.attrs.title, openCodeConfig);
+
+  const claudeStrip = findById(rendered, 'session-claude-cli')!;
+  assert.equal(textOf(findNode(claudeStrip, el => el.classList.contains('session-name'))), 'yours,');
+  assert.equal(textOf(findNode(claudeStrip, el => el.classList.contains('session-in'))), 'in ~/.claude/settings.json');
+
+  const piStrip = findById(rendered, 'session-pi-cli')!;
+  assert.equal(textOf(findNode(piStrip, el => el.classList.contains('session-name'))), 'npm:@example/pi-tools@1.0.0');
+  assert.equal(findNode(piStrip, el => el.classList.contains('session-in')), undefined);
+});

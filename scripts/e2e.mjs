@@ -14371,7 +14371,7 @@ async function ownPartsFlow() {
   // Then the awkward lines, all imported by CLAUDE.md: a missing file, a folder, one past the cap, a long one, Codex's own file,
   // a path long enough to be cut; and a rule whose scope is one 180-character piece.
   const longPath = 'shared/projects/central-knot-team-handbook/chapters/onboarding/the-first-week-for-a-new-engineer-in-the-platform-group.md';
-  put('.claude/notes/added.md', 'Added above.\n');
+  put('.claude/notes/added.md', `Added above: ${'long_unbroken_segment_'.repeat(12)}\n`);
   put('.claude/notes/long.md', `${Array.from({ length: 200 }, (_, at) => `- Line ${at + 1} of a long file.`).join('\n')}\n`);
   put('.claude/notes/huge.md', 'a'.repeat(300 * 1024));
   put('.claude/notes/a-b.md', 'Dash.\n');
@@ -14406,6 +14406,15 @@ async function ownPartsFlow() {
   same('a 200-line file opens whole, with Hide at its start and at its end', await opened('claude-cli', '.claude/notes/long.md'), ['Hide', 'true', 'content mono', 200, 'Hide']);
   await a.click(press('claude-cli', '.claude/notes/added.md'));
   same('three files open at once', (await a.all('#ins-parts-claude-cli pre', 'e.closest(".ins-part").dataset.path')).length, 3);
+  await sizeTo(a, 1316, 819);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  await a.settle();
+  const wideParts = await a.run(`(() => {
+    const head = document.getElementById('ins-head-claude-cli'), title = head.querySelector('.ins-title').getBoundingClientRect(), edit = document.getElementById('ins-edit-claude-cli').getBoundingClientRect(), hr = head.getBoundingClientRect();
+    const block = document.querySelector(${JSON.stringify(part('claude-cli', '.claude/notes/added.md'))}), br = block.getBoundingClientRect(), pre = block.querySelector('pre').getBoundingClientRect();
+    return { editInline: Math.abs(edit.top - title.top) <= 8 && Math.abs(edit.right - hr.right) <= 1, preFull: Math.abs(pre.right - br.right) <= 1 && Math.abs(pre.width - br.width) <= 1 && pre.width > 950, width: Math.round(pre.width), partW: Math.round(br.width) };
+  })()`);
+  check('at 1316×819 Claude Code’s Edit sits inline on the header row and expanded part text fills the part width', wideParts.editInline && wideParts.preFull, wideParts);
   await picture('parts-claude-two-open-1316-dark', [1316, 819], { top: part('claude-cli', '.claude/notes/added.md') });
   await picture('parts-claude-long-start-1316-dark', [1316, 819], { top: part('claude-cli', '.claude/notes/long.md') });
   await picture('parts-claude-long-end-1316-dark', [1316, 819], { top: `${part('claude-cli', '.claude/notes/long.md')} .ins-part-end`, block: 'end' });
@@ -14413,12 +14422,20 @@ async function ownPartsFlow() {
   await a.click(`${part('claude-cli', '.claude/notes/long.md')} .ins-part-end .btn`);
   same('the Hide at its end folds it, and the press at its start takes the focus', [(await opened('claude-cli', '.claude/notes/long.md')).slice(0, 3),
     await a.run(`document.activeElement === document.querySelector(${JSON.stringify(press('claude-cli', '.claude/notes/long.md'))})`)], [['Show', 'false', null], true]);
-  await a.click(press('claude-cli', '.claude/notes/added.md'));
   await a.click(press('claude-cli', '.claude/notes/style.md'));
-  // At 860, nothing goes sideways: a long scope wraps, a long path is cut in its middle.
+  // At 860, nothing goes sideways: a long scope wraps, a long path is cut in its middle, an expanded long-line part wraps inside its width, and Edit stays inline.
   await sizeTo(a, 860, 600);
-  same('at 860×600 a scope of one long piece wraps and a long path is cut: nothing goes sideways and nothing is cut off',
-    [await a.run(`(() => { const scroll = document.querySelector('#instructions-scroll'); return scroll.scrollWidth <= scroll.clientWidth && document.documentElement.scrollWidth <= innerWidth; })()`), await a.run(CUT_OFF)], [true, []]);
+  const narrowParts = await a.run(`(() => {
+    const scroll = document.querySelector('#instructions-scroll');
+    const head = document.getElementById('ins-head-claude-cli'), title = head.querySelector('.ins-title').getBoundingClientRect(), edit = document.getElementById('ins-edit-claude-cli').getBoundingClientRect(), hr = head.getBoundingClientRect();
+    const block = document.querySelector(${JSON.stringify(part('claude-cli', '.claude/notes/added.md'))}), br = block.getBoundingClientRect(), pre = block.querySelector('pre'), pr = pre.getBoundingClientRect();
+    return { noX: scroll.scrollWidth <= scroll.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+      editInline: Math.abs(edit.top - title.top) <= 8 && Math.abs(edit.right - hr.right) <= 1,
+      preFit: Math.abs(pr.right - br.right) <= 1 && pre.scrollWidth <= pre.clientWidth + 1 };
+  })()`);
+  same('at 860×600 a scope of one long piece wraps, a long path is cut, expanded long-line part fits, and Edit stays inline without clipping',
+    [narrowParts, await a.run(CUT_OFF)], [{ noX: true, editInline: true, preFit: true }, []]);
+  await a.click(press('claude-cli', '.claude/notes/added.md'));
   await picture('parts-claude-long-scope-860-dark', [860, 600], { top: part('claude-cli', '.claude/rules/generated.md'), block: 'center' });
   await picture('parts-claude-long-path-860-dark', [860, 600], { top: part('claude-cli', longPath), block: 'center' });
   if (shots) await a.send('Emulation.setEmulatedMedia', { features: [] });
@@ -14444,6 +14461,10 @@ async function ownPartsFlow() {
   await a.click('#harness-claude-cli');
   await a.click('#harness-tab-instructions');
   same('Claude Code’s Instructions tab under Harnesses lists the same files, all fifteen, in the same words', [await lines('claude-cli'), onInstructions.length], [onInstructions, 15]);
+  same('Claude Code’s Instructions tab places Edit inline on the header row', await a.run(`(() => {
+    const head = document.getElementById('ins-head-claude-cli'), title = head.querySelector('.ins-title').getBoundingClientRect(), edit = document.getElementById('ins-edit-claude-cli').getBoundingClientRect(), hr = head.getBoundingClientRect();
+    return Math.abs(edit.top - title.top) <= 8 && Math.abs(edit.right - hr.right) <= 1;
+  })()`), true);
   await a.click(press('claude-cli', '.claude/notes/style.md'));
   same('and Show opens a part there', (await opened('claude-cli', '.claude/notes/style.md')).slice(0, 4), ['Hide', 'true', 'content mono', 20]);
   await picture('parts-harness-tab-1316-dark', [1316, 819], { top: part('claude-cli', '.claude/notes/style.md') });
@@ -21079,6 +21100,7 @@ async function libraryFlow() {
     { id: 'fold-legacy', at: foldAt(7), key: 'instructions:old', item: 'old', kind: 'edit', winner: { tool: 'claude-cli', hash: 'a' }, losers: ['claude-cli', 'codex-cli', 'old-cli'].map(tool => ({ tool, hash: 'a' })), orderProved: true },
     { id: 'fold-two-groups', at: foldAt(6), key: 'legacy', item: 'legacy', kind: 'switched', switched: [{ tool: 'claude-cli', disabled: true }, { tool: 'copilot-cli', disabled: true }, { tool: 'codex-cli', disabled: true }, { tool: 'pi-cli', disabled: false }, { tool: 'opencode-cli', disabled: false }, { tool: 'antigravity-cli', disabled: false }], losers: [], orderProved: true },
     { id: 'fold-source', at: foldAt(5), key: 'release-prose', of: 'skill', item: 'release-prose', kind: 'off', cause: 'source', version: prose.hash, link: proseLink, losers: [], orderProved: true },
+    { id: 'fold-one-superseded', at: foldAt(4.5), key: 'one-tool', of: 'skill', item: 'one-tool', kind: 'off', cause: 'switch', version: one.hash, losers: one.placed.map(tool => ({ tool, hash: one.hash })), orderProved: true },
     { id: 'fold-one', at: foldAt(4), key: 'one-tool', of: 'skill', item: 'one-tool', kind: 'on', cause: 'switch', version: one.hash, losers: one.placed.map(tool => ({ tool, hash: '' })), orderProved: true },
     { id: 'fold-two', at: foldAt(3), key: 'two-tools', of: 'skill', item: 'two-tools', kind: 'on', cause: 'switch', version: two.hash, losers: two.placed.map(tool => ({ tool, hash: '' })), orderProved: true },
     { id: 'fold-all', at: foldAt(2), key: 'all-six', of: 'skill', item: 'all-six', kind: 'off', cause: 'switch', version: all.hash, losers: all.placed.map(tool => ({ tool, hash: all.hash })), orderProved: true },
@@ -21121,6 +21143,23 @@ async function libraryFlow() {
   await o.run(`document.getElementById('history-tools-toggle-fold-five-0').focus()`);
   await pressEnter(o);
   check('keyboard Enter opens the 5-tool fold', await until(() => o.exists('#history-tools-names-fold-five-0')));
+  const foldOutlineClear = await o.run(`(() => {
+    const sum = document.getElementById('history-tools-toggle-fold-five-0');
+    const details = sum?.parentElement;
+    const prev = details?.previousSibling;
+    const text = prev?.textContent ?? '', trimmed = text.trimEnd();
+    if (!sum || !prev || prev.nodeType !== Node.TEXT_NODE || !trimmed.length) return null;
+    const range = document.createRange();
+    range.setStart(prev, 0);
+    range.setEnd(prev, trimmed.length);
+    const wordRight = range.getBoundingClientRect().right;
+    const sr = sum.getBoundingClientRect();
+    const st = getComputedStyle(sum);
+    const outReach = Math.max(0, (parseFloat(st.outlineWidth) || 0) + (parseFloat(st.outlineOffset) || 0));
+    const outlineLeft = sr.left - outReach;
+    return { wordRight: Math.round(wordRight * 10) / 10, summaryLeft: Math.round(sr.left * 10) / 10, outReach, outlineLeft: Math.round(outlineLeft * 10) / 10, clear: outlineLeft > wordRight + 0.5 };
+  })()`);
+  check('History inline tool-list fold focus outline clears the preceding word', !!foldOutlineClear?.clear, foldOutlineClear);
   const fiveKeyOpen = [await o.text('#history-tools-names-fold-five-0'), await o.run(`document.activeElement?.id`)];
   await pressEnter(o);
   check('keyboard Enter closes the 5-tool fold again', await until(async () => !(await o.exists('#history-tools-names-fold-five-0'))));
@@ -21160,6 +21199,44 @@ async function libraryFlow() {
       same('at 860 with conflict version fold, the item name keeps its width in sight and actions sit under the sentence',
         [clash860.buttons, clash860.nameW >= 50, clash860.nameWhole, clash860.underAbout],
         [['See change', 'Undo', 'Use another version…'], true, true, true]);
+      const checkCompact860 = async sidebarState => {
+        const isRail = await o.run(`document.body.classList.contains('rail')`);
+        if (sidebarState === 'rail' && !isRail) await o.click('#sidebar-toggle');
+        if (sidebarState === 'open' && isRail) await o.click('#sidebar-toggle');
+        await o.settle();
+        const layout = await o.run(`(() => {
+          const measure = id => {
+            const row = document.getElementById(id);
+            const about = row?.querySelector('.history-about'), acts = row?.querySelector('.history-actions'), ctrl = acts?.firstElementChild;
+            const rr = row?.getBoundingClientRect(), ar = about?.getBoundingClientRect(), br = ctrl?.getBoundingClientRect(), actR = acts?.getBoundingClientRect();
+            const padR = row ? parseFloat(getComputedStyle(row).paddingRight) : 0;
+            const rowInnerR = rr ? rr.right - padR : 0;
+            return {
+              text: acts?.textContent?.trim() ?? '',
+              undone: row?.classList.contains('history-undone') ?? false,
+              sameRow: !!(ar && br && Math.abs(br.top - ar.top) <= 6),
+              noOverlap: !!(ar && br && ar.right + 8 <= br.left),
+              rightFlush: !!(br && actR && Math.abs(br.right - rowInnerR) <= 2 && Math.abs(actR.right - rowInnerR) <= 2),
+              underAbout: !!(ar && actR && actR.top >= ar.bottom - 1 && Math.abs(actR.left - ar.left) <= 2),
+            };
+          };
+          return {
+            btn: measure('history-row-fold-one'),
+            done: measure('history-row-fold-one-superseded'),
+            longSent: measure('history-row-fold-source'),
+            oneChoice: measure('history-row-fold-one-choice'),
+            foldOnly: measure('history-row-fold-chosen'),
+          };
+        })()`);
+        check(`at 860 (${sidebarState}) single-action and muted-status rows place sentence and action side by side on row 2 without overlap while multi/fold rows stay stacked`,
+          layout.btn.sameRow && layout.btn.noOverlap && layout.btn.rightFlush && layout.btn.text === 'Turn it off'
+          && layout.done.sameRow && layout.done.noOverlap && layout.done.rightFlush && layout.done.text === 'Turned on since' && !layout.done.undone
+          && layout.longSent.sameRow && layout.longSent.noOverlap && layout.longSent.rightFlush
+          && layout.oneChoice.underAbout && layout.foldOnly.underAbout, layout);
+      };
+      await checkCompact860('open');
+      await checkCompact860('rail');
+      if (await o.run(`document.body.classList.contains('rail')`)) await o.click('#sidebar-toggle');
     } else {
       const cols1316 = await o.run(`(() => {
         const longWhat = document.querySelector('#history-row-fold-long .history-what');
@@ -22418,6 +22495,10 @@ esac
   same('Pi’s and OpenCode’s extensions by name, under each tool’s own word, with no standing prose paragraph', [await a.text('#session-pi-cli .session-title'), await names('pi-cli'), await a.text('#session-opencode-cli .session-title'), await names('opencode-cli'),
     await a.exists('#session-pi-cli .session-about'), await a.exists('#session-opencode-cli .session-about')], ['Packages that can add text', ['npm:@example/pi-tools@1.0.0'], 'Plugins that can add text', ['opencode-wakatime'],
     false, false]);
+  same('OpenCode extensions show their declaring config path with full path title while Pi keeps bare package names',
+    [await a.text('#session-opencode-cli .session-in'), await a.run(`document.querySelector('#session-opencode-cli .session-in .path-text')?.title ?? null`),
+      await a.exists('#session-pi-cli .session-in')],
+    [`listed in …${join(home, '.config/opencode/opencode.json').slice(home.length)}`, join(home, '.config/opencode/opencode.json'), false]);
   same('one plugin has one mark in every tool, a dot hidden from a screen reader', await a.run(`(() => { const marks = [...document.querySelectorAll('.session-group')].filter(group => group.querySelector('.session-name').textContent === 'release-helper')
     .map(group => group.querySelector('.origin-mark')); return [marks.length, new Set(marks.map(mark => mark.className)).size, marks.every(mark => mark.getAttribute('aria-hidden') === 'true' && getComputedStyle(mark).borderRadius === '50%')]; })()`), [2, 1, true]);
   // Examples 1, 4, 6 and 11: View source on Instructions (own hook with keyboard/Escape/wrapping/scroll, installed plugin copies, cat script, missing script).
@@ -22902,11 +22983,17 @@ async function hookRunFlow() {
       const heads = cards.map(c => Math.round(c.querySelector('.ins-head')?.getBoundingClientRect().width ?? 0));
       const strips = cards.map(c => Math.round(c.querySelector('.session-strip')?.getBoundingClientRect().width ?? 0));
       const preview = Math.round(document.querySelector('.ins-tool-cards .ins-preview')?.getBoundingClientRect().width ?? 0);
-      // Per strip: from the longest command to the actions' column, whether the actions end in one line, and whether each list spans the strip.
-      const hooks = cards.filter(c => c.querySelector('.session-hook')).map(c => { const boxes = sel => [...c.querySelectorAll(sel)].map(el => el.getBoundingClientRect()), acts = boxes('.session-hook > .hook-actions');
+      // Per strip: whether every row's actions align flush with the row and strip right edge without overlapping its lead, and whether each list spans the strip.
+      const hooks = cards.filter(c => c.querySelector('.session-hook')).map(c => {
+        const rows = [...c.querySelectorAll('.session-hook')], acts = rows.map(r => r.querySelector(':scope > .hook-actions').getBoundingClientRect());
         const groups = c.querySelector('.session-groups').getBoundingClientRect();
-        return { gap: Math.round(Math.min(...acts.map(b => b.left)) - Math.max(...boxes('.session-lead > *').map(b => b.right))), aligned: Math.max(...acts.map(b => b.right)) - Math.min(...acts.map(b => b.right)) <= 1,
-          flush: boxes('.session-hooks').every(b => Math.abs(b.right - groups.right) <= 1) }; });
+        return {
+          rightFlush: rows.every((r, i) => Math.abs(acts[i].right - r.getBoundingClientRect().right) <= 1 && Math.abs(acts[i].right - groups.right) <= 1),
+          noOverlap: rows.every((r, i) => acts[i].left >= Math.max(...[...r.querySelectorAll('.session-lead > *')].map(el => el.getBoundingClientRect().right)) - 1),
+          aligned: Math.max(...acts.map(b => b.right)) - Math.min(...acts.map(b => b.right)) <= 1,
+          flush: [...c.querySelectorAll('.session-hooks')].every(el => Math.abs(el.getBoundingClientRect().right - groups.right) <= 1),
+        };
+      });
       return { cards: cards.length, rows: new Set(cards.map(c => Math.round(c.getBoundingClientRect().top))).size,
         widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base, inner, heads, strips, preview, hooks };
     })()`);
@@ -22919,8 +23006,8 @@ async function hookRunFlow() {
     at1728.rows === 3 && at1728.heads.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
     && at1728.strips.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
     && at1728.preview <= 1226 && (await a.run(CUT_OFF)).length === 0, at1728);
-  check('at 1316 and 1728 each strip’s actions line up just after its longest command, and its rows span the strip',
-    [at1316, at1728].every(at => at.hooks.length && at.hooks.every(x => x.gap >= 0 && x.gap <= 12 && x.aligned && x.flush)), [at1316.hooks, at1728.hooks]);
+  check('at 1316 and 1728 each strip’s actions align flush with its row and strip right edge, and its rows span the strip',
+    [at1316, at1728].every(at => at.hooks.length && at.hooks.every(x => x.rightFlush && x.noOverlap && x.aligned && x.flush)), [at1316.hooks, at1728.hooks]);
   await fullSize(a);
 
   // Check 5: nothing runs by itself on opening, Refresh, or a redraw landing.
@@ -23103,14 +23190,15 @@ async function hookRunFlow() {
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     await a.run(`document.getElementById(${JSON.stringify(twoIds.runId)})?.closest('.session-hook')?.scrollIntoView({ block: 'start' })`);
     await a.settle();
-    same(`kept result fits without overflow at ${w}×${h} with sidebar open`,
+    same(`kept result fits without overflow and aligns flush right with its hook actions at ${w}×${h} with sidebar open`,
       await a.run(`(() => { const sc = document.getElementById('instructions-scroll');
         const row = document.getElementById(${JSON.stringify(twoIds.runId)})?.closest('.session-hook');
         const actions = row?.querySelector('.hook-actions');
         const box = row?.querySelector('.hook-run');
-        return [sc.scrollWidth <= sc.clientWidth + 1, actions.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1,
-          box.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1]; })()`),
-      [true, true, true]);
+        const rr = row.getBoundingClientRect(), ar = actions.getBoundingClientRect(), br = box.getBoundingClientRect();
+        return [sc.scrollWidth <= sc.clientWidth + 1, Math.abs(ar.right - rr.right) <= 1,
+          Math.abs(br.right - rr.right) <= 1, Math.abs(ar.right - br.right) <= 1]; })()`),
+      [true, true, true, true]);
   }
   await fullSize(a);
   await pictures('kept-result', `#session-claude-cli .session-hook:has(#${twoIds.runId})`, bothSizes);

@@ -9,7 +9,7 @@
 import { DAY_MS, plural, timesApart } from './model.ts';
 import { acting, homeTools, noToolManaged, rerender, restoreEvent, shownPath, state, touchedToolsPhrase } from './app.ts';
 import { noToolsState } from './pages.ts';
-import { andList, toolName, touchedTools } from './words.ts';
+import { andList, sameTools, toolName, touchedTools } from './words.ts';
 import { changeWords, entryTurns, NO_PROFILE, undoOffered, undoWords, wholeCounts } from './profileplan.ts';
 import { changePanel, outcomeBand, seeChangeLink } from './matrix.ts';
 import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices, whoseVersion } from './historyactions.ts';
@@ -19,6 +19,7 @@ import { bandMark, itemFile, keptFile, pagePlace, placePanel, versionFile, type 
 import type { IconName } from './icons.ts';
 import { askManage, manageLocked, manageQuestion, manageTool, resumeWords } from './managecard.ts';
 import { historyWindowControl } from './settingspage.ts';
+import type { LibraryItem } from './library.ts';
 import type { HarnessId, HistoryEvent } from './types.ts';
 
 const who = (tool?: string) => (tool ? toolName(tool) : 'Central Knot');
@@ -236,6 +237,17 @@ const actionHelp = (event: HistoryEvent) => (event.kind === 'profile'
   : event.kind === 'everything' ? everythingOffer(event)?.help ?? ''
     : 'Put the base instructions back as they were before this Pull, and in the tools that got them (where their file is unchanged since)');
 
+/** Whether an unmarked whole-item switch row has already been reversed by a later ordinary switch (never mutating history). */
+function supersededSwitch(event: HistoryEvent, item: LibraryItem | undefined): boolean {
+  if (!item || item.deleted || event.undoneBy || event.cause !== 'switch' || event.only || event.exceptOnly || event.tookFrom?.length) return false;
+  if (event.kind !== 'off' && event.kind !== 'on') return false;
+  if (item.on !== (event.kind === 'off')) return false;
+  if (event.wasExcept !== undefined || event.nowExcept !== undefined) {
+    return event.wasExcept !== undefined && event.nowExcept !== undefined && sameTools(item.except, event.wasExcept);
+  }
+  return true;
+}
+
 /** A library entry's buttons (historyactions.ts): its own action, then a link + file mark for one version choice or a fold for two or more. */
 function libraryButtons(event: HistoryEvent, choices: RowChoice[]) {
   const entry = libraryEntry(event)!, item = itemOf(event);
@@ -260,6 +272,7 @@ function libraryButtons(event: HistoryEvent, choices: RowChoice[]) {
       controls: open ? `history-versions-list-${event.id}` : undefined,
       onToggle: now => { if (now) openVersionFolds.add(event.id); else openVersionFolds.delete(event.id); rerender(); },
     }) : null;
+  if (!own && !choiceControl && supersededSwitch(event, item)) return [h('span.history-done', {}, doneWords(event))];
   return [own ? link(own.label, help!, `history-${event.id}`, () => void restoreEvent(event.id)) : null, choiceControl];
 }
 

@@ -1310,6 +1310,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
  * Unsaved changes) never moves the title or the path; a narrow card's path takes a line of its own, the same height.
  */
 .ins-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* On a tool's card, keep resting Edit right-aligned on the header row and wrap actions cleanly when editing or narrow. */
+.ins-card:not(.base-card) > .ins-head { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.ins-card:not(.base-card) > .ins-head > .ins-title { flex: 1 1 auto; }
+.ins-card:not(.base-card) > .ins-head > .ins-actions { margin-inline-start: auto; }
 .ins-head > .ins-actions { margin-top: 0; }
 .ins-title { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .ins-title > :not(svg, [hidden], .ins-missing) { flex-shrink: 0; height: 24px; display: inline-flex; align-items: center; }
@@ -1400,7 +1404,8 @@ span.ins-confirm { margin-top: 0; }
 /* Inline tool-list fold inside a History row sentence (historypage.ts rowAbout): names open below the sentence. */
 .history-about > .fold { display: inline; }
 .history-about > .fold::details-content { display: none; }
-.history-about > .fold > summary { margin: -2px -4px; padding: 2px 4px; gap: 1px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
+.history-about > .fold > summary { margin: -2px 0; padding: 2px 4px; gap: 1px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
+.history-about > .fold > summary:focus-visible { outline-offset: -1px; }
 .history-about > .fold > summary > .fold-chevron { margin-inline: -2px -2px; }
 .history-tools-names { font-size: 12px; color: var(--ink-soft); }
 .history-undone .history-tools-names { color: var(--ink-faint); }
@@ -1413,6 +1418,14 @@ span.ins-confirm { margin-top: 0; }
   .history-row > .history-actions .btn.link { text-align: left; }
   .history-row > .history-versions { grid-column: 2 / -1; margin: 6px 0 0 22px; }
   .history-row > .change-panel, .history-row > .manage-question, .history-row > .details-file-only { margin-top: 10px; }
+}
+/* Single-action and muted-status rows share row 2 with the sentence from 540 px up; multi-action/fold rows stay stacked. */
+@container content (width >= 540px) and (width < 880px) {
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) { grid-template-columns: minmax(80px, max-content) minmax(0, 1fr) fit-content(180px); }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-what { grid-column: 2 / -1; }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-about { grid-column: 2; min-width: 0; overflow-wrap: break-word; }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-actions { grid-column: 3; grid-row: 2; justify-content: flex-end; align-self: start; margin: 0; min-width: 0; text-align: right; }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-actions .btn.link { text-align: right; }
 }
 .history-row > .history-when { padding-top: 2px; }
 .history-when { font-size: 12px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -2260,12 +2273,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .session-warning { display: flex; align-items: flex-start; gap: 4px; padding-left: 16px; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
 .session-hooks { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 2px 16px; }
 .session-hooks.plugin-session-hooks { padding-left: 4px; }
+/* On a tool's card, drop the right list inset so hook actions and open result/source panels align flush with the strip edge. */
+.ins-card .session-hooks { padding-right: 0; }
 .session-hook { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; min-width: 0; }
-/* On a tool's card, a strip's rows share one grid (subgrids down to each row): the commands' column is as wide as the longest
-   command that fits, so every row's actions line up just after it, and the rest of the line, a source or a result span the strip. */
-.ins-card .session-groups { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); }
-.ins-card :is(.session-group, .session-hooks, .session-hook) { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: 8px; }
-.ins-card .session-group > :not(.session-hooks) { grid-column: 1 / -1; }
 .session-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .session-when { font-size: 12px; color: var(--ink-soft); }
 .session-command { min-width: 0; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
@@ -2316,6 +2326,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ins-parts-head { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-soft); }
 .ins-parts-head strong { color: var(--ink); font-weight: 600; }
 .ins-part { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* Expanded imported/rule text fills the part box rather than stopping at generic .content's 120ch cap. */
+.ins-part > pre.content { max-width: none; }
 .ins-part-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; font-size: 12.5px; }
 .ins-part-line > .path-text { flex: 0 1 auto; min-width: 8ch; max-width: 100%; }
 .ins-part-says { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; color: var(--ink-soft); }

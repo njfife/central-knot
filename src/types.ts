@@ -1341,6 +1341,8 @@ export interface InstructionFile {
   ownHooksDisabled?: string;
   /** Pi's packages and OpenCode's plugins, each as its settings list it (pluginitems.ts sessionSettings): code that can add to its sessions. */
   extensions?: string[];
+  /** The settings file that declared OpenCode's `extensions`, when any were found (opencode.jsonc or opencode.json). */
+  extensionsSettings?: string;
   /** Set when this tool gets the base instructions (`chosen`) or its file holds a base block: its own text, its copy of the base,
    *  and how that copy compares (see BaseHeld.state). */
   base?: BaseHeld;
