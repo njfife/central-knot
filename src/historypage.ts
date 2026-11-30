@@ -290,7 +290,10 @@ function actions(event: HistoryEvent, action?: string) {
 export function historyPage() {
   // From History's own read (pagedata.ts): what it found, else that it is reading or could not read.
   const events = state.history.data;
-  if (!events) return h('div.page', {}, h('div.toolbar'), h('div.scroll', {}, h('p.empty', {}, state.history.state === 'failed' ? 'History could not be read.' : 'Reading History…')));
+  if (!events) {
+    const shown = outcomeBand();
+    return h('div.page', {}, h('div.toolbar'), shown ? h('div.bands', {}, shown) : null, h('div.scroll', {}, h('p.empty', {}, state.history.state === 'failed' ? 'History could not be read.' : 'Reading History…')));
+  }
   // Each row's marks (its name's and any shown kept versions'), and the one file open at one of them, are worked out before the list is drawn, an empty one too (placePanel).
   const ordered = [...events].reverse();
   const needle = find.trim().toLowerCase();

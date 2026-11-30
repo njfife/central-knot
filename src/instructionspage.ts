@@ -374,8 +374,11 @@ function orphanDraft() {
 export function instructionsPage() {
   // From the files' own read (pagedata.ts): what it found, else that it is reading or could not read.
   const files = state.instructions.data;
-  if (!files) return h('div.page', {}, h('div.scroll', {}, instructionsNotRead()));
-  if (!files.length) return h('div.page', {}, noToolsState('instructions'));
+  if (!files || !files.length) {
+    const done = state.outcome?.kind === 'saved' ? null : outcomeBand();
+    const bands = done ? h('div.bands', {}, done) : null;
+    return h('div.page', {}, bands, files ? noToolsState('instructions') : h('div.scroll', {}, instructionsNotRead()));
+  }
   const items = state.home?.pluginItems ?? [];
   const anyRunnable = files.some(file => stripHasRunnable(sessionStrip(file.tool, items, file)));
   const hookInfo: HookStripPage = { marked: false, anyRunnable };

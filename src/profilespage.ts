@@ -2,8 +2,9 @@
 // shows each profile, `· N tools` where it applies to fewer than every managed tool, and which are in use, or while none is the
 // one last switched to, `Changed` (profileplan.ts profileNow: it is titled, picked and named in the status bar `Everyday ·
 // changed`, and opened by default) (folding to a one-line picker under 880 px); the open profile shows a short header line with its full preview behind `(?)` when the card adds a
-// clause, its `Applies in` strip of tools (toolsStrip, its `(?)` saying a tick saves at once and tools change on Switch), Find with `Changes N` (a pinned view
-// grouped `Turns on`, `Turns off`, then `Changes tools`), a short `leftOutBand` with its `(?)`, the save note behind `(?)` beside `In profile`, and every item it can tick
+// clause, its `Applies in` strip of tools (toolsStrip, its `(?)` saying a tick saves at once and tools change on Switch), a `Changes N / All M` switch
+// beside the preview (defaulting to a pinned Changes view grouped `Turns on`, `Turns off`, then `Changes tools` when opening a not-in-use profile with
+// changes), Find, a short `leftOutBand` with its `(?)`, the save note behind `(?)` beside `In profile`, and every item it can tick
 // under its kind (descriptions on name hover): the library's items, and when `switchesPluginItems` is true each plugin's item
 // some tool has, from its plugin, with under its name each tool that doesn't switch it (copyNote, shared-name detail behind
 // (?); kindNote behind (?) on the kind's head), and in Claude Code what comes on with a ticked item (wholeNote, withBrought;
@@ -17,7 +18,7 @@
 // line's own press to turn it on there, its result and Undo in this page's band, else the link to its page, the header saying why (wayPast, turnOnControl).
 // Every rule and preview is profileplan.ts's (listedChanges, listedChangeCount, switchPlan, pluginPlan, inUse, switchSaid,
 // switchOffer, statusMenuRows, switchPreview, keptOn, leftOutWords, toolsOf), as profiles.ts carries it out.
-import { acting, deleteProfileDef, machine, profileState, rerender, saveProfileDef, showPage, state, switchToProfile, whyReadOnly, type Page } from './app.ts';
+import { acting, deleteProfileDef, machine, profileState, rerender, saveProfileDef, showPage, state, switchToProfile, whyReadOnly } from './app.ts';
 import { brandMark, kindGlyph, lineFacts, openPlugin, outcomeBand, pluginTag, problemsBand } from './matrix.ts';
 import { lineControl } from './pluginline.ts';
 import { pluginRowKey } from './pluginrows.ts';
@@ -37,6 +38,7 @@ let find = '';
 let menuOpen = false;
 let menuHome: string | undefined;
 let menuExpanded: string | undefined;
+let menuRender = 0;
 function closeMenu() {
   menuOpen = false;
   menuExpanded = undefined;
@@ -256,14 +258,14 @@ function copyNote(profile: Profile, item: PluginLive, copy: PluginCopy, way: 'pr
  * that press (`aim`) and what it does (`title`); else why not, short for the header (`why`, from its box: matrix.ts lineFacts), and
  * the line's whole sentence (`sentence`).
  */
-function wayPast(item: PluginLive, copy: PluginCopy, holds = true, page: Page = 'profiles'): { aim?: LineAim; title?: string; why?: string; sentence?: string } {
+function wayPast(item: PluginLive, copy: PluginCopy, holds = true): { aim?: LineAim; title?: string; why?: string; sentence?: string } {
   const at = 'install' in copy.target ? copy.target : undefined, tool = toolNames[copy.tool], current = viewCurrent();
   const facts = holds && at ? lineFacts(item.kind, item.plugin, item.marketName, copy.tool, at, undefined, false) : undefined;
   const control = facts ? lineControl(facts) : undefined, box = current ? facts?.box : undefined;
   const codex = copy.tool !== 'codex-cli' ? '' : ' Its items come on with it there, except those their own switch keeps off;'
     + ' Switch then turns off the ones this profile leaves out, wherever they can be switched.';
   if (current && facts?.source && control?.control === 'button' && control.act === 'let-in') {
-    return { aim: { home: state.home!.home, source: facts.source, marketName: item.marketName, plugin: item.plugin, tool: copy.tool, act: 'let-in', item: { kind: item.kind, name: item.name }, page, fromProfile: true },
+    return { aim: { home: state.home!.home, source: facts.source, marketName: item.marketName, plugin: item.plugin, tool: copy.tool, act: 'let-in', item: { kind: item.kind, name: item.name }, page: state.page, fromProfile: true },
       title: `Turns ${item.plugin} on in ${tool}, as its own switch there does.${codex}` };
   }
   const off = typeof box === 'object' && box.off ? box.line ?? (market.view?.canWrite === false ? 'this home can only be previewed' : undefined) : undefined;
@@ -271,14 +273,32 @@ function wayPast(item: PluginLive, copy: PluginCopy, holds = true, page: Page = 
     : box === 'ambiguous' ? `two marketplaces here list ${item.plugin}` : off, sentence: control?.control === 'none' ? control.sentence : undefined };
 }
 
+/** Shared turn-on vs open-plugin decision for Profiles' header/row controls and the status-bar menu's way-past row. */
+function wayAction(item: PluginLive, copy: PluginCopy, way: ReturnType<typeof wayPast>) {
+  if (way.aim) {
+    const aim = way.aim;
+    return {
+      turn: true as const,
+      label: lineBusy(item.plugin, item.marketName, copy.tool) ?? `Turn on ${item.plugin} in ${toolNames[copy.tool]}`,
+      disabled: acting() ?? whyReadOnly(state.home!),
+      title: way.title,
+      run: () => turnFromLine({ ...aim, page: state.page, fromProfile: true }),
+    };
+  }
+  return {
+    turn: false as const,
+    label: `Open ${item.plugin}`,
+    disabled: undefined,
+    title: way.sentence || `Open ${item.plugin} on Plugins, where it is turned on or off in each tool`,
+    run: () => openPlugin({ source: 'install' in copy.target ? copy.target.install.source : undefined, plugin: item.plugin, marketplace: item.marketName, tool: copy.tool }),
+  };
+}
+
 /** The way past as a control, in Switch's place (`header`) or on a row (`row`): the press, off while the page acts or can't write, saying why; else the link. */
 function turnOnControl(item: PluginLive, copy: PluginCopy, place: 'header' | 'row', way: ReturnType<typeof wayPast>): HTMLElement {
-  const row = place === 'row', look = row ? { variant: 'link' as const, size: 'micro' as const } : { variant: 'outline' as const, size: 'small' as const }, aim = way.aim;
-  if (aim) return button({ ...look, label: lineBusy(item.plugin, item.marketName, copy.tool) ?? `Turn on ${item.plugin} in ${toolNames[copy.tool]}`, id: row ? `pf-turn-on-${item.id}-${copy.tool}` : 'profile-turn-on',
-    disabled: acting() ?? whyReadOnly(state.home!), attrs: { title: way.title }, onclick: () => turnFromLine(aim) });
-  return button({ ...look, label: `Open ${item.plugin}`, id: row ? `pf-plugin-${item.id}-${copy.tool}` : 'profile-open-plugin',
-    attrs: { title: way.sentence || `Open ${item.plugin} on Plugins, where it is turned on or off in each tool` },
-    onclick: () => openPlugin({ source: 'install' in copy.target ? copy.target.install.source : undefined, plugin: item.plugin, marketplace: item.marketName, tool: copy.tool }) });
+  const row = place === 'row', act = wayAction(item, copy, way);
+  const id = act.turn ? (row ? `pf-turn-on-${item.id}-${copy.tool}` : 'profile-turn-on') : (row ? `pf-plugin-${item.id}-${copy.tool}` : 'profile-open-plugin');
+  return button({ variant: row ? 'link' : 'outline', size: row ? 'micro' : 'small', label: act.label, id, disabled: act.disabled, attrs: { title: act.title }, onclick: act.run });
 }
 
 /**
@@ -525,7 +545,7 @@ function changedWord(profile: Profile, canSwitchBack: boolean) {
 
 const SAVE_NOTE_CARD = 'Ticks save to the profile at once. Nothing in your tools changes until Switch.';
 
-/** The open profile: its header (short line with `(?)` when the card adds a clause, Rename, Delete), setup step when empty, Find with `Changes N`, and the items. */
+/** The open profile: its header (short line with `(?)` when the card adds a clause and `Changes N / All M` switch, Rename, Delete), setup step when empty, Find, and the items. */
 function profileDetail(profile: Profile) {
   const all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged), plan = planOf(profile, all, plugged);
   if (profileState.changes && (profileState.changes.profileId !== profile.id || profileState.changes.home !== state.home!.home)) profileState.changes = undefined;
@@ -591,47 +611,61 @@ export function profilesPage(): HTMLElement {
     h('div.page.split.profiles-split', { id: 'profiles-split' }, listColumn(open), open ? profileDetail(open) : h('div.detail-column')));
 }
 
-/** Keeps an expanded menu row and its focused control visible inside the 60vh menu scroller. */
-function keepMenuRowVisible(id: string) {
-  const menu = document.getElementById('status-profile-menu');
-  const row = document.getElementById(`status-profile-changes-${id}`)?.closest<HTMLElement>('.pf-menu-row');
-  if (!menu || !row || !menu.getBoundingClientRect) return;
-  const m = menu.getBoundingClientRect(), r = row.getBoundingClientRect();
-  if (r.bottom > m.bottom) menu.scrollTop += Math.min(r.bottom - m.bottom + 4, Math.max(0, r.top - m.top));
-  else if (r.top < m.top) menu.scrollTop -= m.top - r.top + 4;
+type ExpandKind = 'profile' | 'switch-back';
+const expandKey = (kind: ExpandKind, id: string) => `${kind}:${id}`;
+/** Focusable anchor for an expandable menu row: its primary item when enabled, else its chevron. */
+const rowAnchor = (row: ParentNode | null | undefined) =>
+  row?.querySelector<HTMLElement>('.pf-menu-item:not(:disabled)') ?? row?.querySelector<HTMLElement>('.pf-menu-more:not(:disabled)') ?? null;
+/** Enabled top-level keyboard stops of the status-bar menu in DOM order. */
+const menuChoices = (menu: ParentNode | null): HTMLElement[] =>
+  menu ? [...menu.querySelectorAll<HTMLElement>('.pf-menu-item:not(:disabled), .pf-menu-more:not([tabindex="-1"]):not(:disabled)')] : [];
+const expandedRowEl = (menu: ParentNode | null, key: string) =>
+  menu ? [...menu.querySelectorAll<HTMLElement>('.pf-menu-row')].find(el => el.dataset.expandKey === key) ?? null : null;
+
+/** Keeps an expanded menu row and its focused control completely inside the 60vh menu viewport. */
+function keepMenuRowVisible(menu: HTMLElement | null, row: HTMLElement | null, focusEl: HTMLElement | null) {
+  if (!menu || !row) return;
+  const m = menu.getBoundingClientRect(), r = row.getBoundingClientRect(), f = (focusEl ?? row).getBoundingClientRect();
+  if (m.bottom <= m.top) return;
+  const pad = 5, top = m.top + pad, bottom = m.bottom - pad;
+  if (f.top < top) menu.scrollTop -= top - f.top;
+  else if (r.bottom > bottom) menu.scrollTop += Math.min(r.bottom - bottom, Math.max(0, f.top - top));
 }
-function toggleMenuExpanded(id: string | undefined) {
-  menuExpanded = menuExpanded === id ? undefined : id;
+function toggleMenuExpanded(key: string) {
+  const expanding = menuExpanded !== key;
+  menuExpanded = expanding ? key : undefined;
   rerender();
-  if (menuExpanded) keepMenuRowVisible(menuExpanded);
+  const menuEl = document.getElementById('status-profile-menu');
+  const rowEl = expandedRowEl(menuEl, key);
+  const anchor = rowAnchor(rowEl);
+  if (expanding) {
+    anchor?.focus({ preventScroll: true });
+    keepMenuRowVisible(menuEl, rowEl, anchor);
+  } else if (menuEl && !menuEl.contains(document.activeElement)) {
+    anchor?.focus({ preventScroll: true });
+  }
 }
 
-/** Arrow keys, Home and End move between the menu's items; ArrowRight/ArrowLeft expand/collapse a row with changes; Escape closes it; Tab closes it once focus has moved on. */
+/** Arrow keys, Home and End move between enabled menu choices; ArrowRight/ArrowLeft expand/collapse a row with changes; Escape closes it; Tab closes it once focus has moved on. */
 function menuKeys(event: KeyboardEvent, close: () => void) {
   if (event.key === 'Escape') { event.preventDefault(); close(); return; }
   // A click elsewhere already closes it (the document listener below); Tab leaving it does too, after focus has moved.
   if (event.key === 'Tab') { setTimeout(() => { if (menuOpen && !document.activeElement?.closest('.pf-menu')) { closeMenu(); rerender(); } }); return; }
   const active = document.activeElement as HTMLElement | null;
   const row = active?.closest<HTMLElement>('.pf-menu-row');
-  const expandId = row?.dataset.expandId;
-  if (event.key === 'ArrowRight' && expandId) {
+  const key = row?.dataset.expandKey;
+  if (event.key === 'ArrowRight' && key) {
     event.preventDefault();
-    if (menuExpanded !== expandId) toggleMenuExpanded(expandId);
+    if (menuExpanded !== key) toggleMenuExpanded(key);
     return;
   }
-  if (event.key === 'ArrowLeft' && expandId && menuExpanded === expandId) {
+  if (event.key === 'ArrowLeft' && key && menuExpanded === key) {
     event.preventDefault();
-    const inPanel = !!active?.closest('.pf-menu-changes');
-    const ownerId = row.querySelector<HTMLElement>('.pf-menu-item:not(:disabled)')?.id ?? row.querySelector<HTMLElement>('.pf-menu-more')?.id;
-    toggleMenuExpanded(undefined);
-    if (inPanel && ownerId) document.getElementById(ownerId)?.focus();
+    toggleMenuExpanded(key);
     return;
   }
-  const choices = [...document.querySelectorAll<HTMLElement>('.pf-menu-item:not(:disabled)')];
+  const choices = menuChoices(document.getElementById('status-profile-menu'));
   if (!choices.length) return;
-  const owner = row?.querySelector<HTMLElement>('.pf-menu-item');
-  let at = choices.indexOf(active as HTMLElement);
-  if (at < 0 && owner) at = choices.indexOf(owner);
   if (event.key === 'Home' || event.key === 'End') {
     event.preventDefault();
     choices[event.key === 'Home' ? 0 : choices.length - 1]!.focus();
@@ -639,19 +673,9 @@ function menuKeys(event: KeyboardEvent, close: () => void) {
   }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   event.preventDefault();
-  if (at >= 0) {
-    const to = event.key === 'ArrowDown' ? at + 1 : at - 1;
-    choices[(to + choices.length) % choices.length]!.focus();
-    return;
-  }
-  if (row && typeof row.compareDocumentPosition === 'function') {
-    const target = event.key === 'ArrowDown'
-      ? choices.find(choice => (row.compareDocumentPosition(choice) & 4) !== 0) ?? choices[0]
-      : [...choices].reverse().find(choice => (row.compareDocumentPosition(choice) & 2) !== 0) ?? choices[choices.length - 1];
-    target!.focus();
-    return;
-  }
-  choices[event.key === 'ArrowDown' ? 0 : choices.length - 1]!.focus();
+  const at = choices.indexOf((row ? rowAnchor(row) : active) as HTMLElement);
+  const to = at < 0 ? (event.key === 'ArrowDown' ? 0 : choices.length - 1) : (at + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length;
+  choices[to]!.focus();
 }
 
 /** Closes the status bar menu and switches to `id` (shared by a profile row, Switch back and the expanded panel's switch action). */
@@ -696,17 +720,17 @@ function menuChanges(profile: Profile, changes: ReturnType<typeof listedChanges>
 }
 
 /** Wraps a status-bar menu row that has listed changes with a sibling chevron and, while expanded, its changes panel. */
-function wrapExpandable(profile: Profile, itemBtn: HTMLElement, changes: ReturnType<typeof listedChanges>, all: LiveItem[], plugged: PluginLive[], isSwitchBack: boolean): HTMLElement {
-  const expanded = menuExpanded === profile.id;
-  return h(`div.pf-menu-row${expanded ? '.is-expanded' : ''}`, { 'data-expand-id': profile.id },
+function wrapExpandable(kind: ExpandKind, profile: Profile, itemBtn: HTMLElement, changes: ReturnType<typeof listedChanges>, all: LiveItem[], plugged: PluginLive[]): HTMLElement {
+  const key = expandKey(kind, profile.id), expanded = menuExpanded === key, primaryDisabled = itemBtn.hasAttribute('disabled');
+  return h('div.pf-menu-row', { 'data-expand-key': key, 'data-profile-id': profile.id },
     itemBtn,
-    h('button.pf-menu-more', { type: 'button', id: `status-profile-more-${profile.id}`, tabindex: '-1',
+    h('button.pf-menu-more', { type: 'button', id: `status-profile-more-${profile.id}`, tabindex: primaryDisabled ? undefined : '-1',
       'aria-expanded': String(expanded), 'aria-controls': expanded ? `status-profile-changes-${profile.id}` : undefined,
       'aria-label': `${expanded ? 'Hide' : 'Show'} what changes for ${profile.name}`,
       title: expanded ? 'Hide what changes' : 'Show what changes',
-      onclick: (event: MouseEvent) => { event.stopPropagation(); toggleMenuExpanded(profile.id); } },
+      onclick: (event: MouseEvent) => { event.stopPropagation(); toggleMenuExpanded(key); } },
       icon(expanded ? 'chevron-down' : 'chevron-right', 14)),
-    expanded ? menuChanges(profile, changes, all, plugged, isSwitchBack) : null);
+    expanded ? menuChanges(profile, changes, all, plugged, kind === 'switch-back') : null);
 }
 
 /**
@@ -727,8 +751,8 @@ function menuRow(row: MenuRow, named: ProfileNow, all: LiveItem[], plugged: Plug
   switch (row.kind) {
     case 'profile': {
       const btn = menuChoice(row.profile, named.inUse.includes(row.profile), nameNow(named, row.profile), all, plugged);
-      const changes = rowChanges.get(row.profile.id);
-      return changes ? wrapExpandable(row.profile, btn, changes, all, plugged, false) : btn;
+      const changes = rowChanges.get(expandKey('profile', row.profile.id));
+      return changes ? wrapExpandable('profile', row.profile, btn, changes, all, plugged) : btn;
     }
     case 'changed-heading': return h('div.pf-menu-head', { role: 'presentation' }, nameNow(named, row.profile));
     case 'switch-back': {
@@ -737,39 +761,24 @@ function menuRow(row: MenuRow, named: ProfileNow, all: LiveItem[], plugged: Plug
         title: `${preview.replace(/\.$/, '')}. One step in History, with Undo.`, onclick: (event: MouseEvent) => switchFromBar(event, row.profile.id) },
         h('span.pf-menu-tick', {}, icon('undo-2', 14)),
         h('span.pf-menu-body', {}, h('span.pf-menu-name', {}, `Switch back to ${row.profile.name}`), h('span.pf-menu-preview', {}, preview)));
-      const changes = rowChanges.get(row.profile.id);
-      return changes ? wrapExpandable(row.profile, btn, changes, all, plugged, true) : btn;
+      const changes = rowChanges.get(expandKey('switch-back', row.profile.id));
+      return changes ? wrapExpandable('switch-back', row.profile, btn, changes, all, plugged) : btn;
     }
     case 'way-past': {
-      const { item, copy } = row.off;
-      const way = wayPast(item, copy, true, state.page);
-      const held = heldWords(pluginPlan(row.profile, plugged), plugged);
-      const tool = toolNames[copy.tool];
-      if (way.aim) {
-        const aim = way.aim;
-        return h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: `status-profile-turn-on-${item.id}-${copy.tool}`,
-          disabled: Boolean(acting() || whyReadOnly(state.home!)), title: way.title,
-          onclick: (event: MouseEvent) => {
-            const page = state.page;
-            closeMenu();
-            if (event.detail === 0) document.getElementById('status-profile')?.focus(); else (document.activeElement as HTMLElement | null)?.blur();
-            turnFromLine({ ...aim, page, fromProfile: true });
-          } },
-          h('span.pf-menu-tick', {}, icon('puzzle', 14)),
-          h('span.pf-menu-body', {},
-            h('span.pf-menu-name', {}, lineBusy(item.plugin, item.marketName, copy.tool) ?? `Turn on ${item.plugin} in ${tool}`),
-            held.text ? h('span.pf-menu-preview', {}, held.text) : null));
-      }
-      return h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: `status-profile-open-plugin-${item.id}-${copy.tool}`,
-        title: way.sentence || `Open ${item.plugin} on Plugins, where it is turned on or off in each tool`,
-        onclick: () => {
+      const { item, copy } = row.off, way = wayPast(item, copy), act = wayAction(item, copy, way);
+      const preview = !act.turn && way.why ? `Can’t switch · ${way.why}` : row.text;
+      return h('button.pf-menu-item', { type: 'button', role: 'menuitem',
+        id: `${act.turn ? 'status-profile-turn-on' : 'status-profile-open-plugin'}-${item.id}-${copy.tool}`,
+        disabled: !!act.disabled, title: act.title,
+        onclick: (event: MouseEvent) => {
           closeMenu();
-          openPlugin({ source: 'install' in copy.target ? copy.target.install.source : undefined, plugin: item.plugin, marketplace: item.marketName, tool: copy.tool });
+          if (act.turn) {
+            if (event.detail === 0) document.getElementById('status-profile')?.focus(); else (document.activeElement as HTMLElement | null)?.blur();
+          }
+          act.run();
         } },
-        h('span.pf-menu-tick', {}, icon('puzzle', 14, 'tone-muted')),
-        h('span.pf-menu-body', {},
-          h('span.pf-menu-name', {}, `Open ${item.plugin}`),
-          h('span.pf-menu-preview', {}, way.why ? `Can’t switch · ${way.why}` : held.text)));
+        h('span.pf-menu-tick', {}, icon('puzzle', 14, act.turn ? '' : 'tone-muted')),
+        h('span.pf-menu-body', {}, h('span.pf-menu-name', {}, act.label), preview ? h('span.pf-menu-preview', {}, preview) : null));
     }
     case 'see-changes': return h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: 'status-profile-see-changes',
       title: `Open ${row.profile.name} on Profiles showing what switching changes.`, onclick: () => seeChanges(row.profile, listedChanges(row.profile, all, plugged)) },
@@ -789,7 +798,11 @@ export function profileStatus(): HTMLElement | null {
     if (menuOpen) { closeMenu(); menuHome = undefined; }
     return null;
   }
-  if (menuOpen && menuHome !== home.home) closeMenu();
+  const renderId = ++menuRender;
+  if (menuOpen && menuHome !== home.home) {
+    closeMenu();
+    if (wasInMenu) queueMicrotask(() => { if (renderId === menuRender && !menuOpen) document.getElementById('status-profile')?.focus(); });
+  }
   const all = items(), plugged = plugins(), list = home.profiles.profiles, named = now(), inUseNow = named.inUse;
   const close = () => { closeMenu(); rerender(); document.getElementById('status-profile')?.focus(); };
   const rows = statusMenuRows(list, named, all, plugged, canEditProfiles()), sep = () => h('div.pf-menu-sep', { role: 'separator' });
@@ -798,19 +811,24 @@ export function profileStatus(): HTMLElement | null {
     for (const row of rows) {
       if ((row.kind === 'profile' && switchable(row.profile, all, plugged) && !inUseNow.includes(row.profile)) || row.kind === 'switch-back') {
         const changes = listedChanges(row.profile, all, plugged);
-        if (listedChangeCount(changes) > 0) rowChanges.set(row.profile.id, changes);
+        if (listedChangeCount(changes) > 0) rowChanges.set(expandKey(row.kind, row.profile.id), changes);
       }
     }
     if (menuExpanded && !rowChanges.has(menuExpanded)) menuExpanded = undefined;
     if (wasInMenu) {
-      const activeRowId = active?.closest<HTMLElement>('.pf-menu-row')?.dataset.expandId;
+      const activeId = active?.id;
+      const activeRow = active?.closest<HTMLElement>('.pf-menu-row');
+      const activeKey = activeRow?.dataset.expandKey, activeProfileId = activeRow?.dataset.profileId;
       queueMicrotask(() => {
-        if (!menuOpen || document.activeElement?.closest?.('.pf-menu')) return;
         const menuEl = document.getElementById('status-profile-menu');
-        const owner = activeRowId
-          ? [...(menuEl?.querySelectorAll<HTMLElement>('.pf-menu-row') ?? [])].find(each => each.dataset.expandId === activeRowId)?.querySelector<HTMLElement>('.pf-menu-item:not(:disabled)')
-          : null;
-        const survivor = owner ?? menuEl?.querySelector<HTMLElement>('.pf-menu-item:not(:disabled)');
+        if (renderId !== menuRender || !menuOpen || !menuEl || menuEl.contains(document.activeElement)) return;
+        const same = activeId ? document.getElementById(activeId) : null;
+        const byProfile = activeProfileId ? document.getElementById(`status-profile-${activeProfileId}`) : null;
+        const survivor = (same && menuEl.contains(same) && !same.hasAttribute('disabled') ? same : null)
+          ?? rowAnchor(activeKey ? expandedRowEl(menuEl, activeKey) : null)
+          ?? rowAnchor(activeProfileId ? [...menuEl.querySelectorAll<HTMLElement>('.pf-menu-row')].find(el => el.dataset.profileId === activeProfileId) : null)
+          ?? (byProfile && menuEl.contains(byProfile) && !byProfile.hasAttribute('disabled') ? byProfile : null)
+          ?? menuChoices(menuEl)[0];
         if (survivor) survivor.focus();
         else { closeMenu(); rerender(); document.getElementById('status-profile')?.focus(); }
       });
@@ -829,7 +847,10 @@ export function profileStatus(): HTMLElement | null {
         event.stopPropagation();
         if (menuOpen) closeMenu(); else { menuOpen = true; menuHome = home.home; }
         rerender();
-        if (menuOpen) (document.querySelector('.pf-menu-item[aria-checked="true"], .pf-menu-item:not(:disabled)') as HTMLElement | null)?.focus();
+        if (menuOpen) {
+          const menuEl = document.getElementById('status-profile-menu');
+          (menuEl?.querySelector<HTMLElement>('.pf-menu-item[aria-checked="true"]:not(:disabled)') ?? menuChoices(menuEl)[0])?.focus();
+        }
       } },
       icon('sliders-horizontal', 14), h('span.status-clip', {}, named.changed?.name ?? named.name), named.changed ? h('span.status-changed', {}, CHANGED) : null,
       icon('chevron-up', 12, 'status-profile-chevron')),

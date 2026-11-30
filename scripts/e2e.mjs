@@ -25489,7 +25489,7 @@ async function sameNamePluginFlow() {
   same('Changes names the kind after rows sharing a name (and hides Switching over blank cells)',
     [await a.all('.pf-row[data-item] .pf-name-text', 'e.textContent'), await a.text('.pf-head .pf-state')],
     [['issues · MCP server', 'issues · skill'], '']);
-  await a.click('#profile-changes');
+  await a.click('#profile-all-items');
   await a.click('#profile-switch'); await done();
   same('switching to Server only turns the plugin’s skill issues off in Codex and Copilot CLI, and its server issues back on', offIn(), skillOff);
   await a.click('#outcome-undo'); await done();

@@ -493,14 +493,24 @@ test('Status bar menu expands rows in place with disambiguated names capped at 3
         { id: 'everyday', name: 'Everyday', items: ['mcp:shared', ...Object.keys(skillLib).filter(k => k !== 'shared').map(k => `skill:${k}`)], switchesPluginItems: true },
         { id: 'focus', name: 'Focus', items: ['skill:shared'], switchesPluginItems: true },
       ], plugins: [] } } as unknown as HomeView;
+    const activeId = () => (document.activeElement as unknown as FakeNode)?.attrs?.id;
+    const sendKey = (key: string) => {
+      const menu = findById(statusNode, 'status-profile-menu') as FakeNode & { onkeydown?: (e: unknown) => void };
+      let prevented = false;
+      menu.onkeydown?.({ key, preventDefault() { prevented = true; } });
+      return prevented;
+    };
     drawStatus();
     findById(statusNode, 'status-profile')!.click();
     assert.ok(findById(statusNode, 'status-profile-menu'), 'menu scroll container has stable id');
+    assert.equal(activeId(), 'status-profile-everyday', 'opening menu focuses the in-use profile');
     assert.equal(findById(statusNode, 'status-profile-more-everyday'), undefined, 'in-use profile has no expand chevron');
     const more = findById(statusNode, 'status-profile-more-focus')!;
     assert.deepEqual([more?.attrs.tabindex, more?.attrs['aria-expanded'], more?.attrs.title], ['-1', 'false', 'Show what changes']);
-    // Expanding via chevron renders Turns on / Turns off, disambiguates `shared · skill` BEFORE cap 30, caps at 30, and puts actions outside .pf-menu-item.
+    // Expanding via chevron focuses the expanded row's primary .pf-menu-item (not leaving Everyday focused above), renders Turns on/Turns off,
+    // disambiguates `shared · skill` BEFORE cap 30, caps at 30, and puts actions outside .pf-menu-item.
     more.click();
+    assert.equal(activeId(), 'status-profile-focus', 'expanding via chevron moves focus to the expanded row’s primary item');
     const panel = findById(statusNode, 'status-profile-changes-focus')!;
     assert.ok(panel, 'expanded changes panel rendered');
     const entries = all(panel, el => el.classList.contains('pf-menu-change-item')).map(textOf);
@@ -511,43 +521,188 @@ test('Status bar menu expands rows in place with disambiguated names capped at 3
     const openBtn = findById(panel, 'status-profile-changes-open-focus')!;
     assert.deepEqual([textOf(swBtn), textOf(openBtn), swBtn.classList.contains('pf-menu-item'), openBtn.classList.contains('pf-menu-item')],
       ['Switch to Focus', 'Open in Profiles…', false, false]);
-    // Primary 1-click button stays intact with its id.
     assert.ok(findById(statusNode, 'status-profile-focus')?.classList.contains('pf-menu-item'));
-    // Keyboard navigation: ArrowUp/ArrowDown from inside .pf-menu-changes resolves from owning .pf-menu-row's .pf-menu-item (not -1), and ArrowLeft collapses and returns focus to it.
-    const prevQsa = document.querySelectorAll;
-    document.querySelectorAll = ((sel: string) => statusNode?.querySelectorAll(sel) ?? []) as unknown as typeof document.querySelectorAll;
-    try {
-      const sendKey = (key: string) => {
-        const menu = findById(statusNode, 'status-profile-menu') as FakeNode & { onkeydown?: (e: unknown) => void };
-        let prevented = false;
-        menu.onkeydown?.({ key, preventDefault() { prevented = true; } });
-        return prevented;
-      };
-      // Focus Open in Profiles… inside the expanded panel for Focus (between Everyday and Edit profiles…).
-      openBtn.focus();
-      assert.equal(sendKey('ArrowUp'), true);
-      assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'status-profile-everyday', 'ArrowUp from inside expanded panel moves to previous choice, never jumps to end');
-      openBtn.focus();
-      assert.equal(sendKey('ArrowDown'), true);
-      assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'status-profile-edit', 'ArrowDown from inside expanded panel moves to next choice');
-      // ArrowLeft from inside panel collapses and focuses owning .pf-menu-item; ArrowRight from owning .pf-menu-item expands again.
-      openBtn.focus();
-      assert.equal(sendKey('ArrowLeft'), true);
-      assert.deepEqual([findById(statusNode, 'status-profile-changes-focus'), (document.activeElement as unknown as FakeNode)?.attrs?.id],
-        [undefined, 'status-profile-focus'], 'ArrowLeft collapses and restores focus to owning .pf-menu-item');
-      assert.equal(sendKey('ArrowRight'), true);
-      assert.ok(findById(statusNode, 'status-profile-changes-focus'), 'ArrowRight re-expands owning row');
-    } finally {
-      document.querySelectorAll = prevQsa;
-      (document as unknown as { activeElement: unknown }).activeElement = null;
-    }
-    // When Focus becomes in-use (no longer expandable), expansion clears automatically on redraw.
+    // Keyboard navigation: ArrowUp/ArrowDown from inside .pf-menu-changes resolves from owning .pf-menu-row's anchor, and ArrowLeft collapses and returns focus to it.
+    openBtn.focus();
+    assert.equal(sendKey('ArrowUp'), true);
+    assert.equal(activeId(), 'status-profile-everyday', 'ArrowUp from inside expanded panel moves to previous choice, never jumps to end');
+    openBtn.focus();
+    assert.equal(sendKey('ArrowDown'), true);
+    assert.equal(activeId(), 'status-profile-edit', 'ArrowDown from inside expanded panel moves to next choice');
+    openBtn.focus();
+    assert.equal(sendKey('ArrowLeft'), true);
+    assert.deepEqual([findById(statusNode, 'status-profile-changes-focus'), activeId()],
+      [undefined, 'status-profile-focus'], 'ArrowLeft collapses and restores focus to owning .pf-menu-item');
+    // ArrowRight re-expands owning row, keeps focus on it, and clamps scrollTop so focused control stays inside the menu viewport.
+    let expandedMenu: FakeNode | undefined;
+    setRenderer(() => {
+      drawStatus();
+      expandedMenu = findById(statusNode, 'status-profile-menu');
+      const focusItem = findById(statusNode, 'status-profile-focus');
+      const focusRow = focusItem?.closest('.pf-menu-row') ?? null;
+      if (expandedMenu && focusRow && focusItem) {
+        expandedMenu.rect = { top: 100, bottom: 400, height: 300 };
+        focusItem.rect = { top: 150, bottom: 200, height: 50 };
+        focusRow.rect = { top: 150, bottom: 520, height: 370 };
+      }
+    });
+    assert.equal(sendKey('ArrowRight'), true);
+    assert.equal(activeId(), 'status-profile-focus', 'ArrowRight keeps focus on expanded row’s primary item');
+    assert.equal(expandedMenu?.scrollTop, 45, 'scrollTop clamps so focused item stops at menu.top + 5 instead of clipping off the top edge');
+    setRenderer(() => { drawStatus(); });
+    // Keep activeElement on a panel action before refresh (do NOT clear it!): when Focus loses changes, expansion clears AND focus recovers to a surviving control.
+    findById(statusNode, 'status-profile-changes-open-focus')!.focus();
+    const savedFocusItems = [...app.home.profiles.profiles[1]!.items];
     app.home.profiles.profiles[1]!.items = [...app.home.profiles.profiles[0]!.items];
     drawStatus();
     assert.equal(findById(statusNode, 'status-profile-changes-focus'), undefined, 'stale expansion cleared when row loses changes');
-    // Close menu cleanly.
+    await Promise.resolve();
+    assert.equal(activeId(), 'status-profile-focus', 'focus recovers from vanished panel action to surviving control');
+    // Expanding a switch-back row collapses (never mutates to `Switch to`) when a refresh changes that same profile from switch-back to profile, and recovers focus.
+    app.home.profiles.profiles[1]!.items = savedFocusItems;
+    app.home.profiles.last = 'focus';
+    (app.home.skills.library as Record<string, { on: boolean }>).s01!.on = false;
+    drawStatus();
+    findById(statusNode, 'status-profile-more-focus')!.click();
+    assert.equal(textOf(findById(statusNode, 'status-profile-changes-switch-focus')), 'Switch back', 'switch-back row panel shows Switch back');
+    findById(statusNode, 'status-profile-changes-open-focus')!.focus();
+    app.home.profiles.last = undefined;
+    drawStatus();
+    assert.equal(findById(statusNode, 'status-profile-changes-focus'), undefined, 'switch-back -> profile kind transition collapses panel instead of mutating under same id');
+    await Promise.resolve();
+    assert.equal(activeId(), 'status-profile-focus', 'focus recovers after switch-back -> profile collapse');
+    // Switching to another home closes the open menu and restores focus to the status-bar trigger.
+    app.home = { ...app.home, home: '/home-p5a-menu-other' } as HomeView;
+    drawStatus();
+    assert.equal(findById(statusNode, 'status-profile-menu'), undefined, 'home change closes open menu');
+    await Promise.resolve();
+    assert.equal(activeId(), 'status-profile', 'home change closing open menu restores focus to status-bar trigger');
+  } finally {
+    (document as unknown as { activeElement: unknown }).activeElement = null;
+    setRenderer(() => {});
+  }
+});
+
+test('Read-only home status-bar menu opens on an enabled choice and gives expandable chevrons keyboard access in order', async () => {
+  const { setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
+  setRenderer(() => { drawStatus(); });
+  try {
+    const base = homeWith([]), kind = (library: Record<string, unknown>) => ({ ...base.skills, items: [], library });
+    const skillLib: Record<string, unknown> = {
+      a: { ...newItem('a', 'a'), on: true },
+      b: { ...newItem('b', 'b'), on: false },
+    };
+    app.home = {
+      ...base,
+      home: '/home-p5a-ro',
+      sync: { ...base.sync, access: { allowed: false, reason: 'Preview only.' } },
+      skills: kind(skillLib),
+      mcp: kind({}),
+      agents: kind({}),
+      profiles: {
+        profiles: [
+          { id: 'everyday', name: 'Everyday', items: ['skill:a'], switchesPluginItems: true },
+          { id: 'focus', name: 'Focus', items: ['skill:b'], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    const activeId = () => (document.activeElement as unknown as FakeNode)?.attrs?.id;
+    const sendKey = (key: string) => {
+      const menu = findById(statusNode, 'status-profile-menu') as FakeNode & { onkeydown?: (e: unknown) => void };
+      let prevented = false;
+      menu.onkeydown?.({ key, preventDefault() { prevented = true; } });
+      return prevented;
+    };
+    drawStatus();
     findById(statusNode, 'status-profile')!.click();
-  } finally { setRenderer(() => {}); }
+    assert.equal(findById(statusNode, 'status-profile-everyday')?.hasAttribute('disabled'), true);
+    assert.equal(activeId(), 'status-profile-more-focus', 'read-only menu opens on first enabled choice instead of disabled checked row');
+    assert.equal(findById(statusNode, 'status-profile-more-focus')?.attrs.tabindex, undefined, 'chevron has keyboard entry point when primary is disabled');
+    assert.equal(sendKey('ArrowDown'), true);
+    assert.equal(activeId(), 'status-profile-edit', 'ArrowDown moves in order from chevron to Edit profiles…');
+    assert.equal(sendKey('ArrowUp'), true);
+    assert.equal(activeId(), 'status-profile-more-focus', 'ArrowUp returns to chevron');
+    assert.equal(sendKey('ArrowRight'), true);
+    assert.ok(findById(statusNode, 'status-profile-changes-focus'), 'ArrowRight from chevron expands changes panel in read-only home');
+    assert.equal(activeId(), 'status-profile-more-focus', 'focus stays on chevron when primary is disabled');
+    assert.equal(findById(statusNode, 'status-profile-changes-switch-focus')?.hasAttribute('disabled'), true, 'Switch action inside read-only panel is disabled');
+    const openBtn = findById(statusNode, 'status-profile-changes-open-focus')!;
+    openBtn.focus();
+    assert.equal(sendKey('ArrowDown'), true);
+    assert.equal(activeId(), 'status-profile-edit', 'ArrowDown from inside read-only expanded panel advances to next choice');
+    openBtn.focus();
+    assert.equal(sendKey('ArrowLeft'), true);
+    assert.deepEqual([findById(statusNode, 'status-profile-changes-focus'), activeId()],
+      [undefined, 'status-profile-more-focus'], 'ArrowLeft from read-only panel collapses and restores focus to chevron');
+    findById(statusNode, 'status-profile')!.click();
+  } finally {
+    (document as unknown as { activeElement: unknown }).activeElement = null;
+    setRenderer(() => {});
+  }
+});
+
+test('Way-past plugin recovery renders visible Undo even on History, Instructions, Repo and Sources early-return branches', async () => {
+  const { turnFromLine } = await import('../src/pluginstate.ts');
+  const { historyPage } = await import('../src/historypage.ts');
+  const { instructionsPage } = await import('../src/instructionspage.ts');
+  const { repoPage, loadRepo } = await import('../src/repopage.ts');
+  const { sourcesPage } = await import('../src/sourcespage.ts');
+  const { setRenderer } = await import('../src/app.ts');
+  const apiObj = window.centralKnot as unknown as Record<string, unknown>;
+  const prevTurn = apiObj.turnPlugin, prevPlugins = apiObj.plugins, prevRefresh = apiObj.refresh, prevRepo = apiObj.repo;
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  setRenderer(() => {});
+  try {
+    const held = homeWith([['codex-cli', { off: true }]]);
+    held.readId = 9;
+    held.profiles.last = 'work';
+    app.home = held;
+    app.history.state = 'failed'; app.history.data = undefined;
+    app.instructions.state = 'failed'; app.instructions.data = undefined;
+    resetMarket();
+    putPageData(market.read, viewWith(['codex-cli']));
+    apiObj.turnPlugin = async () => ({
+      done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on',
+        report: { tool: 'codex-cli', outcome: 'installed', changed: true, message: 'Turned on.', runs: [] } }],
+      before: null,
+      back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off' }],
+    });
+    apiObj.plugins = async () => viewWith(['codex-cli']);
+    apiObj.refresh = async () => ({ ...held, readId: 10 });
+    const runRecoveryOn = async (page: 'history' | 'instructions' | 'repo' | 'sources') => {
+      app.page = page;
+      app.outcome = undefined;
+      turnFromLine({ home: held.home, source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page, fromProfile: true });
+      for (let i = 0; i < 10; i++) await new Promise(done => setImmediate(done));
+    };
+    await runRecoveryOn('history');
+    assert.ok(findById(historyPage() as unknown as FakeNode, 'outcome-undo'), 'History early-return mounts recovery Undo');
+    await runRecoveryOn('instructions');
+    assert.ok(findById(instructionsPage() as unknown as FakeNode, 'outcome-undo'), 'Instructions early-return mounts recovery Undo');
+    await runRecoveryOn('repo');
+    assert.ok(findById(repoPage() as unknown as FakeNode, 'outcome-undo'), 'Repo reading early-return mounts recovery Undo');
+    apiObj.repo = async () => { throw new Error('git unavailable'); };
+    await loadRepo();
+    assert.ok(findById(repoPage() as unknown as FakeNode, 'outcome-undo'), 'Repo failed early-return mounts recovery Undo');
+    await runRecoveryOn('sources');
+    assert.ok(findById(sourcesPage() as unknown as FakeNode, 'outcome-undo'), 'Sources early-return mounts recovery Undo');
+  } finally {
+    apiObj.turnPlugin = prevTurn;
+    apiObj.plugins = prevPlugins;
+    apiObj.refresh = prevRefresh;
+    apiObj.repo = prevRepo;
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+    app.outcome = undefined;
+    app.history.state = 'reading'; app.history.data = undefined;
+    app.instructions.state = 'reading'; app.instructions.data = undefined;
+    setRenderer(() => {});
+    resetMarket();
+  }
 });
 
 test('Status bar menu way-past row is lazy when closed, uses distinct IDs for Open vs Turn on, and sets viewCurrent after loadPlugins without readId', async () => {
