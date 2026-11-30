@@ -306,8 +306,8 @@ export function historyPage() {
     const itemMark = fileMark(event);
     return { event, entry, choices, itemMark, marks: [itemMark, ...choices.map(choice => choice.mark)] };
   });
-  // A refused Undo, a Manage click, a version choice, a Restore with reload advice, or an Undo that ended the profile in use shows in a band; other results here are in the status bar.
-  const showBand = state.outcome?.page === 'history' && (!events.length || state.outcome.warn || state.outcome.historyBand || !!state.outcome.reloads?.length || !!state.outcome.profileLine);
+  // A refused Undo, a Manage click, a version choice, a Restore with reload advice, an Undo that ended the profile in use, or an outcome carrying its own action/plugin result shows in a band; other results here are in the status bar.
+  const showBand = state.outcome?.page === 'history' && (!events.length || state.outcome.warn || state.outcome.historyBand || !!state.outcome.reloads?.length || !!state.outcome.profileLine || !!state.outcome.act || !!state.outcome.plugins?.length);
   const band = bandMark(historyFiles, showBand && (events.length > 0 || !noToolManaged())), bandMarks = [...band.values()];
   const file = placePanel(historyFiles, [...bandMarks, ...rows.flatMap(row => row.marks)]);
   const bandPanel = file && bandMarks.includes(file.mark) ? file.panel : null;

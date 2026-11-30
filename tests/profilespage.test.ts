@@ -14,11 +14,15 @@ let savedProfiles: unknown[] = [];
 let saveProblem: string | undefined;
 let switchStopped: string | undefined;
 let nextHome: HomeView | null = null;
+let pluginsCalls = 0;
+let turnPluginCalls: unknown[][] = [];
 const { announcement, dispatch } = installDom({
   onNavigate: (fn: (page: string) => void) => { onNavigate = fn; },
   saveProfile: async (edit: unknown) => { savedProfiles.push(edit); return saveProblem ? { problem: saveProblem } : { profiles: app.home?.profiles }; },
   switchProfile: async () => (switchStopped ? { stopped: switchStopped } : {}),
   selectHome: async () => nextHome,
+  plugins: async () => { pluginsCalls++; return null; },
+  turnPlugin: async (...args: unknown[]) => { turnPluginCalls.push(args); return { done: [] }; },
   readUsage: async () => ({ at: '2026-11-20T00:00:00.000Z', tools: [] }),
   pluginItemTexts: async (_plugin: string, _market: string, kind: string, name: string) => (kind === 'mcp'
     ? [{ tool: 'claude-cli', text: `{\n  "url": "https://issues.example/${name}"\n}` }]
@@ -128,7 +132,7 @@ function changedHome(home = '/home') {
     profiles: { profiles: [{ id: 'last', name: 'Last', items: ['skill:notes'], switchesPluginItems: true }, { id: 'other', name: 'Other', items: ['skill:standup'], switchesPluginItems: true }], plugins: [], last: 'last' } } as unknown as HomeView;
 }
 
-test('Status bar menu frames three profiles with one rule after changed acts and one before Edit profiles…, and pressing a wholly held profile reads its refusal', async () => {
+test('Status bar menu frames three profiles with one rule after changed acts and one before Edit profiles…, and pressing a non-changed wholly held profile reads its refusal', async () => {
   const { profileStatus } = await import('../src/profilespage.ts');
   const three = changedHome();
   three.profiles.profiles.splice(1, 0, { id: 'first', name: 'First', items: ['skill:standup'], switchesPluginItems: true });
@@ -136,12 +140,15 @@ test('Status bar menu frames three profiles with one rule after changed acts and
   const toggleMenu = () => { findById(profileStatus() as unknown as FakeNode, 'status-profile')?.onclick?.({ stopPropagation() {} }); return profileStatus() as unknown as FakeNode; };
   rendered = toggleMenu();
   try {
-    const kids = (findNode(rendered, el => el.className.split(/\s+/).includes('pf-menu'))?.children ?? []).map(el => (el as FakeNode).attrs?.id || (el as FakeNode).className);
-    assert.deepEqual(kids, ['pf-menu-head', 'status-profile-switch-back', 'status-profile-see-changes', 'pf-menu-sep', 'status-profile-first', 'status-profile-other', 'pf-menu-sep', 'status-profile-edit']);
+    const kids = (findNode(rendered, el => el.className.split(/\s+/).includes('pf-menu'))?.children ?? []).map(el => {
+      const node = el as FakeNode;
+      if (node.className.split(/\s+/).includes('pf-menu-row')) return `row:${(node.children[0] as FakeNode)?.attrs?.id}`;
+      return node.attrs?.id || node.className;
+    });
+    assert.deepEqual(kids, ['pf-menu-head', 'row:status-profile-switch-back', 'status-profile-see-changes', 'pf-menu-sep', 'row:status-profile-first', 'row:status-profile-other', 'pf-menu-sep', 'status-profile-edit']);
   } finally { toggleMenu(); }
-  // Wholly held changed profile keeps its clickable name row, and pressing it announces the refusal.
+  // Non-changed wholly held profile keeps its clickable name row, and pressing it announces the refusal.
   const held = homeWith([['codex-cli', { off: true }]]);
-  held.profiles.last = 'work';
   app.home = held;
   switchStopped = 'alpha is off in Codex. Nothing was switched.';
   rendered = toggleMenu();
@@ -298,6 +305,9 @@ test('Marks cover own items, folded plugin skills, Pi-linked copies, and plugin 
       markOf('skill:triage')!.click();
       findById(rendered, 'profile-row-other')!.click();
       assert.equal(findNode(rendered, el => el.classList.contains('details-file-only')), undefined);
+      // Opening Other defaults to Changes (where unchanged triage is hidden); switch to All to test Find clearing its file mark.
+      assert.ok(profileState.changes, 'opening not-in-use Other defaults to Changes');
+      findById(rendered, 'profile-all-items')!.click();
       markOf('skill:triage')!.click();
       (findById(rendered, 'profile-find') as FakeNode & { oninput?: (e: unknown) => void }).oninput?.({ target: { value: 'zzz-none' } });
       findById(rendered, 'profile-find-clear')!.click();
@@ -397,4 +407,192 @@ test('A section head with a tool lacking per-item plugin switches puts its expla
   assert.equal(findById(rendered, 'pf-kind-skill-info'), undefined, 'Skills head has no (?) when Copilot CLI switches single skills');
   const reviewerRow = findNode(rendered, el => el.dataset?.item === 'plugin:agent:alpha@team/reviewer');
   assert.deepEqual(all(reviewerRow, el => el.classList.contains('pf-note')).map(visibleText), ['Stays on in Copilot CLI.']);
+});
+
+test('Opening a not-in-use profile defaults to Changes with [Changes N] [All M] beside the summary, idempotent toggles, and no silent reset on re-clicking the open row', async () => {
+  const { profileState, setRenderer, showPage } = await import('../src/app.ts');
+  const draw = () => (rendered = profilesPage() as unknown as FakeNode);
+  setRenderer(() => { draw(); });
+  try {
+    const base = homeWith([]), kind = (library: Record<string, unknown>) => ({ ...base.skills, items: [], library });
+    app.home = { ...base, home: '/home-p5a-1', skills: kind({
+      notes: { ...newItem('notes', 'notes'), on: true },
+      standup: { ...newItem('standup', 'standup'), on: true },
+      draft: { ...newItem('draft', 'draft'), on: false },
+    }), mcp: kind({}), agents: kind({}),
+      profiles: { profiles: [
+        { id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:standup'], switchesPluginItems: true },
+        { id: 'focus', name: 'Focus', items: ['skill:notes', 'skill:draft'], switchesPluginItems: true },
+        { id: 'empty', name: 'Empty', items: [], switchesPluginItems: true },
+      ], plugins: [] } } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    draw();
+    assert.equal(findById(rendered, 'profile-changes'), undefined, 'in-use profile shows no Changes toggle');
+    // Clicking Focus opens on Changes automatically, with [Changes 2] [All 3] inside .profile-subtitle (not Find bar).
+    findById(rendered, 'profile-row-focus')!.click();
+    const subtitle = findNode(rendered, el => el.classList.contains('profile-subtitle'));
+    const findBarEl = findById(rendered, 'profile-find')?.closest('.toolbar');
+    assert.deepEqual([
+      !!findById(subtitle, 'profile-changes'),
+      !!findById(subtitle, 'profile-all-items'),
+      findById(findBarEl, 'profile-changes'),
+      textOf(findById(rendered, 'profile-changes')),
+      textOf(findById(rendered, 'profile-all-items')),
+      findById(rendered, 'profile-changes')?.attrs['aria-pressed'],
+      findById(rendered, 'profile-all-items')?.attrs['aria-pressed'],
+      all(rendered, el => 'item' in (el.dataset ?? {})).map(el => el.dataset.item),
+    ], [true, true, undefined, 'Changes 2', 'All 3', 'true', 'false', ['skill:draft', 'skill:standup']]);
+    const changes = () => profileState.changes;
+    // Clicking [Changes 2] while already selected is idempotent (preserves pin and fromMenu).
+    const pinRef = changes();
+    findById(rendered, 'profile-changes')!.click();
+    assert.strictEqual(changes(), pinRef, 'Changes button is idempotent when active');
+    // Auto-pin survives leaving Profiles and returning.
+    showPage('library');
+    showPage('profiles');
+    assert.deepEqual(changes()?.on, ['skill:draft'], 'auto-pin survives leaving Profiles');
+    // Clicking [All 3] clears pin to All; clicking already-selected Focus row does NOT reset All.
+    findById(rendered, 'profile-all-items')!.click();
+    assert.deepEqual([changes(), findById(rendered, 'profile-changes')?.attrs['aria-pressed'], findById(rendered, 'profile-all-items')?.attrs['aria-pressed'],
+      all(rendered, el => 'item' in (el.dataset ?? {})).length], [undefined, 'false', 'true', 3]);
+    findById(rendered, 'profile-row-focus')!.click();
+    assert.equal(changes(), undefined, 're-clicking the already-selected list row does not silently re-pin Changes');
+    // Narrow picker also defaults a not-in-use profile to Changes and clears for in-use.
+    (findById(rendered, 'profile-picker') as FakeNode & { onchange?: (e: unknown) => void })?.onchange?.({ target: { value: 'everyday' } });
+    assert.deepEqual([profileState.open, changes()], ['everyday', undefined]);
+    (findById(rendered, 'profile-picker') as FakeNode & { onchange?: (e: unknown) => void })?.onchange?.({ target: { value: 'focus' } });
+    assert.deepEqual([profileState.open, changes()?.on], ['focus', ['skill:draft']]);
+    // Opening in-use Everyday or empty Empty stays on All and clears any prior pin.
+    findById(rendered, 'profile-row-everyday')!.click();
+    assert.deepEqual([profileState.open, changes()], ['everyday', undefined]);
+    findById(rendered, 'profile-row-focus')!.click();
+    assert.ok(changes());
+    findById(rendered, 'profile-row-empty')!.click();
+    assert.deepEqual([profileState.open, changes()], ['empty', undefined]);
+  } finally { setRenderer(() => {}); profileState.changes = undefined; }
+});
+
+test('Status bar menu expands rows in place with disambiguated names capped at 30, keeps 1-click switch & Arrow keys, and clears expansion on close or refresh loss', async () => {
+  const { setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
+  setRenderer(() => { drawStatus(); });
+  try {
+    const base = homeWith([]), kind = (library: Record<string, unknown>) => ({ ...base.skills, items: [], library });
+    const skillLib: Record<string, unknown> = { shared: { ...newItem('shared', 'shared'), on: false } };
+    const mcpLib: Record<string, unknown> = { shared: { ...newItem('shared', 'shared'), on: true } };
+    for (let i = 1; i <= 32; i++) {
+      const k = `s${String(i).padStart(2, '0')}`;
+      skillLib[k] = { ...newItem(k, k), on: true };
+    }
+    // Everyday is in use; Focus turns on skill:shared, turns off 32 skills + mcp:shared (34 changes total; mcp:shared is after cap 30!).
+    app.home = { ...base, home: '/home-p5a-menu', skills: kind(skillLib), mcp: kind(mcpLib), agents: kind({}),
+      profiles: { profiles: [
+        { id: 'everyday', name: 'Everyday', items: ['mcp:shared', ...Object.keys(skillLib).filter(k => k !== 'shared').map(k => `skill:${k}`)], switchesPluginItems: true },
+        { id: 'focus', name: 'Focus', items: ['skill:shared'], switchesPluginItems: true },
+      ], plugins: [] } } as unknown as HomeView;
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    assert.ok(findById(statusNode, 'status-profile-menu'), 'menu scroll container has stable id');
+    assert.equal(findById(statusNode, 'status-profile-more-everyday'), undefined, 'in-use profile has no expand chevron');
+    const more = findById(statusNode, 'status-profile-more-focus')!;
+    assert.deepEqual([more?.attrs.tabindex, more?.attrs['aria-expanded'], more?.attrs.title], ['-1', 'false', 'Show what changes']);
+    // Expanding via chevron renders Turns on / Turns off, disambiguates `shared · skill` BEFORE cap 30, caps at 30, and puts actions outside .pf-menu-item.
+    more.click();
+    const panel = findById(statusNode, 'status-profile-changes-focus')!;
+    assert.ok(panel, 'expanded changes panel rendered');
+    const entries = all(panel, el => el.classList.contains('pf-menu-change-item')).map(textOf);
+    assert.equal(entries.length, 30, 'capped at 30 names total');
+    assert.equal(entries[0], 'shared · skill', 'duplicate name disambiguated before applying the 30-name cap');
+    assert.match(textOf(findNode(panel, el => el.classList.contains('pf-menu-changes-more'))), /^and 4 more · See changes…$/);
+    const swBtn = findById(panel, 'status-profile-changes-switch-focus')!;
+    const openBtn = findById(panel, 'status-profile-changes-open-focus')!;
+    assert.deepEqual([textOf(swBtn), textOf(openBtn), swBtn.classList.contains('pf-menu-item'), openBtn.classList.contains('pf-menu-item')],
+      ['Switch to Focus', 'Open in Profiles…', false, false]);
+    // Primary 1-click button stays intact with its id.
+    assert.ok(findById(statusNode, 'status-profile-focus')?.classList.contains('pf-menu-item'));
+    // Keyboard navigation: ArrowUp/ArrowDown from inside .pf-menu-changes resolves from owning .pf-menu-row's .pf-menu-item (not -1), and ArrowLeft collapses and returns focus to it.
+    const prevQsa = document.querySelectorAll;
+    document.querySelectorAll = ((sel: string) => statusNode?.querySelectorAll(sel) ?? []) as unknown as typeof document.querySelectorAll;
+    try {
+      const sendKey = (key: string) => {
+        const menu = findById(statusNode, 'status-profile-menu') as FakeNode & { onkeydown?: (e: unknown) => void };
+        let prevented = false;
+        menu.onkeydown?.({ key, preventDefault() { prevented = true; } });
+        return prevented;
+      };
+      // Focus Open in Profiles… inside the expanded panel for Focus (between Everyday and Edit profiles…).
+      openBtn.focus();
+      assert.equal(sendKey('ArrowUp'), true);
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'status-profile-everyday', 'ArrowUp from inside expanded panel moves to previous choice, never jumps to end');
+      openBtn.focus();
+      assert.equal(sendKey('ArrowDown'), true);
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'status-profile-edit', 'ArrowDown from inside expanded panel moves to next choice');
+      // ArrowLeft from inside panel collapses and focuses owning .pf-menu-item; ArrowRight from owning .pf-menu-item expands again.
+      openBtn.focus();
+      assert.equal(sendKey('ArrowLeft'), true);
+      assert.deepEqual([findById(statusNode, 'status-profile-changes-focus'), (document.activeElement as unknown as FakeNode)?.attrs?.id],
+        [undefined, 'status-profile-focus'], 'ArrowLeft collapses and restores focus to owning .pf-menu-item');
+      assert.equal(sendKey('ArrowRight'), true);
+      assert.ok(findById(statusNode, 'status-profile-changes-focus'), 'ArrowRight re-expands owning row');
+    } finally {
+      document.querySelectorAll = prevQsa;
+      (document as unknown as { activeElement: unknown }).activeElement = null;
+    }
+    // When Focus becomes in-use (no longer expandable), expansion clears automatically on redraw.
+    app.home.profiles.profiles[1]!.items = [...app.home.profiles.profiles[0]!.items];
+    drawStatus();
+    assert.equal(findById(statusNode, 'status-profile-changes-focus'), undefined, 'stale expansion cleared when row loses changes');
+    // Close menu cleanly.
+    findById(statusNode, 'status-profile')!.click();
+  } finally { setRenderer(() => {}); }
+});
+
+test('Status bar menu way-past row is lazy when closed, uses distinct IDs for Open vs Turn on, and sets viewCurrent after loadPlugins without readId', async () => {
+  const { loadPlugins, viewCurrent } = await import('../src/pluginstate.ts');
+  const { setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
+  setRenderer(() => { drawStatus(); });
+  try {
+    const held = homeWith([['codex-cli', { off: true }]]);
+    held.readId = 7;
+    held.profiles.last = 'work';
+    app.home = held;
+    app.page = 'overview';
+    resetMarket();
+    pluginsCalls = 0;
+    // Closed menu must NOT start a Plugins read.
+    drawStatus();
+    await new Promise(done => setImmediate(done));
+    assert.equal(pluginsCalls, 0, 'closed status-bar profile item never starts a Plugins read');
+    // Open menu while view is not ready: shows Open alpha with open-plugin id (distinct from turn-on id).
+    findById(statusNode, 'status-profile')!.click();
+    const openId = `status-profile-open-plugin-${triage}-codex-cli`;
+    const turnId = `status-profile-turn-on-${triage}-codex-cli`;
+    const nameOf = (node: FakeNode | undefined) => textOf(findNode(node, el => el.classList.contains('pf-menu-name')));
+    assert.deepEqual([nameOf(findById(statusNode, openId)), findById(statusNode, turnId)], ['Open alpha', undefined], 'shows Open alpha while view is reading');
+    await new Promise(done => setImmediate(done));
+    assert.ok(pluginsCalls >= 1, 'opening menu on held changed profile triggers lazy Plugins read');
+    // Once ready for current readId, shows Turn on alpha in Codex with its distinct turn-on id.
+    putPageData(market.read, viewWith(['codex-cli']));
+    drawStatus();
+    assert.deepEqual([findById(statusNode, openId), nameOf(findById(statusNode, turnId))],
+      [undefined, 'Turn on alpha in Codex'], 'once view is current, upgrades to Turn on with distinct ID');
+    // Close menu and verify loadPlugins(false) without readId (as showPage('plugins') does) makes viewCurrent() true.
+    findById(statusNode, 'status-profile')!.click();
+    resetMarket();
+    app.page = 'plugins';
+    const apiObj = window.centralKnot as unknown as Record<string, unknown>;
+    const prevPlugins = apiObj.plugins;
+    apiObj.plugins = async () => viewWith(['codex-cli']);
+    try {
+      await loadPlugins(false);
+      assert.equal(viewCurrent(), true, 'loadPlugins(false) without readId marks view current for app.home.readId');
+    } finally {
+      apiObj.plugins = prevPlugins;
+    }
+  } finally { setRenderer(() => {}); resetMarket(); }
 });

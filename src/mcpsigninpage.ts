@@ -19,7 +19,7 @@ import { pin } from './itemrow.ts';
 import { applyCopilotFallback, askedNow, canCheckSignin, cannotRun, cellNow, cellTools, checkedNames, checkLine, connectedCard, grouped, IN_SESSION, LOCAL_CARD, offersSignin, ownTime, SAID,
   signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, type CellSays, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
-import { pluginTag } from './matrix.ts';
+import { outcomeBand, pluginTag } from './matrix.ts';
 import { timeOrDay } from './model.ts';
 import { copyButton, noToolsState, notRead } from './pages.ts';
 import { toolNames } from './words.ts';
@@ -198,10 +198,10 @@ function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, 
 }
 
 export function mcpSigninPage() {
-  const home = state.home;
+  const home = state.home, band = outcomeBand(), bands = band ? h('div.bands', {}, band) : null;
   if (!home || !home.sync.managed.length) {
     placePanel(signinFiles, []);
-    return home ? h('div.page', {}, noToolsState('mcpsignin')) : notRead();
+    return home ? h('div.page', {}, bands, noToolsState('mcpsignin')) : notRead();
   }
   const rawRows = signinRows(home), platform = pagePlatform(navigator.userAgent);
   const tools = columnsOf(home, rawRows);
@@ -209,13 +209,13 @@ export function mcpSigninPage() {
   const rows = inPlace(rawRows, checked);
   const marks = rows.map(row => itemFile(signinFiles, 'mcp', row.id));
   const file = placePanel(signinFiles, marks);
-  if (!rows.length) return h('div.page', {}, emptyState('plug', 'No MCP servers in your tools.', undefined));
+  if (!rows.length) return h('div.page', {}, bands, emptyState('plug', 'No MCP servers in your tools.', undefined));
   const mark = marksOnce(checked);
   const runs = checked.filter(tool => !cannotRun(state.mcpSignin, home, tool));
   const openCode = home.snapshots.find(snapshot => snapshot.harness === 'opencode-cli')?.probe.version, line = checkLine(rows, runs, openCode);
   const all = state.mcpSignin.all, needed = signinsNeeded(rows, state.mcpSignin, runs, checked);
   const offers = Object.fromEntries(tools.map(tool => [tool, offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform, { version: snapshotVersion(home, tool), checks: state.mcpSignin })]));
-  return h('div.page', {}, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
+  return h('div.page', {}, bands, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
     checked.length ? h('div.signin-top', {},
       h('span.signin-check-all', {},
         button({ label: 'Check all', name: 'Check all: run each tool’s own command, one after another', id: 'signin-check-all', disabled: waitsFor(), onclick: () => void checkColumns(checked, true) }),

@@ -714,8 +714,8 @@ export function settingsPage(): HTMLElement {
   const cannot = signIn?.available ? undefined : signIn?.reason?.text;
   const signInDescribed = cannot ? 'setting-sign-in-hint' : infoCardId('setting-sign-in-info');
   const systemSays: RowMessage | undefined = signIn?.reason && signIn.place ? { text: signIn.reason.text, tone: 'system', action: openSignInPlace(signIn.place) } : undefined;
-  // A band for reload advice, an act of this page's own (`settingsBand`), or a click on an item from here (its `rows`).
-  const showBand = state.outcome?.page === 'settings' && (!!state.outcome.reloads?.length || !!state.outcome.settingsBand || !!state.outcome.rows?.length);
+  // A band for reload advice, an act of this page's own (`settingsBand`), an outcome carrying its own action/plugin result, or a click on an item from here (its `rows`).
+  const showBand = state.outcome?.page === 'settings' && (!!state.outcome.reloads?.length || !!state.outcome.settingsBand || !!state.outcome.rows?.length || !!state.outcome.act || !!state.outcome.plugins?.length);
   const band = bandMark(settingsFiles, showBand);
   const every = state.home ? syncEverythingRow([...band.values()]) : undefined;
   if (!every) placePanel(settingsFiles, []);

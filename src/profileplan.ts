@@ -597,13 +597,20 @@ export function profileNow(view: Pick<ProfilesView, 'profiles' | 'last'>, live: 
 export const nameNow = (now: ProfileNow, profile: Profile) => (profile.id === now.changed?.id ? changedName(profile.name) : profile.name);
 /** What leads profileNow's name where a sentence says it (the status bar's hover, Harnesses' line): "Profile in use", or for `Everyday · changed` "Profile". */
 export const nowLead = (now: ProfileNow) => (now.changed ? 'Profile' : 'Profile in use');
-/** Status bar profile menu rows in order (profilespage.ts): each profile, with a heading, Switch back (switchOffer) and See changes… (listedChangeCount) when `now.changed` has actions. */
-export type MenuRow = { kind: 'profile' | 'changed-heading' | 'switch-back' | 'see-changes'; profile: Profile };
+/** Status bar profile menu rows in order (profilespage.ts): each profile, with a heading, Switch back (switchOffer), way-past (when wholly held by an off plugin: heldWords) and See changes… (listedChangeCount) when `now.changed` has actions. */
+export type MenuRow =
+  | { kind: 'profile' | 'changed-heading' | 'switch-back' | 'see-changes'; profile: Profile }
+  | { kind: 'way-past'; profile: Profile; off: { item: PluginLive; copy: PluginCopy } };
 export function statusMenuRows(profiles: readonly Profile[], now: ProfileNow, live: LiveItem[], plugins: PluginLive[], canEdit: boolean): MenuRow[] {
   return profiles.flatMap((profile): MenuRow[] => {
     if (profile.id !== now.changed?.id || !switchable(profile, live, plugins)) return [{ kind: 'profile', profile }];
-    const actions: MenuRow[] = [...(switchOffer(profile, live, plugins, canEdit).enabled ? [{ kind: 'switch-back' as const, profile }] : []),
-      ...(listedChangeCount(listedChanges(profile, live, plugins)) > 0 ? [{ kind: 'see-changes' as const, profile }] : [])];
+    const offer = switchOffer(profile, live, plugins, canEdit);
+    const off = !offer.offered ? heldWords(pluginPlan(profile, plugins), plugins).off : undefined;
+    const actions: MenuRow[] = [
+      ...(offer.enabled ? [{ kind: 'switch-back' as const, profile }] : []),
+      ...(off ? [{ kind: 'way-past' as const, profile, off }] : []),
+      ...(listedChangeCount(listedChanges(profile, live, plugins)) > 0 ? [{ kind: 'see-changes' as const, profile }] : []),
+    ];
     return actions.length ? [{ kind: 'changed-heading', profile }, ...actions] : [{ kind: 'profile', profile }];
   });
 }

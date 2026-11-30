@@ -25,7 +25,7 @@
 // The marketplaces list's single open inline parts fold lives on `market.fold` (`PluginFold`), checked and cleared in one place
 // (`activeFold`) across visit/page/marketplace/tab/row changes, toggled by `togglePluginFold`, and read through `readPluginDetail`
 // and `hasCurrentDetail`.
-import { harnessTabShown, noteMove, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, toolWays, withReloads, type Outcome, type ProfilesBefore } from './app.ts';
+import { harnessTabShown, noteMove, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, toolWays, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
 import { pluginReloads, reloadAdvice, settleReloads, type ReloadAdvice, type ReloadChange } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Turn } from './clicklist.ts';
 import { pin, placeIn } from './itemrow.ts';
@@ -367,12 +367,14 @@ export function browse(patch: Partial<typeof market.nav>): void {
  * The page says it is reading meanwhile, and anything else can go on: an action keeps its own activity and result.
  */
 export async function loadPlugins(fresh = false, readId?: number): Promise<void> {
-  if (readId !== undefined) viewFor = readId;
+  const forRead = readId ?? app.home?.readId;
+  if (forRead !== undefined) viewFor = forRead;
   const reading = readPageData(market.read, () => api().plugins(fresh, readId));
   rerender();
   const result = await reading;
   if (result === 'dropped') return;
   if (result === 'ready') {
+    viewFor = forRead;
     // Refresh all reads every README and every plugin's files again, and tries again those that couldn't be read (see
     // markDetailsStale); a folder marketplace is read from disk every time, so its README may have changed.
     if (fresh) { market.readmes.clear(); forgetDetails(); }
@@ -853,9 +855,9 @@ export function lineBox(plugin: string, marketName: string, source: string | und
 let viewFor: number | undefined;
 /** Whether this page's view is the one read for the home on screen (wantView), so a press may act on what it says: not while read again, or after a read failed. */
 export const viewCurrent = () => market.read.state === 'ready' && viewFor === app.home?.readId;
-/** While a plugin's item is open in the Library, its lines need this page's view, as Harnesses does: read once for each read of the home. */
+/** While a plugin's item is open in the Library or the status bar menu needs it, its lines need this page's view: read once for each read of the home. */
 export function wantView(readId: number | undefined): void {
-  if (viewFor === readId || app.page === 'plugins') return;
+  if (viewFor === readId) return;
   viewFor = readId;
   market.read.state = 'reading';
   // Asked while the page is drawn: the read starts after the drawing.
@@ -865,12 +867,14 @@ export function wantView(readId: number | undefined): void {
 /**
  * A line's click: the home it is made in, the plugin as listed (`source`, the listing's own spelling), the tool, and the item whose line
  * it is (`item`), with the names his own there it said stay his (`yours`). Install, Put its items here and Turn the plugin on are
- * its box ticked (`let-in`); Turn the plugin off is its box unticked (`keep-out`). `page`: where it was pressed, the Library (a line)
- * or Profiles (a held profile's Turn on <plugin> in <Tool>), where its result is told while no line of its item is on screen.
+ * its box ticked (`let-in`); Turn the plugin off is its box unticked (`keep-out`). `page`: where it was pressed, where its result is
+ * told while no line of its item is on screen; `fromProfile`: pressed for a held profile (on Profiles or from the status-bar menu), so
+ * stillOnFromProfiles notes it after Undo switch.
  */
 export interface LineAim {
   home: string; source: string; marketName: string; plugin: string; tool: HarnessId; act: 'install' | 'place' | 'keep-out' | 'let-in'; item: PartRef; yours?: PartRef[];
-  page: 'library' | 'profiles';
+  page: Page;
+  fromProfile?: boolean;
 }
 /** A line's click in the page's list (clicklist.ts), a run of its own: its line says it waits and runs (lineBusy). */
 interface LineClick extends Turn { aim: LineAim }
@@ -954,6 +958,7 @@ async function runLine(click: LineClick): Promise<void> {
   try {
     const [home, view] = await Promise.all([api().refresh(), api().plugins()]);
     setHome(home);
+    if (view) viewFor = app.home?.readId;
     showView(view);
   } catch { read = false; }
   const where = toolNames[aim.tool], words = LINE_WORDS[aim.act], ran = mine.length > 0 || !!result.stopped;
@@ -1000,8 +1005,8 @@ function sayResult(result: LineResult, changes: ReloadChange[], check: { checkPr
   tell(result.told, '', check);
   result.told = app.outcome;
 }
-/** After Undo switch (app.ts restoreEvent): each plugin a press on Profiles turned on and its Undo still stands for, on there now. */
-export const stillOnFromProfiles = () => results.filter(each => each.aim.page === 'profiles' && each.undo && app.home?.pluginItems?.some(install => install.tool === each.aim.tool
+/** After Undo switch (app.ts restoreEvent): each plugin a held-profile press (on Profiles or in the status bar's menu) turned on and its Undo still stands for, on there now. */
+export const stillOnFromProfiles = () => results.filter(each => each.aim.fromProfile && each.undo && app.home?.pluginItems?.some(install => install.tool === each.aim.tool
   && install.plugin === each.aim.plugin && install.marketName === each.aim.marketName && !install.off)).map(each => ` ${each.aim.plugin} stays on in ${toolNames[each.aim.tool]}.`).join('');
 /** The one key of the line a result is on: its tool and item (matrix.ts draws it as the result's data-result). */
 export const resultKey = (aim: Pick<LineAim, 'tool' | 'item'>) => `${aim.tool}:${aim.item.kind}:${aim.item.name.toLowerCase()}`;
@@ -1019,7 +1024,9 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[]) =>
   retire(aim.plugin);
   const result = await api().undoPluginTurn(aim.source, aim.plugin, before, back, aim.home);
   setHome(await api().refresh());
-  showView(await api().plugins().catch(() => null));
+  const view = await api().plugins().catch(() => null);
+  if (view) viewFor = app.home?.readId;
+  showView(view);
   const worked = !result.stopped && result.done.every(step => succeeded(step.report)), where = toolNames[aim.tool];
   // An Undo with no step to run put only the record back (a click that ran nothing).
   const words = result.stopped ?? (back.length ? resultSentence(resultLines(result.done, true), true) || 'Nothing changed.'

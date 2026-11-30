@@ -17,7 +17,7 @@
 // line's own press to turn it on there, its result and Undo in this page's band, else the link to its page, the header saying why (wayPast, turnOnControl).
 // Every rule and preview is profileplan.ts's (listedChanges, listedChangeCount, switchPlan, pluginPlan, inUse, switchSaid,
 // switchOffer, statusMenuRows, switchPreview, keptOn, leftOutWords, toolsOf), as profiles.ts carries it out.
-import { acting, deleteProfileDef, machine, profileState, rerender, saveProfileDef, showPage, state, switchToProfile, whyReadOnly } from './app.ts';
+import { acting, deleteProfileDef, machine, profileState, rerender, saveProfileDef, showPage, state, switchToProfile, whyReadOnly, type Page } from './app.ts';
 import { brandMark, kindGlyph, lineFacts, openPlugin, outcomeBand, pluginTag, problemsBand } from './matrix.ts';
 import { lineControl } from './pluginline.ts';
 import { pluginRowKey } from './pluginrows.ts';
@@ -33,8 +33,21 @@ import { plural } from './model.ts';
 import type { InstalledPlugin, PluginItem, Profile } from './types.ts';
 
 let find = '';
-/** Whether the status bar's profile menu is open. */
+/** Whether the status bar's profile menu is open, which home it opened in, and which profile row is expanded to show item names. */
 let menuOpen = false;
+let menuHome: string | undefined;
+let menuExpanded: string | undefined;
+function closeMenu() {
+  menuOpen = false;
+  menuExpanded = undefined;
+}
+/** Section headings shared by Profiles' Changes view and the status-bar menu's expanded preview. */
+const CHANGE_GROUPS: readonly (readonly ['on' | 'off' | 'retooled', string])[] = [
+  ['on', 'Turns on'],
+  ['off', 'Turns off'],
+  ['retooled', 'Changes tools'],
+];
+const MENU_CHANGES_CAP = 30;
 /** Profiles' scroll box for settleFileBox: #profiles-split under 880 px, else #profile-scroll, with its sticky table heads and panel bottom padding. */
 function profilesBoxRoom(box: HTMLElement) {
   const split = document.getElementById('profiles-split');
@@ -77,13 +90,17 @@ const focusName = () => { const input = document.getElementById('profile-name') 
 
 // ---------- List ----------
 
-/** Opens `id` cleanly, clearing any previous profile's result, confirmation and rename state. */
+/** Opens `id` cleanly, clearing any previous profile's result, confirmation and rename state, and defaulting a not-in-use profile with changes to Changes. */
 function openProfileById(id: string) {
   if (profileState.open !== id && state.outcome?.page === 'profiles') state.outcome = undefined;
   profileState.open = id;
   profileState.confirmDelete = undefined;
   profileState.renaming = undefined;
   profileState.draft = undefined;
+  const profile = profiles().profiles.find(each => each.id === id);
+  const all = items(), plugged = plugins(), plan = profile ? planOf(profile, all, plugged) : undefined;
+  profileState.changes = profile && plan && !plan.isInUse && switchable(profile, all, plugged) && listedChangeCount(plan.changes) > 0
+    ? pinChanges(profile, plan.changes) : undefined;
   rerender();
 }
 const pinChanges = (profile: Profile, { on, off, retooled }: Plan['changes']) =>
@@ -96,7 +113,7 @@ const saveRename = (profile: Profile, raw: string | undefined) => {
 /** Opens `profile` on Profiles from the status bar menu with Changes pinned for this visit; finishes any rename left open without blur. */
 function seeChanges(profile: Profile, changes: Plan['changes']) {
   const target = profileState.renaming ? profiles().profiles.find(each => each.id === profileState.renaming) : undefined, draft = profileState.draft;
-  menuOpen = false;
+  closeMenu();
   find = '';
   openProfileById(profile.id);
   profileState.changes = { ...pinChanges(profile, changes), fromMenu: true };
@@ -115,7 +132,7 @@ const managed = () => state.home!.sync.managed;
 function listRow(profile: Profile, { count, isInUse, changed, selected }: { count: number; isInUse: boolean; changed?: string; selected: boolean }) {
   const tools = toolsOf(profile, managed());
   return h(`button.list-row.profile-row${selected ? '.selected' : ''}`, { type: 'button', id: `profile-row-${profile.id}`, 'aria-current': selected ? 'true' : undefined,
-    onclick: () => openProfileById(profile.id) },
+    onclick: () => { if (!selected) openProfileById(profile.id); } },
     icon('sliders-horizontal', 14, 'tone-muted'),
     // The name keeps its line (cut with … where it must, whole on hover, ` · changed` never cut); the counts go under it.
     h('span.profile-row-text', {}, h('span.profile-row-head', {}, h('span.list-name.profile-row-name', { title: profile.name }, profile.name),
@@ -239,14 +256,14 @@ function copyNote(profile: Profile, item: PluginLive, copy: PluginCopy, way: 'pr
  * that press (`aim`) and what it does (`title`); else why not, short for the header (`why`, from its box: matrix.ts lineFacts), and
  * the line's whole sentence (`sentence`).
  */
-function wayPast(item: PluginLive, copy: PluginCopy, holds = true): { aim?: LineAim; title?: string; why?: string; sentence?: string } {
+function wayPast(item: PluginLive, copy: PluginCopy, holds = true, page: Page = 'profiles'): { aim?: LineAim; title?: string; why?: string; sentence?: string } {
   const at = 'install' in copy.target ? copy.target : undefined, tool = toolNames[copy.tool], current = viewCurrent();
   const facts = holds && at ? lineFacts(item.kind, item.plugin, item.marketName, copy.tool, at, undefined, false) : undefined;
   const control = facts ? lineControl(facts) : undefined, box = current ? facts?.box : undefined;
   const codex = copy.tool !== 'codex-cli' ? '' : ' Its items come on with it there, except those their own switch keeps off;'
     + ' Switch then turns off the ones this profile leaves out, wherever they can be switched.';
   if (current && facts?.source && control?.control === 'button' && control.act === 'let-in') {
-    return { aim: { home: state.home!.home, source: facts.source, marketName: item.marketName, plugin: item.plugin, tool: copy.tool, act: 'let-in', item: { kind: item.kind, name: item.name }, page: 'profiles' },
+    return { aim: { home: state.home!.home, source: facts.source, marketName: item.marketName, plugin: item.plugin, tool: copy.tool, act: 'let-in', item: { kind: item.kind, name: item.name }, page, fromProfile: true },
       title: `Turns ${item.plugin} on in ${tool}, as its own switch there does.${codex}` };
   }
   const off = typeof box === 'object' && box.off ? box.line ?? (market.view?.canWrite === false ? 'this home can only be previewed' : undefined) : undefined;
@@ -365,7 +382,7 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
       h('span.pf-section-label', { role: 'cell' }, h('strong', {}, label), h('span.pf-section-count', {}, String(rows.length))));
     return [heading, ...rows];
   };
-  return h('div.pf-table', { role: 'table', 'aria-label': `What ${profile.name} changes` }, head, ...group('Turns on', pinned.on), ...group('Turns off', pinned.off), ...group('Changes tools', pinned.retooled));
+  return h('div.pf-table', { role: 'table', 'aria-label': `What ${profile.name} changes` }, head, ...CHANGE_GROUPS.flatMap(([key, label]) => group(label, pinned[key])));
 }
 
 const TOOLS_CARD = 'Ticks save at once: nothing in your tools changes until Switch. Switching keeps your items out of each unticked tool.';
@@ -383,16 +400,13 @@ function toolsStrip(profile: Profile) {
     }));
 }
 
-/** Find, the Changes N view toggle while previewing, and the count while finding. */
-function findBar(shown: number, total: number, changes: { show: boolean; count: number; open: boolean; onToggle: () => void }) {
+/** Find and the count while finding. */
+function findBar(shown: number, total: number) {
   const input = findInput({ id: 'profile-find', label: 'Find a skill, MCP server or agent', value: find, onInput: text => { find = text; rerender(); },
     onKeydown: event => { if (event.key === 'Escape' && find) { event.preventDefault(); find = ''; rerender(); } } });
   return h('div.toolbar', {}, h('label.find', {}, icon('search', 16, 'find-glyph'), input,
     find ? button({ variant: 'ghost', size: 'micro', icon: 'x', name: 'Clear', id: 'profile-find-clear', onclick: () => { find = ''; rerender(); document.getElementById('profile-find')?.focus(); } }) : null),
-    h('div.toolbar-end', {},
-      changes.show ? h(`button.chip.pf-changes-chip${changes.open ? '.chip-on' : ''}`, { type: 'button', id: 'profile-changes', 'aria-pressed': String(changes.open), onclick: changes.onToggle },
-        'Changes ', h('span.chip-count', {}, String(changes.count))) : null,
-      find ? h('span.result-count', {}, `${shown} of ${total}`) : null));
+    find ? h('div.toolbar-end', {}, h('span.result-count', {}, `${shown} of ${total}`)) : null);
 }
 
 const CLAUDE_WHOLE_RULE = 'Claude Code takes a plugin whole: it is on there while any of its items is ticked, and off while none is.';
@@ -521,30 +535,33 @@ function profileDetail(profile: Profile) {
   const pinnedIds = pinned ? new Set([...pinned.on, ...pinned.off, ...pinned.retooled]) : undefined;
   const inView = (list: { id: string }[]) => (pinnedIds ? list.filter(item => pinnedIds.has(item.id)).length : list.length);
   const shownCount = inView(shown) + inView(pluggedShown), totalCount = inView(all) + inView(visiblePlugins);
+  const allCount = all.length + visiblePlugins.length;
   // The one last switched to, while none is in use, is titled as every place names it: `Everyday · changed`.
   const named = now(), changed = profile.id === named.changed?.id;
   const title = profileState.renaming === profile.id ? renameField(profile) : h('h2', { title: profile.name }, profile.name, changed ? changedWord(profile, !!named.canSwitchBack) : null);
   const preview = switchPreview(profile, all, plugged), tip = way?.title ?? preview.tip;
-  const toggleChanges = () => {
-    profileState.changes = pinned ? undefined : pinChanges(profile, plan.changes);
-    rerender();
-  };
+  const showChanges = !!pinned || (!plan.isInUse && switchable(profile, all, plugged) && changeCount > 0);
+  const viewToggle = showChanges ? h('span.pf-view-switch', { role: 'group', 'aria-label': 'Rows shown' },
+    h(`button.pf-view-seg${pinned ? '.pf-view-on' : ''}`, { type: 'button', id: 'profile-changes', 'aria-pressed': String(!!pinned),
+      onclick: () => { if (!pinned) { profileState.changes = pinChanges(profile, plan.changes); rerender(); } } },
+      'Changes ', h('span.chip-count', {}, String(pinned ? totalCount : changeCount))),
+    h(`button.pf-view-seg${!pinned ? '.pf-view-on' : ''}`, { type: 'button', id: 'profile-all-items', 'aria-pressed': String(!pinned),
+      onclick: () => { if (pinned) { profileState.changes = undefined; rerender(); } } },
+      'All ', h('span.chip-count', {}, String(allCount)))) : null;
   if (!shownCount) placePanel(profilesFiles, []);
   return h('div.detail-column', {},
     // The title's (?) card opens below the whole header, clear of Switch, which it speaks of.
     h('div.pane-header.profile-header', { 'data-info-block': true }, icon('sliders-horizontal', 16, 'tone-muted'),
       h('div.pane-title', {}, title,
         h('div.profile-subtitle', { 'data-info-block': true }, h('p', { id: 'profile-preview' }, way?.why ? `Can’t switch · ${way.why}` : preview.line),
-          tip ? infoMark('profile-preview-info', 'Switch preview', tip) : null)),
+          tip ? infoMark('profile-preview-info', 'Switch preview', tip) : null, viewToggle)),
       h('div.detail-actions.profile-actions', {}, ...headerActions(profile, primary))),
     toolsStrip(profile),
     !switchable(profile, all, plugged) ? h('div.band.band-help', { role: 'note' }, icon('info', 14, 'tone-muted'), h('span.band-text', {}, `Nothing is in ${profile.name} yet. Tick at least one item to switch to it, or start from what is on now.`),
       button({ variant: 'primary', size: 'small', label: 'Start from what’s on now', id: 'profile-from-now', disabled: !canEditProfiles(),
         attrs: { title: profile.switchesPluginItems ? 'Tick every skill, MCP server and agent that is on now' : 'Tick every skill, MCP server and agent of yours that is on now' },
         onclick: () => void saveProfileDef({ id: profile.id, items: [...all.filter(item => item.on), ...visiblePlugins.filter(pluginItemOn)].map(item => item.id) }, `${profile.name} now has what is on.`) })) : null,
-    findBar(shownCount, totalCount, {
-      show: !!pinned || (!plan.isInUse && switchable(profile, all, plugged) && changeCount > 0), count: pinned ? totalCount : changeCount, open: !!pinned, onToggle: toggleChanges,
-    }),
+    findBar(shownCount, totalCount),
     leftOutBand(), claudeBand(profile, switchable(profile, all, plugged) ? plan.whole : []),
     !profile.switchesPluginItems ? choosePluginsBand(profile) : null,
     h('div.scroll.pf-scroll', { id: 'profile-scroll' }, shownCount ? table(profile, shown, pluggedShown, plan, pinned)
@@ -574,25 +591,122 @@ export function profilesPage(): HTMLElement {
     h('div.page.split.profiles-split', { id: 'profiles-split' }, listColumn(open), open ? profileDetail(open) : h('div.detail-column')));
 }
 
-/** Arrow keys, Home and End move between the menu's items; Escape closes it, and only it; Tab closes it once focus has moved on. */
+/** Keeps an expanded menu row and its focused control visible inside the 60vh menu scroller. */
+function keepMenuRowVisible(id: string) {
+  const menu = document.getElementById('status-profile-menu');
+  const row = document.getElementById(`status-profile-changes-${id}`)?.closest<HTMLElement>('.pf-menu-row');
+  if (!menu || !row || !menu.getBoundingClientRect) return;
+  const m = menu.getBoundingClientRect(), r = row.getBoundingClientRect();
+  if (r.bottom > m.bottom) menu.scrollTop += Math.min(r.bottom - m.bottom + 4, Math.max(0, r.top - m.top));
+  else if (r.top < m.top) menu.scrollTop -= m.top - r.top + 4;
+}
+function toggleMenuExpanded(id: string | undefined) {
+  menuExpanded = menuExpanded === id ? undefined : id;
+  rerender();
+  if (menuExpanded) keepMenuRowVisible(menuExpanded);
+}
+
+/** Arrow keys, Home and End move between the menu's items; ArrowRight/ArrowLeft expand/collapse a row with changes; Escape closes it; Tab closes it once focus has moved on. */
 function menuKeys(event: KeyboardEvent, close: () => void) {
   if (event.key === 'Escape') { event.preventDefault(); close(); return; }
   // A click elsewhere already closes it (the document listener below); Tab leaving it does too, after focus has moved.
-  if (event.key === 'Tab') { setTimeout(() => { if (menuOpen && !document.activeElement?.closest('.pf-menu')) { menuOpen = false; rerender(); } }); return; }
+  if (event.key === 'Tab') { setTimeout(() => { if (menuOpen && !document.activeElement?.closest('.pf-menu')) { closeMenu(); rerender(); } }); return; }
+  const active = document.activeElement as HTMLElement | null;
+  const row = active?.closest<HTMLElement>('.pf-menu-row');
+  const expandId = row?.dataset.expandId;
+  if (event.key === 'ArrowRight' && expandId) {
+    event.preventDefault();
+    if (menuExpanded !== expandId) toggleMenuExpanded(expandId);
+    return;
+  }
+  if (event.key === 'ArrowLeft' && expandId && menuExpanded === expandId) {
+    event.preventDefault();
+    const inPanel = !!active?.closest('.pf-menu-changes');
+    const ownerId = row.querySelector<HTMLElement>('.pf-menu-item:not(:disabled)')?.id ?? row.querySelector<HTMLElement>('.pf-menu-more')?.id;
+    toggleMenuExpanded(undefined);
+    if (inPanel && ownerId) document.getElementById(ownerId)?.focus();
+    return;
+  }
   const choices = [...document.querySelectorAll<HTMLElement>('.pf-menu-item:not(:disabled)')];
-  const at = choices.indexOf(document.activeElement as HTMLElement);
-  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: choices.length - 1 }[event.key];
-  if (to === undefined || !choices.length) return;
+  if (!choices.length) return;
+  const owner = row?.querySelector<HTMLElement>('.pf-menu-item');
+  let at = choices.indexOf(active as HTMLElement);
+  if (at < 0 && owner) at = choices.indexOf(owner);
+  if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault();
+    choices[event.key === 'Home' ? 0 : choices.length - 1]!.focus();
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   event.preventDefault();
-  choices[(to + choices.length) % choices.length].focus();
+  if (at >= 0) {
+    const to = event.key === 'ArrowDown' ? at + 1 : at - 1;
+    choices[(to + choices.length) % choices.length]!.focus();
+    return;
+  }
+  if (row && typeof row.compareDocumentPosition === 'function') {
+    const target = event.key === 'ArrowDown'
+      ? choices.find(choice => (row.compareDocumentPosition(choice) & 4) !== 0) ?? choices[0]
+      : [...choices].reverse().find(choice => (row.compareDocumentPosition(choice) & 2) !== 0) ?? choices[choices.length - 1];
+    target!.focus();
+    return;
+  }
+  choices[event.key === 'ArrowDown' ? 0 : choices.length - 1]!.focus();
 }
 
-/** Closes the status bar menu and switches to `id` (shared by a profile row and Switch back). */
+/** Closes the status bar menu and switches to `id` (shared by a profile row, Switch back and the expanded panel's switch action). */
 function switchFromBar(event: MouseEvent, id: string, isInUse = false) {
-  menuOpen = false;
+  closeMenu();
   // Focus goes back to the status item only for a keyboard choice; after a click it would sit there ringed.
   if (event.detail === 0) document.getElementById('status-profile')?.focus(); else (document.activeElement as HTMLElement | null)?.blur();
   if (!isInUse) void switchToProfile(id); else rerender();
+}
+
+/** Expanded item names and actions under a status-bar menu row: grouped by CHANGE_GROUPS, disambiguated before capping at 30. */
+function menuChanges(profile: Profile, changes: ReturnType<typeof listedChanges>, all: LiveItem[], plugged: PluginLive[], isSwitchBack: boolean) {
+  const byId = new Map<string, LiveItem | PluginLive>([...all, ...listedPlugins(profile, plugged)].map(item => [item.id, item]));
+  const groups = CHANGE_GROUPS.map(([key, label]) => ({
+    label,
+    items: changes[key].flatMap(({ id }) => (byId.has(id) ? [byId.get(id)!] : [])),
+  })).filter(group => group.items.length > 0);
+  const allChanging = groups.flatMap(group => group.items);
+  const dupNames = new Set(allChanging.map(item => item.name).filter((name, at, names) => names.indexOf(name) !== at));
+  let remaining = MENU_CHANGES_CAP;
+  const shownGroups = groups.flatMap(({ label, items: list }) => {
+    if (remaining <= 0) return [];
+    const slice = list.slice(0, remaining);
+    remaining -= slice.length;
+    return [{ label, items: slice, total: list.length }];
+  });
+  const hidden = allChanging.length - (MENU_CHANGES_CAP - remaining);
+  const switchLabel = isSwitchBack ? 'Switch back' : `Switch to ${profile.name}`;
+  return h('div.pf-menu-changes', { id: `status-profile-changes-${profile.id}` },
+    shownGroups.map(({ label, items: list, total }) => h('div.pf-menu-changes-group', {},
+      h('div.pf-menu-changes-head', {}, label, ' ', h('span.pf-menu-changes-count', {}, String(total))),
+      h('ul.pf-menu-changes-list', {}, list.map(item => h('li.pf-menu-change-item', {
+        title: 'copies' in item ? `${item.name} (${item.plugin})` : item.name,
+      }, item.name, dupNames.has(item.name) ? h('span.tone-muted', {}, ` · ${kindWords[item.kind].one}`) : null))))),
+    hidden > 0 ? h('div.pf-menu-changes-more', {}, `and ${hidden} more · `,
+      h('button.inline-link', { type: 'button', id: `status-profile-changes-more-${profile.id}`, onclick: () => seeChanges(profile, changes) }, 'See changes…')) : null,
+    h('div.pf-menu-changes-actions', {},
+      button({ variant: 'primary', size: 'micro', label: switchLabel, id: `status-profile-changes-switch-${profile.id}`,
+        disabled: !canEditProfiles(), onclick: (event: MouseEvent) => switchFromBar(event, profile.id) }),
+      button({ variant: 'ghost', size: 'micro', label: 'Open in Profiles…', id: `status-profile-changes-open-${profile.id}`,
+        onclick: () => seeChanges(profile, changes) })));
+}
+
+/** Wraps a status-bar menu row that has listed changes with a sibling chevron and, while expanded, its changes panel. */
+function wrapExpandable(profile: Profile, itemBtn: HTMLElement, changes: ReturnType<typeof listedChanges>, all: LiveItem[], plugged: PluginLive[], isSwitchBack: boolean): HTMLElement {
+  const expanded = menuExpanded === profile.id;
+  return h(`div.pf-menu-row${expanded ? '.is-expanded' : ''}`, { 'data-expand-id': profile.id },
+    itemBtn,
+    h('button.pf-menu-more', { type: 'button', id: `status-profile-more-${profile.id}`, tabindex: '-1',
+      'aria-expanded': String(expanded), 'aria-controls': expanded ? `status-profile-changes-${profile.id}` : undefined,
+      'aria-label': `${expanded ? 'Hide' : 'Show'} what changes for ${profile.name}`,
+      title: expanded ? 'Hide what changes' : 'Show what changes',
+      onclick: (event: MouseEvent) => { event.stopPropagation(); toggleMenuExpanded(profile.id); } },
+      icon(expanded ? 'chevron-down' : 'chevron-right', 14)),
+    expanded ? menuChanges(profile, changes, all, plugged, isSwitchBack) : null);
 }
 
 /**
@@ -608,17 +722,54 @@ function menuChoice(profile: Profile, isInUse: boolean, name: string, all: LiveI
     h('span.pf-menu-body', {}, h('span.pf-menu-name', {}, empty ? `${name} (empty)` : name),
       preview ? h('span.pf-menu-preview', {}, preview) : null));
 }
-/** One row of the status bar's profile menu: a profile switch, a changed profile's non-interactive heading, Switch back to it, or See changes…. */
-function menuRow(row: MenuRow, named: ProfileNow, all: LiveItem[], plugged: PluginLive[]): HTMLElement {
+/** One row of the status bar's profile menu: a profile switch, a changed profile's non-interactive heading, Switch back, way-past recovery, or See changes…. */
+function menuRow(row: MenuRow, named: ProfileNow, all: LiveItem[], plugged: PluginLive[], rowChanges: Map<string, ReturnType<typeof listedChanges>>): HTMLElement {
   switch (row.kind) {
-    case 'profile': return menuChoice(row.profile, named.inUse.includes(row.profile), nameNow(named, row.profile), all, plugged);
+    case 'profile': {
+      const btn = menuChoice(row.profile, named.inUse.includes(row.profile), nameNow(named, row.profile), all, plugged);
+      const changes = rowChanges.get(row.profile.id);
+      return changes ? wrapExpandable(row.profile, btn, changes, all, plugged, false) : btn;
+    }
     case 'changed-heading': return h('div.pf-menu-head', { role: 'presentation' }, nameNow(named, row.profile));
     case 'switch-back': {
       const preview = switchPreview(row.profile, all, plugged).card;
-      return h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: 'status-profile-switch-back',
+      const btn = h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: 'status-profile-switch-back',
         title: `${preview.replace(/\.$/, '')}. One step in History, with Undo.`, onclick: (event: MouseEvent) => switchFromBar(event, row.profile.id) },
         h('span.pf-menu-tick', {}, icon('undo-2', 14)),
         h('span.pf-menu-body', {}, h('span.pf-menu-name', {}, `Switch back to ${row.profile.name}`), h('span.pf-menu-preview', {}, preview)));
+      const changes = rowChanges.get(row.profile.id);
+      return changes ? wrapExpandable(row.profile, btn, changes, all, plugged, true) : btn;
+    }
+    case 'way-past': {
+      const { item, copy } = row.off;
+      const way = wayPast(item, copy, true, state.page);
+      const held = heldWords(pluginPlan(row.profile, plugged), plugged);
+      const tool = toolNames[copy.tool];
+      if (way.aim) {
+        const aim = way.aim;
+        return h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: `status-profile-turn-on-${item.id}-${copy.tool}`,
+          disabled: Boolean(acting() || whyReadOnly(state.home!)), title: way.title,
+          onclick: (event: MouseEvent) => {
+            const page = state.page;
+            closeMenu();
+            if (event.detail === 0) document.getElementById('status-profile')?.focus(); else (document.activeElement as HTMLElement | null)?.blur();
+            turnFromLine({ ...aim, page, fromProfile: true });
+          } },
+          h('span.pf-menu-tick', {}, icon('puzzle', 14)),
+          h('span.pf-menu-body', {},
+            h('span.pf-menu-name', {}, lineBusy(item.plugin, item.marketName, copy.tool) ?? `Turn on ${item.plugin} in ${tool}`),
+            held.text ? h('span.pf-menu-preview', {}, held.text) : null));
+      }
+      return h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: `status-profile-open-plugin-${item.id}-${copy.tool}`,
+        title: way.sentence || `Open ${item.plugin} on Plugins, where it is turned on or off in each tool`,
+        onclick: () => {
+          closeMenu();
+          openPlugin({ source: 'install' in copy.target ? copy.target.install.source : undefined, plugin: item.plugin, marketplace: item.marketName, tool: copy.tool });
+        } },
+        h('span.pf-menu-tick', {}, icon('puzzle', 14, 'tone-muted')),
+        h('span.pf-menu-body', {},
+          h('span.pf-menu-name', {}, `Open ${item.plugin}`),
+          h('span.pf-menu-preview', {}, way.why ? `Can’t switch · ${way.why}` : held.text)));
     }
     case 'see-changes': return h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: 'status-profile-see-changes',
       title: `Open ${row.profile.name} on Profiles showing what switching changes.`, onclick: () => seeChanges(row.profile, listedChanges(row.profile, all, plugged)) },
@@ -628,30 +779,64 @@ function menuRow(row: MenuRow, named: ProfileNow, all: LiveItem[], plugged: Plug
 
 /**
  * The status bar's profile item: the profile in use (worked out), or the one last switched to while none is, `Everyday · changed`
- * with only the name cut (profileplan.ts profileNow), and a menu to switch in one click (a heading, Switch back to it and See changes… under `changed`).
+ * with only the name cut (profileplan.ts profileNow), and a menu to switch in one click (a heading, Switch back / way-past and See changes… under `changed`).
  */
 export function profileStatus(): HTMLElement | null {
   const home = state.home;
-  if (!home?.profiles.profiles.length) return null;
+  const active = document.activeElement as HTMLElement | null;
+  const wasInMenu = !!active?.closest?.('.pf-menu');
+  if (!home?.profiles.profiles.length) {
+    if (menuOpen) { closeMenu(); menuHome = undefined; }
+    return null;
+  }
+  if (menuOpen && menuHome !== home.home) closeMenu();
   const all = items(), plugged = plugins(), list = home.profiles.profiles, named = now(), inUseNow = named.inUse;
-  const close = () => { menuOpen = false; rerender(); document.getElementById('status-profile')?.focus(); };
+  const close = () => { closeMenu(); rerender(); document.getElementById('status-profile')?.focus(); };
   const rows = statusMenuRows(list, named, all, plugged, canEditProfiles()), sep = () => h('div.pf-menu-sep', { role: 'separator' });
+  const rowChanges = new Map<string, ReturnType<typeof listedChanges>>();
+  if (menuOpen) {
+    for (const row of rows) {
+      if ((row.kind === 'profile' && switchable(row.profile, all, plugged) && !inUseNow.includes(row.profile)) || row.kind === 'switch-back') {
+        const changes = listedChanges(row.profile, all, plugged);
+        if (listedChangeCount(changes) > 0) rowChanges.set(row.profile.id, changes);
+      }
+    }
+    if (menuExpanded && !rowChanges.has(menuExpanded)) menuExpanded = undefined;
+    if (wasInMenu) {
+      const activeRowId = active?.closest<HTMLElement>('.pf-menu-row')?.dataset.expandId;
+      queueMicrotask(() => {
+        if (!menuOpen || document.activeElement?.closest?.('.pf-menu')) return;
+        const menuEl = document.getElementById('status-profile-menu');
+        const owner = activeRowId
+          ? [...(menuEl?.querySelectorAll<HTMLElement>('.pf-menu-row') ?? [])].find(each => each.dataset.expandId === activeRowId)?.querySelector<HTMLElement>('.pf-menu-item:not(:disabled)')
+          : null;
+        const survivor = owner ?? menuEl?.querySelector<HTMLElement>('.pf-menu-item:not(:disabled)');
+        if (survivor) survivor.focus();
+        else { closeMenu(); rerender(); document.getElementById('status-profile')?.focus(); }
+      });
+    }
+  }
   // Separators frame the changed profile's heading and acts apart from other profiles, and Edit profiles… below.
-  const menu = menuOpen ? h('div.pf-menu', { role: 'menu', 'aria-label': 'Switch profile', onkeydown: (event: KeyboardEvent) => menuKeys(event, close) },
-    rows.flatMap((row, at) => [...(row.kind === 'changed-heading' && at > 0 ? [sep()] : []), menuRow(row, named, all, plugged),
-      ...((row.kind === 'switch-back' || row.kind === 'see-changes') && rows[at + 1]?.kind === 'profile' ? [sep()] : [])]),
+  const menu = menuOpen ? h('div.pf-menu', { id: 'status-profile-menu', role: 'menu', 'aria-label': 'Switch profile', onkeydown: (event: KeyboardEvent) => menuKeys(event, close) },
+    rows.flatMap((row, at) => [...(row.kind === 'changed-heading' && at > 0 ? [sep()] : []), menuRow(row, named, all, plugged, rowChanges),
+      ...((row.kind === 'switch-back' || row.kind === 'way-past' || row.kind === 'see-changes') && rows[at + 1]?.kind === 'profile' ? [sep()] : [])]),
     sep(),
-    h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: 'status-profile-edit', onclick: () => { menuOpen = false; profileState.open = (inUseNow[0] ?? named.changed)?.id; showPage('profiles'); } }, h('span.pf-menu-tick'), h('span.pf-menu-name', {}, 'Edit profiles…'))) : null;
+    h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: 'status-profile-edit', onclick: () => { closeMenu(); profileState.open = (inUseNow[0] ?? named.changed)?.id; showPage('profiles'); } }, h('span.pf-menu-tick'), h('span.pf-menu-name', {}, 'Edit profiles…'))) : null;
   return h('span.status-profile-wrap', {},
     h('button.status-item.status-profile', { type: 'button', id: 'status-profile', 'aria-haspopup': 'menu', 'aria-expanded': String(menuOpen), disabled: !!acting(),
       title: `${nowLead(named)}: ${named.name}.${named.changed ? ` ${changedCard(named.changed.name, !!named.canSwitchBack)}` : ''} Click to switch profiles.`,
-      onclick: (event: Event) => { event.stopPropagation(); menuOpen = !menuOpen; rerender(); if (menuOpen) (document.querySelector('.pf-menu-item[aria-checked="true"], .pf-menu-item:not(:disabled)') as HTMLElement | null)?.focus(); } },
+      onclick: (event: Event) => {
+        event.stopPropagation();
+        if (menuOpen) closeMenu(); else { menuOpen = true; menuHome = home.home; }
+        rerender();
+        if (menuOpen) (document.querySelector('.pf-menu-item[aria-checked="true"], .pf-menu-item:not(:disabled)') as HTMLElement | null)?.focus();
+      } },
       icon('sliders-horizontal', 14), h('span.status-clip', {}, named.changed?.name ?? named.name), named.changed ? h('span.status-changed', {}, CHANGED) : null,
       icon('chevron-up', 12, 'status-profile-chevron')),
     menu);
 }
 // A click anywhere else closes the profile menu.
-document.addEventListener('click', event => { if (menuOpen && !(event.target as Element).closest?.('.status-profile-wrap')) { menuOpen = false; rerender(); } });
+document.addEventListener('click', event => { if (menuOpen && !(event.target as Element).closest?.('.status-profile-wrap')) { closeMenu(); rerender(); } });
 // Escape cancels an armed Delete confirmation only while it is drawn on the page, before pagePlace's window listener closes an open file panel.
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !event.defaultPrevented && state.page === 'profiles' && profileState.confirmDelete

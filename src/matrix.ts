@@ -1189,7 +1189,7 @@ function outcomeShown(outcome: Outcome, t: Table | undefined): boolean {
   // A newer result (an Undo that brings the question back) is still said.
   const choosing = t?.view.comparing && (outcome.said ?? 0) <= t.view.openedAt && about(t.view.comparing) && rowsIn(t).some(skill => idOf(skill) === t.view.comparing && differs(skill));
   if (choosing) return false;
-  return !(state.libraryView === 'files' && state.item && !about(rowId('skills', state.item)));
+  return !(state.libraryView === 'files' && state.item && !!outcome.rows?.length && !about(rowId('skills', state.item)));
 }
 
 /**

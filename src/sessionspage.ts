@@ -17,6 +17,7 @@
 import { announce, keepingBusy, rerender, state, switchSessionCosts, windowVisible } from './app.ts';
 import { brandMark } from './brand.ts';
 import { button, h, icon, infoCardId, infoMark } from './dom.ts';
+import { outcomeBand } from './matrix.ts';
 import { clockTime, plural } from './model.ts';
 import { readPageData, resetPageData } from './pagedata.ts';
 import { SESSION_TOOLS } from './presence.ts';
@@ -328,9 +329,9 @@ function keepResult(home: HomeView): HTMLElement | null {
 
 /** The page: the period's choice and keeping control, any refusal, then its reading, "Reading…" until there is one, or one sentence where it could not be read. */
 export function sessionsPage(home: HomeView) {
-  const slot = state.sessions, rows = slot.state === 'failed' ? undefined : slot.data;
+  const slot = state.sessions, rows = slot.state === 'failed' ? undefined : slot.data, band = outcomeBand();
   const waiting = slot.state === 'failed' ? h('p.sessions-caption', { id: 'sessions-failed' }, 'Sessions could not be read. Refresh to try again.')
     : h('p.sessions-caption', { id: 'sessions-reading' }, choices[state.sessionsDay].reading);
-  return h('div.page', {}, h('div.scroll.sessions-scroll', { id: 'sessions-scroll' },
+  return h('div.page', {}, band ? h('div.bands', {}, band) : null, h('div.scroll.sessions-scroll', { id: 'sessions-scroll' },
     h('div.sessions-content', {}, h('div.sessions-bar', {}, dayChoice(home), keepControl(home)), keepResult(home), ...(rows ? readingView(rows, home) : [waiting]))));
 }
