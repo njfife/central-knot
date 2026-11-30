@@ -889,8 +889,9 @@ export async function partsHolding(home: Parameters<typeof throughPlugins>[0], t
   return (item, tool) => {
     const given = parts.get(tool)?.get(item.key);
     if (!given) return undefined;
-    const { text: _text, ...part } = given;
-    return linked(item.key, part) || (item.hash !== undefined && hashOf(item.key, given) === item.hash) ? part : undefined;
+    const { text, ...part } = given;
+    if (!(linked(item.key, part) || (item.hash !== undefined && hashOf(item.key, given) === item.hash))) return undefined;
+    return kind === 'mcp' && text !== undefined ? { ...part, hash: createHash('sha256').update(text).digest('hex') } : part;
   };
 }
 

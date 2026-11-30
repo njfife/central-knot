@@ -14962,6 +14962,8 @@ process.stdin.on('data', chunk => {
   const cellId = async (tool, name) => `signin-cell-${tool}-${await rowIdOf(name)}`;
   /** A column's head as it reads (a no-break space read as a space, the ends trimmed). */
   const head = async tool => (await a.run(`document.querySelector('.signin-head[data-tool="${tool}"]')?.innerText ?? null`))?.replace(/\u00a0/g, ' ').trim() ?? null;
+  /** A checkable column's Check button tooltip (no-break spaces normalised to spaces). */
+  const checkTitle = async tool => (await a.run(`document.getElementById('signin-check-${tool}')?.title ?? ''`)).replace(/\u00a0/g, ' ');
   /**
    * Each (?) on a line its word is on (the one beside Check all: that button's), never alone on a line, and inside its cell's edges
    * (the top line's): the ids of those that aren't.
@@ -15238,7 +15240,8 @@ process.stdin.on('data', chunk => {
     [...['plain', 'oauth', 'down', 'silent', 'docs', 'calendar'].map(name => codexWords[name]), await hover('codex-cli', 'down')],
     ['No sign-in needed', 'Needs sign-in', 'Can’t tell', 'Can’t tell', 'Off in Codex', 'Signed in', 'Codex can’t tell if it needs a sign-in']);
   same('the other columns are still not checked', (await column('claude-cli')).plain, 'Not checked');
-  same('before a whole Check all, a checked column’s head has its own time', /\nChecked \d/.test(await head('codex-cli')), true);
+  same('before a whole Check all, a checked column’s Check button tooltip has its own time and the head stays compact',
+    [/^Checked \d/.test(await checkTitle('codex-cli')), await head('codex-cli')], [true, 'Codex\nCheck']);
   // Each Copy is its own row's: its id and its cell's name the row it is drawn in, and the command it copies names that row's server.
   const copiesOwn = () => a.run(`[...document.querySelectorAll('[id^="signin-copy-"]')].map(copy => { const row = copy.closest('tr'), cell = copy.closest('td');
     return copy.id === 'signin-copy-' + cell.id.slice('signin-cell-'.length) && cell.id.endsWith('-' + row.dataset.row) && cell.querySelector('.signin-command').textContent.endsWith(row.querySelector('.signin-server').textContent); })`);
@@ -15462,19 +15465,42 @@ process.stdin.on('data', chunk => {
   rmSync(ports);
   await a.click('#header-refresh');
 
-  // A slow check: the column says Checking…, every Check waits, the page stays usable, and Check all meanwhile does nothing.
-  writeFileSync(join(said, 'pi.wait'), '2');
-  await a.click('#signin-check-pi-cli');
-  same('while Pi is checked its column says so and every Check waits', [await head('pi-cli'), await a.run(`[...document.querySelectorAll('[id^="signin-check-"]')].every(button => button.disabled)`)], ['Pi\nCheck\nChecking…', true]);
-  await owners('checking');
-  const during = started().length;
-  await a.run(`document.querySelector('#signin-check-all').click()`);
-  await a.click('#nav-library');
-  check('another page opens while it runs', await a.text('.page-title') === 'Library');
-  await a.click('#nav-mcpsignin');
-  await checked('pi-cli');
-  same('a second press while it ran did nothing', started().length, during);
-  rmSync(join(said, 'pi.wait'));
+  // A slow check: the button switches to Checking… at identical width/height with 0 px header or row shift at 860×560 and 1316×822,
+  // every Check waits, the page stays usable, and Check all meanwhile does nothing.
+  const headRowGeometry = () => a.run(`(() => {
+    const th = document.querySelector('.signin-head[data-tool="pi-cli"]'), btn = document.getElementById('signin-check-pi-cli'), row = document.querySelector('.signin-table tbody tr[data-row]');
+    return {
+      theadH: Math.round(document.querySelector('.signin-table thead').getBoundingClientRect().height),
+      thW: Math.round(th.getBoundingClientRect().width),
+      btnW: Math.round(btn.getBoundingClientRect().width),
+      btnH: Math.round(btn.getBoundingClientRect().height),
+      rowTop: Math.round(row.getBoundingClientRect().top),
+    };
+  })()`);
+  for (const [width, height] of [SMALLEST, [1316, 822]]) {
+    await sizeTo(a, width, height); await shape(false);
+    await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
+    const beforeGeom = await headRowGeometry();
+    writeFileSync(join(said, 'pi.wait'), width === 1316 ? '3' : '2');
+    await a.click('#signin-check-pi-cli');
+    const duringGeom = await headRowGeometry();
+    same(`at ${width}×${height} a delayed single-tool check causes 0 px header, button or row movement`, duringGeom, beforeGeom);
+    if (width === 1316) {
+      same('while Pi is checked its button says Checking… and every Check waits', [await head('pi-cli'), await a.run(`[...document.querySelectorAll('[id^="signin-check-"]')].every(button => button.disabled)`)], ['Pi\nChecking…', true]);
+      const during = started().length;
+      await a.run(`document.querySelector('#signin-check-all').click()`);
+      await owners('checking');
+      await a.click('#nav-library');
+      check('another page opens while it runs', await a.text('.page-title') === 'Library');
+      await a.click('#nav-mcpsignin');
+      await checked('pi-cli');
+      same('a second press while it ran did nothing', started().length, during);
+    } else {
+      await checked('pi-cli');
+    }
+    rmSync(join(said, 'pi.wait'));
+  }
+  await fullSize(a);
   // The local servers' words are read below: Local servers open from here on (until another home).
   await foldLocal(true);
   const piWords = await column('pi-cli');
@@ -15521,9 +15547,11 @@ process.stdin.on('data', chunk => {
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
   await a.run(`window.Date = window.RealDate`);
-  const ownTimes = (await a.all('.signin-head', '[e.dataset.tool, e.innerText]')).filter(([, words]) => words.includes('Checked'));
-  same('a column checked again later shows its own time, unlike the one beside Check all, which stays',
-    [ownTimes.map(([tool]) => tool), ownTimes[0]?.[1].split('\n').at(-1) !== allTime, await a.text('#signin-checked')], [['claude-cli'], true, allTime]);
+  const colDates = await Promise.all(['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'].map(async tool => [tool, (await checkTitle(tool)).split('\n')[0]]));
+  const allTimeSp = allTime?.replace(/\u00a0/g, ' ');
+  same('a column checked again later updates its Check button tooltip time while Check all and the other columns keep theirs',
+    [colDates.filter(([, line]) => line !== allTimeSp).map(([tool]) => tool), colDates.find(([tool]) => tool === 'claude-cli')?.[1]?.startsWith('Checked '), await a.text('#signin-checked')],
+    [['claude-cli'], true, allTime]);
   for (const [width, height] of [SMALLEST, [1316, 819]]) {
     await sizeTo(a, width, height); await shape(false);
     same(`with one column showing its own Checked time, header tool names and Check buttons stay aligned at ${width}×${height}`, [await namesAligned(), await checksAligned()], [true, true]);
@@ -15550,11 +15578,11 @@ process.stdin.on('data', chunk => {
   }
   await fullSize(a);
 
-  // Another page and back: what each check said, and when, is still there.
-  const shown = await page(), times = await a.all('.signin-when');
+  // Another page and back: what each check said, and when (summary and Check button tooltips), is still there.
+  const shown = await page(), times = await a.all('.signin-when'), tips = await Promise.all(['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'].map(checkTitle));
   await a.click('#nav-history');
   await a.click('#nav-mcpsignin');
-  same('after another page the statuses and their times are still there', [await page(), await a.all('.signin-when')], [shown, times]);
+  same('after another page the statuses and their times are still there', [await page(), await a.all('.signin-when'), await Promise.all(['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'].map(checkTitle))], [shown, times, tips]);
   // A server added since Claude Code's check was not asked about: it says Not checked, the others keep what Claude Code said.
   write('.claude.json', claudeFile({ wiki: { type: 'http', url: P(47208) } }));
   await a.click('#header-refresh');
@@ -15611,32 +15639,57 @@ process.stdin.on('data', chunk => {
   check('a tool that didn’t answer in time says so', true);
   rmSync(join(said, 'codex.wait'));
   await owners('no-answer');
-  // A check that couldn't be run says why in its column's head (a development run: main refuses the request through its debugger).
+  // A check that couldn't be run says why outside the table header without inflating thead (a development run: main refuses the request through its debugger).
   if (a.inspect) {
     const helpers = await mainHelpers(a.inspect);
     await helpers.failRequest('mcp-signin:check');
     await a.click('#signin-check-pi-cli');
-    await until(async () => (await head('pi-cli'))?.includes('Couldn’t run the check'), 'Pi’s refused check');
-    check('a check that couldn’t run says so at its head', /Couldn’t run the check: .*Refused for the test/.test(await head('pi-cli')), await head('pi-cli'));
+    await until(async () => !!(await a.text('#signin-failed-pi-cli')), 'Pi’s refused check');
+    check('a check that couldn’t run says so cleanly outside the header', /Couldn’t run Pi’s check: .*Refused for the test/.test(await a.text('#signin-failed-pi-cli') ?? '') && (await head('pi-cli')) === 'Pi\nCheck', [await a.text('#signin-failed-pi-cli'), await head('pi-cli')]);
     await helpers.restore('mcp-signin:check');
     await helpers.close();
   }
 
-  // A check still running when another home opens: its answer is not shown there, nor on this home opened again. The other home is
-  // the Practice copy in a development run; the packaged app offers none, and this home opened again is a new home's checks too.
+  // A check still running when another home opens: its late answer is dropped in both cross-home (dev Practice copy) and same-home
+  // reopen (packaged). Reopening this home hydrates only prior matching saved results with 0 tool commands spawned and prunes changed/Off/removed entries.
+  const claudeEndsBefore = called().filter(([what, tool]) => what === 'end' && tool === 'claude').length;
   writeFileSync(join(said, 'claude.wait'), '2');
   await a.click('#signin-check-claude-cli');
   await a.click(a.inspect ? '#home-fixture' : '#home-actual');
   await a.click('#nav-mcpsignin');
-  await until(async () => called().filter(([what, tool]) => what === 'end' && tool === 'claude').length === 4, 'the slow Claude Code check to end');
+  await until(async () => called().filter(([what, tool]) => what === 'end' && tool === 'claude').length === claudeEndsBefore + 1, 'the slow Claude Code check to end');
   await wait(300);
-  const other = await page();
-  check('the home opened meanwhile shows nothing of the check', other.rows.length > 0 && other.rows.every(([, , ...cells]) => cells.every(cell => ['', 'Not checked', '•'].includes(cell) || cell.startsWith('Off in'))) && !(await a.exists('#signin-checked')) && !(await a.all('.signin-when')).some(when => when.startsWith('Checked')), other);
+  if (a.inspect) {
+    const other = await page();
+    check('the Practice home opened meanwhile shows nothing of the check', other.rows.length > 0 && other.rows.every(([, , ...cells]) => cells.every(cell => ['', 'Not checked', '•'].includes(cell) || cell.startsWith('Off in'))) && !(await a.exists('#signin-checked')) && !(await a.all('.signin-when')).some(when => when.startsWith('Checked')), other);
+  } else {
+    // Packaged same-home reopen: late slow Claude check is fenced (plain stays Not checked from before), while prior matching saved entries hydrate.
+    same('same-home reopen during slow check drops late result while keeping prior saved answers', [(await column('claude-cli')).plain, (await column('claude-cli')).oauth, (await column('pi-cli')).plain], ['Not checked', 'Needs sign-in', 'Connected']);
+  }
   rmSync(join(said, 'claude.wait'));
+  const reopenCalls = started().length;
+  // Mutate Pi's `oauth` URL and switch Pi's `calendar` off before reopening to test persisted-then-pruned hydration.
+  write('.pi/agent/mcp.json', piFile({ oauth: { url: P(47298) }, calendar: { url: P(47206), enabled: false } }));
   await a.click('#home-actual');
   await a.click('#nav-mcpsignin');
-  same('this home opened again starts with nothing checked', [(await column('claude-cli')).plain, await a.all('.signin-when', 'e.innerText.trim()'), await a.exists('#signin-checked')], ['Not checked', ['In a session', 'In a session'], false]);
-  same('… and its rows go by name again: the places of the visit before are let go with the home', await order(), opened.rows.map(rowName));
+  await wait(300);
+  same('this home opened again hydrates unchanged saved results with 0 spawns, prunes changed URLs and switched-off servers, shows Last checked, and leaves .central-knot/ untouched',
+    [(await column('claude-cli')).oauth, (await column('pi-cli')).plain, (await column('pi-cli')).oauth, (await column('pi-cli')).calendar, (await a.text('#signin-checked'))?.startsWith('Last checked '), started().length - reopenCalls, tree(join(home, '.central-knot'))],
+    ['Needs sign-in', 'Connected', 'Not checked', 'Off in Pi', true, 0, kept]);
+  // Restoring Pi's original URL and turning `calendar` back On does NOT revive either pruned saved answer.
+  write('.pi/agent/mcp.json', piFile());
+  await a.click('#header-refresh');
+  same('reverting a changed server URL or turning a switched-off server back on after pruning never revives the old saved answer',
+    [(await column('pi-cli')).oauth, (await column('pi-cli')).calendar], ['Not checked', 'Not checked']);
+  // Clear persisted results for this home so the fresh-state count/order assertions below start unchecked.
+  const resetSignin = async () => {
+    await a.click('#home-actual');
+    await a.run(`window.centralKnot.keepSignin(${JSON.stringify(home)}, [])`);
+    await a.click('#home-actual');
+    await a.click('#nav-mcpsignin');
+  };
+  await resetSignin();
+  same('after clearing saved results, this home starts unchecked and its rows go by name again', [(await column('claude-cli')).plain, await a.exists('#signin-checked'), await order()], ['Not checked', false, opened.rows.map(rowName)]);
   // The head gathers what the cells say (mcpsignin.ts signinsNeeded): Claude Code and Codex both say oauth needs a sign-in, and
   // Claude Code couldn't reach down, a fault, not counted. "At least" while a column that can be checked here isn't, or its check
   // failed (its hover names them), never for Copilot CLI or Antigravity, whose sign-in shows only in their own sessions. Its rows
@@ -15684,9 +15737,6 @@ process.stdin.on('data', chunk => {
   /** The page's clock set back `days` calendar days from the real one (none: put right). */
   const setBack = days => a.run(days ? `(Real => { const at = () => { const day = new Real(); day.setDate(day.getDate() - ${days}); return day.getTime(); };
     window.Date = class extends Real { constructor(...given) { super(...(given.length ? given : [at()])); } static now() { return at(); } }; })(window.RealDate ??= Date)` : `window.Date = window.RealDate ?? Date`);
-  /** How many lines the words after "Checked" take in a column's head. */
-  const timeLines = tool => a.run(`(node => { const range = document.createRange(); range.setStart(node, 'Checked '.length); range.setEnd(node, node.textContent.length);
-    return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size; })(document.querySelector('#signin-when-${tool}').firstChild)`);
   writeFileSync(join(said, 'claude'), outputs.claude.replace('plugin:tracker:issues: http://127.0.0.1:47212/mcp (HTTP) - ! Needs authentication', 'plugin:tracker:issues: http://127.0.0.1:47212/mcp (HTTP) - ✔ Connected'));
   same('before any check the head counts nothing', await a.exists('#signin-needed'), false);
   // Pin the renderer clock so the checks and oauth's sign-in below land in the exact same minute deterministically.
@@ -15725,9 +15775,9 @@ process.stdin.on('data', chunk => {
   writeFileSync(join(said, 'codex.login'), 'accept');
   await a.click(await act('oauth'));
   await until(async () => (await codexCell('oauth'))[0].startsWith('Signed in'), 'Codex’s sign-in of oauth');
-  same('one sign-in made in the same minute as the column check: 1 sign-in needed, and Signed in omits the repeated header time',
-    [(await needed())[0], (await codexCell('oauth'))[0], await a.exists(`${byId(await cellId('codex-cli', 'oauth'))} .signin-when`), (await column('claude-cli')).oauth],
-    ['1 sign-in needed', 'Signed in', false, 'Needs sign-in']);
+  same('one sign-in made in the same minute as a single-tool check: 1 sign-in needed, and Signed in keeps its time because per-tool time is tooltip-only',
+    [(await needed())[0], (await codexCell('oauth'))[0].startsWith('Signed in '), await a.exists(`${byId(await cellId('codex-cli', 'oauth'))} .signin-when`), (await column('claude-cli')).oauth],
+    ['1 sign-in needed', true, true, 'Needs sign-in']);
   await headShot('one', SMALLEST, 'light');
   await setBack(0);
   // Pi checked, and OpenCode, whose answer can't be read: still to check. OpenCode's read: every column that can be checked here has
@@ -15753,10 +15803,10 @@ process.stdin.on('data', chunk => {
   await a.click('#nav-mcpsignin');
   await wait(500);
   const threeBack = await a.run(`(day => { day.setDate(day.getDate() - 3); return day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }); })(new Date())`);
-  same('checks made yesterday and three days ago say so, drawn again today; opening the page started nothing',
-    [(await head('claude-cli')).split('\n').at(-1), (await head('codex-cli')).split('\n').at(-1), started().length - dayFrom], ['Checked yesterday', `Checked ${threeBack}`, 0]);
+  same('checks made yesterday and three days ago say so in their Check tooltips when drawn again today; opening the page started nothing',
+    [(await checkTitle('claude-cli')).split('\n')[0], (await checkTitle('codex-cli')).split('\n')[0], started().length - dayFrom], ['Checked yesterday', `Checked ${threeBack}`, 0]);
   await sizeTo(a, ...SMALLEST); await shape(false);
-  same('at 860 a time or a date stays on one line', [await timeLines('claude-cli'), await timeLines('codex-cli'), await timeLines('pi-cli')], [1, 1, 1]);
+  same('at 860 dated columns keep compact heads with no extra header lines', [await head('claude-cli'), await head('codex-cli'), await head('pi-cli')], ['Claude Code\nCheck', 'Codex\nCheck', 'Pi\nCheck']);
   await fullSize(a);
   await headShot('dated', SMALLEST, 'light');
   // Codex's only server needs a sign-in, which waits; then Codex no longer has it while Claude Code still does: Codex's column
@@ -15781,8 +15831,12 @@ process.stdin.on('data', chunk => {
   const switchFrom = started().length;
   await a.click('#home-actual');
   await a.click('#nav-mcpsignin');
-  await wait(500);
-  same('this home opened again: no count, and nothing started', [await a.exists('#signin-needed'), started().length - switchFrom], [false, 0]);
+  await wait(300);
+  same('this home opened again keeps surviving saved counts with dated sidebar badge, never revives removed Codex entries, and starts nothing',
+    [(await needed())[0], await a.text('#signin-checked'), (await column('codex-cli')).oauth, await a.run(`document.getElementById('nav-mcpsignin')?.title`),
+      await a.exists('#nav-mcpsignin .nav-count-saved'), await a.exists('#nav-mcpsignin .nav-alert-dot-saved'), started().length - switchFrom],
+    ['5 sign-ins needed', 'Last checked yesterday', 'Not checked', 'MCP sign-in: 5 sign-ins needed · checked yesterday', true, true, 0]);
+  await resetSignin();
   writeFileSync(join(said, 'claude'), outputs.claude);
   rmSync(ports);
 
@@ -15844,9 +15898,15 @@ process.stdin.on('data', chunk => {
   await stateShots('needed-copy');
   // What those sign-ins listened on, as the sections before leave none for the Quit below.
   rmSync(ports);
-  await a.click('#home-actual');
-  await a.click('#nav-mcpsignin');
-  same('another home: the sidebar counts nothing, and every row shows again, Local servers closed', [await badge(), await a.exists('#signin-show-all'), (await groups()).map(rows => rows.length), await a.exists('#signin-local-rows')],
+  if (a.inspect) {
+    await a.click('#home-fixture');
+    await a.click('#nav-mcpsignin');
+    same('another home (Practice): the sidebar counts nothing of this home, and every row shows again, Local servers closed',
+      [await badge(), await a.exists('#signin-show-all'), await a.exists('#signin-local-rows')],
+      [[null, 'MCP sign-in', false], false, false]);
+  }
+  await resetSignin();
+  same('reset home: the sidebar counts nothing, and every row shows again, Local servers closed', [await badge(), await a.exists('#signin-show-all'), (await groups()).map(rows => rows.length), await a.exists('#signin-local-rows')],
     [[null, 'MCP sign-in', false], false, [11], false]);
   // A tool's only local server switched off there (Pi's tickets): it isn't started, so Pi, with only remote servers on, isn't named.
   write('.pi/agent/mcp.json', piFile({ tickets: { command: server, enabled: false } }));
@@ -15878,10 +15938,10 @@ process.stdin.on('data', chunk => {
     write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'] }));
     writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.114.\n');
     await a.click('#header-refresh');
-    same('Copilot CLI 1.0.114 on Linux actual home gains Check; eligible remotes say Not checked, stdio says Local (Local server.), Off stays Off',
+    same('Copilot CLI 1.0.114 on Linux actual home gains Check; eligible remotes and pre-check stdio say Not checked, Off stays Off',
       [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await a.exists('#signin-session-copilot-cli'),
         (await column('copilot-cli')).plain, (await column('copilot-cli')).notes, await hover('copilot-cli', 'notes'), (await column('copilot-cli'))['off-remote']],
-      [true, 'Copilot CLI\nCheck', false, 'Not checked', 'Local', 'In Copilot CLI. Local server.', 'Off in Copilot CLI']);
+      [true, 'Copilot CLI\nCheck', false, 'Not checked', 'Not checked', '', 'Off in Copilot CLI']);
     same('checkLine and Copilot Check hover include Copilot CLI’s remote contact, brief start and process log/lock wording even alongside local starts',
       [await line(), await a.run(`document.getElementById('signin-check-copilot-cli').title`)],
       ['Check starts local servers in Claude Code, Pi and OpenCode; Copilot CLI starts briefly to contact remote servers and keeps a small process log and lock; OpenCode adds $schema to its config files.',
@@ -16130,6 +16190,30 @@ process.stdin.on('data', chunk => {
   same(`${a.inspect ? 'two Quits wait' : 'Quit waits'} for the check stopped: the app gone, its tool stopped, its folder removed`, [a.child.exitCode !== null || a.child.signalCode !== null, alive(quitPid), existsSync(quitCwd)], [true, false, false]);
   same('… and the sign-in that waited: Codex’s processes gone, their ports free, the browser it opened kept',
     [...quitLogins.map(([, pid]) => alive(pid)), ...await Promise.all(quitLogins.map(([port]) => portFree(port))), lives(quitBrowser)], [false, false, true, true, true]);
+  // Same-userData relaunch disk persistence: relaunching on the same signin-data and home hydrates Codex's saved check
+  // with 0 tool commands spawned, shows the persisted sidebar badge + rail dot + dated tooltip on Overview, and keeps .central-knot/ untouched.
+  const relaunchFrom = started().length;
+  const keptBeforeRelaunch = tree(join(home, '.central-knot'));
+  const relaunched = await launch(join(scratch, 'signin-data'), [], home, {
+    CK_TEST_HOME_ONLY: Object.keys(versions).join(','),
+    COPILOT_HOME: join(home, copilotDir),
+    PATH: `${copilotOpenerDir}:${join(scratch, 'bin')}:/usr/bin:/bin`,
+    BROWSER: 'ck-browser',
+  });
+  await relaunched.click('#home-actual');
+  await wait(400);
+  const relaunchBadge = await relaunched.run(`(row => [row.querySelector('.nav-count-warn.nav-count-saved')?.textContent ?? null, /^MCP sign-in: 1 sign-in needed · checked /.test(row.title.replace(/\\u00a0/g, ' ')), !!row.querySelector('.nav-alert-dot.nav-alert-dot-saved')])(document.getElementById('nav-mcpsignin'))`);
+  await sizeTo(relaunched, ...SMALLEST);
+  if (!(await relaunched.run(`document.body.classList.contains('rail')`))) await relaunched.click('#sidebar-toggle');
+  const railSavedDot = await relaunched.run(`getComputedStyle(document.querySelector('#nav-mcpsignin .nav-alert-dot.nav-alert-dot-saved')).display`);
+  await relaunched.click('#nav-mcpsignin');
+  const relaunchSummary = await relaunched.text('#signin-checked');
+  const relaunchRow = await relaunched.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'oauth' && !row.querySelector('.signin-name > .row-tag'))?.dataset.row`);
+  const relaunchCodexOauth = await relaunched.run(`document.getElementById(${JSON.stringify(`signin-cell-codex-cli-${relaunchRow}`)})?.querySelector('.signin-words')?.textContent ?? null`);
+  same('same-userData relaunch hydrates persisted Codex results with 0 spawns, visible rail dot + dated tooltip, Last checked summary, and untouched .central-knot/',
+    [started().length - relaunchFrom, relaunchBadge, railSavedDot, relaunchSummary?.startsWith('Last checked '), relaunchCodexOauth, tree(join(home, '.central-knot'))],
+    [0, ['1', true, true], 'block', true, 'Needs sign-in', keptBeforeRelaunch]);
+  await relaunched.quit();
   // A home Central Knot may only preview (here Pi's folder variable is not an absolute path: share.ts writeAccess): Codex's cell
   // keeps its Copy, and main refuses a sign-in sent all the same, running nothing.
   const preview = await launch(join(scratch, 'signin-data-preview'), [], home, { CK_TEST_HOME_ONLY: Object.keys(versions).join(','), BROWSER: 'ck-browser', PI_CODING_AGENT_DIR: 'relative/pi' });
@@ -25292,10 +25376,10 @@ async function profilePluginsFlow() {
     [['Turns on in Copilot CLI · same name'], 'Turns on in Copilot CLI; turns off in Claude Code and Codex',
       'Switching turns 1 on', 'Changes 1']);
   await b.click('#profile-changes');
-  same('Changes lists the both-ways row once under Turns on, keeping its per-tool cell words and Switching head',
+  same('Changes lists the both-ways row once under Turns on, keeping its per-tool cell words and blanking the Switching head',
     [await b.all('.pf-section strong', 'e.textContent'), await b.all('.pf-section-count', 'e.textContent'), await b.text('.pf-head .pf-state'),
       await b.all('.pf-row[data-item]', 'e.dataset.item'), await b.all('.pf-row[data-item] .pf-state', 'e.textContent')],
-    [['Turns on'], ['1'], 'Switching', [issuesId], ['Turns on in Copilot CLI; turns off in Claude Code and Codex']]);
+    [['Turns on'], ['1'], '', [issuesId], ['Turns on in Copilot CLI; turns off in Claude Code and Codex']]);
   await b.click('#profile-all-items');
   check('the header (?) card says the plugin’s issues is on in Copilot CLI, as the row says it turns on there: not that it stays on', /; 1 is on in Copilot CLI, through its plugin/.test(await b.text('#profile-preview-info-card') ?? ''), await b.text('#profile-preview-info-card'));
   if (shots) {
@@ -25530,6 +25614,80 @@ async function profilePluginsFlow() {
     }
   }
   await b.run(`window.centralKnot.setAppearance('system')`);
+  await fullSize(b);
+
+  // Regular viewport assertion (not gated on --shots): status-bar profile menu with 22 changes and sibling profiles above & below
+  // keeps BOTH expanded row header and Switch/Open footer simultaneously visible at 860×560 and 1316×822 while only the inner list scrolls.
+  const manySkills = Array.from({ length: 22 }, (_, i) => `many-${String(i + 1).padStart(2, '0')}`);
+  for (const name of manySkills) {
+    mkdirSync(join(oldHome, `.claude/skills/${name}`), { recursive: true });
+    writeFileSync(join(oldHome, `.claude/skills/${name}/SKILL.md`), md(name, `Skill ${name}.`));
+  }
+  await b.click('#header-refresh');
+  await b.run(`window.centralKnot.applySkills(${JSON.stringify(manySkills.map(key => ({ key, on: true, except: [] })))}, false, ${JSON.stringify(oldHome)})`);
+  await b.run(`window.centralKnot.saveProfile({ name: 'ManyOff', items: ['skill:notes'], switchesPluginItems: true }, ${JSON.stringify(oldHome)})`);
+  for (let i = 1; i <= 6; i++) {
+    await b.run(`window.centralKnot.saveProfile({ name: ${JSON.stringify(`TailProfile ${i}`)}, items: ['skill:standup'], switchesPluginItems: true }, ${JSON.stringify(oldHome)})`);
+  }
+  await b.click('#header-refresh');
+  await b.click('#nav-overview');
+  for (const [width, height] of [SMALLEST, [1316, 822]]) {
+    await sizeTo(b, width, height);
+    await b.click('#status-profile');
+    const manyMoreId = await b.run(`[...document.querySelectorAll('.pf-menu-row')].find(r => r.textContent.includes('ManyOff'))?.querySelector('.pf-menu-more')?.id ?? null`);
+    await b.click(byId(manyMoreId));
+    const measureMenu = () => b.run(`(() => {
+      const menu = document.querySelector('.pf-menu'), m = menu.getBoundingClientRect();
+      const row = document.querySelector('.pf-menu-row:has(> .pf-menu-changes)');
+      const item = row.querySelector('.pf-menu-item').getBoundingClientRect();
+      const actions = row.querySelector('.pf-menu-changes-actions').getBoundingClientRect();
+      const list = row.querySelector('.pf-menu-changes-scroll'), lr = list.getBoundingClientRect();
+      const sw = row.querySelector('[id^="status-profile-changes-switch-"]').getBoundingClientRect();
+      const open = row.querySelector('[id^="status-profile-changes-open-"]').getBoundingClientRect();
+      const inView = box => box.top >= m.top - 1 && box.bottom <= m.bottom + 1 && box.top >= 0 && box.bottom <= window.innerHeight;
+      return {
+        menuFits: m.top >= 0 && m.bottom <= window.innerHeight && m.left >= 0 && m.right <= window.innerWidth,
+        menuScrollable: menu.scrollHeight > menu.clientHeight + 20,
+        menuScrollTop: Math.round(menu.scrollTop),
+        headerVisible: inView(item),
+        footerVisible: inView(actions) && inView(sw) && inView(open),
+        innerScrolls: list.scrollHeight > list.clientHeight,
+        listScrollTop: Math.round(list.scrollTop),
+        overscrollY: getComputedStyle(list).overscrollBehaviorY,
+        items: row.querySelectorAll('.pf-menu-change-item').length,
+        wheelAt: { x: Math.round(lr.left + lr.width / 2), y: Math.round(lr.top + lr.height / 2) },
+      };
+    })()`);
+    const beforeWheel = await measureMenu();
+    for (let i = 0; i < 8; i++) {
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: beforeWheel.wheelAt.x, y: beforeWheel.wheelAt.y, deltaX: 0, deltaY: 200 });
+      await wait(40);
+    }
+    await b.settle();
+    const afterDown = await measureMenu();
+    for (let i = 0; i < 8; i++) {
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: afterDown.wheelAt.x, y: afterDown.wheelAt.y, deltaX: 0, deltaY: -200 });
+      await wait(40);
+    }
+    await b.settle();
+    const afterUp = await measureMenu();
+    same(`at ${width}×${height} expanded status-bar menu with 22 changes keeps header & both footer buttons visible and contains wheel overscroll without chaining to outer menu`,
+      [beforeWheel.menuFits, beforeWheel.menuScrollable, beforeWheel.headerVisible, beforeWheel.footerVisible, beforeWheel.innerScrolls, beforeWheel.overscrollY, beforeWheel.items >= 22,
+        afterDown.listScrollTop > 0, afterDown.menuScrollTop === beforeWheel.menuScrollTop, afterDown.headerVisible, afterDown.footerVisible,
+        afterUp.listScrollTop === 0, afterUp.menuScrollTop === beforeWheel.menuScrollTop, afterUp.headerVisible, afterUp.footerVisible],
+      [true, true, true, true, true, 'contain', true, true, true, true, true, true, true, true, true]);
+    // Keyboard navigation from expanded row across sibling profiles and collapse via ArrowLeft.
+    const ownerId = await b.run(`document.querySelector('.pf-menu-row:has(> .pf-menu-changes) .pf-menu-item')?.id`);
+    await b.press('ArrowDown');
+    const downId = await b.run(`document.activeElement?.id`);
+    await b.press('ArrowUp');
+    const upId = await b.run(`document.activeElement?.id`);
+    await b.press('ArrowLeft');
+    const collapsed = [await b.exists('.pf-menu-changes'), await b.run(`document.activeElement?.id`)];
+    await b.press('Escape');
+    same(`at ${width}×${height} ArrowDown/ArrowUp step cleanly across sibling profiles and ArrowLeft collapses back to owning row`,
+      [downId !== ownerId && !!downId, upId === ownerId, collapsed], [true, true, [false, ownerId]]);
+  }
   await fullSize(b);
 
   same('no page errors after reopen', b.pageErrors, []);

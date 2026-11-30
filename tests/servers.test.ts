@@ -24,7 +24,7 @@ import { homePass, passTells, syncOnceReport } from '../src/homepass.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { applyServers, restoreServer, serverEntry, serversView } from '../src/servers.ts';
 import { storedEntry } from '../src/serverstore.ts';
-import type { ShareContext } from '../src/share.ts';
+import { sha256, type ShareContext } from '../src/share.ts';
 import { readTomlTables } from '../src/textedit.ts';
 import type { Change, HarnessId, HomeView, LibraryFacts } from '../src/types.ts';
 
@@ -111,7 +111,7 @@ test('A found server taken in by Synchronize everything where Claude Code has th
     await takenInBesidePlugin(box);
     const row = await box.row('issues');
     assert.deepEqual([row?.on, await readFile(box.path('claude-cli'), 'utf8'), await commandIn(box, 'codex-cli', 'issues')], [true, '{\n  "numStartups": 7\n}\n', 'npx']);
-    assert.deepEqual(row?.plugin, { 'claude-cli': { plugin: 'issue-kit', marketplace: 'team', version: '1.0.0', name: 'issues' } });
+    assert.deepEqual(row?.plugin, { 'claude-cli': { plugin: 'issue-kit', marketplace: 'team', version: '1.0.0', name: 'issues', hash: sha256(JSON.stringify({ command: 'npx', args: ['-y', 'issues-mcp'] })) } });
     assert.equal((await applyServers(box.context, all, [], { background: true })).writes, 0);
   } finally { await box.cleanup(); }
 });

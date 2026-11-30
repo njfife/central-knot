@@ -12,6 +12,7 @@ import { installedCopies, installedPlugins, registeredMarketplaces, type PluginC
 import { keptOff, loadsKind, prettyJson, samePart } from './pluginstatus.ts';
 import { entryOf, readPluginRecord } from './pluginrecord.ts';
 import { takesPlugins } from './presence.ts';
+import { sha256 } from './share.ts';
 import type { DeclaredHook, HarnessId, InstalledPlugin, InstructionFile, NamedPart, PartKind, PluginItem } from './types.ts';
 
 /** Why a copy's items couldn't be listed, when its record says it is there. */
@@ -43,7 +44,7 @@ export async function readPluginItems(context: PluginContext, tools: HarnessId[]
       }));
       const items: PluginItem[] = [
         ...skills,
-        ...contents.mcpServers.map(server => ({ kind: 'mcp' as const, name: server.name, description: '', runs: server.runs, ...(server.transport ? { transport: server.transport } : {}) })),
+        ...contents.mcpServers.map(server => ({ kind: 'mcp' as const, name: server.name, description: '', runs: server.runs, ...(server.transport ? { transport: server.transport } : {}), ...(server.entry !== undefined ? { hash: sha256(server.entry) } : {}) })),
         ...(loadsKind(tool, 'agent') ? contents.agents.map(file('agent')) : []),
       ];
       const skillsOff = (state.skillsOff ?? []).map(entry => entry.skill);

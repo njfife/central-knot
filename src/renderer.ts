@@ -33,7 +33,7 @@ import { repo, repoPage, waitingCounts, waitingWords } from './repopage.ts';
 import { sources, sourcesPage } from './sourcespage.ts';
 import { profilesPage, profileStatus } from './profilespage.ts';
 import type { HomeMode, HomeView, SyncNotice, SyncView } from './types.ts';
-import { noticeNames, plural } from './model.ts';
+import { noticeNames, plural, timeOrDay } from './model.ts';
 import { anyOn } from './itemrow.ts';
 import { followUpdates, sidebarEnd, statusEnd } from './updateview.ts';
 import { followPluginUpdates } from './pluginupdateview.ts';
@@ -64,14 +64,15 @@ function applyLayout(): { rail: boolean; wide: boolean } {
 /** A page's row: its name, how many it holds, and a dot while a change sync made on its own is unseen. `countTitle` says the
  * count in words (the tooltip, the rail's included, and screen readers); `look` greys it (`quiet`: the Git repo's counts while
  * unreachable) or puts it in amber (`alert`: MCP sign-ins needed), with an amber dot in its place on the rail. */
-function navRow(page: Page, label: string, glyph: IconName, count?: number | string, countTitle?: string, look?: 'quiet' | 'alert') {
+function navRow(page: Page, label: string, glyph: IconName, count?: number | string, countTitle?: string, look?: 'quiet' | 'alert' | 'alert-saved') {
   const current = state.page === page, news = unseen(page), named = countTitle ? `${label}: ${countTitle}` : label;
-  const countLook = count === 0 || look === 'quiet' ? '.nav-count-zero' : look === 'alert' ? '.nav-count-warn' : '';
+  const alert = look === 'alert' || look === 'alert-saved';
+  const countLook = count === 0 || look === 'quiet' ? '.nav-count-zero' : look === 'alert-saved' ? '.nav-count-warn.nav-count-saved' : look === 'alert' ? '.nav-count-warn' : '';
   return h('button.nav-row', {
     type: 'button', id: `nav-${page}`, 'aria-current': current ? 'page' : undefined, 'aria-label': named, title: named,
     onclick: () => showPage(page),
   }, icon(glyph), h('span.nav-label', {}, label), count !== undefined && h(`span.nav-count${countLook}`, { 'aria-hidden': 'true', title: countTitle }, String(count)),
-    look === 'alert' ? h('span.nav-alert-dot', { 'aria-hidden': 'true' }) : null,
+    alert ? h(`span.nav-alert-dot${look === 'alert-saved' ? '.nav-alert-dot-saved' : ''}`, { 'aria-hidden': 'true' }) : null,
     // A change sync made on its own shows as a dot on its page until that notice is seen (matrix.ts noticeUnseen).
     news.length ? h('span.nav-unseen', { title: unseenText(news) }) : null);
 }
@@ -130,12 +131,13 @@ function renderSidebar() {
   const held = home ? heldKinds(home) : [];
   // The MCP sign-ins needed now, the MCP sign-in page's own count, on every page.
   const needed = home && !absent.includes('mcp') ? neededInHome(home, state.mcpSignin, pagePlatform(navigator.userAgent)) : undefined;
+  const neededTitle = needed ? (needed.savedAt ? `${needed.words} · checked ${timeOrDay(needed.savedAt)}` : needed.words) : undefined;
   region('nav').replaceChildren(...[
     navRow('overview', titles.overview, 'layout-grid'),
     navRow('harnesses', titles.harnesses, 'boxes'),
     home && !held.length ? null : navRow('library', titles.library, 'layers', home ? held.reduce((sum, kind) => sum + rowCount(home, kind), 0) : undefined),
     // Each MCP server's sign-in in each tool, as the tools' own commands say it, where a tool here can hold MCP servers.
-    absent.includes('mcp') ? null : navRow('mcpsignin', titles.mcpsignin, 'plug', needed?.count, needed?.words, needed ? 'alert' : undefined),
+    absent.includes('mcp') ? null : navRow('mcpsignin', titles.mcpsignin, 'plug', needed?.count, neededTitle, needed ? (needed.savedAt ? 'alert-saved' : 'alert') : undefined),
     row('instructions', 'pencil-line'),
     row('plugins', 'puzzle'),
     // Where items come from, beside the plugins' page: how many links are added, once there is one.

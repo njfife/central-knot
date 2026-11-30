@@ -51,7 +51,7 @@ import { readKeptPeriod, readSessionPeriod } from './sessionday.ts';
 import { canonicalHome, createSessionKeeper } from './sessionkeep.ts';
 import { dayByDay, sessionRows } from './sessionrow.ts';
 import { checkSignin, startSignin, stopChecks, stopCopilotCheck, stopSignin } from './mcpsigninrun.ts';
-import { callbackPort, hasOwnPort, signinRows, snapshotVersion } from './mcpsignin.ts';
+import { callbackPort, createSigninKeeper, hasOwnPort, signinRows, snapshotVersion } from './mcpsignin.ts';
 import { linkLabel } from './sourcelink.ts';
 import { readItemTexts, readPluginItems } from './pluginitems.ts';
 import { parseHookRef, readHookSource } from './hooksource.ts';
@@ -125,7 +125,7 @@ const BUILD = own.bundleId;
 /** The marketplace a bundled build carries, as unpacked at open (bundle.ts); undefined for any other build, or when it couldn't be unpacked. */
 let bundle: ActiveBundle | undefined;
 let window: BrowserWindow;
-let current: { mode: HomeMode; home: string; label: string } | undefined;
+let current: { mode: HomeMode; home: string; label: string; canonical: string } | undefined;
 /** Whether the open home can be written; read with each view, so the menus can say "preview only" like the window. */
 let homeWritable = true;
 let lastManagedCount = 0;
@@ -239,7 +239,8 @@ function send(channel: 'sync:changed' | 'sync:request' | 'settings:changed' | 'n
 /** The home last opened, so a start at sign-in syncs it again; and whether to start at sign-in (on by default). */
 interface AppSettings { home?: { mode: HomeMode; path?: string }; startAtSignIn?: boolean; /** The first close said once that Central Knot keeps running. */ closeExplained?: boolean; /** Light, dark, or as the system is set (the default). */ appearance?: Appearance; /** How long History keeps things. */ historyDays?: HistoryDays; /** Plugins are updated automatically (pluginupdates.ts). */ pluginUpdates?: boolean; /** What marketplace plugins hold is read (plugintext.ts); on unless turned off. */ pluginText?: boolean; /** An update prepared for the next launch to report on (updater.ts). */ update?: PendingUpdate;
   /** Each home's managed tools as its last pass saw them, and the arrivals its Overview says, by home (arrivals.ts ToolsSeen; read through seenIn). */ toolsSeen?: Record<string, unknown>;
-  /** Each home where session costs are kept under `.central-knot/sessions/`, by canonical home path (sessionkeep.ts); absent until enabled. */ keepSessionCosts?: Record<string, unknown> }
+  /** Each home where session costs are kept under `.central-knot/sessions/`, by canonical home path (sessionkeep.ts); absent until enabled. */ keepSessionCosts?: Record<string, unknown>;
+  /** Each home's compact saved MCP sign-in outcomes (mcpsignin.ts SavedSigninRecord[]), by canonical home path; skipped for Practice. */ signinKept?: Record<string, unknown> }
 const appSettingsPath = () => join(app.getPath('userData'), 'app-settings.json');
 let appSettings: AppSettings = {};
 /** app-settings.json as read: {} where there is none (a first launch), its object, or undefined where it is there and can't be read as one (values.ts jsonObject). */
@@ -269,9 +270,12 @@ async function loadAppSettings() {
  * only once the file is written, so a failed save leaves the last saved value in force; the page hears of every saved change.
  */
 let settingsWrites: Promise<unknown> = Promise.resolve();
+let pendingSettings = 0;
 function saveAppSettings(change: Partial<AppSettings> | ((saved: AppSettings) => Partial<AppSettings>)): Promise<void> {
+  pendingSettings++;
   const write = settingsWrites.then(async () => {
     const patch = typeof change === 'function' ? change(appSettings) : change;
+    if (!Object.keys(patch).length) return;
     const next = { ...appSettings, ...patch };
     if (!smoke) {
       const path = appSettingsPath();
@@ -287,9 +291,16 @@ function saveAppSettings(change: Partial<AppSettings> | ((saved: AppSettings) =>
     refreshTray();
     send('settings:changed');
   });
-  settingsWrites = write.catch(() => undefined);
+  settingsWrites = write.catch(() => undefined).finally(() => { pendingSettings--; });
   return write;
 }
+/** Serialized per-home MCP sign-in persistence in `app-settings.json`: joins `settingsWrites` synchronously on arrival and lets reopen/Quit observe pending writes. */
+const signinKeeper = createSigninKeeper(
+  () => appSettings.signinKept,
+  change => saveAppSettings(saved => change(saved.signinKept) ?? {}).catch(error => logFailure('settings', error)),
+  () => settingsWrites,
+  isAbsolute,
+);
 const appearances: Appearance[] = ['system', 'light', 'dark'];
 /** The settings as the page shows them; a stored value this version doesn't offer counts as the default. */
 const appearance = (): Appearance => appSettings.appearance && appearances.includes(appSettings.appearance) ? appSettings.appearance : 'system';
@@ -747,8 +758,9 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   const managed = await managedNow(shared, snapshots), present = presentTools(snapshots);
   const syncEverything = (await readRecord(current!.home)).record?.syncEverything;
   const readId = handoff.id + 1;
+  const signinKept = current!.mode === 'fixture' ? [] : await signinKeeper.load(current!.canonical);
   const made: HomeView = {
-    mode: current!.mode, label: current!.label, home: current!.home, snapshots, syncOn, practice: practiceAvailable(), readId, profiles, ...(tookOver ? { tookOver } : {}), ...(settingsUnread ? { settingsUnread } : {}),
+    mode: current!.mode, label: current!.label, home: current!.home, snapshots, syncOn, practice: practiceAvailable(), readId, profiles, ...(tookOver ? { tookOver } : {}), ...(settingsUnread ? { settingsUnread } : {}), ...(signinKept.length ? { signinKept } : {}),
     // Apps that run the tools or read their files are looked for only on this computer, like the tools' own apps.
     ...(current!.mode === 'actual' ? { otherApps: await findOtherApps(current!.home) } : {}),
     sync: { managed, present, writes: await skillFolders(shared, managed), access: await writeAccess(shared), gate: await syncGate(shared),
@@ -1209,9 +1221,14 @@ async function selectHome(mode: HomeMode, remembered?: string): Promise<HomeView
       folder = selection.filePaths[0];
     }
     // A chosen folder is called by its own name everywhere: status bar, results and sidebar.
-    next = { mode, home: folder, label: folder.split(/[\\/]/).filter(Boolean).pop() ?? 'Folder' };
-  } else if (mode === 'actual') next = { mode, home: homedir(), label: machineNames(process.platform).home };
-  else next = { mode, home: await ensurePracticeHome(), label: 'Practice copy' };
+    next = { mode, home: folder, label: folder.split(/[\\/]/).filter(Boolean).pop() ?? 'Folder', canonical: await canonicalHome(folder) };
+  } else if (mode === 'actual') {
+    const home = homedir();
+    next = { mode, home, label: machineNames(process.platform).home, canonical: await canonicalHome(home) };
+  } else {
+    const home = await ensurePracticeHome();
+    next = { mode, home, label: 'Practice copy', canonical: await canonicalHome(home) };
+  }
   // A switch that fails changes nothing: the home on screen stays the home open here, with its hand-off and watchers.
   const previous = { current, handoff, lastPresent, lastSeen };
   current = next;
@@ -1224,7 +1241,7 @@ async function selectHome(mode: HomeMode, remembered?: string): Promise<HomeView
     // Saving the settings rebuilds the menus with the new home.
     await saveAppSettings({ home: { mode: next.mode, path: next.mode === 'custom' ? next.home : undefined } });
     pluginText?.restart();
-    if (sessionKeep) shown.sessionCosts = sessionKeep.homeOpened(next.home, await canonicalHome(next.home));
+    if (sessionKeep) shown.sessionCosts = sessionKeep.homeOpened(next.home, next.canonical);
     // Only once the switch has succeeded: passes due on the home before are dropped, and the new home is watched; a window its
     // first pass started is looked at again, as after any pass.
     stopWatching();
@@ -1445,12 +1462,13 @@ app.on('before-quit', event => {
   // An MCP sign-in check or hook run under way is stopped, its processes with it, and its temp folder removed before the app goes; none starts after.
   const signins = stopChecks();
   const hooks = stopHookRuns();
-  if (!pluginStep && !saving && !signins && !draft && !hooks) return;
+  const settings = pendingSettings > 0 ? settingsWrites : undefined;
+  if (!pluginStep && !saving && !signins && !draft && !hooks && !settings) return;
   heldForWork = 'waiting';
   event.preventDefault();
   if (pluginStep) log('quit waits for a plugin update under way');
   const check = pluginStep && (pluginUpdates?.underWay() ?? pluginStep).catch(() => undefined);
-  void Promise.race([Promise.all([check, saving, signins, draft, hooks]), new Promise(done => setTimeout(done, 15_000))]).then(() => { heldForWork = 'done'; app.quit(); });
+  void Promise.race([Promise.all([check, saving, signins, draft, hooks, settings]), new Promise(done => setTimeout(done, 15_000))]).then(() => { heldForWork = 'done'; app.quit(); });
 });
 // A signal to stop is a Quit, not a window close: nothing waits in the menu bar.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => { quitting = true; app.quit(); });
@@ -1740,6 +1758,12 @@ app.whenReady().then(async () => {
   handleNow('mcp-signin:start', async (tool, home, row, copy) => (current && isTool(tool) && typeof home === 'string' && typeof row === 'string' && typeof copy === 'string'
     ? startSignin({ tool, home, row, copy }, signinNow, Number(process.env.CK_SIGNIN_START_LIMIT_MS), log) : { notStarted: 'Changed since the page showed it' }));
   handleNow('mcp-signin:stop', async home => { if (home === current?.home) stopSignin(); });
+  // Compact per-home MCP sign-in outcomes persisted in userData/app-settings.json (skipped for Practice; never writes under `.central-knot/`).
+  handleNow('mcp-signin:keep', (home, records) => {
+    const opened = current;
+    if (!opened || opened.mode === 'fixture' || home !== opened.home) return Promise.resolve();
+    return signinKeeper.keep(opened.canonical, records);
+  });
   // Word search: answered at once from the index last published (search.ts), which reads no file and waits for no pass.
   handleNow('search:ask', async (typed, shown) => search.ask(typeof typed === 'string' ? typed : '', Number.isInteger(shown) ? Number(shown) : 0));
   handleNow('agents:version', async (key, hash) => (current && typeof key === 'string' && typeof hash === 'string' ? (await agentVersion(context(), key, hash)) ?? null : null));
