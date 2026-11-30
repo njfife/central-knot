@@ -1,13 +1,14 @@
 // Harnesses: one place per tool. The list sums up what each one has, with its Manage switch (managecard.ts); a managed
-// harness's own page manages its items with the same tables and switches as the Library, with that
-// tool first, plus its instruction file and its plugins. A tool left out has its card and switch here, and no other page shows
+// harness's own page manages its items with the same tables as the Library, each row's switch that tool's alone (matrix.ts
+// tabSwitch), plus its instruction file and its plugins, under the header's breadcrumb, whose picker opens another managed harness
+// (harnessTitle). A tool left out has its card and switch here, and no other page shows
 // it as a tool (History's entries, and the Overview's line under its tools table, still name it). Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
 import { noteMove, KINDS, harnessManaged as managed, leaveResults, realHomeName, thisMachine, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
 import { manageCardFile, manageLocked, manageRow } from './managecard.ts';
 import { MARK_WORDS, installId, installsIn, marketTitle, pluginsInstalled, takenItems, takesItemsOnly, viewStopped, type InstalledMarketPlugin } from './pluginstatus.ts';
 import { inTool, pluginItemCount, rowCount } from './pluginrows.ts';
-import { boxDoes, pluginTitle, uninstallControl } from './pluginparts.ts';
+import { boxDoes, pluginTitle, uninstallControl, updateButton, updateOps } from './pluginparts.ts';
 import { button, emptyState, h, icon, infoMark, pathText, section, toggle, withToolCount, type Child } from './dom.ts';
 import { fullToolName, plural } from './model.ts';
 import { andList, coworkWords, fileName, kindNouns, pageNames, toolNames as names } from './words.ts';
@@ -307,16 +308,6 @@ function tabs(home: HomeView, tool: HarnessId) {
     }));
 }
 
-/** Moves between managed harnesses without going back to the list. */
-function switcher(home: HomeView, tool: HarnessId) {
-  const others = home.sync.managed;
-  if (others.length < 2) return null;
-  return h('div.harness-switch', { role: 'group', 'aria-label': 'Other harnesses' }, others.map(other => h(`button.harness-switch-item${other === tool ? '.selected' : ''}`, {
-    type: 'button', id: `harness-switch-${other}`, 'aria-pressed': String(other === tool), 'aria-label': names[other], title: names[other], disabled: !!state.busy && other !== tool,
-    onclick: () => { if (other !== tool) goHarness(other); },
-  }, brandMark(other, 14), h('span.harness-switch-name', {}, names[other]))));
-}
-
 /** A kind the tool has no place for: said in place of its table. */
 function unsupported(kind: PageKind, tool: HarnessId) {
   return h('div.page', {}, emptyState('plug', kindNotUsed(tool, kind), `Central Knot can’t read or write ${kindNouns[kind].many} for ${names[tool]}.`));
@@ -340,8 +331,12 @@ function instructionsTab(tool: HarnessId) {
   return h('div.page', {}, instructionBands(), h('div.scroll.harness-scroll', { id: 'harness-body' }, body));
 }
 
-/** One installed plugin: its name (with marketplace whenever another listed catalog shares its title), recorded version, live click or state line (with an accessible info mark when held/stuck), Uninstall…, quiet Its page, and that tool's switch (pluginstate.ts lineBox). */
-function pluginRow({ entry, plugin, version }: InstalledMarketPlugin, tool: HarnessId) {
+/**
+ * One installed plugin: its name (with marketplace whenever another listed catalog shares its title), recorded version, live click or
+ * state line (with an accessible info mark when held/stuck), Uninstall…, its Update where this tool's copy is behind (pluginparts.ts
+ * updateOps, this tool's alone), quiet Its page, and that tool's switch (pluginstate.ts lineBox).
+ */
+function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin, tool: HarnessId) {
   const showMarket = titleShared(entry.source, plugin.name);
   const named = showMarket ? `${pluginTitle(plugin)} (${marketTitle(entry)})` : pluginTitle(plugin);
   const { box, mark, words } = lineBox(plugin.name, entry.name, entry.source, tool);
@@ -362,11 +357,14 @@ function pluginRow({ entry, plugin, version }: InstalledMarketPlugin, tool: Harn
   const control = own ? toggle({ on: own.ticked, label: `${named} in ${names[tool]}`, disabled, attrs: does ? { title: does, 'aria-description': does } : {},
     id: `harness-plugin-switch-${entry.name}-${plugin.name}`, onchange: () => turnPlugin(entry, plugin.name, own.ticked ? 'keep-out' : 'let-in', tool) }) : null;
   const [uninstall, question] = own ? uninstallControl(entry, plugin, tool, `harness-plugin-uninstall-${entry.name}-${plugin.name}`, own, showMarket) : [null, null];
+  // Its id is the row's installed id: two plugins' names joined by a hyphen with their marketplaces' can be one string.
+  const updates = market.view?.canWrite ? updateOps(market.view, entry, plugin).filter(op => op.tool === tool) : [];
+  const update = updates.length ? updateButton(updates, `harness-plugin-update-${installId}`, { row: true }) : null;
   return h('div.harness-plugin', { role: 'listitem', title: note || undefined },
     h('div.harness-plugin-text', {},
       h('strong', {}, pluginTitle(plugin), version ? h('span.harness-plugin-version', {}, ` ${version}`) : null, showMarket ? h('span.harness-plugin-market', {}, ` · ${marketTitle(entry)}`) : null),
       liveRow ?? stateRow),
-    uninstall, pageLink, control, question);
+    uninstall, update, pageLink, control, question);
 }
 
 function pluginsTab(tool: HarnessId) {
@@ -436,23 +434,40 @@ function oneHarness(snapshot: Snapshot, home: HomeView) {
   const tab = state.harnessTab;
   const body = isKind(tab) ? kindTab(home, tab, tool) : tab === 'instructions' ? instructionsTab(tool) : tab === 'plugins' ? pluginsTab(tool) : aboutTab(snapshot, home);
   body.classList.add('harness-tab-body');
-  // The window's header names the harness (harnessTitle); its tabs and the switcher to the others share one row below it.
-  return h('div.page.harness-page', {}, h('div.harness-bar', {}, tabs(home, tool), switcher(home, tool)), body);
+  // The window's header names the harness, and picks another (harnessTitle); its tabs are the row below it.
+  return h('div.page.harness-page', {}, h('div.harness-bar', {}, tabs(home, tool)), body);
+}
+
+/**
+ * The open harness's name as a native picker of the managed ones (as matrix.ts fromChoice draws one), which opens the one chosen on
+ * its tab; its one id keeps its focus across a redraw (app.ts keepingFocus). Its plain name where only it is managed.
+ */
+function harnessPicker(home: HomeView, tool: HarnessId) {
+  const managedHere = home.sync.managed;
+  if (managedHere.length < 2) return h('span.title-harness', {}, names[tool]);
+  return h('span.select.harness-picker', {}, h('select', { id: 'harness-picker', 'aria-label': 'Switch harness', title: 'Switch harness', disabled: !!state.busy,
+    onchange: (event: Event) => goHarness((event.target as HTMLSelectElement).value as HarnessId) },
+  managedHere.map(other => h('option', { value: other, selected: other === tool }, names[other]))), icon('chevrons-up-down', 14));
 }
 
 /** The harness whose page is open, if it is still in this home and managed. */
 const openSnapshot = (home: HomeView): Snapshot | undefined =>
   state.harness && managed(home, state.harness) ? home.snapshots.find(entry => entry.harness === state.harness) : undefined;
 
-/** The header title on a harness's page: "Harnesses" as the way back, then the harness and how it was found. Undefined on the list. */
+/**
+ * The header title on a harness's page: "Harnesses" as the way back, then the harness's mark and its name, which picks another
+ * managed harness (harnessPicker), and how it was found. Beside a result or a notice in a narrow window it folds to ← and the
+ * tool (style.css, under 900px of content). Undefined on the list.
+ */
 export function harnessTitle(): (Node | null)[] | undefined {
   const snapshot = state.home && openSnapshot(state.home);
   if (!snapshot || !state.home) return undefined;
   const tool = snapshot.harness;
   return [
-    h('button.crumb-link.title-crumb', { type: 'button', id: 'harness-back', title: 'Back to every harness', disabled: !!state.busy, onclick: (event: MouseEvent) => goHarness(undefined, undefined, { fromKeyboard: event.detail === 0 }) }, icon('arrow-left', 14), 'Harnesses'),
+    h('button.crumb-link.title-crumb', { type: 'button', id: 'harness-back', title: 'Back to every harness', 'aria-label': 'Back to every harness', disabled: !!state.busy,
+      onclick: (event: MouseEvent) => goHarness(undefined, undefined, { fromKeyboard: event.detail === 0 }) }, icon('arrow-left', 14), h('span.crumb-word', {}, 'Harnesses')),
     h('span.crumb-sep', { 'aria-hidden': 'true' }, '/'),
-    brandMark(tool, 16), h('span.title-harness', {}, names[tool]),
+    brandMark(tool, 16), harnessPicker(state.home, tool),
     // A sample or chosen folder is said once, on the list's note; the header names installed state on this computer only.
     state.home.mode === 'actual' ? h('span.title-note', { title: snapshot.root }, detectionLine(snapshot, state.home)) : null,
   ];

@@ -6,10 +6,14 @@ import type { HarnessId, HomeView, PluginsView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
-installDom({}, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
+/** The tools main was asked to update a plugin in, one list per update. */
+const updatedIn: string[][] = [];
+installDom({
+  updatePlugin: async (_source: string, _marketName: string, _plugin: string, tools: string[]) => { updatedIn.push(tools); return { reports: [] }; },
+}, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
 const { realHomeName, setRenderer, state: app } = await import('../src/app.ts');
-const { goHarness, harnessesPage } = await import('../src/harnesspage.ts');
+const { goHarness, harnessesPage, harnessTitle } = await import('../src/harnesspage.ts');
 const { failPageData, putPageData } = await import('../src/pagedata.ts');
 const { clickList, drop } = await import('../src/clicklist.ts');
 const { market, resetMarket } = await import('../src/pluginstate.ts');
@@ -472,19 +476,65 @@ test('Plugins tab shows live waiting and running clicks on rows and describes th
   }
 });
 
-test('tool page tabs keep full labels and switcher buttons carry accessible tool names', () => {
+test('tool page tabs keep full labels, and the breadcrumb picks another managed tool from one named picker beside the tool’s mark', () => {
   app.home = makeHome({ managed: ALL_SIX });
   Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
   rendered = harnessesPage() as unknown as FakeNode;
-
   const tabLabels = findAll(rendered, el => el.className.split(/\s+/).includes('harness-tab')).map(el => textOf(el));
   assert.deepEqual(tabLabels, ['Skills', 'MCP servers', 'Agents', 'Instructions', 'Plugins', 'About']);
-  for (const tool of ALL_SIX) {
-    const sw: FakeNode = findById(rendered, `harness-switch-${tool}`)!;
-    assert.equal(sw.attrs['aria-label'], SIX_NAMES[tool]);
-    assert.equal(sw.attrs.title, SIX_NAMES[tool]);
-    assert.equal(textOf(findNode(sw, el => el.className.split(/\s+/).includes('harness-switch-name'))!), SIX_NAMES[tool]);
-  }
+  assert.equal(findAll(rendered, el => el.className.split(/\s+/).includes('harness-switch')).length, 0, 'no row of tool buttons under the header');
+
+  const title = { tag: 'h1', className: 'page-title', attrs: {}, children: harnessTitle()! } as unknown as FakeNode;
+  const back = findById(title, 'harness-back')!;
+  assert.deepEqual([back.attrs['aria-label'], back.attrs.title, textOf(findNode(back, el => el.className.split(/\s+/).includes('crumb-word')))], ['Back to every harness', 'Back to every harness', 'Harnesses']);
+  const picker = findById(title, 'harness-picker')!;
+  assert.equal(picker.tag, 'select');
+  assert.equal(picker.attrs['aria-label'], 'Switch harness');
+  const options = findAll(picker, el => el.tag === 'option');
+  assert.deepEqual(options.map(option => [(option as FakeNode & { value?: string }).value, textOf(option)]), ALL_SIX.map(tool => [tool, SIX_NAMES[tool]]));
+  assert.deepEqual(options.filter(option => 'selected' in option.attrs).map(option => textOf(option)), ['Claude Code'], 'the open tool is the one chosen');
+  // The brand mark is beside the picker, never inside it (a select holds only its options).
+  assert.equal(findAll(picker, el => el !== picker && el.tag !== 'option').length, 0);
+  (picker as FakeNode & { onchange: (event: unknown) => void }).onchange({ target: { value: 'codex-cli' } });
+  assert.equal(app.harness, 'codex-cli');
+  app.harness = 'claude-cli';
+
+  // One managed tool: its plain name, nothing to pick.
+  app.home = makeHome({ managed: ['claude-cli'] });
+  const alone = { tag: 'h1', className: 'page-title', attrs: {}, children: harnessTitle()! } as unknown as FakeNode;
+  assert.deepEqual([findById(alone, 'harness-picker'), textOf(findNode(alone, el => el.className.split(/\s+/).includes('title-harness')))], [undefined, 'Claude Code']);
+});
+
+test('a tool’s Plugins tab offers a plugin’s pending Update in that tool alone, beside Uninstall…', async () => {
+  resetMarket();
+  drop(() => true);
+  updatedIn.length = 0;
+  app.home = makeHome({ managed: ['claude-cli', 'copilot-cli'] });
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'plugins', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  const both = { 'claude-cli': { wanted: true, has: 'whole', takes: true }, 'copilot-cli': { wanted: true, has: 'whole', takes: true } };
+  putPageData(market.read, {
+    home: '/home', canWrite: true, tools: ['claude-cli', 'copilot-cli'], clis: { 'claude-cli': true, 'copilot-cli': true },
+    marketplaces: [mkMarket('/m1', 'team', [{ name: 'stale', description: 'Behind in both.', version: '2.0.0', folder: '/m1/plugins/stale' } as never, { name: 'fresh', description: 'Up to date.', version: '1.0.0', folder: '/m1/plugins/fresh' } as never], {
+      stale: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/s1' }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/s2' } },
+      fresh: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/f1' } },
+    }, {
+      stale: { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'stale', on: true, except: [] }, tools: both },
+      fresh: { entry: { id: 'e2', source: '/m1', marketName: 'team', plugin: 'fresh', on: true, except: [] }, tools: both },
+    })],
+  } as unknown as PluginsView);
+  try {
+    rendered = harnessesPage() as unknown as FakeNode;
+    const rows = findAll(rendered, el => el.className.split(/\s+/).includes('harness-plugin'));
+    const staleRow = rows.find(row => !!findById(row, 'harness-plugin-team-stale'))!;
+    const update = findById(staleRow, 'harness-plugin-update-stale@team')!;
+    assert.deepEqual([textOf(update), update.attrs.title], ['Update in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.']);
+    const direct = staleRow.children as FakeNode[];
+    assert.equal(direct.indexOf(update), direct.indexOf(findById(staleRow, 'harness-plugin-uninstall-team-stale')!) + 1, 'Update sits right after Uninstall…');
+    assert.equal(findById(rows.find(row => !!findById(row, 'harness-plugin-team-fresh'))!, 'harness-plugin-update-fresh@team'), undefined, 'an up-to-date plugin offers none');
+    update.onclick!({ stopPropagation() {} });
+    for (let round = 0; round < 20; round++) await new Promise(done => setImmediate(done));
+    assert.deepEqual(updatedIn, [['claude-cli']], 'Copilot CLI’s copy, behind too, is left for its own tab');
+  } finally { resetMarket(); }
 });
 
 test('capability reasons live on a keyboard-accessible dash mark naming whose limit it is with no inline prose', () => {

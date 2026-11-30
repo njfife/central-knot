@@ -930,7 +930,7 @@ async function harnessFlow() {
   try {
     await a.run(`document.querySelector('button#harness-claude-cli.harness-card-head')?.focus()`);
     await pressEnter();
-    openedByKey = await a.text('.title-harness');
+    openedByKey = await harnessOpen(a);
     if (await a.exists('#harness-back')) {
       await a.run(`document.querySelector('#harness-back')?.focus()`);
       await pressEnter();
@@ -957,13 +957,13 @@ async function harnessFlow() {
   const cardDiffer = parseInt(await a.text('#harness-claude-cli-differ-skills') ?? '', 10);
   await a.click('#harness-claude-cli-differ-skills');
   same('a card’s different-copies count is the Copies differ count on the tab it opens', [cardDiffer, parseInt(await a.text('.chip-warn .chip-count') ?? '', 10), (await rowKeys(a, 'skills')).length], [1, 1, 1]);
-  await a.click('#harness-switch-codex-cli');
-  check('the switcher opens another harness with every row, not an empty filter', (await a.text('.title-harness')) === 'Codex' && ((await a.text('.chip-on')) ?? 'All') === 'All' && (await rowKeys(a, 'skills')).length > 0, `${await a.text('#header')} ${await a.text('.chips')}`);
+  await pickHarness(a, 'codex-cli');
+  check('the breadcrumb’s picker opens another harness with every row, not an empty filter', (await harnessOpen(a)) === 'Codex' && ((await a.text('.chip-on')) ?? 'All') === 'All' && (await rowKeys(a, 'skills')).length > 0, `${await a.text('#header')} ${await a.text('.chips')}`);
   await a.click('#harness-back');
   await a.click('button#harness-copilot-cli.harness-card-head');
   await a.click('#harness-tab-skills');
   const firstMark = () => a.run(`document.querySelector('.ov-row[data-key] .tool-mark')?.dataset.tool ?? null`);
-  same('a harness’s skills put its own mark first on each row, with its Every tool switch head and no multi-tool .ov-head', [await firstMark(), await a.exists('.ov-head'), await a.exists('.ov-tab-head')], ['copilot-cli', false, true]);
+  same('a harness’s skills put its own mark first on each row, with no switch column head and no multi-tool .ov-head', [await firstMark(), await a.exists('.ov-head'), await a.exists('.ov-tab-head')], ['copilot-cli', false, false]);
   const away = await a.run(`[...document.querySelectorAll('[role="rowgroup"]')].find(group => group.querySelector('.ov-section-label strong')?.textContent === 'Not in Copilot CLI')?.querySelector('[data-key="${rowPart('', 'skills', 'release-notes')}"]') ? true : false`);
   check('a skill only other tools have is under "Not in Copilot CLI"', away);
   check('a harness’s page has no menus or Add from… to bring items in: a found row’s Add does', !(await a.exists('.tool-menu, #harness-add-from, .tool-head-button')));
@@ -990,7 +990,7 @@ async function harnessFlow() {
   await a.click('#nav-harnesses');
   await a.click('button#harness-copilot-cli.harness-card-head');
   await a.click('#harness-tab-instructions');
-  await a.click('#harness-switch-claude-cli');
+  await pickHarness(a, 'claude-cli');
   // At the smallest window nothing on a harness's page is cut off: every tab, and the instruction file while it is edited
   // (before any save, while the card sizes to its file rather than to the versions list).
   for (const tab of ['skills', 'mcp', 'agents', 'instructions', 'plugins', 'about']) { await a.click(`#harness-tab-${tab}`); await fitsAtMinimum(a, `Claude Code’s ${tab} tab`); }
@@ -1092,12 +1092,12 @@ async function harnessFlow() {
       ['Open Copilot CLI’s Instructions tab', false]);
     await s.click('#harness-copilot-cli-instructions');
     same('clicking an instruction filename opens that tool’s Instructions tab',
-      [await s.text('.title-harness'), await s.exists('#harness-tab-instructions[aria-selected="true"]')], ['Copilot CLI', true]);
+      [await harnessOpen(s), await s.exists('#harness-tab-instructions[aria-selected="true"]')], ['Copilot CLI', true]);
     await s.click('#harness-back');
     await s.run(`document.getElementById('harness-claude-cli-instructions')?.focus()`);
     await pressKeySix('Enter', 'Enter', 13, { text: '\r' });
     same('keyboard Enter on an instruction filename opens that tool’s Instructions tab',
-      [await s.text('.title-harness'), await s.exists('#harness-tab-instructions[aria-selected="true"]')], ['Claude Code', true]);
+      [await harnessOpen(s), await s.exists('#harness-tab-instructions[aria-selected="true"]')], ['Claude Code', true]);
     await s.click('#harness-back');
     same('Codex shows Plugins 0 and OpenCode shows cross-tool reads via Claude Code separately from unsynced own copies',
       await s.run(`(() => {
@@ -1370,8 +1370,9 @@ async function harnessFlow() {
     await h.quit();
   }
 
-  // Tool page navigation fit (named switcher only, single row or stacked across 5/6 tools and 860/1316/1728),
-  // switch column head, toolbar "What the marks mean" disclosure, plain "Jump to:" links with landing flash, and bar-settled jump height.
+  // A tool's page with 5 and 6 tools at 860/1316/1728: its tabs on one row under the breadcrumb's picker, each row's switch that
+  // tool's own (what it does on disk, its words, the way back beside its result at 860), OpenCode's Another way, the toolbar's
+  // "What the marks mean" disclosure, and plain "Jump to:" links with landing flash.
   const tHome = join(scratch, 'tool-page-home'), tData = join(scratch, 'tool-page-data'), tReal = join(scratch, 'tool-page-real');
   mkdirSync(tReal, { recursive: true });
   mkdirSync(tData, { recursive: true });
@@ -1407,78 +1408,37 @@ async function harnessFlow() {
     await t.click('#harness-tab-skills');
 
     const sidebarAs = async open => { if (await t.run(`document.body.classList.contains('rail')`) === open) await t.click('#sidebar-toggle'); };
-    const readBar = () => t.run(`(() => {
-      const b = document.querySelector('.harness-bar');
-      const tabs = [...document.querySelectorAll('.harness-tab')];
-      const sw = [...document.querySelectorAll('.harness-switch-item')];
-      const tabLines = new Set(tabs.map(el => Math.round(el.getBoundingClientRect().top))).size;
-      const swLines = new Set(sw.map(el => Math.round(el.getBoundingClientRect().top))).size;
-      const fullTabs = tabs.every(el => el.scrollWidth <= el.clientWidth + 1);
-      const allNamed = sw.every(el => { const n = el.querySelector('.harness-switch-name'); return n && n.offsetWidth > 0 && el.getAttribute('aria-label') === el.title; });
-      const tabsTop = Math.min(...tabs.map(el => el.getBoundingClientRect().top));
-      const swBottom = Math.max(...sw.map(el => el.getBoundingClientRect().bottom));
-      const stacked = b.classList.contains('harness-bar-stacked');
-      const marksOnly = b.classList.contains('harness-bar-marks');
-      return { count: sw.length, content: b.clientWidth, tabLines, swLines, fullTabs, allNamed, stacked, marksOnly, swAboveTabs: tabsTop >= swBottom - 1 };
+    // The tool's tabs on one row at every size, the sidebar open and as a rail, under the header's breadcrumb, whose picker is
+    // visible inside the header's title and names the tool open; nothing cut off (CUT_OFF passes over a native select, so it is measured here).
+    const readNav = () => t.run(`(() => {
+      const tabs = [...document.querySelectorAll('.harness-tab')], picker = document.getElementById('harness-picker');
+      const title = document.querySelector('#header .page-title').getBoundingClientRect(), box = picker?.getBoundingClientRect();
+      return { tabLines: new Set(tabs.map(el => Math.round(el.getBoundingClientRect().top))).size, fullTabs: tabs.every(el => el.scrollWidth <= el.clientWidth + 1),
+        pickerInTitle: !!box && box.width > 0 && box.left >= title.left - 1 && box.right <= title.right + 1 && box.top >= title.top - 1 && box.bottom <= title.bottom + 1,
+        options: picker?.options.length ?? 0, chosen: picker?.selectedOptions[0]?.textContent ?? null };
     })()`);
     const checkNav = async (toolCount, label) => {
-      const states = {};
       for (const [width, height] of [SMALLEST, [1316, 819], [1728, 1117]]) {
         for (const open of [false, true]) {
           await sizeTo(t, width, height);
           await sidebarAs(open);
-          const bar = await readBar();
-          states[`${width}-${open ? 'open' : 'rail'}`] = bar.stacked ? 'stacked' : 'single';
-          const expectSingle = width === 1728 || (width === 1316 && (!open || toolCount === 5));
-          same(`${label} (${toolCount} tools) at ${width}×${height} ${open ? 'sidebar open' : 'rail'}: full tabs on one row, switcher always named and above tabs when stacked`,
-            [bar.count, bar.tabLines, bar.swLines, bar.fullTabs, bar.allNamed, bar.marksOnly, bar.stacked, !bar.stacked || bar.swAboveTabs],
-            [toolCount, 1, 1, true, true, false, !expectSingle, true]);
-          same(`${label} (${toolCount} tools) at ${width}×${height} ${open ? 'sidebar open' : 'rail'}: nothing cut off`, await t.run(CUT_OFF), []);
+          same(`${label} (${toolCount} tools) at ${width}×${height} ${open ? 'sidebar open' : 'rail'}: full tabs on one row, the picker inside the header’s title naming Claude Code, and nothing cut off`,
+            [await readNav(), await t.run(CUT_OFF)], [{ tabLines: 1, fullTabs: true, pickerInTitle: true, options: toolCount, chosen: 'Claude Code' }, []]);
         }
       }
-      // Real redraw right across the single-row / stacked threshold with rail sidebar (56 px).
-      await sizeTo(t, 1728, 900);
-      await sidebarAs(false);
-      const needed = await t.run(`(() => {
-        const tabs = [...document.querySelectorAll('.harness-tab')], sw = document.querySelector('.harness-switch');
-        return Math.ceil(tabs.at(-1).getBoundingClientRect().right - document.querySelector('.harness-bar').getBoundingClientRect().left + 12 + sw.offsetWidth + 16);
-      })()`);
-      await sizeTo(t, needed + 56 - 16, 900);
-      await sidebarAs(false);
-      const below = await readBar();
-      await sizeTo(t, needed + 56 + 24, 900);
-      await sidebarAs(false);
-      const above = await readBar();
-      same(`${label} (${toolCount} tools) threshold redraw (${needed}px content): stacks below and shares one row above with all names shown`,
-        [below.stacked, below.allNamed, below.tabLines, above.stacked, above.allNamed, above.tabLines],
-        [true, true, 1, false, true, 1]);
       await fullSize(t);
     };
     await checkNav(5, 'tool page nav');
 
-    // Add 6th tool (Antigravity) and check every width/sidebar combination and threshold again.
+    // Add 6th tool (Antigravity) and check every width/sidebar combination again.
     writeFileSync(join(tHome, '.local/bin/agy'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.0.0" && exit 0\nexit 9\n');
     chmodSync(join(tHome, '.local/bin/agy'), 0o755);
     mkdirSync(join(tHome, '.gemini/config/skills'), { recursive: true });
     await t.click('#header-refresh');
-    for (let tries = 0; tries < 40 && (await t.run(`document.querySelectorAll('.harness-switch-item').length`)) !== 6; tries++) await wait(100);
+    for (let tries = 0; tries < 40 && (await t.run(`document.getElementById('harness-picker')?.options.length ?? 0`)) !== 6; tries++) await wait(100);
     await checkNav(6, 'tool page nav');
 
-    // Switch column head ("Every tool" + (?)), single tool mark on ordinary & plugin rows, global switch labels, 28×28 file icon, all 6 tools in opened details.
-    const tabHead = await t.run(`(() => {
-      const head = document.querySelector('.ov-tab-head');
-      const mark = document.getElementById('tab-switch-info');
-      const r = mark?.getBoundingClientRect();
-      return { exists: !!head, text: head?.querySelector('.ov-tab-head-switch')?.innerText?.trim() ?? null, markLabel: head?.querySelector('.ov-tab-head-mark')?.textContent?.trim() ?? null, markSized: !!(r && r.width > 0 && r.height > 0) };
-    })()`);
-    same('tool tab shows Every tool (?) above the switch column and the tool name above its mark column',
-      tabHead, { exists: true, text: 'Every tool', markLabel: 'Claude Code', markSized: true });
-    await t.click('#tab-switch-info');
-    same('clicking Every tool (?) opens its explanation card and Escape closes it',
-      await t.run(`(() => { const c = document.getElementById('tab-switch-info-card'); return [!!c?.matches(':popover-open'), c?.textContent?.trim() ?? null]; })()`),
-      [true, 'Each switch turns an item on or off in every tool that can take it. Open a row to change one tool alone.']);
-    await t.press('Escape');
-
+    // Each row's switch on Claude Code's tab is Claude Code's (a plugin's row's too, which says Claude Code), with only Claude Code's mark, a 28×28 file icon, and all 6 tools in opened details.
     const tabMarks = await t.run(`(() => {
       const ord = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'skill-01')}"]');
       const plug = document.querySelector('.ov-plugin-row');
@@ -1489,13 +1449,53 @@ async function harnessFlow() {
         ordTools: [...(ord?.querySelectorAll('.tool-mark') ?? [])].map(el => el.dataset.tool),
         plugTools: [...(plug?.querySelectorAll('.tool-mark') ?? [])].map(el => el.dataset.tool),
         swLabel: sw?.getAttribute('aria-label') ?? null,
-        pSwGlobal: /every tool that can switch it/.test(pSw?.getAttribute('aria-label') ?? ''),
+        pSwThisTool: /^plug-triage: on in Claude Code\\. Click to turn it off in Claude Code\\./.test(pSw?.getAttribute('aria-label') ?? ''),
         fileHit: !!(fileBtn && fileBtn.width >= 26 && fileBtn.height >= 26),
       };
     })()`);
-    same('Claude Code’s Skills tab shows only Claude Code’s mark on ordinary and plugin rows, keeps global switch labels, and sizes the file icon',
+    same('Claude Code’s Skills tab shows only Claude Code’s mark on ordinary and plugin rows, names Claude Code in each row’s switch, and sizes the file icon',
       tabMarks,
-      { ordTools: ['claude-cli'], plugTools: ['claude-cli'], swLabel: 'skill-01: on. Click to take it out of every tool; Central Knot keeps it.', pSwGlobal: true, fileHit: true });
+      { ordTools: ['claude-cli'], plugTools: ['claude-cli'], swLabel: 'skill-01 in Claude Code: on. Click to keep it out of Claude Code: its copy there goes, and Central Knot keeps it. OpenCode reads it from there too.', pSwThisTool: true, fileHit: true });
+
+    // skill-01's switch on Claude Code's tab keeps it out of Claude Code alone: its folder there goes, every other tool keeps its own,
+    // OpenCode (which read Claude Code's folder) is given its own, and the result says so beside the way back, which stays in sight at
+    // 860 as a rail and with the sidebar open; its Undo puts it back. off-one's switch there turns it on in Claude Code only.
+    const copyIn = (dir, key) => existsSync(join(tHome, dir, key, 'SKILL.md'));
+    const ended = async () => { for (let tries = 0; tries < 100 && await t.run(`document.body.dataset.busy === 'true'`); tries++) await wait(100); await t.settle(); };
+    const backInSight = () => t.run(`(() => {
+      const title = document.querySelector('#header .page-title')?.getBoundingClientRect(), back = document.getElementById('harness-back')?.getBoundingClientRect();
+      const name = document.querySelector('#header .title-harness, #header #harness-picker'), named = name?.getBoundingClientRect();
+      return { back: !!back && back.width > 0 && !!title && back.right <= title.right + 1, name: !!named && named.width > 0 && named.right <= title.right + 1 };
+    })()`);
+    await sizeTo(t, ...SMALLEST);
+    await sidebarAs(false);
+    await t.click(`#${rowPart('switch', 'skills', 'skill-01')}`);
+    await ended();
+    same('a row’s switch on Claude Code’s tab keeps it out of Claude Code alone and says what OpenCode, which read Claude Code’s folder, has now',
+      [copyIn('.claude/skills', 'skill-01'), copyIn('.copilot/skills', 'skill-01'), copyIn('.codex/skills', 'skill-01'), copyIn('.pi/agent/skills', 'skill-01'), copyIn('.config/opencode/skills', 'skill-01'), await t.text('#header [data-outcome] .band-text')],
+      [false, true, true, true, true, 'skill-01 is kept out of Claude Code. Central Knot keeps its folder for when you turn it on there. OpenCode has its own copy now.']);
+    same('at 860×528 as a rail, beside that result, ← Harnesses and Claude Code stay in sight and nothing is cut off', [await backInSight(), await t.run(CUT_OFF)], [{ back: true, name: true }, []]);
+    await sidebarAs(true);
+    same('at 860×528 with the sidebar open, beside that result, ← stays in sight and nothing is cut off', [(await backInSight()).back, await t.run(CUT_OFF)], [true, []]);
+    await t.click('#outcome-undo');
+    await ended();
+    same('its Undo puts skill-01 back in Claude Code', copyIn('.claude/skills', 'skill-01'), true);
+    await t.click(`#${rowPart('switch', 'skills', 'off-one')}`);
+    await ended();
+    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only', [copyIn('.claude/skills', 'off-one'), copyIn('.copilot/skills', 'off-one'), copyIn('.codex/skills', 'off-one')], [true, false, false]);
+    await t.click('#outcome-undo');
+    await ended();
+    same('and its Undo turns it off again', copyIn('.claude/skills', 'off-one'), false);
+    await t.run(`document.querySelector('#outcome-dismiss')?.click()`);
+    await fullSize(t);
+
+    // On OpenCode's tab, a skill it reads from Claude Code's folder shows Another way in its switch's place: no switch.
+    await pickHarness(t, 'opencode-cli');
+    await t.click('#harness-tab-skills');
+    same('OpenCode’s tab says Another way in place of the switch of a skill it reads from Claude Code’s folder',
+      await t.run(`(() => { const cell = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'skill-02')}"] .ov-managed'); return [cell?.textContent?.trim() ?? null, !!cell?.querySelector('.switch')]; })()`), ['Another way', false]);
+    await pickHarness(t, 'claude-cli');
+    await t.click('#harness-tab-skills');
 
     await t.click(`#${rowPart('open', 'skills', 'skill-01')}`);
     same('opening a row on Claude Code’s tab still lists all 6 tools in its details (Claude Code first)',
@@ -1544,20 +1544,18 @@ async function harnessFlow() {
     await t.click('#jump-off');
     const jumpedOff = await t.run(`(() => {
       const list = document.querySelector('.scroll.matrix').getBoundingClientRect();
-      const head = document.querySelector('.ov-tab-head').getBoundingClientRect();
       const off = document.querySelector('.ov-section[data-section="off"]');
       const r = off.getBoundingClientRect();
       const links = [...document.querySelectorAll('.harness-page .section-jump-link')].filter(el => !el.hidden).map(el => el.textContent.trim());
       return {
-        stickyInSight: Math.abs(head.top - list.top) <= 2,
-        inViewBelowHead: r.top >= head.bottom - 2 && r.bottom <= list.bottom + 2,
+        inView: r.top >= list.top - 2 && r.bottom <= list.bottom + 2,
         flashed: off.classList.contains('section-flash'),
         accentBar: /inset 3px 0px 0px|3px 0px 0px 0px inset/.test(getComputedStyle(off).boxShadow),
         sameLinks: links.length === 5,
       };
     })()`);
-    same('jumping to Off keeps sticky heads in sight, lands Off uncovered with an accent-bar flash, and keeps all Jump to: links', jumpedOff,
-      { stickyInSight: true, inViewBelowHead: true, flashed: true, accentBar: true, sameLinks: true });
+    same('jumping to Off lands Off in view with an accent-bar flash, and keeps all Jump to: links', jumpedOff,
+      { inView: true, flashed: true, accentBar: true, sameLinks: true });
     // Under prefers-reduced-motion: reduce, the landing mark still clears on its timer instead of sticking until a redraw.
     await t.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await t.click('#jump-found');
@@ -1583,13 +1581,12 @@ async function harnessFlow() {
       [true, true]);
     await t.click(`#${rowPart('file', 'mcp', 'mcp-a')}`);
 
-    // Borderline 7-row Agents tab at 860×548 sidebar open: overflows ONLY because harness-bar stacked, and shows section jump on initial tab draw without a resize.
+    // The 7-row Agents tab at 860×548 with the sidebar open: on its first draw, with no resize, its section jump shows exactly when its list scrolls.
     await sizeTo(t, 860, 548);
     await sidebarAs(true);
     await t.click('#harness-tab-agents');
-    same('borderline 7-row tab shows section jump immediately on first draw after the stacked bar settles',
-      await t.run(`(() => { const b = document.querySelector('.harness-bar'), n = document.querySelector('.harness-page .section-jump'); return [b.classList.contains('harness-bar-stacked'), !!n && !n.hidden]; })()`),
-      [true, true]);
+    same('the 7-row Agents tab shows its section jump on its first draw exactly when its list scrolls',
+      await t.run(`(() => { const list = document.querySelector('.scroll.matrix'), n = document.querySelector('.harness-page .section-jump'); return (!!n && !n.hidden) === (list.scrollHeight > list.clientHeight + 1); })()`), true);
     await t.click('#harness-tab-skills');
 
     // Optional picture capture for the tool page (--shots with CK_SHOT_ONLY=tool-page or unrestricted).
@@ -1619,14 +1616,45 @@ async function harnessFlow() {
       await t.run(`document.activeElement?.blur()`);
       await wait(40);
       await t.shot('tool-page-jump-860-light');
-      // Open Every tool (?) card while plugin row is visible beneath the sticky head.
-      await t.click('#jump-plugins');
-      await t.click('#tab-switch-info');
-      await wait(80);
-      await t.shot('tool-page-card-open-860-light');
-      await t.press('Escape');
       await t.run(`window.centralKnot.setAppearance('system')`);
       await wait(80);
+    }
+
+    // Pictures of a tool's own page, each row's switch for that tool alone and the breadcrumb's picker (--shots with CK_SHOT_ONLY=tool-switch or
+    // unrestricted): Claude Code's and OpenCode's Skills tabs at 1316×822 dark and light and at 860×560 as a rail and open, and a header
+    // result beside the breadcrumb at 860 both ways (skill-01's switch clicked on Claude Code's tab, then its Undo).
+    if (shots && (!shotOnly || shotOnly.has('tool-switch'))) {
+      const take = async (name, [w, h], open, theme) => {
+        await sizeTo(t, w, h);
+        await sidebarAs(open);
+        await t.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+        await wait(120);
+        await t.shot(name);
+      };
+      const everySize = async name => {
+        await take(`${name}-1316-dark`, [1316, 822], true, 'dark');
+        await take(`${name}-1316-light`, [1316, 822], true, 'light');
+        await take(`${name}-860-rail`, [860, 560], false, 'dark');
+        await take(`${name}-860-open`, [860, 560], true, 'light');
+      };
+      await t.click('#harness-tab-skills');
+      await t.run(`document.querySelector('.scroll.matrix').scrollTop = 0`);
+      await everySize('t1-claude-skills');
+      await pickHarness(t, 'opencode-cli');
+      await t.click('#harness-tab-skills');
+      await everySize('t1-opencode-skills');
+      await pickHarness(t, 'claude-cli');
+      await t.click('#harness-tab-skills');
+      await sizeTo(t, 860, 560);
+      await t.click(`#${rowPart('switch', 'skills', 'skill-01')}`);
+      for (let tries = 0; tries < 100 && await t.run(`document.body.dataset.busy === 'true' || !document.querySelector('#header [data-outcome]')`); tries++) await wait(100);
+      await take('t1-result-860-rail', [860, 560], false, 'dark');
+      await take('t1-result-860-open', [860, 560], true, 'light');
+      await t.click('#outcome-undo');
+      for (let tries = 0; tries < 100 && await t.run(`document.body.dataset.busy === 'true'`); tries++) await wait(100);
+      await t.run(`document.querySelector('#outcome-dismiss')?.click()`);
+      await t.run(`window.centralKnot.setAppearance('system')`);
+      await t.settle();
     }
 
     // Library keeps all 6 tool marks and pins grouped What the marks mean outside the scroll area (in reach on a long list at 860×528 without scrolling, opens above toggle, both bounds, last row reachable, forgotten on re-entry).
@@ -1756,6 +1784,15 @@ async function harnessFlow() {
 }
 
 /** Turns a left-out tool's Manage switch on as a person does: the switch, then Manage <tool> in the question it opens on its card. */
+/** The name of the tool whose page is open, as the header's breadcrumb says it: its picker's choice, or its plain name where only it is managed. */
+const harnessOpen = page => page.run(`(picker => picker ? picker.selectedOptions[0]?.textContent ?? null : document.querySelector('#header .title-harness')?.textContent ?? null)(document.getElementById('harness-picker'))`);
+
+/** Opens another managed tool's page from the breadcrumb's picker (harnesspage.ts harnessPicker), as a person picks it there. */
+async function pickHarness(page, tool) {
+  await page.run(`(picker => { picker.value = ${JSON.stringify(tool)}; picker.dispatchEvent(new Event('change', { bubbles: true })); })(document.getElementById('harness-picker'))`);
+  await page.settle();
+}
+
 async function manageAgain(page, tool) {
   await page.click(`#manage-${tool}`);
   for (let tries = 0; tries < 50 && !(await page.exists(`#manage-${tool}-confirm`)); tries++) await wait(100);
@@ -5225,7 +5262,7 @@ async function practiceFlow() {
     [readNow(tabCalls).trim(), !!tabEntryAfterOff?.except?.includes('claude-cli'),
       await a.run(`document.querySelector('.harness-plugin:has(${tabSwitch}) .harness-plugin-state')?.textContent?.trim() ?? ''`),
       (await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', (await a.text('#plugins-undo'))?.trim() ?? '',
-      await a.exists('#harness-tab-plugins[aria-selected="true"]'), (await a.text('.title-harness'))?.trim() ?? ''],
+      await a.exists('#harness-tab-plugins[aria-selected="true"]'), (await harnessOpen(a))?.trim() ?? ''],
     ['plugin disable issue-tracker@ck-test-market --scope user', true, 'Off, kept installed', 'issue-tracker: turned off in Claude Code.', 'Undo', true, 'Claude Code']);
   // The Claude Code tab's result and Undo stay off Plugin marketplaces (where document-tools's earlier failure still stands) and Codex's Plugins tab, and reappear on return.
   await a.click('#nav-plugins');
@@ -5234,7 +5271,7 @@ async function practiceFlow() {
   await a.click('#harness-codex-cli');
   await a.click('#harness-tab-plugins');
   const offOnCodex = [await a.exists('#plugins-result'), await a.exists('#plugins-undo'), await a.exists('#header .plugin-problems')];
-  await a.click('#harness-switch-claude-cli');
+  await pickHarness(a, 'claude-cli');
   const backOnClaude = [await a.exists('#plugins-result'), await a.exists('#plugins-undo')];
   same('Claude Code Plugins tab result and Undo stay off Plugin marketplaces and Codex’s Plugins tab, and reappear on return',
     [offOnPlugins, offOnCodex, backOnClaude], [[false, false, true], [false, false, false], [true, true]]);
@@ -12166,6 +12203,7 @@ async function toolPluginsTabCases() {
   writeMini(alphaM, 'alpha-market', [
     { name: 'shared-kit', description: 'Alpha shared kit.', version: '2.0.0' },
     { name: 'solo-kit', description: 'Unique plugin.', version: '1.0.0' },
+    { name: 'stale-kit', description: 'Behind in Claude Code and Copilot CLI.', version: '2.0.0' },
   ]);
   writeMini(betaM, 'beta-market', [{ name: 'shared-kit', description: 'Beta shared kit.', version: '1.0.0' }]);
   writeMini(officialM, 'official-market', [{ name: 'incident-io', description: 'Matched directory plugin.', source: { source: 'git-subdir', url: 'https://github.com/incident-io/skills.git', path: 'plugins/incident-io' } }]);
@@ -12184,6 +12222,13 @@ async function toolPluginsTabCases() {
   const dirIncident = cacheCopy('anthropic-plugin-directory', 'incident-io', '1.0.0');
   const dirLone = cacheCopy('anthropic-plugin-directory', 'lone-dir', '1.0.0');
   const privShared = cacheCopy('private-market', 'shared-kit', '1.0.0');
+  // stale-kit is 1.0.0 in Claude Code and in Copilot CLI (its own copy, not loaded live), where the marketplace has 2.0.0: an Update is owed in both.
+  const staleAlpha1 = cacheCopy('alpha-market', 'stale-kit', '1.0.0', 'Behind in Claude Code and Copilot CLI.');
+  const staleAlpha2 = cacheCopy('alpha-market', 'stale-kit', '2.0.0', 'Behind in Claude Code and Copilot CLI.');
+  const staleCopilot = join(home, '.copilot/installed-plugins/alpha-market/stale-kit');
+  mkdirSync(join(staleCopilot, 'skills/stale-kit'), { recursive: true });
+  writeFileSync(join(staleCopilot, 'skills/stale-kit/SKILL.md'), '---\nname: stale-kit\ndescription: Behind in Claude Code and Copilot CLI.\n---\n\nstale-kit body.\n');
+  writeFileSync(join(home, '.copilot/config.json'), JSON.stringify({ installedPlugins: [{ name: 'stale-kit', marketplace: 'alpha-market', version: '1.0.0', cache_path: staleCopilot, enabled: true }] }, null, 2));
 
   const claudeInstalled = join(home, '.claude/plugins/installed_plugins.json');
   const claudeSettings = join(home, '.claude/settings.json');
@@ -12201,6 +12246,7 @@ async function toolPluginsTabCases() {
       'incident.io@anthropic-plugin-directory': [{ scope: 'user', installPath: dirIncident, version: '1.0.0', directoryRepositoryKey: 'github.com/incident-io/skills#plugins/incident-io' }],
       'shared-kit@private-market': [{ scope: 'user', installPath: privShared, version: '1.0.0' }],
       'lone-dir@anthropic-plugin-directory': [{ scope: 'user', installPath: dirLone, version: '1.0.0' }],
+      'stale-kit@alpha-market': [{ scope: 'user', installPath: staleAlpha1, version: '1.0.0' }],
     },
   }, null, 2));
   writeFileSync(claudeSettings, JSON.stringify({ enabledPlugins: {} }, null, 2));
@@ -12223,6 +12269,10 @@ case "$act" in
     [ -f "$HOME/slow-uninstall" ] && sleep 2
     "${process.execPath}" -e 'const fs=require("fs"),fi=process.argv[1],fs2=process.argv[2],id=process.argv[3];const i=JSON.parse(fs.readFileSync(fi,"utf8"));delete i.plugins[id];fs.writeFileSync(fi,JSON.stringify(i,null,2));try{const s=JSON.parse(fs.readFileSync(fs2,"utf8"));delete s.enabledPlugins?.[id];delete s.pluginConfigs?.[id];fs.writeFileSync(fs2,JSON.stringify(s,null,2));}catch{}' "$HOME/.claude/plugins/installed_plugins.json" "$HOME/.claude/settings.json" "$id"
     ;;
+  marketplace) ;;
+  update)
+    "${process.execPath}" -e 'const fs=require("fs"),fi=process.argv[1],id=process.argv[2],p=process.argv[3];const i=JSON.parse(fs.readFileSync(fi,"utf8"));i.plugins[id]=[{scope:"user",installPath:p,version:"2.0.0"}];fs.writeFileSync(fi,JSON.stringify(i,null,2));' "$HOME/.claude/plugins/installed_plugins.json" "$id" '${staleAlpha2}'
+    ;;
   install)
     [ -f "$HOME/fail-install" ] && echo "Marketplace unreachable." >&2 && exit 9
     "${process.execPath}" -e 'const fs=require("fs"),fi=process.argv[1],id=process.argv[2],p=process.argv[3];const i=JSON.parse(fs.readFileSync(fi,"utf8"));i.plugins[id]=[{scope:"user",installPath:p,version:"2.0.0"}];fs.writeFileSync(fi,JSON.stringify(i,null,2));' "$HOME/.claude/plugins/installed_plugins.json" "$id" '${sharedAlpha2}'
@@ -12231,6 +12281,7 @@ case "$act" in
 esac
 `, { mode: 0o755 });
   writeFileSync(join(tools, '.local/bin/copilot'), `#!/bin/sh
+echo "$@" >> "$HOME/copilot.calls"
 [ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.107." && exit 0
 [ "$1" = "plugin" ] && { [ "$2" = "uninstall" ] || [ "$2" = "install" ]; } || exit 9
 "${process.execPath}" -e 'const fs=require("fs"),f=process.argv[1],id=process.argv[2],on=process.argv[3]==="install";const j=JSON.parse(fs.readFileSync(f,"utf8"));j.enabledPlugins={...j.enabledPlugins,[id]:on};fs.writeFileSync(f,JSON.stringify(j,null,2));' "$HOME/.copilot/settings.json" "$3" "$2"
@@ -12254,6 +12305,52 @@ esac
     await a.run(`(() => { const m = id => document.querySelector('.harness-plugin:has(#' + id + ') .harness-plugin-market')?.textContent ?? null; return [m('harness-plugin-alpha-market-shared-kit'), m('harness-plugin-beta-market-shared-kit'), m('harness-plugin-alpha-market-solo-kit'), m('harness-plugin-official-market-incident-io')]; })()`),
     [' · alpha-market', ' · beta-market', null, null]);
 
+  // Pictures of Claude Code's Plugins tab with stale-kit's Update and its Uninstall… question open (--shots with CK_SHOT_ONLY=tool-switch or unrestricted).
+  const shotOnly = process.env.CK_SHOT_ONLY ? new Set(process.env.CK_SHOT_ONLY.split(',')) : null;
+  if (shots && (!shotOnly || shotOnly.has('tool-switch'))) {
+    const sidebarAs = async open => { if (await a.run(`document.body.classList.contains('rail')`) === open) await a.click('#sidebar-toggle'); };
+    const take = async (name, [w, h], open, theme) => { await sizeTo(a, w, h); await sidebarAs(open); await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`); await wait(120); await a.shot(name); };
+    await a.click('#harness-plugin-uninstall-alpha-market-stale-kit');
+    await asked();
+    await a.run(`document.querySelector('.harness-plugin:has(#harness-plugin-alpha-market-stale-kit)').scrollIntoView({ block: 'center' })`);
+    await take('t1-plugins-update-860-open', [860, 560], true, 'light');
+    await take('t1-plugins-update-860-rail', [860, 560], false, 'dark');
+    await take('t1-plugins-update-1316-dark', [1316, 822], true, 'dark');
+    await take('t1-plugins-update-1316-light', [1316, 822], true, 'light');
+    await a.click('#harness-plugin-uninstall-alpha-market-stale-kit-cancel');
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await fullSize(a);
+  }
+
+  // stale-kit is behind in Claude Code and in Copilot CLI: Claude Code's tab offers its Update in Claude Code alone, right after
+  // Uninstall…; a click updates Claude Code's copy and asks nothing of Copilot CLI, whose own tab still offers its own.
+  const updateIn = `document.getElementById('harness-plugin-update-stale-kit@alpha-market')`;
+  same('Claude Code’s Plugins tab offers stale-kit’s Update in Claude Code alone, right after Uninstall…',
+    await a.run(`(button => [button?.textContent?.trim() ?? null, button?.title ?? null, button?.previousElementSibling?.id ?? null])(${updateIn})`),
+    ['Update in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.', 'harness-plugin-uninstall-alpha-market-stale-kit']);
+  // At 860×560 with the sidebar open and its Uninstall… question open, the row's Update is whole and nothing is cut off.
+  await sizeTo(a, 860, 560);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  await a.click('#harness-plugin-uninstall-alpha-market-stale-kit');
+  await asked();
+  await a.run(`${updateIn}.scrollIntoView({ block: 'center' })`);
+  same('at 860×560 with the sidebar open and stale-kit’s Uninstall… question open, its Update stays whole and nothing is cut off',
+    [await a.run(`(button => button.getBoundingClientRect().width > 0 && button.scrollWidth <= button.clientWidth + 1)(${updateIn})`), await a.run(CUT_OFF)], [true, []]);
+  await a.click('#harness-plugin-uninstall-alpha-market-stale-kit-cancel');
+  await fullSize(a);
+  writeFileSync(join(home, 'copilot.calls'), '');
+  await a.run(`${updateIn}.click()`);
+  await done();
+  same('its click updates Claude Code’s copy only: Copilot CLI’s stays 1.0.0, its command never asked to update, and the button goes',
+    [JSON.parse(readFileSync(claudeInstalled, 'utf8')).plugins['stale-kit@alpha-market']?.[0]?.version, JSON.parse(readFileSync(join(home, '.copilot/config.json'), 'utf8')).installedPlugins[0].version,
+      /plugin update/.test(readNow(join(home, 'copilot.calls'))), await a.run(`!${updateIn}`)],
+    ['2.0.0', '1.0.0', false, true]);
+  await pickHarness(a, 'copilot-cli');
+  for (let tries = 0; tries < 50 && !(await a.run(`!!${updateIn}`)); tries++) await wait(100);
+  same('Copilot CLI’s Plugins tab still offers its own', await a.run(`${updateIn}?.textContent?.trim() ?? null`), 'Update in Copilot CLI');
+  await pickHarness(a, 'claude-cli');
+  for (let tries = 0; tries < 50 && !(await a.exists('#harness-plugin-switch-beta-market-shared-kit')); tries++) await wait(100);
+
   // 2. Real installed identity for #harness-plugins-unlisted: matched Anthropic Directory install excluded; distinct same-name and unmatched directory survive.
   const unlisted = await a.text('#harness-plugins-unlisted') ?? '';
   check('unlisted notice excludes matched Anthropic Directory install and keeps distinct same-name and unmatched directory installs',
@@ -12275,7 +12372,7 @@ esac
   await done();
 
   // 4. Copilot CLI live/off on Copilot CLI's Plugins tab: no Uninstall…, switch turns off (Off, kept installed) and Undo restores.
-  await a.click('#harness-switch-copilot-cli');
+  await pickHarness(a, 'copilot-cli');
   for (let tries = 0; tries < 50 && !(await a.exists('#harness-plugin-switch-alpha-market-solo-kit')); tries++) await wait(100);
   const copilotHasUninstall = await a.exists('#harness-plugin-uninstall-alpha-market-solo-kit');
   await a.click('#harness-plugin-switch-alpha-market-solo-kit');
@@ -12288,7 +12385,7 @@ esac
     [false, 'Off, kept installed', 'true']);
 
   // 5. Sequence 3: turn shared-kit@alpha-market (1.0.0 vs catalog 2.0.0) off, uninstall older copy (question names marketplace for shared title), fail reinstall on Undo, then retry Undo.
-  await a.click('#harness-switch-claude-cli');
+  await pickHarness(a, 'claude-cli');
   for (let tries = 0; tries < 50 && !(await a.exists('#harness-plugin-switch-alpha-market-shared-kit')); tries++) await wait(100);
   await a.click('#harness-plugin-switch-alpha-market-shared-kit');
   await done();
@@ -12332,13 +12429,13 @@ esac
   same('no-longer-offered uninstall prompt says there is no Undo', await asked(),
     'Uninstall solo-kit from Claude Code? It is no longer offered, so it can’t be installed again: there is no Undo.');
   writeFileSync(join(home, 'slow-uninstall'), '');
-  await a.run(`document.getElementById('harness-plugin-uninstall-alpha-market-solo-kit-confirm').click(); document.getElementById('harness-switch-codex-cli').click();`);
+  await a.run(`document.getElementById('harness-plugin-uninstall-alpha-market-solo-kit-confirm').click(); (picker => { picker.value = 'codex-cli'; picker.dispatchEvent(new Event('change', { bubbles: true })); })(document.getElementById('harness-picker'));`);
   for (let tries = 0; tries < 100 && JSON.parse(readFileSync(claudeInstalled, 'utf8')).plugins['solo-kit@alpha-market']; tries++) await wait(100);
   await done();
   rmSync(join(home, 'slow-uninstall'));
   same('Codex tab open during Claude Code’s irreversible uninstall neither shows its result nor offers Undo',
     [await a.exists('#plugins-result'), await a.exists('#plugins-undo')], [false, false]);
-  await a.click('#harness-switch-claude-cli');
+  await pickHarness(a, 'claude-cli');
   for (let tries = 0; tries < 50 && !(await a.exists('#plugins-result')); tries++) await wait(100);
   same('returning to Claude Code’s Plugins tab shows the irreversible completion in the header without Undo and says Can’t be undone',
     [(await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', await a.exists('#plugins-undo'), await a.run(`document.getElementById('header')?.offsetHeight ?? 0`)],
@@ -12753,6 +12850,20 @@ fs.writeFileSync(record, JSON.stringify(now));
   // A list too short to scroll, on a fresh visit: four rows clicked 150 ms apart, each where it was before the first click, are the
   // four that change, each Off in every tool, no row moves, and the header says the four once: clicks made while the run's result is
   // on screen are one run, however far apart they land.
+  // First the same on Claude Code's Agents tab under Harnesses, whose switches are Claude Code's alone: one run with one result naming
+  // Claude Code (here the home's only tool, so each agent's file goes), and its one Undo puts the four back.
+  await a.click('#nav-harnesses');
+  await a.click('#harness-claude-cli');
+  await a.click('#harness-tab-agents');
+  const tabPoints = [], agentFiles = () => agents.map(agent => existsSync(join(home, '.claude/agents', `${agent}.md`)));
+  for (const agent of agents.slice(0, 4)) tabPoints.push(await middleOf(`#${rowPart('switch', 'agents', agent)}`));
+  for (const point of tabPoints) { await clickAt(point); await wait(150); }
+  await done();
+  same('on Claude Code’s Agents tab, four clicks 150 ms apart are one run, said once and naming Claude Code',
+    [agentFiles(), await headerSays()], [[false, false, false, false, true, true], '4 agents are off in Claude Code: ag-1, ag-2, ag-3 and ag-4.']);
+  await a.click('#outcome-undo');
+  await done();
+  same('and its one Undo puts the four back', agentFiles(), [true, true, true, true, true, true]);
   await openKind(a, 'agents');
   const sixBefore = await placesNow('table-library-agents', 'data-key'), sixStates = await states('.ov-row[data-key]'), sixPoints = [];
   for (const agent of agents.slice(0, 4)) sixPoints.push(await middleOf(`#${rowPart('switch', 'agents', agent)}`));
@@ -23307,15 +23418,15 @@ async function hookRunFlow() {
   await fullSize(a);
   // Item 2 real-window check: switching tool during Refresh still shows the new tab's kept result on first draw.
   await a.click('#header-refresh');
-  await waitFor(`!document.getElementById('harness-switch-codex-cli')?.disabled`);
-  await a.click('#harness-switch-codex-cli');
+  await waitFor(`!document.getElementById('harness-picker')?.disabled`);
+  await pickHarness(a, 'codex-cli');
   await waitFor(`!!document.querySelector('#session-codex-cli button[data-hook-run]')`);
   check('switching to Codex during Refresh shows Codex’s kept result on first draw',
     (await a.text('#session-codex-cli .hook-run') ?? '').includes(`codex-root=${codexPluginRoot}`));
   await steady();
 
   // Forget hello.sh before restart check so restart verifies both kept (two-lines.sh) and forgotten/plugin-closed (hello.sh).
-  await a.click('#harness-switch-claude-cli');
+  await pickHarness(a, 'claude-cli');
   await waitFor(`!![...document.querySelectorAll('#session-claude-cli .session-hook')].find(x => x.querySelector('.session-command')?.textContent.includes('hello.sh'))?.querySelector('.hook-run button[aria-label="Clear this result"]')`);
   await a.run(`document.getElementById(${JSON.stringify((await rowOf('session-claude-cli', 'hello.sh')).runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Clear this result"]')?.click()`);
   const hasClaudeHello = () => {
@@ -23525,13 +23636,13 @@ async function headerResultFlow() {
   same('the four switched back on', await fourOn(), ['true', 'true', 'true', 'true']);
   // A second run started on another page while the first is carried out: two runs, each with its own result (a run is the clicks
   // on one place: clicklist.ts runAt). Two switches on the Library; Claude Code's Skills tab opened while they are carried out,
-  // and a third switched there.
+  // and a third switched there (that tab's switch: kept out of Claude Code).
   await dismiss();
   await a.run(`(region => { window.ckSaid = []; new MutationObserver(records => records.forEach(record => window.ckSaid.push(record.oldValue))).observe(region, { attributeFilter: ['data-text'], attributeOldValue: true }); })(document.getElementById('announcement'))`);
   await clickThen(four.slice(0, 2), ['#nav-harnesses', '#harness-claude-cli', '#harness-tab-skills', switchOf(four[2])]);
   await done();
   same('a second run started on Claude Code’s Skills tab while the Library’s run of two is carried out: the two said alone where they were left, the third alone in its own header',
-    [(await a.run(`window.ckSaid`)).includes(`2 skills are off: ${four[0]} and ${four[1]}.`), (await a.text(sentence))?.replace(/ is off.*/, '')], [true, four[2]]);
+    [(await a.run(`window.ckSaid`)).includes(`2 skills are off: ${four[0]} and ${four[1]}.`), (await a.text(sentence))?.replace(/ is kept out of Claude Code\..*/, '')], [true, four[2]]);
   await undo();
   await openKind(a, 'all');
   await clickRun(four.slice(0, 2));
@@ -23752,8 +23863,13 @@ async function headerResultFlow() {
   await a.click(switchOf(names[0]));
   await done();
   same('on Claude Code’s Skills tab, a refused removal: its line in the header, then Show all', [await lines(), (await toggle())?.[0]], [1, 'Show all']);
+  // The way back stays beside it (style.css: the breadcrumb is compacted, not hidden, under 900px), folded and shown whole.
+  const backInSight = () => a.run(`(() => { const title = document.querySelector('#header .page-title')?.getBoundingClientRect(), back = document.getElementById('harness-back')?.getBoundingClientRect(), name = document.querySelector('#header .title-harness, #header #harness-picker')?.getBoundingClientRect();
+    return [!!back && back.width > 0 && back.right <= title.right + 1, !!name && name.width > 0 && name.right <= title.right + 1]; })()`);
+  same('beside it at 860×600, ← Harnesses and Claude Code stay in the header and nothing is cut off', [await backInSight(), await a.run(CUT_OFF)], [[true, true], []]);
   await pictures('tool-tab', [860, 600]);
   await pressOn('#problems-show-all');
+  same('shown whole, ← stays in the header and nothing is cut off', [(await backInSight())[0], await a.run(CUT_OFF)], [true, []]);
   await pictures('tool-tab-whole', [860, 600]);
   await undo();
   chmodSync(claude, 0o755);
@@ -29828,15 +29944,25 @@ async function libraryToolbarFlow() {
       same('clicking Put in order clears Put in order, keeps Sort visible, and preserves identical order-slot width',
         [afterPut.sortCaption, afterPut.putText, afterPut.orderSlotWidth], ['Sort', null, slotHeld]);
     });
-    // Harnesses keeps the 900px title threshold on the 860×560 rail when a header notice/result is shown.
+    // A tool's page under Harnesses at 860×560 beside a header notice or result: its breadcrumb is compacted, not hidden (style.css under
+    // 900px): ← and the tool's mark stay, its name too on the rail; nothing cut off, the sidebar a rail and open.
     await sizeTo(a, 860, 560);
     if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
     await a.click('#nav-harnesses');
     await a.click('#harness-claude-cli');
     await a.click('#harness-tab-skills');
-    same('Harnesses at 860×560 rail hides its wider title beside a header notice (keeps 900px threshold)',
-      await a.run(`[!!document.querySelector('#header .header-notice, #header .header-result'), document.querySelector('.page-title')?.offsetWidth === 0]`),
-      [true, true]);
+    const crumb = () => a.run(`(() => {
+      const shown = node => !!node && node.getBoundingClientRect().width > 0, title = document.querySelector('#header .page-title').getBoundingClientRect();
+      const back = document.getElementById('harness-back'), name = document.querySelector('#header .title-harness, #header #harness-picker');
+      return { beside: !!document.querySelector('#header .header-notice, #header .header-result'), back: shown(back) && back.getBoundingClientRect().right <= title.right + 1,
+        mark: shown(document.querySelector('#header .page-title .brand-mark')), name: shown(name), word: shown(document.querySelector('#header .crumb-word')) };
+    })()`);
+    same('Harnesses at 860×560 as a rail, beside a header notice: ← , the mark and Claude Code stay, Harnesses / folds away, nothing cut off',
+      [await crumb(), await a.run(CUT_OFF)], [{ beside: true, back: true, mark: true, name: true, word: false }, []]);
+    await a.click('#sidebar-toggle');
+    same('and with the sidebar open: ← and the mark stay, nothing cut off',
+      [await a.run(`!!document.getElementById('harness-back')?.getBoundingClientRect().width`), await a.run(CUT_OFF)], [true, []]);
+    await a.click('#sidebar-toggle');
     await openKind(a, 'all');
   } finally {
     chmodSync(H.claude, 0o755);

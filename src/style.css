@@ -318,7 +318,7 @@ ul { list-style: none; }
 .result-whole #problems-show-all { align-self: flex-end; }
 .result-whole .band-dismiss { position: sticky; top: 5px; }
 .header-result > .toolbar-result .band-dismiss { margin-left: auto; }
-/* On a tool's page, an opened whole result expands the header so the tool switcher and tabs stay clear below it. */
+/* On a tool's page, an opened whole result expands the header so the tabs stay clear below it. */
 #header:has(#result-whole):has(~ #page .harness-bar) { height: auto; min-height: 48px; align-items: flex-start; padding-bottom: 6px; }
 #header:has(#result-whole):has(~ #page .harness-bar) > :is(#sidebar-toggle, #notices, .header-end) { margin-top: 8px; }
 #header:has(#result-whole):has(~ #page .harness-bar) > .page-title { margin-top: 12px; }
@@ -336,12 +336,19 @@ ul { list-style: none; }
 .band-lines.lines-whole { gap: 4px; }
 .lines-whole .problem-text { display: block; white-space: normal; overflow-wrap: anywhere; }
 #header:has(.header-result, .header-notice, .notices-card) > .page-title { flex: none; }
+/* A tool's breadcrumb beside them takes at most half the header, its note shortened first, so the result's buttons keep their room. */
+#header:has(.header-result, .header-notice, .notices-card) > .page-title:has(.title-crumb) { max-width: 50%; }
 @container content (width < 900px) {
   /* Trim 8px of Library header spacing under 900px so a long result still fits beside the visible Library title on the 860 rail. */
   #header[data-page="library"] { gap: 8px; padding-inline: 12px; }
-  #header:not([data-page="library"]):has(.header-result, .header-notice, .notices-card) > .page-title { display: none; }
+  #header:not([data-page="library"]):has(.header-result, .header-notice, .notices-card) > .page-title:not(:has(.title-crumb)) { display: none; }
+  /* A tool's breadcrumb is the way back, never hidden: beside them it folds to ← and the tool (harnesspage.ts harnessTitle). */
+  #header:has(.title-crumb):has(.header-result, .header-notice, .notices-card) :is(.title-note, .crumb-word, .crumb-sep) { display: none; }
 }
-@container content (width < 780px) { #header[data-page="library"]:has(.header-result, .header-notice, .notices-card) > .page-title { display: none; } }
+@container content (width < 780px) {
+  #header[data-page="library"]:has(.header-result, .header-notice, .notices-card) > .page-title { display: none; }
+  #header:has(.title-crumb):has(.header-result, .header-notice, .notices-card) :is(.title-harness, .harness-picker) { display: none; }
+}
 /* The sync notices in the header (matrix.ts headerNotices, placed by renderer.ts resultHere). With no result there, the newest
    in its two lines, on a faint fill of the colour of what the app does by itself (the sidebar's dot's), led by its compact
    automatic-change mark: its sentence cut where it runs past them, the chevron of the card it opens, its × at the right. It
@@ -2570,19 +2577,17 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-manage-head > .info-wrap { margin-left: -4px; flex: none; }
 .harness-card-foot > .harness-card-path { margin: 0 0 0 auto; padding: 0; flex: 0 1 auto; min-width: 0; }
 
-/* A harness's page: the window header carries "Harnesses / <harness>"; below it one bar holds the tabs and the switcher. */
+/* A harness's page: the window header carries "Harnesses / <harness>", its name a picker of the managed ones; below it, its tabs. */
 .page-title:has(.title-crumb) { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .title-crumb { flex: none; font-size: 16px; font-weight: 600; }
 .title-crumb:disabled { opacity: 0.5; cursor: default; }
-.title-harness { flex: none; }
+.title-harness, .harness-picker { flex: none; }
+/* The picker in the title's own type, framed only while hovered or focused; its chevrons say it opens. */
+.harness-picker select { field-sizing: content; height: 28px; max-width: 220px; margin-left: -4px; padding: 0 26px 0 4px; border-color: transparent; background: transparent; box-shadow: none; font: 600 16px/24px var(--sans); text-overflow: ellipsis; }
+.harness-picker select:hover:not(:disabled), .harness-picker select:focus-visible { border-color: var(--control-line); background: var(--hover); }
+.harness-picker select:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .title-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--ink-soft); margin-left: 4px; }
 .harness-bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 0; border-bottom: 1px solid var(--line); min-height: 44px; }
-.harness-switch { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); }
-.harness-switch-item { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--ink-soft); cursor: pointer; white-space: nowrap; }
-.harness-switch-item:hover:not(:disabled) { color: var(--ink); }
-.harness-switch-item:disabled { opacity: 0.5; cursor: default; }
-.harness-switch-item.selected { background: var(--surface); color: var(--ink); box-shadow: var(--lift); }
-.harness-switch-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .harness-tabs { flex: 1; min-width: 0; display: flex; flex-wrap: nowrap; align-self: stretch; align-items: stretch; gap: 2px; padding: 0 0 0 16px; }
 /* The tabs look like the marketplace tabs (shared rules above); each is inline-flex for its count and keeps its label on one line. */
 .harness-tab { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -2623,18 +2628,15 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; min-width: 0; }
 .harness-path > .tone-faint { white-space: nowrap; }
 .harness-path .middle { min-width: 0; }
-/* Measured nav fit (dom.ts fitBars): stack the whole named switcher above the tabs when they cannot share row 1. */
-.harness-bar-stacked { flex-direction: column-reverse; align-items: stretch; gap: 0; padding: 0; }
-.harness-bar-stacked .harness-tabs { flex: none; flex-wrap: wrap; padding: 0 16px; border-top: 1px solid var(--line); }
-.harness-bar-stacked .harness-switch { align-self: flex-start; flex-wrap: wrap; margin: 6px 16px; }
-/* Tool tab: sticky Every tool switch column head, hittable file icon, toolbar legend disclosure, and plain Jump to: links. */
+/* Tool tab: a tool's own state in a row's switch place (matrix.ts tabSwitch), hittable file icon, toolbar legend disclosure, and plain Jump to: links.
+   Where a row shows the word, every row's switch place takes its width, so the names still start in one line. */
+.tab-state { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; cursor: default; }
+.ov-switched:has(.tab-state) .ov-switch-row > .ov-managed { width: 5.8em; }
 .harness-page .toolbar-end > .band-stack:not(:has(.apply-state:not(.band-unshown))) { display: none; }
 .toolbar-end:not(:has(> :not(.band-stack), .apply-state:not(.band-unshown))) { border-left: 0; padding-left: 0; }
 .harness-page .toolbar-end > .fold > summary { margin-left: 0; white-space: nowrap; }
 .harness-page .legend-band { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .harness-page .legend-band .legend { padding: 0; }
-.harness-page .ov-tab-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; min-height: 28px; padding: 0 42px 0 16px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 11.5px; font-weight: 500; color: var(--ink-soft); }
-.harness-page .ov-tab-head-switch { display: inline-flex; align-items: center; gap: 2px; }
 .harness-page .row-file-btn { width: 28px; height: 28px; border-radius: 6px; }
 .harness-page .section-jump { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 5px 16px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12px; }
 .harness-page .section-jump-lead { color: var(--ink-faint); }
