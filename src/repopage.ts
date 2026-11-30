@@ -639,9 +639,12 @@ export function repoPage(): HTMLElement {
   // While no rows are drawn (reading, never read, not connected) the open file is let go: connecting again never reopens it.
   if (!view?.connected) placePanel(repoFiles, []);
   // Not read yet: said so. Never read because reading failed: the reason, and Disconnect (which needs no reading) as a way out.
-  if (!view && !lastReadFailure) return h('div.page', {}, h('div.toolbar'), h('div.scroll', {}, h('p.empty', {}, 'Reading…')));
+  if (!view && !lastReadFailure) {
+    const shown = outcomeBand();
+    return h('div.page', {}, h('div.toolbar'), shown ? h('div.bands', {}, shown) : null, h('div.scroll', {}, h('p.empty', {}, 'Reading…')));
+  }
   if (!view) return h('div.page.repo-page', {}, h('div.toolbar.repo-toolbar', {}, h('span.toolbar-spacer'), repo.confirmDisconnect ? null : disconnectButton(!!acting())),
-    h('div.bands', {}, disconnectQuestion(), problemBand(lastReadFailure)));
+    h('div.bands', {}, disconnectQuestion(), problemBand(lastReadFailure), outcomeBand()));
   if (view.connected) return connectedPage(view);
   return h('div.page.repo-page', {},
     h('div.bands', {}, view.access.allowed ? null : h('div.band', { role: 'status' }, icon('eye', 14), h('span.band-text', {}, view.access.reason)), problemBand(undefined), outcomeBand()),

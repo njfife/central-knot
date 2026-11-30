@@ -651,10 +651,11 @@ export function pluginsResult(): HTMLElement[] {
   const here = pluginsResultPlace();
   if (!here) return [];
   // A result of the app's said in the run's place (pluginstate.ts overRun; a new run clears it: turnPlugin), as a list page's
-  // result is, with its own reasons (matrix.ts listResult): one with no action of the page's own, or a library-item click's (`rows`).
-  // One with an action of its own (Add back) is its own line here (runLine).
+  // result is, with its own reasons (matrix.ts listResult): one with no action of the page's own, a library-item click's (`rows`),
+  // or a band result (profile switches and held-plugin recovery from the status-bar menu). One with an action of the Plugins page's
+  // own (Add back, Undo suggestion) is its own line here (runLine).
   const told = app.outcome;
-  if (told && overRun(told) && (!told.act || !!told.rows?.length)) return listResult();
+  if (told && overRun(told) && (!told.act || !!told.rows?.length || !!told.band)) return listResult();
   const problem = market.problem;
   const { last, lines, elsewhere, advice, shown } = runDisplay(here);
   const of = last ?? app.outcome, whole = of !== undefined && app.shownWhole === of, hasAdvice = advice.items.length > 0;

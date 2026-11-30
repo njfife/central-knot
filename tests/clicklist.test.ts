@@ -4193,6 +4193,68 @@ test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), wh
   assert.deepEqual([app.outcome?.page, app.outcome?.text], ['profiles', 'Undone: alpha off again in Codex.']);
 });
 
+test('Turn the plugin on pressed from the status-bar menu on Overview, Plugins, Library Files, History, Settings, MCP sign-in, or Sessions reports result with visible Undo on that page and feeds stillOnFromProfiles via explicit flag', async t => {
+  const { viewWith } = pluginProfileWorld(t);
+  const { pluginsResult } = await import('../src/pluginspage.ts');
+  const { overviewPage } = await import('../src/overview.ts');
+  const { listResult } = await import('../src/matrix.ts');
+  const { historyPage } = await import('../src/historypage.ts');
+  const { settingsPage } = await import('../src/settingspage.ts');
+  const { mcpSigninPage } = await import('../src/mcpsigninpage.ts');
+  const { sessionsPage } = await import('../src/sessionspage.ts');
+  const { stillOnFromProfiles } = await import('../src/pluginstate.ts');
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevView = app.libraryView, prevItem = app.item, prevHistory = { ...app.history };
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  t.after(() => { (globalThis as Record<string, unknown>).CSS = prevCss; app.libraryView = prevView; app.item = prevItem; Object.assign(app.history, prevHistory); });
+  t.mock.method(document, 'querySelector', () => null);
+  const homeWithPlugin = (): HomeView => {
+    const base = viewWith(true);
+    return {
+      ...base,
+      syncOn: true,
+      snapshots: [],
+      sync: { ...base.sync, present: ['claude-cli', 'codex-cli'], leftOut: [], arrived: [], writes: {}, takenIn: [] },
+      pluginItems: [{ tool: 'codex-cli', plugin: 'alpha', marketName: 'team', source: '/market', listed: true, items: [{ kind: 'skill', name: 'triage', description: '' }] }],
+    } as unknown as HomeView;
+  };
+  t.mock.method(api, 'refresh', async () => homeWithPlugin());
+  for (const page of ['overview', 'plugins', 'library', 'history', 'settings', 'mcpsignin', 'sessions'] as const) {
+    app.page = page;
+    app.libraryView = page === 'library' ? 'files' : 'list';
+    app.item = page === 'library' ? 'notes' : undefined;
+    app.home = homeWithPlugin();
+    if (page === 'history') { app.history.state = 'ready'; app.history.data = [{ id: 'ev1', at: '2026-11-27T10:00:00.000Z', key: 'notes', item: 'notes', kind: 'on', losers: [], orderProved: true }]; }
+    turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page, fromProfile: true });
+    await settled();
+    await main.answer({
+      done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on', report: { tool: 'codex-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],
+      before: { id: 'e1', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: ['codex-cli'] },
+      back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off' }],
+    });
+    await settled();
+    assert.equal(app.outcome?.page, page, `${page}: outcome targets current page`);
+    assert.match(stillOnFromProfiles(), /alpha stays on in Codex\./, `${page}: stillOnFromProfiles honors explicit fromProfile flag`);
+    if (page === 'overview') assert.ok(findById(overviewPage(), 'outcome-undo'), 'Overview draws visible Undo button');
+    else if (page === 'plugins') assert.ok(pluginsResult().some(node => !!findById(node, 'outcome-undo')), 'Plugins header draws visible Undo button for menu recovery');
+    else if (page === 'library') assert.ok(listResult().some(node => !!findById(node, 'outcome-undo')), 'Library Files header draws visible Undo button for menu recovery');
+    else if (page === 'history') assert.ok(findById(historyPage(), 'outcome-undo'), 'History draws visible Undo button');
+    else if (page === 'settings') assert.ok(findById(settingsPage(), 'outcome-undo'), 'Settings draws visible Undo button');
+    else if (page === 'mcpsignin') assert.ok(findById(mcpSigninPage(), 'outcome-undo'), 'MCP sign-in draws visible Undo button');
+    else if (page === 'sessions') assert.ok(findById(sessionsPage(app.home), 'outcome-undo'), 'Sessions draws visible Undo button');
+  }
+  // A press without fromProfile (e.g., Library line) is NOT reported by stillOnFromProfiles even if page were 'profiles'.
+  turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page: 'profiles' });
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on', report: { tool: 'codex-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],
+    before: { id: 'e1', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: ['codex-cli'] },
+    back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off' }],
+  });
+  await settled();
+  assert.equal(stillOnFromProfiles(), '', 'stillOnFromProfiles ignores aims without explicit fromProfile flag');
+});
+
 test('One plugin click announces once, with its result and profile sentence together; a successful click leaving Work in use says nothing', async t => {
   const { viewWith } = pluginProfileWorld(t);
   let nextHome = viewWith(false);
