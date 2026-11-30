@@ -902,4 +902,26 @@ test('placeTag omits placement tag when all capable tools load the item (includi
     onAll,
   );
   assert.equal(placeTag(withSwitchedOff, onAll, sixSkills)?.text, 'not in Codex · switched off in Pi');
+
+  // Preserve unread-tool caution at <= half coverage too: never emit exhaustive "… only" or "in no tool" when a capable tool is unread.
+  const twoOfFiveMixed = row(
+    { 'claude-cli': 'b', 'copilot-cli': 'b' },
+    { cannot: { 'codex-cli': 'Codex cannot take it.' }, unseen: { 'pi-cli': 'Pi could not be read.' }, switchedOff: ['opencode-cli'] },
+    onAll,
+  );
+  assert.equal(placeTag(twoOfFiveMixed, onAll, fiveAgents)?.text, 'not in Codex · switched off in OpenCode');
+
+  const zeroOfFiveUnread = row(
+    {},
+    { cannot: { 'codex-cli': 'Codex cannot take it.' }, unseen: { 'pi-cli': 'Pi could not be read.' }, switchedOff: ['opencode-cli'] },
+    onAll,
+  );
+  assert.equal(placeTag(zeroOfFiveUnread, onAll, fiveAgents)?.text, 'not in Claude Code, Copilot CLI and Codex · switched off in OpenCode');
+
+  const zeroOfFiveAllCannotOrUnread = row(
+    {},
+    { cannot: { 'claude-cli': 'No.', 'copilot-cli': 'No.', 'codex-cli': 'No.', 'opencode-cli': 'No.' }, unseen: { 'pi-cli': 'Pi could not be read.' } },
+    onAll,
+  );
+  assert.equal(placeTag(zeroOfFiveAllCannotOrUnread, onAll, fiveAgents)?.text, 'not in Claude Code, Copilot CLI, Codex and OpenCode');
 });

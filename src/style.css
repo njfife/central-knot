@@ -250,11 +250,12 @@ ul { list-style: none; }
 #header { position: relative; z-index: 4; flex: none; display: flex; flex-direction: column; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
 .header-bar { height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
 .page-title { flex: 1; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A list page's last result (renderer.ts resultHere): a full-width Row 2 under the 48px .header-bar while a result shows,
-   styled like .band so .page-title and tool breadcrumbs stay visible at every width. Folded, its sentence takes two lines, or
-   one over its first problem line, reload chips or profile note; shown whole (.result-whole), a raised card hanging under
-   .header-bar (or in flow above a tool's tabs), capped to the window less 120px with sticky first line and Show less at its end. */
+/* A list page's last result (renderer.ts resultHere): a full-width Row 2 under the 48px .header-bar while a result shows
+   (0px at rest), styled like .band so .page-title and tool breadcrumbs stay visible at every width. Folded, Row 2 holds a
+   steady height across 1-line, 2-line, problem, reload-chip and profile-note variants so rapid clicks never shift rows below;
+   shown whole (.result-whole), it expands in flow under .header-bar, capped to the window less 180px with sticky first line. */
 .header-result { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 16px 7px; border-top: 1px solid var(--line); }
+.header-result:not(.result-whole) { height: 57px; justify-content: center; }
 .header-result > .band, .header-result > .toolbar-result { padding: 0; border: 0; background: none; flex-wrap: nowrap; }
 /* At wide widths, align row 2's text under row 1's text when row 1 carries the warning icon; reclaim 20px below 900px. */
 @container content (width >= 900px) { .header-result > .band:not(.band-done) > .band-lines:first-child { padding-left: 20px; } }
@@ -263,7 +264,7 @@ ul { list-style: none; }
 .header-result:has(.problem-line) { gap: 0; }
 .header-result:has(.problem-line) :is(.band-done > .band-text, .toolbar-result-text) { -webkit-line-clamp: 1; }
 .header-result:has(.problem-line) .btn:not(.micro) { height: 22px; }
-/* Reload chips on folded Row 2 (non-wrapping, header stays 48px) and per-tool lines under Show all / bands. */
+/* Reload chips on the folded result's second line (non-wrapping, steady folded row height) and per-tool lines under Show all / bands. */
 .result-reloads { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; padding-left: 20px; height: 20px; min-width: 0; overflow: hidden; }
 .result-reloads > .result-copies { display: contents; }
 .result-reloads .btn.micro, .reload-list .btn.micro { height: 20px; padding: 0 7px; font-size: 11.5px; line-height: 16px; }
@@ -318,9 +319,8 @@ ul { list-style: none; }
 .result-whole #problems-show-all { align-self: flex-end; }
 .result-whole .band-dismiss { position: sticky; top: 5px; }
 .header-result > .toolbar-result .band-dismiss { margin-left: auto; }
-.header-result.result-whole { position: absolute; top: 48px; left: 96px; right: 96px; margin: 0; border-top: 0; }
-/* On a tool's page, an opened whole result expands in flow below .header-bar so the tabs stay clear below it. */
-#header:has(~ #page .harness-bar) > .header-result.result-whole { position: static; max-height: calc(100vh - 180px); padding: 0 16px 6px; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+/* An opened whole result expands in flow below .header-bar on every list page so toolbar controls, Find and tool tabs stay unobstructed. */
+.header-result.result-whole { align-self: stretch; max-height: calc(100vh - 180px); margin: 0; padding: 0 16px 6px; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: inset 0 -1px 0 var(--line); }
 /* What went wrong (matrix.ts problemLines): a line each, Show all on the last. A line in parts keeps its item's name whole (up to
    all but 4em of the line) and lets what follows (its tool, what failed) give way first, with no gap after a short name. Folded,
    each part keeps its spaces. Shown, every line whole, with room between them. */
@@ -724,9 +724,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-name { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; overflow: hidden; }
 .ov-name-text { flex: 0 1 auto; min-width: 3em; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .unmanaged .ov-name-text { font-weight: 400; }
-/* A description shortens beside its name, whole in its tooltip; a table whose narrowest row has room for only a few
-   characters leaves every description out (matrix.ts settleDescriptions), so rows never differ. A name shortens for it only
-   when it takes more than half its name cell (.name-cut, below). */
+/* A description shortens beside its name, whole in its tooltip; an undocked table leaves every description out only when an
+   untagged row lacks room (matrix.ts settleDescriptions), while a row cramped by its own direct .row-tag drops only its own
+   description so untagged neighbors and short-tagged rows keep theirs. A long name cuts at .name-cut before dropping descriptions. */
 .ov-name-about { flex: 1 1 0; min-width: 0; color: var(--ink-soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .no-about .ov-name-about { display: none; }
 /* Where Find found a row only in its file's text, that text takes the description's place, led by a faint mark (matrix.ts aboutLine). */

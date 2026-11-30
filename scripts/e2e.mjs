@@ -11707,6 +11707,18 @@ esac
   if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
   same('Plugin marketplaces keeps .page-title visible on the 860 rail with a Row-2 header result',
     await a.run(`[document.querySelector('.page-title')?.textContent, (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0]`), ['Plugin marketplaces', true]);
+  // In-flow Show all on Plugin marketplaces keeps the marketplace pane unobstructed at both 860×560 and 1316×822 without collapsing Row 2.
+  const marketClear = () => a.run(`(() => { const h = document.getElementById('header'), pane = [...document.querySelectorAll('.plugins-toolbar, #plugins-scroll')].find(el => el.offsetHeight > 0); if (!h || !pane) return null; return { headerH: h.offsetHeight, clear: pane.getBoundingClientRect().top >= h.getBoundingClientRect().bottom - 1 }; })()`);
+  await a.click('#problems-show-all');
+  const marketWhole860 = await marketClear();
+  same('Plugin marketplaces Show all at 860×560 expands in flow (> 105px) above the marketplace pane',
+    [(marketWhole860?.headerH ?? 0) > 105, marketWhole860?.clear], [true, true]);
+  await sizeTo(a, 1316, 822);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  const marketWhole1316 = await marketClear();
+  same('Plugin marketplaces Show all at 1316×822 expands in flow (> 105px) above the marketplace pane',
+    [(marketWhole1316?.headerH ?? 0) > 105, marketWhole1316?.clear], [true, true]);
+  await a.click('#problems-show-all');
   await fullSize(a);
   if (shots) {
     const pShots = async (name, size, railMode) => {
@@ -13358,6 +13370,17 @@ fs.writeFileSync(record, JSON.stringify(now));
   await resultShots('plugins');
   await press('#problems-show-all');
   same('shown, each reason whole', await plugReasons(), ['whole', 'whole', 'whole']);
+  // Wide multi-line Show all on Plugin marketplaces stays in-flow (> 105px) and keeps #plugin-find 100% hit-testable (left, center, right) at both 860×560 and 1316×822.
+  await a.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
+  const pluginFindHits = () => a.run(`(() => { const h = document.getElementById('header'), f = document.getElementById('plugin-find'); if (!h || !f) return null; const r = f.getBoundingClientRect(); return { headerH: h.offsetHeight, hits: [0.1, 0.5, 0.9].map(fx => { const el = document.elementFromPoint(Math.round(r.left + r.width * fx), Math.round(r.top + r.height / 2)); return !!el && f.contains(el); }) }; })()`);
+  for (const [w, h] of [[860, 560], [1316, 822]]) {
+    await sizeTo(a, w, h);
+    await a.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
+    const hit = await pluginFindHits();
+    same(`Plugin marketplaces multi-line Show all at ${w}×${h} expands in flow (> 105px) and keeps #plugin-find left/center/right hit-testable`,
+      [(hit?.headerH ?? 0) > 105, hit?.hits], [true, [true, true, true]]);
+  }
+  await sizeTo(a, 1280, 800);
   await resultShots('plugins-whole');
   // Escape with the card open folds it and does nothing else: the marketplace's search keeps its words.
   const pluginFind = value => a.run(`(find => { find.value = ${JSON.stringify(value)}; find.dispatchEvent(new Event('input', { bubbles: true })); find.focus(); })(document.querySelector('#plugin-find'))`);
@@ -23693,6 +23716,26 @@ async function headerResultFlow() {
   await undo();
   asBefore('its Undo, from the card, puts the five back in both tools', before);
 
+  // While a folded result is already showing, transitioning from a 1-line Undo result -> 2-line wrapped sentence -> reload-advice result
+  // holds Row 2 at a steady height (0 px shift) so a fixed-point click on a switch below #header still lands on that exact switch.
+  const targetSw = switchOf(names[6]);
+  await a.run(`document.querySelector(${JSON.stringify(row(names[6]))}).scrollIntoView({ block: 'center' })`);
+  const steadySnap = () => a.run(`(() => { const res = document.querySelector('#header .header-result'), sw = document.querySelector(${JSON.stringify(targetSw)}); const r = sw?.getBoundingClientRect(); return { h: res?.offsetHeight ?? 0, y: r ? Math.round(r.top + r.height / 2) : null, x: r ? Math.round(r.left + r.width / 2) : null, hasReload: !!document.querySelector('#header .result-reloads') }; })()`);
+  const atUndo = await steadySnap();
+  await clickRun(names.slice(0, 3));
+  const atWrapped = await steadySnap();
+  await clickRun(names.slice(0, 1));
+  const atReload = await steadySnap();
+  await mouse(a, 'mouseMoved', { x: atUndo.x, y: atUndo.y }, 0);
+  await mouse(a, 'mousePressed', { x: atUndo.x, y: atUndo.y }, 1);
+  await mouse(a, 'mouseReleased', { x: atUndo.x, y: atUndo.y }, 0);
+  await done();
+  same('folded Row 2 holds steady height from 1-line Undo -> 2-line wrapped -> reload advice so a fixed-point switch click stays on target',
+    [atUndo.h, atWrapped.h, atReload.h, atWrapped.y === atUndo.y, atReload.y === atUndo.y, atReload.hasReload, await a.run(`document.querySelector(${JSON.stringify(targetSw)}).getAttribute('aria-checked')`)],
+    [57, 57, 57, true, true, true, 'false']);
+  await clickRun([names[1], names[2], names[6]]);
+  asBefore('fixed-point stability cleanup restores all copies', before);
+
   // A run of four Offs, two of them skills both tools still read another way (Claude Code through its link, Copilot CLI in the
   // shared folder): after what went through, one sentence names the two and the tools that still read them, with no warning.
   await dismiss();
@@ -23868,6 +23911,13 @@ async function headerResultFlow() {
     same(`${at}, Show all: every reason whole as a card inside the window, each led by its name, Show less at the end, Undo and × in view, and nothing moved`,
       [await lines(), await toggle(), await reasonsApart(), await toggleAtEnd(), await hidden(), await inView('#outcome-undo'), await inView('#outcome-dismiss'), await a.run(`document.querySelector('#header .header-result').getBoundingClientRect().bottom <= innerHeight`), await places()],
       [3, ['Show less', 'true'], true, true, [], true, true, true, was]);
+    if (size[0] === 860 || size[0] === 1316) {
+      if (size[0] === 860) await sizeTo(a, 860, 560);
+      const findClear = await a.run(`(() => { const h = document.getElementById('header'), f = document.getElementById('find'); if (!h || !f) return null; const r = f.getBoundingClientRect(); return { headerH: h.offsetHeight, hits: [0.1, 0.5, 0.9].map(fx => { const el = document.elementFromPoint(Math.round(r.left + r.width * fx), Math.round(r.top + r.height / 2)); return !!el && f.contains(el); }) }; })()`);
+      same(`${size[0] === 860 ? 'at 860×560' : at}, in-flow Show all keeps Row 2 expanded (> 105px) and #find 100% hit-testable across left, center and right`,
+        [(findClear?.headerH ?? 0) > 105, findClear?.hits], [true, [true, true, true]]);
+      if (size[0] === 860) await sizeTo(a, ...size);
+    }
     if (size[0] === 1316) { same('in dark, the opened card lies raised over the page', await raised(), true); await pictures('three-problems-whole', size); }
     await key('Escape', 27);
     same(`${at}, Escape folds it into the header’s two lines, the result still there, and nothing moved`, [await toggle(), await places()], [['Show all 3 reasons', 'false'], was]);
@@ -30242,11 +30292,22 @@ async function libraryToolbarFlow() {
     same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, full Harnesses / Claude Code crumb, single-line heading note at unchanged height, and switch focus',
       [tabPin.barH, tabPin.crumbWord, tabPin.crumbName, tabPin.headH, tabPin.headText.includes('·1 turned off·Put in order'), tabPin.putId, tabPin.putSameLine, tabPin.focused, await a.run(CUT_OFF)],
       [48, true, true, onHeadH, true, 'put-in-order-on', true, rowPart('switch', 'skills', 'workflow-01'), []]);
-    await a.click('#put-in-order-on');
+    await a.run(`document.getElementById('put-in-order-on').focus()`);
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
     await done(a);
-    same('clicking #put-in-order-on regroups workflow-01 into Not in Claude Code and clears the heading note',
-      [await a.exists('#put-in-order-on'), (await a.all('.ov-section[data-section="away"] ~ .ov-row[data-key], [data-section="away"]', 'e.dataset.key')).includes(rowPart('', 'skills', 'workflow-01'))],
-      [false, true]);
+    const afterPut = await a.run(`(() => {
+      const el = document.activeElement, box = el?.closest?.('.scroll');
+      const r = el?.getBoundingClientRect?.(), v = box?.getBoundingClientRect?.();
+      return {
+        putGone: !document.getElementById('put-in-order-on'),
+        inAway: [...document.querySelectorAll('.ov-section[data-section="away"] ~ .ov-row[data-key], [data-section="away"]')].some(n => n.dataset.key === ${JSON.stringify(rowPart('', 'skills', 'workflow-01'))}),
+        focused: el?.id ?? null,
+        visible: !!r && !!v && r.top >= v.top && r.bottom <= v.bottom && r.height > 0,
+      };
+    })()`);
+    same('keyboard Put in order regroups workflow-01 into Not in Claude Code, clears the note, and keeps visible focus inside the scroll viewport',
+      [afterPut.putGone, afterPut.inAway, afterPut.focused, afterPut.visible],
+      [true, true, rowPart('switch', 'skills', 'workflow-01'), true]);
     await a.click('#outcome-undo');
     await done(a);
     same('Undo restores workflow-01 under On with no pinned heading note',

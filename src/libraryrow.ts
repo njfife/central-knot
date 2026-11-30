@@ -744,10 +744,12 @@ export function sentences(words: RowWords) {
     // A tool that can't take it and has no copy is as lasting as one it is kept out of: the tag names where it is.
     const cannot = cannotHave(row, item, tools), loads = loadingIn(row, item, tools), loading = loads.loading, away = out.filter(tool => !loading.includes(tool));
     const cannotMissing = cannot.filter(tool => !loading.includes(tool));
+    const unread = tools.some(tool => loadsFrom(row, item, tool) === 'unknown');
     const absent = tools.filter(tool => !loading.includes(tool) && !row.unseen?.[tool] && !row.switchedOff?.includes(tool));
     // Partial: kept out of some of the tools by the person's choice (or by a take), and said as such, never as On everywhere.
+    // With an unread capable tool, never claim exhaustive "… only" or "in no tool"; name only confirmed-absent tools.
     const where = out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), away.length ? `kept out of ${andList(away.map(toolName))}` : ''].filter(Boolean).join(' · ')
-      : cannotMissing.length ? (!loading.length ? 'in no tool' : loading.length * 2 > tools.length && absent.length ? `not in ${andList(absent.map(toolName))}` : `${andList(loading.map(toolName))} only`) : '';
+      : cannotMissing.length ? (unread || loading.length * 2 > tools.length ? (absent.length ? `not in ${andList(absent.map(toolName))}` : '') : !loading.length ? 'in no tool' : `${andList(loading.map(toolName))} only`) : '';
     const whereTitle = [...cannotMissing.map(tool => row.cannot![tool]!), out.length ? keptOut : ''].filter(Boolean).join(' ');
     // A tool's own switch that turns it off: said too, so an item switched off everywhere never reads as plainly on.
     const switched = tools.filter(tool => row.switchedOff?.includes(tool) && !out.includes(tool as HarnessId));

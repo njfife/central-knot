@@ -244,12 +244,12 @@ function renderStatus() {
 /**
  * The header's two rows on a list page: Row 1 (.header-bar, 48px) holds the page title, Refresh, the Notices control and
  * (with no result on show) the newest sync notice's line or the open notices card, keeping notice-only arrivals at 48px with
- * zero list movement. Row 2 (.header-result, full-width, present only while a result shows and the notices card is closed)
- * holds the last click's result (matrix.ts resultInHeader): its sentence in two lines, or in one over its first problem line,
- * reload chips or profile note, cut where it runs past them with Show all (matrix.ts wholeToggle). Opening Show all
- * (.result-whole) hangs below Row 1 (or expands in flow above a tool's tabs); one card at a time (state.shownWhole), closing
- * like a menu on Show less, Notices again, ×, Escape or a press outside it (foldResult), and keeping its scroll through a
- * redraw by its id (scrolledNow).
+ * zero list movement. Row 2 (.header-result, full-width, 0px at rest, present only while a result shows and the notices card is
+ * closed) holds the last click's result (matrix.ts resultInHeader) at a steady folded height across 1-line, 2-line, problem,
+ * reload-chip and profile-note variants so rapid clicks never shift rows below, cut where it runs past them with Show all
+ * (matrix.ts wholeToggle). Opening Show all (.result-whole) expands in flow below Row 1 (capped so toolbar controls and Find
+ * stay clear); one card at a time (state.shownWhole), closing like a menu on Show less, Notices again, ×, Escape or a press
+ * outside it (foldResult), and keeping its scroll through a redraw by its id (scrolledNow).
  */
 function resultHere(): { bar: HTMLElement[]; result: HTMLElement | null } {
   let parts: HTMLElement[] = [];
@@ -267,7 +267,7 @@ function resultHere(): { bar: HTMLElement[]; result: HTMLElement | null } {
   return { bar, result };
 }
 /**
- * Folds the card on screen into the header's two lines, answering whether there was one. The redraw waits, so a click that folds it
+ * Folds the open result or notices card on screen back to its compact header state, answering whether there was one. The redraw waits, so a click that folds it
  * still does its own work. The notices' card folded from within (a notice's way off the page, Escape) gives the focus back to Notices.
  */
 function foldResult(fromWithin = false): boolean {

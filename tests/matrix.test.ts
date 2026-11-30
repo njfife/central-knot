@@ -1,6 +1,5 @@
 // Library Used cell words by Sort (matrix.ts usedCellWords), reload step rendering (reloadLines, reloadChips), row-hiding rules (matrix.ts tableOf), tool-tab single mark, What the marks mean disclosure, section jump and docked description priority.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { dayWords, DAY_MS } from '../src/model.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
@@ -836,19 +835,6 @@ test('settleDescriptions drops only a cramped tagged row’s own description whi
     fittingNoAbout: false,
     untaggedNoAbout: false,
   });
-});
-
-test('Row-2 #header layout keeps .header-bar at 48 px, never hides .page-title or Harnesses crumb beside a result at 860 px, and bounds long catalog Install labels', () => {
-  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  const rendererSrc = readFileSync(new URL('../src/renderer.ts', import.meta.url), 'utf8');
-  assert.match(rendererSrc, /h\('div\.header-bar'/, 'renderer.ts wraps Row 1 in .header-bar');
-  assert.match(css, /#header\s*\{[^}]*flex-direction:\s*column;/, '#header stacks Row 1 and Row 2 as a flex column');
-  assert.match(css, /\.header-bar\s*\{[^}]*height:\s*48px;/, '.header-bar stays fixed at 48 px');
-  assert.match(css, /\.header-result\.result-whole\s*\{[^}]*position:\s*absolute;[^}]*top:\s*48px;/, 'expanded #result-whole overlays below .header-bar');
-  assert.doesNotMatch(css, /:has\(\.header-result,\s*\.header-notice/, 'title/crumb hiding rules exclude .header-result');
-  assert.match(css, /\.header-bar:has\(\.title-crumb\):has\(\.header-notice,\s*\.notices-card\)/, 'notice-only crumb compacting stays intact');
-  assert.match(css, /\.ov-catalog-action\s+\.btn\s*\{[^}]*max-width:/, 'catalog Install button has bounded max-width');
-  assert.match(css, /\.ov-catalog-action\s+\.btn-label\s*\{[^}]*text-overflow:\s*ellipsis;/, 'catalog Install label ellipsizes cleanly for long slugs');
 });
 
 const emptyKind = (tools: HarnessId[]) => ({ tools, items: [], library: {}, notices: [], gate: { state: 'open' }, unread: [], problems: [], access: { allowed: true } });
@@ -2185,6 +2171,80 @@ test('catalogGroup removes go-elsewhere note, warms marketplace view, renders in
     nextTurnPlugin = undefined;
     nextUndoPluginTurn = undefined;
     nextRefresh = undefined;
+    drawnTree = undefined;
+  }
+});
+
+test('Disabled long-slug catalog Install button preserves full plugin name in title and aria-description on both !plan.canRun and busy/acting paths', async () => {
+  const longSlug = 'platform-engineering-release-automation-toolkit';
+  const homePath = '/home-catalog-disabled-tooltip';
+  app.home = makeHome(homePath, [{ key: 'existing', name: 'existing', description: 'Existing skill.', copies: {}, on: true, except: [], cannot: {}, edited: [] }], { existing: { ...newItem('existing', 'existing'), on: true } });
+  const home = app.home!;
+  (home as { readId?: number }).readId = 101;
+  Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 74, outcome: undefined, busy: undefined });
+  openKind('all');
+
+  const hit = {
+    id: `catalog:["/market","${longSlug}","skill","skills/release-check/SKILL.md"]`,
+    kind: 'skill' as const,
+    item: { kind: 'skill' as const, name: 'release-check', description: 'Checks release gates.', plugin: longSlug, marketName: 'team', source: '/market' },
+  };
+  nextSearch = async () => ({ ready: true, home: homePath, rows: [hit] });
+  nextPlugins = async () => ({
+    home: homePath,
+    tools: ['claude-cli'] as HarnessId[],
+    clis: { 'claude-cli': true },
+    canWrite: false,
+    whyReadOnly: 'This home is preview only.',
+    desktopOnly: {},
+    via: {},
+    versions: {},
+    suggested: [],
+    marketplaces: [{
+      source: '/market', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: longSlug, description: 'Long toolkit.' }],
+      states: { [longSlug]: {} },
+      switches: { [longSlug]: { tools: { 'claude-cli': { wanted: false, has: 'none', takes: true } } } },
+    }],
+  });
+  const drawAll = () => {
+    const host = makeElement('div');
+    host.children.push(libraryTable() as unknown as FakeNode);
+    drawnTree = host;
+    return host;
+  };
+  setRenderer(() => { drawAll(); });
+
+  try {
+    const initial = drawAll();
+    const findEl = findById(initial, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'release';
+    findEl.oninput?.({ target: findEl });
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    // 1. !plan.canRun disabled path (read-only home / loading marketplace):
+    const disabledRow = findAll(drawAll(), el => el.classList.contains('ov-catalog-row'))[0]!;
+    const disabledBtn = findNode(disabledRow, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
+    assert.ok(disabledBtn, 'renders disabled long-slug catalog Install button');
+    assert.equal('disabled' in disabledBtn.attrs, true);
+    assert.equal(textOf(disabledBtn), `Install ${longSlug}`);
+    assert.ok(disabledBtn.attrs.title?.includes(longSlug), `disabled title names full slug: ${disabledBtn.attrs.title}`);
+    assert.ok(disabledBtn.attrs.title?.includes('preview only') || disabledBtn.attrs.title?.includes(': '), `disabled title includes disabled reason: ${disabledBtn.attrs.title}`);
+    assert.equal(disabledBtn.attrs['aria-description'], disabledBtn.attrs.title);
+
+    // 2. Busy / acting() disabled path:
+    app.busy = 'Applying the last change…';
+    const busyRow = findAll(drawAll(), el => el.classList.contains('ov-catalog-row'))[0]!;
+    const busyBtn = findNode(busyRow, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
+    assert.equal('disabled' in busyBtn.attrs, true);
+    assert.ok(busyBtn.attrs.title?.includes(longSlug), `busy title names full slug: ${busyBtn.attrs.title}`);
+    assert.ok(busyBtn.attrs.title?.includes(': '), `busy title includes busy reason: ${busyBtn.attrs.title}`);
+    assert.equal(busyBtn.attrs['aria-description'], busyBtn.attrs.title);
+  } finally {
+    app.busy = undefined;
+    setRenderer(() => {});
+    nextSearch = undefined;
+    nextPlugins = undefined;
     drawnTree = undefined;
   }
 });
