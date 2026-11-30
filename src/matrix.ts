@@ -2670,7 +2670,8 @@ const changedSince = (name: string, tool: Tool) => `${name} changed in ${names[t
  * `tool`) and is worked out in its turn from the row as the clicks before it left it. Nothing left to change where the tool is
  * already as asked. Refused (changedSince) where its switch no longer stands (libraryrow.ts tabToolSwitch), or the row is not as the
  * click found it: a click on the switch as the view drew it, where the item's On or this tool's mark or keep-out (libraryrow.ts
- * switchDrawn) has changed since; one turning back this tool's click still running, unless the item is On, as that click leaves it.
+ * switchDrawn) has changed since; one turning back this tool's click still running, unless the item is On and this tool's mark is
+ * as that click leaves it clean (its copy current there, or kept out: never one edited there meanwhile).
  * Its change is built on the item as it is then, so another tool's keep-out stays. Its result says what the tools that read this
  * tool's folder have now (readersNow), which no other sentence of it says.
  */
@@ -2684,7 +2685,8 @@ function tabFlip(t: Table, tool: Tool, skill: ItemRow, on: boolean) {
   queueClick({ kind, key, on, tool }, name, () => {
     const row = rowNow(), item = itemNow(row);
     if (!row || !item || wantedIn(item, where) === on) return undefined;
-    const now = switchDrawn(row, item, tool), asFound = turnsBack ? item.on : item.on === !!found?.on && now.is === seen.is && now.out === seen.out;
+    const now = switchDrawn(row, item, tool);
+    const asFound = turnsBack ? item.on && now.is === (on ? 'kept-out' : 'current') : item.on === !!found?.on && now.is === seen.is && now.out === seen.out;
     if (!asFound || throughPluginHere(row, tool) || tabToolSwitch(row, item, tool) !== 'switch') return changedSince(name, tool);
     const readers = row.readBy?.[where] ?? [];
     const said = (notIn: HarnessId[]) => (item.on ? lib.say.said.inHarness(name, tool, !on, notIn.includes(where))
@@ -2698,8 +2700,9 @@ function tabFlip(t: Table, tool: Tool, skill: ItemRow, on: boolean) {
  * On a tool's tab, the switch of the item that tool has through a plugin (pluginrows.ts itemThrough), in its line's words in an
  * opened row (pluginItemLabel), its click that tool's in the page's list (app.ts queueClick): worked out in its turn from that item
  * as the clicks before it left it (pluginswitch.ts turnEvery: the whole plugin where the tool has no switch for one item). Nothing
- * left to change where it is as asked already; refused where the tool no longer has it through a plugin (changedSince), or where
- * its switch there can't be written now, saying why (pluginswitch.ts cantSwitch).
+ * left to change where it is as asked already; refused where the tool no longer has it through the plugin it was drawn with, the
+ * same item of it (changedSince: another plugin bringing it now is not that one), or where its switch there can't be written now,
+ * saying why (pluginswitch.ts cantSwitch).
  */
 function tabPluginSwitch(t: Table, skill: ItemRow, through: PluginItemAt, id: string) {
   const { kind, key } = skill, tool = through.tool, name = nameOf(skill), wanted = wantedOn(kind, key, tool);
@@ -2711,7 +2714,8 @@ function tabPluginSwitch(t: Table, skill: ItemRow, through: PluginItemAt, id: st
     if (takeBack(kind, key, tool)) { rerender(); return; }
     queueClick({ kind, key, on: next, tool }, name, () => {
       const row = rowByKey(kind, key), item = itemNow();
-      if (!row || !item) return changedSince(name, tool);
+      const same = item && item.name === through.name && item.install.plugin === through.install.plugin && item.install.marketName === through.install.marketName;
+      if (!row || !same) return changedSince(name, tool);
       if (itemOn(item) === next) return undefined;
       const plugins = turnEvery([item], next);
       if (!plugins.ops.length) return [`${name}: nothing changed.`, ...plugins.left ?? []].join(' ');

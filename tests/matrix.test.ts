@@ -471,6 +471,26 @@ test('a second click turning back a tool’s click still running is built on wha
   } finally { nextRefresh = undefined; drawnTree = undefined; sentToMain.held = undefined; }
 });
 
+test('a second click turning back a tool’s click still running is refused where that click left the copy edited there meanwhile', async () => {
+  installFiveToolFixture();
+  noClicks();
+  sentToMain.skills.length = 0;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  const before = app.home!, onlyClaude: HarnessId[] = ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  try {
+    const release = holdPass();
+    press(tabSwitchOf('claude-cli', 'off-one'));
+    press(tabSwitchOf('claude-cli', 'off-one'));
+    // The first left it on in Claude Code only, and its copy there was edited before the second's turn (the next pass takes it in).
+    nextRefresh = async () => homeWithRow(before, 'off-one', { on: true, except: onlyClaude, copies: { 'claude-cli': makeCopy('off-one') },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [], takeIn: 'claude-cli' } }, makeItem('off-one', true, onlyClaude));
+    release();
+    await settled();
+    assert.deepEqual(sentToMain.skills.map(changes => changes[0]!.on), [true], 'the edited copy is not removed');
+    assert.ok(app.outcome?.reasons?.includes('off-one changed in Claude Code since the page was read. Nothing was changed.'), JSON.stringify(app.outcome?.reasons));
+  } finally { nextRefresh = undefined; drawnTree = undefined; sentToMain.held = undefined; }
+});
+
 test('an Off skill turned on from Claude Code’s tab says once that OpenCode reads it from there', async () => {
   installFiveToolFixture();
   noClicks();
@@ -488,7 +508,7 @@ test('an Off skill turned on from Claude Code’s tab says once that OpenCode re
   } finally { nextRefresh = undefined; drawnTree = undefined; }
 });
 
-test('a skill Copilot CLI has through a plugin: its switch on Copilot CLI’s tab turns that item, is refused while it can’t be written, and once the plugin no longer brings it', async () => {
+test('a skill Copilot CLI has through a plugin: its switch on Copilot CLI’s tab turns that item, is refused while it can’t be written, once the plugin no longer brings it, and when another plugin brings it now', async () => {
   installFiveToolFixture();
   noClicks();
   sentToMain.skills.length = 0; sentToMain.plugins.length = 0;
@@ -525,6 +545,20 @@ test('a skill Copilot CLI has through a plugin: its switch on Copilot CLI’s ta
     press(tabSwitchOf('copilot-cli', 'alpha'));
     press(tabSwitchOf('copilot-cli', 'triage'));
     nextRefresh = async () => makeFiveToolHome(home.skills.items, home.skills.library, home.pluginItems!.filter(install => install.tool !== 'copilot-cli'));
+    release();
+    await settled();
+    assert.deepEqual(sentToMain.plugins, []);
+    assert.ok(app.outcome?.reasons?.includes('triage changed in Copilot CLI since the page was read. Nothing was changed.'), JSON.stringify(app.outcome?.reasons));
+
+    // kit gone from Copilot CLI meanwhile, and another plugin, other-kit, bringing triage there: refused, never other-kit's switch turned.
+    noClicks();
+    app.home = home;
+    release = holdPass();
+    press(tabSwitchOf('copilot-cli', 'alpha'));
+    press(tabSwitchOf('copilot-cli', 'triage'));
+    const otherKit = { tool: 'copilot-cli' as HarnessId, plugin: 'other-kit', source: '/market', marketName: 'team', off: false, listed: true, items: [{ kind: 'skill' as const, name: 'triage', description: 'Triages.' }] };
+    nextRefresh = async () => makeFiveToolHome(home.skills.items.map(fact => (fact.key === 'triage' ? { ...fact, plugin: { 'copilot-cli': { plugin: 'other-kit', marketplace: 'team' } } } : fact)),
+      home.skills.library, [...home.pluginItems!.filter(install => install.tool !== 'copilot-cli'), otherKit]);
     release();
     await settled();
     assert.deepEqual(sentToMain.plugins, []);
