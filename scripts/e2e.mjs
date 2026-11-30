@@ -642,14 +642,17 @@ async function backPlaceFlow() {
   writeFileSync(join(P.home, '.claude/CLAUDE.md'), lines(60, 'Follow project convention'));
   mkdirSync(join(P.home, '.copilot'), { recursive: true });
   writeFileSync(join(P.home, '.copilot/copilot-instructions.md'), lines(60, 'Follow project convention'));
-  // Enough tools, the Overview's line for an MCP server whose copies differ in Claude Code and Copilot CLI, and a session that used a
-  // skill and that server (so the cards' usage has figures and keeps its room), for the Overview to scroll at 1316×819 too.
+  // Enough tools, the Overview's line for an MCP server whose copies differ in Claude Code and Copilot CLI, a session that used a
+  // skill and that server (so the cards' usage has figures and keeps its room), and a second session file that can't be read (the
+  // tools table's "1 ?" and its key under it), for the Overview to scroll at 1316×819 too.
   for (const folder of ['.codex', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(P.home, folder), { recursive: true });
   writeFileSync(join(P.home, '.claude.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' } } }));
   writeFileSync(join(P.home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp/v2' } } }));
   mkdirSync(join(P.home, '.claude/projects/-work'), { recursive: true });
   writeFileSync(join(P.home, '.claude/projects/-work/used.jsonl'), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(),
     message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'sample-00' } }, { type: 'tool_use', name: 'mcp__docs__start', input: {} }] } })}\n`);
+  writeFileSync(join(P.home, '.claude/projects/-work/unread.jsonl'), '');
+  chmodSync(join(P.home, '.claude/projects/-work/unread.jsonl'), 0);
   // A folder marketplace of 30 plugins in two categories; pack-16, installed in Claude Code, brings 20 skills to the Library. pack-16's
   // and pack-17's pages hold those skills and a long README.
   const plugins = numbered('pack', 30), pluginSkills = Object.fromEntries(numbered('plugin-skill', 20).map(name => [`skills/${name}/SKILL.md`, text(name)]));
@@ -28941,6 +28944,9 @@ async function libraryToolbarFlow() {
   await a.click('#nav-overview');
   await a.click('#setup-yes');
   await done(a);
+  // api-docs' copies differ, so Yes opened the walkthrough: left, so api-docs' own row asks its question on the Library below.
+  await until(() => a.exists('#walkthrough'));
+  await a.click('#walk-leave');
   // Settings' added line still names the 14 skills Synchronize everything took in.
   await a.click('#nav-settings');
   await until(() => a.exists('.setting-added .setting-message-text'));
