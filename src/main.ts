@@ -51,7 +51,7 @@ import { readKeptPeriod, readSessionPeriod } from './sessionday.ts';
 import { canonicalHome, createSessionKeeper } from './sessionkeep.ts';
 import { dayByDay, sessionRows } from './sessionrow.ts';
 import { checkSignin, startSignin, stopChecks, stopCopilotCheck, stopSignin } from './mcpsigninrun.ts';
-import { callbackPort, hasOwnPort, signinRows, snapshotVersion } from './mcpsignin.ts';
+import { callbackPort, hasOwnPort, mergeSavedSignin, readSavedSignin, signinRows, snapshotVersion } from './mcpsignin.ts';
 import { linkLabel } from './sourcelink.ts';
 import { readItemTexts, readPluginItems } from './pluginitems.ts';
 import { parseHookRef, readHookSource } from './hooksource.ts';
@@ -239,7 +239,8 @@ function send(channel: 'sync:changed' | 'sync:request' | 'settings:changed' | 'n
 /** The home last opened, so a start at sign-in syncs it again; and whether to start at sign-in (on by default). */
 interface AppSettings { home?: { mode: HomeMode; path?: string }; startAtSignIn?: boolean; /** The first close said once that Central Knot keeps running. */ closeExplained?: boolean; /** Light, dark, or as the system is set (the default). */ appearance?: Appearance; /** How long History keeps things. */ historyDays?: HistoryDays; /** Plugins are updated automatically (pluginupdates.ts). */ pluginUpdates?: boolean; /** What marketplace plugins hold is read (plugintext.ts); on unless turned off. */ pluginText?: boolean; /** An update prepared for the next launch to report on (updater.ts). */ update?: PendingUpdate;
   /** Each home's managed tools as its last pass saw them, and the arrivals its Overview says, by home (arrivals.ts ToolsSeen; read through seenIn). */ toolsSeen?: Record<string, unknown>;
-  /** Each home where session costs are kept under `.central-knot/sessions/`, by canonical home path (sessionkeep.ts); absent until enabled. */ keepSessionCosts?: Record<string, unknown> }
+  /** Each home where session costs are kept under `.central-knot/sessions/`, by canonical home path (sessionkeep.ts); absent until enabled. */ keepSessionCosts?: Record<string, unknown>;
+  /** Each home's compact saved MCP sign-in outcomes (mcpsignin.ts SavedSigninRecord[]), by canonical home path; skipped for Practice. */ signinKept?: Record<string, unknown> }
 const appSettingsPath = () => join(app.getPath('userData'), 'app-settings.json');
 let appSettings: AppSettings = {};
 /** app-settings.json as read: {} where there is none (a first launch), its object, or undefined where it is there and can't be read as one (values.ts jsonObject). */
@@ -272,6 +273,7 @@ let settingsWrites: Promise<unknown> = Promise.resolve();
 function saveAppSettings(change: Partial<AppSettings> | ((saved: AppSettings) => Partial<AppSettings>)): Promise<void> {
   const write = settingsWrites.then(async () => {
     const patch = typeof change === 'function' ? change(appSettings) : change;
+    if (!Object.keys(patch).length) return;
     const next = { ...appSettings, ...patch };
     if (!smoke) {
       const path = appSettingsPath();
@@ -747,8 +749,9 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   const managed = await managedNow(shared, snapshots), present = presentTools(snapshots);
   const syncEverything = (await readRecord(current!.home)).record?.syncEverything;
   const readId = handoff.id + 1;
+  const signinKept = current!.mode === 'fixture' ? [] : readSavedSignin(record(appSettings.signinKept)?.[await canonicalHome(current!.home)]);
   const made: HomeView = {
-    mode: current!.mode, label: current!.label, home: current!.home, snapshots, syncOn, practice: practiceAvailable(), readId, profiles, ...(tookOver ? { tookOver } : {}), ...(settingsUnread ? { settingsUnread } : {}),
+    mode: current!.mode, label: current!.label, home: current!.home, snapshots, syncOn, practice: practiceAvailable(), readId, profiles, ...(tookOver ? { tookOver } : {}), ...(settingsUnread ? { settingsUnread } : {}), ...(signinKept.length ? { signinKept } : {}),
     // Apps that run the tools or read their files are looked for only on this computer, like the tools' own apps.
     ...(current!.mode === 'actual' ? { otherApps: await findOtherApps(current!.home) } : {}),
     sync: { managed, present, writes: await skillFolders(shared, managed), access: await writeAccess(shared), gate: await syncGate(shared),
@@ -1740,6 +1743,16 @@ app.whenReady().then(async () => {
   handleNow('mcp-signin:start', async (tool, home, row, copy) => (current && isTool(tool) && typeof home === 'string' && typeof row === 'string' && typeof copy === 'string'
     ? startSignin({ tool, home, row, copy }, signinNow, Number(process.env.CK_SIGNIN_START_LIMIT_MS), log) : { notStarted: 'Changed since the page showed it' }));
   handleNow('mcp-signin:stop', async home => { if (home === current?.home) stopSignin(); });
+  // Compact per-home MCP sign-in outcomes persisted in userData/app-settings.json (skipped for Practice; never writes under `.central-knot/`).
+  handleNow('mcp-signin:keep', async (home, records) => {
+    const opened = current;
+    if (!opened || opened.mode === 'fixture' || home !== opened.home) return;
+    const key = await canonicalHome(opened.home), next = readSavedSignin(records);
+    await saveAppSettings(saved => {
+      const before = readSavedSignin(record(saved.signinKept)?.[key]);
+      return JSON.stringify(next) === JSON.stringify(before) ? {} : { signinKept: mergeSavedSignin(saved.signinKept, key, next) };
+    }).catch(error => logFailure('settings', error));
+  });
   // Word search: answered at once from the index last published (search.ts), which reads no file and waits for no pass.
   handleNow('search:ask', async (typed, shown) => search.ask(typeof typed === 'string' ? typed : '', Number.isInteger(shown) ? Number(shown) : 0));
   handleNow('agents:version', async (key, hash) => (current && typeof key === 'string' && typeof hash === 'string' ? (await agentVersion(context(), key, hash)) ?? null : null));

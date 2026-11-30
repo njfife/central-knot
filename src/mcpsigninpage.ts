@@ -7,8 +7,8 @@
 // Sign in (signIn), with Stop while it waits; nothing else is started. The servers that run on this computer alone fold under Local
 // servers (N), below the others in the same table (rowGroups, localFold). Each server (your own or a plugin's) gets the file mark
 // after its name, opening its entry in a full-width row under it (signinFiles → filepanel.ts itemFile, filepanel.ts placePanel). What each check
-// and sign-in said lives in app.ts state.mcpSignin for the home it was made in, until
-// Central Knot quits; nothing is stored. The rows keep the places they had when he came to the page (inPlace). The rows, the
+// and sign-in said lives in app.ts state.mcpSignin for the home it was made in, with compact per-copy outcomes persisted in
+// userData/app-settings.json (skipped for Practice; never under `.central-knot/`). The rows keep the places they had when he came to the page (inPlace). The rows, the
 // columns, which cells a check holds for, the cells' words, which cells a row has (cellTools), which rows are local or have a
 // sign-in in hand, the count, a column's own time, the line, the cards and the commands are mcpsignin.ts's; what the page shows
 // of its rows (rowsShown), the controls', `MCP server`, a head's `In a session`, Local under a name, `Local servers`, `Showing needed`, the marks' labels,
@@ -18,8 +18,8 @@ import { brandMark } from './brand.ts';
 import { afterLayout, button, emptyState, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { pin } from './itemrow.ts';
-import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, connectedCard, grouped, IN_SESSION, isLocalRow, LOCAL_CARD, offersSignin, ownTime,
-  rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
+import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, grouped, IN_SESSION, isLocalRow, LOCAL_CARD, offersSignin,
+  rowNeedsSignin, SAID, savedSummaryAt, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, syncSaved, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { outcomeBand, pluginTag } from './matrix.ts';
 import { timeOrDay } from './model.ts';
@@ -33,6 +33,10 @@ const waitsFor = () => (state.mcpSignin.checking ? `Checking ${toolNames[state.m
 /** Whether `tool`'s column can run Check in this home and platform right now (mcpsignin.ts canCheckSignin). */
 const canCheck = (tool: HarnessId, home: HomeView, platform: string) =>
   canCheckSignin(tool, { mode: home.mode, platform, version: snapshotVersion(home, tool), checks: state.mcpSignin });
+/** Saves compact per-home check outcomes to userData/app-settings.json (skipped for Practice). */
+const persistSignin = (checks: SigninChecks) => {
+  if (state.home?.mode !== 'fixture') void window.centralKnot.keepSignin?.(checks.home, checks.saved ?? []).catch(() => undefined);
+};
 
 /**
  * Checks each of `tools` in turn. One check runs at a time: while one does, every Check is off (waitsFor). Each answer is kept in
@@ -65,11 +69,14 @@ async function checkColumns(tools: HarnessId[], whole = false) {
       (checks.failed ??= {})[tool] = caught;
       if (tool === 'copilot-cli') checks.copilotVersion = checking.version;
     } else if (answer) {
+      const at = new Date().toISOString();
       if (tool === 'copilot-cli' && 'fallback' in answer) {
-        applyCopilotFallback(checks, answer, new Date().toISOString(), began, checking.version);
+        applyCopilotFallback(checks, answer, at, began, checking.version);
+        persistSignin(checks);
       } else {
-        checks.columns[tool] = { at: new Date().toISOString(), began, answer, asked: checking.asked, ...(checking.version ? { version: checking.version } : {}) };
+        checks.columns[tool] = { at, began, answer, asked: checking.asked, ...(checking.version ? { version: checking.version } : {}) };
         delete checks.failed?.[tool];
+        if (state.home && 'servers' in answer && syncSaved(checks, state.home, tool)) persistSignin(checks);
       }
     } else allComplete = false;
     if (checks.checking === checking) checks.checking = undefined;
@@ -103,6 +110,9 @@ async function signIn(tool: HarnessId, row: SigninRow) {
     if (checks.signins?.[signinKey(tool, row.id)] === run) delete checks.signins[signinKey(tool, row.id)];
   } else if (tool === 'copilot-cli' && 'fallback' in end) {
     applyCopilotFallback(checks, end, run.at, began, run.version);
+    persistSignin(checks);
+  } else if (state.home && 'signedIn' in end && syncSaved(checks, state.home, tool)) {
+    persistSignin(checks);
   }
   rerender();
 }
@@ -194,20 +204,19 @@ function marksOnce(tools: HarnessId[]) {
 type Mark = ReturnType<typeof marksOnce>;
 
 /**
- * A column's head: the tool's name at the top, then at the bottom its Check (hover: what that check does here, `does`) and its
- * own time where it shows one (mcpsignin.ts ownTime); or "In a session" with that tool's own (?) card (mcpsignin.ts IN_SESSION).
+ * A column's head: the tool's name at the top, then at the bottom its Check/Checking… button (hover: last checked time and what
+ * that check does here, `does`); or "In a session" with that tool's own (?) card (mcpsignin.ts IN_SESSION).
  */
 function columnHead(tool: HarnessId, checkable: boolean, does: string | undefined) {
-  const own = ownTime(state.mcpSignin, tool);
-  const failed = state.mcpSignin.failed?.[tool];
-  const when = state.mcpSignin.checking?.tool === tool ? 'Checking…' : failed ? `Couldn’t run the check: ${failed}` : own ? `Checked ${own}` : '';
+  const pending = state.mcpSignin.checking?.tool === tool;
+  const checked = columnCheckedAt(state.mcpSignin, tool);
+  const title = [checked ? `Checked ${timeOrDay(checked)}` : '', does ?? ''].filter(Boolean).join('\n') || undefined;
   const session = IN_SESSION[tool]?.card;
   return h('th.signin-head', { scope: 'col', 'data-tool': tool },
     h('span.signin-head-box', {},
       h('span.signin-tool', {}, brandMark(tool, 14), toolNames[tool]),
       checkable ? h('span.signin-check', {},
-        button({ size: 'small', label: 'Check', name: `Check: run ${toolNames[tool]}’s own command for its MCP servers`, id: `signin-check-${tool}`, disabled: waitsFor() || (tool === 'copilot-cli' && signingIn()), attrs: { title: does }, onclick: () => void checkColumns([tool]) }),
-        when ? h('span.signin-when', { id: `signin-when-${tool}` }, when) : h('span.signin-when-slot', { 'aria-hidden': 'true' }, 'Checked 12:00\u00a0PM'))
+        button({ size: 'small', label: pending ? 'Checking…' : 'Check', name: `Check: run ${toolNames[tool]}’s own command for its MCP servers`, id: `signin-check-${tool}`, disabled: waitsFor() || (tool === 'copilot-cli' && signingIn()), attrs: { title }, onclick: () => void checkColumns([tool]) }))
         : h('span.signin-when', {}, keep('In a session', session ? infoMark(`signin-session-${tool}`, `${toolNames[tool]} sign-in`, session) : null))));
 }
 
@@ -286,7 +295,12 @@ export function mcpSigninPage() {
   if (!rows.length) return h('div.page', {}, bands, emptyState('plug', 'No MCP servers in your tools.', undefined));
   const mark = marksOnce(checked), localCard = groups.local ? mark('local') : null;
   const openCode = home.snapshots.find(snapshot => snapshot.harness === 'opencode-cli')?.probe.version, line = checkLine(rows, runs, openCode);
-  const all = state.mcpSignin.all, needed = signinsNeeded(rows, state.mcpSignin, runs, checked);
+  const all = state.mcpSignin.all, savedAt = all ? undefined : savedSummaryAt(state.mcpSignin, checked);
+  const checkedLabel = all ? `Checked ${timeOrDay(all)}` : savedAt ? `Last checked ${timeOrDay(savedAt)}` : undefined;
+  const needed = signinsNeeded(rows, state.mcpSignin, runs, checked);
+  const failedBands = tools.flatMap(tool => (state.mcpSignin.failed?.[tool]
+    ? [h('div.band.band-danger', { id: `signin-failed-${tool}`, role: 'alert' }, icon('circle-alert', 14), h('span.band-text', {}, `Couldn’t run ${toolNames[tool]}’s check: ${state.mcpSignin.failed[tool]}`))] : []));
+  const pageBands = band || failedBands.length ? h('div.bands', {}, band, ...failedBands) : null;
   const focused = document.activeElement?.id;
   focusShowAll = now.neededOnly && (focused === 'signin-needed-filter' ? !needed : focused === 'signin-needed-mark' && !needed?.stillToCheck);
   const offers = Object.fromEntries(tools.map(tool => [tool, offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform, { version: snapshotVersion(home, tool), checks: state.mcpSignin })]));
@@ -297,13 +311,13 @@ export function mcpSigninPage() {
       panel ? h('tr.signin-file', {}, h('td', { colspan: tools.length + 1 }, panel)) : null,
     ];
   });
-  return h('div.page', {}, bands, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
+  return h('div.page', {}, pageBands, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
     // The count shows whenever a cell needs a sign-in, as the sidebar's does, though no column can be checked now (a sign-in under way in a column that just lost its Check).
     checked.length || now.neededOnly || needed ? h('div.signin-top', {},
       checked.length ? h('span.signin-check-all', {},
         button({ label: 'Check all', name: 'Check all: run each tool’s own command, one after another', id: 'signin-check-all', disabled: waitsFor(), onclick: () => void checkColumns(checked, true) }),
         line ? infoMark('signin-line-mark', 'what Check does', line) : null) : null,
-      all ? h('span.signin-when', { id: 'signin-checked' }, `Checked ${timeOrDay(all)}`) : null,
+      checkedLabel ? h('span.signin-when', { id: 'signin-checked' }, checkedLabel) : null,
       // While only the needed rows show and none is left to make: the rows stay, said so, until Show all.
       needed ? neededFilter(needed, now.neededOnly) : now.neededOnly ? h('span.signin-need.tone-muted', { id: 'signin-needed-done' }, 'Showing needed · 0 left') : null,
       now.neededOnly ? button({ variant: 'link', size: 'micro', label: 'Show all', name: 'Show all servers', id: 'signin-show-all', onclick: showAllRows }) : null) : null,

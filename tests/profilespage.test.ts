@@ -751,3 +751,94 @@ test('Status bar menu way-past row is lazy when closed, uses distinct IDs for Op
     }
   } finally { setRenderer(() => {}); resetMarket(); }
 });
+
+test('W10: Profiles Changes view blanks the empty Switching column header even with qualified state cells, keeping All items Switching intact', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    profileState.open = 'focus';
+    profileState.changes = undefined;
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+    const kind = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const aItem = { key: 'notes', name: 'notes', description: '', on: true, hash: 'h1', versions: [], except: ['codex-cli'], applied: {}, own: {} };
+    const bItem = { key: 'docs', name: 'docs', description: '', on: false, hash: 'h2', versions: [], except: [], applied: {}, own: {} };
+    app.home = {
+      home: '/home-w10-changes', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kind({ notes: aItem, docs: bItem }), mcp: kind({}), agents: kind({}),
+      pluginItems: [],
+      profiles: {
+        profiles: [
+          { id: 'focus', name: 'Focus', items: ['skill:notes', 'skill:docs'], tools: ['claude-cli'], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    // Select Changes view: docs turns on (qualified: "Turns on, not in Codex"), notes stays on.
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'profile-changes')!.click();
+    assert.equal(findById(rendered, 'profile-changes')?.attrs['aria-pressed'], 'true', 'switched to Changes view');
+    const changesHead = findNode(rendered, el => el.classList.contains('pf-head'));
+    const changesStateHead = findNode(changesHead, el => el.classList.contains('pf-state'));
+    const docsState = findNode(findNode(rendered, el => el.dataset?.item === 'skill:docs'), el => el.classList.contains('pf-state'));
+    assert.equal(textOf(changesStateHead), '', 'Changes tab blanks the Switching column header');
+    assert.equal(textOf(docsState), 'Turns on, not in Codex', 'qualified state cell text stays intact on Changes');
+    // Switching to All items restores the Switching header.
+    findById(rendered, 'profile-all-items')!.click();
+    rendered = profilesPage() as unknown as FakeNode;
+    const allStateHead = findNode(findNode(rendered, el => el.classList.contains('pf-head')), el => el.classList.contains('pf-state'));
+    assert.equal(textOf(allStateHead), 'Switching', 'All items keeps the Switching column header');
+  } finally {
+    profileState.open = undefined;
+    profileState.changes = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('W10: status-bar profile popover wraps only item names in a stable-ID inner scroller, keeping header & Switch footer pinned outside it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
+  setRenderer(() => { drawStatus(); });
+  try {
+    const tools: HarnessId[] = ['claude-cli'];
+    const kind = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const skillLib: Record<string, unknown> = {
+      'bench-runner': { key: 'bench-runner', name: 'bench-runner', description: '', on: false, hash: 'h0', versions: [], except: [], applied: {}, own: {} },
+      ...Object.fromEntries(Array.from({ length: 21 }, (_, i) => {
+        const k = `item-${String(i + 1).padStart(2, '0')}`;
+        return [k, { key: k, name: k, description: '', on: true, hash: `h${i + 1}`, versions: [], except: [], applied: {}, own: {} }];
+      })),
+    };
+    app.home = {
+      home: '/home-w10-menu', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kind(skillLib), mcp: kind({}), agents: kind({}),
+      pluginItems: [],
+      profiles: {
+        profiles: [
+          { id: 'everyday', name: 'Everyday', items: Object.keys(skillLib).filter(k => k !== 'bench-runner').map(k => `skill:${k}`), switchesPluginItems: true },
+          { id: 'focused', name: 'Focused coding', items: ['skill:bench-runner'], switchesPluginItems: true },
+          { id: 'incident', name: 'Incident', items: [], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    findById(statusNode, 'status-profile-more-focused')!.click();
+    const panel = findById(statusNode, 'status-profile-changes-focused')!;
+    const scroller = findById(panel, 'status-profile-changes-list-focused');
+    const actions = findNode(panel, el => el.classList.contains('pf-menu-changes-actions'));
+    assert.ok(scroller && scroller.classList.contains('pf-menu-changes-scroll'), 'inner scroller exists with stable id and .pf-menu-changes-scroll');
+    assert.equal(all(scroller, el => el.classList.contains('pf-menu-change-item')).length, 22, 'all 22 changes sit inside inner scroller');
+    assert.ok(actions && !findNode(scroller, el => el === actions), 'Switch/Open footer sits outside inner scroller');
+    assert.ok(findById(actions, 'status-profile-changes-switch-focused'), 'Switch button preserved inside footer');
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.pf-menu-changes-scroll\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/, 'inner scroller scrolls independently with min-height: 0');
+    assert.match(css, /\.pf-menu-row:has\(\.pf-menu-changes-tall\)\s*\{[^}]*min-height:\s*min\(220px/, 'tall expanded row preserves header, inner scroll and footer inside long profile menus');
+  } finally {
+    setRenderer(() => {});
+  }
+});

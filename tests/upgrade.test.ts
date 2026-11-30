@@ -445,7 +445,8 @@ for (const rule of [true, false]) for (const sync of ['on', 'off'] as const) {
     if (rule && sync === 'off') test('memo’s server, switched off in Claude Code before the upgrade, keeps its box and switch there, Off, and turning it On works', async () => {
       const context = appContext(box.home, box.appData), tools = await managedNow(context, await context.read());
       const box_ = async () => (await serversView({ ...context, reads: new Map() }, tools)).items.find(row => row.key === 'memo-index')?.plugin?.['claude-cli'];
-      assert.deepEqual(await box_(), { plugin: 'memo', marketplace: 'team', source: join(box.home, 'market'), off: true, name: 'memo-index' });
+      const { hash, ...through } = (await box_())!;
+      assert.deepEqual([through, typeof hash === 'string' && hash.length === 64], [{ plugin: 'memo', marketplace: 'team', source: join(box.home, 'market'), off: true, name: 'memo-index' }, true]);
       const on = await plugins_.setPart({ home: box.home, dataDir: join(box.appData, 'plugins'), binaries: {}, reads: new Map() }, 'team', 'memo', { kind: 'mcp', name: 'memo-index' }, 'claude-cli', true, join(box.home, 'market'));
       assert.deepEqual([on.outcome, (await box_())?.off], ['part-on', undefined]);
     });

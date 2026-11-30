@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, connectedCard, COPILOT_MIN_VERSION, followView, grouped, hasOwnPort, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, neededInHome, offersSignin, ownTime, readAnswer, rowNeedsSignin, shellLine, signInArgs, signInCommand,
+import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, COPILOT_MIN_VERSION, followView, grouped, hasOwnPort, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, mergeSavedSignin, neededInHome, offersSignin, readAnswer, readSavedSignin, rowNeedsSignin, savedCellKey, savedSummaryAt, shellLine, signInArgs, signInCommand,
   signinColumns, signinEnd, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import { timeOrDay } from '../src/model.ts';
@@ -170,19 +170,22 @@ test('What a check does is said before it is pressed, each part only where it is
   assert.equal(checkLine([row('notes', 'stdio', ['codex-cli'])], ['codex-cli'], undefined), undefined);
 });
 
-test('A column shows its own time before a whole Check all, and after one only where its time or date reads otherwise than the one beside it', () => {
-  /** `back` days ago, at that hour, minute and second of the person's own clock. */
+test('columnCheckedAt prefers a live non-fallback check time and falls back to saved; savedSummaryAt reports the oldest surviving saved check without a live column', () => {
   const day = (back: number, hours: number, minutes: number, seconds = 0) => { const at = new Date(); at.setDate(at.getDate() - back); at.setHours(hours, minutes, seconds, 0); return at.toISOString(); };
   const at = (iso: string) => ({ at: iso, answer: { servers: {} }, asked: [] });
-  const checks: SigninChecks = { home: '/h', columns: { 'claude-cli': at(day(0, 10, 0, 5)), 'pi-cli': at(day(0, 10, 0, 50)), 'codex-cli': at(day(0, 10, 2)), 'opencode-cli': at(day(1, 10, 0, 10)) } };
-  assert.equal(ownTime(checks, 'claude-cli'), timeOrDay(day(0, 10, 0, 5)));
-  // Check all ended today at 10:00: a column of that minute says nothing of its own; one of another minute its time; yesterday's says so.
-  checks.all = day(0, 10, 0, 59);
-  assert.deepEqual((['claude-cli', 'pi-cli', 'codex-cli', 'opencode-cli', 'copilot-cli'] as HarnessId[]).map(tool => ownTime(checks, tool)),
-    [undefined, undefined, timeOrDay(day(0, 10, 2)), 'yesterday', undefined]);
-  // Check all ended yesterday: a column checked that day reads the same, said once beside Check all.
-  checks.all = day(1, 22, 0);
-  assert.deepEqual((['claude-cli', 'opencode-cli'] as HarnessId[]).map(tool => ownTime(checks, tool)), [timeOrDay(day(0, 10, 0, 5)), undefined]);
+  const key = JSON.stringify(['oauth', 'oauth', 'h#1 ']);
+  const checks: SigninChecks = {
+    home: '/h',
+    columns: { 'claude-cli': at(day(0, 10, 0, 5)), 'copilot-cli': { at: day(0, 10, 1), answer: { fallback: true, reason: 'old' }, asked: [] } },
+    saved: [
+      { serverKey: key, tool: 'codex-cli', outcome: 'connected', checkedAt: day(0, 9, 30) },
+      { serverKey: key, tool: 'pi-cli', outcome: 'needs-sign-in', checkedAt: day(1, 10, 0) },
+    ],
+  };
+  assert.deepEqual((['claude-cli', 'codex-cli', 'pi-cli', 'copilot-cli', 'opencode-cli'] as HarnessId[]).map(tool => columnCheckedAt(checks, tool)),
+    [day(0, 10, 0, 5), day(0, 9, 30), day(1, 10, 0), undefined, undefined]);
+  assert.equal(savedSummaryAt(checks, ['claude-cli', 'codex-cli', 'pi-cli']), day(1, 10, 0));
+  assert.equal(savedSummaryAt(checks, ['claude-cli']), undefined);
 });
 
 test('The rows that need him come first, each group in the order given: a sign-in to make, then a check that went wrong', () => {
@@ -318,22 +321,22 @@ test('A sign-in’s cell: Stop while it waits, Signed in (omitting a time alread
   const again = { tone: 'warning', command: 'codex mcp login -- oauth', act: { label: 'Try again', runs: 'codex mcp login -- oauth' }, heed: true, need: true };
   assert.deepEqual(says(), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: true });
   assert.deepEqual(says({ signedIn: true }), { words: 'Signed in', when: timeOrDay(at), need: false });
-  // Same formatted time as its column's header (ownTime), or as Check all's header when ownTime is deferred to it: omit `when`.
+  // Same formatted time as visible Check all summary omits `when`; tooltip-only per-tool time keeps `when` visible.
   const today = (minutes: number, seconds = 0) => { const d = new Date(); d.setHours(10, minutes, seconds, 0); return d.toISOString(); };
   const sameMinute = (extra: Partial<SigninChecks> = {}) => {
     const checks: SigninChecks = { ...needing([oauth], [{ tool: 'codex-cli', row: 'oauth', copy, at: today(0, 45), end: { signedIn: true } }]), ...extra };
     checks.columns['codex-cli']!.at = today(0, 10);
     return cellNow(checks, 'codex-cli', oauth, true, true);
   };
-  assert.deepEqual(sameMinute(), { words: 'Signed in', need: false });
+  assert.deepEqual(sameMinute(), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false });
   assert.deepEqual(sameMinute({ all: today(0, 50) }), { words: 'Signed in', need: false });
-  // When Checking… or a check failure hides this column's header time, keep `when` visible even if the stored time matches.
+  // When Checking… or a check failure replaces this column's state, keep `when` visible even if Check all's summary matches.
   assert.deepEqual(sameMinute({ checking: { tool: 'codex-cli', asked: [] } }), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false });
   assert.deepEqual(sameMinute({ all: today(0, 50), checking: { tool: 'codex-cli', asked: [] } }), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false });
   assert.deepEqual(sameMinute({ failed: { 'codex-cli': 'Refused' } }), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false });
   assert.deepEqual(sameMinute({ all: today(0, 50), failed: { 'codex-cli': 'Refused' } }), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false });
-  // Another tool checking or failing does not hide this column's displayed header time.
-  assert.deepEqual(sameMinute({ checking: { tool: 'claude-cli', asked: [] }, failed: { 'pi-cli': 'Refused' } }), { words: 'Signed in', need: false });
+  // Another tool checking or failing does not hide the visible Check all summary time.
+  assert.deepEqual(sameMinute({ all: today(0, 50), checking: { tool: 'claude-cli', asked: [] }, failed: { 'pi-cli': 'Refused' } }), { words: 'Signed in', need: false });
   assert.deepEqual(says({ signedIn: true }, today(5), { all: today(0, 50), columns: { 'codex-cli': { ...needing([oauth]).columns['codex-cli']!, at: today(0, 10) } } }), { words: 'Signed in', when: timeOrDay(today(5)), need: false });
   // What Codex said last is behind a (?) after the words, not a line under it.
   assert.deepEqual(says({ unfinished: 'Error: the server refused the sign-in' }), { words: 'Sign-in didn’t finish', why: 'Error: the server refused the sign-in', ...again });
@@ -1047,10 +1050,11 @@ test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first
   assert.deepEqual(rows.map(each => [each.name, cellCheckable('copilot-cli', each)]), [
     ['div-remote', true], ['div-stdio', false], ['github-mcp-server', false], ['issues', false], ['missing-url-flag', false], ['no-url', false], ['off-remote', true], ['remote', true], ['unknown-copy', false],
   ]);
-  // Off comes first; in a column that checks, an ineligible copy says in words what it is (Local, or In a session for one only a
-  // session signs in to), its hover copy-accurate; eligible copies show Not checked.
+  // Off comes first; in a column that checks, an ineligible stdio copy says Not checked before check and Local once checked,
+  // while remote/plugin/builtin copies say In a session with copy-accurate hover; eligible copies show Not checked.
   assert.deepEqual(cellSays('copilot-cli', byName('off-remote'), undefined, true), { words: 'Off in Copilot CLI', tone: 'muted', need: false });
-  assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true), { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Local server.' });
+  assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true), { words: 'Not checked', tone: 'muted' });
+  assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true, true), { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Local server.' });
   assert.deepEqual(cellSays('copilot-cli', byName('no-url'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth no-url' });
   assert.deepEqual(cellSays('copilot-cli', byName('unknown-copy'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth unknown-copy' });
   assert.deepEqual(cellSays('copilot-cli', byName('missing-url-flag'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth missing-url-flag' });
@@ -1882,4 +1886,83 @@ test('The sidebar’s count is the page’s own: none at once before anything wa
   // A sign-in under way and no column checked: counted, so the shortcut for a home with nothing checked never hides one.
   const waiting: SigninChecks = { home: '/h', columns: {}, signins: kept({ tool: 'codex-cli', row: 'oauth', copy: cellKey(oauth, oauth.cells['codex-cli']!) }) };
   assert.equal(neededInHome(home, waiting, 'linux')?.count, 1);
+});
+
+test('W10: persisted MCP sign-in validation, caps, plugin digest invalidation, followView pruning (no Off->On revival), Copilot Not checked->Local, and contributing-only badge age', () => {
+  // Copilot pre-check stdio says Not checked; after usable column check says Local.
+  const copilotLocal: SigninRow = { id: 'notes', name: 'notes', transport: 'stdio', cells: { 'copilot-cli': { name: 'notes', copy: 'n#1 ', off: false, transport: 'stdio' } } };
+  const copilotRemote: SigninRow = { id: 'plain', name: 'plain', transport: 'http', cells: { 'copilot-cli': { name: 'plain', copy: 'p#1 ', off: false, transport: 'http', remoteUrl: true } } };
+  assert.deepEqual(cellNow({ home: '/h', columns: {} }, 'copilot-cli', copilotLocal, false, true), { words: 'Not checked', tone: 'muted' });
+  const checkedCopilot: SigninChecks = {
+    home: '/h',
+    columns: { 'copilot-cli': { at: '2026-11-29T10:00:00Z', answer: { servers: { plain: { is: 'connected' } } }, asked: [cellKey(copilotRemote, copilotRemote.cells['copilot-cli']!)], version: '1.0.114' } },
+  };
+  assert.deepEqual(cellNow(checkedCopilot, 'copilot-cli', copilotLocal, false, true), { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Local server.' });
+
+  // Strict validation: rejects non-checkable tool, invalid outcome, bad ISO, bad Copilot key, strips extra fields, deduplicates keeping newest.
+  const validKey = JSON.stringify(['oauth', 'oauth', 'h#1 ']);
+  const copilotValidKey = savedCellKey('copilot-cli', validKey, '1.0.114')!;
+  const cleaned = readSavedSignin([
+    { serverKey: validKey, tool: 'codex-cli', outcome: 'needs-sign-in', checkedAt: '2026-11-27T10:00:00Z', url: 'https://secret.example', extra: 'drop' },
+    { serverKey: validKey, tool: 'codex-cli', outcome: 'signed-in', checkedAt: '2026-11-28T10:00:00Z' },
+    { serverKey: validKey, tool: 'antigravity-cli', outcome: 'connected', checkedAt: '2026-11-28T10:00:00Z' },
+    { serverKey: validKey, tool: 'codex-cli', outcome: 'bogus', checkedAt: '2026-11-28T10:00:00Z' },
+    { serverKey: validKey, tool: 'codex-cli', outcome: 'connected', checkedAt: 'not-a-date' },
+    { serverKey: validKey, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-28T10:00:00Z' }, // missing version qualification!
+    { serverKey: copilotValidKey, tool: 'copilot-cli', outcome: 'not-reported', checkedAt: '2026-11-28T10:00:00Z' },
+  ]);
+  assert.deepEqual(cleaned, [
+    { serverKey: validKey, tool: 'codex-cli', outcome: 'signed-in', checkedAt: '2026-11-28T10:00:00Z' },
+    { serverKey: copilotValidKey, tool: 'copilot-cli', outcome: 'not-reported', checkedAt: '2026-11-28T10:00:00Z' },
+  ]);
+  // Caps: >16 homes retains 16 newest; >64 KiB per home retains newest within budget.
+  const manyHomes: Record<string, unknown> = {};
+  for (let i = 0; i < 20; i++) {
+    manyHomes[`/home/${i}`] = [{ serverKey: validKey, tool: 'codex-cli', outcome: 'connected', checkedAt: `2026-11-${String(i + 1).padStart(2, '0')}T10:00:00Z` }];
+  }
+  const cappedHomes = mergeSavedSignin(manyHomes, '/home/current', [{ serverKey: validKey, tool: 'codex-cli', outcome: 'connected', checkedAt: '2026-11-25T10:00:00Z' }]);
+  assert.equal(Object.keys(cappedHomes).length, 16);
+  assert.ok('/home/current' in cappedHomes && !('/home/0' in cappedHomes));
+  const huge = Array.from({ length: 600 }, (_, i) => ({
+    serverKey: JSON.stringify([`srv-${i}`, `srv-${i}`, `${'a'.repeat(64)} ${'b'.repeat(64)}`]),
+    tool: 'claude-cli', outcome: 'connected', checkedAt: `2026-11-28T${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:00Z`,
+  }));
+  const cappedRecs = readSavedSignin(huge);
+  assert.ok(Buffer.byteLength(JSON.stringify(cappedRecs)) <= 65_536 && cappedRecs.length > 0 && cappedRecs.length < huge.length);
+
+  // Off -> On revival guard: followView prunes compact saved records in place.
+  const homeOn = ({ ...view(['claude-cli', 'codex-cli'], [fact('oauth', { 'claude-cli': 'oauth', 'codex-cli': 'oauth' }), fact('plain', { 'claude-cli': 'plain' })]), mode: 'custom' }) as unknown as HomeView;
+  const homeOff = ({ ...view(['claude-cli', 'codex-cli'], [fact('oauth', { 'claude-cli': 'oauth', 'codex-cli': 'oauth' }, { switchedOff: ['codex-cli'] }), fact('plain', { 'claude-cli': 'plain' })]), mode: 'custom' }) as unknown as HomeView;
+  const [oauthRow, plainRow] = signinRows(homeOn);
+  const checks: SigninChecks = {
+    home: '/h', columns: {},
+    saved: [
+      { serverKey: cellKey(oauthRow, oauthRow.cells['codex-cli']!), tool: 'codex-cli', outcome: 'needs-sign-in', checkedAt: '2026-11-27T10:00:00Z' },
+      { serverKey: cellKey(oauthRow, oauthRow.cells['claude-cli']!), tool: 'claude-cli', outcome: 'needs-sign-in', checkedAt: '2026-11-28T10:00:00Z' },
+      { serverKey: cellKey(plainRow, plainRow.cells['claude-cli']!), tool: 'claude-cli', outcome: 'connected', checkedAt: '2026-11-28T10:00:00Z' },
+    ],
+  };
+  // Contributing-only badge age: Codex (Nov 27) + Claude (Nov 28) both need sign-in -> oldest contributing is Nov 27.
+  assert.equal(neededInHome(homeOn, checks, 'linux')?.savedAt, '2026-11-27T10:00:00Z');
+  // Re-checking Claude live (still needing sign-in) must NOT redate Codex's Nov 27 contribution.
+  checks.columns['claude-cli'] = { at: '2026-11-29T12:00:00Z', answer: { servers: { oauth: { is: 'needs-sign-in' }, plain: { is: 'connected' } } }, asked: askedNow(homeOn, 'claude-cli') };
+  assert.equal(neededInHome(homeOn, checks, 'linux')?.savedAt, '2026-11-27T10:00:00Z');
+  // Switching oauth Off in Codex prunes its saved record in place so switching back On NEVER revives it!
+  followView(checks, homeOff);
+  followView(checks, homeOn);
+  assert.equal(cellNow(checks, 'codex-cli', oauthRow, false, true).words, 'Not checked', 'Off->On must not revive pruned saved record');
+  assert.equal(neededInHome(homeOn, checks, 'linux')?.savedAt, undefined, 'only live Claude contributes now, so savedAt clears');
+
+  // Plugin MCP entry content digest: same-version edit changes cellKey and invalidates saved results cleanly.
+  const pluginHome = (hash: string): HomeView => ({
+    ...view(['claude-cli'], [], [install('claude-cli', { version: '1.0.0', items: [{ kind: 'mcp', name: 'issues', description: '', runs: 'https://a.example', transport: 'http', hash }] })]),
+    mode: 'custom',
+  }) as unknown as HomeView;
+  const p1 = pluginHome('aaa111'), p2 = pluginHome('bbb222');
+  const [pRow1] = signinRows(p1), [pRow2] = signinRows(p2);
+  assert.notEqual(cellKey(pRow1, pRow1.cells['claude-cli']!), cellKey(pRow2, pRow2.cells['claude-cli']!), 'same-version plugin MCP entry hash change changes cellKey');
+  const pluginChecks: SigninChecks = { home: '/h', columns: {}, saved: [{ serverKey: cellKey(pRow1, pRow1.cells['claude-cli']!), tool: 'claude-cli', outcome: 'needs-sign-in', checkedAt: '2026-11-28T10:00:00Z' }] };
+  assert.equal(followView(pluginChecks, p1), false);
+  assert.equal(followView(pluginChecks, p2), true, 'same-version plugin edit prunes saved entry');
+  assert.equal(cellNow(pluginChecks, 'claude-cli', pRow2, false, true).words, 'Not checked');
 });

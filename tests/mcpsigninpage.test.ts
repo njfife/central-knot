@@ -12,15 +12,23 @@ import { findById, findNode, installDom, makeElement, textOf, type FakeNode } fr
 let rendered: FakeNode | undefined;
 let checkHandler: (tool: HarnessId, home: string, names: string[]) => Promise<SigninAnswer | null> = async () => null;
 let startHandler: (tool: HarnessId, home: string, row: string, copy: string) => Promise<unknown> = async () => ({ signedIn: true });
+let keptWrites: [string, unknown][] = [];
+let nextHomeView: HomeView | null = null;
 installDom({
   serverEntry: async (_home: string, key: string) => ({ files: ['.claude.json'], directory: '/tmp/signin-page', holder: 'mcpServers', text: `"${key}": { "url": "https://own.example/${key}" }` }),
   pluginItemTexts: async (plugin: string, _market: string, _kind: string, name: string) => [{ tool: 'claude-cli', text: `{\n  "url": "https://plugin.example/${plugin}/${name}"\n}` }],
   checkSignin: (tool: HarnessId, home: string, names: string[]) => checkHandler(tool, home, names),
   startSignin: (tool: HarnessId, home: string, row: string, copy: string) => startHandler(tool, home, row, copy),
+  keepSignin: async (home: string, records: unknown) => { keptWrites.push([home, records]); },
+  selectHome: async () => nextHomeView,
+  readUsage: async () => ({ at: '2026-11-29T00:00:00Z', tools: [] }),
+  repo: async () => ({ connected: false }),
+  sources: async () => ({ sources: [] }),
+  pluginUpdates: async () => ({ updates: [] }),
 }, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 await import('../src/settingspage.ts');
-const { rerender, setRenderer, state } = await import('../src/app.ts');
+const { loadHome, rerender, setRenderer, state } = await import('../src/app.ts');
 const { mcpSigninPage } = await import('../src/mcpsigninpage.ts');
 
 const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
@@ -156,16 +164,16 @@ test('MCP sign-in wraps column heads in .signin-head-box, gives each session-onl
     labelText(findNode(headOf('antigravity-cli'), el => el.classList.contains('signin-when')))], ['In a session', 'In a session']);
   assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')), 'Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
   assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.');
-  // Signed in omits .signin-when when its time matches the column header's time (ownTime, or Check all's time),
-  // and keeps .signin-when while Checking… or a check failure replaces the column header time.
+  // Signed in omits .signin-when only when its time matches visible Check all summary (`all`),
+  // keeping .signin-when when per-tool time is tooltip-only or while Checking… / a check failure stands.
   const codexOauth = () => findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'));
-  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [false, 'Signed in']);
+  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(0, 45))}`]);
   state.mcpSignin.all = today(0, 50);
   page = draw();
   assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [false, 'Signed in']);
-  // Checkable headers with no own time reserve height with an aria-hidden .signin-when-slot.
-  const codexSlot = findNode(headOf('codex-cli'), el => el.classList.contains('signin-when-slot'));
-  assert.deepEqual([!!codexSlot, codexSlot?.attrs['aria-hidden'], !!findNode(headOf('codex-cli'), el => el.classList.contains('signin-when'))], [true, 'true', false]);
+  // Compact checkable headers omit any .signin-when-slot or visible .signin-when and carry Checked time in the Check button tooltip.
+  assert.deepEqual([!!findNode(headOf('codex-cli'), el => el.classList.contains('signin-when-slot')), !!findNode(headOf('codex-cli'), el => el.classList.contains('signin-when')),
+    findById(page, 'signin-check-codex-cli')?.attrs.title?.includes(`Checked ${timeOrDay(today(0, 10))}`)], [false, false, true]);
   state.mcpSignin.checking = { tool: 'codex-cli', asked: [] };
   page = draw();
   assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(0, 45))}`]);
@@ -228,13 +236,13 @@ test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+ce
   let page = draw();
   assert.ok(findById(page, 'signin-check-copilot-cli'), 'Copilot CLI has Check button on Linux actual home >= 1.0.113');
   assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-plain'), el => el.classList.contains('signin-words'))), 'Not checked');
-  // notes, a local server, is folded under Local servers; opened, in a column that checks it says Local, its hover why.
+  // notes, a local server, is folded under Local servers; opened, before check Copilot CLI says Not checked like neighbours.
   assert.equal(findById(page, 'signin-cell-copilot-cli-notes'), undefined);
   page = openLocal(page);
   assert.deepEqual([textOf(findNode(findById(page, 'signin-cell-copilot-cli-notes'), el => el.classList.contains('signin-words'))), findById(page, 'signin-cell-copilot-cli-notes')?.attrs.title],
-    ['Local', 'In Copilot CLI. Local server.']);
+    ['Not checked', undefined]);
 
-  // Protocol-4 check: expired + connected, Connected card names Copilot CLI, count includes expired.
+  // Protocol-4 check: expired + connected, Connected card names Copilot CLI, count includes expired, and stdio now says Local.
   const calls: [HarnessId, string[]][] = [];
   checkHandler = async (tool, _home, names) => {
     calls.push([tool, names]);
@@ -244,6 +252,8 @@ test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+ce
   await flush();
   page = rendered!;
   assert.deepEqual(calls, [['copilot-cli', ['exp', 'plain']]]);
+  assert.deepEqual([textOf(findNode(findById(page, 'signin-cell-copilot-cli-notes'), el => el.classList.contains('signin-words'))), findById(page, 'signin-cell-copilot-cli-notes')?.attrs.title],
+    ['Local', 'In Copilot CLI. Local server.']);
   assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), 'Sign-in expired');
   assert.equal(findById(page, 'signin-cell-copilot-cli-exp')!.classList.contains('tone-warning'), true);
   assert.equal(textOf(findById(page, 'signin-connected-mark-card')), 'The server answered. Claude Code and Copilot CLI don’t say whether it needed a sign-in.');
@@ -535,7 +545,7 @@ test('“N sign-ins needed” is a switch: pressed, only the rows with a sign-in
   state.mcpSignin.signins = signedIn('oauth');
   page = draw();
   assert.deepEqual([idsIn(bodies(page)[0]), textOf(findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'))), !!filter(),
-    textOf(findById(page, 'signin-needed-done')), !!findById(page, 'signin-show-all')], [['oauth'], 'Signed in', false, 'Showing needed · 0 left', true]);
+    textOf(findById(page, 'signin-needed-done')), !!findById(page, 'signin-show-all')], [['oauth'], `Signed in ${timeOrDay('2026-11-27T10:05:00Z')}`, false, 'Showing needed · 0 left', true]);
   // Show all: every row again; the count gone with what it counted, the focus goes to Check all.
   findById(page, 'signin-show-all')!.click();
   page = rendered!;
@@ -733,4 +743,95 @@ test('Show all never leaves the focus on the page’s body: on the count, else C
   } finally {
     setRenderer(() => { draw(); });
   }
+});
+
+test('W10: compact sticky thead omits hidden placeholder slot, keeps Check/Checking… in one button with checked time in tooltip and refusal outside thead', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.equal(css.includes('.signin-when-slot'), false, 'hidden placeholder slot CSS removed');
+  assert.equal(css.includes('flex-wrap: wrap-reverse'), false, 'wrap-reverse header gap CSS removed');
+  state.home = makeHome();
+  const rows = signinRows(state.home), oauth = rows.find(row => row.id === 'oauth')!;
+  const at = '2026-11-28T10:00:00Z';
+  state.mcpSignin = {
+    home: state.home.home,
+    columns: { 'codex-cli': { at, answer: { servers: { OAuth: { is: 'needs-sign-in' } } }, asked: [cellKey(oauth, oauth.cells['codex-cli']!)] } },
+  };
+  let page = draw();
+  const headOf = (tool: HarnessId) => findNode(page, el => el.tag === 'th' && el.dataset.tool === tool)!;
+  assert.equal(findNode(headOf('claude-cli'), el => el.classList.contains('signin-when-slot')), undefined, 'no .signin-when-slot in unchecked head');
+  assert.equal(findNode(headOf('codex-cli'), el => el.classList.contains('signin-when')), undefined, 'no visible .signin-when inside checked head');
+  assert.match(findById(page, 'signin-check-codex-cli')?.attrs.title ?? '', new RegExp(`Checked ${timeOrDay(at).replace(/\u00a0/g, '[\\s\\u00a0]')}`), 'checked time moves to button tooltip');
+  state.mcpSignin.checking = { tool: 'codex-cli', asked: [] };
+  page = draw();
+  assert.equal(textOf(findById(page, 'signin-check-codex-cli')), 'Checking…', 'button label switches to Checking… while pending');
+  assert.equal(findNode(headOf('codex-cli'), el => el.classList.contains('signin-when')), undefined, 'pending state adds no extra line inside thead');
+  state.mcpSignin.checking = undefined;
+  state.mcpSignin.failed = { 'codex-cli': 'Refused' };
+  page = draw();
+  assert.equal(findNode(headOf('codex-cli'), el => el.classList.contains('signin-when')), undefined, 'refused check does not inflate thead');
+  assert.match(textOf(findById(page, 'signin-failed-codex-cli')), /Refused/, 'refused check renders cleanly outside thead');
+});
+
+test('W10: Copilot CLI stdio cells say Not checked before check and Local after a usable check', async () => {
+  const allTools: HarnessId[] = ['claude-cli', 'copilot-cli'];
+  const kind = { tools: allTools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
+  state.home = {
+    home: '/tmp/signin-copilot-precheck', mode: 'actual', label: 'This computer’s home', readId: 1, syncOn: true,
+    snapshots: [
+      { harness: 'claude-cli', probe: { state: 'ok', version: '2.1.330' } },
+      { harness: 'copilot-cli', probe: { state: 'ok', version: '1.0.114' } },
+    ],
+    sync: { managed: allTools, present: allTools, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+    skills: kind, agents: kind,
+    mcp: {
+      ...kind,
+      items: [
+        { key: 'plain', name: 'plain', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http', copies: { 'claude-cli': { folder: 'plain', hash: 'p#1', transport: 'http', remoteUrl: true }, 'copilot-cli': { folder: 'plain', hash: 'p#1', transport: 'http', remoteUrl: true } } },
+        { key: 'notes', name: 'notes', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'stdio', copies: { 'claude-cli': { folder: 'notes', hash: 'n#1', transport: 'stdio' }, 'copilot-cli': { folder: 'notes', hash: 'n#1', transport: 'stdio' } } },
+      ],
+      library: {},
+    },
+    pluginItems: [],
+  } as unknown as HomeView;
+  state.mcpSignin = { home: state.home.home, columns: {} };
+  let page = openLocal(draw());
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-notes'), el => el.classList.contains('signin-words'))), 'Not checked', 'pre-check Copilot stdio cell matches neighbours');
+  checkHandler = async () => ({ servers: { plain: { is: 'connected' } } });
+  findById(page, 'signin-check-copilot-cli')!.click();
+  await new Promise(done => setImmediate(done));
+  page = rendered!;
+  assert.deepEqual([
+    textOf(findNode(findById(page, 'signin-cell-copilot-cli-notes'), el => el.classList.contains('signin-words'))),
+    findById(page, 'signin-cell-copilot-cli-notes')?.attrs.title,
+  ], ['Local', 'In Copilot CLI. Local server.'], 'post-check Copilot stdio cell says Local with its hover');
+});
+
+test('W10: persisted MCP sign-in answers hydrate on home open without spawning tools, prune changed/Off/removed entries, and show Last checked summary', async () => {
+  const prevHome = makeHome();
+  const [oauth, plain] = [signinRows(prevHome).find(r => r.id === 'oauth')!, signinRows(prevHome).find(r => r.id === 'plain')!];
+  const checkedAt = '2026-11-28T09:30:00Z';
+  const saved = [
+    { serverKey: cellKey(oauth, oauth.cells['codex-cli']!), tool: 'codex-cli', outcome: 'needs-sign-in', checkedAt },
+    { serverKey: cellKey(plain, plain.cells['claude-cli']!), tool: 'claude-cli', outcome: 'connected', checkedAt },
+    { serverKey: JSON.stringify(['removed', 'removed', 'gone#1 ']), tool: 'claude-cli', outcome: 'needs-sign-in', checkedAt },
+  ];
+  const reopened = makeHome();
+  // Mutate plain's hash in Claude Code so it must prune, while oauth in Codex stays valid.
+  reopened.mcp.items[1].copies['claude-cli'] = { folder: 'plain', hash: 'plain#2', directory: '/tmp/signin-page/.claude.json' } as never;
+  (reopened as unknown as Record<string, unknown>).signinKept = saved;
+  let spawned = 0;
+  checkHandler = async () => { spawned++; return { servers: {} }; };
+  keptWrites = [];
+  nextHomeView = reopened;
+  await loadHome('custom');
+  const page = draw();
+  assert.equal(spawned, 0, 'hydrating saved results never spawns tool commands');
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'))).startsWith('Needs sign-in'), true, 'unchanged saved entry hydrated');
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-claude-cli-plain'), el => el.classList.contains('signin-words'))), 'Not checked', 'changed server pruned to Not checked');
+  assert.match(textOf(findById(page, 'signin-checked')), /Last checked /, 'page summary shows Last checked date for persisted answers');
+  const need = neededInHome(state.home!, state.mcpSignin, 'linux');
+  assert.equal(need?.count, 1, 'sidebar badge counts only surviving needed entries');
+  assert.equal((need as { savedAt?: string } | undefined)?.savedAt, checkedAt, 'sidebar badge age comes from surviving contributing entry');
+  assert.equal(keptWrites.length, 1, 'pruned compact record list persisted back once');
 });
