@@ -345,9 +345,14 @@ export function undoTitle(back: PluginOp[], { plugin, updated = false }: { plugi
 /**
  * What an Undo did not get to: ops it was given that did not succeed (it stopped before them, or they failed). One that
  * found nothing left to do ("wasn't installed"), or a held `items-back` (already undone, its tool keeping the copy it has),
- * is settled so "Undo the rest" never offers it again.
+ * is settled so "Undo the rest" never offers it again. An `items-back` naming several tools (`tools`) is settled in each it
+ * names; what is left of it names only those it isn't settled in yet.
  */
-export const notUndone = (ops: PluginOp[], done: PluginDone[]): PluginOp[] => ops.filter(op => !done.some(entry => (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey(op)));
+export const notUndone = (ops: PluginOp[], done: PluginDone[]): PluginOp[] => ops.flatMap(op => {
+  const settled = (tool: HarnessId) => done.some(entry => (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey({ ...op, tool }));
+  const left = (op.tools ?? [op.tool]).filter(tool => !settled(tool));
+  return !left.length ? [] : op.tools ? [{ ...op, tool: left[0]!, tools: left }] : [op];
+});
 
 /** Whether a plugin run is an uninstall or an uninstall's Undo: shown in the header even without Undo, its sentence allowed to wrap while reload details stay behind its disclosure. */
 export const consequentialRun = (last: LastRun | undefined): boolean => !!last && last.done.some(step =>

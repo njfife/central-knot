@@ -688,6 +688,46 @@ test('An Undo’s items step from the page names its tools as its turn did: each
   } finally { await box.cleanup(); }
 });
 
+test('A first Pi tick’s Undo whose removal fails in Pi keeps the plugin’s entry, so Undo the rest, once Pi’s folder can be written, takes Pi’s file and the entry out', { skip: lockSkip }, async () => {
+  const box = await kitHome();
+  try {
+    const click = await box.turn('let-in', 'pi-cli'), entryNow = async () => (await box.markets.view()).marketplaces.find(entry => entry.source === box.root)!.switches?.kit?.entry;
+    assert.equal(click.before, null, 'no entry before the click');
+    const undone = await withLock(box.pi('skills'), 'dir-readonly', () => box.markets.undoTurn(box.root, 'kit', click.before!, click.back!, box.home));
+    assert.deepEqual([undone.done.find(step => step.tool === 'pi-cli')?.report.outcome, !!(await entryNow()), await exists(box.pi('skills/notes/SKILL.md'))], ['failed', true, true]);
+    const rest = await box.markets.undoTurn(box.root, 'kit', click.before!, notUndone(click.back!, undone.done), box.home);
+    assert.deepEqual([notUndone(click.back!, rest.done), await exists(box.pi('skills/notes')), await entryNow()], [[], false, undefined]);
+  } finally { await box.cleanup(); }
+});
+
+test('A plugin’s On into Pi and OpenCode, undone while OpenCode’s folder can’t be written: Pi’s items go, OpenCode’s step stays for Undo the rest alone, which takes them out there', { skip: lockSkip }, async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    const on = await box.turn('on'), opencode = join(box.home, '.config/opencode/skills');
+    assert.equal(on.before, null, 'no entry before the click');
+    const undone = await withLock(opencode, 'dir-readonly', () => box.markets.undoTurn(box.root, 'kit', on.before!, on.back!, box.home));
+    const left = notUndone(on.back!, undone.done).filter(op => op.action === 'items-back');
+    assert.deepEqual([undone.done.filter(step => step.action === 'items-back').map(step => [step.tool, step.report.outcome]), left.map(op => [op.tool, op.tools]), await exists(box.pi('skills/notes')), await exists(join(opencode, 'notes'))],
+      [[['pi-cli', 'uninstalled'], ['opencode-cli', 'failed']], [['opencode-cli', ['opencode-cli']]], false, true]);
+    const rest = await box.markets.undoTurn(box.root, 'kit', on.before!, notUndone(on.back!, undone.done), box.home);
+    assert.deepEqual([notUndone(notUndone(on.back!, undone.done), rest.done), await exists(join(opencode, 'notes')), await exists(box.pi('skills/notes'))], [[], false, false]);
+  } finally { await box.cleanup(); }
+});
+
+test('An Undo’s items step whose tools have a hole is malformed, and nothing runs', async () => {
+  const box = await kitHome();
+  try {
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { home: () => ({ home: box.home, actual: true }), read: async () => ({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'], snapshots: [] }),
+      writeAccess: async () => ({ allowed: false, reason: 'Preview only here.' }), dataDir: join(box.base, 'ipc-data'), pickFolder: async () => undefined, openExternal: async () => {} });
+    // eslint-disable-next-line no-sparse-arrays
+    const sparse = ['pi-cli', , 'opencode-cli'], step = { source: box.root, marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'items-back', items: [], tools: sparse };
+    assert.equal(1 in sparse, false, 'a hole, as a structured clone keeps it');
+    assert.equal(((await handlers.get('plugins:undo-turn')!(box.root, 'kit', null, [step], box.home)) as { stopped?: string }).stopped, 'That request was malformed, so nothing ran.');
+  } finally { await box.cleanup(); }
+});
+
 test('Every item switched off on its own row: ticking Pi’s box turns them on there', async () => {
   const box = await kitHome();
   try {

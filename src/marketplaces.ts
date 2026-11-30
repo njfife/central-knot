@@ -916,17 +916,18 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const id = current?.id ?? before?.id;
     if (problem || !(await changeRecord(String(home), now => withEntry(now, source, plugin, before ?? undefined)))) return { stopped: problem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
     // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it, said for the tools its turn
-    // named; then the tools' own steps. A restore that stopped says so and leaves its step for Undo the rest, with nothing after it
-    // run and the entry as this Undo found it, so that retry finds the plugin's id again.
+    // named; then the tools' own steps. A restore that stopped, or failed in a tool, leaves its step for Undo the rest with nothing
+    // after it run and the entry as this Undo found it, so that retry finds the plugin's id again.
     const items = back.filter(op => op.action === 'items-back'), tools = (await host.read()).tools;
     const done: PluginDone[] = [];
     for (const op of items) if (id && host.share) {
       const ran = await itemsBack(host.share(), tools, id, op.items ?? [], op, op.tools ?? itemTools(tools), op.alone ? op.tool : undefined);
-      if (ran.stopped) {
+      // A stopped run's reports aren't what the tools have: none is said.
+      if (!ran.stopped) done.push(...ran.done);
+      if (ran.stopped || ran.done.some(step => step.report.outcome === 'failed')) {
         await changeRecord(String(home), now => withEntry(now, source, plugin, current));
-        return { stopped: ran.stopped, done };
+        return { ...(ran.stopped ? { stopped: ran.stopped } : {}), done };
       }
-      done.push(...ran.done);
     }
     const installs = await runPlan(back.filter(op => op.action === 'install'), ownApi, String(home));
     for (const step of installs.done) {
@@ -1165,9 +1166,18 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
       && (step.alone === undefined || (step.alone === true && step.action === 'items-back'))
       && (step.tools === undefined || isItemsTools(step.tools, step));
   };
-  /** An items-back step's tools (PluginOp `tools`): tools with no installer, each once, its own `tool` (its key) among them. */
-  const isItemsTools = (tools: unknown, step: Record<string, unknown>) => step.action === 'items-back' && Array.isArray(tools) && tools.includes(step.tool)
-    && new Set(tools).size === tools.length && tools.every(tool => harnessIds.includes(tool as HarnessId) && !takesPlugins(tool as HarnessId));
+  /**
+   * An items-back step's tools (PluginOp `tools`): tools with no installer, each once, its own `tool` (its key) among them. Read
+   * index by index, so a hole (which `every` and a Set pass over) is refused.
+   */
+  const isItemsTools = (tools: unknown, step: Record<string, unknown>) => {
+    if (step.action !== 'items-back' || !Array.isArray(tools) || !tools.includes(step.tool)) return false;
+    for (let at = 0; at < tools.length; at++) {
+      const tool = tools[at] as HarnessId;
+      if (!harnessIds.includes(tool) || takesPlugins(tool) || tools.indexOf(tool) !== at) return false;
+    }
+    return true;
+  };
   const isEntry = (source: string, plugin: string) => (value: unknown): value is PluginEntry => {
     const entry = record(value);
     return !!entry && typeof entry.id === 'string' && engine.sameSource(String(entry.source), source) && entry.plugin === plugin && isName(entry.marketName) && typeof entry.on === 'boolean'
