@@ -5,9 +5,9 @@
 // tool that came under management by itself last, until closed: arrivalLines, the one thing here kept for a home, by main.ts);
 // a card per kind (kindCard: its counts and whether it is in sync, then what the usage reading says of it, its most used each
 // with its file opening under the card: kindCards, cardFiles, a place of filepanel.ts's); the usage strip (usageStrip, with one
-// link to everything unused); a row per managed tool (toolsTable: its version, what it has of each kind and of plugins, its
-// sessions in the last 30 days). Nothing is written, and opening it reads nothing more than the home's view; what it keeps
-// between draws is the file open under a card or in the walkthrough's question (cardFiles), for its home and visit. The figures come from that view, the usage
+// link to everything unused); a row per managed tool (toolsTable: its version, what it has of each kind and of plugins, a dash
+// whose (?) says why where it takes none, its sessions in the last 30 days). Nothing is written, and opening it reads nothing
+// more than the home's view; what it keeps between draws is the file open under a card or in the walkthrough's question (cardFiles), for its home and visit. The figures come from that view, the usage
 // reading on show and its sum (matrix.ts usageOnShow, usageSums, unusedCount: usagerow.ts usageSummary), Harnesses' counts
 // (harnesspage.ts tally, pluginstatus.ts pluginsInstalled) and the update state (updateview.ts updateLine). While a home's first
 // reading runs (matrix.ts firstReadingRuns) every place a reading fills is drawn at its final size, so nothing moves when it
@@ -16,10 +16,10 @@
 import { absentKinds, collectUsage, homeTools, loadHome, noToolManaged, practiceNoteOpen, realHomeName, rerender, setPracticeNote } from './app.ts';
 import { acting, showPage, state, syncNow, whyReadOnly, type PageKind } from './app.ts';
 import { brandMark } from './brand.ts';
-import { button, h, icon } from './dom.ts';
+import { button, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { copiesLine, setupLead } from './firstsetup.ts';
-import { goHarness, tally } from './harnesspage.ts';
+import { goHarness, kindNotUsed, tally } from './harnesspage.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { asksWhichCopy, waitsForSync } from './libraryrow.ts';
 import { firstReadingRuns, kindGlyph, libraryCopyQuestion, openKind, outcomeBand, problemsBesideStop, unusedCount, usageOnShow, usageSums } from './matrix.ts';
@@ -285,27 +285,32 @@ function sessionsCell(history: ToolHistory | undefined) {
   return h('td.tools-sessions', {}, h('strong.tools-count', {}, String(history.recent)), since);
 }
 
-/** A count cell: the figure, "—" where that kind isn't handled for the tool, "?" where what it holds isn't all known. */
-const countCell = (shown: string) => h(`td.num${shown === '—' ? '.tone-faint' : ''}`, {}, shown);
+/** Why a count cell is "—", as the tool's card on Harnesses says it: its (?)'s id, what it is about, and its words. */
+interface DashWhy { id: string; label: string; text: string }
+/**
+ * A count cell: the figure, "?" where what it holds isn't all known, or "—" where the tool takes none of it, with a (?) that says
+ * why (`why`: the kind isn't handled for that tool, or it takes a plugin's items, not the plugin).
+ */
+const countCell = (shown: string, why: DashWhy) => h(`td.num${shown === '—' ? '.tone-faint' : ''}`, {},
+  shown === '—' ? infoMark(why.id, why.label, why.text, { face: ['—', icon('circle-question-mark', 14)], look: 'tools-dash' }) : shown);
 const pluginsShown = (plugins: PluginsInstalled) => (plugins.state === 'unsupported' ? '—' : plugins.state === 'unknown' ? '?' : String(plugins.count));
 
 /**
  * Each managed tool: its name (to its page on Harnesses) with its version on this computer; how many of each kind it has as
  * Harnesses counts them, "?" where its file of that kind couldn't be read (LibraryView unread); its plugins (pluginsInstalled);
  * and its sessions in the last USAGE_DAYS days. The columns' widths are fixed (style.css .tools-table), so nothing moves when the
- * sessions land. Then a key for "—" and "?", and the installed tools left out, with where their switch is.
+ * sessions land. A "—" says why on its (?) (countCell). Then a key for "?", where one shows, and the installed tools left out,
+ * with where their switch is.
  */
 function toolsTable(home: HomeView) {
   const tools = homeTools(), kinds = heldKinds(home), plugins = !absentKinds().includes('plugins'), histories = usageSums()?.tools ?? [];
   const version = (tool: HarnessId) => (home.mode === 'actual' ? home.snapshots.find(snapshot => snapshot.harness === tool)?.probe.version : undefined);
   const kindShown = (kind: PageKind, tool: HarnessId) => { const count = tally(home, kind, tool); return !count.supported ? '—' : home[kind].unread.includes(tool) ? '?' : String(count.total); };
-  const rows = tools.map(tool => ({ tool, kinds: kinds.map(kind => kindShown(kind, tool)),
+  const rows = tools.map(tool => ({ tool, kinds: kinds.map(kind => [kind, kindShown(kind, tool)] as const),
     plugins: plugins ? pluginsShown(pluginsInstalled(home, tool)) : undefined, sessions: sessionsCell(histories.find(each => each.tool === tool)) }));
-  const shown = rows.flatMap(row => [...row.kinds, row.plugins, row.sessions.textContent]), kindDash = rows.some(row => row.kinds.includes('—'));
-  const dashes = [kindDash ? 'that kind isn’t handled for that tool' : '', rows.some(row => row.plugins === '—') ? takesItemsOnly('that tool') : ''].filter(Boolean);
-  const unknown = shown.some(value => value?.endsWith('?'));
-  const key = [dashes.length ? `—: ${dashes.join(', or ')}.` : '',
-    unknown ? '?: not known, as what that tool keeps there couldn’t all be read. A number before the mark is what was counted, and there may be more.' : ''].filter(Boolean).join(' ');
+  const shown = rows.flatMap(row => [...row.kinds.map(([, count]) => count), row.plugins, row.sessions.textContent]);
+  const key = shown.some(value => value?.endsWith('?')) ? '?: not known, as what that tool keeps there couldn’t all be read. A number before the mark is what was counted, and there may be more.' : '';
+  const why = (tool: HarnessId, part: string, label: string, text: string): DashWhy => ({ id: `overview-${tool}-${part}-reason`, label: `${toolNames[tool]} ${label}`, text });
   const out = home.sync.present.filter(tool => !tools.includes(tool));
   return h('section.overview-tools', { 'aria-labelledby': 'overview-tools-title' },
     h('h2.eyebrow', { id: 'overview-tools-title' }, 'Your tools'),
@@ -315,7 +320,8 @@ function toolsTable(home: HomeView) {
       h('tbody', {}, ...rows.map(row => h('tr', { 'data-tool': row.tool },
         h('th', { scope: 'row' }, h('button.tools-tool', { type: 'button', id: `overview-tool-${row.tool}`, onclick: () => { showPage('harnesses'); goHarness(row.tool); } },
           brandMark(row.tool, 14), h('span.tools-tool-name', {}, toolNames[row.tool])), version(row.tool) ? h('span.tools-version', {}, version(row.tool)!) : null),
-        ...row.kinds.map(countCell), row.plugins ? countCell(row.plugins) : null,
+        ...row.kinds.map(([kind, count]) => countCell(count, why(row.tool, kind, kindNouns[kind].title, kindNotUsed(row.tool, kind)))),
+        row.plugins ? countCell(row.plugins, why(row.tool, 'plugins', 'Plugins', takesItemsOnly(toolNames[row.tool]))) : null,
         row.sessions)))),
     key ? h('p.tools-table-note', { id: 'overview-tools-key' }, key) : null,
     out.length ? h('p.tools-table-note', { id: 'overview-left-out' }, `${toolList(out)} ${out.length === 1 ? 'is' : 'are'} installed and left out: `,

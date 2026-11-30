@@ -50,6 +50,7 @@ import type { DayRows, PeriodRows } from './sessionrow.ts';
 import { DIFFERS_REASON, selecting, stopSelecting } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { pluginOf } from './sourcelink.ts';
+import { beginWalk, focusWalk } from './firstsetup.ts';
 import { findInHome, holdOrder, keptNoticeList, noticeArrived, noticesKept, noticeUnseen, resultInHeader, rowByKey, standingBackgroundProblems, supersedes, turnOnRow, usageNotCollected } from './matrix.ts';
 
 declare global { interface Window { centralKnot: DesktopApi } }
@@ -2100,26 +2101,34 @@ export async function everythingSwitchedOn(event: string | undefined, home: stri
  * the home has an answer, everything.ts setSyncEverything) and the band after its No. Turned on, main's next pass adds what is
  * found now: at once with Automatic sync on, at Sync once (or once it is turned on) with it off. One band says it, on the page
  * clicked on: what it added, or when it will add (with Sync once, the Overview's own then unsaid: overview.ts needsYou), and the
- * switch-on's Undo (everythingSwitchedOn). Answers why not, if it couldn't be set.
+ * switch-on's Undo (everythingSwitchedOn). Answers why not, if it couldn't be set. Turned on from the Overview with Automatic
+ * sync on, where found items wait for a choice of copy, the walkthrough opens under that band, at its first, in the same draw
+ * (firstsetup.ts beginWalk), and the focus goes to it unless the person left the page meanwhile (firstsetup.ts focusWalk).
  */
-export const switchSyncEverything = (on: boolean, answering = false) => busy(on ? 'Turning on Synchronize everything…' : 'Turning off Synchronize everything…', async page => {
-  const home = state.home!.home;
-  const set = await api().setSyncEverything(on, home, answering);
-  if (set.view) setHome(set.view);
-  if (set.stopped) {
-    announce(`Synchronize everything was not changed. ${set.stopped}`);
-    return;
-  }
-  if (!on) {
-    announce('Synchronize everything is off: what turns up in a tool waits for Add.', true);
-    return;
-  }
-  const { added, undo } = await everythingSwitchedOn(set.event, home), syncOn = !!state.home?.syncOn;
-  const text = !syncOn ? 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.'
-    : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.`;
-  const once = { label: 'Sync once', id: 'outcome-sync-once', title: 'Add what is found now; Automatic sync stays off', run: () => void syncNow() };
-  tellWritten({ page, band: true, settingsBand: true, ...(undo && set.event ? { everythingUndo: set.event } : {}), text, ...(syncOn ? { act: undo } : { act: once, next: undo }) }, syncOn ? set.reloads : [], !!set.event);
-});
+export async function switchSyncEverything(on: boolean, answering = false) {
+  const visit = state.visit;
+  let opened = false;
+  await busy(on ? 'Turning on Synchronize everything…' : 'Turning off Synchronize everything…', async page => {
+    const home = state.home!.home;
+    const set = await api().setSyncEverything(on, home, answering);
+    if (set.view) setHome(set.view);
+    if (set.stopped) {
+      announce(`Synchronize everything was not changed. ${set.stopped}`);
+      return;
+    }
+    if (!on) {
+      announce('Synchronize everything is off: what turns up in a tool waits for Add.', true);
+      return;
+    }
+    const { added, undo } = await everythingSwitchedOn(set.event, home), syncOn = !!state.home?.syncOn;
+    const text = !syncOn ? 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.'
+      : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.`;
+    const once = { label: 'Sync once', id: 'outcome-sync-once', title: 'Add what is found now; Automatic sync stays off', run: () => void syncNow() };
+    tellWritten({ page, band: true, settingsBand: true, ...(undo && set.event ? { everythingUndo: set.event } : {}), text, ...(syncOn ? { act: undo } : { act: once, next: undo }) }, syncOn ? set.reloads : [], !!set.event);
+    if (syncOn && page === 'overview' && state.page === 'overview' && state.home?.home === home) opened = beginWalk(state.home);
+  });
+  if (opened && state.page === 'overview' && state.visit === visit) focusWalk();
+}
 
 let menuSyncHome: string | undefined;
 export async function syncNow(home = state.home?.home) {

@@ -28,7 +28,8 @@
 //   keepFolders    the folder identities the next pass compares with
 //
 // Also here: the page's look (lookFor: the same reading, guards applied in memory, nothing saved; or the read a pass just before
-// left standing, KeptReads), so a mark says what a pass will do, and a found row's answers from the take-in table (takeInAnswers); History entries' actions (restoreAll; restore for one),
+// left standing, KeptReads), so a mark says what a pass will do, and what a found row is told of taking it in (foundFacts: the take-in table's answers, and
+// where its copies differ, what each choice writes); History entries' actions (restoreAll; restore for one),
 // decided on the copies as this look reads them now (itemsNow), each always one of the clicks above; and for the tool choice (toolchoice.ts), folders let go (forgetFolders) and what managing
 // a tool would do there, counted from the same look with it added (joinCounts). What the Library shows, and how the Git
 // repo reads it, stay with the kind (agents.ts agentsView and agentsForRepo, skills.ts skillsView and skillsForRepo, servers.ts
@@ -82,7 +83,7 @@ import { pluginLink } from './sourcelink.ts';
 import { destinationReloads, reloadStep } from './reload.ts';
 import { pluginsRecordHold, recordedIds, type Recorded } from './sourcestore.ts';
 import type { ShareContext } from './share.ts';
-import type { Change, DestinationResult, HarnessId, HistoryEvent, ItemNotice, JoinCounts, MergeDone, PassResult, SyncNotice, TakenInNotice } from './types.ts';
+import type { Change, DestinationResult, HarnessId, HistoryEvent, ItemNotice, JoinCounts, LibraryFacts, MergeDone, PassResult, SyncNotice, TakenInNotice } from './types.ts';
 import { byToolOrder, notManagedHere, toolName } from './words.ts';
 import { harnessIds } from './harnesses.ts';
 
@@ -579,10 +580,33 @@ export function foundKey(look: AnyLook, key: string, except: readonly HarnessId[
 }
 
 /** A found key's answers, a click's and Synchronize everything's, as each kind's view gives its row (types.ts LibraryFacts takeInAnswers). */
-export const takeInAnswers = (look: AnyLook, key: string) => {
+const takeInAnswers = (look: AnyLook, key: string) => {
   const found = foundKey(look, key);
   return { click: takeInAnswer('click', found), rule: takeInAnswer('rule', found) };
 };
+
+/**
+ * What a found key's row is told of taking it in (types.ts LibraryFacts): its answers (takeInAnswers) and, where a click's waits
+ * for a choice of copy, what each choice writes (choiceWrites). Each kind's view gives its found rows these.
+ */
+export function foundFacts(look: AnyLook, key: string): Pick<LibraryFacts, 'takeInAnswers' | 'choiceWrites'> {
+  const answers = takeInAnswers(look, key);
+  return { takeInAnswers: answers, ...('wait' in answers.click ? { choiceWrites: choiceWrites(look, key) } : {}) };
+}
+
+/**
+ * By each found copy's content, the managed tools with no copy of the key that taking it in from that copy writes to: asked as
+ * takeHeld asks of a source's version (the kind's Disk.held with that content current and the item wanted everywhere; a copy
+ * that can't be seen for sure; a folder that can't be written), so a plugin there bringing that content, or a transport the
+ * tool can't hold, leaves it out for that copy alone.
+ */
+function choiceWrites(look: AnyLook, key: string): Record<string, HarnessId[]> {
+  const slot = look.disk.byKey.get(key) ?? {}, copies = foundCopies(look, key, []);
+  return Object.fromEntries([...new Set(copies.map(copy => copy.hash))].map(hash => {
+    const taken: Wanted = { key, name: copies[0]!.name, on: true, except: [], applied: {}, hash };
+    return [hash, look.managed.filter(tool => !slot[tool] && !unseenIn(look.disk, tool, key) && !look.disk.held(taken, tool) && !look.disk.locked.get(tool))];
+  }));
+}
 
 // ---------- A pass ----------
 

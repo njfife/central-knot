@@ -1,10 +1,10 @@
 // The copy question's words (matrix.ts compareChoices puts them in its rows): how a copy's quote is shortened, which line its
-// own words are marked against, what choosing a copy does, and why a copy can't be chosen. Each rule is one function here,
-// with worked examples in tests/copywords.test.ts. Not here, because they are built from the page's own parts: whose copy a
-// row is and the line under its name (matrix.ts compareChoices), which line of a copy is quoted (matrix.ts copyQuote) and
-// how an MCP command is set (matrix.ts entryWords).
+// own words are marked against, what any choice does (said once, above the copies) and what one leaves as it is, and why a
+// copy can't be chosen. Each rule is one function here, with worked examples in tests/copywords.test.ts. Not here, because
+// they are built from the page's own parts: whose copy a row is and the line under its name (matrix.ts compareChoices), which
+// line of a copy is quoted (matrix.ts copyQuote) and how an MCP command is set (matrix.ts entryWords).
 import { lineDiff } from './diff.ts';
-import { andList, sentence } from './words.ts';
+import { andList } from './words.ts';
 
 /** The most characters of a skill's or an agent's text that a row quotes. */
 export const QUOTE_LIMIT = 140;
@@ -59,17 +59,19 @@ export function nearestLine(line: string, lines: string[]): string | undefined {
 }
 
 /**
- * What choosing a copy does, said under its quote: the copies it replaces (`replaced`: their tools' names) and the tools it
- * adds the item to (`receiving`); `keeping`, the tools whose different copy is one they have another way (a link, ~/.agents/skills), which Central Knot doesn't write, so
- * they go on reading it. More than two replaced copies are counted, not named ("Replaces the other 4 copies."): the rows already
- * name every copy, so five choices would each repeat four names.
+ * What any choice does, said once above the copies: the tools it adds the item to (`receiving`: tools with no copy that can
+ * take it and have it no other way, so Central Knot writes there), and that the copies it replaces are kept as versions.
+ * "Any": a copy that a tool has another way is not replaced (keepsReading says so on the choices it stays beside).
  */
-export function choiceEffect(replaced: string[], receiving: string[], keeping: string[] = []): string {
-  const replaces = replaced.length > 2 ? `replaces the other ${replaced.length} copies` : replaced.length ? `replaces ${andList(replaced.map(name => `${name}’s copy`))}` : '';
-  const adds = receiving.length ? `adds it to ${andList(receiving)}` : '';
-  const keeps = keeping.length ? `${andList(keeping)} ${keeping.length === 1 ? 'keeps reading its' : 'keep reading their'} copy from elsewhere, which Central Knot doesn’t write` : '';
-  return `${sentence([replaces, adds, keeps].filter(Boolean).join('; '))}.`;
-}
+export const choiceSummary = (receiving: string[]) =>
+  `Applies at once${receiving.length ? `: adds it to ${andList(receiving)}, and` : ' and'} keeps any replaced copies as versions.`;
+
+/**
+ * Said under one choice's quote, where it leaves another tool's different copy as it is: `keeping`, the tools whose copy is one
+ * they have another way (a link, ~/.agents/skills), which Central Knot doesn't write, so they go on reading it.
+ */
+export const keepsReading = (keeping: string[]) =>
+  `${andList(keeping)} ${keeping.length === 1 ? 'keeps reading its' : 'keep reading their'} copy from elsewhere, which Central Knot doesn’t write.`;
 
 /**
  * Why a copy can't be chosen, said once. `cause` is a sentence naming the tool as the page names it ("Copilot CLI will not

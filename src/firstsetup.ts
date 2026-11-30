@@ -9,7 +9,8 @@
 // the take-in answer). The walk is the window's: on the Library the same band stands above the list (matrix.ts listBands, with
 // the row's own copyQuestion), and each step there shows that item's row (matrix.ts showRow). Both answers' results stay on the
 // Overview: Yes is Settings' switch (app.ts switchSyncEverything, answering), whose band says what it added with the switch-on's
-// Undo; No's band names the setting and turns it on there with that same switch. Settings' Synchronize everything row counts
+// Undo, and which opens the walkthrough under it where found items wait for a choice and Automatic sync is on (beginWalk); No's
+// band names the setting and turns it on there with that same switch. Settings' Synchronize everything row counts
 // with setupcounts.ts whatYesDoes too, and calls useLatest from its waiting list (settingspage.ts), whose band carries one live
 // Undo for the choices that press made (app.ts choiceUndoAct). What Yes does in the engine, and its one Undo, are everything.ts's.
 import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
@@ -50,23 +51,34 @@ const yesInfo = (takes: number, choosing: boolean) => `${takes === 1 ? 'It goes'
 /**
  * The question, one line: what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row new to Central
  * Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one Central Knot holds
- * already; to the tools that can take them. Under it, the found kinds whose record stops them. Beside its buttons, that Yes can be
- * undone. No's words are its hover; what is on is said to stay on only where something is. Its (?) card opens below it all
- * (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: the found items whose copies differ (copiesLine,
- * under it in overview.ts needsYou) and Automatic sync off (needsYou's, with Sync once).
+ * already; to the tools that can take them. Under it, where Yes adds fewer than are found, what the others are (`breakdown`),
+ * then the found kinds whose record stops them. Beside its buttons, that Yes can be undone. No's words are its hover; what is
+ * on is said to stay on only where something is. Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear
+ * of the buttons. Not here: the found items whose copies differ (copiesLine, under it in overview.ts needsYou) and Automatic
+ * sync off (needsYou's, with Sync once).
  */
 function question(home: HomeView) {
   const { takes, choosing } = whatYesDoes(home), ready = setupKinds(home), { managed, present } = home.sync;
-  const found = heldKinds(home).reduce((count, kind) => count + kindSource(home, kind).facts.filter(fact => fact.takeInAnswers).length + pluginItemCount(home, kind), 0);
+  const foundIn = (kinds: PageKind[]) => kinds.reduce((count, kind) => count + kindSource(home, kind).facts.filter(fact => fact.takeInAnswers).length, 0);
+  const held = heldKinds(home), fromPlugins = held.reduce((count, kind) => count + pluginItemCount(home, kind), 0);
+  const found = foundIn(held) + fromPlugins;
   const stopped = KINDS.filter(kind => !ready.includes(kind) && home[kind].items.some(item => item.takeInAnswers)).map(kind => kindNouns[kind].many);
   const tools = (them: string) => `${managed.length < present.length ? `the ${plural(managed.length, 'tool')} Central Knot manages` : 'every tool'} that can take ${them}`;
   const some = takes < found ? `${takes} of the ${plural(found, 'item')}` : `the ${plural(takes, 'item')}`;
   const ask = takes ? `Add ${some} found in your tools to ${tools(takes === 1 ? 'it' : 'them')}, and new ones as they turn up?`
     : `${found ? 'None of the items found is ready to add' : 'Nothing new in your tools now'}. Add new items to ${tools('them')} as they turn up?`;
   const waits = stopped.length ? `Found ${andList(stopped)} wait until their record can be used.` : '';
+  // What of the found items Yes doesn't add now, so the count in the question adds up: a plugin's parts, those whose copies
+  // differ, those of a kind whose record stops it, and what is left: a ready kind's found items the rule leaves found (library.ts
+  // takeInAnswer's `leave`, such as deleted earlier or switched off). Each found item is one of these or one Yes adds, so where
+  // Yes adds them all there is no line.
+  const onHold = foundIn(held.filter(kind => !ready.includes(kind))), left = found - takes - choosing - fromPlugins - onHold;
+  const parts = [[fromPlugins, 'from plugins'], [choosing, 'differing'], [onHold, 'on hold'], [left, 'left as is']] as const;
+  const breakdown = parts.filter(([count]) => count > 0).map(([count, what]) => `${count} ${what}`).join(' · ');
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
     h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0))),
+    breakdown ? h('p.setup-breakdown', { id: 'setup-breakdown' }, breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,
     h('div.setup-actions', {},
       button({ variant: 'primary', label: 'Synchronize everything', id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
@@ -103,6 +115,17 @@ const place = (home: HomeView) => walkPlace(waitingForChoice(home), walk.passed)
 /** The item the walkthrough asks about now, if it is open: its row doesn't ask again (matrix.ts details). */
 export const walkingAt = () => (state.home && walking() ? place(state.home).at : undefined);
 
+/**
+ * Starts the walkthrough at its first item in `home` without drawing it, for the page's next draw to show (app.ts
+ * switchSyncEverything, inside its busy, so the draw that ends it shows the walk in place of copiesLine's line): only where
+ * copiesLine would offer it, a tool managed, the home writable and an item waiting. Whether it started.
+ */
+export function beginWalk(home: HomeView): boolean {
+  if (noToolManaged() || whyReadOnly(home) || !waitingForChoice(home).length) return false;
+  Object.assign(walk, { home: home.home, passed: [] });
+  return true;
+}
+
 /** Opens the walkthrough at its first item (copiesLine's Choose copies), there on the Overview (goOn). */
 export function openWalkthrough() {
   const home = state.home;
@@ -133,7 +156,7 @@ const sameWalk = (passed: string[], here: string) => walk.passed === passed && s
  * The Overview's focus as the walk moves: the item's latest copy, else its first that can be chosen, else the band itself; once
  * it ends, Choose copies, else the Overview's own button.
  */
-function focusWalk() {
+export function focusWalk() {
   const choices = [...(document.getElementById('walkthrough')?.querySelectorAll<HTMLElement>('.version:not(:disabled)') ?? [])];
   (choices.find(each => each.querySelector('.version-cta-main')) ?? choices[0] ?? ['walkthrough', 'setup-choose', 'nav-overview'].map(id => document.getElementById(id)).find(Boolean))?.focus();
 }
@@ -186,7 +209,7 @@ export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the 
  * The walkthrough's band above a table of `kinds` (the Overview's: every kind): where it is, the item's copy question as its row
  * asks it (`question`: matrix.ts copyQuestion on the Library, libraryCopyQuestion on the Overview, which runs `then` once a
  * choice's click is done; the latest copy's button the main one, "No dates to go by" where there is none), Skip (which changes
- * no copy), Use the latest for the rest, and leave. Above a table that doesn't list the
+ * no copy), Use the latest for the rest (while more than one is left), and leave. Above a table that doesn't list the
  * item's kind (a segment of another kind, a tool's tab), the way to its row; once none is left, what still waits.
  */
 export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, key: string, then: () => void) => HTMLElement | null): HTMLElement | null {
@@ -205,7 +228,8 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
   const note = `${at.latest ? '' : 'No dates to go by: choose one, or skip it. '}Skip changes no copy.`;
   return band(true, h('div.walk-top', {}, head(`${number} of ${of}`), h('span.walk-note', { id: 'walk-note' }, note),
     h('span.band-actions', {},
-      button({ variant: 'outline', size: 'small', label: 'Use the latest for the rest', id: 'walk-use-latest', disabled: !dated || acting(), attrs: { title: latestTitle }, onclick: () => void useLatest(left) }),
+      // With one item left, its own latest copy is the question's main button: there is no rest.
+      left.length > 1 ? button({ variant: 'outline', size: 'small', label: 'Use the latest for the rest', id: 'walk-use-latest', disabled: !dated || acting(), attrs: { title: latestTitle }, onclick: () => void useLatest(left) }) : null,
       button({ variant: 'outline', size: 'small', label: 'Skip', id: 'walk-skip', disabled: acting(), attrs: { title: `Leave ${at.name} found, its copies as they are`, 'aria-describedby': 'walk-note' }, onclick: () => skip(at) }),
       close)),
     // A choice's click ends after its busy draw (which may have ended a walk it finished: copiesLine): it moves this walk on, and the
