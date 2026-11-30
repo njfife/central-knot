@@ -1019,7 +1019,7 @@ export function pushRepo(context: ShareContext, options: RepoOptions & { from?: 
       await saveState(context.home, { ...state, pushedAt: new Date().toISOString() });
       return { results: [], view: await buildView(context, options), pushed: await describeCommit(dir, state.base) };
     }
-    if (!sending.length) return refusal(context, 'Nothing to push: the repo already has the Managed set as it is here.', options);
+    if (!sending.length) return refusal(context, outgoing.length ? 'Nothing to push: every outgoing change here is held.' : 'No ready changes to push.', options);
     const sent = new Set(sending.map(change => change.key));
     await keepAsBase(dir, [...new Set([...sides.base.keys(), ...sides.here.keys()])].filter(key => !sent.has(key)).map(key => ({ atBase: sides.base.get(key), here: sides.here.get(key) })), state.base);
     const tree = await stageTree(dir);

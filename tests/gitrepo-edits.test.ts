@@ -126,6 +126,8 @@ test('Only the layout is Central Knot’s: other files stay, a file the repo ign
     view = live((await pushRepo(here)).view);
     assert.deepEqual(git(box.remote, 'ls-tree', '-r', '--name-only', 'main').split('\n'), ['.gitignore', 'README.md', 'mcp/notes.json', 'skills/README.md', 'skills/linked/SKILL.md', 'skills/linked/alias.md', 'skills/mine/SKILL.md', 'skills/mine/debug.log', 'skills/tidy/.DS_Store', 'skills/tidy/SKILL.md', 'skills/vendored']);
     assert.deepEqual(view.outgoing, []);
+    assert.ok(view.incoming.length > 0, 'stuck incoming items still differ from this computer');
+    assert.equal((await pushRepo(here)).stopped, 'No ready changes to push.');
     assert.equal(git(box.remote, 'show', 'main:mcp/notes.json'), '{ "command": "notes-server", "note": "ask Sam before changing" }');
     // Changed here, it goes over the repo's file: the hand-written key stays.
     await writeFile(join(here.home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { notes: { type: 'local', command: 'notes-server', args: ['--v2'], tools: ['*'] } } }));

@@ -254,23 +254,28 @@ test('Check 2: hookRunWords matches every outcome, quiet trailing run place/time
 
 test('Check 3: standing warning (See what it adds, plain sentences), help card (<= 2 sentences, <= 30 words), and hookStripCard (<= 2 sentences)', async t => {
   const sentences = (text: string) => text.split(/(?<=\.)\s+/).length;
-  await t.test('item 1 & 7: standing warning covers both button states, says nothing is added to any session, and on Codex names its /hooks command', () => {
-    assert.equal(HOOK_RUN_WARN, 'Collecting what a hook adds runs its command on this computer. Nothing is added to any session, but the command may change your files.');
+  await t.test('item 1 & 7: standing warning is a calm 1-liner noting local execution/file changes and nothing added to any session', () => {
+    assert.equal(HOOK_RUN_WARN, 'Runs locally (may change files); nothing is added to any session.');
     assert.equal(hookRunWarn('claude-cli'), HOOK_RUN_WARN);
     const codexWarn = hookRunWarn('codex-cli');
-    assert.equal(codexWarn, 'Collecting what a hook adds runs its command on this computer, whether or not you have trusted it in Codex’s /hooks command. Nothing is added to any session, but the command may change your files.');
-    assert.ok(sentences(HOOK_RUN_WARN) <= 2 && sentences(codexWarn) <= 2);
+    assert.equal(codexWarn, HOOK_RUN_WARN);
+    assert.ok(sentences(HOOK_RUN_WARN) === 1 && sentences(codexWarn) === 1);
   });
 
-  await t.test('item 2 & 7: first help card is at most two whole sentences and <= 30 words without semicolons', () => {
+  await t.test('item 2 & 7: first help card is at most two whole sentences and <= 30 words without semicolons, with Codex /hooks trust distinction', () => {
     const claudeRun = hookStripHelp('claude-cli', true);
     assert.equal(claudeRun, 'This lists session-start and prompt hooks, not URL, MCP, project or organisation. “See what it adds” uses your home or the hook’s folder, and plugin hooks can change installed files.');
     assert.ok(wordCount(claudeRun) <= 30, `expected <=30 words, got ${wordCount(claudeRun)}`);
     assert.ok(sentences(claudeRun) <= 2 && !claudeRun.includes(';'));
+    const codexRun = hookStripHelp('codex-cli', true);
+    assert.equal(codexRun, 'This lists session-start and prompt hooks, not URL, MCP, project or organisation. Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.');
+    assert.ok(wordCount(codexRun) <= 30, `expected <=30 words, got ${wordCount(codexRun)}`);
+    assert.ok(sentences(codexRun) <= 2 && !codexRun.includes(';'));
     assert.equal(hookStripHelp('claude-cli', false), 'This lists session-start and prompt hooks, not URL, MCP, project or organisation.');
     assert.equal(hookStripHelp('copilot-cli', false), 'This lists session-start hooks, not URL, MCP, project or organisation.');
   });
   const codexNote = sessionTextCardNote('codex-cli', true)!;
+  const codexRunNote = 'Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.';
   const copRowsNote = sessionTextCardNote('copilot-cli', true)!;
   const copPromptNote = sessionTextCardNote('copilot-cli', false)!;
   const checkCard = (card: string | undefined, expected: string) => {
@@ -278,9 +283,10 @@ test('Check 3: standing warning (See what it adds, plain sentences), help card (
     assert.ok(sentences(card!) <= 2 && !card!.includes(';'), `expected <= 2 whole sentences without semicolons: ${card}`);
   };
   assert.equal(hookStripCard('claude-cli', {}, { first: false, anyRunnable: true }), undefined);
-  checkCard(hookStripCard('codex-cli', { note: codexNote }, { first: false, anyRunnable: true }), codexNote);
+  checkCard(hookStripCard('codex-cli', { note: codexNote }, { first: false, anyRunnable: true }), codexRunNote);
+  checkCard(hookStripCard('codex-cli', { note: codexNote }, { first: false, anyRunnable: true, runnable: false }), codexNote);
   checkCard(hookStripCard('codex-cli', { note: codexNote }, { first: false, anyRunnable: false, cantRun: HOOK_RUN_ACTUAL_ONLY }), `${HOOK_RUN_ACTUAL_ONLY} ${codexNote}`);
-  checkCard(hookStripCard('codex-cli', { note: codexNote }, { first: true, anyRunnable: true }), `${codexNote} ${hookStripHelp('codex-cli', false)}`);
+  checkCard(hookStripCard('codex-cli', { note: codexNote }, { first: true, anyRunnable: true }), `${codexRunNote} ${hookStripHelp('codex-cli', false)}`);
   checkCard(hookStripCard('codex-cli', { note: codexNote }, { first: true, anyRunnable: false, cantRun: HOOK_RUN_ACTUAL_ONLY }), `${HOOK_RUN_ACTUAL_ONLY} ${codexNote}`);
   checkCard(hookStripCard('copilot-cli', { note: copPromptNote }, { first: false, anyRunnable: true }), copPromptNote);
   checkCard(hookStripCard('copilot-cli', { note: copPromptNote }, { first: true, anyRunnable: false }), `${copPromptNote} ${hookStripHelp('copilot-cli', false)}`);
@@ -966,7 +972,8 @@ test('Refresh preserves same-home in-flight hook runs while IPC call rejection r
   dom.findAll(errRow, n => 'data-hook-run' in (n.attrs ?? {}))[0].onclick({ detail: 1 });
   await new Promise(resolve => setTimeout(resolve, 10));
   const errPanel = dom.findAll(errRow, n => n.className === 'hook-run')[0];
-  assert.equal(dom.textOf(errPanel), 'Couldn’t run it.');
+  assert.equal(dom.textOf(dom.findAll(errPanel, n => n.className === 'hook-run-says')[0]), 'Couldn’t run it.');
+  assert.equal(dom.textOf(errPanel), 'Couldn’t run it.Clear');
 });
 
 // ---------- Short-list checks (1, 2, 3) ----------
@@ -1223,7 +1230,7 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   const codexPage = pluginPage(view, entry, 0, entry.plugins[0]);
   const codexText = dom.textOf(codexPage);
   const codexWarn = dom.textOf(dom.findAll(codexPage, n => n.className === 'session-run-warn')[0]);
-  assert.ok(codexWarn !== HOOK_RUN_WARN && codexWarn.includes('Codex’s /hooks command'));
+  assert.equal(codexWarn, HOOK_RUN_WARN);
   assert.match(codexText, /echo codex-installed/);
   assert.match(codexText, /echo market-only/, 'marketplace-only text hook stays listed with View source');
   assert.match(codexText, /marketplace only/, 'same version as marketplace tags row as marketplace only');
@@ -1331,7 +1338,7 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
     const copTip = dom.textOf(dom.findAll(copilot, n => n.id === 'session-hooks-info-copilot-cli-card')[0]);
     assert.equal(copTip, sessionTextCardNote('copilot-cli', true));
     assert.doesNotMatch(dom.textOf(dom.findAll(claude, n => n.id === 'session-hooks-info-card')[0]), /this computer’s home/);
-    assert.equal(dom.textOf(dom.findAll(codex, n => n.id === 'session-hooks-info-codex-cli-card')[0]), 'Codex runs a hook only after you trust it in its /hooks command.');
+    assert.equal(dom.textOf(dom.findAll(codex, n => n.id === 'session-hooks-info-codex-cli-card')[0]), 'Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.');
     assert.equal(dom.textOf(dom.findAll(codex, n => n.id === 'session-hooks-info-codex-cli')[0]), '', 'a runnable strip’s (?) has no cue');
     // Tool's own Instructions tab (first strip with a tool note) stays one mark with both in its card.
     const copTab = instructionCard(mkFile('copilot-cli'));
@@ -1552,11 +1559,12 @@ test('Kept results in hooksourceview: remember flag, single batch across harness
   };
   const panelText = (row: any) => dom.textOf(dom.findAll(row, n => n.className === 'hook-run')[0] ?? '');
 
-  await t.test('item 1 & 3: hookRun carries remember, remembered panel ends with Forget link (Forget this result), plugin keeps Close result cross', async () => {
+  await t.test('item 1 & 3: hookRun carries remember, both panels use unified Clear link (Clear this result), and only remembered runs call hookForget', async () => {
     const pluginRow = drawRow(claudeRef, false);
     await clickRun(pluginRow);
     const pluginClose = dom.findAll(pluginRow, n => n.id?.endsWith('-close'))[0];
-    assert.deepEqual([runCalls.at(-1), pluginClose.getAttribute('aria-label'), pluginClose.getAttribute('title')], [false, 'Close result', 'Close result']);
+    assert.deepEqual([runCalls.at(-1), dom.textOf(pluginClose), pluginClose.getAttribute('aria-label'), pluginClose.getAttribute('title'), pluginClose.className.includes('band-dismiss')],
+      [false, 'Clear', 'Clear this result', 'Clear this result', false]);
     pluginClose.onclick();
     assert.equal(forgetCalls.length, 0);
 
@@ -1565,7 +1573,7 @@ test('Kept results in hooksourceview: remember flag, single batch across harness
     const insClose = dom.findAll(insRow, n => n.id?.endsWith('-close'))[0];
     assert.deepEqual([runCalls.at(-1), dom.textOf(dom.findAll(insRow, n => 'data-hook-run' in (n.attrs ?? {}))[0]),
       dom.textOf(insClose), insClose.getAttribute('aria-label'), insClose.getAttribute('title')],
-      [true, 'Collect again', 'Forget', 'Forget this result', 'Forget this result']);
+      [true, 'Collect again', 'Clear', 'Clear this result', 'Clear this result']);
     insClose.onclick();
     assert.deepEqual([forgetCalls.length, dom.textOf(dom.findAll(insRow, n => 'data-hook-run' in (n.attrs ?? {}))[0])], [1, 'See what it adds']);
   });

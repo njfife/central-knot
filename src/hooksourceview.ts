@@ -3,10 +3,10 @@
 // (below), called by instructionspage.ts sessionStripView (Instructions and a tool's Instructions tab, opting into kept results) and pluginpage.ts
 // (sessionHookStrip and partList from hookGroup, visit-only). Reads source over hook:source (hooksource.ts), runs/stops on click over hook:run / hook:stop
 // (hookrun.ts), and reads/forgets kept results over hook:last / hook:forget (hookrunstore.ts) once per visit or Refresh before strips draw, wording results through sessionhooks.ts hookRunWords, updating in place so open editors keep their caret.
-// Nothing starts a run on draw; ids hash the row key and declaration fingerprint; Forget (Close result on a plugin's page) and Escape close the result block, delete any kept result (on remembered rows) and refocus
+// Nothing starts a run on draw; ids hash the row key and declaration fingerprint; Clear and Escape close the result block, delete any kept result (on remembered rows) and refocus
 // its button; long kept results fold to 6 lines + Show all on a return; leaving the page or a same-home Refresh keeps in-flight runs and kept results (restoring any earlier kept result over a stopped/refused run), while a home switch clears all state.
 import { rerender, shownPath, state } from './app.ts';
-import { button, closeButton, h, icon, pathText } from './dom.ts';
+import { button, h, icon, pathText } from './dom.ts';
 import { pagePlatform } from './machine.ts';
 import { addsText, isTextEvent } from './pluginoutcomes.ts';
 import { takesPlugins } from './presence.ts';
@@ -219,9 +219,7 @@ export function hookSourceControls(ref: HookSourceRef, id: string, remember = fa
     return h('div.hook-run', { id: runPanelId, role: 'region', 'aria-label': 'Hook run result', onkeydown: onRunEscape },
       h('div.hook-run-head', {},
         h('span.hook-run-says', {}, view.sentence, view.meta ? [' ', h('span.hook-run-meta', { title: view.metaTitle }, view.meta)] : null),
-        remember
-          ? rowLink('Forget', `${base}-close`, closeRun, { 'aria-label': 'Forget this result', title: 'Forget this result' })
-          : closeButton(closeRun, { id: `${base}-close`, label: 'Close result' })),
+        rowLink('Clear', `${base}-close`, closeRun, { 'aria-label': 'Clear this result', title: 'Clear this result' })),
       ...view.notes.map(note => h('p.hook-run-note', {}, note)),
       addedText !== undefined ? textPre(`${base}-added`, 'Text the hook would add', addedText) : null,
       longKept ? h('div.hook-run-fold', {}, foldBtn(`${base}-more`, 'Show all', `${base}-added`, entry.openAdded, flip('openAdded', `${base}-more`))) : null,

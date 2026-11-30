@@ -194,7 +194,7 @@ ul { list-style: none; }
 .home-row:disabled { opacity: 0.5; }
 .home-label { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
 .home-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-sub { font-size: 11px; color: var(--ink-faint); }
+.home-sub { font-size: 11px; color: var(--ink-soft); }
 
 /*
  * The sidebar's end, at the bottom left: the update control (updateview.ts sidebarEnd), a row like the pages' rows. Quiet while
@@ -207,7 +207,7 @@ ul { list-style: none; }
 .update-control { height: 32px; font-size: 13px; cursor: pointer; }
 .update-control:disabled { cursor: default; }
 .update-glyph { position: relative; width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
-.update-control[data-look="off"] { color: var(--ink-faint); }
+.update-control[data-look="off"] { color: var(--ink-soft); }
 .update-control[data-look="working"] { color: var(--ink); }
 .update-control[data-look="available"], .update-control[data-look="ready"] { background: var(--accent); color: #fff; font-weight: 600; box-shadow: var(--lift); }
 .update-control[data-look="available"]:hover, .update-control[data-look="ready"]:hover:not(:disabled) { background: var(--accent-hover); color: #fff; }
@@ -1493,8 +1493,8 @@ span.ins-confirm { margin-top: 0; }
   display: flex; flex-direction: column; gap: 10px; }
 .sessions-content > * { flex: none; }
 .sessions-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 32px; }
-.sessions-keep { display: inline-flex; align-items: center; gap: 4px; }
-.sessions-collecting { font-size: 12.5px; color: var(--ink-soft); }
+.sessions-keep { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.sessions-collecting { margin-left: auto; font-size: 12.5px; color: var(--ink-soft); }
 .sessions-result { display: flex; align-items: flex-start; gap: 6px; margin: 0; max-width: var(--measure); font-size: 12.5px; line-height: 1.5; color: var(--danger); }
 .sessions-result > svg { flex: none; margin-top: 2px; }
 .sessions-sep { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 0; overflow-x: clip; }
@@ -1566,13 +1566,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugins-page { --market-list-width: 236px; --market-gutter: 24px; }
 .market-layout { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: var(--market-list-width) minmax(0, 1fr); }
 .market-list { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; padding: 14px 10px; border-right: 1px solid var(--line); }
-.market-list-title { margin: 0 6px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
+.market-list-title { margin: 0 6px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); }
 .market-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .market-item { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
 .market-item:hover { background: var(--hover); }
 .market-item.selected { background: var(--selected-row); }
 .market-item-name { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.market-item-meta { font-size: 11.5px; color: var(--ink-faint); }
+.market-item-meta { font-size: 11.5px; color: var(--ink-soft); }
+.market-item.selected .market-item-meta { color: var(--ink); }
 /* On About, the facts the title line already says show only where that line is hidden (narrow). */
 .market-fact-narrow { display: none; }
 /* A bundled build's marketplace: its picture before its name, and under About the plugins the build doesn't carry. */
@@ -1609,7 +1610,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .market-empty-add .market-add { width: 360px; max-width: 100%; text-align: left; }
 /* Suggested marketplaces: under the list (and under the add box on the empty page), each a name, whose default it is, Add and a way to say no. */
 .market-suggested { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding: 10px 0 0; border-top: 1px solid var(--line); }
-.market-suggested-title { margin: 0 6px 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
+.market-suggested-title { margin: 0 6px 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); }
 .market-suggestion { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; }
 .market-suggestion-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 /* A name wraps in the list's narrow column rather than being cut short; in the strip and on the empty page it has the room. */
@@ -2145,7 +2146,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A plugin run made from this strip, said under it (pluginspage.ts runBand): the band's look without its own frame inside the strip's. */
 .session-strip > .plugin-run { padding: 6px 0 0; border: 0; border-top: 1px solid var(--line); background: none; }
 .plugin-hook-as { margin-left: auto; }
-.session-run-warn { font-size: 12px; color: var(--ink); font-weight: 500; }
+.session-run-warn { font-size: 12px; color: var(--ink-soft); font-weight: 400; }
 .session-cant-run { color: var(--ink); font-weight: 500; }
 .session-groups { display: flex; flex-direction: column; gap: 8px; }
 .session-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -2177,8 +2178,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .hook-source, .hook-run { grid-column: 1 / -1; min-width: 0; margin: 4px 0 6px; display: flex; flex-direction: column; gap: 6px; }
 .hook-run { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--hover); }
 .hook-run-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--ink); }
-.hook-run-head .band-dismiss { color: var(--ink-soft); }
-.hook-run-head .band-dismiss:hover { background: var(--press); color: var(--ink); }
 .hook-run-says { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; overflow-wrap: anywhere; }
 .hook-run-meta { color: var(--ink-soft); }
 .hook-run-note { margin: 0; font-size: 12px; color: var(--ink-soft); }
@@ -2225,7 +2224,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ins-part-says.tone-warning { display: flex; align-items: flex-start; gap: 4px; color: var(--warning); }
 .ins-part-says > svg { flex: none; margin-top: 3px; }
 .ins-part-says > span { min-width: 0; }
-.ins-part-line > .btn { margin-left: auto; }
+.ins-part-actions { margin-left: auto; display: inline-flex; align-items: baseline; gap: 10px; flex: none; white-space: nowrap; }
+.ins-part-actions > .btn.link { height: auto; padding: 0; }
+.ins-part-actions > .btn.link:focus-visible { outline-offset: 2px; border-radius: 3px; }
 .ins-parts-group { display: flex; flex-direction: column; gap: 6px; }
 .ins-parts-sub { margin: 2px 0 0; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
 .ins-part-end { display: flex; justify-content: flex-end; }
@@ -2587,6 +2588,11 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* Its Instructions tab: the info box with "Every tool's file" beside its line, then the same card as on Instructions. */
 .ins-about-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; }
 .ins-about-line > .btn { height: 26px; margin-left: auto; }
+.ins-jump-strip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; min-height: 26px; font-size: 12px; }
+.ins-jump-strip > .btn.link { height: auto; padding: 2px 0; color: var(--ink-soft); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in oklab, currentColor 45%, transparent); }
+.ins-jump-strip > .btn.link:hover, .ins-jump-strip > .btn.link:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
+.ins-jump-strip > .btn.link:focus-visible { outline-offset: 2px; border-radius: 3px; }
+.ins-head .tool-title:focus-visible { outline-offset: 2px; border-radius: 3px; }
 .ins-go-base:hover:not(:disabled) { text-decoration: none; }
 .ins-go-base:hover:not(:disabled) .ins-go-label { text-decoration: underline; }
 .ins-go-wait { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid color-mix(in oklab, var(--warning, #d29922) 60%, transparent); border-radius: 999px; font-size: 11.5px; line-height: 18px; color: var(--warning); }
@@ -2619,7 +2625,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-cards[data-count="1"], .harness-cards[data-count="2"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 560px)); }
 .ov-section-after > .text-action { padding-left: 0; margin-left: 0; }
 
-/* Git repo: the Managed set kept in a git repo, with Pull and Push. */
+/* Git repo: Library items and base instructions kept in a git repo, with Pull and Push. */
 /* The state line wraps to a second row rather than clip; each part stays whole. */
 .repo-state-wrap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; }
 .repo-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; min-width: 0; font-weight: 500; }
@@ -2721,7 +2727,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .repo-layout { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 12px; line-height: 18px; }
 .repo-layout dt { color: var(--ink); }
 .repo-layout dd { margin: 0; color: var(--ink-soft); }
-.repo-start .empty-aside { max-width: 72ch; margin: 0; padding: 0; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
+.repo-fold-body .empty-aside { max-width: 72ch; margin: 0; padding: 0; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 @container (max-width: 300px) { .repo-layout { grid-template-columns: minmax(0, 1fr); } .repo-layout dd { margin-bottom: 4px; } }
 
 /* ---------- A plugin's items in the Library (matrix.ts pluginCell) ---------- */
