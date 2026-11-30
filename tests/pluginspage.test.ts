@@ -582,7 +582,8 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
     assert.match(notesSwitch.attrs.title ?? '', /No tool reads these files by itself/);
     const notesClaude = findById(page(), 'pcell-0-only-notes-claude-cli')!;
     assert.equal(notesClaude.tag, 'span', 'uninstalled instructions-only cell stays non-interactive quiet span');
-    assert.equal(notesClaude.attrs['data-state'], 'absent');
+    assert.equal(notesClaude.attrs['data-state'], 'cannot');
+    assert.equal(textOf(notesClaude), '–');
     assert.match(notesClaude.attrs.title ?? '', /No tool reads these files by itself/);
     const notesPi = findById(page(), 'pcell-0-only-notes-pi-cli')!;
     assert.equal(notesPi.tag, 'span', 'cannot cell stays quiet non-interactive span');
@@ -787,5 +788,230 @@ test('A tool’s box clicked on the list: its result sits after the row’s part
     delete api.turnPlugin;
     delete api.plugins;
     delete api.refresh;
+  }
+});
+
+test('Marketplace outdated cell renders check glyph while inline Update button carries warning refresh-cw icon and runs Update without opening row', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli'];
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'issue-tracker', version: '2.0.0', description: 'Issues.', folder: 'plugins/issue-tracker' }],
+    states: { 'issue-tracker': { 'claude-cli': { state: 'installed', version: '1.9.0', path: '/tmp/c' } } },
+  };
+  const view = makeView([entry], tools);
+  const updated: unknown[][] = [];
+  api.updatePlugin = async (...args: unknown[]) => {
+    updated.push(args);
+    return { reports: [{ tool: 'claude-cli', outcome: 'updated', version: '2.0.0', message: 'Updated.', runs: [], changed: true }] };
+  };
+  api.plugins = async () => view;
+  api.refresh = async () => state.home;
+  try {
+    const page = setup(view);
+    const cell = findById(page(), 'pcell-0-issue-tracker-claude-cli')!;
+    assert.equal(cell.attrs['data-state'], 'outdated');
+    assert.equal(cell.attrs['aria-checked'], 'true');
+    assert.ok(cell.className.split(/\s+/).includes('cell-synced'), 'outdated grid cell uses normal checked cell-synced look');
+    assert.equal(cell.className.split(/\s+/).includes('cell-differs'), false, 'outdated grid cell does not use orange cell-differs');
+    const cellSvg = findNode(cell, n => n.className.includes('icon')) as (FakeNode & { innerHTML?: string }) | undefined;
+    assert.ok(cellSvg && !String(cellSvg.innerHTML ?? '').includes('M21 12a9'), 'outdated grid cell renders check glyph, not refresh-cw');
+
+    const updateBtn = findById(page(), 'pupdate-0-issue-tracker')!;
+    assert.ok(updateBtn.className.split(/\s+/).includes('plugin-row-update-btn'), 'marketplace row Update button carries warning icon class');
+    const updSvg = findNode(updateBtn, n => n.className.includes('icon')) as (FakeNode & { innerHTML?: string }) | undefined;
+    assert.ok(updSvg && String(updSvg.innerHTML ?? '').includes('refresh-cw') || String(updSvg?.innerHTML ?? '').includes('M3 12a9'), 'marketplace row Update button contains refresh-cw icon');
+    let stopped = false;
+    updateBtn.onclick!({ stopPropagation() { stopped = true; } });
+    await flush();
+    assert.equal(stopped, true, 'clicking Update button stops row navigation');
+    assert.equal(market.nav.plugin, undefined, 'clicking Update does not open plugin page');
+    assert.equal(updated.length, 1, 'clicking Update runs updatePlugin');
+
+    // Detail item updateButton({ row: true }) without icon opt-in stays iconless.
+    const { updateButton } = await import('../src/pluginparts.ts');
+    const detailBtn = updateButton([{ source: '/markets/team', marketName: 'team', plugin: 'issue-tracker', tool: 'claude-cli', action: 'update' }], 'test-detail-upd', { row: true }) as unknown as FakeNode;
+    assert.equal(findNode(detailBtn, n => n.className.includes('icon')), undefined, 'detail item row Update button keeps no icon');
+  } finally {
+    setRenderer(() => {});
+    delete api.updatePlugin; delete api.plugins; delete api.refresh;
+  }
+});
+
+test('Instructions-only rows render uniform cannot dashes across all 6 available tools, feed the isolated legend, and keep installed On / kept-off copies actionable on the grid', async () => {
+  const allSix: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const notesOnly: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'style-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/style-notes', onlyInstructions: true },
+      { name: 'installed-notes', version: '1.0.0', description: 'Installed notes.', folder: 'plugins/installed-notes', onlyInstructions: true },
+    ],
+    states: {
+      'style-notes': {},
+      'installed-notes': {
+        'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c1' },
+        'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c2', off: true },
+      },
+    },
+  };
+  const turns: unknown[][] = [];
+  api.turnPlugin = async (...args: unknown[]) => { turns.push(args); return { done: [], before: null, back: [] }; };
+  api.plugins = async () => makeView([notesOnly], allSix);
+  api.refresh = async () => state.home;
+  try {
+    // 1. All 6 tools with all native CLIs available -> uniform cannot dash across ALL 6 tools!
+    const page6 = setup(makeView([notesOnly], allSix));
+    for (const tool of allSix) {
+      const cell = findById(page6(), `pcell-0-style-notes-${tool}`)!;
+      assert.equal(cell.tag, 'span', `${tool} cell is quiet span`);
+      assert.equal(cell.attrs['data-state'], 'cannot', `${tool} cell renders as cannot`);
+      assert.equal(textOf(cell), '–', `${tool} cell renders cannot dash`);
+      if (['claude-cli', 'copilot-cli', 'codex-cli'].includes(tool)) {
+        assert.match(cell.attrs.title ?? '', /No tool reads these files by itself/, `${tool} tooltip carries instructions reason`);
+      }
+    }
+
+    // 2. Installed On and kept-off copies on instructions-only plugin stay actionable on the grid, while uninstalled Codex is a cannot dash.
+    const claudeOn = findById(page6(), 'pcell-0-installed-notes-claude-cli')!;
+    const copilotKeptOff = findById(page6(), 'pcell-0-installed-notes-copilot-cli')!;
+    const codexDash = findById(page6(), 'pcell-0-installed-notes-codex-cli')!;
+    assert.equal(claudeOn.tag, 'button');
+    assert.equal(claudeOn.attrs['aria-checked'], 'true');
+    assert.equal(copilotKeptOff.tag, 'button', 'kept-off copy on instructions-only plugin stays actionable on marketplace grid');
+    assert.equal(copilotKeptOff.attrs['data-state'], 'kept-off');
+    assert.equal(copilotKeptOff.attrs['aria-checked'], 'false');
+    assert.equal(codexDash.attrs['data-state'], 'cannot');
+    copilotKeptOff.onclick!({ stopPropagation() {} });
+    await flush();
+    assert.deepEqual(turns.at(-1)?.slice(0, 4), ['/markets/team', 'installed-notes', 'let-in', 'copilot-cli']);
+
+    // 3. Isolated legend check: native-only tools with ONLY one uninstalled instructions-only plugin still shows "Can’t go there" legend item!
+    const isolated: MarketplaceView = {
+      source: '/markets/iso', origins: ['central-knot'], name: 'iso', kind: 'folder', sourceLabel: 'Folder: iso',
+      plugins: [{ name: 'style-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/style-notes', onlyInstructions: true }],
+      states: { 'style-notes': {} },
+    };
+    const pageIso = setup(makeView([isolated], ['claude-cli', 'copilot-cli', 'codex-cli']));
+    const legendNode = findNode(pageIso(), el => el.className.includes('plugin-legend'));
+    assert.ok(legendNode && textOf(legendNode).includes('Can’t go there'), 'isolated instructions-only marketplace still shows Can’t go there in legend');
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin; delete api.plugins; delete api.refresh;
+  }
+});
+
+test('Pre-open Parts count derives exact total from local parseCatalog (instructions, hooks, LSP, bin), stays bare when hooksUnread/empty/remote, and aligns tooltip', async () => {
+  const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises');
+  const { dirname, join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { parseCatalog } = await import('../src/plugins.ts');
+  const root = await mkdtemp(join(tmpdir(), 'ck-parts-count-'));
+  const put = async (rel: string, content: string) => { const full = join(root, rel); await mkdir(dirname(full), { recursive: true }); await writeFile(full, content); };
+  try {
+    await put('.claude-plugin/marketplace.json', JSON.stringify({
+      name: 'local-team',
+      plugins: [
+        { name: 'audit-kit', source: './plugins/audit-kit', version: '1.0.0', description: 'Audit.' },
+        { name: 'style-notes', source: './plugins/style-notes', version: '1.0.0', description: 'Style.' },
+        { name: 'broken-hooks', source: './plugins/broken-hooks', version: '1.0.0', description: 'Broken.' },
+        { name: 'truly-empty', source: './plugins/truly-empty', version: '1.0.0', description: 'Empty.' },
+        { name: 'remote-kit', source: { source: 'github', repo: 'example/remote-kit' }, description: 'Remote.' },
+      ],
+    }));
+    await put('plugins/audit-kit/skills/lint/SKILL.md', '---\nname: lint\ndescription: Lint.\n---\nLint\n');
+    await put('plugins/audit-kit/hooks/hooks.json', JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo 1' }] }], PreToolUse: [{ hooks: [{ type: 'command', command: 'echo 2' }] }] } }));
+    await put('plugins/audit-kit/.lsp.json', JSON.stringify({ lspServers: { ts: { command: 'ts-ls' } } }));
+    await put('plugins/style-notes/CLAUDE.md', '# Style\n');
+    await put('plugins/broken-hooks/hooks/hooks.json', '{not valid json');
+    await mkdir(join(root, 'plugins/truly-empty'), { recursive: true });
+
+    const catalog = await parseCatalog(root, root, 'folder');
+    const byName = (name: string) => catalog.plugins.find(p => p.name === name)!;
+    assert.equal((byName('audit-kit') as { partCount?: number }).partCount, 4, 'audit-kit counts 1 skill + 2 hooks + 1 LSP = 4');
+    assert.equal((byName('style-notes') as { partCount?: number }).partCount, 1, 'style-notes counts 1 instruction file');
+    assert.equal((byName('broken-hooks') as { partCount?: number }).partCount, undefined, 'broken-hooks omits count when hooksUnread');
+    assert.equal((byName('truly-empty') as { partCount?: number }).partCount, undefined, 'truly-empty omits zero count pre-open');
+    assert.equal((byName('remote-kit') as { partCount?: number }).partCount, undefined, 'remote-kit omits count pre-open');
+
+    const entry: MarketplaceView = {
+      source: root, origins: ['central-knot'], name: catalog.name, kind: 'folder', sourceLabel: 'Folder: local-team',
+      plugins: catalog.plugins.map(({ entry: _e, remote: _r, ...p }) => p),
+      states: {},
+    };
+    const page = setup(makeView([entry], ['claude-cli']));
+    assert.equal(textOf(findById(page(), 'pparts-0-audit-kit')), '4 parts');
+    assert.equal(findById(page(), 'pparts-0-audit-kit')?.attrs.title, 'Show 4 parts');
+    assert.equal(textOf(findById(page(), 'pparts-0-style-notes')), '1 part');
+    assert.equal(findById(page(), 'pparts-0-style-notes')?.attrs.title, 'Show 1 part');
+    assert.equal(textOf(findById(page(), 'pparts-0-broken-hooks')), 'Parts');
+    assert.equal(textOf(findById(page(), 'pparts-0-remote-kit')), 'Parts');
+  } finally {
+    setRenderer(() => {});
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Plugins header refusal lead names exact failed tool(s) for a single plugin (report, pre-report stop, mixed success+failure) while keeping batch/unresolved/same-name fallbacks', async () => {
+  const { pluginsResult } = await import('../src/pluginspage.ts');
+  const { turnPlugin } = await import('../src/pluginstate.ts');
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+  const entryA: MarketplaceView = {
+    source: '/markets/a', origins: ['central-knot'], name: 'alpha', kind: 'folder', sourceLabel: 'Folder: alpha',
+    plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }, { name: 'other-kit', version: '1.0.0', description: 'Other.', folder: 'plugins/other-kit' }],
+    states: { 'audit-kit': {}, 'other-kit': {} },
+  };
+  const entryB: MarketplaceView = {
+    source: '/markets/b', origins: ['central-knot'], name: 'beta', kind: 'folder', sourceLabel: 'Folder: beta',
+    plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit B.', folder: 'plugins/audit-kit' }],
+    states: { 'audit-kit': {} },
+  };
+  const resultText = () => {
+    const nodes = pluginsResult() as unknown as FakeNode[];
+    const span = findNode({ tag: 'div', className: '', attrs: {}, children: nodes } as FakeNode, el => el.className.split(/\s+/).includes('toolbar-result-text'));
+    return { text: span ? textOf(span) : '', title: span?.attrs.title ?? '' };
+  };
+  try {
+    // 1. Single plugin failed report in Pi alongside success in Claude Code -> names Pi cleanly.
+    setup(makeView([entryA], tools));
+    market.lastRun = {
+      done: [
+        { source: '/markets/a', marketName: 'alpha', plugin: 'audit-kit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true } },
+        { source: '/markets/a', marketName: 'alpha', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'failed', message: 'Clash in Pi.', runs: [] } },
+      ],
+      undo: false, home: '/tmp/h', place: 'plugins',
+    };
+    const r1 = resultText();
+    assert.match(r1.text, /^audit-kit didn’t go through in Pi\. /);
+    assert.match(r1.title, /^audit-kit didn’t go through in Pi\. /);
+
+    // 2. Single plugin pre-report Pi refusal via queued turnPlugin -> names Pi cleanly both live and persisted!
+    const viewA = makeView([entryA], tools);
+    setup(viewA);
+    api.turnPlugin = async () => ({ stopped: 'audit-kit already exists in Pi.', done: [] });
+    api.plugins = async () => viewA;
+    api.refresh = async () => state.home;
+    turnPlugin(entryA, 'audit-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'lint', name: 'lint' });
+    for (let i = 0; i < 40 && !market.lastRun?.stop; i++) await flush();
+    const r2 = resultText();
+    assert.equal(r2.text, 'audit-kit didn’t go through in Pi. ');
+    assert.equal(r2.title, 'audit-kit didn’t go through in Pi. ');
+
+    // 3. Unresolved stop with no tool provenance -> falls back to "1 of 1 didn’t go through in every tool: audit-kit."
+    setup(viewA);
+    market.lastRun = { done: [], undo: false, home: '/tmp/h', place: 'plugins', stop: { source: '/markets/a', plugin: 'audit-kit', ok: false, text: 'Home changed.', short: 'Home changed.' } };
+    assert.equal(resultText().text, '1 of 1 didn’t go through in every tool: audit-kit. ');
+
+    // 4. Unrelated same-name listings from two marketplaces in one run -> keeps batch "1 of 2" wording!
+    setup(makeView([entryA, entryB], tools));
+    market.lastRun = {
+      done: [
+        { source: '/markets/a', marketName: 'alpha', plugin: 'audit-kit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true } },
+        { source: '/markets/b', marketName: 'beta', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'failed', message: 'Failed.', runs: [] } },
+      ],
+      undo: false, home: '/tmp/h', place: 'plugins',
+    };
+    assert.match(resultText().text, /^1 of 2 didn’t go through in every tool: audit-kit \(beta\)\. /);
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin; delete api.plugins; delete api.refresh;
   }
 });

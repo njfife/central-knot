@@ -639,7 +639,7 @@ test('Pre-install unified groups offer 1-click placement across skills (root & r
     const skillHeads = findAll(groupByTitle('Skills'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
     const agentHeads = findAll(groupByTitle('Agents'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
     const mcpHeads = findAll(groupByTitle('MCP servers'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
-    assert.deepEqual(skillHeads, ['Copilot CLI', 'Pi', 'OpenCode', 'Antigravity']);
+    assert.deepEqual(skillHeads, ['Claude Code', 'Copilot CLI', 'Pi', 'OpenCode', 'Antigravity']);
     assert.deepEqual(agentHeads, ['Pi', 'OpenCode'], 'Agents omits Antigravity column');
     assert.match(textOf(groupByTitle('Agents')), /Antigravity takes no agents\./);
     assert.deepEqual(mcpHeads, ['Pi', 'OpenCode', 'Antigravity']);
@@ -677,8 +677,8 @@ test('Pre-install gates suppress placement for unreadable/left-out/duplicate/SSE
       tools,
       unread: ['antigravity-cli'],
       items: [
-        // Direct own copy in Pi (found-only, not in library), anotherWay in OpenCode
-        { key: 'own-skill', name: 'own-skill', copies: { 'pi-cli': { hash: 'h1' } }, paths: { 'pi-cli': '/tmp/h/.pi/agent/skills/own-skill' }, cannot: {}, anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' }, readsFrom: { 'opencode-cli': 'claude-cli' } },
+        // Direct own copy in Claude Code & Pi (found-only, not in library), anotherWay in OpenCode
+        { key: 'own-skill', name: 'own-skill', copies: { 'claude-cli': { hash: 'hc' }, 'pi-cli': { hash: 'h1' } }, paths: { 'claude-cli': '/tmp/h/.claude/skills/own-skill', 'pi-cli': '/tmp/h/.pi/agent/skills/own-skill' }, cannot: {}, anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' }, readsFrom: { 'opencode-cli': 'claude-cli' } },
         // Switched off in Pi, user-owned Library item
         { key: 'user-lib', name: 'user-lib', copies: {}, paths: {}, cannot: {}, switchedOff: ['pi-cli'] },
       ],
@@ -736,10 +736,11 @@ test('Pre-install gates suppress placement for unreadable/left-out/duplicate/SSE
 
   const ownRow = findNode(page, n => n.attrs['data-key'] === 'skill:own-skill')!;
   assert.ok(ownRow, 'own-skill row has data-key');
-  const ownCells = findAll(ownRow, n => n.className.split(/\s+/).includes('skill-switch'));
-  assert.equal(textOf(ownCells[0]), 'Its own copy', 'Pi direct own copy shows quiet state');
-  assert.equal(textOf(ownCells[1]), 'Via Claude Code', 'OpenCode readsFrom shows Via Claude Code');
-  assert.equal(textOf(ownCells[2]), '–', 'Antigravity kind-level unread does not offer a switch');
+  const ownCell = (tool: HarnessId) => findAll(ownRow, n => n.className.split(/\s+/).includes('skill-switch') && n.attrs['data-tool'] === tool)[0];
+  assert.equal(textOf(ownCell('claude-cli')), 'Its own copy', 'Claude Code direct own copy shows quiet state');
+  assert.equal(textOf(ownCell('pi-cli')), 'Its own copy', 'Pi direct own copy shows quiet state');
+  assert.equal(textOf(ownCell('opencode-cli')), 'Via Claude Code', 'OpenCode readsFrom shows Via Claude Code');
+  assert.equal(textOf(ownCell('antigravity-cli')), '–', 'Antigravity kind-level unread does not offer a switch');
 
   // Non-offered detail suppresses placement even for otherwise clean skills.
   market.details.set('/markets/team\u0000edge-kit', { reading: false, value: { ...detail, offered: false, skills: [{ name: 'ok', description: 'Ok.', text: '# Ok', path: 'skills/ok' }], offeredItems: undefined } });
@@ -914,9 +915,9 @@ test('Plugin page handles constructor skill key in empty Library, surfaces front
   assert.equal(findById(ctorPage, 'pitem-0-ctor-kit-opencode-cli-skill-plain-md'), undefined, 'frontmatter-less skill has no OpenCode switch');
   assert.equal(findById(ctorPage, 'pitem-0-ctor-kit-antigravity-cli-skill-plain-md')?.attrs['aria-checked'], 'false', 'frontmatter-less skill keeps Antigravity Off switch');
   const plainRow = findNode(ctorPage, el => el.attrs['data-key'] === 'skill:plain-md')!;
-  const plainCells = findAll(plainRow, el => el.className.split(/\s+/).includes('skill-switch'));
-  assert.match(plainCells[0]?.attrs.title ?? '', /YAML frontmatter/);
-  assert.match(plainCells[1]?.attrs.title ?? '', /YAML frontmatter/);
+  const plainCell = (tool: HarnessId) => findAll(plainRow, el => el.className.split(/\s+/).includes('skill-switch') && el.attrs['data-tool'] === tool)[0];
+  assert.match(plainCell('pi-cli')?.attrs.title ?? '', /YAML frontmatter/);
+  assert.match(plainCell('opencode-cli')?.attrs.title ?? '', /YAML frontmatter/);
 
   // 2. Positive eligibility: offered: true with offeredItems: undefined suppresses speculative pre-install switches.
   market.details.set('/markets/team\u0000ctor-kit', { reading: false, value: { ...ctorDetail, offeredItems: undefined } });
@@ -1033,4 +1034,329 @@ test('Update on a home with no Pi, OpenCode or Antigravity: an item placed alone
   placed.switches!.trio!.entry!.alone = { 'copilot-cli': ['skill:draft'] };
   assert.deepEqual(updateOps(base, placed, placed.plugins[0]!).map(op => [op.tool, op.action]), [['copilot-cli', 'update-items']]);
   assert.deepEqual(updateOps(base, withSwitches(base, entry, { on: false, except: [...tools] }), entry.plugins[0]!), []);
+});
+
+test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Codex; Agents: Codex only; MCP: none), obeys 4-tier precedence, bypasses installOnly, and routes globally-Off owned rows via checked onOnly', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const turns: unknown[][] = [];
+  const appliedSkills: unknown[][] = [];
+  api.turnPlugin = async (...args: unknown[]) => { turns.push(args); return { done: [], before: null, back: [] }; };
+  api.applySkills = async (...args: unknown[]) => { appliedSkills.push(args); return { results: [], notices: [], made: [], reloads: [] }; };
+  api.plugins = async () => null;
+  api.look = async () => state.home;
+  api.refresh = async () => state.home;
+  api.history = async () => ({ events: [] });
+
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team', fetchedAt: '2026-11-30T00:00:00Z',
+    plugins: [{ name: 'release-helper', version: '0.4.1', description: 'Release.', folder: 'plugins/release-helper' }],
+    states: { 'release-helper': {} },
+  };
+  const detail: PluginDetail = {
+    skills: [{ name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' }],
+    commands: [],
+    agents: [{ name: 'release-reviewer', description: 'Reviews.', text: '# Review', path: 'agents/release-reviewer.md' }],
+    instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [{ name: 'tracker', runs: 'npx tracker', transport: 'stdio', entry: '{"command":"npx"}' }],
+    mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    offeredItems: [
+      { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
+      { kind: 'agent', path: 'agents/release-reviewer.md', key: 'release-reviewer', name: 'release-reviewer' },
+      { kind: 'mcp', path: 'mcp/tracker', key: 'tracker', name: 'tracker' },
+    ],
+  };
+  market.details.set('/markets/team\u0000release-helper', { reading: false, value: detail });
+  setRenderer(() => {});
+  try {
+    // 1. All 6 uninstalled tools: Skills has all 6 in order, Agents has Codex + Pi + OpenCode, MCP has Pi + OpenCode + Antigravity.
+    // Missing CLI binaries (installOnly) must NOT block standalone placement in Copilot CLI or Codex!
+    const noCliBase = { ...baseView(tools, entry), clis: { 'claude-cli': true, 'copilot-cli': false, 'codex-cli': false, 'pi-cli': true, 'opencode-cli': true, 'antigravity-cli': true } };
+    const noCliSw = withSwitches(noCliBase, entry);
+    const page1 = renderPage({ ...noCliBase, marketplaces: [noCliSw] }, noCliSw);
+    const groups = findAll(page1, n => n.className.split(/\s+/).includes('plugin-group'));
+    const heads = (prefix: string) => findAll(groups.find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith(prefix))!, n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
+    assert.deepEqual(heads('Skills'), ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity']);
+    assert.deepEqual(heads('Agents'), ['Codex', 'Pi', 'OpenCode']);
+    assert.deepEqual(heads('MCP servers'), ['Pi', 'OpenCode', 'Antigravity']);
+
+    const copSkill = findById(page1, 'pitem-0-release-helper-copilot-cli-skill-release-notes');
+    const codSkill = findById(page1, 'pitem-0-release-helper-codex-cli-skill-release-notes');
+    const codAgent = findById(page1, 'pitem-0-release-helper-codex-cli-agent-release-reviewer');
+    assert.ok(copSkill && codSkill && codAgent, 'Copilot CLI skill and Codex skill/agent offer standalone switches even when CLI is missing');
+    copSkill.click();
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.deepEqual(turns.at(-1), ['/markets/team', 'release-helper', 'let-in', 'copilot-cli', '/tmp/h', { kind: 'skill', key: 'release-notes' }]);
+    codAgent.click();
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.deepEqual(turns.at(-1), ['/markets/team', 'release-helper', 'let-in', 'codex-cli', '/tmp/h', { kind: 'agent', key: 'release-reviewer' }]);
+
+    // 2. Tier 1 wins even with stale `alone` marks: installed Claude Code keeps group info (no column); installed Copilot/Codex skills keep pskill-*; installed Codex agents get NO switch.
+    const installedEntry: MarketplaceView = {
+      ...entry,
+      states: {
+        'release-helper': {
+          'claude-cli': { state: 'installed', version: '0.4.1', path: '/tmp/cl' },
+          'copilot-cli': { state: 'installed', version: '0.4.1', path: '/tmp/cp', off: true, skills: ['release-notes'] },
+          'codex-cli': { state: 'installed', version: '0.4.1', path: '/tmp/cx', skills: ['release-notes'] },
+        },
+      },
+    };
+    const instBase = baseView(tools, installedEntry);
+    const instSw = withSwitches(instBase, installedEntry, { on: true, except: [] });
+    instSw.switches!['release-helper']!.entry!.alone = { 'claude-cli': ['skill:release-notes'], 'copilot-cli': ['skill:release-notes'], 'codex-cli': ['skill:release-notes', 'agent:release-reviewer'] };
+    const page2 = renderPage({ ...instBase, marketplaces: [instSw] }, instSw);
+    assert.equal(findById(page2, 'pitem-0-release-helper-claude-cli-skill-release-notes'), undefined, 'installed Claude Code never gets standalone switch');
+    assert.equal(findById(page2, 'pitem-0-release-helper-copilot-cli-skill-release-notes'), undefined, 'kept-off Copilot CLI never gets standalone switch');
+    assert.ok(findById(page2, 'pskill-0-release-helper-release-notes-copilot-cli'), 'kept-off Copilot CLI retains locked pskill-*');
+    assert.ok(findById(page2, 'pskill-0-release-helper-release-notes-codex-cli'), 'installed Codex retains pskill-*');
+    assert.equal(findById(page2, 'pitem-0-release-helper-codex-cli-agent-release-reviewer'), undefined, 'installed Codex agent never gets standalone switch even with stale alone');
+
+    // 3. Tier 2: unconfirmed whole install (not-known), conflicting marketplace (held), or unread plugin record blocks native item writes.
+    const tier2Entry: MarketplaceView = {
+      ...entry,
+      states: {
+        'release-helper': {
+          'claude-cli': { state: 'not-known', reason: 'Claude Code lists it, but its files are missing.' },
+          'copilot-cli': { state: 'held', reason: 'Copilot CLI has a different marketplace named “team”.' },
+        },
+      },
+    };
+    const t2Base = baseView(tools, tier2Entry);
+    const t2Sw = withSwitches(t2Base, tier2Entry);
+    t2Sw.switches!['release-helper']!.tools['codex-cli'] = { wanted: false, has: 'unknown', takes: true };
+    const page3 = renderPage({ ...t2Base, marketplaces: [t2Sw] }, t2Sw);
+    assert.equal(findById(page3, 'pitem-0-release-helper-claude-cli-skill-release-notes'), undefined, 'not-known blocks native standalone');
+    assert.equal(findById(page3, 'pitem-0-release-helper-copilot-cli-skill-release-notes'), undefined, 'held blocks native standalone');
+    assert.equal(findById(page3, 'pitem-0-release-helper-codex-cli-skill-release-notes'), undefined, 'unknown record blocks native standalone');
+    assert.equal(findById(page3, 'pitem-0-release-helper-codex-cli-agent-release-reviewer'), undefined, 'unknown record blocks Codex agent');
+
+    // 3b. Linked & On in Pi alone (no alone['copilot-cli']) carries pluginHolds in facts.cannot['copilot-cli']:
+    // Tier 4 still offers fresh placement via turnPlugin (not flipInHarness), while a genuine non-pluginHolds cannot still blocks.
+    const fromPlugin = { link: 'plugin:release-helper@team', label: 'plugin release-helper', removed: false };
+    const onPiSkill = { key: 'release-notes', name: 'release-notes', hash: 'h1', on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'pi-cli': 'h1' }, source: 'plug-rh', versions: [{ hash: 'h1', at: '2026-11-30T00:00:00Z' }] };
+    state.home = {
+      ...baseHome(tools),
+      readId: 4,
+      skills: {
+        tools,
+        items: [{
+          key: 'release-notes', name: 'release-notes', copies: { 'pi-cli': { hash: 'h1', text: '# Notes', mtime: 1 } }, paths: {},
+          cannot: {
+            'copilot-cli': 'Copilot CLI gets it only with the plugin release-helper, and the plugin is kept out of Copilot CLI.',
+            'codex-cli': 'Codex’s copy is held.',
+          },
+          fromSource: fromPlugin,
+          plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli'] },
+        }],
+        notices: [],
+        library: { 'release-notes': onPiSkill },
+        gate: { state: 'open' },
+      },
+    } as unknown as typeof state.home;
+    const piOnlyEntry: MarketplaceView = {
+      ...entry,
+      items: {
+        'release-helper': {
+          lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli', 'antigravity-cli'] }],
+          on: { 'pi-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
+        },
+      },
+    };
+    const piOnlyBase = baseView(tools, piOnlyEntry);
+    const piOnlySw = withSwitches(piOnlyBase, piOnlyEntry, { on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli', 'antigravity-cli'] });
+    const pagePiOnly = renderPage({ ...piOnlyBase, marketplaces: [piOnlySw] }, piOnlySw);
+    const copPlace = findById(pagePiOnly, 'pitem-0-release-helper-copilot-cli-skill-release-notes');
+    assert.ok(copPlace, 'pluginHolds cannot does not block Tier 4 fresh placement in uninstalled native tool');
+    assert.equal(copPlace.attrs['aria-checked'], 'false');
+    assert.equal(findById(pagePiOnly, 'pitem-0-release-helper-codex-cli-skill-release-notes'), undefined, 'non-pluginHolds cannot still blocks Tier 4 placement');
+    const turnsPiBefore = turns.length;
+    copPlace.click();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(turns.length, turnsPiBefore + 1, 'unowned native slot uses queued turnPlugin placement, not live Library route');
+    assert.equal(appliedSkills.length, 0);
+
+    // 4. Tier 3: owned globally-Off native row routes via checked rowClicks.onOnly (and survives detail.problem, refuses stale whole install, blocks local own copy).
+    const offSkill = { key: 'release-notes', name: 'release-notes', hash: 'h1', on: false, except: [], applied: {}, source: 'plug-rh', versions: [{ hash: 'h1', at: '2026-11-30T00:00:00Z' }] };
+    state.home = {
+      ...baseHome(tools),
+      readId: 5,
+      skills: {
+        tools,
+        items: [{ key: 'release-notes', name: 'release-notes', copies: {}, paths: {}, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] } }],
+        notices: [],
+        library: { 'release-notes': offSkill },
+        gate: { state: 'open' },
+      },
+    } as unknown as typeof state.home;
+    const ownedEntry: MarketplaceView = {
+      ...entry,
+      items: {
+        'release-helper': {
+          lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: false, except: [] }],
+          on: {}, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
+        },
+      },
+    };
+    const ownedBase = baseView(tools, ownedEntry);
+    const ownedSw = withSwitches(ownedBase, ownedEntry, { on: false, except: [...tools] });
+    ownedSw.switches!['release-helper']!.entry!.alone = { 'copilot-cli': ['skill:release-notes'] };
+    const ownedView = { ...ownedBase, marketplaces: [ownedSw] };
+    // Survives detail.problem while matched row & ownership are known!
+    market.details.set('/markets/team\u0000release-helper', {
+      reading: false,
+      value: { ...detail, offered: false, problem: 'Repository offline.', skills: [], installed: { 'pi-cli': { skills: [{ name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' }], commands: [], agents: [], instructions: [] } } },
+    });
+    const pageOff = renderPage(ownedView, ownedSw);
+    const copOff = findById(pageOff, 'pitem-0-release-helper-copilot-cli-skill-release-notes');
+    assert.ok(copOff, 'owned globally-Off native row survives detail.problem with same pitem-* id');
+    assert.equal(copOff.attrs['aria-checked'], 'false');
+    // Click triggers checked fresh read and sends rowClicks.onOnly!
+    api.plugins = async () => ownedView;
+    const turnsBefore = turns.length;
+    copOff.click();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(turns.length, turnsBefore, 'owned globally-Off click does NOT call turnPlugin');
+    assert.equal(appliedSkills.length, 1, 'owned globally-Off click applies Library change');
+    const change = (appliedSkills[0]![0] as { key: string; on: boolean; except: HarnessId[] }[])[0]!;
+    assert.equal(change.key, 'release-notes');
+    assert.equal(change.on, true);
+    assert.equal(change.except.includes('copilot-cli'), false, 'onOnly keeps copilot-cli allowed');
+    assert.equal(change.except.includes('claude-cli'), true, 'onOnly keeps other tools out');
+
+    // Stale click refused if whole install appeared behind the page!
+    const wholeNowEntry = { ...ownedEntry, states: { 'release-helper': { 'copilot-cli': { state: 'installed' as const, version: '0.4.1', path: '/tmp/cp' } } } };
+    api.plugins = async () => ({ ...ownedBase, marketplaces: [withSwitches(ownedBase, wholeNowEntry, { on: true, except: [] })] });
+    copOff.click();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(appliedSkills.length, 1, 'stale click after whole install appeared is refused without applying');
+    assert.match(state.outcome?.text ?? '', /changed since the page was read/);
+
+    // Own copy appearing on globally-Off owned row blocks implicit takeover (quiet Its own copy).
+    state.home = {
+      ...state.home!,
+      skills: {
+        ...state.home!.skills,
+        items: [{ key: 'release-notes', name: 'release-notes', copies: { 'copilot-cli': { hash: 'own-h' } }, paths: { 'copilot-cli': '/tmp/h/.copilot/skills/release-notes' }, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['copilot-cli'], current: [] } }],
+      },
+    } as unknown as typeof state.home;
+    const pageClash = renderPage(ownedView, ownedSw);
+    assert.equal(findById(pageClash, 'pitem-0-release-helper-copilot-cli-skill-release-notes'), undefined, 'own copy on globally-Off owned row suppresses switch');
+    assert.equal(findById(pageClash, 'pclash-0-release-helper-copilot-cli-skill-release-notes'), undefined, 'no implicit Use the plugin’s takeover on Off row');
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin; delete api.applySkills; delete api.plugins; delete api.look; delete api.refresh; delete api.history;
+  }
+});
+
+test('Plugin page Off, kept installed card preserves unplug SVG (.cell-not-brought) for both actionable and disabled checkboxes', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli'];
+  setup(tools);
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'doc-tools', version: '1.0.0', description: 'Docs.', folder: 'plugins/doc-tools' },
+      { name: 'only-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/only-notes', onlyInstructions: true },
+    ],
+    states: {
+      'doc-tools': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c', off: true } },
+      'only-notes': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c2', off: true } },
+    },
+  };
+  const base = baseView(tools, entry);
+  const sw = withSwitches(base, entry);
+  const page = renderPage({ ...base, marketplaces: [sw] }, sw, 0);
+  const box = findById(page, 'pbox-0-doc-tools-claude-cli')!;
+  assert.equal(box.attrs['data-state'], 'kept-off');
+  assert.equal(box.attrs['aria-checked'], 'false');
+  assert.equal(box.hasAttribute('disabled'), false);
+  assert.ok(box.className.split(/\s+/).includes('cell-not-brought'), 'actionable kept-off box keeps cell-not-brought');
+  assert.ok(findNode(box, el => el.className.includes('icon')), 'actionable kept-off box renders unplug SVG');
+
+  // Disabled kept-off box (instructions-only) ALSO keeps unplug SVG and stays disabled.
+  const pageNotes = renderPage({ ...base, marketplaces: [sw] }, sw, 1);
+  const disabledBox = findById(pageNotes, 'pbox-0-only-notes-claude-cli')!;
+  assert.equal(disabledBox.hasAttribute('disabled'), true);
+  assert.ok(disabledBox.className.split(/\s+/).includes('cell-not-brought'), 'disabled kept-off box keeps cell-not-brought');
+  assert.ok(findNode(disabledBox, el => el.className.includes('icon')), 'disabled kept-off box renders unplug SVG');
+});
+
+test('Plugin inline file viewer renders per-holder path, Show in folder, and Copy path for real local files (equal bytes and distinct versions), omits them for MCP fragments, and CSS covers full-width preview, 6-slot container breakpoints, and high-contrast dark partial switch', () => {
+  setup(['claude-cli']);
+  const revealed: string[] = [];
+  api.showFile = (path: unknown) => { revealed.push(String(path)); };
+  const marketSkillPath = '/tmp/h/markets/team/plugins/doc-tools/skills/pdf/SKILL.md';
+  const claudeSkillPath = '/tmp/h/.claude/plugins/cache/team/doc-tools/1.0.0/skills/pdf/SKILL.md';
+  const claudeOldPath = '/tmp/h/.claude/plugins/cache/team/doc-tools/0.9.0/skills/other/SKILL.md';
+  const marketOtherPath = '/tmp/h/markets/team/plugins/doc-tools/skills/other/SKILL.md';
+  const detail = {
+    skills: [
+      { name: 'pdf', description: 'Reads PDFs.', text: '# Same PDF body', path: 'skills/pdf', file: marketSkillPath },
+      { name: 'other', description: 'Other.', text: '# New body', path: 'skills/other', file: marketOtherPath },
+    ],
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [{ name: 'srv', runs: 'npx srv', transport: 'stdio', entry: '{"command":"npx"}' }],
+    mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+    installed: {
+      'claude-cli': {
+        version: '1.0.0',
+        skills: [
+          { name: 'pdf', description: 'Reads PDFs.', text: '# Same PDF body', path: 'skills/pdf', file: claudeSkillPath },
+          { name: 'other', description: 'Other.', text: '# Old body', path: 'skills/other', file: claudeOldPath },
+        ],
+        commands: [], agents: [], instructions: [],
+      },
+    },
+  } as unknown as PluginDetail;
+  market.details.set('/markets/team\u0000doc-tools', { reading: false, value: detail });
+  market.opened.add('/markets/team\u0000doc-tools\u0000skills\u0000skills/pdf');
+  market.opened.add('/markets/team\u0000doc-tools\u0000skills\u0000skills/other');
+  market.opened.add('/markets/team\u0000doc-tools\u0000mcp\u0000mcp/srv');
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'doc-tools', version: '1.0.0', description: 'Docs.', folder: 'plugins/doc-tools' }],
+    states: { 'doc-tools': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/h/.claude/plugins/cache/team/doc-tools/1.0.0' } } },
+  };
+  try {
+    const view = baseView(['claude-cli'], entry);
+    const page = renderPage(view, entry);
+
+    // Equal bytes at two different paths -> ONE text block, TWO holder path footers with Show in folder & unique Copy path buttons.
+    const pdfToggle = findById(page, 'pfile-0-skills-pdf')!;
+    const pdfRow = findAll(page, n => n.tag === 'li' && !!findById(n, 'pfile-0-skills-pdf'))[0]!;
+    assert.ok(pdfToggle);
+    assert.equal(findAll(pdfRow, n => n.tag === 'pre').length, 1, 'equal bytes share one text block');
+    const pdfFoots = findAll(pdfRow, n => n.className.split(/\s+/).includes('plugin-file-foot'));
+    assert.equal(pdfFoots.length, 2, 'each holder gets its own path footer');
+    const pdfShows = findAll(pdfRow, n => n.className.split(/\s+/).includes('details-path-show'));
+    assert.equal(pdfShows.length, 2);
+    pdfShows[0]!.onclick!({ stopPropagation() {} });
+    pdfShows[1]!.onclick!({ stopPropagation() {} });
+    assert.deepEqual(revealed, [marketSkillPath, claudeSkillPath]);
+    const copy0 = findById(pdfRow, 'pfile-0-skills-pdf-copy-0-0')!;
+    const copy1 = findById(pdfRow, 'pfile-0-skills-pdf-copy-0-1')!;
+    assert.equal(copy0?.attrs['data-copy'], marketSkillPath);
+    assert.equal(copy1?.attrs['data-copy'], claudeSkillPath);
+
+    // Different version -> TWO blocks, each with its own holder path footer.
+    const otherRow = findAll(page, n => n.tag === 'li' && !!findById(n, 'pfile-0-skills-other'))[0]!;
+    assert.equal(findAll(otherRow, n => n.tag === 'pre').length, 2, 'differing texts keep two blocks');
+    assert.equal(findById(otherRow, 'pfile-0-skills-other-copy-0-0')?.attrs['data-copy'], marketOtherPath);
+    assert.equal(findById(otherRow, 'pfile-0-skills-other-copy-1-0')?.attrs['data-copy'], claudeOldPath);
+
+    // MCP fragment -> NO path footer or file actions.
+    const mcpRow = findAll(page, n => n.tag === 'li' && !!findById(n, 'pfile-0-mcp-srv'))[0]!;
+    assert.equal(findAll(mcpRow, n => n.className.split(/\s+/).includes('plugin-file-foot')).length, 0, 'MCP entry has no file path footer');
+
+    // CSS rules for full-width detail preview, 6-slot plugin-col container breakpoints (920px / 760px), and opaque dark .switch-partial stripe.
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.plugin-page\s+\.plugin-file\s+pre\.content\s*\{\s*max-width:\s*none;/, 'detail inline file viewer spans full parts column');
+    assert.match(css, /\.plugin-fold-cell\s+\.content\s*\{[^}]*max-height:/, 'marketplace fold keeps scroll cap');
+    assert.match(css, /@container\s+plugin-col\s*\(width\s*<\s*920px\)\s*\{[^}]*data-cols="6"[^}]*--compact:\s*1/, '6-slot compacts below 920px');
+    assert.match(css, /@container\s+plugin-col\s*\(width\s*<\s*760px\)\s*\{[^}]*data-cols="6"[^}]*--stack:\s*1/, '6-slot stacks below 760px');
+    assert.match(css, /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{[^}]*\.switch\.switch-partial\[aria-checked="true"\]\s*\{[^}]*#[0-9a-f]{6}/i, 'dark partial switch uses opaque high-contrast stripe');
+  } finally {
+    delete api.showFile;
+  }
 });

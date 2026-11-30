@@ -428,6 +428,9 @@ async function catalogEntry(item: Record<string, unknown>, root: string, pluginR
       if (contents) {
         plugin.components = componentsFrom(contents);
         if (contents.onlyInstructions) plugin.onlyInstructions = true;
+        const total = contents.skills.length + contents.commands.length + contents.agents.length + contents.instructions.length
+          + contents.mcpServers.length + contents.hooks.length + contents.lspServers.length + (contents.bin ? 1 : 0);
+        if (!contents.hooksUnread?.length && total > 0) plugin.partCount = total;
       }
       if (contents && keepContents) plugin.contents = contents;
       // Its plugin.json's version wins over the entry's, as Claude Code reads them (the counts' read already applied that).

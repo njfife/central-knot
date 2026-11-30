@@ -629,7 +629,7 @@ export async function turnPluginsBulk(entry: MarketplaceView, plugins: PluginVie
             result = await api().turnPlugin(entry.source, plugin.name, what, tool, home);
           } catch {
             const msg = 'That could not finish. Click Refresh to see where things stand.';
-            stops.push({ source: entry.source, plugin: plugin.name, ok: false, text: msg, short: msg });
+            stops.push({ source: entry.source, plugin: plugin.name, ...(tool ? { tool } : {}), ok: false, text: msg, short: msg });
             unreached.push(...takes.slice(i + 1).map(each => ({ source: entry.source, plugin: each.name })));
             homeStop = msg;
             break;
@@ -647,7 +647,7 @@ export async function turnPluginsBulk(entry: MarketplaceView, plugins: PluginVie
             }
           }
           if (result.stopped) {
-            stops.push({ source: entry.source, plugin: plugin.name, ok: false, text: result.stopped, short: result.stopped });
+            stops.push({ source: entry.source, plugin: plugin.name, ...(tool ? { tool } : {}), ok: false, text: result.stopped, short: result.stopped });
             if (!isPerPluginRefusal(result.stopped) || result.back !== undefined) {
               unreached.push(...takes.slice(i + 1).map(each => ({ source: entry.source, plugin: each.name })));
               homeStop = result.stopped;
@@ -721,7 +721,7 @@ function onlyLines(done: PluginDone[], only: OnlyRun, undo: boolean): ResultLine
   }
   for (const step of mine.filter(step => !succeeded(step.report))) {
     const msg = step.report.message, text = msg.startsWith(`${only.name}:`) ? `${where}: ${msg}` : `${where}, ${only.name}: ${msg}`;
-    out.push({ source, plugin, only, part: { kind: only.kind, name: only.name }, ok: false, text, short: text });
+    out.push({ source, plugin, only, tool: only.tool, part: { kind: only.kind, name: only.name }, ok: false, text, short: text });
   }
   return out;
 }
@@ -876,8 +876,8 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   oweHomeRead();
   click.ran = result;
   market.working = undefined;
-  const only = click.only;
-  const stop = result.stopped ? { stop: { source: click.source, plugin: click.plugin, ...(only ? { only } : {}), ok: false, text: result.stopped, short: result.stopped } } : {};
+  const only = click.only, stopTool = only?.tool ?? click.tool;
+  const stop = result.stopped ? { stop: { source: click.source, plugin: click.plugin, ...(only ? { only } : {}), ...(stopTool ? { tool: stopTool } : {}), ok: false, text: result.stopped, short: result.stopped } } : {};
   const hasTurn = only ? !!result.back?.length : !!result.back;
   const changed = result.done.some(step => succeeded(step.report) && step.report.changed);
   const refused = !!result.stopped || result.done.some(step => !succeeded(step.report));
@@ -918,9 +918,9 @@ export function lastLines(place: RunPlace = placeNow()): ResultLine[] {
     ] : [];
   }
   // One clause a tool: a later whole-tool click supersedes earlier clicks in that tool, while isolated Put only clicks supersede only the same (kind, key).
-  return survivingClicks(ran).flatMap(({ click: { source, plugin, also, only }, kept, stopped }) => [
+  return survivingClicks(ran).flatMap(({ click: { source, plugin, also, only, tool }, kept, stopped }) => [
     ...(only ? onlyLines(kept, only, false) : withAlso(resultLines(kept), also)),
-    ...(stopped ? [{ source, plugin, ...(only ? { only } : {}), ok: false, text: stopped, short: stopped }] : []),
+    ...(stopped ? [{ source, plugin, ...(only ? { only } : {}), ...(only?.tool ?? tool ? { tool: only?.tool ?? tool } : {}), ok: false, text: stopped, short: stopped }] : []),
   ]);
 }
 

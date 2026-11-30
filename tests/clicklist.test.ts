@@ -2751,10 +2751,10 @@ test('On another plugin’s page (or after Refresh), the header omits "Last chan
   start();
   market.lastRun = { done: refused('alpha').done, undo: false, home: '/home' };
   market.nav = { source: '/market', tab: 'plugins', find: '', plugin: 'beta' };
-  assert.equal(resultText(), '1 of 1 didn’t go through in every tool: alpha. ');
+  assert.equal(resultText(), 'alpha didn’t go through in Claude Code. ');
   market.nav.plugin = undefined;
   market.lastRun.reread = true;
-  assert.equal(resultText(), '1 of 1 didn’t go through in every tool: alpha. ');
+  assert.equal(resultText(), 'alpha didn’t go through in Claude Code. ');
   // One thing changed, viewed on another plugin's page: "Last change: alpha.".
   start();
   market.lastRun = { done: installed('alpha').done, undo: false, home: '/home' };
@@ -2771,7 +2771,7 @@ test('On another plugin’s page (or after Refresh), the header omits "Last chan
   start();
   market.lastRun = { done: refused('alpha').done, undo: true, home: '/home', rest: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove' }] };
   market.nav = { source: '/market', tab: 'plugins', find: '', plugin: 'beta' };
-  assert.equal(resultText(), '1 of 1 didn’t go through in every tool: alpha. ');
+  assert.equal(resultText(), 'alpha didn’t go through in Claude Code. ');
 });
 
 /** Builds a History-page restore fixture with `notes` and `standup`, mocked restore/refresh replies, and profiles. */

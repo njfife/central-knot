@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { inside, installedContents, marketplacePage, pluginContents, pluginFiles, readHooks, readmeIn, remoteOf, sourceOf } from '../src/catalogdetail.ts';
+import { inside, installedContents, marketplacePage, pluginContents, pluginFiles, projectOfferedItems, readHooks, readmeIn, remoteOf, sourceOf } from '../src/catalogdetail.ts';
 import { componentsFrom, limitsIn, outcomes, sessionHooksAbout, sessionTextNote } from '../src/pluginoutcomes.ts';
 import { limitNote, summaryOf } from '../src/pluginstatus.ts';
 import { hookLine } from '../src/sessionhooks.ts';
@@ -31,9 +31,9 @@ test('Parts are found as Claude Code and Codex find them: what plugin.json and t
     const contents = await pluginContents(root, { source: './', version: '1.0.0', skills: ['./skills/hello'], commands: ['./tools/notes.md'] }, root);
     // Skills: the default folder, plugin.json's list and the entry's, each skill once. Commands: the lists replace commands/.
     assert.deepEqual(contents.skills.map(skill => skill.name), ['hello', 'more', 'unlisted']);
-    // Each part carries its whole file as written and its place in the plugin, the same in every copy of it.
-    assert.deepEqual(contents.skills[0], { name: 'hello', description: 'Says hello', text: '---\nname: hello\ndescription: Says hello\n---\n', path: 'skills/hello' });
-    assert.deepEqual(contents.commands[0], { name: 'notes', description: 'Takes notes', text: '---\ndescription: Takes notes\n---\n', path: 'tools/notes.md' });
+    // Each part carries its whole file as written, its place in the plugin, and its real local file path.
+    assert.deepEqual(contents.skills[0], { name: 'hello', description: 'Says hello', text: '---\nname: hello\ndescription: Says hello\n---\n', path: 'skills/hello', file: join(root, 'skills/hello/SKILL.md') });
+    assert.deepEqual(contents.commands[0], { name: 'notes', description: 'Takes notes', text: '---\ndescription: Takes notes\n---\n', path: 'tools/notes.md', file: join(root, 'tools/notes.md') });
     assert.deepEqual(contents.commands.map(command => command.name), ['notes', 'status']);
     // plugin.json's version wins over the entry's.
     assert.equal(contents.version, '0.9.0');
@@ -100,8 +100,8 @@ test('A plugin’s instruction files are listed by their path in it, from the fi
     await put(join(plugin, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'notes', instructions: './rules/style.md' }));
     const contents = await pluginContents(plugin, {}, root);
     assert.deepEqual(contents.instructions.map(file => file.path), ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.claude/CLAUDE.md', '.github/copilot-instructions.md', 'com.github.copilot/rules/plain.md', 'com.github.copilot/rules/scoped.instructions.md']);
-    // Each is named by its path and holds its whole text, as a skill's file does.
-    assert.deepEqual(contents.instructions[3], { name: '.claude/CLAUDE.md', description: '', text: 'Read me: .claude/CLAUDE.md\n', path: '.claude/CLAUDE.md' });
+    // Each is named by its path and holds its whole text and local file path, as a skill's file does.
+    assert.deepEqual(contents.instructions[3], { name: '.claude/CLAUDE.md', description: '', text: 'Read me: .claude/CLAUDE.md\n', path: '.claude/CLAUDE.md', file: join(plugin, '.claude/CLAUDE.md') });
   } finally { await cleanup(); }
 });
 
@@ -429,5 +429,51 @@ test('A skills path may name a folder of skills; a ref or sha that looks like an
     for (const name of ['one', 'two']) await put(join(root, `custom/skills/${name}/SKILL.md`), `---\nname: ${name}\n---\n`);
     assert.deepEqual((await pluginContents(root, { skills: './custom/skills/' }, root)).skills.map(skill => skill.name), ['one', 'two']);
     assert.deepEqual(remoteOf({ source: 'github', repo: 'a/b', ref: '--upload-pack=x', sha: 'zz' }), { url: 'https://github.com/a/b.git', path: '', ref: undefined, sha: undefined });
+  } finally { await cleanup(); }
+});
+
+test('NamedPart captures real local file paths (folder skill SKILL.md, root "." skill SKILL.md, commands, agents, instructions) while keeping path relative, and projectOfferedItems evaluates native skill tools', async () => {
+  const { root, cleanup } = await box();
+  try {
+    const plug = join(root, 'plugins/kit');
+    await put(join(plug, 'skills/hello/SKILL.md'), '---\nname: hello\ndescription: Hi.\n---\nBody\n');
+    await put(join(plug, 'commands/run.md'), '---\ndescription: Run.\n---\nRun\n');
+    await put(join(plug, 'agents/rev.md'), '---\nname: rev\ndescription: Review.\n---\nRev\n');
+    await put(join(plug, 'CLAUDE.md'), '# Notes\n');
+    const contents = await pluginContents(plug, {}, root);
+    assert.equal(contents.skills[0]?.path, 'skills/hello');
+    assert.equal((contents.skills[0] as { file?: string })?.file, join(plug, 'skills/hello/SKILL.md'));
+    assert.equal(contents.commands[0]?.path, 'commands/run.md');
+    assert.equal((contents.commands[0] as { file?: string })?.file, join(plug, 'commands/run.md'));
+    assert.equal(contents.agents[0]?.path, 'agents/rev.md');
+    assert.equal((contents.agents[0] as { file?: string })?.file, join(plug, 'agents/rev.md'));
+    assert.equal(contents.instructions[0]?.path, 'CLAUDE.md');
+    assert.equal((contents.instructions[0] as { file?: string })?.file, join(plug, 'CLAUDE.md'));
+
+    // Root "." skill captures join(folder, 'SKILL.md').
+    const single = join(root, 'plugins/root-only');
+    await put(join(single, 'SKILL.md'), '---\nname: root-only\ndescription: Root.\n---\nRoot\n');
+    const singleContents = await pluginContents(single, {}, root);
+    assert.equal(singleContents.skills[0]?.path, '.');
+    assert.equal((singleContents.skills[0] as { file?: string })?.file, join(single, 'SKILL.md'));
+
+    // projectOfferedItems passes native skill tools (claude-cli, copilot-cli, codex-cli) alongside item-only tools.
+    const files = await pluginFiles(plug, {}, root);
+    let sawTools: readonly HarnessId[] = [];
+    const projected = await projectOfferedItems(files, {
+      skill: { items: [{ folder: 'skills/hello', folderName: 'hello', key: 'hello', name: 'hello', files: ['SKILL.md'] }] },
+      agent: { items: [] },
+      mcp: { items: [] },
+    }, {
+      skill: async (_name, _dir, tools) => {
+        sawTools = tools;
+        return { 'claude-cli': 'Claude rejects it.', 'codex-cli': 'Codex rejects it.' };
+      },
+    });
+    for (const native of ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] as HarnessId[]) {
+      assert.ok(sawTools.includes(native), `expected ${native} in projectOfferedItems skill tools`);
+    }
+    assert.equal(projected[0]?.cannot?.['claude-cli'], 'Claude rejects it.');
+    assert.equal(projected[0]?.cannot?.['codex-cli'], 'Codex rejects it.');
   } finally { await cleanup(); }
 });

@@ -60,6 +60,8 @@ export interface ResultLine {
   part?: PartRef;
   /** Set on a single-item placement's line (Put only), keeping isolated sibling results distinct in one run. */
   only?: OnlyRun;
+  /** The tool that failed (or was stopped for), when known on a failed line (pluginspage.ts failureLead). */
+  tool?: HarnessId;
   ok: boolean;
   text: string;
   /** The same with three or more tools counted, not named ("installed in 3 tools"), for a narrow place; a skill's tools are always named. */
@@ -215,12 +217,12 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     if (said(false)) lines.push({ source, plugin, ...named, ok: true, text: said(false), short: said(true) });
     for (const entry of mine.filter(candidate => !succeeded(candidate.report))) {
       const text = item ? `${names[entry.tool]}, ${item}: ${entry.report.message}` : toolSaid(entry.tool, entry.report.message);
-      lines.push({ source, plugin, ...named, ok: false, text, short: text });
+      lines.push({ source, plugin, ...named, tool: entry.tool, ok: false, text, short: text });
     }
     // A note on a step that worked (an update that couldn't turn a server off again, plugins.ts) needs reading, like a failure.
     for (const entry of mine.filter(candidate => succeeded(candidate.report) && candidate.report.notes?.length && !isItems(candidate.action))) {
       const text = `${names[entry.tool]}: ${entry.report.notes!.join(' ')}`;
-      lines.push({ source, plugin, ok: false, text, short: text });
+      lines.push({ source, plugin, tool: entry.tool, ok: false, text, short: text });
     }
   }
   return lines;
