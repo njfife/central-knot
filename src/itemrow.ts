@@ -55,6 +55,8 @@ export interface ItemRow {
   plan?: Plan;
   /** A library kind, found in a harness: what a click on its Add does, and Synchronize everything (types.ts LibraryFacts takeInAnswers). */
   takeInAnswers?: LibraryFacts['takeInAnswers'];
+  /** Found, its copies differing: what each choice of copy writes (types.ts LibraryFacts choiceWrites). */
+  choiceWrites?: LibraryFacts['choiceWrites'];
   /** A library kind, in the library: what each listed version changed (types.ts LibraryFacts versionChanges). */
   versionChanges?: VersionChange[];
   /** A library kind: the names in each harness's own part of its copy (types.ts ToolCopy ownPart). */

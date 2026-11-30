@@ -2410,35 +2410,31 @@ const classed = (node: any, cls: string, out: any[] = []): any[] => {
 /** The copy question of differingPluginHome's `draft`, as a row asks it. */
 const draftQuestion = () => copyQuestion({ kinds: ['skills'], view: { filter: 'all', order: 'name', from: 'anywhere', find: '' } } as any, 'skills', 'draft', () => {});
 
-test('The copy question says once what any choice does, naming only the tools it writes to: not Codex, which has the skill through its plugin; a card says no more unless another tool keeps reading a copy of its own from elsewhere', async t => {
+test('The copy question says once what any choice does, naming only the tools every choice that can be made writes to (the engine’s answer for each copy); a card says no more unless another tool keeps reading a copy of its own from elsewhere', async t => {
   onLibrary();
   differingPluginHome(t);
   const effects = (question: ReturnType<typeof draftQuestion>) => classed(question, 'version').map(card => textOf(classed(card, 'version-effect')[0]));
   const note = (question: ReturnType<typeof draftQuestion>) => textOf(classed(question, 'compare-note')[0]);
-  let question = draftQuestion();
-  assert.equal(note(question), 'Applies at once and keeps any replaced copies as versions.');
-  assert.deepEqual(effects(question), ['', '']);
-  // Its plugin alone says so, as on an agent's or a server's row, which has no other way in words: Codex is still not named.
-  app.home = structuredClone(app.home!);
-  delete app.home.skills.items[0]!.anotherWay;
-  assert.equal(note(draftQuestion()), 'Applies at once and keeps any replaced copies as versions.');
-  // Pi has no copy and nothing another way: the choice adds it there. Codex now holds a copy of its own in a folder it reads that Central Knot doesn't write.
-  // A new view, as main sends one: the page reads its rows once per view.
-  app.home = structuredClone(app.home!);
-  const draft = app.home.skills.items[0]!;
-  Object.assign(app.home.skills, { tools: [...app.home.skills.tools, 'pi-cli'] });
-  Object.assign(draft, { plugin: {}, anotherWay: { 'codex-cli': 'Codex reads it from ~/.agents/skills.' }, copies: { ...draft.copies, 'codex-cli': { hash: 'h3', directory: '/home/.agents/skills/draft', rootLabel: '~/.agents/skills', lines: 3, summary: 'Shared.', writable: true, folder: 'draft' } } });
-  question = draftQuestion();
+  /** A new view, as main sends one (the page reads its rows once per view), Pi managed too, with what each copy's choice writes. */
+  const withWrites = (choiceWrites: Record<string, HarnessId[]>, more: object = {}) => {
+    app.home = structuredClone(app.home!);
+    Object.assign(app.home.skills, { tools: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'] });
+    Object.assign(app.home.skills.items[0]!, { choiceWrites, ...more });
+    return draftQuestion();
+  };
+  // Codex has the skill through its plugin and Pi's folder can't be seen: neither choice writes anywhere new.
+  let question = withWrites({ h1: [], h2: [] });
+  assert.deepEqual([note(question), effects(question)], ['Applies at once and keeps any replaced copies as versions.', ['', '']]);
+  // Pi gets it whichever copy is chosen, Codex only with Claude Code's (Copilot CLI's is its plugin's content): only Pi is named.
+  assert.equal(note(withWrites({ h1: ['codex-cli', 'pi-cli'], h2: ['pi-cli'] })), 'Applies at once: adds it to Pi, and keeps any replaced copies as versions.');
+  // Copilot CLI's copy can't be chosen: what it would write doesn't count, so Codex is named too.
+  assert.equal(note(withWrites({ h1: ['codex-cli', 'pi-cli'], h2: ['pi-cli'] }, { choiceBlocks: { 'copilot-cli': [{ tool: 'claude-cli', reason: 'Claude Code will not load it.' }] } })),
+    'Applies at once: adds it to Codex and Pi, and keeps any replaced copies as versions.');
+  // Codex holds a copy of its own in a folder it reads that Central Knot doesn't write: each choice that leaves it says so.
+  const shared = { hash: 'h3', directory: '/home/.agents/skills/draft', rootLabel: '~/.agents/skills', lines: 3, summary: 'Shared.', writable: true, folder: 'draft' };
+  question = withWrites({ h1: ['pi-cli'], h2: ['pi-cli'], h3: ['pi-cli'] }, { choiceBlocks: {}, plugin: {}, anotherWay: { 'codex-cli': 'Codex reads it from ~/.agents/skills.' }, copies: { ...app.home!.skills.items[0]!.copies, 'codex-cli': shared } });
   assert.equal(note(question), 'Applies at once: adds it to Pi, and keeps any replaced copies as versions.');
   assert.deepEqual(effects(question), ['Codex keeps reading its copy from elsewhere, which Central Knot doesn’t write.', 'Codex keeps reading its copy from elsewhere, which Central Knot doesn’t write.', '']);
-  // Pi's folder can't be read for sure: nothing is written there until it can, so the note names no tool.
-  app.home = structuredClone(app.home);
-  Object.assign(app.home.skills.items[0]!, { unseen: { 'pi-cli': 'Pi’s skills folder couldn’t be read.' } });
-  assert.equal(note(draftQuestion()), 'Applies at once and keeps any replaced copies as versions.');
-  // Pi reads the skill from a folder Central Knot doesn't write, with no copy of its own: nothing is written there either.
-  app.home = structuredClone(app.home);
-  Object.assign(app.home.skills.items[0]!, { unseen: {}, anotherWay: { 'codex-cli': 'Codex reads it from ~/.agents/skills.', 'pi-cli': 'Pi reads it from ~/.agents/skills.' } });
-  assert.equal(note(draftQuestion()), 'Applies at once and keeps any replaced copies as versions.');
 });
 
 test('Choosing a copy on a row runs the plugin switch for another tool holding that skill off through a plugin', async t => {
@@ -3622,9 +3618,11 @@ test('First setup’s question says under it what of the found items Yes doesn�
   assert.deepEqual(said(home), ['Add 1 of the 5 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing · 1 left as is']);
   // A kind whose record stops it: its found items are on hold, and the line under the breakdown says why.
   const stopped = structuredClone(home);
-  stopped.agents = { ...stopped.agents, gate: { state: 'stopped', reason: 'The agents record is damaged.' }, items: [found('scout', { take: { harness: 'claude-cli', hash: 'scout' } }) as never] } as HomeView['agents'];
+  // Two found agents: counted as items, not as the one kind they are.
+  stopped.agents = { ...stopped.agents, gate: { state: 'stopped', reason: 'The agents record is damaged.' },
+    items: [found('scout', { take: { harness: 'claude-cli', hash: 'scout' } }) as never, found('ranger', { take: { harness: 'claude-cli', hash: 'ranger' } }) as never] } as HomeView['agents'];
   assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])],
-    ['Add 1 of the 6 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing · 1 on hold · 1 left as is', 'Found agents wait until their record can be used.']);
+    ['Add 1 of the 7 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing · 2 on hold · 1 left as is', 'Found agents wait until their record can be used.']);
   // Every found item ready to add (a new view, as main sends one: the page reads a plugin's rows once per view): no breakdown.
   const ready = structuredClone(home);
   ready.skills.items = ready.skills.items.filter(item => item.key !== 'clash' && item.key !== 'gone');

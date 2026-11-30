@@ -46,7 +46,7 @@ import { afterLayout, button, cardPlace, closeButton, emptyState, fileBlocks, fi
 import type { IconName } from './icons.ts';
 import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
-import { addLabel, asksWhichCopy, canAdd, copiesDiffer, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, switchDrawn, TOOL_STATE_WORDS, toolSwitch, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial } from './libraryrow.ts';
+import { addLabel, asksWhichCopy, canAdd, copiesDiffer, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, switchDrawn, TOOL_STATE_WORDS, toolSwitch, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
 import { libraryPages, type LibraryPage } from './librarypages.ts';
 import { versionList, type VersionText } from './versionlist.ts';
 import { itemKey, listed, type Version } from './library.ts';
@@ -321,7 +321,7 @@ const ago = (iso: string) => { const said = sinceThen(Date.parse(iso)); return s
 
 /** A kind's row in the shape the table works with (itemrow.ts ItemRow): the one place a row is given its kind. */
 const fromFacts = (kind: PageKind, facts: LibraryFacts): ItemRow => ({
-  kind, key: facts.key, name: facts.name, description: facts.description, fromSource: facts.fromSource, unseen: facts.unseen, plan: facts.plan, takeInAnswers: facts.takeInAnswers, versionChanges: facts.versionChanges, on: facts.on, except: facts.except, cannot: facts.cannot, plugin: facts.plugin, edited: facts.edited,
+  kind, key: facts.key, name: facts.name, description: facts.description, fromSource: facts.fromSource, unseen: facts.unseen, plan: facts.plan, takeInAnswers: facts.takeInAnswers, choiceWrites: facts.choiceWrites, versionChanges: facts.versionChanges, on: facts.on, except: facts.except, cannot: facts.cannot, plugin: facts.plugin, edited: facts.edited,
   blocks: facts.choiceBlocks, hashes: hashesOf(facts.copies), folderHashes: facts.folderHashes, copies: hashesOf(facts.copies),
   paths: Object.fromEntries(Object.entries(facts.copies).map(([tool, copy]) => [tool, copy!.directory])),
   // An MCP entry has no lines or edit time of its own: the copy question quotes its summary alone.
@@ -932,9 +932,14 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
   const versions = skill.versions ?? {}, tools = toolsFor(t, skill.kind);
   // The copies that count: each tool's own, but where a tool can't take the item (it keeps its own copy).
   const groups = copyGroups(t, skill), compared = groups.flat();
-  // A choice turns it on everywhere: every tool that can hold it and has no copy gets the chosen one, written there, but for a
-  // tool that has it another way (a plugin, a shared folder: library.ts "held") or whose copy can't be seen for sure.
-  const receiving = tools.filter(tool => !skill.cannot?.[tool] && skill.copies[tool] === undefined && !skill.anotherWay?.[tool] && !skill.plugin?.[tool] && !skill.unseen?.[tool]);
+  // What stops a copy being chosen: a block counts only for a tool it syncs to that can load the skill.
+  const blockOf = (tool: Tool) => skill.blocks?.[tool]?.find(entry => !skill.except.includes(entry.tool) && !skill.cannot?.[entry.tool]);
+  // A choice turns it on everywhere: the tools with no copy it writes to are the engine's answer for each copy's content
+  // (librarypass.ts choiceWrites). The note names those every choice that can be made writes to (libraryrow.ts writtenEveryWay);
+  // the question counts those any one does.
+  const hashOf = ([tool]: Tool[]) => skill.hashes?.[tool] ?? '', choosable = groups.filter(([tool]) => !blockOf(tool)).map(hashOf);
+  const everyWay: Tool[] = writtenEveryWay(skill.choiceWrites, choosable), receiving = tools.filter(tool => everyWay.includes(tool));
+  const reached = new Set(choosable.flatMap(hash => skill.choiceWrites?.[hash] ?? []));
   // The copy changed last is the engine's answer (library.ts latestCopy, in the take-in answer); none where no date tells.
   const asked = skill.takeInAnswers?.click, waiting = asked && 'wait' in asked ? asked : undefined;
   const latest = groups.find(([tool]) => skill.hashes?.[tool] === waiting?.latest);
@@ -973,8 +978,7 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
     const tools = andList(group.map(entry => names[entry]));
     // A row's columns: whose copy (and what tells it apart), what it says (and what choosing it does), then Use this copy.
     const who = h('span.version-who', {}, h('span.version-head', {}, ...group.map(entry => brandMark(entry, 14)), h('strong', {}, group.length > 1 ? `${tools} (same copy)` : `${tools}’s copy`)), about(group));
-    // A block counts only for a tool it syncs to that can load the skill.
-    const block = skill.blocks?.[tool]?.find(entry => !skill.except.includes(entry.tool) && !skill.cannot?.[entry.tool]);
+    const block = blockOf(tool);
     // A copy that can't be chosen keeps its row: why, where its quote would be, and no Use this copy.
     const card = block
       ? h('button.version.version-blocked', { type: 'button', id: elId(`${prefix}use`, skill, tool), disabled: true, title: block.reason },
@@ -1003,7 +1007,7 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
   const showing = !inFiles && !!open && open.id === id && !!openOcc?.startsWith(`${surface}-`);
   const panel = !page && showing ? filePanel(t, skill, open!, true) : null;
   return h('div.compare-block', {},
-    h('p.compare-title', {}, icon('circle-question-mark', 14, 'tone-warning'), h('span', {}, 'Which copy of ', surface === 'card' ? '' : `the ${lib.words.item} `, h('strong.item-name', {}, skill.name ?? skill.key), ` should ${compared.length + receiving.length > 2 ? 'every tool' : 'both tools'} use?`)),
+    h('p.compare-title', {}, icon('circle-question-mark', 14, 'tone-warning'), h('span', {}, 'Which copy of ', surface === 'card' ? '' : `the ${lib.words.item} `, h('strong.item-name', {}, skill.name ?? skill.key), ` should ${compared.length + reached.size > 2 ? 'every tool' : 'both tools'} use?`)),
     // The choice takes it into Central Knot: the copies it replaces become its versions, each of which can be made current later.
     h('p.compare-note', {}, choiceSummary(receiving.map(entry => names[entry]))),
     h(`div.compare-choices${inFiles ? '' : '.compare-marked'}${showing ? '.file-anchored' : ''}`, {}, groups.map(choice)),

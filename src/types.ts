@@ -1185,9 +1185,15 @@ export interface LibraryFacts {
   versionChanges?: VersionChange[];
   /**
    * Found, not in the library: what a click on its Add does, and what Synchronize everything does with it (library.ts
-   * takeInAnswer, each kind's view through librarypass.ts takeInAnswers).
+   * takeInAnswer, each kind's view through librarypass.ts foundFacts).
    */
   takeInAnswers?: { click: TakeInAnswer; rule: TakeInAnswer };
+  /**
+   * Found, its copies differing (a click's take-in answer waits for a choice): by each copy's content (its hash), the managed
+   * tools with no copy of it that taking it in from that copy writes to (librarypass.ts choiceWrites). One can hang on the copy
+   * chosen: a plugin there brings one of the contents, or the tool can't hold one of them (an SSE server, in Codex).
+   */
+  choiceWrites?: Record<string, HarnessId[]>;
   /**
    * Skills: how a tool has it another way (a link, a folder Central Knot doesn't own, another tool's folder it reads, a plugin;
    * where a plugin's part is turned off there and the tool has no copy in its own folder, the fallback copy), as its line
