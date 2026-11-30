@@ -1060,6 +1060,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
 /* What of the found items Yes doesn't add, under the question: a quiet line, close under the title it explains. */
 .setup-breakdown { margin-top: -6px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
+.setup-breakdown .btn { height: auto; padding: 0 2px; margin: 0 -2px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
@@ -1234,6 +1235,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .kind-card-usage { display: grid; grid-template-columns: minmax(0, max-content) 1fr; grid-template-rows: repeat(4, 20px); gap: 4px 8px; align-content: start;
   padding: 10px 16px 0; font-size: 12.5px; line-height: 20px; color: var(--ink-soft); }
 .kind-card-usage:empty { display: none; }
+@container content (width >= 780px) { .kind-cards[data-count="3"] .kind-card-usage:not(:empty) { margin-top: auto; } }
 .kind-card-line { display: flex; justify-content: space-between; gap: 8px; grid-column: 1 / -1; margin: 0; white-space: nowrap; }
 .kind-card-top-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; margin: 0; white-space: nowrap; }
 .kind-card-link { position: relative; z-index: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--accent-ink); font: inherit; cursor: pointer; text-align: left; }
@@ -1247,9 +1249,17 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* The usage strip: its three sentences in one place (.band-stack), as high in each; boxed only when it failed, from the cards' left edge. */
 .overview-usage { padding: 6px 11px; border: 1px solid transparent; border-radius: 10px; }
 .overview-usage-failed { border-color: var(--line); background: var(--surface); }
-.overview-usage-text { display: block; padding-left: 22px; text-indent: -22px; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
+.overview-usage-text { display: block; min-height: 24px; padding-left: 22px; text-indent: -22px; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
 .overview-usage-text > svg.icon:first-child { display: inline-block; vertical-align: -2px; margin-right: 8px; }
-.overview-usage-text .btn { height: auto; padding: 0 2px; margin: 0 -2px; text-indent: 0; }
+.overview-usage-text .btn.link { height: auto; padding: 0 2px; margin: 0 -2px; text-indent: 0; }
+.overview-usage-collected { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-left: 0; text-indent: 0; }
+.overview-usage-text .overview-unused-btn { flex: none; gap: 4px; height: 24px; padding: 0 9px; border-radius: 999px; border-color: color-mix(in oklab, var(--accent) 42%, var(--control-line)); color: var(--accent-ink); font-size: 12.5px; font-weight: 600; }
+.overview-usage-text .overview-unused-btn:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); border-color: color-mix(in oklab, var(--accent) 60%, var(--control-line)); }
+.overview-usage-meta { display: block; min-width: 0; padding-left: 22px; text-indent: -22px; }
+.overview-usage-meta > svg.icon:first-child { display: inline-block; vertical-align: -2px; margin-right: 8px; }
+.overview-usage-meta .btn.link { color: var(--ink-soft); text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 45%, transparent); text-underline-offset: 2px; }
+.overview-usage-meta .btn.link:hover:not(:disabled), .overview-usage-meta .btn.link:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
+@container content (width < 680px) { .overview-usage-text { min-height: 48px; } }
 /*
  * A row per managed tool. The columns' widths are fixed and the sessions cell keeps to one line, so no column or row moves when
  * the sessions land; the room left goes to the Tool column, where a tool's version goes under its name when it is narrow.
@@ -2115,12 +2125,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .md-link:focus-visible { outline: 2px solid var(--focus); border-radius: 3px; }
 .md-image { color: var(--ink-faint); font-style: italic; }
 
-/* Settings: Central Knot's own preferences, one full-width row each; only the hints keep a reading measure */
+/* Settings: Central Knot's own preferences, left-aligned at a readable measure; only the hints keep a tighter prose cap */
 /* Text starts 16px in, as on every other page; the rows reach 8px further each side so their hover fill has room. */
-.settings-scroll { padding: 22px max(0px, calc(8px - var(--scrollbar))) 32px 8px; display: flex; flex-direction: column; gap: 24px; }
-.settings-section { container-type: inline-size; }
+.settings-scroll { padding: 14px max(0px, calc(8px - var(--scrollbar))) 14px 8px; display: flex; flex-direction: column; gap: 14px; }
+.settings-section { container-type: inline-size; max-width: 800px; }
+.settings-scroll > #settings-kept { max-width: 800px; }
 .settings-section > .eyebrow { padding: 0 8px 4px; border-bottom: 1px solid var(--line); }
-.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; padding: 12px 8px; border-bottom: 1px solid var(--line); }
+.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; padding: 9px 8px; border-bottom: 1px solid var(--line); }
 /* As on the app's list rows: pointing anywhere on a wide row, or focus inside it, lights it all, tying its text to a control far to the right. */
 .setting-row:hover, .setting-row:focus-within { background: var(--hover); }
 .setting-title { display: flex; align-items: center; gap: 4px; font-weight: 500; }
@@ -2192,11 +2203,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @media (prefers-color-scheme: dark) { .setting-control .switch:disabled { opacity: 0.35; } }
 /* The sidebar takes width, so the row's own width decides when the control moves under its text. */
 @container (max-width: 511px) { .setting-row { grid-template-columns: minmax(0, 1fr); } .setting-control { justify-self: start; } }
-.appearance-choices { display: flex; gap: 10px; flex-wrap: wrap; }
-.appearance-choice { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 112px; padding: 14px 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-soft); font-size: 13px; cursor: pointer; }
-.appearance-choice:hover { border-color: var(--control-line); color: var(--ink); }
-.appearance-choice.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink); font-weight: 600; }
-.appearance-choice:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.appearance-choices { display: inline-flex; flex-wrap: wrap; border-radius: 8px; box-shadow: var(--lift); }
+.appearance-choice { all: unset; box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--control-line); background: var(--surface); color: var(--ink-soft); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.appearance-choice:first-child { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
+.appearance-choice:last-child { border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+.appearance-choice + .appearance-choice { margin-left: -1px; }
+.appearance-choice:hover { z-index: 1; background: var(--hover); border-color: var(--cell-line); color: var(--ink); }
+.appearance-choice.selected { z-index: 2; background: var(--picked); border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.appearance-choice.selected .icon { color: var(--accent-ink); }
+.appearance-choice:focus-visible { z-index: 3; outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
 
 .details-part .inline-link { white-space: nowrap; }
 .details .details-limits.details-part { margin-left: 0; }
@@ -2618,15 +2633,18 @@ button.harness-card-head:focus-visible { outline: 2px solid var(--focus); outlin
 button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-name { font-size: 14px; line-height: 20px; font-weight: 600; }
 .harness-card-status { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
+.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
 .harness-count, .harness-count-group { display: contents; }
-.harness-count-label { color: var(--ink-soft); font-size: 12.5px; }
-.harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
+.harness-count-label { color: var(--ink-soft); font-size: 12px; }
+.harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
 .harness-count-dash { justify-content: flex-start; gap: 4px; width: auto; min-width: 20px; height: 20px; padding: 0 5px 0 4px; margin: -2px 0 -2px -4px; font: inherit; font-weight: 600; }
-.harness-count-note { color: var(--ink-soft); font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
-.harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; overflow-x: clip; }
+/* Routine count notes stay softer than labels so unread warnings and attention links stand out cleanly in both themes. */
+.harness-count-note { color: color-mix(in oklab, var(--ink-soft) 78%, var(--ink-faint)); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
+.harness-count-warn { color: color-mix(in oklab, var(--warning) 84%, var(--ink-soft)); cursor: default; }
+.harness-count-note.harness-count-warn { font-weight: 500; }
+.harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; overflow-x: clip; }
 .harness-count-part { white-space: nowrap; }
-.harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 12px; margin-left: -12px; text-align: center; }
+.harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 6px; margin-left: -6px; text-align: center; }
 .harness-count-span { grid-column: 2 / -1; }
 .harness-count-link { all: unset; cursor: pointer; color: var(--accent-ink); font: inherit; overflow-wrap: anywhere; }
 .harness-count-link:hover:not(:disabled) { text-decoration: underline; }
@@ -2670,17 +2688,17 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-tab-count { font-size: 12px; font-weight: 500; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .harness-page .harness-tab-body { flex: 1; min-height: 0; }
 .harness-plugins { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
-.harness-plugin { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); min-height: 52px; }
+.harness-plugin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); min-height: 52px; }
 .harness-plugin:not(:has(> .uninstall-ask)):hover { background: var(--hover); }
 .harness-plugin:last-child { border-bottom: 0; }
-.harness-plugin-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.harness-plugin-text { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.harness-plugin > .btn.link.micro { flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; min-height: 24px; padding-block: 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .harness-plugin-version, .harness-plugin-market { font-weight: 400; color: var(--ink-soft); }
 .harness-plugin-version { font-variant-numeric: tabular-nums; }
 .harness-plugin-state { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .harness-plugin-state-line { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 /* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and below the
    tool rows on a plugin's page; its words, then its two buttons side by side. */
-.harness-plugin:has(> .uninstall-ask) { flex-wrap: wrap; }
 .harness-plugin > .uninstall-ask { flex-basis: 100%; }
 .plugin-panel > .uninstall-ask { margin-top: 10px; }
 .plugin-uninstall { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; font-size: 12px; line-height: 16px; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink-soft) 45%, transparent); text-underline-offset: 3px; }

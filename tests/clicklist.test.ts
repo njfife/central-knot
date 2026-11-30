@@ -3642,14 +3642,14 @@ test('First setup’s question says under it what of the found items Yes doesn�
   home.skills.items.push(found('alpha', { take: { harness: 'claude-cli', hash: 'alpha' } }) as never, found('clash', { wait: 'copies-differ' }) as never, found('gone', { leave: 'deleted' }) as never);
   home.pluginItems = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'yankee' }, { kind: 'skill', name: 'zulu' }] }] as HomeView['pluginItems'];
   const said = (view: HomeView) => [textOf(findById(setupLead(view)!, 'setup-question-title')), textOf(classed(setupLead(view)!, 'setup-breakdown')[0])];
-  assert.deepEqual(said(home), ['Add 1 of the 5 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing · 1 left as is']);
+  assert.deepEqual(said(home), ['Add 1 of the 5 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing (kept as is until you choose) Choose copies · 1 left as is']);
   // A kind whose record stops it: its found items are on hold, and the line under the breakdown says why.
   const stopped = structuredClone(home);
   // Two found agents: counted as items, not as the one kind they are.
   stopped.agents = { ...stopped.agents, gate: { state: 'stopped', reason: 'The agents record is damaged.' },
     items: [found('scout', { take: { harness: 'claude-cli', hash: 'scout' } }) as never, found('ranger', { take: { harness: 'claude-cli', hash: 'ranger' } }) as never] } as HomeView['agents'];
   assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])],
-    ['Add 1 of the 7 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing · 2 on hold · 1 left as is', 'Found agents wait until their record can be used.']);
+    ['Add 1 of the 7 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing (kept as is until you choose) Choose copies · 2 on hold · 1 left as is', 'Found agents wait until their record can be used.']);
   // Every found item ready to add (a new view, as main sends one: the page reads a plugin's rows once per view): no breakdown.
   const ready = structuredClone(home);
   ready.skills.items = ready.skills.items.filter(item => item.key !== 'clash' && item.key !== 'gone');

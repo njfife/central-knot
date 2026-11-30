@@ -6,7 +6,8 @@
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
 import { noteMove, KINDS, harnessManaged as managed, leaveResults, realHomeName, thisMachine, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
 import { manageCardFile, manageLocked, manageRow } from './managecard.ts';
-import { MARK_WORDS, installId, installsIn, marketTitle, pluginsInstalled, takenItems, takesItemsOnly, viewStopped, type InstalledMarketPlugin } from './pluginstatus.ts';
+import { MARK_WORDS, installId, installsIn, marketTitle, pluginsInstalled, takenItems, takesItemsOnly, versionDiffers, versionToCompare, viewStopped, type InstalledMarketPlugin } from './pluginstatus.ts';
+import { pluginKey } from './pluginplan.ts';
 import { inTool, pluginItemCount, rowCount } from './pluginrows.ts';
 import { boxDoes, pluginTitle, uninstallControl, updateButton, updateOps } from './pluginparts.ts';
 import { button, emptyState, h, icon, infoMark, pathText, section, toggle, withToolCount, type Child } from './dom.ts';
@@ -19,7 +20,7 @@ import type { DesktopApp, HarnessId, HomeView, InstructionFile, Snapshot } from 
 import { caughtUpBand, resetTablesForHarness, itemsTable, differingIn, emptyList, showFiltered } from './matrix.ts';
 import { kindSource } from './itemrow.ts';
 import { aboutInstructions, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
-import { browse, clickOn, lineBox, loadPlugins, market, pluginBusy, titleShared, turnPlugin } from './pluginstate.ts';
+import { browse, clickOn, lineBox, loadPlugins, market, pluginBusy, shownDetail, titleShared, turnPlugin } from './pluginstate.ts';
 import { copyButton, fact, kindEmpty, noToolsState, notRead } from './pages.ts';
 
 const TABS: HarnessTab[] = ['skills', 'mcp', 'agents', 'instructions', 'plugins', 'about'];
@@ -101,6 +102,7 @@ type Count = {
   note?: string;
   parts?: string[];
   faint?: boolean;
+  warn?: boolean;
   reason?: { id: string; text: string };
   link?: { id: string; label: string; title: string; open: () => void };
   describe?: string;
@@ -108,12 +110,13 @@ type Count = {
 /**
  * One line of a card's counts: what, how many, and a short note. An empty `value` (an instruction file) lets its `link` and
  * `note` span both value and note tracks; a capability `reason` spans both tracks with a keyboard-accessible dash mark
- * (`infoMark`, ignoring `faint`); `faint` dims plain non-numeric values (`?`, `…`, `—`); `parts` keeps short phrases intact
- * with CSS separators so wrapped lines never orphan a word; a bare count carries `describe`.
+ * (`infoMark`, ignoring `faint`); `warn` highlights unread counts on plain spans; `faint` dims plain non-numeric values
+ * (`…`, `—`); `parts` keeps short phrases intact with CSS separators so wrapped lines never orphan a word; a bare count
+ * carries `describe`.
  */
 function countRow(label: string, count: Count | null, tool: HarnessId) {
   if (!count) return null;
-  const { value, note, parts, faint = false, reason, link, describe } = count;
+  const { value, note, parts, faint = false, warn = false, reason, link, describe } = count;
   if (!value) {
     return h('div.harness-count', {},
       h('span.harness-count-label', {}, label),
@@ -129,17 +132,17 @@ function countRow(label: string, count: Count | null, tool: HarnessId) {
   }
   const tail = parts && parts.length > 1
     ? h('span.harness-count-note.harness-count-parts', {}, parts.map(part => h('span.harness-count-part', {}, part)))
-    : h('span.harness-count-note', {}, parts?.[0] ?? note ?? '');
+    : h(`span.harness-count-note${warn ? '.harness-count-warn' : ''}`, {}, parts?.[0] ?? note ?? '');
   return h('div.harness-count', {},
     h('span.harness-count-label', {}, label),
-    h(`span.harness-count-value${faint ? '.tone-faint' : ''}`, { 'aria-description': describe }, value),
+    h(`span.harness-count-value${warn ? '.harness-count-warn' : faint ? '.tone-faint' : ''}`, { 'aria-description': describe }, value),
     tail);
 }
 
 function kindCount(home: HomeView, { kind, supported, total, plugins, on, via, viaFrom }: ReturnType<typeof tally>, tool: HarnessId): Count | null {
   if (!supported) return { value: '—', reason: { id: `harness-${tool}-${kind}-reason`, text: kindNotUsed(tool, kind) } };
   // Unread comes before any total, as on the Overview; known zero is omitted.
-  if (home[kind]?.unread?.includes(tool)) return { value: '?', note: 'couldn’t be read', faint: true };
+  if (home[kind]?.unread?.includes(tool)) return { value: '?', note: 'couldn’t be read', warn: true };
   if (!total) return null;
   // A plugin's items are counted and said apart: they are never synced; skills read via another tool's folder are shown apart from unsynced own copies.
   const own = total - plugins;
@@ -155,7 +158,7 @@ function kindCount(home: HomeView, { kind, supported, total, plugins, on, via, v
 
 function instructionCount(tool: HarnessId): Count {
   // Files already read stay shown if a later read fails, here as on the Instructions tab.
-  if (!state.instructions.data) return state.instructions.state === 'failed' ? { value: '?', note: 'couldn’t be read', faint: true } : { value: '…', faint: true };
+  if (!state.instructions.data) return state.instructions.state === 'failed' ? { value: '?', note: 'couldn’t be read', warn: true } : { value: '…', faint: true };
   // A file, not a number: its name links straight to the tool's Instructions tab; no file yet stays plain.
   const file = instructionOf(tool);
   if (!file) return { value: '—', faint: true };
@@ -171,7 +174,7 @@ function instructionCount(tool: HarnessId): Count {
 function pluginCount(tool: HarnessId): Count {
   const plugins = pluginsInstalled(state.home, tool);
   if (plugins.state === 'unsupported') return { value: '—', reason: { id: `harness-${tool}-plugins-reason`, text: takesItemsOnly(names[tool]) } };
-  if (plugins.state === 'unknown') return { value: '?', note: 'its record couldn’t be read', faint: true };
+  if (plugins.state === 'unknown') return { value: '?', note: 'its record couldn’t be read', warn: true };
   return { value: String(plugins.count), describe: plural(plugins.count, 'installed plugin') };
 }
 
@@ -363,6 +366,9 @@ function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin,
   // Its id is the row's installed id: two plugins' names joined by a hyphen with their marketplaces' can be one string.
   const updates = market.view?.canWrite ? updateOps(market.view, entry, plugin).filter(op => op.tool === tool) : [];
   const update = updates.length ? updateButton(updates, `harness-plugin-update-${installId}`, { row: true }) : null;
+  const target = updates.some(op => op.action === 'update') ? versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name))) : undefined;
+  const updateLabel = update && versionDiffers(version, target) ? update.querySelector('.btn-label') : null;
+  if (updateLabel) updateLabel.textContent = `Update to ${target} in ${names[tool]}`;
   return h('div.harness-plugin', { role: 'listitem', title: note || undefined },
     h('div.harness-plugin-text', {},
       h('strong', {}, pluginTitle(plugin), version ? h('span.harness-plugin-version', {}, ` ${version}`) : null, showMarket ? h('span.harness-plugin-market', {}, ` · ${marketTitle(entry)}`) : null),
