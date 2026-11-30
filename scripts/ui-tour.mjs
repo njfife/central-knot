@@ -644,6 +644,8 @@ if (wanted('agents')) {
   await a.click(`#${rowPart('add', 'agents', long)}`); await switchOn('agents', long);
   await atEverySize('agents-long-name', 'An agent with a long name and description, on: the row shortens the description first, and the name at a word', false, `.ov-row[data-key="${rowPart('', 'agents', long)}"]`);
   await openRow('agents', long);
+  // Its one version is folded under "Versions 1" (matrix.ts libraryVersions): unfolded first.
+  await a.click(`#${rowPart('versions-toggle', 'agents', long)}`); await a.settle();
   await a.click(`#${rowPart('version-read', 'agents', long, '0')}`); await waitFor(a, `!!document.querySelector('.version-read pre')`, 15000);
   await atEverySize('agents-long-read', 'Opened it and clicked "Read current": a 40-line prompt reads in its box, which scrolls, upright', false, '.version-read');
   await closeRow('agents', long);
