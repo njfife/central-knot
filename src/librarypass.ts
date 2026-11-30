@@ -665,7 +665,8 @@ export interface Followed { changed?: string; off?: true }
 export interface PassOptions<Content> {
   /**
    * The items this pass concerns, besides its clicks'; nothing else spreads. Given by a click with Automatic sync off (main.ts),
-   * and whatever Sync is set to by actions on named items, such as History's (restoreAll), a profile switch and Pull.
+   * and whatever Sync is set to by actions on named items, such as History's (restoreAll), a profile switch and Pull. With a
+   * `source`, of the items its table answered for, those alone (a plugin's Put only: pluginlibrary.ts onlyRun).
    */
   only?: Set<string>;
   /** An explicit Resume, for a record this app has no memory of. */
@@ -722,8 +723,9 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const sourceScope = options.source ? await fromSourceStep(pass, options.source) : undefined;
   for (const asked of clicks) await click(pass, asked);
   if (options.background && gate.record.syncEverything === true) await takeInByRule(pass);
-  // What this pass concerns: its clicks' items, and what a source's table answered for, else those in `only`, else every item.
-  const inScope = (key: string) => (sourceScope ? sourceScope.has(key) : !options.only || options.only.has(key)) || clicks.some(asked => asked.key === key);
+  // What this pass concerns: its clicks' items, and what a source's table answered for (of those, the ones in `only` where it is
+  // given), else those in `only`, else every item.
+  const inScope = (key: string) => (!options.only || options.only.has(key)) && (!sourceScope || sourceScope.has(key)) || clicks.some(asked => asked.key === key);
   const items = Object.values(library.items).filter(item => inScope(item.key));
   await guardFolders(pass, items, pass.shelf);
   for (const item of items) await syncItem(pass, item);

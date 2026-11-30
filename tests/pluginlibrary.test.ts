@@ -105,7 +105,7 @@ async function kitHome(options: { tools?: HarnessId[]; remote?: true } = {}) {
   const library = async () => ({ skill: (await skillKind.open(share)).library.items, agent: (await agentKind.open(share)).library.items, mcp: (await serverKind.open(share)).library.items });
   const view = async () => (await markets.view()).marketplaces.find(entry => entry.source === root)!;
   return {
-    base, home, root, kit, calls, notices, share, markets, turn, library, view, tools,
+    base, home, root, kit, calls, notices, share, markets, turn, library, view, tools, host,
     undo: (done: Awaited<ReturnType<typeof turn>>) => markets.undoTurn(root, 'kit', done.before!, done.back!, home),
     update: () => markets.items(root, 'team', 'kit', ['pi-cli'], home),
     /** Put only <key> here on a tool's line (ItemsAsk `only`): Pi's box ticked for that one item. */
@@ -1989,13 +1989,19 @@ test('Put only notes in Pi after On’s Undo dropped the plugin’s entry: notes
   } finally { await box.cleanup(); }
 });
 
-test('Put only notes in Pi where Pi has a notes of its own: never written over; the result is held and names his; nothing to undo changes a file', async () => {
+test('Put only notes in Pi where Pi has a notes of its own, review there by its own switch: never written over; held, naming his; the plugins record, the library and Pi as they were', async () => {
   const box = await kitHome();
   try {
-    await box.turn('let-in', 'claude-cli');
+    await box.turn('on');
+    await box.turn('keep-out', 'pi-cli');
+    await applySkills(box.share, box.tools, [{ key: 'review', on: true, except: [] }]);
+    await rm(box.pi('skills/notes'), { recursive: true, force: true });
     await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'Pi’s own'));
+    await applySkills(box.share, box.tools, []);
+    const record = () => readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), was = { record: await record(), skills: await skillStates(box) };
     const pi = await files(box.pi(''));
     const put1 = await box.only('notes');
+    assert.deepEqual([put1.back, { record: await record(), skills: await skillStates(box) }], [[], was], 'nothing changed, so nothing to undo');
     const step = put1.done.find(each => each.tool === 'pi-cli');
     assert.equal(step?.report.outcome, 'held', 'the item asked for did not land, whatever else is there');
     assert.match(step?.report.message ?? '', /^notes: Pi has a skill of its own by that name, never written over/, 'why that item isn’t there, and nothing about the others');
@@ -2029,7 +2035,7 @@ test('Put only notes in Pi where review is in Pi already by its own switch, Pi�
   } finally { await box.cleanup(); }
 });
 
-test('Put only notes in Pi after he deleted notes: the click brings it back and puts it in Pi alone; the Undo leaves it deleted again', async () => {
+test('Put only notes in Pi after he deleted notes: the click brings it back and puts it in Pi alone; the Undo takes it out of Pi and leaves it Off', async () => {
   const box = await kitHome();
   try {
     await box.turn('on');
@@ -2039,6 +2045,59 @@ test('Put only notes in Pi after he deleted notes: the click brings it back and 
     assert.deepEqual([put1.done.find(step => step.tool === 'pi-cli')?.report.outcome, (await box.library()).skill.notes!.deleted, await exists(box.pi('skills/notes/SKILL.md'))], ['installed', undefined, true]);
     await box.undo(put1);
     assert.deepEqual([await exists(box.pi('skills/notes')), (await box.library()).skill.notes!.on], [false, false]);
+  } finally { await box.cleanup(); }
+});
+
+test('Put only notes in Pi with the plugin in OpenCode, notes updated in the plugin, review deleted by hand in OpenCode and tools edited there (a look seeing it first): OpenCode, the library and the plugins record’s other tools as they were; Pi gets notes at the version Central Knot has; the Undo puts Pi back', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(box.home, '.config/opencode'), { recursive: true });
+    await box.turn('on');
+    await box.turn('keep-out', 'pi-cli');
+    const openCode = (path: string) => join(box.home, '.config/opencode/skills', path);
+    await put(join(box.kit, 'skills/notes/SKILL.md'), skill('notes', 'v2 in the plugin'));
+    await rm(openCode('review'), { recursive: true, force: true });
+    await put(openCode('tools/SKILL.md'), skill('tools', 'edited in OpenCode'));
+    // The page's look sees the edit before any click (an item changed here is let go at the look that sees it: library.ts A PLUGIN).
+    await applySkills(box.share, box.tools, []);
+    const before = { openCode: await files(join(box.home, '.config/opencode')), pi: await files(box.pi('')), library: await box.library() };
+    const put1 = await box.only('notes');
+    assert.equal(put1.done.find(step => step.tool === 'pi-cli')?.report.outcome, 'installed');
+    const library = await box.library();
+    assert.deepEqual(await files(join(box.home, '.config/opencode')), before.openCode, 'OpenCode byte for byte: notes not updated, review not made again, tools as edited');
+    assert.equal(await readFile(box.pi('skills/notes/SKILL.md'), 'utf8'), skill('notes'), 'Pi gets the version Central Knot has, not the plugin’s newer one');
+    // notes is let into Pi (its keep-out and where it is applied); every other part of every record is as it was.
+    const besidePi = (skills: typeof library.skill) => Object.fromEntries(Object.entries(skills).map(([key, item]) => [key, key === 'notes' ? { ...item, except: [], applied: {} } : item]));
+    assert.deepEqual([besidePi(library.skill), library.skill.notes!.except, library.skill.notes!.applied['pi-cli'] === library.skill.notes!.hash], [besidePi(before.library.skill), [], true]);
+    assert.deepEqual([library.agent, library.mcp], [before.library.agent, before.library.mcp]);
+    await box.undo(put1);
+    assert.deepEqual([await files(join(box.home, '.config/opencode')), await files(box.pi('')), await box.library()], [before.openCode, before.pi, before.library], 'the Undo leaves everything as it was');
+  } finally { await box.cleanup(); }
+});
+
+test('Put only notes where notes leaves the plugin between the check and the run: the run reads what the check read, can’t keep it, and changes nothing', async () => {
+  const box = await kitHome();
+  try {
+    await box.turn('let-in', 'claude-cli');
+    const record = () => readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
+    const was = { record: await record(), library: await box.library(), pi: await files(box.pi('')) };
+    const access = box.host.writeAccess;
+    box.host.writeAccess = async () => { await rm(join(box.kit, 'skills/notes'), { recursive: true, force: true }); return access(); };
+    const put1 = await box.only('notes');
+    box.host.writeAccess = access;
+    assert.notEqual(put1.done.find(step => step.tool === 'pi-cli')?.report.outcome, 'installed');
+    assert.deepEqual({ record: await record(), library: await box.library(), pi: await files(box.pi('')) }, was, 'the plugins record, the library and Pi as they were');
+  } finally { await box.cleanup(); }
+});
+
+test('Put only from a marketplace no tool and no list here has, in a home with no plugins record yet: refused, and no plugins record is made', async () => {
+  const box = await kitHome();
+  try {
+    const other = join(box.base, 'elsewhere');
+    await market(other);
+    await rm(join(box.home, '.central-knot/plugins.json'), { force: true });
+    const said = await box.markets.turn(other, 'kit', 'let-in', 'pi-cli', box.home, { kind: 'skill', key: 'notes' });
+    assert.deepEqual([said.done, said.stopped, await exists(join(box.home, '.central-knot/plugins.json'))], [[], 'It is no longer listed here, so nothing was changed. Read the page again.', false]);
   } finally { await box.cleanup(); }
 });
 

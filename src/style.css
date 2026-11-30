@@ -829,8 +829,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .dock-title h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
 .dock-title p { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .dock-scroll { padding: 12px var(--pad-end) 16px 16px; }
-/* The dock is narrow: each tool's name sits above what it says, instead of beside it. */
-.dock .details-tool-head { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+/* In the dock, what a tool says under its name (below: a narrow pane) sits close to it. */
+.dock .details-tool-head { row-gap: 2px; }
 
 /* ---------- A row's details, opened under it ---------- */
 /* --close-room: what shares the close button's line ends this far short of the details' right edge (the button reaches
@@ -2315,11 +2315,16 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details.details-grid .details-tool-head { grid-template-columns: 124px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
 .details-tool-head > .details-tool-actions { display: inline-flex; align-items: center; gap: 12px; justify-self: end; }
 .details-tools { container-type: inline-size; }
-/* In a narrow pane (the dock, the Files view's details) the tool and its controls share the first line; what it says, if anything, goes under. */
+/* In a narrow pane (the dock, the Files view's details), a tool with two controls or more, and below 440px every tool, has its name and
+   its controls on the first line and what it says, if anything, under them; a tool with one control keeps the three columns until then,
+   a short use or state beside its name. */
 @container (max-width: 560px) {
+  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) { grid-template-columns: minmax(0, 1fr) auto; }
+  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
+  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> .details-usage)) { display: none; }
+}
+@container (max-width: 440px) {
   .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
-  .details.details-grid .details-tool-head > .details-tool-label { grid-row: 1; grid-column: 1; }
-  .details.details-grid .details-tool-head > .details-tool-actions { grid-row: 1; grid-column: 2; justify-self: end; }
   .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> .details-usage)) { display: none; }
 }
@@ -2344,6 +2349,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-outside .details-note { overflow-wrap: anywhere; }
 .details-outside > .details-actions { margin-top: 0; }
 .tool-switch-word { min-width: 56px; text-align: right; }
+/* Beside Uninstall… its word takes no more room than it needs, so the two sit as close as Uninstall… and a button do. */
+.details-tool-actions > .plugin-uninstall + .tool-switch > .tool-switch-word { min-width: 0; }
 .ov-page:has(#select-bar) .tool-switch:has(> .switch:disabled) .tool-switch-word { opacity: 0.4; }
 /* A tool whose own settings switch the item off: that state, said in its own word in place of Central Knot's switch. */
 .tool-switch-word-own { min-width: 0; color: var(--ink-soft); white-space: nowrap; }

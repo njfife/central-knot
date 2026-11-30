@@ -12995,8 +12995,8 @@ fs.writeFileSync(record, JSON.stringify(now));
   const low = await opened('srv-30', fits.list - fits.tall + 60);
   same('a row opened whose details run 60 px past the list’s bottom: the list moves by exactly those 60 px, and a redraw in the next frame leaves it there',
     [low.before + low.tall - low.list, low.before - low.after], [60, 60]);
-  // 860×380: a list shorter than the opened MCP row with its details (without bold On summary or standalone path lines).
-  await sizeTo(a, 860, 380);
+  // 860×330: a list shorter than the opened MCP row with its details (each tool on one line, its Settings files folded).
+  await sizeTo(a, 860, 330);
   const deep = await opened('srv-17', 100);
   same('a row opened whose details and row are taller than the list: the row goes to the list’s top, its name in view', [deep.tall > deep.list, deep.after], [true, 8]);
   await sizeTo(a, 1280, 800);
@@ -20555,6 +20555,8 @@ async function libraryFlow() {
   if (await o.run(`document.body.classList.contains('rail')`)) await o.click('#sidebar-toggle');
   const activeWide = await activeFit();
   console.log(`libraryFlow: active-skill’s opened row at 1316×822 is ${activeWide.height} px high (tool lines ${activeWide.lineHeights.join(', ')}).`);
+  // Before this row was made short (the build before LIBRARY-ROW-L5) it was 647 px high here, under the row and in the side panel: 40% less is 388.
+  check('opened at 1316×822 under its row, the row’s details take at most 388 px, 40% less than before', activeWide.height <= 388, activeWide.height);
   same('opened at 1316×822: six tools, each on one line; Versions 1 folded beside Where each copy is; Files and contents and what Off would end on the last line before Delete…',
     [activeWide.tools, activeWide.lineHeights.every(height => height <= 48), activeWide.summaries.map(([text, top, shown]) => [text, top === activeWide.summaries[0]?.[1], shown]), activeWide.versionsShown, activeWide.lastLine],
     [6, true, [['Versions 1', true, true], ['Where each copy is', true, true]], false, ['files', 'profile-ends', 'delete']]);
@@ -20566,6 +20568,14 @@ async function libraryFlow() {
     same(`opened at 860×560 with the sidebar ${rail ? 'as a rail' : 'open'}: with the row at the top, all six tools’ lines in view; each fold’s summary whole when scrolled to; nothing cut off`,
       [small.toolsInView, small.summaries.map(([, , shown]) => shown), await o.run(CUT_OFF)], [true, [true, true], []]);
   }
+  await sizeTo(o, 1316, 822);
+  if (!(await o.run(`document.body.classList.contains('rail')`))) await o.click('#sidebar-toggle');
+  const docked = await o.run(`(() => { const details = document.querySelector('.dock .details'); const tools = [...(details?.querySelectorAll('.details-tool') ?? [])];
+    return { height: Math.round(details?.getBoundingClientRect().height ?? 0), lines: tools.map(line => Math.round(line.getBoundingClientRect().height)) }; })()`);
+  console.log(`libraryFlow: in the side panel at 1316×822 (the sidebar a rail) active-skill’s details are ${docked.height} px high (tool lines ${docked.lines.join(', ')}).`);
+  check('in the side panel at 1316×822 the details take at most 388 px, 40% less than before; a tool with one control and a short use keeps it on its name’s line',
+    docked.height > 0 && docked.height <= 388 && docked.lines.filter(height => height <= 40).length >= 4, docked);
+  await o.click('#sidebar-toggle');
   await openedRowShots(o, 'librow-six-tools');
   await fullSize(o);
   await o.click(`#${rowPart('open', 'skills', 'bench-runner')}`);
@@ -27767,8 +27777,9 @@ async function skillFileFlow() {
         await a.click('#header-refresh');
         const fullClaude = join(home, '.claude.json');
         const lines = await a.run(`[...document.querySelectorAll(${JSON.stringify(files)})].map(line => [line.querySelector('.path-text')?.title ?? '', !!line.querySelector('.details-path-show')])`);
+        const stillOpen = await a.run(`document.querySelector(${JSON.stringify(byId(rowPart('where-fold', kind, key)))})?.open === true`);
         same('opened MCP row: no Show in folder on a tool’s line; Settings files folded, then open across a redraw with each file’s whole path on hover and its Show in folder',
-          [perLine, closed, lines.some(([path, show]) => path === fullClaude && show)], [0, true, true]);
+          [perLine, closed, stillOpen, lines.some(([path, show]) => path === fullClaude && show)], [0, true, true, true]);
         if (await a.run(`!!document.querySelector(${JSON.stringify(byId(rowPart('where-fold', kind, key)))})?.open`)) {
           await sizeTo(a, ...SMALLEST);
           same('the open Settings files fit at 860', await a.run(CUT_OFF), []);

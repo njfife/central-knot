@@ -8,7 +8,7 @@ import { reloadAdvice } from '../src/reload.ts';
 import type { Outcome } from '../src/app.ts';
 import { icons } from '../src/icons.ts';
 import { pluginLink } from '../src/sourcelink.ts';
-import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, ToolCopy } from '../src/types.ts';
+import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, PluginsView, ToolCopy } from '../src/types.ts';
 import { resetPageData } from '../src/pagedata.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
@@ -17,6 +17,9 @@ let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; rows:
 let drawnTree: FakeNode | undefined;
 let historyEvents: HistoryEvent[] = [];
 const undoCalls: unknown[][] = [];
+/** The Plugins page's view main answers (null: none), and each plugin turn the page sent main, with every argument. */
+let pluginsView: PluginsView | null = null;
+const turnCalls: unknown[][] = [];
 /**
  * What main was asked to do: each skills pass's changes, each whole plugin turned in a tool (`plugin what tool`), each plugin's skill
  * switched (`plugin/skill on|off tool`); `held`, while set, keeps a skills pass from ending, so the clicks after it wait their turn.
@@ -30,7 +33,7 @@ const { dispatch } = installDom({
     const results = changes.map(change => ({ item: change.key, harness: 'claude-cli', outcome: change.except.includes('claude-cli') ? 'removed' : 'written', message: '' }));
     return { results, writes: results.length, reloads: [] };
   },
-  turnPlugin: async (_source: string, plugin: string, what: string, tool: string) => { sentToMain.plugins.push(`${plugin} ${what} ${tool}`); return { done: [] }; },
+  turnPlugin: async (...call: unknown[]) => { turnCalls.push(call); const [, plugin, what, tool] = call as string[]; sentToMain.plugins.push(`${plugin} ${what} ${tool}`); return { done: [] }; },
   setPluginSkill: async (_source: string, _market: string, plugin: string, skill: string, tool: HarnessId, on: boolean) => {
     sentToMain.plugins.push(`${plugin}/${skill} ${on ? 'on' : 'off'} ${tool}`);
     return { reports: [{ tool, outcome: on ? 'skill-on' : 'skill-off', changed: true, message: 'Done.', runs: [] }] };
@@ -45,6 +48,7 @@ const { dispatch } = installDom({
     return { results: [], harnessWrites: 0, reloads: [], undid: ids.map(id => ({ id, by: `del-${id}` })), passed: [] };
   },
   search: (text: string) => (nextSearch ? nextSearch(text) : Promise.resolve({ ready: false, home: '', rows: [] })),
+  plugins: async () => pluginsView,
   skillFoundFile: async (key: string, tool?: string) => ({ files: ['SKILL.md'], text: `${key} skill in ${tool}` }),
   skillVersionFile: async (key: string, hash: string, file?: string) => ({ files: ['SKILL.md'], text: `${key} stored ${hash} ${file ?? 'SKILL.md'}` }),
   agentFile: async (_home: string, key: string, tool?: string) => ({ files: [tool === 'codex-cli' ? `${key}.toml` : `${key}.md`], directory: `/home/.${tool}/agents`, text: `${key} agent in ${tool}` }),
@@ -1827,4 +1831,31 @@ test('An opened row’s tool line says what the tool has and its use in one wrap
   const last = findAll(tree, el => el.className.split(/\s+/).includes('details-danger'))[0];
   assert.ok(last, 'the last line');
   assert.deepEqual([!!findById(last!, 'files-skills-alpha'), !!findById(last!, 'delete-skills-alpha')], [true, true], 'Files and contents beside Delete…');
+});
+
+test('Put only on Pi’s line of a plugin’s skill sends the item by its key in the Library, its folder’s name, not the name its SKILL.md gives it', async () => {
+  const pluginItems: HomeView['pluginItems'] = [{ tool: 'claude-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '2.0.0', off: false, listed: true,
+    items: [{ kind: 'skill', name: 'Triage Helper', description: 'Triages.', path: 'skills/triage', keyName: 'triage' }] }];
+  state.home = { ...makeFiveToolHome([], {}, pluginItems), readId: 41 } as HomeView;
+  pluginsView = {
+    home: '/tool-page-unit', tools: FIVE, clis: {}, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [{ source: '/market', name: 'team', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder', plugins: [{ name: 'kit', description: '' }],
+      states: { kit: { 'claude-cli': { state: 'installed', version: '2.0.0' } } },
+      switches: { kit: { entry: { id: 'kit-id', source: '/market', marketName: 'team', plugin: 'kit', on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] },
+        tools: { 'pi-cli': { wanted: false, has: 'none', takes: true } } } } }],
+  } as unknown as PluginsView;
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 52, outcome: undefined });
+  openKind('skills');
+  const rowId = 'skills-kit@team/triage helper';
+  findById(libraryTable() as unknown as FakeNode, `open-${rowId}`)!.click();
+  await new Promise(done => setImmediate(done));
+  const put = findById(libraryTable() as unknown as FakeNode, `line-${rowId}-pi-cli`);
+  assert.equal(textOf(put), 'Put only Triage Helper here');
+  turnCalls.length = 0;
+  put!.click();
+  for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
+  assert.deepEqual(turnCalls[0]?.slice(2), ['let-in', 'pi-cli', '/tool-page-unit', { kind: 'skill', key: 'triage' }]);
+  pluginsView = null;
 });

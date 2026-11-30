@@ -151,7 +151,10 @@ export function uninstallControl(entry: MarketplaceView, plugin: PluginView, too
   // it; its confirm (in the danger look, as Delete it now's) waits for that read.
   const ask = (open: boolean) => {
     if (open) readAgainNow(entry.source, plugin.name);
-    market.asking = open ? asks : undefined; rerender(); document.getElementById(open ? `${id}-cancel` : id)?.focus();
+    market.asking = open ? asks : undefined; rerender();
+    // Closed, the focus goes back to Uninstall…; where that is off now (Select's mode, on the Library), to Select's Done, else Find.
+    const back = document.getElementById(open ? `${id}-cancel` : id);
+    (back && !back.hasAttribute('disabled') ? back : document.getElementById('library-select') ?? document.getElementById('find'))?.focus();
   };
   if (market.asking !== asks) return [h('button.text-action.text-danger-quiet.plugin-uninstall', { type: 'button', id, disabled: busy, onclick: () => ask(true) }, 'Uninstall…'), null];
   // A new view drops a read in flight (pluginstate.ts markDetailsStale): the open question asks again, and acts on its answer alone.

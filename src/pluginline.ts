@@ -144,7 +144,7 @@ function place({ tool, kind, plugin, marketName, box, parts, yours = [], item }:
     cannot.length ? `${capital(andList(cannot))} can’t.` : ''].filter(Boolean).join(' ');
   const sentence = yours.length ? `Will follow ${plugin}. ${yoursStay(yours)}` : `Will follow ${plugin}`;
   // The item itself, where the tool holds its kind and it is no name of his there: put alone first, the whole plugin beside it.
-  if (item && holds(tool, kind) && !yours.some(part => part.kind === kind && part.name === item.name)) {
+  if (item && holds(tool, kind) && !yours.some(part => samePart(part, { kind, name: item.name }) || samePart(part, { kind, name: item.key }))) {
     return { control: 'button', act: 'place', label: `Put only ${item.name} here`, sentence, title: `Puts only ${item.name} into ${where}, following ${plugin}.`,
       only: { kind, key: item.key }, alt: { label: `Put all of ${plugin} here`, title } };
   }

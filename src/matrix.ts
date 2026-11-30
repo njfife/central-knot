@@ -164,7 +164,7 @@ type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
  * page's list (turnFromLine).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string) {
-  const name = nameOf(row), control = lineControl({ ...facts, item: { name, key: isPluginRow(row) ? itemKey(row.name) : row.key } });
+  const name = nameOf(row), control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) } });
   const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool);
   const text = [busy ?? control.sentence, result ? '' : reload].filter(Boolean).join(' ');
   const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
@@ -211,6 +211,11 @@ function resultLine(row: ItemRow | PluginRow, tool: Tool) {
   return said.profileLine ? h('div.details-tool-results', {}, main, profileSpan(said.profileLine, elId('profile-changed-info', row, tool))) : main;
 }
 
+/**
+ * A row's item by its key in the Library: a library row's own; a plugin's row's as the plugin's read keys it (pluginlibrary.ts
+ * readPlugin): a skill by its folder (types.ts PluginItem keyName), an agent by its file, a server by its name.
+ */
+const libraryKeyOf = (row: ItemRow | PluginRow) => (isPluginRow(row) ? itemKey(Object.values(row.copies).find(Boolean)?.keyName ?? row.name) : row.key);
 /** A plugin's row: an item of a plugin installed whole, not the person's own (pluginrows.ts PluginRow). */
 export const isPluginRow = (row: ItemRow | PluginRow): row is PluginRow => 'marketName' in row;
 /** The one way a drawn row's kind is learned: its own (ItemRow kind), or a plugin's row's page (pluginstatus.ts pageOfPart). */
