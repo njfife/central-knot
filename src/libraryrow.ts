@@ -314,8 +314,31 @@ export function toolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool:
 export const switchDrawn = (row: LibraryRow, item: LibraryItem | undefined, tool: string) =>
   ({ at: toolSwitch(row, item, tool), is: harnessIs(row, item, tool), out: !!inLibrary(item)?.except.includes(tool as HarnessId) });
 export type SwitchDrawn = ReturnType<typeof switchDrawn>;
-/** A tool's own state in its word, where it stands in place of the switch (toolSwitch). */
-export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Its own copy' } as const;
+/** A tool's own state in its word, where it stands in place of the switch (toolSwitch; `cannot` on a tool's tab: tabToolSwitch). */
+export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Its own copy', cannot: 'Can’t take it' } as const;
+/**
+ * What stands in a row's switch place on one tool's own tab (matrix.ts tabSwitch): the tool switch, but where it would be a switch
+ * for a tool that reads another tool's copy (`another-way`), that word: kept out there (rowClicks.onOnly leaves OpenCode so while it
+ * reads Claude Code's copy), a switch would change nothing it loads.
+ */
+export function tabToolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool: string): ToolSwitch {
+  const at = toolSwitch(row, item, tool);
+  return at === 'switch' && harnessIs(row, item, tool) === 'another-way' ? 'another-way' : at;
+}
+/**
+ * What the tools reading `tool`'s skills folder (`readers`: its row's readBy as a click on its switch is worked out, matrix.ts
+ * tabFlip) have once that click is done, from `row` as the click left it: each reads the copy there, has its own now (the one sync
+ * writes once that copy goes, where it is still on), or has none. '' for no reader.
+ */
+export function readersNow(row: LibraryRow | undefined, tool: string, readers: readonly string[]): string {
+  if (!row) return '';
+  const reading = readers.filter(each => row.readsFrom?.[each as HarnessId] === tool);
+  const own = readers.filter(each => !reading.includes(each) && row.hashes?.[each] !== undefined);
+  const none = readers.filter(each => !reading.includes(each) && !own.includes(each));
+  const say = (list: readonly string[], one: string, many: string) => (list.length ? `${andList(list.map(toolName))} ${list.length === 1 ? one : many}.` : '');
+  return [say(reading, 'reads it from there too', 'read it from there too'), say(own, 'has its own copy now', 'have their own copies now'),
+    say(none, 'doesn’t have it now', 'don’t have it now')].filter(Boolean).join(' ');
+}
 
 /** What a tool's own switch for an On item does (`out`: kept out there now), as its tooltip says: in the opened row (matrix.ts) and on a plugin's page under Its items (pluginpage.ts itemSwitch). */
 export const inHarnessDoes = (where: string, out: boolean, copy: string) =>
@@ -752,12 +775,17 @@ export function sentences(words: RowWords) {
       if (!out) return failed ? `${name} couldn’t be put in ${where}.` : `${name} is on in ${where} again.`;
       return failed ? `${name} couldn’t be taken out of ${where} yet.` : `${name} is kept out of ${where}. Central Knot keeps its ${copy} for when you turn it on there.`;
     },
-    /** An Off row's tool switch: on in one tool, naming every other tool holding it; "only" when every installed tool is managed. */
-    onOnly(name: string, tool: string, failed: boolean, row?: LibraryRow, tools: readonly string[] = [], item?: LibraryItem, leftOut: readonly string[] = []): string {
+    /**
+     * An Off row's tool switch: on in one tool, naming every other tool holding it but those another sentence of its result names
+     * (`told`: the readers of a tool's folder, on its tab: readersNow); "only" when every installed tool is managed (no `leftOut`)
+     * and no other sentence names any.
+     */
+    onOnly(name: string, tool: string, failed: boolean, row?: LibraryRow, tools: readonly string[] = [], item?: LibraryItem,
+      { leftOut = [], told = [] }: { leftOut?: readonly string[]; told?: readonly string[] } = {}): string {
       const where = toolName(tool);
       if (failed) return `${name} couldn’t be put in ${where}.`;
       if (!row) return `${name} is on in ${where}.`;
-      const left = (taken: readonly string[]) => tools.filter(each => each !== tool && !taken.includes(each));
+      const left = (taken: readonly string[]) => tools.filter(each => each !== tool && !told.includes(each) && !taken.includes(each));
       const through = onThrough(row, left([]));
       const readers = otherReaders(row, left(through));
       const own = ownCopies(row, item, left([...through, ...readers]));
@@ -765,7 +793,7 @@ export function sentences(words: RowWords) {
       const say = (list: readonly string[], one: string, many: string) => (list.length ? `${andList(list.map(toolName))} ${list.length === 1 ? one : many}.` : '');
       const extra = [say(readers, 'reads it too', 'read it too'), say(own, 'has its own copy', 'have their own copies'),
         say(through, 'has it on through its plugin', 'have it on through its plugin'), say(still, 'still has a copy', 'still have copies')].filter(Boolean);
-      return extra.length ? [`${name} is on in ${where}.`, ...extra].join(' ') : `${name} is on in ${where}${leftOut.length ? '' : ' only'}.`;
+      return extra.length ? [`${name} is on in ${where}.`, ...extra].join(' ') : `${name} is on in ${where}${leftOut.length || told.length ? '' : ' only'}.`;
     },
     /** `when`: the version's time (versionClock). `on`: the harnesses it was written to; undefined for an item that is Off. */
     madeCurrent(name: string, version: Version, when: string, on: readonly string[] | undefined, tools: readonly string[]): string {

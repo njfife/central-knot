@@ -935,6 +935,23 @@ test('A run made on one tool’s page is said there only: on another tool’s pa
   assert.equal(app.outcome?.text, 'b is off.');
 });
 
+test('A click on a tool’s tab is that tool’s: the Library’s switch of its row, or another tool’s, neither takes it back nor is drawn from it; a refusal in its turn is said', async () => {
+  onLibrary();
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills' });
+  flip('a', false);
+  // Claude Code's switch of b, waiting behind a's click, as matrix.ts tabFlip sends it; refused in its turn (its switch no longer stands).
+  queueClick({ kind: 'skills', key: 'b', on: false, tool: 'claude-cli' }, 'b', () => 'b changed in Claude Code since the page was read. Nothing was changed.', () => true);
+  assert.deepEqual([wantedOn('skills', 'b'), wantedOn('skills', 'b', 'codex-cli'), wantedOn('skills', 'b', 'claude-cli')], [undefined, undefined, false]);
+  assert.deepEqual([takeBack('skills', 'b'), takeBack('skills', 'b', 'codex-cli'), clickList.turns.length], [false, false, 2]);
+  await main.pass(did('a'));
+  assert.deepEqual([main.sent, app.outcome?.warn, app.outcome?.reasons], [['a off, seen on'], true, ['b changed in Claude Code since the page was read. Nothing was changed.']]);
+  // Its own switch takes a waiting click back.
+  flip('c', false);
+  queueClick({ kind: 'skills', key: 'b', on: false, tool: 'claude-cli' }, 'b', () => undefined, () => true);
+  assert.equal(takeBack('skills', 'b', 'claude-cli'), true);
+  await main.pass(did('c'));
+});
+
 test('A skill and an agent both named review are clicked apart: the agent’s click on Codex’s Agents tab waits; on the Library, review’s switch takes nothing back', async () => {
   onLibrary();
   Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'agents' });
