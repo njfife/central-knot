@@ -908,6 +908,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       const cleanup = items?.back && share ? await itemsBack({ ...share, extraPlugin: after, kept: undefined }, (await host.read()).tools, after.id, items.back, itemsOp, [tool], tool) : undefined;
       const stuck = cleanup && (cleanup.stopped || cleanup.done.some(step => step.report.outcome === 'failed'));
       if (stuck) await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record);
+      // Put back whole: the keep-outs as before the click too, as its Undo leaves them (pluginlibrary.ts placedBack).
+      else if (items?.back && share) await placedBack({ ...share, kept: undefined }, after.id, items.back, tool);
       const ended = cleanup?.stopped ?? items?.stopped;
       return { done: [...items?.done ?? [], ...(stuck ? cleanup.done : [])], before: before ?? null, back: stuck ? [itemsOp] : [], ...(ended ? { stopped: ended } : {}) };
     }

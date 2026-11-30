@@ -209,7 +209,7 @@ function resultLine(row: ItemRow | PluginRow, tool: Tool) {
   const said = resultOn(tool as HarnessId, { kind: partOfPage[kindOf(row)], name: nameOf(row) });
   if (!said) return null;
   const main = h('p.details-tool-result', { 'data-result': resultKey(said.aim), 'data-failed': String(said.failed) }, icon(said.failed ? 'triangle-alert' : 'check', 12, said.failed ? 'tone-warning' : 'tone-success'),
-    h('span.details-tool-result-text', {}, [said.words, said.next].filter(Boolean).join(' ')), said.undo ? smallAction('Undo', elId('line-undo', row, tool), said.undo, '', selectOff() ?? !!acting()) : null,
+    h('span.details-tool-result-text', {}, [said.words, said.next].filter(Boolean).join(' ')), said.undo ? smallAction(said.rest ? 'Undo the rest' : 'Undo', elId('line-undo', row, tool), said.undo, '', selectOff() ?? !!acting()) : null,
     closeButton(() => closeLineResult(said), { id: elId('line-close', row, tool), label: 'Close this result' }));
   return said.profileLine ? h('div.details-tool-results', {}, main, profileSpan(said.profileLine, elId('profile-changed-info', row, tool))) : main;
 }

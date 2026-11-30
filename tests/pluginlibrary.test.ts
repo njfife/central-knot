@@ -2849,3 +2849,39 @@ test('The page’s Undo of a turn, checked slot by slot: a hole in its steps, it
     ] as const) assert.equal((await undo(before, back)).stopped, 'That request was malformed, so nothing ran.', why);
   } finally { await box.cleanup(); }
 });
+
+test('notes put alone in Pi, then Put only notes in Copilot CLI while its skills folder can’t be written: nothing lands, nothing to undo, and notes keeps its keep-outs exactly as before', { skip: lockSkip }, async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot/skills'), { recursive: true });
+    await box.only('notes');
+    const notes = (await box.library()).skill.notes!;
+    const put1 = await withLock(join(box.home, '.copilot/skills'), 'dir-readonly', () => box.only('notes', 'skill', 'copilot-cli'));
+    const now = (await box.library()).skill.notes!;
+    assert.deepEqual([put1.back, await exists(join(box.home, '.copilot/skills/notes')), [now.on, now.except], (await kitEntry(box))?.alone], [[], false, [notes.on, notes.except], undefined]);
+  } finally { await box.cleanup(); }
+});
+
+test('Put only notes in Copilot CLI twice: the second, where it is already, gives no Undo that would take out the first’s copy', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.only('notes', 'skill', 'copilot-cli');
+    const again = await box.only('notes', 'skill', 'copilot-cli');
+    if (again.back?.length) await box.undo(again);
+    assert.deepEqual([again.back ?? [], await exists(join(box.home, '.copilot/skills/notes/SKILL.md'))], [[], true]);
+  } finally { await box.cleanup(); }
+});
+
+test('The page’s Undo with an entry whose marks for a tool aren’t a list (null): malformed, nothing runs, nothing thrown', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, box.host);
+    const put1 = await box.only('notes', 'skill', 'copilot-cli'), entry = { ...(await kitEntry(box))!, id: 'kit-id', source: box.root, marketName: 'team' };
+    const said = await (handlers.get('plugins:undo-turn')!(box.root, 'kit', { ...entry, alone: { 'copilot-cli': null } }, put1.back, box.home) as Promise<{ stopped?: string }>);
+    assert.equal(said.stopped, 'That request was malformed, so nothing ran.');
+  } finally { await box.cleanup(); }
+});

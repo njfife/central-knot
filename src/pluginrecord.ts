@@ -191,7 +191,7 @@ export function withoutAloneTool<Entry extends Pick<PluginEntry, 'except' | 'alo
 export function isAlone(value: unknown): value is PluginEntry['alone'] {
   if (value === undefined) return true;
   const byTool = plainRecord(value);
-  return !!byTool && Object.entries(byTool).every(([tool, ids]) => takesPlugins(tool) && new Set(ids as unknown[]).size === (ids as unknown[]).length && everySlot(ids, id => {
+  return !!byTool && Object.entries(byTool).every(([tool, ids]) => takesPlugins(tool) && Array.isArray(ids) && new Set(ids).size === ids.length && everySlot(ids, id => {
     const at = typeof id === 'string' ? id.indexOf(':') : -1, kind = at > 0 ? (id as string).slice(0, at) : '', key = at > 0 ? (id as string).slice(at + 1) : '';
     return ['skill', 'agent', 'mcp'].includes(kind) && !!key.trim() && key.length <= 300 && itemKey(key) === key;
   }));

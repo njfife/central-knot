@@ -190,7 +190,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     return !linked.length || passed(kind.kind.kind, await kind.apply(ctx, tools, linked.map(({ item }) => clickOn(ask, item, own(item), entry.id, first(item), marked(item))), { only: new Set(), writeIn }));
   };
   // Put only (onlyRun) stops before it changes anything where its tool has a copy of its own of the item: it never lands there.
-  const blocked = !!only && 'into' in ask && await ownThere(ctx, tools, only, ask.into[0]!);
+  const found = only && 'into' in ask ? await onlyThere(ctx, tools, only, ask.into[0]!) : undefined, blocked = !!found?.own;
   if (only && !blocked) await onlyRun(ctx, tools, read, only, 'into' in ask ? ask.into[0]! : undefined, passed, clickIn);
   else if (!only) for (const kind of sourceKinds()) {
     const read = reads.find(each => each.kind === kind.kind.kind);
@@ -200,8 +200,9 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const after = await linkedItems(ctx, entry.id);
   const sourced = results.flatMap(({ kind, result }) => (result.sourced ?? []).map(said => ({ kind, said }))), made = new Set(sourced.filter(({ said }) => said.answer === 'make').map(({ kind, said }) => `${kind}:${said.name}`));
   const took = new Map(sourced.flatMap(({ kind, said }) => (said.answer === 'take' && said.history ? [[`${kind}:${itemKey(said.name)}`, said.history] as const] : [])));
-  // Put only in a tool that takes plugins: its item is recorded even where its flags didn't change (On, and wanted there but held).
-  const into = only && 'into' in ask ? ask.into[0] : undefined, placedIn = into && takesPlugins(into) ? into : undefined;
+  // Put only in a tool that takes plugins, where its item had no copy before: recorded even where its flags didn't change (On, and
+  // wanted there but held), so its Undo takes out the copy it placed, and only that one.
+  const into = only && 'into' in ask ? ask.into[0] : undefined, placedIn = into && takesPlugins(into) && !found?.there ? into : undefined;
   const undo = after.flatMap(({ kind, item }): ItemState[] => {
     const history = took.get(`${kind}:${item.key}`);
     if (history) return [{ kind, key: item.key, on: item.on, except: item.except, entry: history }];
@@ -247,10 +248,13 @@ const onlyName = (reads: SourceRead<unknown>[], only: Pick<YourName, 'kind' | 'k
 /** Whether `tool` has a copy of its own of an item (Central Knot never applied it there; `item`: its record, if it has one), as its look (`disk`) found it. */
 const ownCopy = (disk: Map<string, Partial<Record<HarnessId, unknown>>> | undefined, key: string, tool: HarnessId, item?: Pick<LibraryItem, 'applied'>) =>
   !!disk?.get(key)?.[tool] && item?.applied[tool] === undefined;
-/** Whether `tool` has a copy of its own of Put only's item, which it never writes over: asked before anything is changed. */
-async function ownThere(context: ShareContext, tools: HarnessId[], only: Pick<YourName, 'kind' | 'key'>, tool: HarnessId) {
+/**
+ * What `tool` has of Put only's item, asked before anything is changed: any copy (`there`), and whether it is a copy of its own,
+ * which Put only never writes over (`own`).
+ */
+async function onlyThere(context: ShareContext, tools: HarnessId[], only: Pick<YourName, 'kind' | 'key'>, tool: HarnessId) {
   const { look } = await lookFor(sourceKinds().find(each => each.kind.kind === only.kind)!.kind, context, tools);
-  return ownCopy(look.disk.byKey, only.key, tool, look.library.items[only.key]);
+  return { there: !!look.disk.byKey.get(only.key)?.[tool], own: ownCopy(look.disk.byKey, only.key, tool, look.library.items[only.key]) };
 }
 
 /**
