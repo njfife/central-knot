@@ -1010,6 +1010,7 @@ test('Single-item Undo preserves deliberate user focus movement, refused 2nd cli
   const undoCalls: unknown[][] = [];
 
   api.turnPlugin = async (...args: unknown[]): Promise<PluginTurnResult> => {
+    const tool = args[3] as HarnessId | undefined;
     const only = args[5] as { kind: string; key: string } | undefined;
     if (only?.key === 'triage') {
       return {
@@ -1019,6 +1020,13 @@ test('Single-item Undo preserves deliberate user focus movement, refused 2nd cli
       };
     }
     if (only?.key === 'changelog') {
+      if (tool === 'opencode-cli') {
+        return {
+          done: [{ source: '/markets/team', marketName: 'team', plugin: 'release-kit', tool: 'opencode-cli', action: 'install-items', report: okReport('opencode-cli', 'installed', true) }],
+          before: makeEntry('release-kit', true, ['claude-cli']),
+          back: [{ ...changelogBack, tool: 'opencode-cli' }],
+        };
+      }
       if (changelogStop) return { stopped: 'changelog changed since the page was read.', done: [] };
       if (failChangelog) {
         return {
@@ -1056,20 +1064,27 @@ test('Single-item Undo preserves deliberate user focus movement, refused 2nd cli
     assert.equal(undoLabel(), 'Undo triage in Pi', 'Undo label names surviving 1st item');
     assert.ok(findById(pluginsResult()[0] as unknown as FakeNode, 'plugins-undo'), '#plugins-undo stays rendered after held 2nd click');
 
-    // Also when 2nd isolated click stops with no change and no reversal.
+    // Also when 2nd isolated click stops with no change and no reversal; a different tool succeeding on changelog leaves Pi's stop visible.
     changelogStop = true;
     turnPlugin(entry, 'release-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'changelog', name: 'changelog', switchId: 'pitem-0-release-kit-pi-cli-skill-changelog', fallbackId: 'pfile-0-skills-changelog' });
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.equal(canUndo(), true, 'stopped 2nd click preserves 1st click’s Undo');
     assert.equal(undoLabel(), 'Undo triage in Pi');
     changelogStop = false;
+    turnPlugin(entry, 'release-kit', 'let-in', 'opencode-cli', undefined, { kind: 'skill', key: 'changelog', name: 'changelog', switchId: 'pitem-0-release-kit-opencode-cli-skill-changelog', fallbackId: 'pfile-0-skills-changelog' });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(lastLines().some(line => !line.ok && line.text.includes('changelog changed since the page was read')), true, 'another tool succeeding on changelog does not clear Pi’s stopped click');
 
-    // 2. Retrying failed changelog cleanly in the same run must NOT announce "not in Pi".
+    // 2. Retrying failed changelog in Pi cleanly in the same run clears stale failure from both spoken announcement and visible banner (including superseded stopped click).
     failChangelog = false;
     turnPlugin(entry, 'release-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'changelog', name: 'changelog', switchId: 'pitem-0-release-kit-pi-cli-skill-changelog', fallbackId: 'pfile-0-skills-changelog' });
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.doesNotMatch(state.said.text, /not in Pi/, 'retrying failed sibling clears stale failure from announcement');
     assert.match(state.said.text, /put changelog in Pi/);
+    assert.equal(lastLines().every(line => line.ok), true, 'retrying stopped sibling clears superseded stopped line from lastLines');
+    const afterRetryBanner = textOf(pluginsResult()[0] as unknown as FakeNode);
+    assert.doesNotMatch(afterRetryBanner, /didn’t go through|changed since the page was read/, 'visible banner clears superseded stopped error after clean retry');
+    assert.equal(undoLabel(), 'Undo changelog in Pi', 'Undo names the newly succeeded retry');
 
     // 3. Fresh placement followed by a stale linked-row refusal preserves surviving #plugins-undo.
     closeRun();

@@ -727,12 +727,16 @@ const scopeKey = (item: { source: string; plugin: string; only?: OnlyRun }) =>
 /** Whether a later click supersedes an earlier one in the same tool: whole-tool clicks supersede all, isolated Put only clicks only the same (kind, key). */
 const supersedes = (earlier: PluginClick, later: PluginClick) =>
   !later.only || (!!earlier.only && later.only.kind === earlier.only.kind && later.only.key === earlier.only.key);
-/** Each click's surviving steps after later superseding clicks in the same tool (shared by lastLines and runEnded). */
+/** Each click's surviving steps and stop after later superseding clicks in the same tool (shared by lastLines and runEnded). */
 function survivingClicks(ran: PluginClick[]) {
   return ran.map((click, at) => {
+    const after = ran.slice(at + 1);
     const there = (step: PluginDone) => (each: PluginDone) => each.source === step.source && each.plugin === step.plugin && each.tool === step.tool;
-    const later = (step: PluginDone) => ran.slice(at + 1).some(next => supersedes(click, next) && next.ran!.done.some(there(step)));
-    return { click, kept: (click.ran?.done ?? []).filter(step => !later(step)) };
+    const later = (step: PluginDone) => after.some(next => supersedes(click, next) && next.ran!.done.some(there(step)));
+    const sameStop = (next: PluginClick) =>
+      next.source === click.source && next.plugin === click.plugin && supersedes(click, next)
+      && (!next.tool || next.tool === click.tool || (!!click.tool && next.ran!.done.some(each => each.source === click.source && each.plugin === click.plugin && each.tool === click.tool)));
+    return { click, kept: (click.ran?.done ?? []).filter(step => !later(step)), stopped: click.ran?.stopped && !after.some(sameStop) ? click.ran.stopped : undefined };
   });
 }
 
@@ -909,7 +913,7 @@ export function lastLines(place: RunPlace = placeNow()): ResultLine[] {
     ] : [];
   }
   // One clause a tool: a later whole-tool click supersedes earlier clicks in that tool, while isolated Put only clicks supersede only the same (kind, key).
-  return survivingClicks(ran).flatMap(({ click: { source, plugin, also, only, ran: { stopped } = { done: [] } }, kept }) => [
+  return survivingClicks(ran).flatMap(({ click: { source, plugin, also, only }, kept, stopped }) => [
     ...(only ? onlyLines(kept, only, false) : withAlso(resultLines(kept), also)),
     ...(stopped ? [{ source, plugin, ...(only ? { only } : {}), ok: false, text: stopped, short: stopped }] : []),
   ]);

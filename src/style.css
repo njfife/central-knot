@@ -1971,10 +1971,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 }
 .skill-switch { position: relative; min-height: 22px; }
 .skill-switch .btn.micro { height: auto; min-height: 22px; padding: 2px 4px; white-space: normal; text-align: center; line-height: 1.2; }
-/* Narrow group widths: tighten columns uniformly across groups in a section so Pi and OpenCode stay aligned vertically, and stack when columns would squeeze. */
+/* Narrow group widths: tighten and stack columns uniformly across groups in a section so Pi and OpenCode stay aligned vertically. */
 @container plugin-col (width < 540px) { .plugin-skills { --stack: 1; } }
-@container plugin-col (width < 660px) { .plugin-skills[data-cols="4"] { --stack: 1; } }
-@container plugin-col (width < 740px) { .plugin-skills[data-cols="5"] { --stack: 1; } }
+@container plugin-col (width < 660px) { .plugin-section:has(.plugin-skills[data-cols="4"]) .plugin-skills { --stack: 1; } }
+@container plugin-col (width < 740px) { .plugin-section:has(.plugin-skills[data-cols="5"]) .plugin-skills { --stack: 1; } }
 @container plugin-col (width < 760px) { .plugin-skills { --compact: 1; } }
 @container plugin-col (width < 840px) { .plugin-section:has(.plugin-skills:is([data-cols="4"], [data-cols="5"])) .plugin-skills { --compact: 1; } }
 @container style(--compact: 1) {
