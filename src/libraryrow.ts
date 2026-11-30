@@ -340,9 +340,13 @@ export function readersNow(row: LibraryRow | undefined, tool: string, readers: r
     say(none, 'doesn’t have it now', 'don’t have it now')].filter(Boolean).join(' ');
 }
 
-/** What a tool's own switch for an On item does (`out`: kept out there now), as its tooltip says: in the opened row (matrix.ts) and on a plugin's page (pluginpage.ts itemSwitch). */
-export const inHarnessDoes = (where: string, out: boolean, copy: string) =>
-  (out ? `Click to put it in ${where} again, its ${copy} as it was.` : `Click to keep it out of ${where}: its copy there goes, and Central Knot keeps it.`);
+/**
+ * What a tool's own switch for an On item does (`out`: kept out there now), as its tooltip says: in the opened row (matrix.ts) and
+ * on a plugin's page (pluginpage.ts itemSwitch). `plugin`: a plugin's item, kept out of each tool a placement never put it in
+ * too (library.ts LibraryItem except), so letting it in is never said as "again".
+ */
+export const inHarnessDoes = (where: string, out: boolean, copy: string, plugin = false) =>
+  (out ? (plugin ? `Click to put it in ${where}.` : `Click to put it in ${where} again, its ${copy} as it was.`) : `Click to keep it out of ${where}: its copy there goes, and Central Knot keeps it.`);
 
 // ---------- Versions ----------
 
@@ -740,11 +744,14 @@ export function sentences(words: RowWords) {
     const found = `A tool has this ${noun}; Central Knot doesn’t yet. Add it to keep it in Central Knot${whereAdded(row, item, tools)}.`;
     if (place === 'found' && !canAdd(row)) return { text: 'can’t be added', title: 'Its line in the opened row says why.', warn: true };
     if (place === 'found') return { text: 'not in Central Knot', title: found };
-    const out = item!.except.filter(tool => tools.includes(tool)), keptOut = `Kept out of ${andList(out.map(toolName))}. Its switch there, in the opened row, puts it back.`;
+    // A plugin's item is kept out of each tool a placement never put it in too (library.ts LibraryItem except): said as not in it.
+    const plugin = !!pluginOf(row.fromSource?.link ?? ''), out = item!.except.filter(tool => tools.includes(tool)), outNames = andList(out.map(toolName));
+    const keptOut = plugin ? `Not in ${outNames}. Its switch there, in the opened row, puts it in.` : `Kept out of ${outNames}. Its switch there, in the opened row, puts it back.`;
     // A tool that can't take it and has no copy is as lasting as one it is kept out of: the tag names where it is.
     const cannot = cannotHave(row, item, tools), loads = loadingIn(row, item, tools), loading = loads.loading, away = out.filter(tool => !loading.includes(tool));
     // Partial: kept out of some of the tools by the person's choice (or by a take), and said as such, never as On everywhere.
-    const where = out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), away.length ? `kept out of ${andList(away.map(toolName))}` : ''].filter(Boolean).join(' · ')
+    const awayWords = away.length ? `${plugin ? 'not in' : 'kept out of'} ${andList(away.map(toolName))}` : '';
+    const where = out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · ')
       : cannot.length ? (loading.length ? `${andList(loading.map(toolName))} only` : 'in no tool') : '';
     const whereTitle = [...cannot.map(tool => row.cannot![tool]!), out.length ? keptOut : ''].filter(Boolean).join(' ');
     // A tool's own switch that turns it off: said too, so an item switched off everywhere never reads as plainly on.
@@ -773,10 +780,10 @@ export function sentences(words: RowWords) {
       const way = another.length ? `; ${andList(another.map(toolName))} ${another.length === 1 ? 'has' : 'have'} it another way` : '';
       return `${name} is in Central Knot now${chosen}, and ${on.length ? `on in ${named(on, tools)}` : 'not on in any tool yet'}${way}.${others}`;
     },
-    /** One harness's switch: kept out (`out`), or let in again. */
-    inHarness(name: string, tool: string, out: boolean, failed: boolean): string {
+    /** One harness's switch: kept out (`out`), or let in again (`plugin`: a plugin's item, let in, as inHarnessDoes says, never "again"). */
+    inHarness(name: string, tool: string, out: boolean, failed: boolean, plugin = false): string {
       const where = toolName(tool);
-      if (!out) return failed ? `${name} couldn’t be put in ${where}.` : `${name} is on in ${where} again.`;
+      if (!out) return failed ? `${name} couldn’t be put in ${where}.` : `${name} is on in ${where}${plugin ? '' : ' again'}.`;
       return failed ? `${name} couldn’t be taken out of ${where} yet.` : `${name} is kept out of ${where}. Central Knot keeps its ${copy} for when you turn it on there.`;
     },
     /**

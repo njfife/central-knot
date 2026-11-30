@@ -1179,6 +1179,8 @@ async function click(pass: Pass, asked: Change) {
 function turn(pass: Pass, item: LibraryItem, asked: Change) {
   const was = { on: item.on, except: item.except };
   Object.assign(item, { on: asked.on, except: [...asked.except] } satisfies Partial<LibraryItem>);
+  if (asked.unplaced) item.unplaced = true;
+  else if (item.on) delete item.unplaced;
   const out = item.except.filter(tool => !was.except.includes(tool));
   const back = was.except.filter(tool => !item.except.includes(tool));
   const keptOuts = { wasExcept: [...was.except], nowExcept: [...item.except] };

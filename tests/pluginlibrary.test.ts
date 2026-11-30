@@ -16,7 +16,7 @@ import { readProfiles, saveProfile, switchProfile } from '../src/profiles.ts';
 import { homeItems, inUse, pluginLive } from '../src/profileplan.ts';
 import { createMarketplaces, registerMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
 import { readPlugin } from '../src/pluginlibrary.ts';
-import { notUndone, resultLines } from '../src/pluginplan.ts';
+import { notUndone, resultLines, resultParts } from '../src/pluginplan.ts';
 import { itemsAllIn, itemsOnWords, notInWhy } from '../src/pluginstatus.ts';
 import { readHistory } from '../src/history.ts';
 import { homePass } from '../src/homepass.ts';
@@ -533,6 +533,79 @@ test('On, its Undo, then On again: every item is On in Pi again', async () => {
     assert.equal(await exists(box.pi('skills/notes')), false);
     const again = await box.turn('on');
     assert.deepEqual([again.done.find(step => step.tool === 'pi-cli')?.report.outcome, await exists(box.pi('skills/notes/SKILL.md')), Object.values((await box.library()).skill).every(item => item.on)], ['installed', true, true]);
+  } finally { await box.cleanup(); }
+});
+
+/** The profiles in use as the status bar names them, from the home as the page reads it (profileplan.ts pluginLive, inUse). */
+async function profilesInUse(box: Awaited<ReturnType<typeof kitHome>>) {
+  const home = { pluginItems: [], profiles: await readProfiles(box.home), skills: await skillsView(box.share, box.tools), mcp: await serversView(box.share, box.tools), agents: await agentsView(box.share, box.tools) } as unknown as HomeView;
+  const plugins = pluginLive(home);
+  return { names: inUse((await readProfiles(box.home)).profiles, homeItems(home, plugins), plugins).map(profile => profile.name), notesIn: plugins.find(item => item.name === 'notes')?.copies.map(copy => copy.tool) ?? [] };
+}
+
+test('A tool’s box ticked makes the plugin’s items, and its Undo leaves no copy of them anywhere: a profile ticking them is in use again, and the Undo names that tool alone, after a colon', async () => {
+  const tools: HarnessId[] = ['claude-cli'];
+  const box = await kitHome({ tools });
+  try {
+    await box.turn('on');
+    tools.push('pi-cli', 'opencode-cli');
+    // Everyday ticks every item of kit that a tool with no installer takes.
+    await saveProfile(box.share, { name: 'Everyday', items: [...['notes', 'review', 'tools'].map(name => `plugin:skill:kit@team/${name}`), 'plugin:agent:kit@team/helper', 'plugin:mcp:kit@team/relay'] });
+    assert.deepEqual(await profilesInUse(box), { names: ['Everyday'], notesIn: [] }, 'before the click: nothing of it in Pi or OpenCode');
+    const click = await box.turn('let-in', 'pi-cli');
+    assert.deepEqual([await exists(box.pi('skills/notes/SKILL.md')), (await profilesInUse(box)).names], [true, ['Everyday']]);
+    const undone = await box.markets.undoTurn(box.root, 'kit', click.before!, click.back!, box.home);
+    assert.deepEqual([await exists(box.pi('skills/notes')), await profilesInUse(box)], [false, { names: ['Everyday'], notesIn: [] }], 'as before the click');
+    assert.deepEqual(undone.done.map(step => step.tool), ['pi-cli'], 'only the tool the click put them in');
+    assert.deepEqual(resultParts(resultLines(undone.done, true), true), ['Undone: ', { plugin: 'kit', source: box.root }, ': its items as they were, out of Pi', '.']);
+  } finally { await box.cleanup(); }
+});
+
+test('After a box’s Undo took back the items its click made, Pi’s box ticked again puts them in Pi alone, and the plugin’s Off then On places them where its On places a name it makes', async () => {
+  const tools: HarnessId[] = ['claude-cli'];
+  const box = await kitHome({ tools });
+  try {
+    await box.turn('on');
+    tools.push('pi-cli', 'opencode-cli');
+    const opencode = (path: string) => join(box.home, '.config/opencode', path);
+    await box.undo(await box.turn('let-in', 'pi-cli'));
+    const again = await box.turn('let-in', 'pi-cli');
+    assert.deepEqual([await exists(box.pi('skills/notes/SKILL.md')), await exists(opencode('skills/notes')), (await box.library()).skill.notes!.except], [true, false, ['opencode-cli', 'antigravity-cli']], 'the tick: Pi alone');
+    await box.undo(again);
+    await box.turn('off');
+    await box.turn('on');
+    assert.deepEqual([await exists(box.pi('skills/notes/SKILL.md')), await exists(opencode('skills/notes/SKILL.md')), (await box.library()).skill.notes!.except, (await box.library()).skill.notes!.on],
+      [true, true, [], true], 'the plugin’s On: in Pi and OpenCode, as if no click had made them');
+  } finally { await box.cleanup(); }
+});
+
+test('An item that was the plugin’s before a box’s click keeps its own exclusions through the click’s Undo and the plugin’s Off and On', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await box.turn('on');
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: true, except: ['opencode-cli'] }]);
+    await box.turn('keep-out', 'pi-cli');
+    await box.undo(await box.turn('let-in', 'pi-cli'));
+    assert.deepEqual((await box.library()).skill.notes!.except, ['opencode-cli', 'pi-cli'], 'its Undo: as before the click');
+    await box.turn('off');
+    await box.turn('on');
+    assert.deepEqual([(await box.library()).skill.notes!.except, await exists(join(box.home, '.config/opencode/skills/notes'))], [['opencode-cli', 'pi-cli'], false]);
+  } finally { await box.cleanup(); }
+});
+
+test('A box’s Undo that stops while its items are put back says so and leaves them for Undo the rest, which puts them back', async () => {
+  const box = await kitHome();
+  try {
+    await box.turn('on');
+    await box.turn('keep-out', 'pi-cli');
+    const click = await box.turn('let-in', 'pi-cli');
+    const record = join(box.home, '.central-knot/agents.json'), kept = await readFile(record, 'utf8');
+    await writeFile(record, '{');
+    const stopped = await box.markets.undoTurn(box.root, 'kit', click.before!, click.back!, box.home);
+    assert.deepEqual([typeof stopped.stopped, notUndone(click.back!, stopped.done).map(op => op.action)], ['string', ['items-back']]);
+    await writeFile(record, kept);
+    const rest = await box.markets.undoTurn(box.root, 'kit', click.before!, notUndone(click.back!, stopped.done), box.home);
+    assert.deepEqual([rest.stopped, notUndone(click.back!, rest.done), await exists(box.pi('skills/notes')), await exists(box.pi('skills/helper.md'))], [undefined, [], false, false]);
   } finally { await box.cleanup(); }
 });
 

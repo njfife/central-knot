@@ -217,3 +217,11 @@ test('A plugin’s Update that also changed a tool’s own settings with its ite
   const updated: PluginDone = { ...op('maps', 'pi-cli', 'update-items'), report: { tool: 'pi-cli', outcome: 'updated', message: '', runs: [], changed: true, notes: [said] } };
   assert.equal(resultLines([updated])[0]?.text, 'its items updated in Pi; +skills/maps/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out');
 });
+
+test('An Undo of a plugin’s items reads after the plugin’s name with a colon, its “already” groups too; a tool’s own step still reads on', () => {
+  const back = (tool: HarnessId, outcome: ActionReport['outcome'], changed: boolean): PluginDone => ({ ...op('kit', tool, 'items-back'), report: { tool, outcome, message: '', runs: [], changed } });
+  assert.equal(resultSentence(resultLines([back('pi-cli', 'uninstalled', true)], true), true), 'Undone: kit: its items as they were, out of Pi.');
+  assert.equal(resultSentence(resultLines([back('opencode-cli', 'uninstalled', false)], true), true), 'Undone: kit: its items already out of OpenCode.');
+  const removed: PluginDone = { ...op('kit', 'claude-cli', 'remove'), report: { tool: 'claude-cli', outcome: 'uninstalled', message: '', runs: [], changed: true } };
+  assert.equal(resultSentence(resultLines([removed, back('pi-cli', 'uninstalled', true)], true), true), 'Undone: kit removed from Claude Code; its items as they were, out of Pi.');
+});

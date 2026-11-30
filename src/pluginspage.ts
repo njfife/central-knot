@@ -309,23 +309,20 @@ function pluginRow(
             gone ? h('span.plugin-chip.plugin-chip-gone', { title: NO_LONGER_OFFERED }, 'No longer offered') : null,
             plugin.category && !market.nav.category ? h('span.plugin-chip', {}, plugin.category) : null)
           : null),
-      // The description (clamped to 2 lines) above the row's left-aligned parts/Library action strip;
-      // while a click note stands in their place, the line stays hidden in the same grid cell so a click never changes the row's height.
+      // The description (clamped to 2 lines) above the row's left-aligned parts/Library action strip, which a click's note ends.
       (() => {
-        const meta = partsBtn || remoteFrom || left || library
+        const click = clickNote(entry, plugin.name, true);
+        const meta = partsBtn || remoteFrom || left || library || click
           ? h('span.plugin-row-meta', {},
             partsBtn,
             remoteFrom ? h('span.plugin-row-holds', { title: remoteFrom }, remoteFrom) : null,
             // The link sits beside the words: a long app name wraps cleanly, never clipping the link.
             left ? h('span.plugin-row-left', {}, h('span.plugin-row-holds', { title: `Can’t be installed from ${entry.bundled!.app}` }, `Can’t be installed from ${entry.bundled!.app}`), h('span.plugin-row-sep', { 'aria-hidden': 'true' }, '·'),
               h('button.text-action', { type: 'button', id: `pleft-${marketIndex}-${plugin.name}`, onclick: (event: Event) => { event.stopPropagation(); browse({ tab: 'about' }); } }, 'see why')) : null,
-            library)
+            library,
+            click)
           : null;
-        const click = clickNote(entry, plugin.name, true);
-        const line = h('span.plugin-row-line', click ? { 'aria-hidden': 'true', inert: true } : {},
-          about ? h('span.plugin-row-about', { title: about }, about) : null,
-          meta);
-        return click ? h('span.plugin-row-slot', {}, line, click) : line;
+        return h('span.plugin-row-line', {}, about ? h('span.plugin-row-about', { title: about }, about) : null, meta);
       })(),
       // A tool on another version or with another copy, on its own line under that, with Update for every tool that is behind.
       behind || updates.length ? h('span.plugin-row-update', {},

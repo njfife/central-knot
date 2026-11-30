@@ -866,9 +866,10 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       return { done: items?.done ?? [], before: before ?? null, back: [], ...(items?.stopped ? { stopped: items.stopped } : {}) };
     }
     if (put && after !== before) await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record);
-    if (items?.back) back.push({ source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back', items: items.back, ...(put ? { alone: true as const } : {}) });
+    const recorded = JSON.stringify(after) !== JSON.stringify(before) ? { recorded: true as const } : {};
+    if (items?.back) back.push({ source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back', items: items.back, tools: itemsIn, ...(put ? { alone: true as const } : {}) });
     const ended = ran.stopped ?? items?.stopped;
-    return { done: [...ran.done, ...(items?.done ?? []), ...held], before: before ?? null, back, ...(ended ? { stopped: ended } : {}) };
+    return { done: [...ran.done, ...(items?.done ?? []), ...held], before: before ?? null, back, ...recorded, ...(ended ? { stopped: ended } : {}) };
   }
 
   /**
@@ -913,10 +914,15 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const current = entryOf(record, source, plugin);
     const id = current?.id ?? before?.id;
     if (problem || !(await changeRecord(String(home), now => withEntry(now, source, plugin, before ?? undefined)))) return { stopped: problem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
-    // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it; then the tools' own steps.
+    // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it, said for the tools its turn
+    // named; then the tools' own steps. A restore that stopped says so and leaves its step for Undo the rest, with nothing after it run.
     const items = back.filter(op => op.action === 'items-back'), tools = (await host.read()).tools;
     const done: PluginDone[] = [];
-    for (const op of items) if (id && host.share) done.push(...(await itemsBack(host.share(), tools, id, op.items ?? [], op, itemTools(tools), op.alone ? op.tool : undefined)).done);
+    for (const op of items) if (id && host.share) {
+      const ran = await itemsBack(host.share(), tools, id, op.items ?? [], op, op.tools ?? itemTools(tools), op.alone ? op.tool : undefined);
+      if (ran.stopped) return { stopped: ran.stopped, done };
+      done.push(...ran.done);
+    }
     const installs = await runPlan(back.filter(op => op.action === 'install'), ownApi, String(home));
     for (const step of installs.done) {
       const deleted = back.find(op => op.action === 'install' && op.tool === step.tool && op.deleted)?.deleted;
@@ -1089,7 +1095,8 @@ const isSource = (value: unknown): value is string => value === '' || isText(val
 const isItemState = (value: unknown): value is ItemState => {
   const state = record(value);
   return !!state && ['skill', 'agent', 'mcp'].includes(state.kind as string) && isText(state.key, 300) && typeof state.on === 'boolean'
-    && Array.isArray(state.except) && state.except.every(tool => harnessIds.includes(tool as HarnessId)) && (state.entry === undefined || isText(state.entry, 100));
+    && Array.isArray(state.except) && state.except.every(tool => harnessIds.includes(tool as HarnessId)) && (state.entry === undefined || isText(state.entry, 100))
+    && (state.unplaced === undefined || state.unplaced === true);
 };
 /** A marketplace or plugin name as the tools accept it; anything else never reaches a command line. */
 const isName = (value: unknown): value is string => typeof value === 'string' && engine.SAFE_NAME.test(value);
@@ -1150,7 +1157,9 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
       && ['install', 'remove', 'plugin-off', 'plugin-on', 'items-back'].includes(step.action as string)
       && (step.keptOff === undefined || step.keptOff === true) && (step.deleted === undefined || step.deleted === true || step.deleted === 'unknown')
       && (step.items === undefined || (step.action === 'items-back' && Array.isArray(step.items) && step.items.length <= 5000 && step.items.every(isItemState)))
-      && (step.alone === undefined || (step.alone === true && step.action === 'items-back'));
+      && (step.alone === undefined || (step.alone === true && step.action === 'items-back'))
+      && (step.tools === undefined || (step.action === 'items-back' && Array.isArray(step.tools)
+        && step.tools.every(tool => harnessIds.includes(tool as HarnessId) && !takesPlugins(tool as HarnessId))));
   };
   const isEntry = (source: string, plugin: string) => (value: unknown): value is PluginEntry => {
     const entry = record(value);

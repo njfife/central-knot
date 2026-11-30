@@ -314,7 +314,8 @@
 // look that sees it; the plugin's own clicks on its items are taken only while the item is still linked to it (types.ts Change
 // forPlugin). "Linked" reads the ids of plugins.json and sources.json alike (sourcestore.ts recordedIds), so a Git source never
 // takes a plugin's item, nor the reverse. Nothing else is stored
-// about a plugin's read: what it holds is read again at each of those moments.
+// about a plugin's read: what it holds is read again at each of those moments. One thing is stored about a click's Undo: an
+// item the click made goes back placed in no tool (`unplaced`), so the plugin's next On places it as it places a name it makes.
 //
 // Two promises hold the model together:
 // - H unseen is never H gone. A copy the adapter can't see for sure (unreadable, half saved, inside the settle window,
@@ -324,7 +325,7 @@
 //   file is written over or removed. A crash in between leaves a version too many, never a content too few, and the next
 //   pass finds H = A and finishes the write or the removal.
 //
-// Nothing else is stored but `throughShared` (THE SHARED FOLDER). Whether a harness can't hold the item or has it another way
+// Nothing else is stored but `throughShared` (THE SHARED FOLDER) and `unplaced` (A PLUGIN). Whether a harness can't hold the item or has it another way
 // is a `held` copy, worked out at each look with its reason and shown as that harness's mark. A library item never waits for a
 // choice: the copy question exists only when a found item whose copies differ is taken in.
 //
@@ -414,7 +415,10 @@ export interface LibraryItem {
   hash: string;
   /** Every content it has had, in the order Central Knot took them, newest first (`listed` shows one per content, the current one first). */
   versions: Version[];
-  /** The harnesses the person keeps it out of. */
+  /**
+   * The harnesses it is kept out of: by the person's switch, or, for a plugin's item, each a placement never put it in
+   * (pluginlibrary.ts clickOn and onlyRun), which nothing tells apart: its words say "not in" there (libraryrow.ts placeTag).
+   */
   except: HarnessId[];
   /** A: the version Central Knot last put or saw in each harness. No entry: nothing applied there. */
   applied: Partial<Record<HarnessId, string>>;
@@ -424,6 +428,12 @@ export interface LibraryItem {
   throughShared?: Partial<Record<HarnessId, string>>;
   /** Deleted from Central Knot (a tombstone): in no harness, and a copy that turns up is found, never taken in by itself. */
   deleted?: { at: string };
+  /**
+   * A plugin's item its click made, as that click's Undo left it (pluginlibrary.ts itemsBack): Off and placed in no tool, so no
+   * tool has a copy of it (profileplan.ts pluginLive); `except` stays as the click left it, for its own On. The plugin's next On
+   * places it as it places a name it makes (pluginlibrary.ts clickOn). Dropped when it turns On (librarypass.ts turn).
+   */
+  unplaced?: true;
   /** The source it is linked to (sources.ts SourceRecord `id`): linked only while that source is recorded (the header's A SOURCE). */
   source?: string;
   /**
@@ -448,7 +458,8 @@ export function isLibraryItem(value: unknown): value is LibraryItem {
   return !!item && typeof item === 'object' && text(item.key) && text(item.name) && typeof item.on === 'boolean' && text(item.hash)
     && Array.isArray(item.versions) && item.versions.every(version) && Array.isArray(item.except) && texts(item.applied) && texts(item.own)
     && (item.throughShared === undefined || texts(item.throughShared))
-    && (item.deleted === undefined || text(item.deleted?.at)) && (item.source === undefined || text(item.source)) && (item.seen === undefined || text(item.seen));
+    && (item.deleted === undefined || text(item.deleted?.at)) && (item.source === undefined || text(item.source)) && (item.seen === undefined || text(item.seen))
+    && (item.unplaced === undefined || item.unplaced === true);
 }
 
 /** Where the current version is in `versions`: the newest entry that holds the current content (an earlier entry may hold it too). */
