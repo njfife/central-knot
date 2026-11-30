@@ -240,8 +240,10 @@ test('text read at an older pin is still given, unmarked: the plugin’s page sa
   assert.deepEqual(docsOf(viewWith(), [older]).map(doc => [doc.names, doc.plugin, doc.catalog?.plugin]), [[['changelog-writer'], 'devkit', 'devkit']]);
 });
 
-test('only the marketplaces the open home lists: text kept from another home’s, until the job matches it to this one, gives nothing; another spelling of a listed one counts', () => {
-  const texts = [kept('https://github.com/acme/tools', 'devkit', [devkit[0]!]), kept('https://gitlab.com/other/tools', 'notes', [devkit[1]!], 'other-tools')];
-  assert.deepEqual(catalogDocs(viewWith(), texts, ['acme/tools']).map(doc => doc.catalog?.plugin), ['devkit']);
+test('only the marketplaces the open home lists: text kept from another home’s, until the job matches it to this one, gives nothing; another spelling of a listed one counts and uses the listing’s source', () => {
+  const texts = [kept('https://github.com/Acme/Tools.git', 'devkit', [devkit[0]!]), kept('https://gitlab.com/other/tools', 'notes', [devkit[1]!], 'other-tools')];
+  const matched = catalogDocs(viewWith(), texts, ['acme/tools']);
+  assert.deepEqual(matched.map(doc => [doc.catalog?.plugin, doc.catalog?.source]), [['devkit', 'acme/tools']],
+    'equivalent URL spellings inherit the current marketplace listing’s source');
   assert.deepEqual(catalogDocs(viewWith(), texts, []), []);
 });

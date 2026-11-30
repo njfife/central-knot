@@ -22,15 +22,15 @@
 // handOff), the look's one action is the hand-off button (words.ts toPluginsLabel), the Plugins page's own add (pluginstate.ts
 // addMarketplace), run on that page, which tells its outcome. Its own page rather than the Git repo's: that page is Pull and Push of the whole set, two-way
 // and in Central Knot's layout, while a source is read only, holds a few items, and its rows grow one per link.
-import { acting, announce, applyByKind, applyClick, busy, rerender, setHome, showPage, state, tellWritten, type Click, type PageKind } from './app.ts';
-import { button, closeButton, fold, h, icon, infoCardId, infoMark } from './dom.ts';
+import { acting, announce, applyByKind, applyClick, busy, rerender, setHome, showPage, state, tellWritten, whyKindReadOnly, type Click, type PageKind } from './app.ts';
+import { button, closeButton, fold, h, icon, infoCardId, infoMark, toggle } from './dom.ts';
 import { itemKey, type ItemKind } from './library.ts';
 import { bandMark, itemFile, keptFile, lookFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import { dayAndTime, groupBy, plural } from './model.ts';
 import { turnedWords, turnTail } from './selection.ts';
 import { linkLabel } from './sourcelink.ts';
 import { andList, fewNames, kindNouns, orList, pageNames, rowNames, rowNouns, toolsPhrase, toPluginsLabel, turnIt } from './words.ts';
-import { endsOnHover, openKind, outcomeBand, turnOnRow } from './matrix.ts';
+import { endsOnHover, openKind, outcomeBand, turnOffRow, turnOnRow } from './matrix.ts';
 import { sourceFrom, sourcesHere } from './origins.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { addMarketplace, market } from './pluginstate.ts';
@@ -105,8 +105,8 @@ async function settle(result: SourceResult, said: Said | undefined, sourceId?: s
       title: made.length === 1
         ? turnOnTitle(made[0]!.name)
         : `Turn ${andList(kindCounts(made))} (${fewNames(made.map(item => item.name))}) on in every tool each isn’t kept out of, as their switches in the Library do. Undo turns them off again.`,
-      ends: { clicks: () => previewClicks(made, owner), act: 'If on', id: 'source-turn-made-profile' },
-      run: () => void turnItemsOn(made, owner),
+      ends: { clicks: () => previewClicks(made, true, owner), act: 'If on', id: 'source-turn-made-profile' },
+      run: () => void turnItems(made, true, owner),
     } : undefined;
     // A lone new item is named with its row, so its name on the band has its file mark (filepanel.ts bandMark).
     const lone = made?.length === 1 ? { item: made[0]!.name, rows: [{ kind: pageOfPart[made[0]!.kind], key: made[0]!.key }] } : {};
@@ -161,57 +161,68 @@ const onLine = (source: SourceView, name: SourceName, click: SourceRowClick) => 
 
 type TurnTarget = { kind: ItemKind; key: string; name: string };
 type TurnOwner = { id: string } | { removedFrom: string };
-/** Tooltip for Turn it on on a single Off item's line or band. */
+/** Tooltips for turning a single item on or off from a source row or band. */
 const turnOnTitle = (name: string) => `Turn ${name} on in every tool it isn’t kept out of, as its switch in the Library does. Undo turns it off again.`;
-/** Builds Library Turn-on clicks for live Off items still owned by `owner`, separating already-on and gone/reassigned items. */
-function liveTurnClicks(items: readonly TurnTarget[], owner?: TurnOwner) {
+const turnOffTitle = (name: string) => `Turn ${name} off in every tool, keeping it in Central Knot, as its switch in the Library does. Undo turns it on again.`;
+/** Why a Sources inline switch for `kind` cannot act right now: page acting, or home/kind write stop reason. */
+const switchStop = (kind: ItemKind): string | boolean => acting() ?? (!state.home ? true : whyKindReadOnly(state.home, pageOfPart[kind]) ?? false);
+/** Builds Library Turn-on or Turn-off clicks for live items still owned by `owner` on a writable home/kind, passing observed `seenOn` and separating already-in-state and gone/reassigned/read-only items. */
+function liveTurnClicks(items: readonly TurnTarget[], on: boolean, owner?: TurnOwner, focus?: () => string) {
   const built: Click[] = [], already: TurnTarget[] = [], skipped: { item: TurnTarget; why: string }[] = [];
   for (const item of items) {
-    const page = pageOfPart[item.kind], view = state.home?.[page], record = view?.library[item.key];
+    const page = pageOfPart[item.kind], stop = state.home ? whyKindReadOnly(state.home, page) : 'Could not read this home.';
+    if (stop) { skipped.push({ item, why: stop }); continue; }
+    const view = state.home?.[page], record = view?.library[item.key];
     if (!record || record.deleted) { skipped.push({ item, why: 'no longer in Central Knot.' }); continue; }
     if (owner && 'id' in owner && record.source !== owner.id) { skipped.push({ item, why: record.source ? 'now from another source.' : 'no longer from this source.' }); continue; }
     if (owner && 'removedFrom' in owner && record.source) { skipped.push({ item, why: 'now from another source.' }); continue; }
-    if (record.on) { already.push(item); continue; }
+    if (record.on === on) { already.push(item); continue; }
     if (owner && 'removedFrom' in owner) {
       const fact = view?.items.find(each => each.key === item.key);
       if (!fact?.fromSource?.removed || fact.fromSource.link !== owner.removedFrom) { skipped.push({ item, why: 'no longer from this source.' }); continue; }
     }
-    const click = turnOnRow(page, item.key, false);
+    const click = on ? turnOnRow(page, item.key, record.on, focus) : turnOffRow(page, item.key, record.on, focus);
     if (!click) { skipped.push({ item, why: 'no longer in Central Knot.' }); continue; }
     built.push(click);
   }
   return { built, already, skipped };
 }
-const previewClicks = (items: readonly TurnTarget[], owner?: TurnOwner) => liveTurnClicks(items, owner).built;
-/** Turn on for one or more Off items from a row or band: refreshes live state under busy, then sends the Library's own click(s). */
-function turnItemsOn(items: readonly TurnTarget[], owner?: TurnOwner) {
+const previewClicks = (items: readonly TurnTarget[], on: boolean, owner?: TurnOwner) => liveTurnClicks(items, on, owner).built;
+/** Turn on or off for one or more items from a row switch, removed row, or band: requires a fresh writable home under busy, rechecks owner, then sends the Library's own click(s). */
+function turnItems(items: readonly TurnTarget[], on: boolean, owner?: TurnOwner, focus?: () => string) {
   const refreshLive = async () => {
-    const fresh = await api().refresh();
-    if (fresh) setHome(fresh, { reload: false });
-    return liveTurnClicks(items, owner);
+    const fresh = await api().refresh().catch(() => null);
+    if (!fresh) return undefined;
+    setHome(fresh, { reload: false });
+    return liveTurnClicks(items, on, owner, focus);
   };
-  const noneOutcome = async (already: TurnTarget[], skipped: { item: TurnTarget; why: string }[]) => {
+  const noneOutcome = async (live?: ReturnType<typeof liveTurnClicks>) => {
     await loadSources();
+    if (!live) {
+      return { page: 'sources' as const, band: true, warn: true, text: 'Could not read this home. Nothing was changed. Try again.' };
+    }
+    const { already, skipped } = live;
     if (!skipped.length) {
       const called = already.map(item => item.name);
-      return { page: 'sources' as const, band: true, warn: false, text: `${fewNames(called)} ${called.length === 1 ? 'is' : 'are'} already on.` };
+      return { page: 'sources' as const, band: true, warn: false, text: `${fewNames(called)} ${called.length === 1 ? 'is' : 'are'} already ${on ? 'on' : 'off'}.` };
     }
     return {
       page: 'sources' as const, band: true, warn: true,
       reasons: skipped.map(({ item, why }) => `${item.name}: ${why}`),
-      text: ['Nothing was turned on.', turnTail(true, already.length, skipped.length)].filter(Boolean).join(' '),
+      text: [`Nothing was turned ${on ? 'on' : 'off'}.`, turnTail(on, already.length, skipped.length)].filter(Boolean).join(' '),
     };
   };
   if (items.length === 1) {
     return applyClick(async () => {
-      const { built, already, skipped } = await refreshLive();
-      return built.length === 1 ? built[0]! : noneOutcome(already, skipped);
+      const live = await refreshLive();
+      return live && live.built.length === 1 ? live.built[0]! : noneOutcome(live);
     });
   }
   const homeTools = state.home?.sync.managed ?? [];
   return applyByKind(async () => {
-    const { built, already, skipped } = await refreshLive();
-    if (!built.length) return noneOutcome(already, skipped);
+    const live = await refreshLive();
+    if (!live || !live.built.length) return noneOutcome(live);
+    const { built, already, skipped } = live;
     const clicks: Click[] = [...groupBy(built, click => click.kind)].map(([page, list]) => {
       const ops = list.flatMap(click => click.plugins?.ops ?? []);
       const pluginSaid = list.map(click => click.plugins?.said).filter(Boolean).join(' ') || undefined;
@@ -229,12 +240,12 @@ function turnItemsOn(items: readonly TurnTarget[], owner?: TurnOwner) {
     return {
       clicks,
       reasons: skipped.map(({ item, why }) => `${item.name}: ${why}`),
-      tail: turnTail(true, already.length, skipped.length) || undefined,
+      tail: turnTail(on, already.length, skipped.length) || undefined,
     };
-  }, through => turnedWords(true, rowNames(through), rowNouns(through.map(row => row.kind))), {
-    now: 'on',
+  }, through => turnedWords(on, rowNames(through), rowNouns(through.map(row => row.kind))), {
+    now: on ? 'on' : 'off',
     exactUndo: true,
-    failedRow: (name, failed) => `${name}: not in ${toolsPhrase(failed, homeTools)}`,
+    failedRow: (name, failed) => `${name}: ${on ? 'not in' : 'still in'} ${toolsPhrase(failed, homeTools)}`,
   });
 }
 
@@ -427,15 +438,26 @@ function nameRow(name: SourceName, preview: boolean, at: string, action?: HTMLEl
     h('span.source-name-main', {},
       h('span.source-name-line', {}, h('strong.source-name-text', {}, called), file,
         h('span.source-name-where.tone-muted', {}, `${nouns(name.kind).one}, ${name.there ? whereAt(name.there) : 'not in its last read'}`)),
-      h('span.source-name-state', { ...(mark ? { 'data-info-block': true } : {}) }, said.text, mark ? [' ', mark] : null, action ? [' ', action] : null),
+      h('span.source-name-state', { ...(mark ? { 'data-info-block': true } : {}) }, said.text, mark ? [' ', mark] : null, action ? (action.classList.contains('switch') ? action : [' ', action]) : null),
       file || (preview && name.preview) ? null : filesFold(name.there?.files ?? [], `${at}-${name.kind}-${name.key}`)));
 }
 
-/** Turn it on, on an In Central Knot, Off or removed item's line. */
+/** Inline On/Off switch on a synced (`nothing` / `same`) source row, returning focus to itself after toggling or Undo. */
+function rowSwitch(item: { key: string; name: string }, kind: ItemKind, id: string, on: boolean, owner: TurnOwner) {
+  const disabled = switchStop(kind);
+  const title = on ? turnOffTitle(item.name) : turnOnTitle(item.name);
+  return toggle({
+    on, label: title, disabled, id,
+    attrs: disabled ? {} : endsOnHover(title, () => previewClicks([{ kind, key: item.key, name: item.name }], !on, owner)),
+    onchange: next => { if (!switchStop(kind)) void turnItems([{ kind, key: item.key, name: item.name }], next, owner, () => id); },
+  });
+}
+
+/** Turn it on, on a removed item's line. */
 const turnOnButton = (item: { key: string; name: string }, kind: ItemKind, id: string, locked: boolean, owner?: TurnOwner) =>
   button({ variant: 'link', size: 'micro', label: turnIt(true), id, disabled: locked,
-    attrs: { title: turnOnTitle(item.name), ...endsOnHover(turnOnTitle(item.name), () => previewClicks([{ kind, key: item.key, name: item.name }], owner)) },
-    onclick: () => void turnItemsOn([{ kind, key: item.key, name: item.name }], owner) });
+    attrs: { title: turnOnTitle(item.name), ...endsOnHover(turnOnTitle(item.name), () => previewClicks([{ kind, key: item.key, name: item.name }], true, owner)) },
+    onclick: () => void turnItems([{ kind, key: item.key, name: item.name }], true, owner) });
 
 /**
  * An item this source removed (types.ts LibraryFacts fromSource `removed`), from the Library: what it is now, and Turn on,
@@ -537,7 +559,7 @@ function sourceRow(source: SourceView) {
       button({ variant: 'link', size: 'micro', label: 'Keep mine', id: idOf('keep', name), disabled: locked,
         attrs: { title: `Keep your ${called(name)} current: this source’s version no longer waits and is kept as a version, and the source’s next change`
           + ' is compared with it. Nothing is written to a tool, and Undo takes it back' }, onclick: () => void onLine(source, name, 'keep') }))
-    : (name.state === 'nothing' || name.state === 'same') && name.on === false ? turnOnButton({ key: name.key, name: called(name) }, name.kind, idOf('turn-on', name), locked, { id: source.id }) : null);
+    : (name.state === 'nothing' || name.state === 'same') && name.on !== undefined ? rowSwitch({ key: name.key, name: called(name) }, name.kind, idOf('switch', name), name.on, { id: source.id }) : null);
   const whereFold = fold({
     id: `source-where-${source.id}`, toggleId: `source-where-toggle-${source.id}`, label: detailsLabel,
     open: sources.openWhere.has(source.id),

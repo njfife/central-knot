@@ -10,10 +10,13 @@ import { icons } from '../src/icons.ts';
 import { pluginLink } from '../src/sourcelink.ts';
 import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, PluginsView, ToolCopy } from '../src/types.ts';
 import { resetPageData } from '../src/pagedata.ts';
-import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
+import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
 let nextRefresh: (() => Promise<HomeView | null>) | undefined;
-let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; rows: { id: string }[] }>) | undefined;
+let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; rows: { id: string; kind?: 'skill' | 'mcp' | 'agent'; item?: { kind: 'skill' | 'mcp' | 'agent'; name: string; description: string; plugin: string; marketName: string; source: string } }[] }>) | undefined;
+let nextPlugins: ((fresh?: boolean, readId?: number) => Promise<unknown>) | undefined;
+let nextTurnPlugin: ((...args: unknown[]) => Promise<unknown>) | undefined;
+let nextUndoPluginTurn: ((...args: unknown[]) => Promise<unknown>) | undefined;
 let drawnTree: FakeNode | undefined;
 let historyEvents: HistoryEvent[] = [];
 const undoCalls: unknown[][] = [];
@@ -33,12 +36,20 @@ const { dispatch } = installDom({
     const results = changes.map(change => ({ item: change.key, harness: 'claude-cli', outcome: change.except.includes('claude-cli') ? 'removed' : 'written', message: '' }));
     return { results, writes: results.length, reloads: [] };
   },
-  turnPlugin: async (...call: unknown[]) => { turnCalls.push(call); const [, plugin, what, tool] = call as string[]; sentToMain.plugins.push(`${plugin} ${what} ${tool}`); return { done: [] }; },
+  turnPlugin: async (...call: unknown[]) => {
+    turnCalls.push(call);
+    const [source, plugin, what, tool, home] = call as [string, string, string, string | undefined, unknown];
+    if (nextTurnPlugin) return nextTurnPlugin(source, plugin, what, tool, home);
+    sentToMain.plugins.push(`${plugin} ${what} ${tool}`);
+    return { done: [] };
+  },
   setPluginSkill: async (_source: string, _market: string, plugin: string, skill: string, tool: HarnessId, on: boolean) => {
     sentToMain.plugins.push(`${plugin}/${skill} ${on ? 'on' : 'off'} ${tool}`);
     return { reports: [{ tool, outcome: on ? 'skill-on' : 'skill-off', changed: true, message: 'Done.', runs: [] }] };
   },
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
+  plugins: (fresh?: boolean, readId?: number) => (nextPlugins ? nextPlugins(fresh, readId) : Promise.resolve(pluginsView)),
+  undoPluginTurn: (...args: unknown[]) => (nextUndoPluginTurn ? nextUndoPluginTurn(...args) : Promise.resolve({ done: [] })),
   history: async () => ({ events: historyEvents }),
   // Every entry sent is taken back, as main's undoAdded does when none changed since; History then says each undone.
   undoAdded: async (...call: unknown[]) => {
@@ -48,7 +59,6 @@ const { dispatch } = installDom({
     return { results: [], harnessWrites: 0, reloads: [], undid: ids.map(id => ({ id, by: `del-${id}` })), passed: [] };
   },
   search: (text: string) => (nextSearch ? nextSearch(text) : Promise.resolve({ ready: false, home: '', rows: [] })),
-  plugins: async () => pluginsView,
   skillFoundFile: async (key: string, tool?: string) => ({ files: ['SKILL.md'], text: `${key} skill in ${tool}` }),
   skillVersionFile: async (key: string, hash: string, file?: string) => ({ files: ['SKILL.md'], text: `${key} stored ${hash} ${file ?? 'SKILL.md'}` }),
   agentFile: async (_home: string, key: string, tool?: string) => ({ files: [tool === 'codex-cli' ? `${key}.toml` : `${key}.md`], directory: `/home/.${tool}/agents`, text: `${key} agent in ${tool}` }),
@@ -1065,21 +1075,31 @@ test('Library toolbar groups controls, keeps Put in order in words at held width
   assert.equal(mcpSeg.className.split(/\s+/).includes('kind-seg-empty'), true);
   assert.equal(textOf(mcpSeg), 'MCP servers');
   assert.equal(textOf(findById(libTree, 'library-kind-agents')!), 'Agents0?');
-  // Item 1: Sort caption holds Put in order's width in .order-slot.band-stack, and swaps to a "Put in order" link when rows are held.
-  const idleSlot = findAll(bar, el => el.className.split(/\s+/).includes('order-slot'))[0];
-  assert.ok(idleSlot && idleSlot.className.split(/\s+/).includes('band-stack'), 'order-slot uses .band-stack to hold Put in order width');
+  // Zero-shift .order-slot.band-stack sits at the leading left edge of .toolbar-group before Filter/Sort, while Sort stays always visible before <select>.
+  const rightGroup = findAll(bar, el => el.className.split(/\s+/).includes('toolbar-group'))[0]!;
+  const groupClasses = rightGroup.children.map(c => (c as FakeNode).className.split(/\s+/)[0]);
+  assert.ok(groupClasses.indexOf('order-slot') < groupClasses.indexOf('order'), '.order-slot sits before Sort in .toolbar-group');
+  const idleOrder = findAll(bar, el => el.className.split(/\s+/).includes('order'))[0]!;
+  assert.deepEqual(idleOrder.children.map(c => [(c as FakeNode).tag, (c as FakeNode).className.split(/\s+/)[0]]), [
+    ['label', 'order-word'],
+    ['span', 'select'],
+  ]);
+  assert.equal(textOf(idleOrder.children[0]), 'Sort');
+  const idleSlot = findAll(bar, el => el.className.split(/\s+/).includes('order-slot'))[0]!;
+  assert.ok(idleSlot.className.split(/\s+/).includes('band-stack'), 'order-slot uses .band-stack to hold Put in order width');
   assert.deepEqual(idleSlot.children.map(c => [(c as FakeNode).tag, (c as FakeNode).className, textOf(c)]), [
-    ['label', 'order-word', 'Sort'],
-    ['span', 'order-word band-unshown', 'Put in order'],
+    ['span', 'order-put-room band-unshown', 'Put in order'],
   ]);
   pin(pinnedRows(app.pinned.list), 'skills-off-one', 'on');
   const heldTree = libraryTable() as unknown as FakeNode;
+  const heldOrder = findAll(heldTree, el => el.className.split(/\s+/).includes('order'))[0]!;
+  assert.equal(textOf(heldOrder.children[0]), 'Sort', 'Sort label stays visible while Put in order shows');
   const heldSlot = findAll(heldTree, el => el.className.split(/\s+/).includes('order-slot'))[0]!;
   const putBtn = findById(heldTree, 'put-in-order')!;
   assert.equal(putBtn.tag, 'button');
   assert.equal(textOf(putBtn), 'Put in order');
   assert.equal(putBtn.attrs['aria-label'], undefined, 'visible text "Put in order" is its accessible name');
-  assert.deepEqual(heldSlot.children.map(c => [(c as FakeNode).tag, textOf(c)]), [['button', 'Put in order'], ['span', 'Sort']]);
+  assert.deepEqual(heldSlot.children.map(c => [(c as FakeNode).tag, textOf(c)]), [['button', 'Put in order'], ['span', 'Put in order']]);
   assert.equal(findById(heldTree, 'item-order')?.attrs['aria-label'], 'Sort by');
   unpin();
   // Item 2: Copies differ never shows 0 when narrowed (From: Any plugin leaves 0 differing) or resolved, and holds empty room (.chip-room.band-unshown) for the rest of the visit.
@@ -1858,4 +1878,237 @@ test('Put only on Pi’s line of a plugin’s skill sends the item by its key in
   for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
   assert.deepEqual(turnCalls[0]?.slice(2), ['let-in', 'pi-cli', '/tool-page-unit', { kind: 'skill', key: 'triage' }]);
   pluginsView = null;
+});
+
+test('libraryMark preserves proper-noun capitalization for OpenCode and other tools in hover tooltips', () => {
+  installFiveToolFixture();
+  Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 71 });
+  openKind('all');
+  const tree = libraryTable() as unknown as FakeNode;
+  const ocCell = findById(tree, 'cell-skills-alpha-opencode-cli')! as FakeNode & { title?: string };
+  assert.equal(ocCell.title, 'OpenCode: OpenCode reads Claude Code’s skills folder. Nothing of Central Knot’s goes there while it does.');
+  assert.equal(ocCell.title?.includes('openCode'), false, 'never lowercases OpenCode to openCode');
+  // Non-proper-noun lead still lowercases as before.
+  const codexCell = findById(tree, 'cell-skills-alpha-codex-cli')! as FakeNode & { title?: string };
+  assert.match(codexCell.title ?? '', /^Codex: [a-z]/);
+});
+
+test('Notices popover uses quiet Dismiss text links inside .notice-actions for both syncNotice and takenInNotice, keeps single × on #notices-close, and moves focus cleanly on dismiss', () => {
+  const { onSkill, library } = installFiveToolFixture();
+  const betaSkill = makeFact('beta', { on: true, copies: { 'claude-cli': makeCopy('beta') } });
+  const home = makeFiveToolHome([onSkill, betaSkill], { alpha: library.alpha, beta: makeItem('beta', true) });
+  home.skills.notices = [
+    { kind: 'taken-in', items: ['alpha'], keys: ['alpha'], from: ['claude-cli'], history: 'ev-d1', histories: ['h1'] },
+    { kind: 'edit', key: 'beta', item: 'beta', history: 'ev-d2', winner: 'claude-cli', losers: [], orderProved: true },
+    { kind: 'edit', key: 'alpha', item: 'alpha', history: 'ev-d3', winner: 'copilot-cli', losers: [], orderProved: true },
+  ];
+  state.home = home;
+  state.dismissed.clear();
+  Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 72, shownWhole: undefined, outcome: undefined });
+  openKind('all');
+
+  const refreshBtn = makeElement('button');
+  refreshBtn.attrs.id = 'header-refresh';
+  const drawCard = () => {
+    const host = makeElement('div');
+    host.children.push(refreshBtn);
+    const h = headerNotices(false);
+    if (h?.lines) host.children.push(h.lines as unknown as FakeNode);
+    if (h?.control) host.children.push(h.control as unknown as FakeNode);
+    drawnTree = host;
+    return h;
+  };
+  setRenderer(() => { drawCard(); });
+
+  // Folded header notice keeps bare × close button (.notice-dismiss).
+  const folded = drawCard()!;
+  assert.equal(folded.card, false);
+  const foldedDismiss = findNode(folded.lines, el => el.classList.contains('notice-dismiss'))!;
+  assert.ok(foldedDismiss, 'folded header notice keeps .notice-dismiss ×');
+  assert.ok(findNode(foldedDismiss, el => el.tag === 'svg'), 'folded dismiss renders × icon');
+
+  // Open #notices-card: single × on #notices-close, per-notice Dismiss text links inside .notice-actions for BOTH renderers.
+  findById(folded.control, 'notices')!.click();
+  const open = drawCard()!;
+  assert.equal(open.card, true);
+  assert.deepEqual(findAll(open.lines, el => el.classList.contains('band-dismiss')).map(el => el.attrs.id), ['notices-close'], 'only #notices-close uses × inside #notices-card');
+  const notices = findAll(open.lines, el => el.classList.contains('sync-notice'));
+  assert.equal(notices.length, 3);
+  for (const row of notices) {
+    const actions = findNode(row, el => el.classList.contains('notice-actions'))!;
+    const dismiss = findNode(actions, el => (el.attrs.id ?? '').startsWith('notice-dismiss-'))!;
+    assert.ok(dismiss, 'Dismiss link lives inside .notice-actions');
+    assert.equal(textOf(dismiss), 'Dismiss');
+    assert.equal(dismiss.classList.contains('text-action'), true);
+    assert.equal(findNode(dismiss, el => el.tag === 'svg'), undefined, 'no × glyph on card per-notice Dismiss');
+    assert.ok(dismiss.attrs['aria-label']?.startsWith('Dismiss this notice'), 'preserves item-specific accessible name');
+  }
+
+  // Dismiss first notice (newest: ev-d3) -> focus moves to next notice's Dismiss (ev-d2).
+  findById(drawnTree, 'notice-dismiss-ev-d3')!.click();
+  assert.equal(findById(drawnTree, 'notice-dismiss-ev-d3'), undefined);
+  assert.ok(findById(drawnTree, 'notice-dismiss-ev-d2')!.focused > 0, 'focus moves to next notice Dismiss');
+
+  // Dismiss last notice (ev-d1) -> focus moves to previous notice's Dismiss (ev-d2).
+  findById(drawnTree, 'notice-dismiss-ev-d1')!.click();
+  assert.equal(findById(drawnTree, 'notice-dismiss-ev-d1'), undefined);
+  assert.ok(findById(drawnTree, 'notice-dismiss-ev-d2')!.focused > 0, 'focus moves to previous notice Dismiss');
+
+  // Dismiss final remaining notice (ev-d2) -> card and Notices disappear, focus moves to #header-refresh!
+  findById(drawnTree, 'notice-dismiss-ev-d2')!.click();
+  assert.equal(findById(drawnTree, 'notices-card'), undefined);
+  assert.equal(findById(drawnTree, 'notices'), undefined);
+  assert.ok(refreshBtn.focused > 0, 'final dismissal moves focus to #header-refresh');
+
+  // When #header-refresh is disabled on final dismissal, focus falls back to surviving #find (never drops to document.body).
+  state.dismissed.clear();
+  state.shownWhole = undefined;
+  home.skills.notices = [
+    { kind: 'edit', key: 'alpha', item: 'alpha', history: 'ev-d4', winner: 'copilot-cli', losers: [], orderProved: true },
+  ];
+  refreshBtn.attrs.disabled = '';
+  const findInput = makeElement('input');
+  findInput.attrs.id = 'find';
+  const navLib = makeElement('button');
+  navLib.attrs.id = 'nav-library';
+  const drawDisabledCard = () => {
+    const host = makeElement('div');
+    host.children.push(refreshBtn, findInput, navLib);
+    const h = headerNotices(false);
+    if (h?.lines) host.children.push(h.lines as unknown as FakeNode);
+    if (h?.control) host.children.push(h.control as unknown as FakeNode);
+    drawnTree = host;
+    return h;
+  };
+  setRenderer(() => { drawDisabledCard(); });
+  const foldedDisabled = drawDisabledCard()!;
+  findById(foldedDisabled.control, 'notices')!.click();
+  drawDisabledCard();
+  findById(drawnTree, 'notice-dismiss-ev-d4')!.click();
+  assert.equal(findById(drawnTree, 'notices-card'), undefined);
+  assert.ok(findInput.focused > 0, 'falls back to #find when #header-refresh is disabled');
+  setRenderer(() => {});
+  drawnTree = undefined;
+});
+
+test('catalogGroup removes go-elsewhere note, warms marketplace view, renders inline Install outside .ov-name-fit, and installs/undoes with focus survival', async () => {
+  installFiveToolFixture();
+  const home = app.home!;
+  (home as { readId?: number }).readId = 99;
+  Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 73, outcome: undefined });
+  openKind('all');
+
+  const hitId = 'catalog:["/market","devkit","skill","skills/changelog/SKILL.md"]';
+  const catalogHit = {
+    id: hitId,
+    kind: 'skill' as const,
+    item: { kind: 'skill' as const, name: 'changelog-writer', description: 'Writes changelogs.', plugin: 'devkit', marketName: 'team', source: '/market' },
+  };
+  let pluginsRequested = 0;
+  const mockView = {
+    home: home.home,
+    tools: ['claude-cli', 'codex-cli'] as HarnessId[],
+    clis: { 'claude-cli': true, 'codex-cli': true },
+    canWrite: true,
+    desktopOnly: {},
+    via: {},
+    versions: {},
+    suggested: [],
+    marketplaces: [{
+      source: '/market', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'devkit', description: 'Dev kit.' }],
+      states: { devkit: {} },
+      switches: {
+        devkit: {
+          tools: {
+            'claude-cli': { wanted: false, has: 'none', takes: true },
+            'codex-cli': { wanted: false, has: 'none', takes: true },
+          },
+        },
+      },
+    }],
+  };
+  nextSearch = async () => ({ ready: true, home: home.home, rows: [catalogHit] });
+  nextPlugins = async () => { pluginsRequested++; return mockView; };
+  const turnCalls: unknown[][] = [];
+  const undoTurnCalls: unknown[][] = [];
+  nextTurnPlugin = async (...args: unknown[]) => {
+    turnCalls.push(args);
+    return {
+      done: [
+        { source: '/market', marketName: 'team', plugin: 'devkit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } },
+        { source: '/market', marketName: 'team', plugin: 'devkit', tool: 'codex-cli', action: 'install', report: { tool: 'codex-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } },
+      ],
+      before: null,
+      back: [
+        { source: '/market', marketName: 'team', plugin: 'devkit', tool: 'claude-cli', action: 'remove' },
+        { source: '/market', marketName: 'team', plugin: 'devkit', tool: 'codex-cli', action: 'remove' },
+      ],
+    };
+  };
+  nextUndoPluginTurn = async (...args: unknown[]) => {
+    undoTurnCalls.push(args);
+    return {
+      done: [
+        { source: '/market', marketName: 'team', plugin: 'devkit', tool: 'claude-cli', action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', changed: true, message: 'Removed.', runs: [] } },
+        { source: '/market', marketName: 'team', plugin: 'devkit', tool: 'codex-cli', action: 'remove', report: { tool: 'codex-cli', outcome: 'uninstalled', changed: true, message: 'Removed.', runs: [] } },
+      ],
+    };
+  };
+  nextRefresh = async () => home;
+
+  const drawAll = () => {
+    const host = makeElement('div');
+    for (const band of listResult()) host.children.push(band as unknown as FakeNode);
+    host.children.push(libraryTable() as unknown as FakeNode);
+    drawnTree = host;
+    return host;
+  };
+  setRenderer(() => { drawAll(); });
+
+  try {
+    // Type into Find so catalogGroup renders.
+    const initial = drawAll();
+    const findEl = findById(initial, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'changelog';
+    findEl.oninput?.({ target: findEl });
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    const tree = drawAll();
+    const head = findAll(tree, el => el.attrs['data-section'] === 'catalog')[0]!;
+    assert.equal(textOf(head).includes('to install it there'), false, 'go-elsewhere note is deleted from catalog heading');
+    assert.ok(pluginsRequested > 0, 'catalogGroup warms marketplace view via wantView');
+
+    const row = findAll(tree, el => el.classList.contains('ov-catalog-row'))[0]!;
+    const nameFit = findNode(row, el => el.classList.contains('ov-name-fit'))!;
+    const installBtn = findNode(row, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
+    assert.ok(installBtn, 'catalogRow renders inline #catalog-install-* button');
+    assert.equal(textOf(installBtn), 'Install');
+    assert.equal(findNode(nameFit, el => el === installBtn), undefined, 'Install button sits outside .ov-name-fit 40px wrapping box');
+    assert.equal('disabled' in installBtn.attrs, false);
+    assert.equal(installBtn.attrs.title, 'Install devkit in Claude Code and Codex. Undo reverses it.');
+
+    // Click Install -> runs turnPlugin('on'), refreshes, shows Library header Undo, and focuses #outcome-undo!
+    installBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(turnCalls.length, 1);
+    assert.deepEqual(turnCalls[0], ['/market', 'devkit', 'on', undefined, home.home]);
+    const undoBtn = findById(drawnTree, 'outcome-undo')!;
+    assert.ok(undoBtn, 'Library header shows Undo after catalog Install');
+    assert.ok(undoBtn.focused > 0, 'focus moves to surviving #outcome-undo');
+
+    // Click Undo -> calls undoPluginTurn, refreshes, and moves focus to #find!
+    undoBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(undoTurnCalls.length, 1);
+    assert.ok(findById(drawnTree, 'find')!.focused > 0, 'focus moves to surviving #find after Undo');
+  } finally {
+    setRenderer(() => {});
+    nextSearch = undefined;
+    nextPlugins = undefined;
+    nextTurnPlugin = undefined;
+    nextUndoPluginTurn = undefined;
+    nextRefresh = undefined;
+    drawnTree = undefined;
+  }
 });

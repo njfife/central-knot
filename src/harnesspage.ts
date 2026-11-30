@@ -20,7 +20,6 @@ import { caughtUpBand, resetTablesForHarness, itemsTable, differingIn, emptyList
 import { kindSource } from './itemrow.ts';
 import { aboutInstructions, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
 import { browse, clickOn, lineBox, loadPlugins, market, pluginBusy, titleShared, turnPlugin } from './pluginstate.ts';
-import { nowLead, profileNowIn } from './profileplan.ts';
 import { copyButton, fact, kindEmpty, noToolsState, notRead } from './pages.ts';
 
 const TABS: HarnessTab[] = ['skills', 'mcp', 'agents', 'instructions', 'plugins', 'about'];
@@ -51,7 +50,14 @@ export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
   const plugins = pluginItemCount(home, kind, tool);
   const on = here.filter(item => item.on && (kind !== 'skills' ||
     (item.copies[tool] && !item.except.includes(tool) && source.library[item.key]?.applied[tool] !== undefined))).length;
-  return { kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on, differing: differingIn(source, tool) };
+  const viaItems = kind === 'skills' ? here.filter(item => {
+    const from = item.loads?.[tool]?.in;
+    return !item.copies[tool] && !item.plugin?.[tool] && !!from && from !== tool;
+  }) : [];
+  const via = viaItems.length;
+  const viaIn = viaItems.map(item => item.loads![tool]!.in!);
+  const viaFrom = via > 0 && viaIn.every(from => from === viaIn[0]) ? viaIn[0] : undefined;
+  return { kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on, via, viaFrom, differing: differingIn(source, tool) };
 }
 
 const instructionOf = (tool: HarnessId): InstructionFile | undefined => state.instructions.data?.find(file => file.tool === tool);
@@ -130,16 +136,18 @@ function countRow(label: string, count: Count | null, tool: HarnessId) {
     tail);
 }
 
-function kindCount(home: HomeView, { kind, supported, total, plugins, on }: ReturnType<typeof tally>, tool: HarnessId): Count | null {
+function kindCount(home: HomeView, { kind, supported, total, plugins, on, via, viaFrom }: ReturnType<typeof tally>, tool: HarnessId): Count | null {
   if (!supported) return { value: '—', reason: { id: `harness-${tool}-${kind}-reason`, text: kindNotUsed(tool, kind) } };
   // Unread comes before any total, as on the Overview; known zero is omitted.
   if (home[kind]?.unread?.includes(tool)) return { value: '?', note: 'couldn’t be read', faint: true };
   if (!total) return null;
-  // A plugin's items are counted and said apart: they are never synced.
+  // A plugin's items are counted and said apart: they are never synced; skills read via another tool's folder are shown apart from unsynced own copies.
   const own = total - plugins;
+  const unsynced = Math.max(0, own - on - via);
   const parts = [
     ...(own && on && (on < own || plugins) ? [`${on} synced`] : []),
-    ...(own > on ? [`${own - on} not synced`] : []),
+    ...(unsynced ? [`${unsynced} not synced`] : []),
+    ...(via ? [viaFrom ? `${via} via ${names[viaFrom]}` : `${via} read from other tools`] : []),
     ...(plugins ? [`${plugins} from plugins`] : []),
   ];
   return { value: String(total), parts, describe: parts.length ? undefined : plural(total, kindNouns[kind].one, kindNouns[kind].many) };
@@ -160,11 +168,11 @@ function instructionCount(tool: HarnessId): Count {
 }
 
 /** A tool's plugins on its card (pluginstatus.ts pluginsInstalled, the Overview's count too). */
-function pluginCount(tool: HarnessId): Count | null {
+function pluginCount(tool: HarnessId): Count {
   const plugins = pluginsInstalled(state.home, tool);
   if (plugins.state === 'unsupported') return { value: '—', reason: { id: `harness-${tool}-plugins-reason`, text: takesItemsOnly(names[tool]) } };
   if (plugins.state === 'unknown') return { value: '?', note: 'its record couldn’t be read', faint: true };
-  return plugins.count ? { value: String(plugins.count), describe: plural(plugins.count, 'installed plugin') } : null;
+  return { value: String(plugins.count), describe: plural(plugins.count, 'installed plugin') };
 }
 
 /** What needs a look on a card, each a link: differing copies (to that kind's tab, showing only those) and read problems (to About). */
@@ -260,15 +268,13 @@ function everyHarness(home: HomeView, file: ReturnType<typeof manageCardFile>) {
     const looked = home.mode === 'actual' ? `Not found on ${thisMachine}: ${andList(home.snapshots.map(snapshot => names[snapshot.harness]))}. Central Knot looks for them again each time it reads this home.` : undefined;
     return h('div.page', {}, noToolsState('harnesses', looked));
   }
-  const locked = manageLocked(home), now = profileNowIn(home), modeNote = home.mode !== 'actual';
+  const locked = manageLocked(home), modeNote = home.mode !== 'actual';
   const modeInfo = `Installed apps aren’t checked here. Switch to ${realHomeName} in the sidebar to see their versions.`;
   const notes: Child[][] = [
     // Where no Manage switch can be turned, said once here (each disabled switch's tooltip says it too).
     ...(locked ? [[locked]] : []),
     ...(modeNote ? [[h('span.tools-note-mode', { 'data-info-block': true }, home.mode === 'fixture' ? 'Practice copy' : 'A folder',
       infoMark('tools-mode-info', home.mode === 'fixture' ? 'Practice copy' : 'Folder home', modeInfo))]] : []),
-    // A profile switches items in every tool at once, so the one in use is said once here, as Profiles names it (profileplan.ts profileNow).
-    ...(home.profiles.profiles.length ? [[h('span.tools-note-profile', {}, `${nowLead(now)}: `, button({ variant: 'link', size: 'micro', label: now.name, id: 'harnesses-profile', onclick: () => showPage('profiles') }), '.')]] : []),
   ];
   return h('div.page', {}, caught ? h('div.bands', {}, caught) : null,
     h('div.scroll.harness-scroll', { id: 'harnesses-scroll' },

@@ -47,10 +47,13 @@ async function readBoxHome(box: Box): Promise<HomeView> {
   } as unknown as HomeView;
 }
 
+let refreshHook: (() => Promise<HomeView | null>) | undefined;
+let applyCount = 0;
+
 const api = {
   sources: async () => (boxNow ? sourcesView(boxNow.context, boxNow.tools) : sourcesNow ?? null),
-  refresh: async () => (boxNow ? readBoxHome(boxNow) : state.home),
-  applySkills: async (changes: Change[]) => applySkills(boxNow!.context, boxNow!.tools, changes),
+  refresh: async () => (refreshHook ? refreshHook() : boxNow ? readBoxHome(boxNow) : state.home),
+  applySkills: async (changes: Change[]) => { applyCount++; return applySkills(boxNow!.context, boxNow!.tools, changes); },
   skillVersionFile: async (key: string, hash: string, file: string) => skillVersionFile(boxNow!.context, key, hash, file),
   agentVersion: async (key: string, hash: string) => agentVersion(boxNow!.context, key, hash),
   agentFile: async (home: string, key: string, tool: HarnessId) => agentToolFile(boxNow!.context, boxNow!.tools, home, key, tool),
@@ -172,7 +175,7 @@ test('Turn it on on Library sources matches the Library switch by making the sam
     }
     await openOnBox(fromSources, { pluginItems }, withPlugin);
     const sid = sources.view!.sources[0]!.id;
-    findById(rendered, `source-turn-on-${sid}-skill-notes`)!.click();
+    findById(rendered, `source-switch-${sid}-skill-notes`)!.click();
     await flush();
     const sourcesPlugins = pluginCalls.map(call => call.slice(0, 6));
     const sourcesDisk = await everywhere(fromSources, 'notes');
@@ -363,7 +366,7 @@ test('Add band states the kinds covered, caps long lists, and forecasts an ended
     assert.match(bandBtn.attrs.title ?? '', /Everyday stays saved but stops being the profile in use\./);
 
     const sid = sources.view!.sources[0]!.id;
-    const rowBtn = findById(rendered, `source-turn-on-${sid}-skill-notes`)! as FakeNode & { onfocus?: (e: unknown) => void };
+    const rowBtn = findById(rendered, `source-switch-${sid}-skill-notes`)! as FakeNode & { onfocus?: (e: unknown) => void };
     rowBtn.onfocus?.({ currentTarget: rowBtn });
     assert.match(rowBtn.attrs['aria-description'] ?? '', /Everyday stays saved but stops being the profile in use\./);
 
@@ -395,7 +398,9 @@ test('Add of one item leaves Turn it on and Open in the Library to its card, kee
     assert.deepEqual([findById(rendered, 'source-turn-made-on'), findById(rendered, 'source-open-library')], [undefined, undefined],
       'the band repeats neither of the card’s buttons');
     assert.ok(findById(rendered, 'file-skills-deslop-band'), 'the band keeps deslop’s file mark');
-    assert.equal(textOf(findById(rendered, `source-turn-on-${loneId}-skill-deslop`)), 'Turn it on');
+    const loneSwitch = findById(rendered, `source-switch-${loneId}-skill-deslop`);
+    assert.equal(loneSwitch?.attrs.role, 'switch');
+    assert.equal(loneSwitch?.attrs['aria-checked'], 'false');
     assert.equal(textOf(findById(rendered, `source-library-${loneId}`)), 'Open in the Library');
 
     await addViaPage(box, 'https://github.com/team/kit-band');
@@ -878,4 +883,105 @@ test('Look says Comes in, Off once, places Add’s (?) directly after Add and be
     assert.equal(findById(rendered, 'source-add'), undefined);
     assert.equal(findById(rendered, 'source-add-info'), undefined);
   } finally { await box.cleanup(); }
+});
+
+test('Library sources renders inline role="switch" on synced On and Off rows, turns On and Off with Undo focus return, rechecks owner/seenOn, and gates on acting() and home/kind write reasons', async () => {
+  const repo = await repository(hosts, 'https://github.com/team/inline-switch');
+  await repo.commit({ 'deslop/SKILL.md': skillText('Remove slop.', 'deslop') }, '2026-11-01T10:00:00Z');
+  const box = await sandbox();
+  try {
+    await openOnBox(box);
+    await addViaPage(box, 'https://github.com/team/inline-switch');
+    const sid = sources.view!.sources[0]!.id;
+    const swId = `source-switch-${sid}-skill-deslop`;
+
+    // Off synced row has role="switch" aria-checked="false" (no Turn it on link).
+    assert.equal(findById(rendered, `source-turn-on-${sid}-skill-deslop`), undefined);
+    const offSw = findById(rendered, swId)!;
+    assert.equal(offSw.attrs.role, 'switch');
+    assert.equal(offSw.attrs['aria-checked'], 'false');
+
+    // Toggle On -> writes disk, switch stays rendered as aria-checked="true", Undo restores Off and focuses switch!
+    offSw.click();
+    await flush();
+    assert.ok(existsSync(join(folderOf(box, 'claude-cli', 'deslop'), 'SKILL.md')));
+    const onSw = findById(rendered, swId)!;
+    assert.equal(onSw.attrs.role, 'switch');
+    assert.equal(onSw.attrs['aria-checked'], 'true');
+    assert.ok(onSw.focused > 0, 'focus lands on Sources switch after turning On');
+
+    findById(rendered, 'outcome-undo')!.click();
+    await flush();
+    assert.equal(existsSync(join(folderOf(box, 'claude-cli', 'deslop'), 'SKILL.md')), false);
+    const afterUndoOn = findById(rendered, swId)!;
+    assert.equal(afterUndoOn.attrs['aria-checked'], 'false');
+    assert.ok(afterUndoOn.focused > 0, 'Undo of Turn on returns focus to Sources switch');
+
+    // Turn On again, then toggle Off inline -> removes disk copies, Undo restores On and returns focus to switch!
+    afterUndoOn.click();
+    await flush();
+    findById(rendered, swId)!.click();
+    await flush();
+    assert.equal(existsSync(join(folderOf(box, 'claude-cli', 'deslop'), 'SKILL.md')), false);
+    const turnedOff = findById(rendered, swId)!;
+    assert.equal(turnedOff.attrs['aria-checked'], 'false');
+    assert.ok(turnedOff.focused > 0, 'focus lands on Sources switch after turning Off');
+    findById(rendered, 'outcome-undo')!.click();
+    await flush();
+    assert.ok(existsSync(join(folderOf(box, 'claude-cli', 'deslop'), 'SKILL.md')));
+    const afterUndoOff = findById(rendered, swId)!;
+    assert.equal(afterUndoOff.attrs['aria-checked'], 'true');
+    assert.ok(afterUndoOff.focused > 0, 'Undo of Turn off returns focus to Sources switch');
+
+    // Kind write gate stopped -> switch is disabled with the kind gate's reason and refuses activation.
+    state.home!.skills.gate = { state: 'stopped', reason: 'Skills record is damaged.' };
+    draw();
+    const gatedSw = findById(rendered, swId)!;
+    assert.equal('disabled' in gatedSw.attrs, true);
+    assert.equal(gatedSw.attrs.title, 'Skills record is damaged.');
+    gatedSw.click();
+    await flush();
+    assert.ok(existsSync(join(folderOf(box, 'claude-cli', 'deslop'), 'SKILL.md')), 'gated click does not mutate disk');
+    state.home!.skills.gate = { state: 'ready' };
+
+    // acting() busy -> switch is disabled with busy message and refuses activation.
+    state.busy = 'Applying…';
+    draw();
+    const busySw = findById(rendered, swId)!;
+    assert.equal('disabled' in busySw.attrs, true);
+    assert.equal(busySw.attrs.title, 'Applying…');
+    state.busy = undefined;
+    draw();
+
+    // Turning Off when item was already turned Off meanwhile says already off (no stale error).
+    await applySkills(box.context, box.tools, [{ key: 'deslop', on: false, except: [] }]);
+    findById(rendered, swId)!.click();
+    await flush();
+    assert.match(textOf(findNode(rendered, el => el.className.includes('band-text'))), /deslop is already off\./);
+    assert.equal(state.outcome?.warn, false);
+
+    // Refresh returning null never falls back to cached home/owner and submits zero apply calls.
+    applyCount = 0;
+    refreshHook = async () => null;
+    findById(rendered, swId)!.click();
+    await flush();
+    assert.equal(applyCount, 0, 'zero apply calls when refresh returns null');
+    assert.equal(state.outcome?.warn, true);
+    assert.match(state.outcome?.text ?? '', /Could not read this home\./);
+
+    // Refresh returning a newly read-only kind gate submits zero apply calls and reports why.
+    refreshHook = async () => {
+      const fresh = await readBoxHome(box);
+      fresh.skills.gate = { state: 'stopped', reason: 'Skills record is now read-only.' };
+      return fresh;
+    };
+    findById(rendered, swId)!.click();
+    await flush();
+    assert.equal(applyCount, 0, 'zero apply calls when refreshed kind write gate is closed');
+    assert.equal(state.outcome?.warn, true);
+    assert.ok(state.outcome?.reasons?.some(r => String(r).includes('Skills record is now read-only.')), 'reports refreshed read-only kind gate');
+  } finally {
+    refreshHook = undefined;
+    await box.cleanup();
+  }
 });

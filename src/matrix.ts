@@ -58,7 +58,7 @@ import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, Mar
 import type { HarnessId, InstalledPlugin, PartKind, TakenInNotice, UsageReading } from './types.ts';
 import { pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
-import { closeLineResult, lineBox, lineBusy, listingOf, market, resultKey, resultOn, turnFromLine, wantView, type LineAim } from './pluginstate.ts';
+import { catalogInstallState, closeLineResult, installCatalogPlugin, lineBox, lineBusy, listingOf, market, resultKey, resultOn, turnFromLine, wantView, type LineAim } from './pluginstate.ts';
 import { uninstallControl } from './pluginparts.ts';
 import { lineControl, type LineFacts } from './pluginline.ts';
 import { succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
@@ -1829,10 +1829,13 @@ function noticeLines(t: Table, list: Told[], card: NoticesCard) {
   const places = actedOn?.card === card ? actedOn.places : [], last = places.at(-1);
   const listed = (notice: Told) => list.some(each => each.history === notice.history);
   const gone = places.map(place => place.notice).filter(notice => !listed(notice));
-  return [...list, ...gone].sort(cardOrder(card)).map(notice => {
+  const ordered = [...list, ...gone].sort(cardOrder(card));
+  const dismissIds = ordered.filter(listed).map(notice => `notice-dismiss-${notice.history}`);
+  const nextDismiss = (id: string) => { const at = dismissIds.indexOf(id); return at >= 0 ? dismissIds[at + 1] ?? dismissIds[at - 1] : undefined; };
+  return ordered.map(notice => {
     const place = places.find(each => each.notice.history === notice.history), said = place && (place === last ? state.outcome : place.said);
-    if (!place) return syncNotice(t, notice, true);
-    const drawn = listed(notice) ? syncNotice(t, notice, true, said) : h('div.notice-done', {}, said && outcomeBand(said));
+    if (!place) return syncNotice(t, notice, true, undefined, nextDismiss);
+    const drawn = listed(notice) ? syncNotice(t, notice, true, said, nextDismiss) : h('div.notice-done', {}, said && outcomeBand(said));
     drawn.style.minHeight = `${place.height}px`;
     return drawn;
   });
@@ -1874,12 +1877,34 @@ const noticeLead = (whole: boolean, glyph: IconName, tone: string) => (whole ? i
 /** In the header's lines, where the card has a notice's actions: the chevron of the card the line opens. */
 const opensCard = () => icon('chevron-down', 14, 'notice-opens');
 
+/** Per-notice dismiss control: quiet Dismiss link inside `.notice-actions` in `#notices-card` (moving focus on dismiss), bare × on collapsed header lines. */
+function noticeDismiss(notice: Told, whole: boolean, label: string, nextDismiss?: (id: string) => string | undefined) {
+  const id = `notice-dismiss-${notice.history}`;
+  if (!whole) {
+    return closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id, label, title: 'Dismiss', look: '.notice-dismiss' });
+  }
+  const link = smallAction('Dismiss', id, () => {
+    const next = nextDismiss?.(id);
+    state.dismissed.add(notice.history);
+    rerender();
+    for (const candidate of [next, 'notices-close', 'header-refresh', 'find', 'nav-library']) {
+      const target = candidate ? document.getElementById(candidate) : null;
+      if (!target || target.hasAttribute('disabled') || (target as HTMLButtonElement).disabled) continue;
+      target.focus({ preventScroll: true });
+      if (document.activeElement === target) break;
+    }
+  });
+  link.setAttribute('aria-label', label);
+  link.title = 'Dismiss';
+  return link;
+}
+
 /**
- * A notice's sentence with its ×, drawn and so seen; `whole` (the card) adds its actions, its name's link to its row and See change's
+ * A notice's sentence with its Dismiss (or × in the collapsed header line), drawn and so seen; `whole` (the card) adds its actions, its name's link to its row and See change's
  * panel. `refused`: its action's refusal, said by its mark and words in its sentence's place, its actions there for another try.
  */
-function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
-  if (notice.kind === 'taken-in') return takenInNotice(t, notice, whole, refused);
+function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome, nextDismiss?: (id: string) => string | undefined) {
+  if (notice.kind === 'taken-in') return takenInNotice(t, notice, whole, refused, nextDismiss);
   // Undo is the one action here that writes files: a small outlined button, apart from the quieter links. It says "Undo", as
   // every strip's result does; its tooltip says where.
   const act = (event: Event) => actOn(event, notice);
@@ -1907,12 +1932,15 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
   // With sync off, a notice can only come from Sync now: say sync stays off, and offer to turn it on.
   const off = !!state.home && !state.home.syncOn;
   const history = !off ? smallAction('History', `notice-history-${notice.history}`, () => showPage('history')) : null;
+  const dismiss = noticeDismiss(notice, whole, `Dismiss this notice about ${notice.item}`, nextDismiss);
+  const body = h('span.notice-text', {}, !refused && offNow && notice.kind !== 'deleted-by-hand' ? 'Synced once: ' : '', ...said.map(part => typeof part === 'string' && !/\.\s/.test(part) ? part.replace(/\.$/, '') : part), '', h('span.notice-age', {}, ` · ${age(notice.history)}`));
+  const actions = whole ? h('span.notice-actions', {},
+    notice.kind === 'edit' || notice.kind === 'conflict' ? seeChangeLink(notice.history, notice.of) : null,
+    action, history, off ? smallAction('Turn sync on', `notice-sync-on-${notice.history}`, () => void setSync(true)) : null, dismiss) : null;
   return h(`p.sync-notice${fileOpen ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, glyph, tone), noticeKind(t, notice),
-    h('span.notice-text', {}, !refused && offNow && notice.kind !== 'deleted-by-hand' ? 'Synced once: ' : '', ...said.map(part => typeof part === 'string' && !/\.\s/.test(part) ? part.replace(/\.$/, '') : part), '', h('span.notice-age', {}, ` · ${age(notice.history)}`)),
-    whole ? h('span.notice-actions', {},
-      notice.kind === 'edit' || notice.kind === 'conflict' ? seeChangeLink(notice.history, notice.of) : null,
-      action, history, off ? smallAction('Turn sync on', `notice-sync-on-${notice.history}`, () => void setSync(true)) : null) : opensCard(),
-    closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id: `notice-dismiss-${notice.history}`, label: `Dismiss this notice about ${notice.item}`, title: 'Dismiss', look: '.notice-dismiss' }),
+    whole ? h('span.notice-body', {}, body, actions) : body,
+    whole ? null : opensCard(),
+    whole ? null : dismiss,
     whole && notice.history ? changePanel(notice.history) : null,
     fileOpen ? filePanel(noticeFiles, told!, noticeFiles.view.openFile!, true) : null);
 }
@@ -1923,7 +1951,7 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome) {
  * (its panel under the notice), and its own Undo of those a batch Undo takes back once History is read (app.ts historyReadFor).
  * `refused`: what that Undo did while the notice stays (it left some), said under its words with its Restore (outcomeBand).
  */
-function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, refused?: Outcome) {
+function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, refused?: Outcome, nextDismiss?: (id: string) => string | undefined) {
   const home = state.home, once = notice.once ?? (!!home && !home.syncOn), say = libraryPages[notice.of].say, occ = `notice-${notice.history}`;
   markSeen(notice.history);
   const offer = whole && home ? addedUndo(notice, state.history.data, entriesNow(home)) : undefined;
@@ -1932,10 +1960,13 @@ function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, r
   const undo = offer && historyReadFor(offer.named.map(each => each.id)) && offer.takes.size && !whyReadOnly(home!) ? button({ variant: 'outline', size: 'small', label: offer.label,
     id: `notice-undo-${notice.history}`, disabled: !!acting(), attrs: { title: offer.title }, onclick: (event: Event) => actOn(event, notice, () => undoAdded(notice.of, offer.takes)) }) : null;
   const text = offer ? namesMarked(say.takenInParts(offer.words), at => rows[at] && fileButton(noticeFiles, rows[at], occ), 'span.band-name-mark') : say.takenInWords(notice, { lead: false, names: false });
+  const dismiss = noticeDismiss(notice, whole, 'Dismiss this notice of what Synchronize everything took in', nextDismiss);
+  const body = h('span.notice-text', {}, once ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`));
+  const actions = whole ? h('span.notice-actions', {}, undo, smallAction('History', `notice-history-${notice.history}`, () => showPage('history')), dismiss) : null;
   return h(`p.sync-notice${opened ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
-    h('span.notice-text', {}, once ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`)),
-    whole ? h('span.notice-actions', {}, undo, smallAction('History', `notice-history-${notice.history}`, () => showPage('history'))) : opensCard(),
-    closeButton(event => { event.stopPropagation(); state.dismissed.add(notice.history); rerender(); }, { id: `notice-dismiss-${notice.history}`, label: 'Dismiss this notice of what Synchronize everything took in', title: 'Dismiss', look: '.notice-dismiss' }),
+    whole ? h('span.notice-body', {}, body, actions) : body,
+    whole ? null : opensCard(),
+    whole ? null : dismiss,
     refused ? h('div.notice-done', {}, outcomeBand(refused)) : null,
     opened ? filePanel(noticeFiles, opened, open!, true) : null);
 }
@@ -2080,7 +2111,15 @@ async function askFind(text: string): Promise<'dropped' | 'same' | 'new'> {
 /** The Library's Find asked again while it has text, wherever the person is (or for more of the group's rows); the Library is drawn again only for another answer. */
 function askAgain() {
   const text = views.library.find;
-  if (text.trim()) void askFind(text).then(came => { if (came === 'new' && state.page === 'library') rerender(); });
+  if (!text.trim()) return;
+  void askFind(text).then(came => {
+    if (came !== 'new' || state.page !== 'library') return;
+    const was = document.activeElement?.id;
+    rerender();
+    const active = document.activeElement;
+    const lost = !active || active === document.body || (!!active.id && document.getElementById(active.id) !== active);
+    if (was?.startsWith('catalog-install-') && lost) document.getElementById('find')?.focus({ preventScroll: true });
+  });
 }
 // At each index main publishes (search.ts searchFollower, at every view), so the answer in hand is the newest on return.
 window.centralKnot.onSearchPublished(askAgain);
@@ -2152,31 +2191,40 @@ const shownCatalog = (t: Table, hits?: SearchHit[]): CatalogTarget[] => (hits ? 
  */
 function catalogGroup(t: Table, hits: SearchHit[]) {
   const rows = shownCatalog(t, hits), left = Math.max(0, hits.length - t.view.revealed), said = coverageLine();
+  if (rows.length) wantView(state.home?.readId);
   const reading = said && said.map(part => sectionNote(true, part));
   const more = () => { t.view.revealed += MORE; rerender(); askAgain(); };
   return h('div', { role: 'rowgroup' },
     hits.length && answerFor(t)?.hits.size === 0 ? h('p.catalog-none', {}, 'Nothing in your Library matches') : null,
     hits.length || reading ? h('div.ov-section.catalog-head', { role: 'row', 'data-section': 'catalog' }, h('div.ov-section-label', { role: 'cell' },
-      h('strong', {}, 'In plugins you don’t have'), h('span.ov-section-count', {}, plural(hits.length, 'match', 'matches')),
-      hits.length ? sectionNote(true, 'a name opens its plugin’s page, to install it there') : null, reading)) : null,
+      h('strong', {}, 'In plugins you don’t have'), h('span.ov-section-count', {}, plural(hits.length, 'match', 'matches')), reading)) : null,
     rows.flatMap(target => catalogRow(t, target)),
     left ? h('div.ov-more', { role: 'row' }, h('div', { role: 'cell' }, button({ variant: 'ghost', size: 'small', label: `Show ${Math.min(MORE, left)} more`, id: 'catalog-more', onclick: more }))) : null);
 }
 /**
- * An item of the group: its kind's mark; its name, a link to its plugin's page (openPlugin), where the plugin's own switch installs
- * it (Back returns to Find's text and the rows revealed, both kept in the view); its plugin and marketplace; its text's excerpt
- * or its description. No switch: it is not here.
+ * An item of the group: its kind's mark; its name, a link to its plugin's page (openPlugin; Back returns to Find's text and
+ * the rows revealed, both kept in the view); its file mark; its plugin and marketplace; its text's excerpt or its description;
+ * and an inline Install button outside `.ov-name-fit` that installs the plugin directly with Undo (pluginstate.ts installCatalogPlugin).
  */
 function catalogRow(t: Table, target: CatalogTarget) {
   const { hit } = target, item = hit.item!, fileOpen = t.view.openFile?.id === hit.id && !t.view.openFile.occurrenceId;
   const open = () => openPlugin({ source: item.source, plugin: item.plugin, marketplace: item.marketName });
   const link = h('button.inline-link.ov-name-text', { type: 'button', id: partId('name', hit.id), title: `Open the plugin ${item.plugin} in ${pageNames.plugins}`, onclick: open }, item.name);
+  const plan = catalogInstallState(item.source, item.plugin);
+  const disabled = acting() ?? (plan.canRun ? false : plan.reason);
+  const install = button({
+    variant: 'outline', size: 'micro', label: 'Install', name: `Install ${item.plugin} from ${item.marketName}`,
+    id: partId('catalog-install', hit.id), disabled,
+    attrs: plan.canRun ? { title: plan.tip, 'aria-description': plan.tip } : {},
+    onclick: (event: Event) => { event.stopPropagation(); void installCatalogPlugin(item.source, item.plugin); },
+  });
   return [
     h(`div.ov-row.ov-catalog-row${fileOpen ? '.ov-file-anchored' : ''}`, { role: 'row', 'data-key': hit.id },
       h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell' },
         h('span.ov-name-main', {}, kindMark(t, pageOfPart[item.kind]), link, fileButton(t, target)),
-        h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), `${item.plugin} · ${item.marketName}`),
-        about(hit.excerpt, item.description))),
+        h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), h('span.row-part-text', {}, `${item.plugin} · ${item.marketName}`)),
+        about(hit.excerpt, item.description)),
+      h('div.ov-catalog-action', { role: 'cell' }, install)),
     fileOpen ? filePanel(t, target, t.view.openFile!) : null,
   ];
 }
@@ -2320,7 +2368,7 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   const bar = tool
     ? h('div.toolbar.fit-bar', {}, findBox, filterBar(t), fromChoice(t), h('div.toolbar-end', {}, toolbarState(t), legend?.toggle ?? null))
     : h('div.toolbar.library-toolbar.fit-bar', {}, h('div.toolbar-lead', {}, kindSwitch(t), findBox),
-      h('div.toolbar-group.toolbar-end', {}, toolbarState(t), filterBar(t), filterControl(t), orderChoice(t), selectControl(t)));
+      h('div.toolbar-group.toolbar-end', {}, toolbarState(t), orderPutSlot(t), filterBar(t), filterControl(t), orderChoice(t), selectControl(t)));
   const unused = view.filter === 'unused' ? unusedBand(t, unusedShown) : null;
   const foot = !tool ? h('div.legend-foot', {}, legend?.body ?? null, legend?.toggle ?? null, h('div.foot-usage', {}, usageControls(t))) : null;
   const table = [
@@ -2535,10 +2583,16 @@ function turnOn(t: Table, skill: ItemRow, use?: Tool, seen?: boolean): Click {
 }
 
 /** One Library row's Turn on click (including any matching plugin item disabled in a managed tool), for another page (sourcespage.ts). */
-export function turnOnRow(kind: PageKind, key: string, seen?: boolean): Click | undefined {
+export function turnOnRow(kind: PageKind, key: string, seen?: boolean, focus?: () => string): Click | undefined {
   const row = rowByKey(kind, key);
   if (!row) return undefined;
-  return { ...turnOn(useLibrary(), row, undefined, seen), focus: undefined };
+  return { ...turnOn(useLibrary(), row, undefined, seen), focus };
+}
+/** One Library row's Turn off click (including any matching plugin item enabled in a managed tool), for another page (sourcespage.ts). */
+export function turnOffRow(kind: PageKind, key: string, seen?: boolean, focus?: () => string): Click | undefined {
+  const row = rowByKey(kind, key);
+  if (!row) return undefined;
+  return { ...turnOff(useLibrary(), row, seen ?? true), focus };
 }
 
 // ---------- Items tools have through a plugin ----------
@@ -2820,10 +2874,12 @@ const libraryMarks: Record<HarnessIs, { look: MarkLook; key: keyof typeof keyWor
   unseen: { look: 'differs', key: 'unseen', glyph: 'circle-alert' },
   'another-way': { look: 'on', key: 'another-way', glyph: 'link-2' },
 };
+const KEEP_CAP = /^(?:Claude Code|Copilot CLI|Codex|Pi|OpenCode|Antigravity|Central Knot)\b/;
+const lowerLead = (text: string) => (KEEP_CAP.test(text) ? text : text.replace(/^./, first => first.toLowerCase()));
 function libraryMark(lib: LibraryPage, skill: ItemRow, tool: Tool): ReturnType<typeof markOf> {
   const item = itemOf(skill), is = harnessIs(skill, item, tool);
   const line = lib.say.harnessLine(skill, item, tool, names[tool]) || 'No copy while it is off.';
-  const words = `${names[tool]}: ${line.replace(/^./, first => first.toLowerCase())}`;
+  const words = `${names[tool]}: ${lowerLead(line)}`;
   // Off: a harness with no copy while Central Knot keeps the item is off there.
   const drawn = is === 'none' && inLibrary(item) ? { look: 'off' as const, key: 'off-in-ck' as const } : libraryMarks[is];
   // Loaded there, but that tool's own switch turns it off: a mark of its own, whoever set the switch (libraryrow.ts `switchedOff`).
@@ -3255,7 +3311,16 @@ export function holdOrder() {
 }
 /** Whether each row says when it was last updated: while the rows go by it (not while the Library's Find has text: they go by best match). */
 const dated = (t: Table) => chosenOrder(t) === 'updated' && !searching(t);
-/** The choice of order on the Library; while rows are held out of order, the Sort caption's slot swaps to Put in order at held width. */
+/** Held-width slot for "Put in order" at the leading left edge of the Library's right toolbar group so its resting reserve blends into open whitespace with 0 px shift. */
+function orderPutSlot(t: Table) {
+  if (t.tool) return null;
+  const put = rowsHeld(t)
+    ? h('button.inline-link.order-put', { type: 'button', id: 'put-in-order', onclick: () => { unpin(); rerender(); } }, 'Put in order')
+    : null;
+  const room = h('span.order-put-room.band-unshown', { 'aria-hidden': 'true' }, 'Put in order');
+  return h('span.order-slot.band-stack', {}, put, room);
+}
+/** The choice of order on the Library: Sort stays always visible immediately before the select. */
 function orderChoice(t: Table) {
   if (t.tool) return null;
   const choose = (event: Event) => {
@@ -3268,13 +3333,8 @@ function orderChoice(t: Table) {
   // While the Library's Find has text: Best match, greyed, its tooltip saying why.
   const best = searching(t), options = best ? [h('option', { value: 'best', selected: true }, 'Best match')]
     : [option('name', 'Name'), option('updated', 'Last updated'), option('used', 'Last used'), option('most-used', 'Most used')];
-  const held = rowsHeld(t);
-  const caption = held
-    ? h('button.inline-link.order-word.order-put', { type: 'button', id: 'put-in-order', onclick: () => { unpin(); rerender(); } }, 'Put in order')
-    : h('label.order-word', { for: 'item-order' }, 'Sort');
-  const room = h('span.order-word.band-unshown', { 'aria-hidden': 'true' }, held ? 'Sort' : 'Put in order');
   return h('span.order', { title: best ? 'Best match while Find has text; the Sort you chose comes back when Find is cleared' : 'The order of the rows under each heading' },
-    h('span.order-slot.band-stack', {}, caption, room),
+    h('label.order-word', { for: 'item-order' }, 'Sort'),
     h('span.select.select-bar', {}, h('select', { id: 'item-order', 'aria-label': 'Sort by', title: best ? undefined : 'Sort by', disabled: best, onchange: choose }, options), best ? null : icon('chevrons-up-down', 14)));
 }
 /**

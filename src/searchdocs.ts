@@ -80,15 +80,15 @@ export async function libraryDocs(context: ShareContext, view: HomeView): Promis
  * lists (`listed`, marketplaces.ts listings) are used: another home's stay kept until the job matches them to this home's listing.
  */
 export function catalogDocs(view: HomeView, texts: PluginText[], listed: string[]): SearchDoc[] {
-  const markets = new Set(listed.map(sourceKey));
+  const markets = new Map(listed.map(source => [sourceKey(source), source]));
   const linked = Object.fromEntries((Object.keys(partOfPage) as Page[]).map(page => [partOfPage[page], kindSource(view, page).facts.filter(fact => fact.fromSource || fact.plugin)]));
   return texts.flatMap(text => {
-    const market = sourceKey(text.source), named = { plugin: text.plugin, marketName: text.marketName };
-    if (!markets.has(market) || !installedNowhere(view, text.plugin, source => sameSource(source, text.source))) return [];
+    const market = sourceKey(text.source), listedSource = markets.get(market), named = { plugin: text.plugin, marketName: text.marketName };
+    if (!listedSource || !installedNowhere(view, text.plugin, source => sameSource(source, listedSource))) return [];
     return text.items.filter(item => !linked[item.kind]!.some(fact => onOwnRow(fact, { ...item, ...named }))).map(item => {
       const description = item.kind === 'mcp' ? item.runs ?? '' : item.description;
       return { id: `catalog:${JSON.stringify([market, text.plugin, item.kind, item.path ?? item.name])}`, names: [item.name], plugin: text.plugin, description, text: item.kind === 'mcp' ? item.start : bodyOf(item.start),
-        catalog: { kind: item.kind, name: item.name, description, ...named, source: text.source, ...(item.kind === 'skill' && item.path ? { path: item.path } : {}) } };
+        catalog: { kind: item.kind, name: item.name, description, ...named, source: listedSource, ...(item.kind === 'skill' && item.path ? { path: item.path } : {}) } };
     });
   });
 }
