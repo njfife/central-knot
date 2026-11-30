@@ -743,10 +743,12 @@ export function sentences(words: RowWords) {
     const out = item!.except.filter(tool => tools.includes(tool)), keptOut = `Kept out of ${andList(out.map(toolName))}. Its switch there, in the opened row, puts it back.`;
     // A tool that can't take it and has no copy is as lasting as one it is kept out of: the tag names where it is.
     const cannot = cannotHave(row, item, tools), loads = loadingIn(row, item, tools), loading = loads.loading, away = out.filter(tool => !loading.includes(tool));
+    const cannotMissing = cannot.filter(tool => !loading.includes(tool));
+    const absent = tools.filter(tool => !loading.includes(tool) && !row.unseen?.[tool] && !row.switchedOff?.includes(tool));
     // Partial: kept out of some of the tools by the person's choice (or by a take), and said as such, never as On everywhere.
     const where = out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), away.length ? `kept out of ${andList(away.map(toolName))}` : ''].filter(Boolean).join(' · ')
-      : cannot.length ? (loading.length ? `${andList(loading.map(toolName))} only` : 'in no tool') : '';
-    const whereTitle = [...cannot.map(tool => row.cannot![tool]!), out.length ? keptOut : ''].filter(Boolean).join(' ');
+      : cannotMissing.length ? (!loading.length ? 'in no tool' : loading.length * 2 > tools.length && absent.length ? `not in ${andList(absent.map(toolName))}` : `${andList(loading.map(toolName))} only`) : '';
+    const whereTitle = [...cannotMissing.map(tool => row.cannot![tool]!), out.length ? keptOut : ''].filter(Boolean).join(' ');
     // A tool's own switch that turns it off: said too, so an item switched off everywhere never reads as plainly on.
     const switched = tools.filter(tool => row.switchedOff?.includes(tool) && !out.includes(tool as HarnessId));
     const off = !switched.length ? '' : switched.length === tools.length && switched.length > 1 ? `switched off in all ${switched.length} tools` : `switched off in ${andList(switched.map(toolName))}`;

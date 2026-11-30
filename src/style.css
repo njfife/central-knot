@@ -247,14 +247,14 @@ ul { list-style: none; }
   .rail .nav-alert-dot { top: 2px; }
 }
 
-#header { position: relative; z-index: 4; height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
+#header { position: relative; z-index: 4; flex: none; display: flex; flex-direction: column; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
+.header-bar { height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
 .page-title { flex: 1; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A list page's last result (renderer.ts resultHere says its rule), between the page's name and Refresh, in the header's 48px: its
-   sentence in two lines, or in one over its first problem line, its buttons shorter there so Undo keeps clear of the window's top.
-   Shown whole (.result-whole), a card raised over the page (a lighter surface in dark), as tall as it needs and at most the window
-   less 120px; past that it scrolls, its scrollbar always shown, the sentence with Undo and × held at its top; every word wraps,
-   a long name too, and Show less ends what it shows. Under 900px (780px on the Library) the page's name steps aside. */
-.header-result { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+/* A list page's last result (renderer.ts resultHere): a full-width Row 2 under the 48px .header-bar while a result shows,
+   styled like .band so .page-title and tool breadcrumbs stay visible at every width. Folded, its sentence takes two lines, or
+   one over its first problem line, reload chips or profile note; shown whole (.result-whole), a raised card hanging under
+   .header-bar (or in flow above a tool's tabs), capped to the window less 120px with sticky first line and Show less at its end. */
+.header-result { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 16px 7px; border-top: 1px solid var(--line); }
 .header-result > .band, .header-result > .toolbar-result { padding: 0; border: 0; background: none; flex-wrap: nowrap; }
 /* At wide widths, align row 2's text under row 1's text when row 1 carries the warning icon; reclaim 20px below 900px. */
 @container content (width >= 900px) { .header-result > .band:not(.band-done) > .band-lines:first-child { padding-left: 20px; } }
@@ -318,11 +318,9 @@ ul { list-style: none; }
 .result-whole #problems-show-all { align-self: flex-end; }
 .result-whole .band-dismiss { position: sticky; top: 5px; }
 .header-result > .toolbar-result .band-dismiss { margin-left: auto; }
-/* On a tool's page, an opened whole result expands the header so the tabs stay clear below it. */
-#header:has(#result-whole):has(~ #page .harness-bar) { height: auto; min-height: 48px; align-items: flex-start; padding-bottom: 6px; }
-#header:has(#result-whole):has(~ #page .harness-bar) > :is(#sidebar-toggle, #notices, .header-end) { margin-top: 8px; }
-#header:has(#result-whole):has(~ #page .harness-bar) > .page-title { margin-top: 12px; }
-#header:has(#result-whole):has(~ #page .harness-bar) > #result-whole { max-height: calc(100vh - 180px); }
+.header-result.result-whole { position: absolute; top: 48px; left: 96px; right: 96px; margin: 0; border-top: 0; }
+/* On a tool's page, an opened whole result expands in flow below .header-bar so the tabs stay clear below it. */
+#header:has(~ #page .harness-bar) > .header-result.result-whole { position: static; max-height: calc(100vh - 180px); padding: 0 16px 6px; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
 /* What went wrong (matrix.ts problemLines): a line each, Show all on the last. A line in parts keeps its item's name whole (up to
    all but 4em of the line) and lets what follows (its tool, what failed) give way first, with no gap after a short name. Folded,
    each part keeps its spaces. Shown, every line whole, with room between them. */
@@ -335,19 +333,19 @@ ul { list-style: none; }
 .band-lines:not(.lines-whole) .problem-text > * { white-space: pre; }
 .band-lines.lines-whole { gap: 4px; }
 .lines-whole .problem-text { display: block; white-space: normal; overflow-wrap: anywhere; }
-#header:has(.header-result, .header-notice, .notices-card) > .page-title { flex: none; }
-/* A tool's breadcrumb beside them takes at most half the header, its note shortened first, so the result's buttons keep their room. */
-#header:has(.header-result, .header-notice, .notices-card) > .page-title:has(.title-crumb) { max-width: 50%; }
+.header-bar:has(.header-notice, .notices-card) > .page-title { flex: none; }
+/* A tool's breadcrumb beside a notice takes at most half the bar, its note shortened first, so the notice keeps its room. */
+.header-bar:has(.header-notice, .notices-card) > .page-title:has(.title-crumb) { max-width: 50%; }
 @container content (width < 900px) {
-  /* Trim 8px of Library header spacing under 900px so a long result still fits beside the visible Library title on the 860 rail. */
-  #header[data-page="library"] { gap: 8px; padding-inline: 12px; }
-  #header:not([data-page="library"]):has(.header-result, .header-notice, .notices-card) > .page-title:not(:has(.title-crumb)) { display: none; }
-  /* A tool's breadcrumb is the way back, never hidden: beside them it folds to ← and the tool (harnesspage.ts harnessTitle). */
-  #header:has(.title-crumb):has(.header-result, .header-notice, .notices-card) :is(.title-note, .crumb-word, .crumb-sep) { display: none; }
+  /* Trim 8px of Library header spacing under 900px so a notice still fits beside the visible Library title on the 860 rail. */
+  #header[data-page="library"] > .header-bar { gap: 8px; padding-inline: 12px; }
+  #header:not([data-page="library"]) > .header-bar:has(.header-notice, .notices-card) > .page-title:not(:has(.title-crumb)) { display: none; }
+  /* A tool's breadcrumb is the way back, never hidden: beside a notice it folds to ← and the tool (harnesspage.ts harnessTitle). */
+  .header-bar:has(.title-crumb):has(.header-notice, .notices-card) :is(.title-note, .crumb-word, .crumb-sep) { display: none; }
 }
 @container content (width < 780px) {
-  #header[data-page="library"]:has(.header-result, .header-notice, .notices-card) > .page-title { display: none; }
-  #header:has(.title-crumb):has(.header-result, .header-notice, .notices-card) :is(.title-harness, .harness-picker) { display: none; }
+  #header[data-page="library"] > .header-bar:has(.header-notice, .notices-card) > .page-title { display: none; }
+  .header-bar:has(.title-crumb):has(.header-notice, .notices-card) :is(.title-harness, .harness-picker) { display: none; }
 }
 /* The sync notices in the header (matrix.ts headerNotices, placed by renderer.ts resultHere). With no result there, the newest
    in its two lines, on a faint fill of the colour of what the app does by itself (the sidebar's dot's), led by its compact
@@ -2740,6 +2738,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* One or two harnesses don't stretch across a wide window: each card is at most about 560px wide. */
 .harness-cards[data-count="1"], .harness-cards[data-count="2"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 560px)); }
 .ov-section-after > .text-action { padding-left: 0; margin-left: 0; }
+.ov-section-after > .order-put { white-space: nowrap; }
 
 /* Git repo: Library items and base instructions kept in a git repo, with Pull and Push. */
 /* The state line wraps to a second row rather than clip; each part stays whole. */
@@ -2922,7 +2921,9 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .ov-catalog-row > .ov-name-fit > .row-tag.row-part { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .ov-catalog-row > .ov-name-fit > .row-tag.row-part > svg { flex: none; }
 .ov-catalog-row > .ov-name-fit > .row-tag.row-part > .row-part-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-catalog-action { display: flex; align-items: center; justify-content: flex-end; flex: none; }
+.ov-catalog-action { display: flex; align-items: center; justify-content: flex-end; flex: none; min-width: 0; }
+.ov-catalog-action .btn { max-width: clamp(120px, 28cqi, 240px); min-width: 0; }
+.ov-catalog-action .btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-more { padding: 6px 8px 6px 52px; box-shadow: inset 0 -1px 0 var(--line); }
 .catalog-head .ov-section-label { flex-wrap: wrap; row-gap: 2px; }
 .catalog-none { margin: 0; padding: 10px 16px; font-size: 12px; color: var(--ink-soft); }

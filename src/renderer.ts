@@ -1,7 +1,7 @@
 // The page's entry: the window's frame around the page (the sidebar, the header, the status bar and the Sync switch), which page
 // draws (renderPage: while another build holds this one, the held screen of otherbuildview.ts instead of every page, with the
-// sidebar's update control kept), and drawing again on a change. On a list page the last result and the sync notices are in the
-// header's own 48px, each whole only in the card that hangs from it (resultHere says the rule). A redraw keeps what is selected, the scroll places and the
+// sidebar's update control kept), and drawing again on a change. On a list page the sync notices live in the header's 48px bar
+// and the last result in a full-width second row while it shows, each whole only in its card (resultHere says the rule). A redraw keeps what is selected, the scroll places and the
 // focus (render), Back and Forward put back a visit's scroll places (places.ts), and a press on a control it replaces still counts
 // (dom.ts keepClicksAcrossRedraws). A redraw replaces a text field, its Undo and an input method's word in progress with it, so the
 // result's time to go with nothing to clear (app.ts fadeNow) and a Git repo read that brings what is shown (repopage.ts loadRepo)
@@ -162,17 +162,21 @@ function renderSidebar() {
 }
 
 function renderHeader(rail: boolean) {
+  const { bar, result } = resultHere();
   region('header').dataset.page = state.page;
   region('header').replaceChildren(
-    button({
-      variant: 'ghost', icon: 'panel-left', name: rail ? 'Expand the sidebar' : 'Collapse the sidebar', id: 'sidebar-toggle',
-      onclick: () => { state.sidebar = rail ? 'open' : 'rail'; rerender(); },
-    }),
-    h('h1.page-title', {}, heldBy(state.home) ? 'One build at a time' : (state.page === 'harnesses' && harnessTitle()) || titles[state.page]),
-    ...resultHere(),
-    // The same Refresh on every page: it reads the home again, then the page's own data (on Plugins, every marketplace).
-    h('div.header-end', {}, button({ icon: 'refresh-cw', label: 'Refresh', name: state.page === 'plugins' ? 'Read this home and every marketplace again, and put the rows back in order' : 'Read this home again, and put the rows back in order', id: 'header-refresh', disabled: acting() ?? !state.home,
-      onclick: () => void readAgain() })),
+    h('div.header-bar', {},
+      button({
+        variant: 'ghost', icon: 'panel-left', name: rail ? 'Expand the sidebar' : 'Collapse the sidebar', id: 'sidebar-toggle',
+        onclick: () => { state.sidebar = rail ? 'open' : 'rail'; rerender(); },
+      }),
+      h('h1.page-title', {}, heldBy(state.home) ? 'One build at a time' : (state.page === 'harnesses' && harnessTitle()) || titles[state.page]),
+      ...bar,
+      // The same Refresh on every page: it reads the home again, then the page's own data (on Plugins, every marketplace).
+      h('div.header-end', {}, button({ icon: 'refresh-cw', label: 'Refresh', name: state.page === 'plugins' ? 'Read this home and every marketplace again, and put the rows back in order' : 'Read this home again, and put the rows back in order', id: 'header-refresh', disabled: acting() ?? !state.home,
+        onclick: () => void readAgain() })),
+    ),
+    ...(result ? [result] : []),
   );
 }
 
@@ -238,20 +242,16 @@ function renderStatus() {
 }
 
 /**
- * The header's rule on a list page: what a click did (its result: matrix.ts resultInHeader) and what sync changed by itself (the
- * sync notices: matrix.ts headerNotices) live in the header's own 48px, so neither lies over anything by itself nor moves anything
- * under it, whatever arrives. Its two lines hold the result while there is one on show, however long it stays: with problem lines,
- * its sentence then the first of them, each on one line; without, its sentence in two (style.css .header-result); either cut where
- * it runs past them, with Show all (matrix.ts wholeToggle). With no result, they hold the newest notice, said as an automatic change,
- * its sentence cut where it runs past them, with its × (style.css .header-notice). Beside them, the Notices control counts the
- * notices, marked and filled while one is unseen; a notice arriving while a result is on show is told there alone, the result keeping the
- * lines until it fades, is closed or a newer result takes its place. A card hangs from the header over the page, one at a time
- * (state.shownWhole says which): the result whole, from Show all, or every notice, from Notices or the notice in the lines
- * (matrix.ts noticesCard). A card closes like a menu: on Show less or Notices again, its ×, Escape, or a press that begins outside
- * it (foldResult), and keeps its scroll through a redraw by its id (scrolledNow). A newer result shows folded; a card whose result
- * or notices are no longer drawn, or whose place is left, goes, so none opens again by itself.
+ * The header's two rows on a list page: Row 1 (.header-bar, 48px) holds the page title, Refresh, the Notices control and
+ * (with no result on show) the newest sync notice's line or the open notices card, keeping notice-only arrivals at 48px with
+ * zero list movement. Row 2 (.header-result, full-width, present only while a result shows and the notices card is closed)
+ * holds the last click's result (matrix.ts resultInHeader): its sentence in two lines, or in one over its first problem line,
+ * reload chips or profile note, cut where it runs past them with Show all (matrix.ts wholeToggle). Opening Show all
+ * (.result-whole) hangs below Row 1 (or expands in flow above a tool's tabs); one card at a time (state.shownWhole), closing
+ * like a menu on Show less, Notices again, ×, Escape or a press outside it (foldResult), and keeping its scroll through a
+ * redraw by its id (scrolledNow).
  */
-function resultHere() {
+function resultHere(): { bar: HTMLElement[]; result: HTMLElement | null } {
   let parts: HTMLElement[] = [];
   if (state.home && !heldBy(state.home) && resultInHeader()) {
     const place = pluginsResultPlace();
@@ -262,8 +262,9 @@ function resultHere() {
   const whole = parts.some(part => part.querySelector('#problems-show-all[aria-expanded="true"]'));
   const notices = state.home && !heldBy(state.home) ? headerNotices(parts.length > 0) : undefined;
   if (!whole && !notices?.card) state.shownWhole = undefined;
-  const result = parts.length ? h(`div.header-result${whole ? '.result-whole' : ''}`, { id: whole ? 'result-whole' : undefined }, parts) : null;
-  return [notices?.card ? notices.lines : result ?? notices?.lines, notices?.control].filter((part): part is HTMLElement => !!part);
+  const result = parts.length && !notices?.card ? h(`div.header-result${whole ? '.result-whole' : ''}`, { id: whole ? 'result-whole' : undefined }, parts) : null;
+  const bar = [notices?.lines, notices?.control].filter((part): part is HTMLElement => !!part);
+  return { bar, result };
 }
 /**
  * Folds the card on screen into the header's two lines, answering whether there was one. The redraw waits, so a click that folds it

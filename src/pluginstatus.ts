@@ -715,17 +715,27 @@ export function catalogInstallPlan(view: PluginsView, entry: MarketplaceView, pl
   const what: 'on' | 'add' = found.length ? 'add' : 'on';
   const wanted = what === 'add' ? view.tools : view.tools.filter(tool => !recorded?.except.includes(tool));
   if (!wanted.length) return { canRun: false, reason: 'Kept out of every tool here.' };
-  const targets: HarnessId[] = [], reasons: string[] = [];
-  let installs = false, already = 0;
+  const targets: HarnessId[] = [], native: HarnessId[] = [], items: HarnessId[] = [], enable: HarnessId[] = [], reasons: string[] = [];
+  let already = 0;
   for (const tool of wanted) {
     const check = toolTurnIn(view, entry, plugin.name, tool, what);
-    if (check.act) { targets.push(tool); if (check.act === 'install') installs = true; }
-    else if (check.already) already++;
+    if (check.act) {
+      targets.push(tool);
+      if (check.act === 'on') enable.push(tool);
+      else (takesPlugins(tool) ? native : items).push(tool);
+    } else if (check.already) already++;
     else if (check.why) reasons.push(check.why);
   }
   if (targets.length) {
-    const where = andList(targets.map(tool => names[tool]));
-    return { canRun: true, what, targets, tip: `${installs ? 'Install' : 'Turn'} ${plugin.name}${installs ? '' : ' on'} in ${where}. Undo reverses it.` };
+    const parts = plugin.components ? andList(summaryOf(plugin.components).split(' · ').filter(Boolean)) : '';
+    const named = parts ? `${plugin.name} (${parts})` : plugin.name;
+    const list = (tools: HarnessId[]) => andList(tools.map(tool => names[tool]));
+    const clauses = [
+      native.length ? `Installs ${named} in ${list(native)}` : '',
+      enable.length ? (native.length ? `turns it on in ${list(enable)}` : `Turns ${named} on in ${list(enable)}`) : '',
+      items.length ? (native.length || enable.length ? `puts its eligible items in ${list(items)}` : `Puts eligible items of ${named} in ${list(items)}`) : '',
+    ].filter(Boolean);
+    return { canRun: true, what, targets, tip: `${clauses.join('; ')}. Undo reverses it.` };
   }
   if (what === 'add') {
     return { canRun: true, what, targets: [], tip: `Add ${plugin.name} to Central Knot (already in ${andList(found.map(tool => names[tool]))}). Undo reverses it.` };

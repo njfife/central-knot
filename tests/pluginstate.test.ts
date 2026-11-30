@@ -615,11 +615,11 @@ test('catalogInstallPlan evaluates proposed On/Add rules (keep-outs, unread tool
 
   // Fresh plugin -> On across all 3 tools.
   const fresh = catalogInstallPlan(view, entry, byName('fresh'), false);
-  assert.deepEqual(fresh, { canRun: true, what: 'on', targets: ['claude-cli', 'copilot-cli', 'codex-cli'], tip: 'Install fresh in Claude Code, Copilot CLI and Codex. Undo reverses it.' });
+  assert.deepEqual(fresh, { canRun: true, what: 'on', targets: ['claude-cli', 'copilot-cli', 'codex-cli'], tip: 'Installs fresh in Claude Code, Copilot CLI and Codex. Undo reverses it.' });
 
   // Keep-out excludes Codex from tooltip targets.
   const keptOne = catalogInstallPlan(view, entry, byName('kept-out-one'), false);
-  assert.deepEqual(keptOne, { canRun: true, what: 'on', targets: ['claude-cli', 'copilot-cli'], tip: 'Install kept-out-one in Claude Code and Copilot CLI. Undo reverses it.' });
+  assert.deepEqual(keptOne, { canRun: true, what: 'on', targets: ['claude-cli', 'copilot-cli'], tip: 'Installs kept-out-one in Claude Code and Copilot CLI. Undo reverses it.' });
 
   // Kept out of every tool -> disabled with reason.
   assert.deepEqual(catalogInstallPlan(view, entry, byName('kept-out-all'), false), { canRun: false, reason: 'Kept out of every tool here.' });
@@ -639,7 +639,7 @@ test('catalogInstallPlan evaluates proposed On/Add rules (keep-outs, unread tool
     },
   };
   assert.deepEqual(catalogInstallPlan(view, unreadEntry, byName('fresh'), false),
-    { canRun: true, what: 'on', targets: ['copilot-cli'], tip: 'Install fresh in Copilot CLI. Undo reverses it.' });
+    { canRun: true, what: 'on', targets: ['copilot-cli'], tip: 'Installs fresh in Copilot CLI. Undo reverses it.' });
   const allUnreadEntry: MarketplaceView = {
     ...entry,
     switches: {
@@ -659,11 +659,55 @@ test('catalogInstallPlan evaluates proposed On/Add rules (keep-outs, unread tool
 
   // foundIn nonempty -> uses 'add' and leaves Codex's off copy alone (only targets Copilot CLI!).
   const foundAdd = catalogInstallPlan(view, entry, byName('found-with-off'), false);
-  assert.deepEqual(foundAdd, { canRun: true, what: 'add', targets: ['copilot-cli'], tip: 'Install found-with-off in Copilot CLI. Undo reverses it.' });
+  assert.deepEqual(foundAdd, { canRun: true, what: 'add', targets: ['copilot-cli'], tip: 'Installs found-with-off in Copilot CLI. Undo reverses it.' });
 
   // On with an off copy (not Add) -> turns on Claude Code's off copy.
   const offCopyOn = catalogInstallPlan(view, entry, byName('off-copy-only'), false);
-  assert.deepEqual(offCopyOn, { canRun: true, what: 'on', targets: ['claude-cli'], tip: 'Turn off-copy-only on in Claude Code. Undo reverses it.' });
+  assert.deepEqual(offCopyOn, { canRun: true, what: 'on', targets: ['claude-cli'], tip: 'Turns off-copy-only on in Claude Code. Undo reverses it.' });
+
+  // Split tooltip: native installs + eligible item placements + enabling off copies, with known components vs unknown parts.
+  const allSix: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const parts = (overrides: Partial<NonNullable<MarketplaceView['plugins'][number]['components']>>) => ({
+    skills: 0, commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [], ...overrides,
+  });
+  const splitBase: MarketplaceView = {
+    source: '/markets/split', origins: ['central-knot'], name: 'split', kind: 'folder', sourceLabel: 'Folder: split',
+    plugins: [
+      { name: 'audit-kit', description: 'Audit.', components: parts({ skills: 1, hooks: true }) },
+      { name: 'items-kit', description: 'Items.', components: parts({ skills: 2, agents: 1 }) },
+      { name: 'mixed-kit', description: 'Mixed.', components: parts({ skills: 1, commands: 1 }) },
+      { name: 'remote-kit', description: 'Remote.' },
+    ],
+    states: {
+      'audit-kit': {},
+      'items-kit': {},
+      'mixed-kit': { 'claude-cli': { state: 'installed', path: '/p/mixed-kit', version: '1.0.0', off: true } },
+      'remote-kit': {},
+    },
+  };
+  const sixView = setupWorld(splitBase, allSix);
+  const sixEntry = attachSwitches(sixView, splitBase, {
+    'items-kit': { on: false, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli'] },
+    'mixed-kit': { on: false, except: ['codex-cli', 'opencode-cli', 'antigravity-cli'] },
+    'remote-kit': { on: false, except: ['copilot-cli', 'opencode-cli'] },
+  });
+  const splitBy = (name: string) => sixEntry.plugins.find(p => p.name === name)!;
+  assert.equal(
+    (catalogInstallPlan(sixView, sixEntry, splitBy('audit-kit'), false) as { tip: string }).tip,
+    'Installs audit-kit (1 skill and hooks) in Claude Code, Copilot CLI and Codex; puts its eligible items in Pi, OpenCode and Antigravity. Undo reverses it.',
+  );
+  assert.equal(
+    (catalogInstallPlan(sixView, sixEntry, splitBy('items-kit'), false) as { tip: string }).tip,
+    'Puts eligible items of items-kit (2 skills and 1 agent) in Pi and OpenCode. Undo reverses it.',
+  );
+  assert.equal(
+    (catalogInstallPlan(sixView, sixEntry, splitBy('mixed-kit'), false) as { tip: string }).tip,
+    'Installs mixed-kit (1 skill and 1 command) in Copilot CLI; turns it on in Claude Code; puts its eligible items in Pi. Undo reverses it.',
+  );
+  assert.equal(
+    (catalogInstallPlan(sixView, sixEntry, splitBy('remote-kit'), false) as { tip: string }).tip,
+    'Installs remote-kit in Claude Code and Codex; puts its eligible items in Pi and Antigravity. Undo reverses it.',
+  );
 
   // Instructions-only blocked with ONLY_INSTRUCTIONS.
   assert.deepEqual(catalogInstallPlan(view, entry, byName('notes-only'), true), { canRun: false, reason: ONLY_INSTRUCTIONS });

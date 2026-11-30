@@ -1,5 +1,6 @@
 // Library Used cell words by Sort (matrix.ts usedCellWords), reload step rendering (reloadLines, reloadChips), row-hiding rules (matrix.ts tableOf), tool-tab single mark, What the marks mean disclosure, section jump and docked description priority.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { dayWords, DAY_MS } from '../src/model.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
@@ -776,6 +777,78 @@ test('settleDescriptions hides only the long-name row’s description when docke
   };
   assert.deepEqual(runSettle(false), { tableNoAbout: false, longNameCut: true, longCellNoAbout: false, shortCellNoAbout: false });
   assert.deepEqual(runSettle(true), { tableNoAbout: false, longNameCut: false, longCellNoAbout: true, shortCellNoAbout: false });
+});
+
+test('settleDescriptions drops only a cramped tagged row’s own description while keeping short fitting tagged and untagged neighbors visible', () => {
+  const tableClasses = new Set<string>();
+  const makeRow = ({ tagged, mainWidth, aboutWidth, wrapped = false }: { tagged: boolean; mainWidth: number; aboutWidth: number; wrapped?: boolean }) => {
+    const classes = new Set<string>();
+    const cell = {
+      clientWidth: 420,
+      classList: {
+        add: (...names: string[]) => names.forEach(n => classes.add(n)),
+        remove: (...names: string[]) => names.forEach(n => classes.delete(n)),
+        contains: (name: string) => classes.has(name),
+      },
+      querySelector: (sel: string) => {
+        if (sel === '.ov-name-main') return { offsetWidth: mainWidth };
+        if (sel === ':scope > .row-tag') return tagged ? {} : null;
+        return null;
+      },
+    };
+    const about = {
+      offsetTop: wrapped ? 40 : 0,
+      offsetHeight: 40,
+      clientWidth: aboutWidth,
+      parentElement: cell,
+    };
+    return { classes, cell, about };
+  };
+  const crampedTag = makeRow({ tagged: true, mainWidth: 120, aboutWidth: 40, wrapped: true });
+  const fittingTag = makeRow({ tagged: true, mainWidth: 110, aboutWidth: 180 });
+  const untaggedNeighbor = makeRow({ tagged: false, mainWidth: 130, aboutWidth: 260 });
+  const rows = [crampedTag, fittingTag, untaggedNeighbor];
+  const table = {
+    classList: {
+      remove: (...names: string[]) => names.forEach(n => tableClasses.delete(n)),
+      toggle: (name: string, on: boolean) => { if (on) tableClasses.add(name); else tableClasses.delete(name); },
+      contains: (name: string) => tableClasses.has(name),
+    },
+    closest: () => null,
+    querySelectorAll: (sel: string) => {
+      if (sel === '.ov-name-about') return rows.map(r => r.about);
+      if (sel === '.name-cut') return rows.filter(r => r.classes.has('name-cut')).map(r => r.cell);
+      if (sel === '.name-cut, .no-about') return rows.filter(r => r.classes.has('name-cut') || r.classes.has('no-about')).map(r => r.cell);
+      return [];
+    },
+  };
+  const prevAll = document.querySelectorAll;
+  (document as unknown as { querySelectorAll: (sel: string) => unknown[] }).querySelectorAll = (sel: string) => (sel === '.ov' ? [table] : []);
+  try { runAfterLayout(); } finally { (document as unknown as { querySelectorAll: typeof prevAll }).querySelectorAll = prevAll; }
+  assert.deepEqual({
+    tableNoAbout: tableClasses.has('no-about'),
+    crampedNoAbout: crampedTag.classes.has('no-about'),
+    fittingNoAbout: fittingTag.classes.has('no-about'),
+    untaggedNoAbout: untaggedNeighbor.classes.has('no-about'),
+  }, {
+    tableNoAbout: false,
+    crampedNoAbout: true,
+    fittingNoAbout: false,
+    untaggedNoAbout: false,
+  });
+});
+
+test('Row-2 #header layout keeps .header-bar at 48 px, never hides .page-title or Harnesses crumb beside a result at 860 px, and bounds long catalog Install labels', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const rendererSrc = readFileSync(new URL('../src/renderer.ts', import.meta.url), 'utf8');
+  assert.match(rendererSrc, /h\('div\.header-bar'/, 'renderer.ts wraps Row 1 in .header-bar');
+  assert.match(css, /#header\s*\{[^}]*flex-direction:\s*column;/, '#header stacks Row 1 and Row 2 as a flex column');
+  assert.match(css, /\.header-bar\s*\{[^}]*height:\s*48px;/, '.header-bar stays fixed at 48 px');
+  assert.match(css, /\.header-result\.result-whole\s*\{[^}]*position:\s*absolute;[^}]*top:\s*48px;/, 'expanded #result-whole overlays below .header-bar');
+  assert.doesNotMatch(css, /:has\(\.header-result,\s*\.header-notice/, 'title/crumb hiding rules exclude .header-result');
+  assert.match(css, /\.header-bar:has\(\.title-crumb\):has\(\.header-notice,\s*\.notices-card\)/, 'notice-only crumb compacting stays intact');
+  assert.match(css, /\.ov-catalog-action\s+\.btn\s*\{[^}]*max-width:/, 'catalog Install button has bounded max-width');
+  assert.match(css, /\.ov-catalog-action\s+\.btn-label\s*\{[^}]*text-overflow:\s*ellipsis;/, 'catalog Install label ellipsizes cleanly for long slugs');
 });
 
 const emptyKind = (tools: HarnessId[]) => ({ tools, items: [], library: {}, notices: [], gate: { state: 'open' }, unread: [], problems: [], access: { allowed: true } });
@@ -2081,12 +2154,15 @@ test('catalogGroup removes go-elsewhere note, warms marketplace view, renders in
 
     const row = findAll(tree, el => el.classList.contains('ov-catalog-row'))[0]!;
     const nameFit = findNode(row, el => el.classList.contains('ov-name-fit'))!;
+    const badge = findNode(row, el => el.classList.contains('row-part'))!;
     const installBtn = findNode(row, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
     assert.ok(installBtn, 'catalogRow renders inline #catalog-install-* button');
-    assert.equal(textOf(installBtn), 'Install');
+    assert.equal(textOf(installBtn), 'Install devkit');
+    assert.equal(installBtn.attrs['aria-label'], 'Install devkit from team');
+    assert.equal(textOf(badge), 'team');
     assert.equal(findNode(nameFit, el => el === installBtn), undefined, 'Install button sits outside .ov-name-fit 40px wrapping box');
     assert.equal('disabled' in installBtn.attrs, false);
-    assert.equal(installBtn.attrs.title, 'Install devkit in Claude Code and Codex. Undo reverses it.');
+    assert.equal(installBtn.attrs.title, 'Installs devkit in Claude Code and Codex. Undo reverses it.');
 
     // Click Install -> runs turnPlugin('on'), refreshes, shows Library header Undo, and focuses #outcome-undo!
     installBtn.click();

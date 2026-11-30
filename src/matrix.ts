@@ -2213,7 +2213,7 @@ function catalogRow(t: Table, target: CatalogTarget) {
   const plan = catalogInstallState(item.source, item.plugin);
   const disabled = acting() ?? (plan.canRun ? false : plan.reason);
   const install = button({
-    variant: 'outline', size: 'micro', label: 'Install', name: `Install ${item.plugin} from ${item.marketName}`,
+    variant: 'outline', size: 'micro', label: `Install ${item.plugin}`, name: `Install ${item.plugin} from ${item.marketName}`,
     id: partId('catalog-install', hit.id), disabled,
     attrs: plan.canRun ? { title: plan.tip, 'aria-description': plan.tip } : {},
     onclick: (event: Event) => { event.stopPropagation(); void installCatalogPlugin(item.source, item.plugin); },
@@ -2222,7 +2222,7 @@ function catalogRow(t: Table, target: CatalogTarget) {
     h(`div.ov-row.ov-catalog-row${fileOpen ? '.ov-file-anchored' : ''}`, { role: 'row', 'data-key': hit.id },
       h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell' },
         h('span.ov-name-main', {}, kindMark(t, pageOfPart[item.kind]), link, fileButton(t, target)),
-        h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), h('span.row-part-text', {}, `${item.plugin} · ${item.marketName}`)),
+        h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), h('span.row-part-text', {}, item.marketName)),
         about(hit.excerpt, item.description)),
       h('div.ov-catalog-action', { role: 'cell' }, install)),
     fileOpen ? filePanel(t, target, t.view.openFile!) : null,
@@ -3379,6 +3379,21 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   const card = role === 'found' ? foundCard() : role === 'off' ? offCard() : '';
   const mark = card ? infoMark(`section-${role}-info`, label, card) : null;
   const note = role === 'found' ? foundNote(about) : '';
+  const moved = t.tool ? rows.filter(skill => sectionOf(t, skill) !== role) : [];
+  const turnedOn = moved.filter(skill => sectionOf(t, skill) === 'on').length;
+  const turnedOff = moved.filter(skill => sectionOf(t, skill) === 'off' || sectionOf(t, skill) === 'away').length;
+  const pinnedWords = [turnedOn ? `${turnedOn} turned on` : '', turnedOff ? `${turnedOff} turned off` : ''].filter(Boolean).join(', ');
+  const pinnedNote = pinnedWords ? [
+    sectionNote(true, pinnedWords),
+    sectionNote(true, h('button.inline-link.order-put', {
+      type: 'button', id: `put-in-order-${role}`,
+      onclick: () => {
+        const refocus = document.activeElement?.id === `put-in-order-${role}` ? controlId(moved[0]!, '') : undefined;
+        unpin(); rerender();
+        if (refocus) document.getElementById(refocus)?.focus({ preventScroll: true });
+      },
+    }, 'Put in order')),
+  ] : null;
   return h('div', { role: 'rowgroup' },
     h(`div.ov-section${role === 'off' || role === 'away' ? '.ov-section-away' : ''}`,
       { role: 'row', 'data-section': role, ...(mark ? { 'data-info-block': true } : {}) },
@@ -3388,7 +3403,7 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
         h('strong.ov-section-title', {}, label),
         h('span.ov-section-count', {}, String(matching.length)),
         mark,
-        note ? sectionNote(own, note) : null)),
+        pinnedNote ?? (note ? sectionNote(own, note) : null))),
     rows.flatMap(skill => row(t, skill, role)));
 }
 
@@ -3725,13 +3740,15 @@ const ABOUT_MIN = 90;
 const NAME_CUT_MIN = 280;
 
 /**
- * Undocked tables keep every row's description on or off together (.no-about on the table), cutting a long name past half
- * its cell and NAME_CUT_MIN (.name-cut) first so one long name doesn't drop every description. Docked tables never cut a
+ * Undocked tables keep untagged rows' descriptions on or off together (.no-about on the table), cutting a long name past half
+ * its cell and NAME_CUT_MIN (.name-cut) first so one long name doesn't drop every description; a row cramped by its own direct
+ * tag (.row-tag) hides only its own description so untagged neighbors and short-tagged rows keep theirs. Docked tables never cut a
  * name for its description; only a row whose own description lacks room hides it (.no-about on its .ov-name cell), while
  * other rows keep theirs (full text stays on the cell's tooltip). Run after layout (dom.ts afterLayout).
  */
 function settleDescriptions(): void {
   const short = (about: HTMLElement) => about.offsetTop >= about.offsetHeight || about.clientWidth < ABOUT_MIN;
+  const tagged = (about: HTMLElement) => !!about.parentElement!.querySelector(':scope > .row-tag');
   for (const table of document.querySelectorAll<HTMLElement>('.ov')) {
     table.classList.remove('no-about');
     for (const node of table.querySelectorAll('.name-cut, .no-about')) node.classList.remove('name-cut', 'no-about');
@@ -3743,8 +3760,10 @@ function settleDescriptions(): void {
     for (const cell of abouts.filter(short).map(about => about.parentElement!)) {
       if (cell.querySelector<HTMLElement>('.ov-name-main')!.offsetWidth > Math.max(cell.clientWidth / 2, NAME_CUT_MIN)) cell.classList.add('name-cut');
     }
-    table.classList.toggle('no-about', abouts.some(short));
-    if (table.classList.contains('no-about')) for (const cut of table.querySelectorAll('.name-cut')) cut.classList.remove('name-cut');
+    const shortNow = abouts.filter(short), tableOff = shortNow.some(about => !tagged(about));
+    table.classList.toggle('no-about', tableOff);
+    if (tableOff) for (const cut of table.querySelectorAll('.name-cut')) cut.classList.remove('name-cut');
+    else for (const about of shortNow) { about.parentElement!.classList.add('no-about'); about.parentElement!.classList.remove('name-cut'); }
   }
 }
 afterLayout(settleDescriptions);
