@@ -14743,6 +14743,8 @@ process.stdin.on('data', chunk => {
   const afterSpace = [await a.exists('#signin-local-rows'), await a.run(`document.activeElement?.id`)];
   await key('Enter', 'Enter', 13, '\r');
   same('Space on Local servers’ summary closes it and Enter opens it, the focus staying on it', [afterSpace, await a.exists('#signin-local-rows'), await a.run(`document.activeElement?.id`)], [[false, 'signin-local-toggle'], true, 'signin-local-toggle']);
+  same('… its focus ring inside its cell, off the table’s border', await a.run(`(summary => { const style = getComputedStyle(summary), ring = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+    return [summary.matches(':focus-visible'), summary.getBoundingClientRect().left - ring >= summary.closest('td').getBoundingClientRect().left]; })(document.getElementById('signin-local-toggle'))`), [true, true]);
   // In the same table: at 860 opening them moves no column, and each of their cells starts under its column's head.
   await sizeTo(a, ...SMALLEST); await shape(false);
   const headWidths = () => a.all('.signin-table thead th', 'Math.round(e.getBoundingClientRect().width)');
@@ -14855,15 +14857,18 @@ process.stdin.on('data', chunk => {
   await a.click('#header-refresh');
   await fullSize(a);
   await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
-  // A server that arrives on disk while he is on the page (Pi's file, read again by itself) takes a place after the rows already
-  // there, though by its name it would come first; on Refresh it goes where its name puts it.
+  // A server that arrives on disk while he is on the page (Pi's file, read again by itself) takes a place after the servers already
+  // there, though by its name it would come first, Local servers (open) keeping theirs below; on Refresh it goes where its name puts it.
+  await foldLocal(true);
+  const groupNames = async () => (await groups()).map(rows => rows.map(rowName)), arrivedBefore = await groupNames();
   write('.pi/agent/mcp.json', piFile({ 'aaa-new': { url: P(47213) } }));
   await until(async () => (await order()).includes('aaa-new'), 'the new server to arrive without a Refresh');
-  same('a server that arrives during the visit goes after the rows already there', (await order()).at(-1), 'aaa-new');
+  same('a server that arrives during the visit goes after the servers already there, the local ones below keeping their places', await groupNames(), [[...arrivedBefore[0], 'aaa-new'], arrivedBefore[1]]);
   await a.click('#header-refresh');
-  same('on Refresh it goes where its name puts it', (await order())[0], 'aaa-new');
+  same('on Refresh it goes where its name puts it among the servers, the local ones as they were', (await groupNames()).map((rows, at) => (at ? rows : rows[0])), ['aaa-new', arrivedBefore[1]]);
   write('.pi/agent/mcp.json', piFile());
   await a.click('#header-refresh');
+  await foldLocal(false);
 
   // Check on Codex, the pointer on calendar's row: one call, from an empty folder gone after; nothing of Central Knot's written.
   // oauth comes to need a sign-in there, and no row moves while he is on the page, the one under the pointer included.
@@ -15483,7 +15488,7 @@ process.stdin.on('data', chunk => {
   same('pressed again: the rows with a sign-in to make, Local servers not drawn', [(await order()).sort(), (await needed())[0], await a.exists('#signin-local-fold')], [['issues (tracker)', 'oauth'], '3 sign-ins needed', false]);
   await sizeTo(a, ...SMALLEST); await shape(false);
   same('at 860 with the sidebar open “Needs sign-in” never breaks at its hyphen, and nothing is cut off', [await a.run(`(() => {
-    const kept = [...document.querySelectorAll('.signin-cell .signin-words')].filter(words => words.textContent === 'Needs sign-in').map(words => words.querySelector('.signin-keep'));
+    const kept = [...document.querySelectorAll('.signin-cell')].filter(cell => (${cellWords})(cell) === 'Needs sign-in').map(cell => cell.querySelector('.signin-words > .signin-keep'));
     return kept.length > 1 && kept.every(keep => { const range = document.createRange(); range.selectNodeContents(keep); return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size === 1; }); })()`),
     ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], [true]);
   await fullSize(a);
@@ -15512,6 +15517,8 @@ process.stdin.on('data', chunk => {
       mcpServers: {
         ...Object.fromEntries(Object.entries(remote(['plain', 'oauth', 'github', 'calendar', 'off-remote'])).map(([name, entry]) => [name, { ...entry, tools: ['*'] }])),
         notes: { type: 'stdio', command: server, tools: ['*'] },
+        // Copilot CLI's built-in server's name: never asked about by its check.
+        'github-mcp-server': { type: 'http', url: P(47209), tools: ['*'] },
         'hidden-broken': null,
       },
     });
@@ -15583,6 +15590,20 @@ process.stdin.on('data', chunk => {
     };
     await copilotShot('s5b-copilot-checked-860-light', SMALLEST, 'light');
     await copilotShot('s5b-copilot-checked-1316-dark', [1316, 819], 'dark');
+    // Checked, Copilot CLI's local copy says Local and its built-in one In a session, each with its hover; pictured with Local
+    // servers' summary focused (its ring inside the cell).
+    same('in a checked Copilot CLI column a local copy says Local and one its check can’t ask about In a session, each with its hover',
+      [copilotP4.notes, copilotP4['github-mcp-server'], await hover('copilot-cli', 'notes'), await hover('copilot-cli', 'github-mcp-server')],
+      ['Local', 'In a session', 'In Copilot CLI. Local server.', 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server']);
+    for (const [[width, height], theme, row] of [[[1316, 822], 'dark', 'notes'], [SMALLEST, 'light', 'github-mcp-server'], [SMALLEST, 'light', 'notes']]) {
+      if (!shots) break;
+      await sizeTo(a, width, height); await shape(false);
+      await a.run(`document.getElementById('signin-local-toggle').focus({ preventScroll: true }); document.querySelector('tr[data-row="${await rowIdOf(row)}"]').scrollIntoView({ block: '${width === 1316 ? 'end' : 'center'}' })`);
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300);
+      await a.shot(`mcp-signin-m7-copilot-local-session-${width}-open-${theme}-${row}`);
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+    }
+    await fullSize(a);
 
     // Protocol-3 fallback: reverts head, cells, count, checkLine, Connected card and Check all together; never calls session.create.
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 3 }));

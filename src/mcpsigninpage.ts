@@ -155,11 +155,15 @@ function toggleNeeded() {
   else rowsShownNow().neededOnly = true;
   rerender();
 }
-/** Show all: every row again, the focus back on the count where there is one (else on Check all). */
+/**
+ * Show all: every row again, the focus on the count where there is one, else on Check all while it can be pressed, else on
+ * Refresh, else on the page's own row in the sidebar: never left on the page's body.
+ */
 function showAllRows() {
   showAll();
   rerender();
-  (document.getElementById('signin-needed-filter') ?? document.getElementById('signin-check-all'))?.focus();
+  const enabled = (id: string) => { const control = document.getElementById(id); return control && !control.hasAttribute('disabled') ? control : null; };
+  (enabled('signin-needed-filter') ?? enabled('signin-check-all') ?? enabled('header-refresh') ?? document.getElementById('nav-mcpsignin'))?.focus();
 }
 /**
  * The count (or its (?)) had the focus at the draw and the draw took it away while needed-only is on (its sign-ins made, or a
@@ -294,7 +298,8 @@ export function mcpSigninPage() {
     ];
   });
   return h('div.page', {}, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
-    checked.length || now.neededOnly ? h('div.signin-top', {},
+    // The count shows whenever a cell needs a sign-in, as the sidebar's does, though no column can be checked now (a sign-in under way in a column that just lost its Check).
+    checked.length || now.neededOnly || needed ? h('div.signin-top', {},
       checked.length ? h('span.signin-check-all', {},
         button({ label: 'Check all', name: 'Check all: run each tool’s own command, one after another', id: 'signin-check-all', disabled: waitsFor(), onclick: () => void checkColumns(checked, true) }),
         line ? infoMark('signin-line-mark', 'what Check does', line) : null) : null,

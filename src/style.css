@@ -1475,6 +1475,8 @@ span.ins-confirm { margin-top: 0; }
 .signin-table tbody:last-child tr:last-child > :last-child { border-bottom-right-radius: 9px; }
 /* Local servers' bar: its fold and Local's (?) on one line, at the names' edge. */
 .signin-local-head { display: flex; align-items: center; gap: 2px; }
+/* Its focus ring inside the summary, so it stays in the cell's padding, off the table's border. */
+.signin-local-head > .fold > summary:focus-visible { outline-offset: -2px; }
 /* The shared plugin tag wraps cleanly inside the 16% name column without widening it (matching Profiles). */
 .signin-name > .row-tag.row-part { display: flex; max-width: 100%; white-space: normal; align-items: flex-start; }
 .signin-name > .row-tag.row-part > svg { flex: none; margin-top: 2px; }

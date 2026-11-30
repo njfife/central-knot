@@ -4,10 +4,10 @@
 // no-managed-tools draw.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cellKey, followView, signinKey, signinRows } from '../src/mcpsignin.ts';
+import { applyCopilotFallback, cellKey, followView, neededInHome, signinKey, signinRows } from '../src/mcpsignin.ts';
 import { timeOrDay } from '../src/model.ts';
 import type { HarnessId, HomeView, LibraryFacts, SigninAnswer, SigninSaid } from '../src/types.ts';
-import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
+import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
 let checkHandler: (tool: HarnessId, home: string, names: string[]) => Promise<SigninAnswer | null> = async () => null;
@@ -20,7 +20,7 @@ installDom({
 }, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 await import('../src/settingspage.ts');
-const { setRenderer, state } = await import('../src/app.ts');
+const { rerender, setRenderer, state } = await import('../src/app.ts');
 const { mcpSigninPage } = await import('../src/mcpsigninpage.ts');
 
 const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
@@ -658,4 +658,79 @@ test('“sign-in” keeps whole on its line in a cell’s words, the words still
   const words = findNode(findById(draw(), 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'))!;
   const [first, kept, copy] = words.children as [string, FakeNode, FakeNode];
   assert.deepEqual([first, kept.className, textOf(kept), copy.attrs.id], ['Needs ', 'signin-keep', 'sign-in', 'signin-copy-codex-cli-oauth']);
+});
+
+/** A home of this computer's with Copilot CLI alone at `version`, its one server exp remote and eligible, checked to say its sign-in expired. */
+const copilotOnly = (version: string): HomeView => {
+  const managed: HarnessId[] = ['copilot-cli'], kind = { tools: managed, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
+  return {
+    home: '/tmp/signin-copilot-only', mode: 'actual', label: 'This computer’s home', readId: 1, syncOn: true,
+    snapshots: [{ harness: 'copilot-cli', probe: { state: 'ok', version } }],
+    sync: { managed, present: managed, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+    skills: kind, agents: kind,
+    mcp: { ...kind, items: [{ key: 'exp', name: 'exp', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http',
+      copies: { 'copilot-cli': { folder: 'exp', hash: 'e#1', transport: 'http', remoteUrl: true } } }], library: {} },
+    pluginItems: [],
+  } as unknown as HomeView;
+};
+const copilotChecked = (home: HomeView) => {
+  const [exp] = signinRows(home);
+  return { home: home.home, copilotVersion: '1.0.114', columns: { 'copilot-cli': { at: '2026-11-29T10:00:00Z', answer: { servers: { exp: { is: 'expired' as const } } }, asked: [cellKey(exp, exp.cells['copilot-cli']!)], version: '1.0.114' } } };
+};
+
+test('The count stays on the page while a cell needs a sign-in though no column can be checked now: Copilot CLI’s version drops while its sign-in waits', async () => {
+  state.home = copilotOnly('1.0.114');
+  state.mcpSignin = copilotChecked(state.home);
+  let finish!: (end: unknown) => void;
+  startHandler = () => new Promise(resolve => { finish = resolve; });
+  findById(draw(), 'signin-act-copilot-cli-exp')!.click();
+  // Copilot CLI found at 1.0.112 while it waits: no column has a Check now; its Stop stays, and the count with it, as the sidebar's.
+  state.home = copilotOnly('1.0.112');
+  followView(state.mcpSignin, state.home);
+  const page = draw();
+  assert.deepEqual([!!findById(page, 'signin-check-all'), !!findById(page, 'signin-check-copilot-cli'), textOf(findById(page, 'signin-act-copilot-cli-exp')),
+    textOf(findById(page, 'signin-needed-filter')), neededInHome(state.home, state.mcpSignin, 'linux')?.words], [false, false, 'Stop', '1 sign-in needed', '1 sign-in needed']);
+  finish({ signedIn: true });
+  await new Promise(done => setImmediate(done));
+});
+
+test('Show all never leaves the focus on the page’s body: on the count, else Check all while it can be pressed, else Refresh, else the page’s row in the sidebar', () => {
+  /** The page drawn as renderer.ts frames it: the header's Refresh (`refreshOff`: drawn disabled) and the sidebar's row for this page. */
+  const inFrame = (refreshOff: boolean) => setRenderer(() => {
+    const frame = makeElement('div'), refresh = makeElement('button'), nav = makeElement('button');
+    refresh.setAttribute('id', 'header-refresh');
+    if (refreshOff) refresh.setAttribute('disabled', '');
+    nav.setAttribute('id', 'nav-mcpsignin');
+    frame.append(mcpSigninPage(), refresh, nav);
+    rendered = frame;
+  });
+  const focusedId = () => (document.activeElement as unknown as FakeNode | null)?.attrs?.id;
+  try {
+    // Copilot CLI alone, pressed, then its check falls back to In a session: no column has a Check, no count; Show all goes to Refresh.
+    for (const [refreshOff, expected] of [[false, 'header-refresh'], [true, 'nav-mcpsignin']] as const) {
+      inFrame(refreshOff);
+      state.home = copilotOnly('1.0.114');
+      state.mcpSignin = copilotChecked(state.home);
+      rerender();
+      findById(rendered!, 'signin-needed-filter')!.click();
+      applyCopilotFallback(state.mcpSignin, { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' }, '2026-11-29T10:01:00Z');
+      rerender();
+      assert.deepEqual([!!findById(rendered!, 'signin-check-all'), !!findById(rendered!, 'signin-needed-filter'), textOf(findById(rendered!, 'signin-needed-done'))], [false, false, 'Showing needed · 0 left']);
+      findById(rendered!, 'signin-show-all')!.click();
+      assert.equal(focusedId(), expected, refreshOff ? 'Refresh off' : 'Refresh on');
+    }
+    // Two columns, a check running (Check all off), the count gone with its sign-in made: Show all goes past Check all to Refresh.
+    inFrame(false);
+    state.home = makeHome();
+    state.mcpSignin = checksOf(state.home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } } });
+    rerender();
+    findById(rendered!, 'signin-needed-filter')!.click();
+    Object.assign(state.mcpSignin, { signins: signedIn('oauth'), checking: { tool: 'claude-cli', asked: [] } });
+    rerender();
+    assert.equal(findById(rendered!, 'signin-check-all')?.attrs.disabled, '');
+    findById(rendered!, 'signin-show-all')!.click();
+    assert.equal(focusedId(), 'header-refresh');
+  } finally {
+    setRenderer(() => { draw(); });
+  }
 });
