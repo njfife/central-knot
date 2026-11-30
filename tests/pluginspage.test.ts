@@ -472,3 +472,243 @@ test('Unpackaged bundled plugin hides disclosure when uninstalled, but keeps exp
     delete api.pluginDetail;
   }
 });
+
+test('Marketplaces #pcell-* cells are directly toggleable buttons preserving list glyphs, mixed minus, stopPropagation, and quiet non-actionable cells', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      {
+        name: 'kit', version: '1.0.0', description: 'Main kit.', folder: 'plugins/kit',
+        components: { skills: 2, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
+      },
+      {
+        name: 'only-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/only-notes', onlyInstructions: true,
+        components: { skills: 0, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
+      },
+    ],
+    states: {
+      kit: {
+        'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' },
+        'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/g', off: true },
+        'codex-cli': { state: 'not-installed' },
+      },
+      'only-notes': {},
+    },
+    items: {
+      kit: {
+        lines: [
+          { kind: 'skill', key: 's1', name: 's1', state: 'linked', on: true, except: ['opencode-cli'] },
+          { kind: 'skill', key: 's2', name: 's2', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli'] },
+        ],
+        on: { 'pi-cli': 1 },
+        of: { 'pi-cli': 2, 'opencode-cli': 2 },
+      },
+    },
+  };
+  const base = {
+    home: '/tmp/h', tools, clis: Object.fromEntries(tools.map(t => [t, true])),
+    canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [], marketplaces: [entry],
+  } as unknown as PluginsView;
+  const seen: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'];
+  const swEntry = { on: true, except: ['copilot-cli'] as HarnessId[] };
+  const switched: MarketplaceView = {
+    ...entry,
+    switches: {
+      kit: {
+        entry: swEntry,
+        tools: Object.fromEntries(tools.map(tool => [tool, owedTo(swEntry, tool, toolNow(base, entry, 'kit', tool, entry.plugins[0]!.components, false), seen)])),
+      },
+      'only-notes': {
+        tools: Object.fromEntries(tools.map(tool => [tool, owedTo(undefined, tool, toolNow(base, entry, 'only-notes', tool, entry.plugins[1]!.components, false), seen)])),
+      },
+    },
+  };
+  const turns: unknown[][] = [];
+  api.turnPlugin = async (...args: unknown[]) => {
+    turns.push(args);
+    return { done: [], before: null, back: [] };
+  };
+  api.plugins = async () => ({ ...base, marketplaces: [switched] });
+  api.refresh = async () => state.home;
+  try {
+    const page = setup({ ...base, marketplaces: [switched] });
+
+    // Actionable installed cell -> native checkbox button, checked, keeps exact id and data-state.
+    const claudeCell = findById(page(), 'pcell-0-kit-claude-cli')!;
+    assert.equal(claudeCell.tag, 'button');
+    assert.equal(claudeCell.attrs.role, 'checkbox');
+    assert.equal(claudeCell.attrs['aria-checked'], 'true');
+    assert.equal(claudeCell.attrs['data-state'], 'installed');
+
+    // Unchecked list glyphs MUST be preserved on interactive buttons: kept-off (unplug), missing (circle-alert), waits (clock).
+    const copilotCell = findById(page(), 'pcell-0-kit-copilot-cli')!;
+    const codexCell = findById(page(), 'pcell-0-kit-codex-cli')!;
+    const openCodeCell = findById(page(), 'pcell-0-kit-opencode-cli')!;
+    assert.equal(copilotCell.tag, 'button');
+    assert.equal(copilotCell.attrs['data-state'], 'kept-off');
+    assert.equal(copilotCell.attrs['aria-checked'], 'false');
+    assert.ok(copilotCell.children.length > 0 && findNode(copilotCell, n => n.className.includes('icon')), 'kept-off preserves its icon glyph');
+    assert.equal(codexCell.tag, 'button');
+    assert.equal(codexCell.attrs['data-state'], 'missing');
+    assert.ok(findNode(codexCell, n => n.className.includes('icon')), 'missing preserves its icon glyph');
+    assert.equal(openCodeCell.tag, 'button');
+    assert.equal(openCodeCell.attrs['data-state'], 'waits');
+    assert.ok(findNode(openCodeCell, n => n.className.includes('icon')), 'waits preserves its icon glyph');
+
+    // Mixed items cell (1 of 2 items on in Pi): aria-checked="mixed", clicking sends keep-out and stops propagation!
+    const piCell = findById(page(), 'pcell-0-kit-pi-cli')!;
+    assert.equal(piCell.tag, 'button');
+    assert.equal(piCell.attrs['aria-checked'], 'mixed');
+    assert.equal(piCell.attrs['data-state'], 'items');
+    let stopped = false;
+    piCell.onclick!({ stopPropagation() { stopped = true; } });
+    await flush();
+    assert.equal(stopped, true, 'clicking #pcell-* stops propagation');
+    assert.equal(market.nav.plugin, undefined, 'clicking #pcell-* does not open plugin detail page');
+    assert.deepEqual(turns[0]?.slice(0, 4), ['/markets/team', 'kit', 'keep-out', 'pi-cli'], 'mixed cell sends keep-out');
+
+    // Uninstalled instructions-only row: switch disabled and tool cells quiet non-interactive marks with reason.
+    const notesSwitch = findById(page(), 'pswitch-0-only-notes')!;
+    assert.equal(notesSwitch.hasAttribute('disabled'), true);
+    assert.match(notesSwitch.attrs.title ?? '', /No tool reads these files by itself/);
+    const notesClaude = findById(page(), 'pcell-0-only-notes-claude-cli')!;
+    assert.equal(notesClaude.tag, 'span', 'uninstalled instructions-only cell stays non-interactive quiet span');
+    assert.equal(notesClaude.attrs['data-state'], 'absent');
+    assert.match(notesClaude.attrs.title ?? '', /No tool reads these files by itself/);
+    const notesPi = findById(page(), 'pcell-0-only-notes-pi-cli')!;
+    assert.equal(notesPi.tag, 'span', 'cannot cell stays quiet non-interactive span');
+    assert.equal(notesPi.attrs['data-state'], 'cannot');
+
+    // Updated Every tool (?) card and legend copy.
+    assert.match(textOf(findById(page(), 'plugin-switch-info-card')), /Click a tool’s box for one tool\./);
+    assert.doesNotMatch(textOf(findById(page(), 'plugin-switch-info-card')), /Open a row for one tool/);
+    assert.match(textOf(findNode(page(), el => el.className.includes('plugin-legend'))), /click its box to add it/);
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin;
+    delete api.plugins;
+    delete api.refresh;
+  }
+});
+
+test('Marketplaces Select mode places #plugins-select in tab controls, supports Shift-range, select-all, hidden ticks, Escape precedence, and scoping', async () => {
+  const zero = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entryA: MarketplaceView = {
+    source: '/markets/a', origins: ['central-knot'], name: 'a', kind: 'folder', sourceLabel: 'Folder: a',
+    plugins: [
+      { name: 'alpha', version: '1.0.0', description: 'Alpha.', category: 'dev', folder: 'plugins/alpha', components: zero },
+      { name: 'beta', version: '1.0.0', description: 'Beta.', category: 'ops', folder: 'plugins/beta', components: zero },
+      { name: 'gamma', version: '1.0.0', description: 'Gamma.', category: 'ops', folder: 'plugins/gamma', components: zero },
+      { name: 'only-notes', version: '1.0.0', description: 'Notes.', category: 'ops', folder: 'plugins/only-notes', onlyInstructions: true, components: { ...zero, skills: 0 } },
+    ],
+    states: { alpha: { 'claude-cli': { state: 'installed', path: '/tmp/a' } }, beta: {}, gamma: {}, 'only-notes': {} },
+  };
+  const entryB: MarketplaceView = {
+    source: '/markets/b', origins: ['central-knot'], name: 'b', kind: 'folder', sourceLabel: 'Folder: b',
+    plugins: [{ name: 'other', version: '1.0.0', description: 'Other.', folder: 'plugins/other', components: zero }],
+    states: { other: {} },
+  };
+  const view = makeView([entryA, entryB], ['claude-cli', 'copilot-cli']);
+  // Mark alpha On in record so alpha can turn Off while beta & gamma can turn On.
+  const aSw = view.marketplaces[0]!.switches!;
+  aSw.alpha = {
+    entry: { on: true, except: [] },
+    tools: Object.fromEntries(view.tools.map(t => [t, owedTo({ on: true, except: [] }, t, toolNow(view, view.marketplaces[0]!, 'alpha', t, zero, false), view.tools)])),
+  };
+  api.pluginDetail = async () => emptyDetail({ skills: [{ name: 's1', description: 'One.', text: '# S1', path: 'skills/s1' }] });
+  try {
+    const page = setup(view);
+
+    // #plugins-select is inside .market-tabs (wrapping tab controls), NOT inside .toolbar-title-only.
+    const tabs = findNode(page(), el => el.className.split(/\s+/).includes('market-tabs'))!;
+    const toolbar = findNode(page(), el => el.className.split(/\s+/).includes('plugins-toolbar'))!;
+    assert.ok(findById(tabs, 'plugins-select'), '#plugins-select lives in .market-tabs');
+    assert.equal(findById(toolbar, 'plugins-select'), undefined, '#plugins-select is NOT inside .toolbar-title-only');
+    assert.equal(findById(page(), 'plugins-select-bar'), undefined);
+
+    // Toggle Select on.
+    findById(page(), 'plugins-select')!.click();
+    assert.ok(findById(page(), 'plugins-select-bar'), '#plugins-select-bar appears');
+    const head = findNode(page(), el => el.className.split(/\s+/).includes('ov-head'))!;
+    assert.ok(findById(head, 'plugins-tick-all'), '#plugins-tick-all sits in sticky header');
+    assert.equal(findById(page(), 'plugins-select-on')!.hasAttribute('disabled'), true, 'Turn on disabled with 0 selected');
+    assert.equal(findById(page(), 'plugins-select-off')!.hasAttribute('disabled'), true, 'Turn off disabled with 0 selected');
+    assert.equal(findById(page(), 'pcell-0-beta-claude-cli')!.hasAttribute('disabled'), true, 'per-tool #pcell-* disabled while selecting');
+    assert.equal(findById(page(), 'ptick-0-only-notes')!.hasAttribute('disabled'), true, 'ineligible instructions-only row disabled in Select mode');
+
+    // Click alpha, then Shift-click gamma -> selects alpha, beta, gamma (skipping ineligible only-notes).
+    findById(page(), 'ptick-0-alpha')!.onclick!({ stopPropagation() {}, shiftKey: false });
+    findById(page(), 'ptick-0-gamma')!.onclick!({ stopPropagation() {}, shiftKey: true });
+    assert.equal(findById(page(), 'ptick-0-alpha')!.attrs['aria-checked'], 'true');
+    assert.equal(findById(page(), 'ptick-0-beta')!.attrs['aria-checked'], 'true');
+    assert.equal(findById(page(), 'ptick-0-gamma')!.attrs['aria-checked'], 'true');
+    assert.equal(findById(page(), 'plugins-tick-all')!.attrs['aria-checked'], 'true');
+    assert.match(textOf(findById(page(), 'plugins-select-bar')), /3 selected/);
+    // alpha is already On, beta+gamma are Off -> Turn on takes 2 ("Turn on 2"), Turn off takes 1 ("Turn off 1").
+    assert.equal(textOf(findById(page(), 'plugins-select-on')), 'Turn on 2');
+    assert.equal(textOf(findById(page(), 'plugins-select-off')), 'Turn off 1');
+
+    // Filter to category 'ops' (hides alpha, leaves beta & gamma visible): counts reflect visible rows, hidden tick returns when cleared!
+    browse({ category: 'ops' });
+    assert.match(textOf(findById(page(), 'plugins-select-bar')), /2 selected/);
+    assert.equal(textOf(findById(page(), 'plugins-select-on')), 'Turn on');
+    assert.equal(findById(page(), 'plugins-select-off')!.hasAttribute('disabled'), true, 'Turn off disabled when only Off rows are visible');
+    browse({ category: undefined });
+    assert.match(textOf(findById(page(), 'plugins-select-bar')), /3 selected/, 'hidden tick returned when filter cleared');
+
+    // Select-all toggles all visible eligible off, then on.
+    findById(page(), 'plugins-tick-all')!.click();
+    assert.equal(findById(page(), 'plugins-tick-all')!.attrs['aria-checked'], 'false');
+    assert.equal(findById(page(), 'plugins-select-on')!.hasAttribute('disabled'), true);
+    findById(page(), 'plugins-tick-all')!.click();
+    assert.equal(findById(page(), 'plugins-tick-all')!.attrs['aria-checked'], 'true');
+
+    // Escape precedence: nonempty search field -> open part file -> open fold -> exit Select (focus back to #plugins-select).
+    findById(page(), 'pparts-0-alpha')!.click();
+    await flush();
+    findById(page(), 'pfold-0-alpha-skills-s1')!.click();
+    assert.ok(findById(page(), 'pfold-0-alpha-skills-s1-text-0'));
+
+    dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false, target: { tag: 'input', type: 'search', value: 'al' }, preventDefault() {} });
+    assert.ok(findById(page(), 'pfold-0-alpha-skills-s1-text-0'), 'nonempty search keeps Escape');
+    assert.ok(findById(page(), 'plugins-select-bar'), 'Select stays open on nonempty search Escape');
+
+    dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false, preventDefault() {} });
+    assert.equal(findById(page(), 'pfold-0-alpha-skills-s1-text-0'), undefined, 'first Escape closes part file');
+    assert.ok(findById(page(), 'pparts-panel-0-alpha'), 'fold stays open');
+    assert.ok(findById(page(), 'plugins-select-bar'), 'Select stays open while closing part file');
+
+    dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false, preventDefault() {} });
+    assert.equal(findById(page(), 'pparts-panel-0-alpha'), undefined, 'second Escape closes fold');
+    assert.ok(findById(page(), 'plugins-select-bar'), 'Select stays open while closing fold');
+
+    dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false, preventDefault() {} });
+    assert.equal(findById(page(), 'plugins-select-bar'), undefined, 'third Escape exits Select mode');
+    assert.ok(findById(page(), 'plugins-select')!.focused > 0, 'focus restored to #plugins-select');
+
+    // Scoping: clears on About tab, marketplace switch, plugin detail navigation, visit change, and resetMarket.
+    findById(page(), 'plugins-select')!.click();
+    assert.ok(findById(page(), 'plugins-select-bar'));
+    browse({ tab: 'about' });
+    browse({ tab: 'plugins' });
+    assert.equal(findById(page(), 'plugins-select-bar'), undefined, 'About tab clears Select mode');
+
+    findById(page(), 'plugins-select')!.click();
+    browse({ source: '/markets/b' });
+    assert.equal(findById(page(), 'plugins-select-bar'), undefined, 'marketplace switch clears Select mode');
+
+    findById(page(), 'plugins-select')!.click();
+    browse({ plugin: 'other' });
+    browse({ plugin: undefined });
+    assert.equal(findById(page(), 'plugins-select-bar'), undefined, 'opening plugin detail clears Select mode');
+
+    findById(page(), 'plugins-select')!.click();
+    state.visit += 1;
+    renderedRoot = pluginsPage() as unknown as FakeNode;
+    assert.equal(findById(page(), 'plugins-select-bar'), undefined, 'visit change clears Select mode');
+  } finally {
+    setRenderer(() => {});
+    delete api.pluginDetail;
+  }
+});

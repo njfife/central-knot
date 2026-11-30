@@ -15,8 +15,9 @@ import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type Fil
 import { pluginPage } from './pluginpage.ts';
 import { clickNote, dotted, libraryLink, markOf, pluginSwitch, pluginTitle, readme, markCell, updateButton, updateOps, versionNote } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, NO_LONGER_OFFERED, blocked, categoriesOf, copyStale, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, versionToCompare, whyNotCarried, type ToolMark } from './pluginstatus.ts';
-import { ACTIVITIES, activeFold, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, lastLines, market, openLink, overRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, togglePluginFold, undoLabel, undoLast, undoOps, type PluginFold } from './pluginstate.ts';
+import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
+import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, lastLines, market, onlyInstructionsNow, openLink, overRun, pickMarketplaceFolder, pluginHeadingState, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, tickAllPlugins, tickPlugin, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
+import { turnLabel } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { listResult, problemLines, profileSpan, reloadChips, reloadLines, wholeToggle } from './matrix.ts';
 import { hookEventLabel } from './pluginoutcomes.ts';
@@ -221,8 +222,23 @@ function partsRow(
     h('div.plugin-fold-cell', { role: 'cell', 'aria-colspan': String(view.tools.length + 3) }, body));
 }
 
-/** One row per plugin: its switch, what it is and holds, and each tool's mark. The row opens the plugin's page; its parts button expands a sibling panel row below it. */
-function pluginRow(view: PluginsView, entry: MarketplaceView, marketIndex: number, plugin: PluginView, fold?: PluginFold): (HTMLElement | null)[] {
+/** Per-plugin bulk Turn on / Turn off eligibility for Select mode (shared instructions-only classification). */
+function bulkState(view: PluginsView, entry: MarketplaceView, plugin: PluginView) {
+  const onlyIns = onlyInstructionsNow(entry, plugin);
+  const on = bulkPluginCheck(view, entry, plugin, true, onlyIns);
+  const off = bulkPluginCheck(view, entry, plugin, false, onlyIns);
+  return { on, off, selectable: on.takes || off.takes, cant: on.cant ?? off.cant ?? 'Nothing to turn on or off.' };
+}
+
+/** One row per plugin: its switch (or tick in Select mode), what it is and holds, and each tool's toggleable box. The row opens the plugin's page (or ticks in Select mode); its parts button expands a sibling panel row below it. */
+function pluginRow(
+  view: PluginsView,
+  entry: MarketplaceView,
+  marketIndex: number,
+  plugin: PluginView,
+  fold?: PluginFold,
+  select?: { sel: PluginSelect; eligible: string[]; state: ReturnType<typeof bulkState> },
+): (HTMLElement | null)[] {
   const key = pluginKey(entry.source, plugin.name);
   const detail = shownDetail(key);
   const reading = market.details.get(key);
@@ -245,6 +261,12 @@ function pluginRow(view: PluginsView, entry: MarketplaceView, marketIndex: numbe
   const differing = view.tools.filter(tool => copyStale(entry, plugin.name, tool, compareTo, detail)).map(tool => names[tool]);
   const behind = [others.length ? otherVersionsLine(others) : '', differing.length ? `${andList(differing)} ${differing.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : ''].filter(Boolean).join(', ');
   const open = () => browse({ plugin: plugin.name });
+  const ticked = !!select && select.state.selectable && select.sel.ticked.has(plugin.name);
+  const pick = (event: MouseEvent) => {
+    if (!select?.state.selectable) return;
+    tickPlugin(plugin.name, select.eligible, event.shiftKey);
+    rerender();
+  };
   const library = libraryLink(entry, plugin, `plibrary-${marketIndex}-${plugin.name}`, 'row');
   const gone = noLongerOffered(entry, plugin);
   // The standing "No longer offered" sentence sits behind its mark's tooltip on the list rather than taking a row line.
@@ -261,10 +283,22 @@ function pluginRow(view: PluginsView, entry: MarketplaceView, marketIndex: numbe
       if (market.fold?.pluginKey === key) requestAnimationFrame(() => scrollFoldTarget(document.getElementById(panelId), true));
     },
   }, disclosure.label, icon('chevron-right', 12, 'plugin-parts-chevron')) : null;
-  const row = h(`div.ov-row.plugin-row${foldOpen ? '.plugin-row-expanded' : ''}`, { role: 'row', 'data-plugin': plugin.name, onclick: open },
-    h('div.ov-managed.plugin-row-switch', { role: 'cell' }, pluginSwitch(view, entry, plugin, `pswitch-${marketIndex}-${plugin.name}`)),
+  const leadControl = select
+    ? h('button.row-tick', {
+      type: 'button',
+      id: `ptick-${marketIndex}-${plugin.name}`,
+      role: 'checkbox',
+      'aria-checked': String(ticked),
+      'aria-label': select.state.selectable ? pluginTitle(plugin) : `${pluginTitle(plugin)}: ${select.state.cant}`,
+      title: select.state.selectable ? 'Shift-click selects a run' : select.state.cant,
+      disabled: !select.state.selectable,
+      onclick: (event: MouseEvent) => { event.stopPropagation(); pick(event); },
+    }, icon(ticked ? 'square-check' : 'square', 16))
+    : pluginSwitch(view, entry, plugin, `pswitch-${marketIndex}-${plugin.name}`);
+  const row = h(`div.ov-row.plugin-row${foldOpen ? '.plugin-row-expanded' : ''}${ticked ? '.row-ticked' : ''}`, { role: 'row', 'data-plugin': plugin.name, onclick: select ? pick : open },
+    h('div.ov-managed.plugin-row-switch', { role: 'cell' }, leadControl),
     h('div.ov-name.plugin-row-name', { role: 'cell' },
-      h('button.plugin-row-open', { type: 'button', id: `popen-${marketIndex}-${plugin.name}`, 'aria-label': `Open ${pluginTitle(plugin)}`, onclick: (event: Event) => { event.stopPropagation(); open(); } },
+      h('button.plugin-row-open', { type: 'button', id: `popen-${marketIndex}-${plugin.name}`, 'aria-label': select ? pluginTitle(plugin) : `Open ${pluginTitle(plugin)}`, onclick: (event: MouseEvent) => { event.stopPropagation(); if (select) pick(event); else open(); } },
         // The category pill is left out while that category is the filter: every row would say the same.
         // Version and chips stay in one group so a category chip moves with its version rather than sitting alone.
         h('span.plugin-row-title', {}, pluginTitle(plugin)),
@@ -295,30 +329,38 @@ function pluginRow(view: PluginsView, entry: MarketplaceView, marketIndex: numbe
       // A tool on another version or with another copy, on its own line under that, with Update for every tool that is behind.
       behind || updates.length ? h('span.plugin-row-update', {},
         behind ? versionNote(h('span', {}, behind.charAt(0).toUpperCase() + behind.slice(1)), '.plugin-row-warning') : null,
-        updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`, { row: true }) : null) : null),
-    view.tools.map(tool => markCell(view, entry, plugin, tool, marketIndex, compareTo)),
+        updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`, { row: true, disabled: !!select }) : null) : null),
+    view.tools.map(tool => markCell(view, entry, plugin, tool, marketIndex, compareTo, !!select)),
     h('div.ov-cell.plugin-row-go', { role: 'cell', 'aria-hidden': 'true' }, icon('chevron-right', 14, 'tone-faint')));
   return [row, foldOpen ? partsRow(view, entry, marketIndex, plugin, detail, parsed, panelId, left) : null];
 }
 
-// Bubble-phase Escape (after renderer.ts capture-phase info/header cards and handled inputs): close part file first, then fold, restoring focus.
+// Bubble-phase Escape (after renderer.ts capture-phase info/header cards and handled inputs): close part file first, then fold, then exit Select mode, restoring focus.
 if (typeof document !== 'undefined') document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.defaultPrevented) return;
   const t = event.target as (HTMLElement & { tag?: string; type?: string; value?: string }) | null;
   const tag = t?.tagName?.toLowerCase() ?? t?.tag;
   if (t && ((tag === 'input' && (t.type === 'text' || (t.type === 'search' && !!t.value))) || tag === 'textarea' || tag === 'select' || t.isContentEditable)) return;
   const fold = activeFold();
-  if (!fold) return;
-  const focusId = fold.partKey ? fold.partToggleId : fold.toggleId;
-  event.preventDefault();
-  if (fold.partKey) {
-    fold.partKey = undefined;
-    fold.partToggleId = undefined;
-  } else {
-    market.fold = undefined;
+  if (fold) {
+    const focusId = fold.partKey ? fold.partToggleId : fold.toggleId;
+    event.preventDefault();
+    if (fold.partKey) {
+      fold.partKey = undefined;
+      fold.partToggleId = undefined;
+    } else {
+      market.fold = undefined;
+    }
+    rerender();
+    if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+    return;
   }
-  rerender();
-  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+  if (activeSelect()) {
+    event.preventDefault();
+    stopPluginSelect();
+    rerender();
+    document.getElementById('plugins-select')?.focus({ preventScroll: true });
+  }
 });
 
 function findBox(entry: MarketplaceView) {
@@ -334,19 +376,58 @@ function categoryChips(entry: MarketplaceView, categories: string[]) {
       category ?? 'All', h('span.market-chip-count', {}, String(count(category))))));
 }
 
-/** The find box (for more than 8 plugins) and category chips (for more than one category), above the plugin table. */
-function filters(entry: MarketplaceView): HTMLElement | null {
+/** Select / Done toggle in the wrapping Plugins tab controls (stays visible at narrow widths where .toolbar-title-only hides). */
+function selectControl(view: PluginsView, entry: MarketplaceView) {
+  if (!entry.plugins.length) return null;
+  const on = !!activeSelect(entry);
+  const anySelectable = entry.plugins.some(plugin => bulkState(view, entry, plugin).selectable);
+  const disabled = !on && (viewStopped(view) ?? !anySelectable);
+  const go = button({
+    variant: 'outline', size: 'small', label: on ? 'Done' : 'Select', id: 'plugins-select', disabled,
+    onclick: () => { if (on) stopPluginSelect(); else startPluginSelect(entry.source); rerender(); },
+  });
+  go.querySelector('.btn-label')!.replaceChildren(
+    h('span.band-stack', {}, h('span', {}, on ? 'Done' : 'Select'), h('span.band-unshown', {}, on ? 'Select' : 'Done')),
+  );
+  return go;
+}
+
+/** Compact selection bar pinned above `#plugins-scroll` while Select mode is active: visible count, Turn on and Turn off. */
+function selectBar(view: PluginsView, entry: MarketplaceView): HTMLElement | null {
+  const sel = activeSelect(entry);
+  if (!sel) return null;
+  const shown = shownPlugins(entry);
+  const visibleEligible = shown.map(plugin => ({ plugin, state: bulkState(view, entry, plugin) })).filter(each => each.state.selectable);
+  const selected = visibleEligible.filter(each => sel.ticked.has(each.plugin.name));
+  const onTakes = selected.filter(each => each.state.on.takes).length;
+  const offTakes = selected.filter(each => each.state.off.takes).length;
+  const run = (on: boolean) => {
+    if (acting() || !(on ? onTakes : offTakes)) return;
+    void turnPluginsBulk(entry, selected.map(each => each.plugin), on);
+  };
+  return h('div.selection-bar.plugins-select-bar', { id: 'plugins-select-bar', role: 'group', 'aria-label': 'Selected plugins' },
+    h('span.select-line', {},
+      h('span.select-text.select-count', {}, `${selected.length} selected`),
+      button({ variant: 'outline', size: 'small', label: turnLabel(true, onTakes, selected.length), id: 'plugins-select-on', disabled: acting() ?? !onTakes, onclick: () => run(true) }),
+      button({ variant: 'outline', size: 'small', label: turnLabel(false, offTakes, selected.length), id: 'plugins-select-off', disabled: acting() ?? !offTakes, onclick: () => run(false) })));
+}
+
+/** The find box (for more than 8 plugins), category chips (for more than one category), and Select toggle above the plugin table. */
+function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null {
   const categories = categoriesOf(entry);
-  const parts = [entry.plugins.length > FIND_FROM ? findBox(entry) : null, categories.length > 1 ? categoryChips(entry, categories) : null].filter(Boolean) as HTMLElement[];
+  const parts = [entry.plugins.length > FIND_FROM ? findBox(entry) : null, categories.length > 1 ? categoryChips(entry, categories) : null, selectControl(view, entry)].filter(Boolean) as HTMLElement[];
   return parts.length ? h('div.market-filter', {}, parts) : null;
 }
 
-const EVERY_TOOL_CARD = 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. Open a row for one tool.';
+const EVERY_TOOL_CARD = 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. Click a tool’s box for one tool.';
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
 
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
   const shown = shownPlugins(entry);
   const fold = activeFold(entry);
+  const sel = activeSelect(entry);
+  const states = sel ? new Map(shown.map(plugin => [plugin.name, bulkState(view, entry, plugin)])) : undefined;
+  const eligible = sel ? shown.filter(plugin => states!.get(plugin.name)!.selectable).map(plugin => plugin.name) : [];
   // One hint line per tool that can't take this marketplace, in the words its boxes use (pluginstatus.blocked).
   // A tool that takes no plugins at all (Pi) explains itself in its own boxes and the key: it is no hint here.
   const pluginColumns = view.tools.filter(tool => takesPlugins(tool));
@@ -356,23 +437,36 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const reasons = [...new Set([noCli.length > 1 ? `${andList(noCli.map(tool => names[tool]))}: command-line tools not found, so plugins can’t be installed there.` : '',
     ...pluginColumns.filter(tool => noCli.length < 2 || !noCli.includes(tool)).map(tool => blocked(view, entry, tool) ?? '')])].filter(Boolean);
   const someCan = view.canWrite && (pluginColumns.some(tool => !blocked(view, entry, tool)) || view.tools.length > pluginColumns.length);
-  // Every tool (?) heads the switch and name columns when a switch can act; each tool column carries its mark over its short name
-  // (icon-only where room is short for the tool count, hoverable and Tab-focusable for its full name, with columns in order in the card).
+  // Every tool (?) heads the switch and name columns when a switch can act; while selecting, the sticky header carries Select all (#plugins-tick-all).
   const colsText = columnsInfo(view.tools);
+  const allState = sel ? pluginHeadingState(eligible) : 'false';
   const head = h('div.ov-row.ov-head', { role: 'row' },
-    someCan
-      ? h('div.ov-name.plugin-head-every', { role: 'columnheader', 'aria-colspan': '2', 'aria-label': 'Every tool', 'data-info-block': true },
-        'Every tool', infoMark('plugin-switch-info', 'Every tool', [EVERY_TOOL_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))
-      : [h('div.ov-managed', { role: 'columnheader', 'aria-label': 'On or off' }),
+    sel
+      ? [
+        h('div.ov-managed.plugin-row-switch', { role: 'columnheader', 'aria-label': 'Select all' },
+          h('button.row-tick', {
+            type: 'button', id: 'plugins-tick-all', role: 'checkbox', 'aria-checked': allState,
+            'aria-label': 'Select all visible plugins',
+            title: allState === 'true' ? 'Clear visible selection' : 'Select all visible plugins',
+            disabled: !eligible.length,
+            onclick: () => { tickAllPlugins(eligible); rerender(); },
+          }, icon(allState === 'true' ? 'square-check' : allState === 'mixed' ? 'square-minus' : 'square', 16))),
         h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
-          'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', colsText)))],
+          'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', colsText))),
+      ]
+      : someCan
+        ? h('div.ov-name.plugin-head-every', { role: 'columnheader', 'aria-colspan': '2', 'aria-label': 'Every tool', 'data-info-block': true },
+          'Every tool', infoMark('plugin-switch-info', 'Every tool', [EVERY_TOOL_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))
+        : [h('div.ov-managed', { role: 'columnheader', 'aria-label': 'On or off' }),
+          h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
+            'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', colsText)))],
     view.tools.map(tool => h('div.ov-cell.ov-tool-head', { role: 'columnheader', tabindex: '0', title: names[tool], 'aria-label': names[tool], 'data-tool-name': names[tool] },
       brandMark(tool, 16), h('span.plugin-tool-short', { 'aria-hidden': 'true' }, shortNames[tool]))),
     h('div.ov-cell.plugin-row-go', { role: 'columnheader' }));
   // With more than one plugin behind, one button runs every update in this marketplace at once, those the filter hides too.
   const behind = view.canWrite ? entry.plugins.filter(plugin => updateOps(view, entry, plugin).length) : [];
   const updateAll = behind.length > 1 ? h('p.market-hint', {}, icon('refresh-cw', 13, 'tone-warning'), h('span', {}, `${behind.length} plugins have an update. `,
-    button({ variant: 'link', size: 'micro', id: `market-update-all-${marketIndex}`, label: 'Update all', disabled: acting(), attrs: { title: updateAllTitle(view, entry, behind, shown) },
+    button({ variant: 'link', size: 'micro', id: `market-update-all-${marketIndex}`, label: 'Update all', disabled: acting() || !!sel, attrs: { title: updateAllTitle(view, entry, behind, shown) },
       onclick: () => void applyPluginOps(behind.flatMap(plugin => updateOps(view, entry, plugin))) }))) : null;
   return [
     reasons.length && someCan ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, `${reasons.join(' ')} `,
@@ -380,7 +474,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     view.switchProblem ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, view.switchProblem)) : null,
     updateAll,
     shown.length
-      ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold))), view.tools.length)
+      ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, sel ? { sel, eligible, state: states!.get(plugin.name)! } : undefined))), view.tools.length)
       : h('p.market-empty', {}, entry.plugins.length ? 'No plugin matches.' : entry.problem ? '' : 'This marketplace lists no plugins.'),
     shown.length ? legend(view, entry) : null,
   ];
@@ -508,7 +602,7 @@ function marketPage(view: PluginsView, entry: MarketplaceView, marketIndex: numb
       h('div.market-tablist', { role: 'tablist' },
         (['plugins', 'about'] as const).map(tab => h(`button.market-tab${market.nav.tab === tab ? '.selected' : ''}`, { type: 'button', role: 'tab', id: `market-tab-${tab}`, 'aria-selected': String(market.nav.tab === tab), onclick: () => browse({ tab }) },
           tab === 'plugins' ? 'Plugins' : 'About'))),
-      market.nav.tab === 'about' ? null : filters(entry)),
+      market.nav.tab === 'about' ? null : filters(view, entry)),
     market.nav.tab === 'about' ? aboutTab(view, entry, marketIndex) : pluginsTab(view, entry, marketIndex));
 }
 
@@ -522,7 +616,7 @@ function legend(view: PluginsView, entry: MarketplaceView) {
     [['waits'], 'Goes in at the next automatic check', 'cell-waiting', 'clock'],
     [['parts-waiting'], 'Waits to be moved: parts from an earlier version', 'cell-waiting', 'clock'],
     [['not-brought'], 'Not brought by itself: off in a tool’s own settings', 'cell-not-brought', 'circle-off'],
-    [['missing'], 'Not in that tool, though on: tick it on its page', 'cell-differs', 'circle-alert'],
+    [['missing'], 'Not in that tool, though on: click its box to add it', 'cell-differs', 'circle-alert'],
     [['kept-off'], 'Off there, kept installed', 'cell-not-brought', 'unplug'],
     [['stays'], 'Still there, though off or kept out', 'cell-differs.cell-on', 'circle-alert'],
     [['unknown', 'not-known'], 'Unknown: its record can’t be read', 'cell-differs', 'circle-question-mark'],
@@ -537,13 +631,14 @@ function legend(view: PluginsView, entry: MarketplaceView) {
 
 /** The way back from the last run, as a button labelled by undoLabel. */
 function undoButton(): HTMLElement | null {
+  if (!canUndo()) return null;
   const back = undoOps();
-  if (!back.length) return null;
   const undo = button({ variant: 'outline', size: 'small', label: undoLabel(), id: 'plugins-undo', disabled: acting(), onclick: undoLast });
   const last = market.lastRun;
   const updated = !last?.undo && !!last?.done.some(entry => entry.action === 'update' && entry.report.changed);
   // A switch's Undo (and "Undo the rest" after a failed reinstall) names its plugin (and marketplace when shared) so its tooltip says what comes back.
-  const plugin = last?.turn ? pluginLabel(last.turn.source, last.turn.plugin, [...lastLines(), ...last.done]) : undefined;
+  const single = last?.turn ?? (last?.turns?.length === 1 ? last.turns[0] : undefined);
+  const plugin = single ? pluginLabel(single.source, single.plugin, [...lastLines(), ...last!.done]) : undefined;
   undo.title = acting() ?? undoTitle(back, { plugin, updated });
   return undo;
 }
@@ -599,7 +694,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
   const back = last ? undoButton() : null;
   const open = current()?.entry;
   const here = place === 'plugins' && open && market.nav.plugin ? { plugin: market.nav.plugin, source: open.source } : undefined;
-  const parts = last ? resultParts(lines, last.undo, { short: true, here, group: place !== 'plugins' }) : [];
+  const parts = last ? resultParts(lines, last.undo, { short: true, here, group: place !== 'plugins' || last.turns !== undefined }) : [];
   const label = pluginLabeler([...lines, ...(last?.done ?? [])]);
   // A run that left something undone counts it first, Undo or not (its reasons are the problem lines under it), so the cut never hides it.
   const short = last ? shortOf(lines, last.unreached, label) : { names: [], of: 0 }, failed = short.names;
@@ -617,7 +712,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
       ? changed.length ? [last.undo ? 'Undone: ' : 'Last change: ', ...changed.flatMap((part, at) => [at ? ', ' : '', link(part, at)]), '.'] : []
       : parts.map((part, at) => (typeof part === 'string' ? part : link(part, at)));
     const lead = failed.length ? `${notAllThrough(failed, short.of)} ` : '';
-    const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${whole && last.profileLine ? ` ${last.profileLine}` : ''}`;
+    const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${whole && last.profileLine ? ` ${last.profileLine}` : ''}`;
     return { warned: failed.length > 0, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, failed.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
       h('span.toolbar-result-text', { title: `${lead}${resultSentence(lines, last.undo, label)}${tail}` }, lead, sentence, tail || null), back, dismiss(closeRun, 'report-dismiss')) };
   }
@@ -632,10 +727,11 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
 /** What went wrong in the last run, or why a marketplace couldn't be added, with the result's × when it stands `alone`; omits a duplicate warning icon when line 1 already warns. */
 function problemBand(problem: string | undefined, lines: ResultLine[], alone: boolean, hasAdvice = false, chips: HTMLElement | null = null, profile: HTMLElement | null = null, last?: LastRun, warnedAbove = false) {
   const failures = lines.filter(line => !line.ok);
-  if (!problem && !failures.length) return null;
+  const notes = last?.notes ?? [];
+  if (!problem && !failures.length && !notes.length) return null;
   const label = pluginLabeler([...lines, ...(last?.done ?? [])]);
   return h(`div.band.plugin-problems${chips || profile ? '.result-row2' : ''}`, { role: 'alert' }, profile, warnedAbove ? null : icon('triangle-alert', 14, 'tone-warning'),
-    problemLines([...failures.map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...(problem ? [problem] : [])], last ?? problem, hasAdvice),
+    problemLines([...failures.map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...notes, ...(problem ? [problem] : [])], last ?? problem, hasAdvice),
     chips, alone ? dismiss(closeRun, 'report-dismiss') : null);
 }
 
@@ -697,6 +793,6 @@ export function pluginsPage() {
     // heads a marketplace's list, not a plugin's own page.
     shown
       ? h(`div.market-layout${open ? '.market-plugin-open' : ''}`, {}, marketList(view, shown.entry),
-        h('div.market-pane', {}, toolbar(shown), h('div.scroll.market-main', { id: 'plugins-scroll' }, open ? null : pluginUpdateNotes(), marketPage(view, shown.entry, shown.index))))
+        h('div.market-pane', {}, toolbar(shown), !open && market.nav.tab === 'plugins' ? selectBar(view, shown.entry) : null, h('div.scroll.market-main', { id: 'plugins-scroll' }, open ? null : pluginUpdateNotes(), marketPage(view, shown.entry, shown.index))))
       : h('div.scroll.market-main', { id: 'plugins-scroll' }, pluginUpdateNotes(), empty));
 }

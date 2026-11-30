@@ -629,6 +629,63 @@ const TICKED: readonly ToolMark[] = ['installed', 'outdated', 'items', 'stays'],
 export const viewStopped = (view: Pick<PluginsView, 'canWrite' | 'reason' | 'switchProblem'>) =>
   !view.canWrite ? view.reason ?? PREVIEW_ONLY : view.switchProblem;
 
+/** Shared explanation for a plugin holding instruction files alone, which no tool reads by itself. */
+export const ONLY_INSTRUCTIONS = 'No tool reads these files by itself: copy the text into your own instructions.';
+
+/**
+ * Shared instructions-only classification across detail, list, and bulk:
+ * a completed offered detail takes precedence; else the catalog's cached flag (with local components already
+ * read meaning false when unset); else a prior offered detail while re-reading a remote plugin.
+ */
+export function pluginOnlyInstructions(plugin: PluginView, currentDetail?: PluginDetail | null, previousDetail?: PluginDetail | null): boolean {
+  if (currentDetail?.offered && !currentDetail.problem) return currentDetail.onlyInstructions;
+  if (plugin.onlyInstructions !== undefined) return plugin.onlyInstructions;
+  if (plugin.components) return false;
+  return !!(previousDetail?.offered && !previousDetail.problem && previousDetail.onlyInstructions);
+}
+
+/**
+ * Per-direction eligibility of one plugin for Marketplaces bulk Turn on / Turn off:
+ * skips true no-ops (`already`), explains why a plugin cannot move in `on`'s direction (`cant`),
+ * and keeps `Off` eligible for an On record even with no active copies.
+ */
+export function bulkPluginCheck(view: PluginsView, entry: MarketplaceView, plugin: PluginView, on: boolean, onlyIns: boolean): { takes: boolean; already?: true; cant?: string } {
+  const stopped = viewStopped(view);
+  if (stopped) return { takes: false, cant: stopped };
+  const sw = entry.switches?.[plugin.name];
+  if (!sw) return { takes: false, cant: `Can’t be turned ${on ? 'on' : 'off'} now.` };
+  const recorded = sw.entry;
+  if (on) {
+    if (recorded?.on) return { takes: false, already: true };
+    if (onlyIns) return { takes: false, cant: ONLY_INSTRUCTIONS };
+    if (foundIn(view, entry, plugin.name).length) return { takes: true };
+    const wanted = view.tools.filter(tool => !recorded?.except.includes(tool));
+    if (!wanted.length) return { takes: false, cant: 'Kept out of every tool here.' };
+    const canIn = wanted.some(tool => {
+      const owed = sw.tools[tool];
+      if (!owed || owed.has === 'unknown') return false;
+      return copyOff(entry, plugin.name, tool) ? !cantUninstall(view, entry, plugin.name, tool) : owed.takes;
+    });
+    if (canIn) return { takes: true };
+    const why = whyNotCarried(entry, plugin.name)
+      ?? wanted.map(tool => (sw.tools[tool]?.has === 'unknown' ? recordUnread(tool) : copyOff(entry, plugin.name, tool) ? cantUninstall(view, entry, plugin.name, tool) : sw.tools[tool]?.held ?? unavailable(view, entry, plugin.name, tool))).find(Boolean)
+      ?? 'No tool here can take this plugin.';
+    return { takes: false, cant: why };
+  }
+  if (recorded?.on) return { takes: true };
+  const active = view.tools.filter(tool => inUseIn(entry, plugin.name, tool));
+  if (!active.length) return { takes: false, already: true };
+  const canOff = active.some(tool => {
+    const owed = sw.tools[tool];
+    if (!owed || owed.has === 'unknown') return false;
+    return !takesPlugins(tool) || !cantUninstall(view, entry, plugin.name, tool);
+  });
+  if (canOff) return { takes: true };
+  const why = active.map(tool => (sw.tools[tool]?.has === 'unknown' ? recordUnread(tool) : cantUninstall(view, entry, plugin.name, tool))).find(Boolean)
+    ?? 'Can’t be turned off here.';
+  return { takes: false, cant: why };
+}
+
 /**
  * A tool's box on the plugin's page (pluginparts.ts toolBox; what a click records: pluginrecord.ts A TOOL'S BOX), from its mark
  * (toolMark): ticked or not; off where it can't act, with why (`off`): its mark held, a copy that can't be changed here

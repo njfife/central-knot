@@ -3,6 +3,7 @@
 // Interactive presses, scrolling, grid track widths, Uninstall… sizing and popover opening are covered in scripts/e2e.mjs pluginPageSaysLessFlow.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
 
@@ -406,4 +407,136 @@ test('Refused flipInHarness on an item switch still refreshes plugins so clashes
     delete api.look;
     delete api.plugins;
   }
+});
+
+test('Uninstall confirmation sits as a full-width sibling after .plugin-tool-rows inside section.plugin-panel, keeping exact IDs and intact tool grid', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'deploy-kit', version: '1.0.0', description: 'Deploy.', folder: 'plugins/deploy-kit' }],
+    states: { 'deploy-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+  };
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
+  const fullView = { ...base, marketplaces: [switched] };
+  const detail: PluginDetail = {
+    skills: [{ name: 'rel', description: 'Rel.', text: '# Rel', path: 'skills/rel' }],
+    commands: [], agents: [], instructions: [], onlyInstructions: false,
+    hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+  };
+  market.details.set('/markets/team\u0000deploy-kit', { reading: false, value: detail });
+  setRenderer(() => { renderPage(fullView, switched); });
+  api.pluginDetail = async () => detail;
+  try {
+    let page = renderPage(fullView, switched);
+    const uninstallBtn = findById(page, 'puninstall-0-deploy-kit-claude-cli')!;
+    assert.ok(uninstallBtn, 'Uninstall… button present');
+    uninstallBtn.click();
+    page = renderedRoot!;
+
+    const panel = findNode(page, el => el.tag === 'section' && el.className.split(/\s+/).includes('plugin-panel'))!;
+    const rows = findNode(panel, el => el.className.split(/\s+/).includes('plugin-tool-rows'))!;
+    const ask = findNode(panel, el => el.className.split(/\s+/).includes('uninstall-ask'))!;
+    assert.ok(ask, '.uninstall-ask rendered inside section.plugin-panel');
+    assert.equal(findNode(rows, el => el.className.split(/\s+/).includes('uninstall-ask')), undefined, '.uninstall-ask is NOT inside .plugin-tool-rows');
+    const rowsIdx = panel.children.indexOf(rows);
+    const askIdx = panel.children.indexOf(ask);
+    assert.equal(askIdx, rowsIdx + 1, '.uninstall-ask sits immediately after .plugin-tool-rows');
+    assert.equal(rows.children.filter(ch => (ch as FakeNode)?.className?.split(/\s+/).includes('plugin-tool')).length, 6, 'all 6 tool cells stay intact in .plugin-tool-rows');
+    assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-cancel'), 'Cancel keeps exact ID');
+    assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-confirm'), 'Confirm keeps exact ID');
+    assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-cancel')!.focused > 0, 'Cancel gets focus after opening');
+
+    // Escape closes the confirmation and restores focus to Uninstall….
+    (ask as FakeNode & { onkeydown?: (event: { key: string }) => void }).onkeydown!({ key: 'Escape' });
+    page = renderedRoot!;
+    assert.equal(findNode(page, el => el.className.split(/\s+/).includes('uninstall-ask')), undefined);
+    assert.ok(findById(page, 'puninstall-0-deploy-kit-claude-cli')!.focused > 0, 'Uninstall… regains focus on Escape');
+  } finally {
+    setRenderer(() => {});
+    delete api.pluginDetail;
+  }
+});
+
+test('Instructions-only plugin hides live checkboxes when uninstalled, keeps off/uninstall when installed externally or kept-off, and lets completed offered detail take precedence', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const onlyDetail: PluginDetail = {
+    skills: [], commands: [], agents: [],
+    instructions: [{ name: 'CLAUDE.md', description: '', text: 'Rules.', path: 'CLAUDE.md' }],
+    onlyInstructions: true, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+  };
+
+  // 1. Uninstalled instructions-only (from plugin.onlyInstructions, before detail even loads): heading + hint only, no master switch and no tool boxes.
+  setup(tools);
+  const uninstalledEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'only-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/only-notes', onlyInstructions: true }],
+    states: { 'only-notes': {} },
+  };
+  const base1 = baseView(tools, uninstalledEntry);
+  const sw1 = withSwitches(base1, uninstalledEntry);
+  const page1 = renderPage({ ...base1, marketplaces: [sw1] }, sw1);
+  assert.equal(textOf(findById(page1, 'plugin-only-instructions')), 'No tool reads these files by itself: copy the text into your own instructions.');
+  assert.equal(findById(page1, 'pswitch-page-0-only-notes'), undefined, 'master switch omitted when uninstalled');
+  assert.equal(findNode(page1, el => el.className.split(/\s+/).includes('plugin-tool-rows')), undefined, '.plugin-tool-rows omitted when uninstalled');
+
+  // 2. Completed offered detail overrides plugin.onlyInstructions (both true->false and undefined->true).
+  market.details.set('/markets/team\u0000only-notes', { reading: false, value: { ...onlyDetail, onlyInstructions: false, skills: [{ name: 's', description: '', text: '', path: 'skills/s' }] } });
+  const overridden = renderPage({ ...base1, marketplaces: [sw1] }, sw1);
+  assert.equal(findById(overridden, 'plugin-only-instructions'), undefined, 'completed offered detail false overrides plugin.onlyInstructions');
+  assert.ok(findById(overridden, 'pbox-0-only-notes-claude-cli'), 'tool boxes render when completed offered detail says not instructions-only');
+
+  // 3. Externally installed active copy (foundIn, no record): keeps Your tools, suppresses master Add, keeps active copy enabled (keep-out) + Uninstall…, disables uninstalled tools.
+  setup(tools);
+  const activeEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'only-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/only-notes', onlyInstructions: true }],
+    states: { 'only-notes': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+  };
+  const base3 = baseView(tools, activeEntry);
+  const sw3 = withSwitches(base3, activeEntry);
+  const page3 = renderPage({ ...base3, marketplaces: [sw3] }, sw3);
+  assert.equal(findById(page3, 'padd-page-0-only-notes'), undefined, 'master Add suppressed for externally installed instructions-only plugin');
+  assert.equal(findById(page3, 'pswitch-page-0-only-notes'), undefined, 'no live master switch when externally installed without record');
+  assert.equal(findById(page3, 'pbox-0-only-notes-claude-cli')?.hasAttribute('disabled'), false, 'active installed copy can still turn off');
+  assert.ok(findById(page3, 'puninstall-0-only-notes-claude-cli'), 'active installed copy still offers Uninstall…');
+  assert.equal(findById(page3, 'pbox-0-only-notes-copilot-cli')?.hasAttribute('disabled'), true, 'uninstalled tool checkbox disabled');
+  assert.match(findById(page3, 'pbox-0-only-notes-copilot-cli')?.attrs.title ?? '', /No tool reads these files by itself/);
+
+  // 4. Installed-but-off copy (kept-off, no On record): let-in disabled on Claude Code, Uninstall… STILL offered using original boxOf.
+  setup(tools);
+  const keptOffEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'only-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/only-notes', onlyInstructions: true }],
+    states: { 'only-notes': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c', off: true } } },
+  };
+  const base4 = baseView(tools, keptOffEntry);
+  const sw4 = withSwitches(base4, keptOffEntry);
+  const page4 = renderPage({ ...base4, marketplaces: [sw4] }, sw4);
+  assert.equal(findById(page4, 'pbox-0-only-notes-claude-cli')?.hasAttribute('disabled'), true, 'kept-off instructions-only copy disables let-in');
+  assert.match(findById(page4, 'pbox-0-only-notes-claude-cli')?.attrs.title ?? '', /No tool reads these files by itself/);
+  assert.ok(findById(page4, 'puninstall-0-only-notes-claude-cli'), 'kept-off instructions-only copy STILL offers Uninstall…');
+  assert.equal(findById(page4, 'pswitch-page-0-only-notes')?.hasAttribute('disabled'), true, 'master Off switch disabled for instructions-only plugin');
+
+  // 5. On record with no active copies: keeps master On switch enabled so user can turn off the record.
+  setup(tools);
+  const sw5 = withSwitches(base1, uninstalledEntry, { on: true, except: [] });
+  const page5 = renderPage({ ...base1, marketplaces: [sw5] }, sw5);
+  assert.equal(findById(page5, 'pswitch-page-0-only-notes')?.hasAttribute('disabled'), false, 'On record can still be turned off');
+  assert.equal(findById(page5, 'pswitch-page-0-only-notes')?.attrs['aria-checked'], 'true');
+});
+
+test('CSS hides .market-list on plugin detail at all widths while keeping narrow grid-template-rows and splits .uninstall-ask panel margin', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const narrowAt = css.indexOf('/* Narrow content: the marketplaces become a strip');
+  assert.ok(narrowAt > 0, 'plugins narrow @container section exists');
+  const basePart = css.slice(0, narrowAt);
+  const narrowPart = css.slice(narrowAt);
+  assert.match(basePart, /\.market-layout\.market-plugin-open\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/, 'base 1-column detail layout');
+  assert.match(basePart, /\.market-layout\.market-plugin-open\s*>\s*\.market-list\s*\{\s*display:\s*none;/, 'base hide of .market-list on detail');
+  assert.match(narrowPart, /\.market-layout\.market-plugin-open\s*\{\s*grid-template-rows:\s*minmax\(0,\s*1fr\);/, 'narrow grid-template-rows preserved');
+  assert.match(css, /\.harness-plugin\s*>\s*\.uninstall-ask\s*\{\s*flex-basis:\s*100%;/, 'harness uninstall rule preserved');
+  assert.match(css, /\.plugin-panel\s*>\s*\.uninstall-ask\s*\{\s*margin-top:\s*10px;/, 'plugin panel uninstall margin added');
+  assert.doesNotMatch(css, /:is\(\.harness-plugin,\s*\.plugin-tool-rows\)\s*>\s*\.uninstall-ask/, 'old .plugin-tool-rows uninstall rule removed');
 });

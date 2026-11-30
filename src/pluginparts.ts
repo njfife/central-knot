@@ -7,8 +7,8 @@ import { button, h, icon, toggle } from './dom.ts';
 import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
-import { applyPluginOps, clickOn, market, openLink, pluginBusy, readAgainNow, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
-import { addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type ToolMark } from './pluginstatus.ts';
+import { applyPluginOps, clickOn, market, onlyInstructionsNow, openLink, pluginBusy, readAgainNow, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
+import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type ToolMark } from './pluginstatus.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
 import type { Components, HarnessId, MarketplaceView, NamedPart, PluginTurn, PluginView, PluginsView } from './types.ts';
 import { takesPlugins } from './presence.ts';
@@ -81,15 +81,34 @@ function waitingCell(entry: MarketplaceView, plugin: PluginView, tool: HarnessId
 }
 
 /**
- * One tool's mark for one plugin on the list: what it has, said by its glyph and its tooltip, drawn plain (no box: it changes
- * nothing; the plugin's switch and the boxes on its page do). `marketIndex` keeps ids unique across marketplaces; `offered`
- * is the version to compare with, when there is one (see versionToCompare).
+ * One tool's box for one plugin on the list: actionable cells render as native checkbox buttons that stop click propagation
+ * and toggle that single tool, preserving list glyphs (`missing`, `waits`, `kept-off`, `not-brought`) and mixed `minus`;
+ * held or disabled cells (`cannot`, `unknown`, `not-known`, `parts-waiting`, preview-only, stuck, instructions-only `let-in`)
+ * stay quiet and non-interactive. `selecting` disables per-tool boxes while bulk Select mode is active.
  */
-export function markCell(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined) {
+export function markCell(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined, selecting = false) {
   const id = `pcell-${marketIndex}-${plugin.name}-${tool}`;
+  const live = workingCell(entry, plugin, tool, id) ?? waitingCell(entry, plugin, tool, id);
+  if (live) return live;
   const { mark, words } = markOf(view, entry, plugin, tool, offered);
-  const { look, glyph } = MARK_LOOKS[mark];
-  return workingCell(entry, plugin, tool, id) ?? h('div.ov-cell', { role: 'cell' }, h(`span.cell-button.cell-mark.cell-plain.${look}`, { id, role: 'img', title: words, 'aria-label': words, 'data-state': mark }, glyph()));
+  const box = boxOf(view, entry, plugin.name, tool, { mark, words });
+  const off = box.off ?? (onlyInstructionsNow(entry, plugin) && !box.ticked ? ONLY_INSTRUCTIONS : undefined);
+  const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
+  const { look, glyph } = some
+    ? { ...(mark === 'stays' ? MARK_LOOKS.stays : MARK_LOOKS.items), glyph: () => icon('minus', 16) }
+    : MARK_LOOKS[mark];
+  if (box.held || off) {
+    const label = box.held ? words : `${words} ${off}`;
+    return h('div.ov-cell', { role: 'cell' }, h(`span.cell-button.cell-mark.cell-plain.${look}`, { id, role: 'img', title: label, 'aria-label': label, 'data-state': mark }, glyph()));
+  }
+  const label = `${words} ${boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`;
+  const busy = pluginBusy(entry.source, plugin.name);
+  return h('div.ov-cell', { role: 'cell' }, h(`button.cell-button.cell-box.${look}`, {
+    type: 'button', id, role: 'checkbox', 'aria-checked': some ? 'mixed' : String(box.ticked),
+    'aria-label': label, title: selecting ? 'Done ends selecting' : label, 'data-state': mark,
+    disabled: selecting || busy,
+    onclick: (event: Event) => { event.stopPropagation(); if (!selecting && !busy) turnPlugin(entry, plugin.name, box.ticked ? 'keep-out' : 'let-in', tool); },
+  }, glyph()));
 }
 
 /** A tool that takes items one by one with its items there, kept out by its box or not (`stays`): drawn and counted as its items. */
@@ -102,14 +121,15 @@ export const itemsThere = (mark: ToolMark, tool: HarnessId) => mark === 'items' 
 export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined) {
   const id = `pbox-${marketIndex}-${plugin.name}-${tool}`;
   const { mark, words } = markOf(view, entry, plugin, tool, offered), box = boxOf(view, entry, plugin.name, tool, { mark, words });
-  const label = box.held ? words : `${words} ${box.off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`;
+  const off = box.off ?? (onlyInstructionsNow(entry, plugin) && !box.ticked ? ONLY_INSTRUCTIONS : undefined);
+  const label = box.held ? words : `${words} ${off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`;
   // Ticked with its items in full only where each is on there or the same as his (pluginstatus.ts itemsAllIn); else a dash, mixed.
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
   const shown = some ? { ...MARK_LOOKS.items, glyph: () => icon('minus', 16) } : MARK_LOOKS[items ? 'items' : mark];
   const { look, glyph } = box.ticked || box.held ? shown : { look: 'cell-absent', glyph: () => null };
   return workingCell(entry, plugin, tool, id) ?? waitingCell(entry, plugin, tool, id) ?? h('div.ov-cell', { role: 'cell' }, h(`button.cell-button.cell-box.${look}`, { type: 'button', id, role: 'checkbox', 'aria-checked': some ? 'mixed' : String(box.ticked),
-    'aria-label': label, title: label, 'data-state': mark, disabled: !!box.off || pluginBusy(entry.source, plugin.name),
-    onclick: () => turnPlugin(entry, plugin.name, box.ticked ? 'keep-out' : 'let-in', tool) }, glyph()));
+    'aria-label': label, title: label, 'data-state': mark, disabled: !!off || pluginBusy(entry.source, plugin.name),
+    onclick: () => { if (!off) turnPlugin(entry, plugin.name, box.ticked ? 'keep-out' : 'let-in', tool); } }, glyph()));
 }
 
 /**
@@ -164,16 +184,20 @@ export function pluginSwitch(view: PluginsView, entry: MarketplaceView, plugin: 
   const sw = entry.switches?.[plugin.name];
   const found = foundIn(view, entry, plugin.name);
   const stopped = viewStopped(view);
+  const onlyIns = onlyInstructionsNow(entry, plugin);
   // Off while its click waits or runs, yet it keeps the focus (aria-disabled), so the keyboard stays on its row; a click is dropped.
   const busy = pluginBusy(entry.source, plugin.name), waits = busy ? { 'aria-disabled': 'true' } : {};
   if (found.length) {
+    if (onlyIns) return null;
     const label = stopped ?? addWords(plugin.name, found);
     return h('button.btn.outline.small.add-item', { type: 'button', id: id.replace(/^pswitch/, 'padd'), title: label, 'aria-label': label, disabled: !!stopped, ...waits,
       onclick: (event: Event) => { event.stopPropagation(); if (!busy) turnPlugin(entry, plugin.name, 'add'); } }, 'Add');
   }
+  const on = !!sw?.entry?.on;
+  const cant = stopped ?? (onlyIns && !on ? ONLY_INSTRUCTIONS : undefined);
   const words = switchWords(view, entry, plugin.name);
-  return toggle({ on: !!sw?.entry?.on, partial: switchPartial(view, entry, plugin.name), label: stopped ? `${words.slice(0, words.indexOf('.') + 1)} ${stopped}` : words, disabled: !!stopped, id, attrs: waits,
-    onchange: on => { if (!busy) turnPlugin(entry, plugin.name, on ? 'on' : 'off'); } });
+  return toggle({ on, partial: switchPartial(view, entry, plugin.name), label: cant ? `${words.slice(0, words.indexOf('.') + 1)} ${cant}` : words, disabled: !!cant, id, attrs: waits,
+    onchange: next => { if (!busy && !cant) turnPlugin(entry, plugin.name, next ? 'on' : 'off'); } });
 }
 
 /**
@@ -223,13 +247,13 @@ export function updateOps(view: PluginsView, entry: MarketplaceView, plugin: Plu
 }
 
 /** "Update in Claude Code and Codex" (or in 3 tools) for these ops; a click runs them at once. `row`: on a list row. */
-export function updateButton(ops: PluginOp[], id: string, { row = false } = {}) {
+export function updateButton(ops: PluginOp[], id: string, { row = false, disabled = false } = {}) {
   const tools = [...new Set(ops.map(op => op.tool))];
   const named = (action: PluginOp['action']) => andList(ops.filter(op => op.action === action).map(op => names[op.tool]));
   const title = [named('update') && `Updates it in ${named('update')} now. An update can’t be undone.`,
     named('update-items') && `Brings its items up to date from the plugin now, in ${named('update-items')}; History can undo each.`];
   // On a list row it is a link, so the row keeps its height, and a click on it doesn't open the plugin.
-  return button({ variant: row ? 'link' : 'outline', size: row ? 'micro' : 'small', icon: row ? undefined : 'refresh-cw', id, disabled: acting(),
+  return button({ variant: row ? 'link' : 'outline', size: row ? 'micro' : 'small', icon: row ? undefined : 'refresh-cw', id, disabled: disabled || acting(),
     label: `Update in ${tools.length > 2 ? `${tools.length} tools` : andList(tools.map(tool => names[tool]))}`, attrs: { title: title.filter(Boolean).join(' ') },
     onclick: (event: Event) => { if (row) event.stopPropagation(); void applyPluginOps(ops); } });
 }
