@@ -8,7 +8,7 @@ import { reloadAdvice } from '../src/reload.ts';
 import type { Outcome } from '../src/app.ts';
 import { icons } from '../src/icons.ts';
 import { pluginLink } from '../src/sourcelink.ts';
-import type { HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, ToolCopy } from '../src/types.ts';
+import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, ToolCopy } from '../src/types.ts';
 import { resetPageData } from '../src/pagedata.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
@@ -17,7 +17,16 @@ let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; rows:
 let drawnTree: FakeNode | undefined;
 let historyEvents: HistoryEvent[] = [];
 const undoCalls: unknown[][] = [];
+/** What main was asked to do: each skills pass's changes, and each whole plugin turned in a tool (`plugin what tool`). */
+const sentToMain = { skills: [] as Change[][], plugins: [] as string[] };
 const { dispatch } = installDom({
+  // Each change goes through in Claude Code, as main says it: removed there once kept out, written there otherwise.
+  applySkills: async (changes: Change[]) => {
+    sentToMain.skills.push(changes);
+    const results = changes.map(change => ({ item: change.key, harness: 'claude-cli', outcome: change.except.includes('claude-cli') ? 'removed' : 'written', message: '' }));
+    return { results, writes: results.length, reloads: [] };
+  },
+  turnPlugin: async (_source: string, plugin: string, what: string, tool: string) => { sentToMain.plugins.push(`${plugin} ${what} ${tool}`); return { done: [] }; },
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
   history: async () => ({ events: historyEvents }),
   // Every entry sent is taken back, as main's undoAdded does when none changed since; History then says each undone.
@@ -41,6 +50,7 @@ const { drawPage, forgetHistoryReads, oweHomeRead, pinnedRows, readHomeOnce, set
 const { runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
+const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
 const { selecting, startSelecting, stopSelecting } = await import('../src/selection.ts');
 const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
@@ -93,6 +103,8 @@ function installFiveToolFixture() {
     except: ['codex-cli'],
     copies: { 'claude-cli': makeCopy('alpha'), 'copilot-cli': makeCopy('alpha'), 'pi-cli': makeCopy('alpha') },
     anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    readBy: { 'claude-cli': ['opencode-cli'] },
     loads: { 'opencode-cli': { folder: 'alpha', name: 'alpha', skillFile: '/home/.claude/skills/alpha/SKILL.md', in: 'claude-cli', switchedOff: false } },
     plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli', 'copilot-cli', 'pi-cli'], ownCopy: [] },
   });
@@ -285,30 +297,104 @@ test('reloadLines folds from exactly 3 shown steps on every page band (including
   }
 });
 
-test('tool tab shows only this tool’s mark on ordinary and plugin rows and keeps global switch labels', () => {
+/** Lets the page's awaits run on to the next call to main. */
+const settled = async () => { for (let round = 0; round < 20; round++) await new Promise(done => setImmediate(done)); };
+/** No click in the page's list and no run open, as a test of clicks starts. */
+const noClicks = () => { drop(() => true); endRun(); };
+/** A switch's or Add's click, as a person makes it. */
+const press = (control: FakeNode | undefined) => { assert.ok(control, 'the control is drawn'); control.onclick!({ stopPropagation() {} }); };
+/** The words drawn in a row's switch place, and that place's switch if it holds one. */
+const switchPlace = (tree: FakeNode, key: string) => {
+  const cell = findAll(findAll(tree, el => el.attrs['data-key'] === key)[0], el => el.className.split(/\s+/).includes('ov-managed'))[0]!;
+  return { words: textOf(cell), title: findAll(cell, el => !!el.attrs.title)[0]?.attrs.title, toggle: findAll(cell, el => el.attrs.role === 'switch')[0] };
+};
+
+test('tool tab shows only this tool’s mark, and each row’s switch, a plugin’s row’s too, is named for this tool alone, with no Every tool head', () => {
   installFiveToolFixture();
   const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const alphaRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-alpha')[0]!;
   const pluginRow = findAll(tabTree, el => el.className.split(/\s+/).includes('ov-plugin-row'))[0]!;
   assert.deepEqual(findAll(alphaRow, el => el.className.split(/\s+/).includes('tool-mark')).map(el => el.dataset.tool), ['claude-cli']);
   assert.deepEqual(findAll(pluginRow, el => el.className.split(/\s+/).includes('tool-mark')).map(el => el.dataset.tool), ['claude-cli']);
-  assert.equal(findById(tabTree, 'switch-skills-alpha')!.attrs['aria-label'], 'alpha: on in 4 of 5 tools. Click to take it out of every tool; Central Knot keeps it.');
+  // OpenCode reads Claude Code's folder (readBy), so keeping alpha out of Claude Code says so before the click.
+  assert.equal(findById(tabTree, 'switch-skills-alpha')!.attrs['aria-label'],
+    'alpha in Claude Code: on. Click to keep it out of Claude Code: its copy there goes, and Central Knot keeps it. OpenCode reads it from there too.');
+  assert.equal(findById(tabTree, 'switch-skills-off-one')!.attrs['aria-label'], 'off-one in Claude Code: off. Click to turn it on in Claude Code only.');
   const pluginSwitch = findAll(pluginRow, el => el.attrs.role === 'switch')[0]!;
-  assert.match(pluginSwitch.attrs['aria-label'] ?? '', /every tool that can switch it/);
+  assert.equal(pluginSwitch.attrs['aria-label'], 'triage: on in Claude Code. Click to turn it off in Claude Code. In Claude Code, which has no switch for one skill of a plugin, it turns off everything kit brings there.');
+  assert.equal(findAll(tabTree, el => el.className.split(/\s+/).includes('ov-tab-head')).length, 0, 'a tool’s tab heads no switch column');
 });
 
-test('tool tab switch column head states Every tool with its info mark and Library omits it', () => {
+test('on OpenCode’s tab a skill it reads from Claude Code’s folder shows Another way in the switch’s place, also once it is on in Claude Code only', () => {
   installFiveToolFixture();
-  const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
-  const head = findAll(tabTree, el => el.className.split(/\s+/).includes('ov-tab-head'))[0];
-  assert.ok(head, 'tool tab renders its switch column head');
-  assert.ok(textOf(head).includes('Every tool'));
-  assert.ok(findById(head, 'tab-switch-info'), 'Every tool carries its (?) info mark');
-  assert.match(textOf(findById(head, 'tab-switch-info-card')), /every tool that can take it/i);
+  const shared = switchPlace(itemsTable('skills', 'opencode-cli') as unknown as FakeNode, 'skills-alpha');
+  assert.deepEqual([shared.words, shared.title, shared.toggle], ['Another way', 'OpenCode reads Claude Code’s skills folder.', undefined]);
+  // Turned on in Claude Code only (rowClicks.onOnly), OpenCode is kept out, yet it still reads Claude Code's copy: its word stands, not a switch.
+  const onlyHere = makeFact('beta', {
+    on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'], copies: { 'claude-cli': makeCopy('beta') },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' }, readsFrom: { 'opencode-cli': 'claude-cli' },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  app.home = makeFiveToolHome([onlyHere], { beta: makeItem('beta', true, ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli']) });
+  const kept = switchPlace(itemsTable('skills', 'opencode-cli') as unknown as FakeNode, 'skills-beta');
+  assert.deepEqual([kept.words, kept.toggle], ['Another way', undefined]);
+});
 
-  openKind('skills');
-  const libTree = libraryTable() as unknown as FakeNode;
-  assert.equal(findAll(libTree, el => el.className.split(/\s+/).includes('ov-tab-head')).length, 0);
+test('a tool that can’t take an item shows Can’t take it in the switch’s place on its own tab, its reason on hover', () => {
+  installFiveToolFixture();
+  const cant = makeFact('gamma', {
+    on: true, copies: { 'claude-cli': makeCopy('gamma') }, cannot: { 'pi-cli': 'Pi can’t store a skill with this name.' },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  app.home = makeFiveToolHome([cant], { gamma: makeItem('gamma', true) });
+  const place = switchPlace(itemsTable('skills', 'pi-cli') as unknown as FakeNode, 'skills-gamma');
+  assert.deepEqual([place.words, place.title, place.toggle], ['Can’t take it', 'Pi can’t store a skill with this name.', undefined]);
+});
+
+test('on Claude Code’s tab a row’s switch changes Claude Code alone: On keeps it out of Claude Code, Off turns it on there only, a plugin’s row turns only Claude Code’s copy', async () => {
+  installFiveToolFixture();
+  noClicks();
+  sentToMain.skills.length = 0; sentToMain.plugins.length = 0;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  drawnTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  press(findById(drawnTree, 'switch-skills-alpha'));
+  await settled();
+  press(findById(drawnTree, 'switch-skills-off-one'));
+  await settled();
+  const others: HarnessId[] = ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  assert.deepEqual(sentToMain.skills, [
+    [{ key: 'alpha', on: true, except: ['codex-cli', 'claude-cli'], seenOn: true }],
+    [{ key: 'off-one', on: true, except: others, seenOn: false }],
+  ]);
+  // The plugin's row: its copy in Claude Code turns (the whole plugin there: Claude Code has no switch for one skill), never Copilot CLI's.
+  press(findAll(findAll(drawnTree, el => el.className.split(/\s+/).includes('ov-plugin-row'))[0], el => el.attrs.role === 'switch')[0]);
+  await settled();
+  assert.deepEqual(sentToMain.plugins, ['kit keep-out claude-cli']);
+  drawnTree = undefined;
+});
+
+test('a run of clicks on Claude Code’s tab is one result naming Claude Code, and keeps saying what OpenCode, which reads Claude Code’s folder, has now', async () => {
+  const { library } = installFiveToolFixture();
+  const before = app.home!;
+  noClicks();
+  sentToMain.skills.length = 0;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  // As main leaves it after each click: alpha kept out of Claude Code, OpenCode given a copy of its own; then off-one on in Claude Code only.
+  const onlyClaude: HarnessId[] = ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const alphaOut = { except: ['codex-cli', 'claude-cli'] as HarnessId[], copies: { 'copilot-cli': makeCopy('alpha'), 'pi-cli': makeCopy('alpha'), 'opencode-cli': makeCopy('alpha') }, anotherWay: {}, readsFrom: {}, readBy: {}, loads: {} };
+  const homeAfter = (offOneOn: boolean) => makeFiveToolHome(before.skills.items.map(fact => (fact.key === 'alpha' ? { ...fact, ...alphaOut }
+    : fact.key === 'off-one' && offOneOn ? { ...fact, on: true, except: onlyClaude, copies: { 'claude-cli': makeCopy('off-one') } } : fact)),
+  { ...library, alpha: makeItem('alpha', true, ['codex-cli', 'claude-cli']), ...(offOneOn ? { 'off-one': makeItem('off-one', true, onlyClaude) } : {}) }, before.pluginItems);
+  const reads = [homeAfter(false), homeAfter(true)];
+  nextRefresh = async () => reads.shift() ?? homeAfter(true);
+  try {
+    drawnTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    press(findById(drawnTree, 'switch-skills-alpha'));
+    press(findById(drawnTree, 'switch-skills-off-one'));
+    await settled();
+    assert.equal(sentToMain.skills.length, 2);
+    assert.equal(app.outcome?.text, '1 skill is off in Claude Code: alpha; 1 skill is on in Claude Code: off-one. alpha: OpenCode has its own copy now.');
+  } finally { nextRefresh = undefined; drawnTree = undefined; }
 });
 
 test('tool tab places What the marks mean by the toolbar with one entry per visual look and keeps every tool in opened details', () => {

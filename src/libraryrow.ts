@@ -306,8 +306,31 @@ export function toolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool:
 export const switchDrawn = (row: LibraryRow, item: LibraryItem | undefined, tool: string) =>
   ({ at: toolSwitch(row, item, tool), is: harnessIs(row, item, tool), out: !!inLibrary(item)?.except.includes(tool as HarnessId) });
 export type SwitchDrawn = ReturnType<typeof switchDrawn>;
-/** A tool's own state in its word, where it stands in place of the switch (toolSwitch). */
-export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Its own copy' } as const;
+/** A tool's own state in its word, where it stands in place of the switch (toolSwitch; `cannot` on a tool's tab: tabToolSwitch). */
+export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Its own copy', cannot: 'Can’t take it' } as const;
+/**
+ * What stands in a row's switch place on one tool's own tab (matrix.ts tabSwitch): the tool switch, but where it would be a switch
+ * for a tool that reads another tool's copy (`another-way`), that word: kept out there (rowClicks.onOnly leaves OpenCode so while it
+ * reads Claude Code's copy), a switch would change nothing it loads.
+ */
+export function tabToolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool: string): ToolSwitch {
+  const at = toolSwitch(row, item, tool);
+  return at === 'switch' && harnessIs(row, item, tool) === 'another-way' ? 'another-way' : at;
+}
+/**
+ * What the tools reading `tool`'s skills folder (`readers`: its row's readBy as a click on its switch is worked out, matrix.ts
+ * tabFlip) have once that click is done, from `row` as the click left it: each reads the copy there, has its own now (the one sync
+ * writes once that copy goes, where it is still on), or has none. '' for no reader.
+ */
+export function readersNow(row: LibraryRow | undefined, tool: string, readers: readonly string[]): string {
+  if (!row) return '';
+  const reading = readers.filter(each => row.readsFrom?.[each as HarnessId] === tool);
+  const own = readers.filter(each => !reading.includes(each) && row.hashes?.[each] !== undefined);
+  const none = readers.filter(each => !reading.includes(each) && !own.includes(each));
+  const say = (list: readonly string[], one: string, many: string) => (list.length ? `${andList(list.map(toolName))} ${list.length === 1 ? one : many}.` : '');
+  return [say(reading, 'reads it from there too', 'read it from there too'), say(own, 'has its own copy now', 'have their own copies now'),
+    say(none, 'doesn’t have it now', 'don’t have it now')].filter(Boolean).join(' ');
+}
 
 /** What a tool's own switch for an On item does (`out`: kept out there now), as its tooltip says: in the opened row (matrix.ts) and on a plugin's page under Its items (pluginpage.ts itemSwitch). */
 export const inHarnessDoes = (where: string, out: boolean, copy: string) =>

@@ -601,6 +601,11 @@ export interface Click {
   undoSentence?: boolean;
   /** Single-item Off click: carryOut decides once whether its shortfall is already named on line 1 (`namesShortfall`). */
   offClick?: boolean;
+  /**
+   * What it did beside its own row's state, worked out from the home as it left it (what the tools reading the copy a tool's switch
+   * changed have now: matrix.ts tabSwitch): said after its sentence, and after its row's name in a run's one result.
+   */
+  beside?: () => string;
 }
 
 /** Each kind's own: how its changes are sent, and where its last result is kept. Its items are itemrow.ts kindSource's. */
@@ -660,6 +665,8 @@ export interface Done {
   undo?: Undoable;
   /** What its plugins' part brought with it (pluginswitch.ts alongWords), said in a run's result too. */
   along?: string;
+  /** What it did beside its own row's state (Click beside), said in a run's result too. */
+  beside?: string;
 }
 
 /**
@@ -699,14 +706,14 @@ async function carryOut(click: Click, page: Page): Promise<Done> {
   const namesShortfall = !!click.offClick && !refusal && (notClaimed.length > 0 || !!click.also?.length);
   const said = [typeof click.said === 'string' ? click.said : click.said(notClaimed, wrote, recorded, namesShortfall), ...settings].join(' ');
   const choose = differs ? ` ${copiesDiffer(click.items)}` : '';
-  const along = plugged && !switchProblems(plugged).length ? click.plugins?.said : undefined;
-  const text = done || !refusal ? [said, along].filter(Boolean).join(' ') + choose : refusal.message;
+  const along = plugged && !switchProblems(plugged).length ? click.plugins?.said : undefined, beside = done ? click.beside?.() || undefined : undefined;
+  const text = done || !refusal ? [said, beside, along].filter(Boolean).join(' ') + choose : refusal.message;
   const back = plugged?.back ?? [], turns = plugged?.turns ?? [];
   const undo = !click.undoing && done && ((made.length && allUndoable(recorded)) || back.length || turns.length) ? { kind: click.kind, made, back, ...(turns.length ? { turns } : {}) } : undefined;
   const warned = failed || !!plugged?.failed.length || !!plugged?.stopped;
   const own = click.changes.length ? reloadsFor(result.reloads, new Set(click.changes.map(change => change.key))) : result.reloads;
   const reloads = [...own, ...(plugged ? pluginReloads(plugged.done) : [])];
-  return { kept, did: done, reloads, refused: done || !refusal ? undefined : refusal.message, changed, undo, along, focus: click.focus?.(),
+  return { kept, did: done, reloads, refused: done || !refusal ? undefined : refusal.message, changed, undo, along, beside, focus: click.focus?.(),
     outcome: withReloads({ page, items: click.items, rows: click.rows, warn: warned || !!click.also?.length || !!refusal, ...(namesShortfall ? { namesShortfall: true } : {}), band: true, fade: click.undoing && !warned,
       text, reasons: [...(done && refusal ? [refusal.message] : []), ...switchReasons(plugged, click.also)], plugins: [...new Set([...back.map(op => op.plugin), ...turns.map(turn => turn.plugin)])], act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: () => void undoClick({ rows: changed, focus: click.focus, regroups: click.regroups, sentence: click.undoSentence }, [undo]) } }, reloads) };
 }
@@ -837,18 +844,19 @@ const stillSaid = (turns: ItemTurn[]) => turns.filter((turn, at) => turn.done &&
 const once = (turns: ItemTurn[]) => turns.filter((turn, at) => turns.findIndex(other => sameRow(other.row, turn.row)) === at);
 
 /**
- * A row's switch or Add on an item list (matrix.ts flip, pluginRowSwitch): its click joins the page's list and is carried out in
- * its turn, worked out then from the view as it is (`make`; none when nothing is left to change), so the page stays live
- * meanwhile. Its row is drawn in the state it asks for at once (clicklist.ts wantedOn). It joins the run on its table's place, or
- * starts one (clicklist.ts runAt); the run's clicks are said as one result (sayRun).
+ * A row's switch or Add on an item list (matrix.ts flip, tabSwitch, pluginRowSwitch): its click joins the page's list and is carried
+ * out in its turn, worked out then from the view as it is (`make`; none when nothing is left to change, or why it is refused, its
+ * row no longer as it was drawn), so the page stays live meanwhile. Its row is drawn in the state it asks for at once (clicklist.ts
+ * wantedOn). It joins the run on its table's place, or starts one (clicklist.ts runAt); the run's clicks are said as one result (sayRun).
  */
-export function queueClick(row: ItemTurn['row'], name: string, make: () => Click | undefined, isOn: ItemTurn['isOn']): void {
+export function queueClick(row: ItemTurn['row'], name: string, make: () => Click | string | undefined, isOn: ItemTurn['isOn']): void {
   const turn: ItemTurn = { state: 'waiting', row, name, page: state.page, isOn, run: runAt(placeNow()), work: async () => {
     const before = profilesBefore();
     turn.run.before ??= before;
     const click = make();
-    // Nothing left to change in its turn (the click before it took its whole plugin with it, say): as asked already.
-    if (!click) turn.done = { did: false, reloads: [], outcome: { page: turn.page, items: [name], rows: [row], text: `${name}: nothing left to change.` } };
+    // Refused in its turn: said as a problem. Nothing left to change (the click before it took its whole plugin with it, say): as asked already.
+    if (typeof click === 'string') turn.done = { did: false, reloads: [], refused: click, outcome: { page: turn.page, items: [name], rows: [row], warn: true, band: true, text: click } };
+    else if (!click) turn.done = { did: false, reloads: [], outcome: { page: turn.page, items: [name], rows: [row], text: `${name}: nothing left to change.` } };
     else turn.done = await carryOut(click, turn.page).catch((): Done => ({ did: false, reloads: [], refused: `${name}: ${couldNotFinish()}`, outcome: { page: turn.page, items: [name], rows: [row], warn: true, band: true, text: `${name}: ${couldNotFinish()}` } }));
     // If × ended the run while this click was running, the new run it moved to still compares with before this click ran.
     turn.run.before ??= before;
@@ -877,7 +885,8 @@ function sayRun(turn: ItemTurn) {
 
 /**
  * A run's clicks, said once: its rows by how they are now ("3 skills are off: a, b and c"; of several kinds, "3 items are off:
- * review (skill), review (agent) and github", words.ts rowNouns and rowNames; a row clicked twice once, by its kind and key, and
+ * review (skill), review (agent) and github", words.ts rowNouns and rowNames; on a tool's tab, its switches' rows by how they are in
+ * that tool, "2 skills are off in Claude Code: a and b"; a row clicked twice once, by its kind and key, and
  * one with nothing left to change counted as asked), how many clicks are still to go, and what came with each; what each could
  * not do as problem lines (one refused or failed whole: its own sentence and reasons); one Undo for the clicks that did
  * something, when each has one (undoClick: every History entry and plugin switch they made, newest first).
@@ -893,20 +902,24 @@ function runOutcome(turns: ItemTurn[]): Outcome {
   const rows = answered.filter(turn => !waits(turn)), waiting = answered.filter(waits);
   // A kind is named where a row of another kind in the run has the same name.
   const named = (turn: ItemTurn): NamedRow => ({ kind: turn.row.kind, key: turn.row.key, name: turn.name }), among = turns.map(named);
-  const through = rows.filter(turn => !left.some(other => sameRow(other.row, turn.row))), byState = (list: ItemTurn[]) => [false, true].map(on => list.filter(turn => (turn.isOn() ?? turn.row.on) === on));
+  const through = rows.filter(turn => !left.some(other => sameRow(other.row, turn.row)));
+  // The rows Off, then On, as each now is: a tool's switch's in that tool (`where`), apart from the others.
+  const byState = (list: ItemTurn[]) => [false, true].flatMap(on => [...groupBy(list.filter(turn => (turn.isOn() ?? turn.row.on) === on), turn => turn.row.tool ?? '')]
+    .map(([tool, group]) => ({ on, group, where: tool ? ` in ${toolName(tool)}` : '' })));
   // What stayed of every row the run left Off (gone through or not; a row waiting for a choice is neither), as the view after it
   // has it: the tools still reading them another way.
-  const stayed = stillRead(byState(once(each).filter(turn => !waits(turn)))[0]!.map(named), among);
-  const namedAs = (group: ItemTurn[], on: boolean) => `${plural(group.length, nouns.one, nouns.many)} ${group.length === 1 ? 'is' : 'are'} ${on ? 'on' : 'off'}: ${fewNames(rowNames(group.map(named), among))}`;
-  const said = byState(through.length ? through : rows).map((group, on) => (!group.length ? '' : through.length ? namedAs(group, !!on) : countedAs(group.length, once(each).length, on ? 'on' : 'off'))).filter(Boolean).join('; ');
+  const stayed = stillRead(byState(once(each).filter(turn => !waits(turn))).filter(({ on }) => !on).flatMap(({ group }) => group).map(named), among);
+  const namedAs = (group: ItemTurn[], on: boolean, where: string) => `${plural(group.length, nouns.one, nouns.many)} ${group.length === 1 ? 'is' : 'are'} ${on ? 'on' : 'off'}${where}: ${fewNames(rowNames(group.map(named), among))}`;
+  const said = byState(through.length ? through : rows).map(({ on, group, where }) => (through.length ? namedAs(group, on, where) : `${countedAs(group.length, once(each).length, on ? 'on' : 'off')}${where}`)).join('; ');
   const along = did.flatMap(turn => (turn.done!.along ? [`${rowNames([named(turn)], among)[0]}: ${turn.done!.along.replace(/^./, first => first.toLowerCase())}`] : []));
+  const beside = did.flatMap(turn => (turn.done!.beside ? [`${rowNames([named(turn)], among)[0]}: ${turn.done!.beside}`] : []));
   const undos = did.flatMap(turn => (turn.done!.undo ? [turn.done!.undo] : [])).reverse();
   const undo = did.length && undos.length === did.length ? () => void undoClick({ rows: did.map(named) }, undos) : undefined;
   const lead = left.length ? notAllThrough(rowNames(once(left).map(named), among), once(each).length) : '';
   // A click refused whole gives its refusal as a reason; a click that failed is said by its problem lines, never "Nothing changed".
   return withReloads({ page: turns[0]!.page, items: rowNames(among), rows: turns.map(turn => turn.row), band: true, warn: left.length > 0,
     reasons: each.flatMap((turn): Reason[] => [...(turn.done!.refused ? [turn.done!.refused] : []), ...turn.done!.outcome.reasons ?? []]),
-    text: [lead, `${said || 'Nothing changed'}${toGo ? `; ${toGo} to go` : ''}.`, ...along, ...stayed, waiting.length ? copiesDiffer(rowNames(waiting.map(named), among)) : ''].filter(Boolean).join(' '),
+    text: [lead, `${said || 'Nothing changed'}${toGo ? `; ${toGo} to go` : ''}.`, ...beside, ...along, ...stayed, waiting.length ? copiesDiffer(rowNames(waiting.map(named), among)) : ''].filter(Boolean).join(' '),
     act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything these clicks did', run: undo } }, ended.flatMap(turn => turn.done!.reloads));
 }
 

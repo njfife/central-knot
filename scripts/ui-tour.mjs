@@ -2337,7 +2337,11 @@ if (wanted('harnesses')) {
   if (await a.has('[id^="harness-claude-cli-differ-"]')) { await a.click('[id^="harness-claude-cli-differ-"]'); await shot(a, 'claude-differ-link', 'Clicked "1 skill with different copies" on the Claude Code card: its page, showing only those.'); await a.run(`[...document.querySelectorAll('.chip')].find(chip => chip.textContent.trim() === 'All')?.click()`); await a.settle(); await a.click('#harness-back'); }
   await a.click('#harness-claude-cli'); await shot(a, 'claude-skills', 'Clicked the Claude Code heading: its page, on the Skills tab. Its column comes first; skills only other tools have are under "Not in Claude Code".');
   await sizes('claude-skills', 'Claude Code’s Skills tab.');
-  if (await a.has(`#${rowPart('add', 'skills', 'standup')}, #${rowPart('switch', 'skills', 'standup')}:not([aria-checked="true"])`)) { await turnOnRow('skills', 'standup'); await shot(a, 'claude-switched', 'Turned standup on from Claude Code’s page: it is copied to every tool at once.'); }
+  if (await a.has(`#${rowPart('add', 'skills', 'standup')}, #${rowPart('switch', 'skills', 'standup')}:not([aria-checked="true"])`)) {
+    const added = await a.has(`#${rowPart('add', 'skills', 'standup')}`);
+    await turnOnRow('skills', 'standup');
+    await shot(a, 'claude-switched', added ? 'Clicked standup’s Add on Claude Code’s page: it is copied to every tool at once.' : 'Turned standup on with its switch on Claude Code’s page: it is on in Claude Code only.');
+  }
   await a.click(`#${rowPart('open', 'skills', 'release-notes')}`); await shot(a, 'claude-details', 'Opened release-notes’ details from its row.');
   await a.click('#harness-tab-mcp'); await shot(a, 'claude-mcp', 'Clicked the "MCP servers" tab.');
   await a.click('#harness-tab-agents'); await shot(a, 'claude-agents', 'Clicked the "Agents" tab.');
@@ -2361,7 +2365,8 @@ if (wanted('harnesses')) {
   await a.click('#harness-tab-plugins'); await waitFor(a, `!/Reading/.test(document.querySelector('#harness-body')?.textContent ?? '')`); await shot(a, 'claude-plugins', 'Clicked the "Plugins" tab: plugins installed in Claude Code, each opening its page on Plugin marketplaces.');
   await a.click('#harness-tab-about'); await shot(a, 'claude-about', 'Clicked the "About" tab: how it was found and where its files are.');
   await sizes('claude-about', 'The About tab.');
-  await a.click('#harness-switch-copilot-cli'); await a.click('#harness-tab-skills'); await shot(a, 'copilot-skills', 'Clicked Copilot CLI in the switcher at the top right, then the Skills tab.');
+  await a.run(`(picker => { picker.value = 'copilot-cli'; picker.dispatchEvent(new Event('change', { bubbles: true })); })(document.getElementById('harness-picker'))`); await a.settle();
+  await a.click('#harness-tab-skills'); await shot(a, 'copilot-skills', 'Picked Copilot CLI in the header’s breadcrumb, then the Skills tab.');
   await a.theme('light'); await shot(a, 'copilot-skills-light', 'The same, light appearance.'); await a.theme('dark');
   // A mouse click (detail 1), as a person makes it; a scripted click() reads as the keyboard.
   await a.run(`document.querySelector('#harness-back').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))`); await a.settle(); await shot(a, 'back', 'Clicked "Harnesses" in the header’s breadcrumb with the mouse.');
