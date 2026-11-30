@@ -1319,6 +1319,16 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
     await newer;
     await new Promise(resolve => setTimeout(resolve, 25));
     assert.equal(appliedSkills.length, appliesBefore, 'superseded reread on live On/inHarness route performs 0 applies');
+    // Cross-home reread (both look() and plugins() return home B with identical marketplace/item/ownership) refuses with 0 applies!
+    const homeAOn = state.home;
+    const prevLookOn = api.look;
+    api.look = async () => ({ ...homeAOn!, home: '/tmp/home-b', readId: 91 });
+    api.plugins = async () => ({ ...nbView, home: '/tmp/home-b' });
+    copNb.click();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(appliedSkills.length, appliesBefore, 'cross-home reread on live On/inHarness route performs 0 applies');
+    api.look = prevLookOn;
+    state.home = homeAOn;
     // Confirmed successful reread allows the not-brought owned On click through!
     api.plugins = async () => nbView;
     copNb.click();
@@ -1326,7 +1336,7 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
     assert.equal(appliedSkills.length, appliesBefore + 1, 'confirmed reread on not-brought owned On row succeeds');
     assert.equal((appliedSkills.at(-1)![0] as { except: HarnessId[] }[])[0]!.except.includes('copilot-cli'), true);
 
-    // 5b. Confirmed reread gate on globally-Off onOnly route (rejected, null, and superseded -> 0 applies).
+    // 5b. Confirmed reread gate on globally-Off onOnly route (rejected, null, superseded, and cross-home -> 0 applies).
     state.home = {
       ...baseHome(nativeOnly),
       readId: 7,
@@ -1356,6 +1366,15 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
     await newerOff;
     await new Promise(resolve => setTimeout(resolve, 25));
     assert.equal(appliedSkills.length, appliesOffBefore, 'superseded reread on globally-Off onOnly route performs 0 applies');
+    const homeAOff = state.home;
+    const prevLookOff = api.look;
+    api.look = async () => ({ ...homeAOff!, home: '/tmp/home-b', readId: 92 });
+    api.plugins = async () => ({ ...nativeOwnedView, home: '/tmp/home-b' });
+    copOff.click();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(appliedSkills.length, appliesOffBefore, 'cross-home reread on globally-Off onOnly route performs 0 applies');
+    api.look = prevLookOff;
+    state.home = homeAOff;
 
     // 5c. Pending replacement detail (`market.previous` holds stale offer while `market.details` is reading):
     // preview stays shown, no fresh unowned placement button is enabled (clicking runs 0 turns), verified owned switch stays enabled!
@@ -1434,6 +1453,16 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
     };
     api.history = async () => ({ events: [{ id: 'evt-clash-1', at: '2026-11-30T00:00:00Z', kind: 'on', item: 'release-notes', key: 'release-notes', only: 'copilot-cli', losers: [{ tool: 'copilot-cli', hash: 'own-h' }], tookFrom: [{ tool: 'copilot-cli', hash: 'own-h' }] }] });
     api.restore = async (...args: unknown[]) => { restored.push(args); return { results: [{ harness: 'copilot-cli', item: 'release-notes', outcome: 'written', message: 'Restored.' }], notices: [], made: ['evt-undo-1'], harnessWrites: 1, reloads: [] }; };
+    // Cross-home reread on Use the plugin’s clash button refuses with 0 applies!
+    const homeAClash = state.home;
+    const prevLookClash = api.look;
+    api.look = async () => ({ ...homeAClash!, home: '/tmp/home-b', readId: 93 });
+    api.plugins = async () => ({ ...clashView, home: '/tmp/home-b' });
+    useBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(appliedSkills.length, clashAppliesBefore, 'cross-home reread on owned native Use the plugin’s clash performs 0 applies');
+    api.look = prevLookClash;
+    state.home = homeAClash;
     api.plugins = async () => clashView;
     useBtn.click();
     await new Promise(resolve => setTimeout(resolve, 25));

@@ -904,6 +904,7 @@ test('Pre-open Parts count derives exact total from local parseCatalog (instruct
   const { dirname, join } = await import('node:path');
   const { tmpdir } = await import('node:os');
   const { parseCatalog } = await import('../src/plugins.ts');
+  const { pluginDetail } = await import('../src/catalogdetail.ts');
   const root = await mkdtemp(join(tmpdir(), 'ck-parts-count-'));
   const put = async (rel: string, content: string) => { const full = join(root, rel); await mkdir(dirname(full), { recursive: true }); await writeFile(full, content); };
   try {
@@ -950,10 +951,28 @@ test('Pre-open Parts count derives exact total from local parseCatalog (instruct
     assert.equal(textOf(findById(page(), 'pparts-0-style-notes')), '1 part');
     assert.equal(findById(page(), 'pparts-0-style-notes')?.attrs.title, 'Show 1 part');
     assert.equal(textOf(findById(page(), 'pparts-0-broken-hooks')), 'Parts');
-    assert.equal(textOf(findById(page(), 'pparts-0-partial-unread')), 'Parts', 'readable skill + unreadable hooks stays unnumbered Parts, never 1 part');
+    assert.equal(textOf(findById(page(), 'pparts-0-partial-unread')), 'Parts', 'readable skill + unreadable hooks stays unnumbered Parts pre-open, never 1 part');
     assert.equal(textOf(findById(page(), 'pparts-0-remote-kit')), 'Parts');
+
+    // Opening and closing the mixed partial-unread disclosure loads real detail (1 readable skill + hooksUnread) and keeps the label unnumbered "Parts".
+    api.pluginDetail = async (_source: unknown, name: unknown) => pluginDetail(join(root, 'plugins', name as string), byName(name as string).entry ?? {}, root);
+    findById(page(), 'pparts-0-partial-unread')!.click();
+    for (let i = 0; i < 40 && market.details.get(`${root}\u0000partial-unread`)?.reading !== false; i++) await flush();
+    const openBtn = findById(page(), 'pparts-0-partial-unread')!;
+    assert.equal(openBtn.attrs['aria-expanded'], 'true');
+    assert.equal(textOf(openBtn), 'Parts', 'readable skill + unreadable hooks stays unnumbered Parts while open after detail loads');
+    assert.match(openBtn.attrs.title ?? '', /couldn’t be read/, 'partial-unread button tooltip notes unreadable hooks');
+    assert.match(textOf(findById(page(), 'pparts-panel-0-partial-unread')), /lint/, 'expanded partial-unread row still shows its readable skill');
+    assert.match(textOf(findById(page(), 'pparts-panel-0-partial-unread')), /Couldn’t read .*hooks\/hooks\.json/);
+    openBtn.click();
+    await flush();
+    const closedBtn = findById(page(), 'pparts-0-partial-unread')!;
+    assert.equal(closedBtn.attrs['aria-expanded'], 'false');
+    assert.equal(findById(page(), 'pparts-panel-0-partial-unread'), undefined);
+    assert.equal(textOf(closedBtn), 'Parts', 'readable skill + unreadable hooks stays unnumbered Parts after closing with detail cached');
   } finally {
     setRenderer(() => {});
+    delete api.pluginDetail;
     await rm(root, { recursive: true, force: true });
   }
 });

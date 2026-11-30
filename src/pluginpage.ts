@@ -217,11 +217,11 @@ function nativeWholeBlock(view: PluginsView, entry: MarketplaceView, plugin: str
   return owed.has === 'whole' ? `${names[tool]} already has ${plugin} installed.` : undefined;
 }
 
-/** Confirmed fresh Plugins view and marketplace entry for the open home; undefined on failed, null, superseded, or cross-home reads. */
-async function freshPluginsEntry(source: string) {
+/** Confirmed fresh Plugins view and marketplace entry for `drawnHome` (the home that drew the control) and the open home; undefined on failed, null, superseded, or cross-home reads. */
+async function freshPluginsEntry(source: string, drawnHome: string) {
   const read = await readPlugins(false, app.home?.readId);
-  const view = market.view;
-  if (read !== 'ready' || !view || (app.home?.home && view.home !== app.home.home)) return undefined;
+  const view = market.view, openHome = app.home?.home;
+  if (read !== 'ready' || !view || !drawnHome || openHome !== drawnHome || view.home !== drawnHome) return undefined;
   const entry = view.marketplaces.find(each => each.source === source);
   return entry ? { view, entry } : undefined;
 }
@@ -260,12 +260,12 @@ const restoreFallback = (switchId?: string, fallbackId?: string) => {
 
 /**
  * What a click on an item's switch or Use the plugin's (both matrix.ts flipInHarness) must find still so once the plugins are read
- * again: confirmed successful Plugins read for the open home, plus the item linked and On with its switch (or verified own-copy clash)
- * in that tool. Restores focus to `fallbackId` if the switch disappeared on refusal.
+ * again: confirmed successful Plugins read for the home that drew the control, plus the item linked and On with its switch (or verified
+ * own-copy clash) in that tool. Restores focus to `fallbackId` if the switch disappeared on refusal.
  */
-async function stillLinked(entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLine, 'kind' | 'key'>, tool: HarnessId,
+async function stillLinked(drawnHome: string, entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLine, 'kind' | 'key'>, tool: HarnessId,
   { clash = false, switchId, fallbackId }: { clash?: boolean; switchId?: string; fallbackId?: string } = {}) {
-  const fresh = await freshPluginsEntry(entry.source);
+  const fresh = await freshPluginsEntry(entry.source, drawnHome);
   let ok = false;
   if (fresh) {
     if (takesPlugins(tool)) {
@@ -447,6 +447,7 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
  * as the switch says (waits for sync, deleted by hand, unseen), a mark beside it and its label give the Library row's line (libraryrow.ts harnessLine). */
 function itemSwitch(view: PluginsView, entry: MarketplaceView, plugin: string, line: PluginItemLine, tool: HarnessId, marketIndex: number, fallbackId?: string) {
   const where = names[tool], kind = pageOfPart[line.kind], now = linkedOn(entry, plugin, line), drawn = now && switchDrawn(now.row, now.item, tool);
+  const drawnHome = app.home?.home === view.home ? view.home : '';
   const on = drawn ? !drawn.out : !line.except?.includes(tool);
   const more = now && drawn && !['current', 'kept-out', 'none'].includes(drawn.is) ? libraryPages[kind].say.harnessLine(now.row, now.item, tool, where) : '';
   const label = `${line.name} in ${where}: ${on ? 'on' : 'off'}. ${more ? `${more} ` : ''}${inHarnessDoes(where, !on, libraryPages[kind].words.copy, true)}`;
@@ -454,7 +455,7 @@ function itemSwitch(view: PluginsView, entry: MarketplaceView, plugin: string, l
   const flipHere = now && drawn && !cantChange(view, kind) ? { kind, changes: [rowClicks.inHarness(now.row, now.item, tool, !drawn.out)] } : undefined;
   return h('span.skill-switch', { 'data-state': on ? 'on' : 'off', 'data-tool': tool, 'data-tool-label': where, title: more || undefined },
     switchToggle({ on, label, disabled: cantChange(view, kind) || !drawn, id, attrs: flipHere ? endsOnHover(label, () => [flipHere]) : undefined,
-      onchange: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(entry, plugin, line, tool, { switchId: id, fallbackId }) }) }),
+      onchange: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(drawnHome, entry, plugin, line, tool, { switchId: id, fallbackId }) }) }),
     more ? icon('circle-alert', 13, 'skill-switch-lock') : null);
 }
 
@@ -478,11 +479,12 @@ function cellWhy(line: PluginItemLine, tool: HarnessId, cell: Exclude<ToolSwitch
 /** His own copy in a tool, said once, on its item's row: Use the plugin's (matrix.ts flipInHarness while that clash stands: stillLinked), with History's sentence. */
 function useOverOwnCopy(view: PluginsView, entry: MarketplaceView, plugin: string, line: PluginItemLine, tool: HarnessId, marketIndex: number, fallbackId?: string) {
   const kind = pageOfPart[line.kind], where = names[tool], now = linkedOn(entry, plugin, line), drawn = now && switchDrawn(now.row, now.item, tool);
+  const drawnHome = app.home?.home === view.home ? view.home : '';
   const id = `pclash-${marketIndex}-${plugin}-${tool}-${line.kind}-${line.key}`;
   const title = `${where} has its own copy of ${line.name}. Puts the plugin’s in its place there; ${where}’s copy is kept as a version, and Undo puts it back.`;
   return h('span.skill-switch', { 'data-tool': tool, 'data-tool-label': where }, button({ variant: 'link', size: 'micro', label: 'Use the plugin’s', id, disabled: cantChange(view, kind) || !drawn,
     attrs: { title, 'aria-label': `Use the plugin’s ${line.name} in ${where}` },
-    onclick: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(entry, plugin, line, tool, { clash: true, switchId: id, fallbackId }), said: historySaid(kind, line.key, line.name, tool) }) }));
+    onclick: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(drawnHome, entry, plugin, line, tool, { clash: true, switchId: id, fallbackId }), said: historySaid(kind, line.key, line.name, tool) }) }));
 }
 
 /** Reason a globally-Off owned standalone native row cannot silently re-enable (unseen/unread, another way, or local own copy). */
@@ -498,12 +500,12 @@ function aloneOffBlock(row: ItemRow, item: LibraryItem, tool: HarnessId, kind: I
   return undefined;
 }
 
-/** Globally-Off owned standalone native item: re-verifies ownership, absent whole install, Off state and eligibility after a confirmed fresh read, then applies Library `rowClicks.onOnly`. */
-function turnAloneOn(entry: MarketplaceView, plugin: string, line: PluginItemLine, tool: HarnessId, switchId: string, fallbackId: string) {
+/** Globally-Off owned standalone native item: re-verifies drawn home, ownership, absent whole install, Off state and eligibility after a confirmed fresh read, then applies Library `rowClicks.onOnly`. */
+function turnAloneOn(drawnHome: string, entry: MarketplaceView, plugin: string, line: PluginItemLine, tool: HarnessId, switchId: string, fallbackId: string) {
   const kind = pageOfPart[line.kind];
   void applyClick(async () => {
     setHome(await window.centralKnot.look());
-    const fresh = await freshPluginsEntry(entry.source);
+    const fresh = await freshPluginsEntry(entry.source, drawnHome);
     const owned = fresh && ownedStandalone(fresh.view, fresh.entry, plugin, line, tool);
     const ok = !!owned && !owned.item.on && !!app.home?.[kind].tools.includes(tool)
       && owned.cell === 'switch' && !aloneOffBlock(owned.row, owned.item, tool, line.kind, line.name);
@@ -535,13 +537,14 @@ function ownedNativeCell(ctx: PageCtx, line: PluginItemLine, tool: HarnessId, fa
   if (owned.cell !== 'switch') return cellWhy(line, tool, owned.cell, owned.cell === 'another-way' ? owned.row : undefined);
   const blocked = aloneOffBlock(owned.row, owned.item, tool, line.kind, line.name);
   if (blocked) return h('span.skill-switch.item-cell-why', { title: blocked.why, 'aria-label': blocked.why, 'data-cell': blocked.cell, 'data-tool': tool, 'data-tool-label': where }, blocked.word);
+  const drawnHome = app.home?.home === view.home ? view.home : '';
   const id = `pitem-${marketIndex}-${plugin.name}-${tool}-${line.kind}-${line.key}`;
   const offReason = cantChange(view, pageKind), disabled = !!offReason || pluginBusy(entry.source, plugin.name);
   const onHere = !disabled ? { kind: pageKind, changes: [rowClicks.onOnly(owned.row, owned.item, tool)] } : undefined;
   const label = `${line.name} in ${where}: off. ${typeof offReason === 'string' ? offReason : `Click to turn it on in ${where} only.`}`;
   return h('span.skill-switch', { 'data-state': 'off', 'data-tool': tool, 'data-tool-label': where },
     switchToggle({ on: false, label, disabled, id, attrs: onHere ? endsOnHover(label, () => [onHere]) : undefined,
-      onchange: () => { if (!disabled) turnAloneOn(entry, plugin.name, line, tool, id, fallbackId); } }));
+      onchange: () => { if (!disabled) turnAloneOn(drawnHome, entry, plugin.name, line, tool, id, fallbackId); } }));
 }
 
 /** One standalone tool cell on a unified part row (item-only tools, plus uninstalled Claude/Copilot/Codex skills and Codex agents): live Library route first where owned, else 1-click placement or quiet refusal state. */

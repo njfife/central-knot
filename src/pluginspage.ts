@@ -128,10 +128,10 @@ function partsDisclosure(
   if (left && !hasInstalled) return null;
   if (detail && parsed) {
     const unreadHooks = detail.hooksUnread ?? [];
-    if (parsed.count) return { label: plural(parsed.count, 'part'), title: parsed.summary };
-    if (detail.problem || unreadHooks.length) {
-      return { label: 'Parts', title: detail.problem || `${andList(unreadHooks)} couldn’t be read` };
+    if (detail.problem || unreadHooks.length || plugin.partsIncomplete) {
+      return { label: 'Parts', title: detail.problem || parsed.summary || (unreadHooks.length ? `${andList(unreadHooks)} couldn’t be read` : 'Show parts') };
     }
+    if (parsed.count) return { label: plural(parsed.count, 'part'), title: parsed.summary };
     // Only a current completed read may suppress disclosure as confirmed-empty; a stale previous read falls through.
     if (currentRead) return null;
   }
