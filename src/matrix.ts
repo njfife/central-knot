@@ -1487,7 +1487,7 @@ export function listResult(): HTMLElement[] {
   // With no problem line, Show all follows the sentence, for one the header cuts or whose reload sentences live under Show all.
   if (done && !lines.length) done.querySelector('.band-text')!.after(wholeToggle(state.outcome, 0, hasAdvice));
   const chips = !whole && advice ? reloadChips(advice, of) : null;
-  const profile = profileSpan(done && !whole ? state.outcome?.profileLine : undefined);
+  const profile = profileSpan(done && !whole ? state.outcome?.profileLine : undefined, 'profile-changed-info', state.outcome?.profileInferred);
   const warned = !!(done && state.outcome?.warn);
   const problem = lines.length ? h(`div.band${chips || profile ? '.result-row2' : ''}`, { role: 'status' }, profile, warned ? null : icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of, hasAdvice), chips, done ? null : closeButton(close, { id: 'problems-dismiss' })) : null;
   const row2 = whole && advice ? reloadLines(advice, 'whole') : problem ? null : profile ? h('div.result-row2.result-profile-row', {}, profile, chips) : chips;
@@ -1500,11 +1500,13 @@ export function listResult(): HTMLElement[] {
  * promised only while the home on screen can switch to it (profileplan.ts profileNowIn `canSwitchBack`), or " stopped being the
  * profile in use." `id`: the (?)'s, one per place a result is drawn.
  */
-export function profileSpan(line: string | undefined, id = 'profile-changed-info'): HTMLElement | null {
+export function profileSpan(line: string | undefined, id = 'profile-changed-info', inferred?: boolean): HTMLElement | null {
   if (!line) return null;
   const changed = line.endsWith(CHANGED), at = changed ? line.length - CHANGED.length : line.lastIndexOf(' stopped being the '), name = line.slice(0, at);
   const now = changed && state.home ? profileNowIn(state.home) : undefined;
-  const card = changed ? infoMark(id, 'the profile', changedCard(name, now?.changed?.name === name && !!now.canSwitchBack)) : null;
+  const same = now?.changed?.name === name;
+  const wasInferred = inferred ?? (same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name)));
+  const card = changed ? infoMark(id, 'the profile', changedCard(name, same && !!now.canSwitchBack, wasInferred, same)) : null;
   // The span's own title names the line where its name is cut; the (?) says the rest.
   card?.setAttribute('title', '');
   return h('span.band-profile', { title: line }, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, line.slice(at)), card);

@@ -63,7 +63,7 @@ import { byHand, observe, passStarts, seenBefore, seenIn, type ToolsSeen } from 
 import { homePass, passTells, syncOnceReport, takenInReloads, type HomePass } from './homepass.ts';
 import { waysFrom } from './reload.ts';
 import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch, type PluginSide } from './profiles.ts';
-import { homeItems, inUse, nameNow, pluginLive, profileNow, switchable, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
+import { homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
 import type { ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
@@ -129,8 +129,10 @@ let current: { mode: HomeMode; home: string; label: string; canonical: string } 
 /** Whether the open home can be written; read with each view, so the menus can say "preview only" like the window. */
 let homeWritable = true;
 let lastManagedCount = 0;
-/** The open home's profiles as last read, for the menu bar's Profile menu. */
+/** The open home's profiles as last read, with the one in use before (ProfilesView `inferred`), for the menu bar's Profile menu. */
 let lastProfiles: ProfilesView = { profiles: [] };
+/** The home those were read in (followProfiles): another home's starts with nothing remembered. */
+let lastHome: string | undefined;
 /** The library's live items as last read (profileplan.ts LiveItem): which profile is in use is worked out from them. */
 let lastItems: LiveItem[] = [];
 /** The plugins' items as the last view read them (profileplan.ts pluginLive), the page's own read: which profile is in use is worked out from them too. */
@@ -781,7 +783,8 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
     made.otherBuilds = others;
     if (outside) made.runsOutside = outside;
   }
-  followProfiles(made.profiles, homeItems(made), pluginLive(made));
+  const plugins = pluginLive(made);
+  made.profiles = followProfiles(made.profiles, homeItems(made, plugins), plugins);
   // Only once the view is built is anything kept about this home, so a switch that fails leaves nothing behind.
   handoff = { id: readId, home: current!.home, snapshots };
   // Word search's index follows the view, gathered from it and built beside the queue: the view never waits for it.
@@ -1034,13 +1037,21 @@ function lookAgainSoon(passed: BackgroundPass) {
   if (settling(passed)) { clearTimeout(followUp); followUp = setTimeout(queueBackgroundPass, AFTER_SETTLE_MS); }
 }
 
-/** The menus follow the open home's profiles, the library's items and the plugins' items, which say which profile is in use. */
-function followProfiles(profiles: ProfilesView, items = lastItems, plugins = lastPlugins) {
-  if (JSON.stringify([profiles, items, plugins]) === JSON.stringify([lastProfiles, lastItems, lastPlugins])) return;
-  lastProfiles = profiles;
+/**
+ * The menus follow the open home's profiles, the library's items and the plugins' items, which say which profile is in use; the
+ * profiles are given back with the one in use before, worked out against the last observation of the same home (profileplan.ts
+ * inferredNow), which every view and save main.ts gives carries.
+ */
+function followProfiles(profiles: ProfilesView, items = lastItems, plugins = lastPlugins): ProfilesView {
+  const { inferred: _given, ...read } = profiles, before = lastHome === current?.home ? { view: lastProfiles, live: lastItems, plugins: lastPlugins } : undefined;
+  const inferred = inferredNow(before, { view: read, live: items, plugins }), view: ProfilesView = inferred ? { ...read, inferred } : read;
+  lastHome = current?.home;
+  if (JSON.stringify([view, items, plugins]) === JSON.stringify([lastProfiles, lastItems, lastPlugins])) return view;
+  lastProfiles = view;
   lastItems = items;
   lastPlugins = plugins;
   refreshTray();
+  return view;
 }
 
 /** The home in `tools` as profiles read it (profileplan.ts PluginHome), read now as a view reads it. */
@@ -1071,9 +1082,7 @@ async function refreshMenus(tools: HarnessId[]) {
 
 /** After a profile is made, changed or deleted (Central Knot's own file only, no tool changes): the profiles for the page, and the menus. */
 async function profilesSaved(): Promise<ProfilesView> {
-  const profiles = await profilesWithLast(context());
-  followProfiles(profiles);
-  return profiles;
+  return followProfiles(await profilesWithLast(context()));
 }
 
 /**
@@ -1230,7 +1239,7 @@ async function selectHome(mode: HomeMode, remembered?: string): Promise<HomeView
     next = { mode, home, label: 'Practice copy', canonical: await canonicalHome(home) };
   }
   // A switch that fails changes nothing: the home on screen stays the home open here, with its hand-off and watchers.
-  const previous = { current, handoff, lastPresent, lastSeen };
+  const previous = { current, handoff, lastPresent, lastSeen, lastProfiles, lastItems, lastPlugins, lastHome, homeWritable, lastManagedCount };
   current = next;
   // A sign-in or Copilot check started in the home before is stopped (mcpsigninrun.ts startSignin, checkSignin).
   stopSignin();
@@ -1248,7 +1257,7 @@ async function selectHome(mode: HomeMode, remembered?: string): Promise<HomeView
     void startWatching();
     lookAgainSoon(passes[passes.length - 1]);
     return shown;
-  } catch (error) { ({ current, handoff, lastPresent, lastSeen } = previous); throw error; }
+  } catch (error) { ({ current, handoff, lastPresent, lastSeen, lastProfiles, lastItems, lastPlugins, lastHome, homeWritable, lastManagedCount } = previous); refreshTray(); throw error; }
 }
 
 /**

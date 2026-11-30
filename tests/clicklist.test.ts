@@ -2812,6 +2812,32 @@ test('History Undo that ends Everyday, the profile last switched to, says Everyd
   assert.equal(app.outcome?.profileLine, 'Everyday · changed');
 });
 
+test('An inferred Everyday · changed result card keeps inferred provenance after a background refresh returns Everyday to an exact match while dropping the live switch promise', async t => {
+  const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'], switchesPluginItems: true };
+  historyRestoreWorld(t, HISTORY_STANDUP_OFF, { beforeOn: { notes: true, standup: false }, afterOn: { notes: true, standup: true }, profiles: [everyday], reply: STANDUP_WRITTEN });
+  const exactBefore = structuredClone(app.home!);
+  exactBefore.profiles = { profiles: [everyday], plugins: [], inferred: 'p-1' };
+  const driftedAfter = structuredClone(exactBefore);
+  driftedAfter.skills.library.standup!.on = true;
+  app.home = exactBefore;
+  app.page = 'library';
+  t.mock.method(api, 'refresh', async () => driftedAfter);
+  await restoreEvent('off-1');
+  assert.deepEqual([app.outcome?.profileLine, app.outcome?.profileInferred], ['Everyday · changed', true]);
+  const cardNow = () => {
+    const bands = listResult();
+    return textOf(bands.map(node => findById(node, 'profile-changed-info-card')).find(Boolean));
+  };
+  assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
+  // A background refresh brings the home back to matching Everyday: `now.changed` is gone, so the switch promise drops,
+  // and the card uses past tense (inferred) instead of claiming what is on now still differs or that it was "the profile you last switched to".
+  app.home = exactBefore;
+  assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
+  // Even without stored `profileInferred` (e.g. plugin result card), profileSpan stays in past tense and never claims "the profile you last switched to" when `profiles.last` does not name it.
+  app.outcome = { ...app.outcome!, profileInferred: undefined };
+  assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
+});
+
 test('History Undo that ends Everyday, the one last switched to, while Focus comes into use says it stopped being in use, as before', async t => {
   const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'] };
   const focus = { id: 'p-2', name: 'Focus', items: ['skill:notes', 'skill:standup'] };

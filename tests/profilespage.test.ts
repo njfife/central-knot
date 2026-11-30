@@ -12,13 +12,18 @@ let rendered: FakeNode | undefined;
 let onNavigate: ((page: string) => void) | undefined;
 let savedProfiles: unknown[] = [];
 let saveProblem: string | undefined;
+let saveReply: ((edit: unknown) => Record<string, unknown>) | undefined;
 let switchStopped: string | undefined;
 let nextHome: HomeView | null = null;
 let pluginsCalls = 0;
 let turnPluginCalls: unknown[][] = [];
 const { announcement, dispatch } = installDom({
   onNavigate: (fn: (page: string) => void) => { onNavigate = fn; },
-  saveProfile: async (edit: unknown) => { savedProfiles.push(edit); return saveProblem ? { problem: saveProblem } : { profiles: app.home?.profiles }; },
+  saveProfile: async (edit: unknown) => {
+    savedProfiles.push(edit);
+    if (saveReply) return saveReply(edit);
+    return saveProblem ? { problem: saveProblem } : { id: (edit as { id?: string })?.id, profiles: app.home?.profiles };
+  },
   switchProfile: async () => (switchStopped ? { stopped: switchStopped } : {}),
   selectHome: async () => nextHome,
   plugins: async () => { pluginsCalls++; return null; },
@@ -752,7 +757,7 @@ test('Status bar menu way-past row is lazy when closed, uses distinct IDs for Op
   } finally { setRenderer(() => {}); resetMarket(); }
 });
 
-test('W10: Profiles Changes view blanks the empty Switching column header even with qualified state cells, keeping All items Switching intact', async () => {
+test('Profiles Changes view has no head row (so no Switching column header) even with qualified state cells, keeping All items Switching intact', async () => {
   const { profileState, setRenderer } = await import('../src/app.ts');
   setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
   try {
@@ -779,9 +784,8 @@ test('W10: Profiles Changes view blanks the empty Switching column header even w
     findById(rendered, 'profile-changes')!.click();
     assert.equal(findById(rendered, 'profile-changes')?.attrs['aria-pressed'], 'true', 'switched to Changes view');
     const changesHead = findNode(rendered, el => el.classList.contains('pf-head'));
-    const changesStateHead = findNode(changesHead, el => el.classList.contains('pf-state'));
     const docsState = findNode(findNode(rendered, el => el.dataset?.item === 'skill:docs'), el => el.classList.contains('pf-state'));
-    assert.equal(textOf(changesStateHead), '', 'Changes tab blanks the Switching column header');
+    assert.equal(changesHead, undefined, 'Changes has no head row at all, so no Switching column header');
     assert.equal(textOf(docsState), 'Turns on, not in Codex', 'qualified state cell text stays intact on Changes');
     // Switching to All items restores the Switching header.
     findById(rendered, 'profile-all-items')!.click();
@@ -841,4 +845,205 @@ test('W10: status-bar profile popover wraps only item names in a stable-ID inner
   } finally {
     setRenderer(() => {});
   }
+});
+
+/** A home with three managed tools, his skills notes (described) and pager (kept out of Codex by the Library), and Everyday ticking both and a dormant id. */
+function toolsHome(profile: Record<string, unknown> = {}, more: Record<string, unknown> = {}): HomeView {
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+  const item = (key: string, on: boolean, except: HarnessId[] = []) => ({ key, name: key, description: '', on, hash: 'h', versions: [], except, applied: {}, own: {} });
+  const facts = (key: string, description: string) => ({ key, name: key, description, copies: {}, on: true, except: [], cannot: {}, edited: [] });
+  const kind = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
+  return { home: '/home-w11-tools', label: 'Home', mode: 'custom', sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+    skills: kind({ notes: item('notes', true), pager: item('pager', true, ['codex-cli']), draft: item('draft', false) }, [facts('notes', 'Keeps running notes of the session'), facts('pager', '')]),
+    mcp: kind({}), agents: kind({}), pluginItems: [],
+    profiles: { profiles: [{ id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:pager', 'skill:gone'], switchesPluginItems: true, ...profile }], plugins: [] }, ...more } as unknown as HomeView;
+}
+
+test('A ticked item’s row opens its own tools in place: a partial row says where it isn’t, one row open at a time, a tick saves that one tool with an older profile filled in first, and the last untick leaves the item out with focus on its box', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    app.home = toolsHome();
+    app.page = 'profiles';
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    savedProfiles = [];
+    rendered = profilesPage() as unknown as FakeNode;
+    const toggle = (id: string) => findById(rendered, `pf-tools-${id}`);
+    const boxes = (id: string) => all(findById(rendered, `pf-tools-list-${id}`), el => el.tag === 'input').map(el => [el.attrs.id, (el as unknown as { checked?: boolean }).checked === true]);
+    assert.deepEqual([textOf(toggle('skill:notes')), textOf(toggle('skill:pager')), toggle('skill:draft'), toggle('skill:notes')?.attrs['aria-expanded']], ['Tools', 'Not in Codex', undefined, 'false'],
+      'every tool: Tools on hover/focus; one left out: said; an item left out of the profile: none');
+    toggle('skill:pager')!.click();
+    assert.deepEqual([toggle('skill:pager')?.attrs['aria-expanded'], toggle('skill:pager')?.attrs['aria-controls'], boxes('skill:pager')],
+      ['true', 'pf-tools-list-skill:pager', [['pf-tool-skill:pager-claude-cli', true], ['pf-tool-skill:pager-codex-cli', false], ['pf-tool-skill:pager-pi-cli', true]]]);
+    toggle('skill:notes')!.click();
+    assert.deepEqual([toggle('skill:pager')?.attrs['aria-expanded'], findById(rendered, 'pf-tools-list-skill:pager'), toggle('skill:notes')?.attrs['aria-expanded']], ['false', undefined, 'true'], 'one open at a time');
+    // Leaving notes out of Claude Code, on an older profile: pager’s keep-out from the Library goes into the map with it, and nothing else.
+    (findById(rendered, 'pf-tool-skill:notes-claude-cli') as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual(savedProfiles, [{ id: 'everyday', out: { 'skill:pager': ['codex-cli'], 'skill:notes': ['claude-cli'] } }]);
+    // As saved: notes in Pi alone. Leaving it out of Pi too leaves it out of the profile, its keep-outs kept for a tick back, and focus goes to its box.
+    app.home = toolsHome({ out: { 'skill:pager': ['codex-cli'], 'skill:notes': ['claude-cli', 'codex-cli'], 'skill:gone': [] } });
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(toggle('skill:notes')), boxes('skill:notes').filter(([, on]) => on)], ['1 of 3 tools', [['pf-tool-skill:notes-pi-cli', true]]]);
+    savedProfiles = [];
+    (findById(rendered, 'pf-tool-skill:notes-pi-cli') as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual([savedProfiles, (globalThis as unknown as { document: { activeElement?: FakeNode } }).document.activeElement?.attrs.id], [[{ id: 'everyday', items: ['skill:pager', 'skill:gone'] }], 'pf-skill:notes']);
+    // Read-only: shown, not changed.
+    app.home = { ...toolsHome(), sync: { ...toolsHome().sync, access: { allowed: false, reason: 'Preview only.' } } } as unknown as HomeView;
+    rendered = profilesPage() as unknown as FakeNode;
+    toggle('skill:pager')!.click();
+    assert.ok(boxes('skill:pager').length && all(findById(rendered, 'pf-tools-list-skill:pager'), el => el.tag === 'input').every(el => 'disabled' in el.attrs));
+    // Unchecking membership directly closes an open disclosure so re-ticking does not pop it back open.
+    app.home = toolsHome();
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(toggle('skill:pager')?.attrs['aria-expanded'], 'true');
+    (findById(rendered, 'pf-skill:pager') as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(toggle('skill:pager')?.attrs['aria-expanded'], 'false', 'membership uncheck closed the open disclosure');
+    // Pinned Changes: editing a row’s tools (making it unchanged, or unticking its last tool) keeps the pin, section and row position.
+    app.home = toolsHome({ out: { 'skill:notes': ['codex-cli'], 'skill:pager': ['codex-cli'], 'skill:gone': [] } });
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'profile-changes')!.click();
+    const rowOrder = () => all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item);
+    assert.deepEqual([all(rendered, el => el.classList.contains('pf-section')).map(textOf), rowOrder()], [['Changes tools1'], ['skill:notes']]);
+    toggle('skill:notes')!.click();
+    savedProfiles = [];
+    (findById(rendered, 'pf-tool-skill:notes-codex-cli') as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: true } });
+    await new Promise(done => setImmediate(done));
+    app.home = toolsHome({ out: { 'skill:notes': [], 'skill:pager': ['codex-cli'], 'skill:gone': [] } });
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([savedProfiles, rowOrder(), textOf(findNode(findNode(rendered, el => el.dataset?.item === 'skill:notes'), el => el.classList.contains('pf-state')))],
+      [[{ id: 'everyday', out: { 'skill:notes': [], 'skill:pager': ['codex-cli'], 'skill:gone': [] } }], ['skill:notes'], ''], 'row stays pinned in Changes when it becomes unchanged');
+    // Unticking the last tool on a pinned row removes membership while keeping the pin and focusing its box.
+    app.home = toolsHome({ out: { 'skill:notes': ['claude-cli', 'codex-cli'], 'skill:pager': ['codex-cli'], 'skill:gone': [] } });
+    rendered = profilesPage() as unknown as FakeNode;
+    savedProfiles = [];
+    (findById(rendered, 'pf-tool-skill:notes-pi-cli') as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    app.home = toolsHome({ items: ['skill:pager', 'skill:gone'], out: { 'skill:notes': ['claude-cli', 'codex-cli'], 'skill:pager': ['codex-cli'], 'skill:gone': [] } });
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([savedProfiles, rowOrder(), (globalThis as unknown as { document: { activeElement?: FakeNode } }).document.activeElement?.attrs.id],
+      [[{ id: 'everyday', items: ['skill:pager', 'skill:gone'] }], ['skill:notes'], 'pf-skill:notes'], 'pinned row stays in place after last-tool removal');
+  } finally { setRenderer(() => {}); saveReply = undefined; profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('Sole eligible tool keeps its disclosure and focus across checking/unchecking; Applies in narrowing drops zero-tool items; editing a default-opened inferred profile behind First stays on it with Changes pinned', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  const activeId = () => (globalThis as unknown as { document: { activeElement?: FakeNode } }).document.activeElement?.attrs.id;
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    // 1. Sole eligible tool in scope (Applies in narrowed to Claude Code alone): excluded -> checked retains disclosure & focus; checked -> unchecked removes membership and focuses membership box.
+    const soleExcluded = toolsHome({ tools: ['claude-cli'], out: { 'skill:notes': ['claude-cli'], 'skill:pager': [], 'skill:gone': [] } });
+    const soleChecked = toolsHome({ tools: ['claude-cli'], out: { 'skill:notes': [], 'skill:pager': [], 'skill:gone': [] } });
+    app.home = soleExcluded;
+    app.page = 'profiles';
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    savedProfiles = [];
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'pf-tools-skill:notes')), 'Not in Claude Code');
+    assert.equal(textOf(findById(rendered, 'pf-tools-skill:pager')), 'Tools', 'sole eligible checked tool still shows disclosure');
+    findById(rendered, 'pf-tools-skill:notes')!.click();
+    const soleBox = findById(rendered, 'pf-tool-skill:notes-claude-cli')!;
+    soleBox.focus();
+    saveReply = () => ({ id: 'everyday', profiles: soleChecked.profiles });
+    (soleBox as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: true } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual([savedProfiles, textOf(findById(rendered, 'pf-tools-skill:notes')), !!findById(rendered, 'pf-tool-skill:notes-claude-cli'), activeId()],
+      [[{ id: 'everyday', out: { 'skill:notes': [], 'skill:pager': [], 'skill:gone': [] } }], 'Tools', true, 'pf-tool-skill:notes-claude-cli'],
+      'checking the sole excluded tool keeps disclosure open and retains focus');
+    savedProfiles = [];
+    saveReply = () => ({ id: 'everyday', profiles: toolsHome({ items: ['skill:pager', 'skill:gone'], tools: ['claude-cli'], out: { 'skill:notes': [], 'skill:pager': [], 'skill:gone': [] } }).profiles });
+    (findById(rendered, 'pf-tool-skill:notes-claude-cli') as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual([savedProfiles, activeId()], [[{ id: 'everyday', items: ['skill:pager', 'skill:gone'] }], 'pf-skill:notes'],
+      'unchecking the sole checked tool removes membership and focuses membership box');
+    saveReply = undefined;
+
+    // 2. Narrowing Applies in drops a checked personal item left with 0 eligible in-scope tools in the same save (retaining its out entry).
+    app.home = toolsHome({ out: { 'skill:notes': ['codex-cli', 'pi-cli'], 'skill:pager': [], 'skill:gone': [] } });
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'pf-tools-skill:notes')!.click();
+    savedProfiles = [];
+    (findById(rendered, 'pf-tool-claude-cli') as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.equal(savedProfiles.length, 1);
+    assert.deepEqual((savedProfiles[0] as { items?: string[]; out?: unknown }).items, ['skill:pager', 'skill:gone'], 'Applies in untick drops notes cleanly');
+    assert.equal((savedProfiles[0] as { out?: unknown }).out, undefined, 'retains existing out map without clobbering');
+
+    // 3. Default-opened inferred Everyday behind First: pinning Changes and saving a harness edit whose response clears `inferred` stays on Everyday with Changes pinned and focus kept.
+    const base = toolsHome();
+    base.skills.library.pager = { ...base.skills.library.pager!, on: false };
+    const first = { id: 'first', name: 'First', items: ['skill:draft'], switchesPluginItems: true };
+    const everyday = base.profiles.profiles[0]!;
+    app.home = { ...base, profiles: { profiles: [first, everyday], plugins: [], inferred: 'everyday' } } as unknown as HomeView;
+    profileState.open = undefined;
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.ok(textOf(findNode(rendered, el => el.tag === 'h2')).startsWith('Everyday'), 'default opens inferred Everyday over First');
+    const pinnedId = () => profileState.changes?.profileId;
+    findById(rendered, 'profile-changes')!.click();
+    // Simulate default-open route even if profileState.open were unset when save lands.
+    profileState.open = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(pinnedId(), 'everyday');
+    findById(rendered, 'pf-tools-skill:pager')!.click();
+    const claudeBox = findById(rendered, 'pf-tool-skill:pager-claude-cli')!;
+    claudeBox.focus();
+    const updatedEveryday = { ...everyday, out: { 'skill:pager': ['codex-cli', 'claude-cli'] } };
+    saveReply = () => ({ id: 'everyday', profiles: { profiles: [first, updatedEveryday], plugins: [] } });
+    (claudeBox as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual([profileState.open, pinnedId(), textOf(findNode(rendered, el => el.tag === 'h2')), activeId()],
+      ['everyday', 'everyday', 'Everyday', 'pf-tool-skill:pager-claude-cli'],
+      'clearing inferred on save keeps Everyday open, Changes pinned, and focus on the edited checkbox');
+  } finally { setRenderer(() => {}); saveReply = undefined; profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('Each row shows its description muted after its name (a plugin’s from its copies in tool order); Changes drops the In profile head for the save (?) beside its view switch', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const install = (tool: HarnessId, description: string) => ({ tool, plugin: 'alpha', marketName: 'team', source: '/market', listed: true, items: [{ kind: 'skill', name: 'triage', description }] });
+    // draft is On by hand, so Everyday is not in use and offers Changes.
+    const home = toolsHome({ items: ['skill:notes', 'skill:pager', triage] }, { pluginItems: [install('pi-cli', 'Pi’s words'), install('claude-cli', 'Sorts new issues')] });
+    home.skills.library.draft = { ...home.skills.library.draft!, on: true };
+    app.home = home;
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    const desc = (id: string) => findNode(findNode(rendered, el => el.dataset?.item === id), el => el.classList.contains('pf-desc'));
+    assert.deepEqual([textOf(desc('skill:notes')), desc('skill:notes')?.attrs.title, desc('skill:pager'), textOf(desc(triage))],
+      ['Keeps running notes of the session', 'Keeps running notes of the session', undefined, 'Sorts new issues']);
+    const head = () => findNode(rendered, el => el.classList.contains('pf-head'));
+    assert.ok(findById(head(), 'profile-save-info'), 'All keeps its head with the save (?)');
+    // Changes lists draft, with no head row; the one save (?) sits after the view switch, outside it.
+    findById(rendered, 'profile-changes')!.click();
+    const subtitle = findNode(rendered, el => el.classList.contains('profile-subtitle'));
+    assert.deepEqual([head(), all(rendered, el => el.attrs?.id === 'profile-save-info').length, !!findById(subtitle, 'profile-save-info'),
+      !!findById(findNode(subtitle, el => el.classList.contains('pf-view-switch')), 'profile-save-info'), findNode(rendered, el => el.classList.contains('pf-table'))?.classList.contains('pf-changes')],
+    [undefined, 1, true, false, true]);
+  } finally { setRenderer(() => {}); saveReply = undefined; profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('Launched with Everyday in use and no switch since, a hand change names it `Everyday · changed` in the status bar, its menu offering Switch back to Everyday, with its own card', async () => {
+  const { profileState } = await import('../src/app.ts');
+  // pager turned off by hand; Everyday was the one in use (main.ts followProfiles remembers it: ProfilesView `inferred`).
+  const home = toolsHome();
+  home.skills.library.pager = { ...home.skills.library.pager!, on: false };
+  app.home = { ...home, profiles: { ...home.profiles, inferred: 'everyday' } } as unknown as HomeView;
+  profileState.open = undefined;
+  rendered = profileStatus() as unknown as FakeNode;
+  const bar = findById(rendered, 'status-profile');
+  assert.equal(textOf(bar), 'Everyday · changed');
+  assert.match(bar?.attrs.title ?? '', /^Profile: Everyday · changed\. Everyday was in use earlier\. What is on now differs from it\./);
+  bar!.click();
+  rendered = profileStatus() as unknown as FakeNode;
+  assert.deepEqual([textOf(findById(rendered, 'status-profile-switch-back')).startsWith('Switch back to Everyday'), !!findById(rendered, 'status-profile-see-changes')], [true, true]);
+  bar!.click();
+  rendered = profilesPage() as unknown as FakeNode;
+  assert.equal(textOf(findById(rendered, 'profile-changed-title-info-card')), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
 });

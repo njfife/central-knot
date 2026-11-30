@@ -182,11 +182,14 @@ export const CHANGED = ' · changed';
 export const changedName = (name: string) => `${name}${CHANGED}`;
 /**
  * What `Everyday · changed` means, said once from here (the result's (?): matrix.ts profileSpan; the Profiles title's (?), the
- * list row's ` · changed` and the status bar's hover: profilespage.ts); the switch is promised only where the profile can be
- * switched to now (`canSwitchBack`: profileplan.ts ProfileNow).
+ * list row's ` · changed` and the status bar's hover: profilespage.ts): the profile last switched to, or with `inferred` the one in
+ * use before, never switched to (profileplan.ts ProfileNow); `current` is false on an older result card once what is on no longer
+ * differs from it; the switch is promised only where the profile can be switched to now (`canSwitchBack`).
  */
-export const changedCard = (name: string, canSwitchBack: boolean) =>
-  `What is on differs from ${name}, the profile you last switched to. ${name} itself is as you saved it${canSwitchBack ? '; switching to it again sets what Central Knot manages as it says' : ''}.`;
+export const changedCard = (name: string, canSwitchBack: boolean, inferred = false, current = true) =>
+  `${inferred
+    ? (current ? `${name} was in use earlier. What is on now differs from it.` : `${name} was in use earlier, and what was on then differed from it.`)
+    : `${current ? 'What is on differs' : 'What was on then differed'} from ${name}, the profile you last switched to.`} ${name} itself is as you saved it${canSwitchBack ? `; switching to it${inferred ? '' : ' again'} sets what Central Knot manages as it says` : ''}.`;
 
 /**
  * What an act would end of the profiles in use (matrix.ts endsOf): their names, `may` while other clicks still wait, and
