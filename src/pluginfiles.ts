@@ -8,12 +8,16 @@ import { comparableText, prettyJson } from './pluginstatus.ts';
 import type { HarnessId, PluginDetail } from './types.ts';
 import { andList, toolNames as names } from './words.ts';
 
-/** What the skills' rows add beside them (see fileGroup): an optional heading card, lines above the list, and per skill an end column and a note under it. */
+/** What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part an end column, sibling Library controls, Library file panel, row key and note. */
 export interface RowExtras {
   info?: string;
+  cols?: number;
   head: (HTMLElement | null)[];
-  end?: (skill: string) => HTMLElement;
-  note: (skill: string) => string | undefined;
+  rowKey?: (part: FilePart) => string | undefined;
+  actions?: (part: FilePart) => (HTMLElement | null | undefined)[] | null | undefined;
+  panel?: (part: FilePart) => HTMLElement | null | undefined;
+  end?: (part: FilePart, toggleId: string) => HTMLElement | null | undefined;
+  note: (part: FilePart) => string | undefined;
 }
 
 /** One copy of a part's file: who holds it (the marketplace or a tool), at which version, and its text. */
@@ -146,7 +150,7 @@ export function partIds(prefix: string) {
  * a text that differs from the marketplace's in the warning tone. A closed row says which tools' copies differ. A description stays at two lines, since the file holds it whole.
  * `idFor` gives each part its element id; `offeredRead` says the marketplace's own copy was read (see differsNote);
  * `state` supplies open/toggle callbacks and an optional info-card id prefix (`infoPrefix`, defaulting to `'plugin'`);
- * `extras` adds the skills' switches (see skillColumns).
+ * `extras` adds the group's inline switches, Library actions and state notes (see groupColumns).
  */
 export function fileGroup(
   idFor: (key: string) => string,
@@ -162,8 +166,8 @@ export function fileGroup(
   const infoPrefix = state.infoPrefix ?? 'plugin';
   const heading = h('h4', {}, `${title} (${parts.length})${suffix}`);
   return h(
-    `div.plugin-group${extras ? '.plugin-skills' : ''}`,
-    {},
+    `div.plugin-group${extras?.cols ? '.plugin-skills' : ''}`,
+    extras?.cols ? { 'data-cols': String(extras.cols) } : {},
     card ? h('div.plugin-group-head', { 'data-info-block': true }, heading, infoMark(`${infoPrefix}-${kind}-info`, title, card)) : heading,
     ...(extras?.head ?? []),
     h('ul.plugin-parts', {}, parts.map(part => {
@@ -172,11 +176,20 @@ export function fileGroup(
       const differs = differsIn(part);
       const label = `${part.name}: ${file}`;
       const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
-      const end = extras?.end?.(part.name);
-      const note = extras?.note(part.name);
+      const rowKey = extras?.rowKey?.(part);
+      const end = extras?.end?.(part, id);
+      const note = extras?.note(part);
+      const actions = extras?.actions?.(part)?.filter((item): item is HTMLElement => !!item) ?? [];
+      const panel = extras?.panel?.(part);
+      const meta = note || actions.length
+        ? h('div.plugin-part-meta', {},
+          note ? h('span.plugin-part-note', {}, ...inlineMarkdown(note, openLink)) : null,
+          note && actions.length ? h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·') : null,
+          actions.length ? h('span.plugin-part-actions', {}, actions) : null)
+        : null;
       return h(
-        `li${open ? '.open' : ''}${end ? '.with-end' : ''}`,
-        {},
+        `li${open ? '.open' : ''}${end ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`,
+        rowKey ? { 'data-key': rowKey } : {},
         h(
           'button.plugin-file-toggle',
           {
@@ -186,7 +199,7 @@ export function fileGroup(
             title: `${open ? 'Hide' : 'Show'} ${label}`,
             onclick: () => state.toggle(kind, part.key, id),
           },
-          h('span.plugin-file-name', {}, icon(open ? 'chevron-down' : 'chevron-right', 13), h('code.plugin-name', {}, part.name)),
+          h('span.plugin-file-name', {}, icon(open ? 'chevron-down' : 'chevron-right', 13), h('code.plugin-name', { title: part.name }, part.name)),
           h(
             'span.plugin-part-body',
             {},
@@ -195,10 +208,11 @@ export function fileGroup(
           ),
         ),
         end ?? null,
-        note ? h('span.plugin-part-note', {}, ...inlineMarkdown(note, openLink)) : null,
+        meta,
         open
           ? h('div.plugin-file', {}, fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText }))
           : null,
+        panel ? h('div.plugin-item-file', {}, panel) : null,
       );
     })),
   );

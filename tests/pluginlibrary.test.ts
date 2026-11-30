@@ -2208,3 +2208,32 @@ test('The page’s turn with an item to put alone: one of a skill, an agent or a
     }
   } finally { await box.cleanup(); }
 });
+
+test('Put only a single skill in OpenCode with Claude Code managed and no plugins.json entry yet: lands in OpenCode, Undo removes it cleanly, and a held collision leaves plugins.json untouched', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(box.home, '.config/opencode'), { recursive: true });
+    const record = join(box.home, '.central-knot/plugins.json');
+    const openSkill = join(box.home, '.config/opencode/skills/notes/SKILL.md');
+    await rm(record, { force: true });
+
+    // Held collision (OpenCode already has its own notes): refused, user's copy untouched, plugins.json stays absent.
+    await put(openSkill, skill('notes', 'OpenCode’s own'));
+    const held = await box.only('notes', 'skill', 'opencode-cli');
+    assert.deepEqual([held.done.map(step => step.report.outcome), await exists(record), await readFile(openSkill, 'utf8')],
+      [['held'], false, skill('notes', 'OpenCode’s own')]);
+    await rm(join(box.home, '.config/opencode/skills/notes'), { recursive: true, force: true });
+
+    // Clean pre-install single-skill placement into OpenCode alongside managed Claude Code: lands in OpenCode, records entry, and Undo removes it cleanly.
+    const put1 = await box.only('notes', 'skill', 'opencode-cli');
+    assert.deepEqual([put1.done.map(step => `${step.tool}:${step.report.outcome}`), await exists(openSkill), await exists(join(box.home, '.config/opencode/skills/review')), await exists(record)],
+      [['opencode-cli:installed'], true, false, true]);
+    assert.equal(await readFile(openSkill, 'utf8'), skill('notes', 'notes'));
+    const entry = JSON.parse(await readFile(record, 'utf8')).plugins.find((each: { plugin: string }) => each.plugin === 'kit');
+    assert.deepEqual([entry?.on, entry?.except.includes('opencode-cli'), entry?.except.includes('claude-cli')], [true, false, true]);
+
+    await box.undo(put1);
+    assert.equal(await exists(join(box.home, '.config/opencode/skills/notes')), false, 'Undo removes the skill from OpenCode');
+    assert.equal(JSON.parse(await readFile(record, 'utf8')).plugins.some((each: { plugin: string }) => each.plugin === 'kit'), false, 'Undo removes the newly created plugin entry');
+  } finally { await box.cleanup(); }
+});

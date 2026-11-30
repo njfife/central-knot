@@ -3,6 +3,7 @@
 // automatic updates (pluginupdates.ts). What a switch owes each tool is pluginrecord.ts's. Also the item lists' scratch for one
 // click (PluginDraft). Pure functions over plain data, so a run can be read, tested and changed without the page or the engine.
 import { ownSettingsWords, partWords, toolSaid } from './pluginstatus.ts';
+import type { ItemKind } from './library.ts';
 import type { ItemState } from './pluginlibrary.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import type { ActionReport, HarnessId, PartRef, PluginActionResult } from './types.ts';
@@ -55,6 +56,8 @@ export interface ResultLine {
   skill?: string;
   /** Set on an MCP server's or agent's switch's line: its text starts with what it is and its name. */
   part?: PartRef;
+  /** Set on a single-item placement's line (Put only), keeping isolated sibling results distinct in one run. */
+  only?: OnlyRun;
   ok: boolean;
   text: string;
   /** The same with three or more tools counted, not named ("installed in 3 tools"), for a narrow place; a skill's tools are always named. */
@@ -356,12 +359,16 @@ export const noUndoNote = (last: LastRun | undefined, hasUndo: boolean): string 
  */
 export type RunPlace = 'plugins' | HarnessId | 'instructions' | `instructions:${HarnessId}`;
 
+/** Single-item placement metadata (Put only), shared by clicks, result lines and Undo. */
+export interface OnlyRun { kind: ItemKind; key: string; name: string; tool: HarnessId; switchId?: string; fallbackId?: string }
+
 /** One plugin turn's reversal: its record before the turn (`null`: none) and the tool operations to reverse it (`back`, possibly empty for a record-only change). */
 export interface PluginTurnUndo {
   source: string;
   plugin: string;
   before: PluginEntry | null;
   back: PluginOp[];
+  only?: OnlyRun;
 }
 
 /** The Plugins page's last run (a click, a plugin's switch, a bulk turn or an Undo): each tool's report, whether it was an Undo, in which home, and for an Undo the reversals that didn't succeed. */

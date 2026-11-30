@@ -28,14 +28,15 @@
 // The marketplaces list's single open inline parts fold lives on `market.fold` (`PluginFold`), checked and cleared in one place
 // (`activeFold`) across visit/page/marketplace/tab/row changes, toggled by `togglePluginFold`, and read through `readPluginDetail`
 // and `hasCurrentDetail`.
-import { acting, harnessTabShown, noteMove, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, toolWays, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
+import { acting, harnessTabShown, noteMove, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
 import { pluginReloads, reloadAdvice, settleReloads, type ReloadAdvice, type ReloadChange } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Turn } from './clicklist.ts';
 import { pin, placeIn } from './itemrow.ts';
+import type { ItemKind } from './library.ts';
 import { failPageData, pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
 import { plural } from './model.ts';
-import { consequentialRun, noUndoNote, notUndone, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, succeeded, undoTitle, unreachedOps, type LastRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, ONLY_INSTRUCTIONS, boxOf, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, marketTitle, matches, pluginOnlyInstructions, pluginPlace, recordUnread, samePart, toolMark, type CatalogInstallPlan } from './pluginstatus.ts';
+import { consequentialRun, noUndoNote, notUndone, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, succeeded, undoTitle, unreachedOps, type LastRun, type OnlyRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
+import { FIND_FROM, ONLY_INSTRUCTIONS, boxOf, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, marketTitle, matches, pageOfPart, pluginOnlyInstructions, pluginPlace, recordUnread, samePart, toolMark, type CatalogInstallPlan } from './pluginstatus.ts';
 import { turnTail, whyLines, type Listed, type TickState } from './selection.ts';
 import { counted, wholeAlso } from './pluginswitch.ts';
 import { yoursStay } from './pluginline.ts';
@@ -132,6 +133,7 @@ export function resetMarket(): void {
   // Its clicks leave the list: those not yet sent never run, and the result of one running is passed over (runClick).
   drop(turn => isPluginClick(turn) || isLineClick(turn));
   viewFor = undefined;
+  clickedLast = undefined;
   results = [];
   resetPageData(market.read); runs.clear(); problems.clear(); market.working = undefined; market.addOpen = false; market.asking = undefined; market.fold = undefined; market.select = undefined;
   market.readmes.clear(); forgetDetails(); market.opened.clear(); market.nav = startNav();
@@ -692,11 +694,51 @@ async function readAgain(): Promise<boolean> {
  * row says while it waits and while it runs (`said`: aimWords), and once main has answered, what it returned (`ran`; the view is
  * then read back before the click ends). `also`: parts turned off with it on Instructions, taken at the press.
  */
-export interface PluginClick extends Turn { place: RunPlace; source: string; plugin: string; what: PluginTurn; tool?: HarnessId; also?: string; said: { waiting: string; running: string }; ran?: PluginTurnResult }
+export interface PluginClick extends Turn { place: RunPlace; source: string; plugin: string; what: PluginTurn; tool?: HarnessId; also?: string; only?: OnlyRun; said: { waiting: string; running: string }; ran?: PluginTurnResult }
 const isPluginClick = (turn: Turn): turn is PluginClick => 'plugin' in turn;
 /** Appends the parts turned off with a plugin on Instructions to a successful turn-off line. */
 const withAlso = (lines: ResultLine[], also?: string): ResultLine[] =>
   !also ? lines : lines.map(line => (line.ok && /^turned off in /.test(line.text) ? { ...line, text: `${line.text}, with its ${also}`, short: `${line.short}, with its ${also}` } : line));
+
+/** Formats item-specific ResultLines for a single-item placement (Put only) or its Undo, scoped to its one tool. */
+function onlyLines(done: PluginDone[], only: OnlyRun, undo: boolean): ResultLine[] {
+  const mine = done.filter(step => step.tool === only.tool);
+  if (!mine.length) return [];
+  const { source, plugin } = mine[0]!, where = toolNames[only.tool];
+  const okSteps = mine.filter(step => succeeded(step.report)), changed = okSteps.some(step => step.report.changed);
+  const out: ResultLine[] = [];
+  if (okSteps.length) {
+    const notes = okSteps.filter(step => step.report.changed).flatMap(step => step.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
+    const text = undo
+      ? (changed ? `${only.name} back as it was in ${where}` : `${only.name} already as it was in ${where}`)
+      : (changed ? `put ${only.name} in ${where}${notes}` : `${only.name} already in ${where}`);
+    out.push({ source, plugin, only, ...(undo || !changed ? { part: { kind: only.kind, name: only.name } } : {}), ok: true, text, short: text });
+  }
+  for (const step of mine.filter(step => !succeeded(step.report))) {
+    const msg = step.report.message, text = msg.startsWith(`${only.name}:`) ? `${where}: ${msg}` : `${where}, ${only.name}: ${msg}`;
+    out.push({ source, plugin, only, part: { kind: only.kind, name: only.name }, ok: false, text, short: text });
+  }
+  return out;
+}
+
+/** Dedup scope for one click or result line: isolated Put only clicks stay scoped to their exact (kind, key). */
+const scopeKey = (item: { source: string; plugin: string; only?: OnlyRun }) =>
+  item.only ? `${pluginKey(item.source, item.plugin)}\u0000${item.only.kind}:${item.only.key}` : pluginKey(item.source, item.plugin);
+/** Whether a later click supersedes an earlier one in the same tool: whole-tool clicks supersede all, isolated Put only clicks only the same (kind, key). */
+const supersedes = (earlier: PluginClick, later: PluginClick) =>
+  !later.only || (!!earlier.only && later.only.kind === earlier.only.kind && later.only.key === earlier.only.key);
+/** Each click's surviving steps and stop after later superseding clicks in the same tool (shared by lastLines and runEnded). */
+function survivingClicks(ran: PluginClick[]) {
+  return ran.map((click, at) => {
+    const after = ran.slice(at + 1);
+    const there = (step: PluginDone) => (each: PluginDone) => each.source === step.source && each.plugin === step.plugin && each.tool === step.tool;
+    const later = (step: PluginDone) => after.some(next => supersedes(click, next) && next.ran!.done.some(there(step)));
+    const sameStop = (next: PluginClick) =>
+      next.source === click.source && next.plugin === click.plugin && supersedes(click, next)
+      && (!next.tool || next.tool === click.tool || (!!click.tool && next.ran!.done.some(each => each.source === click.source && each.plugin === click.plugin && each.tool === click.tool)));
+    return { click, kept: (click.ran?.done ?? []).filter(step => !later(step)), stopped: click.ran?.stopped && !after.some(sameStop) ? click.ran.stopped : undefined };
+  });
+}
 
 /** The latest click on this plugin in the page's list, if one is there. */
 export const clickOn = (source: string, plugin: string) => market.clicks.findLast(click => click.source === source && click.plugin === plugin);
@@ -713,27 +755,31 @@ export function endListNews(place?: RunPlace): void {
 }
 
 /**
- * A plugin's one switch (pluginrecord.ts), clicked: On or Off, Add for one found in a tool, or one tool's box on its page
- * unticked or ticked (`tool`). The click joins the page's list and waits its turn there, in the run on its place (clicklist.ts
- * runAt); a new run clears what the last one's stop and notice said.
+ * A plugin's one switch (pluginrecord.ts), clicked: On or Off, Add for one found in a tool, one tool's box on its page
+ * unticked or ticked (`tool`), or a single part's Off switch (`only`). The click joins the page's list and waits its turn
+ * there, in the run on its place (clicklist.ts runAt); a new run clears what the last one's stop and notice said.
  */
-export function turnPlugin(entry: MarketplaceView, plugin: string, what: PluginTurn, tool?: HarnessId, also?: string): void {
+export function turnPlugin(entry: MarketplaceView, plugin: string, what: PluginTurn, tool?: HarnessId, also?: string, only?: Omit<OnlyRun, 'tool'>): void {
   const place = placeNow();
   const run = runAt(place === 'plugins' ? 'plugins' : `plugins:${place}`), home = app.home!.home;
   if (!clickList.turns.some(turn => turn.run === run)) { setProblem(undefined, place); clearNotice(); }
-  const click: PluginClick = { state: 'waiting', run, place, work: () => runClick(click, home), ended: runEnded, source: entry.source, plugin, what, tool, ...(also ? { also } : {}), said: aimWords(what, tool) };
+  const onlyRun: OnlyRun | undefined = only && tool ? { ...only, tool } : undefined;
+  const click: PluginClick = { state: 'waiting', run, place, work: () => runClick(click, home), ended: runEnded, source: entry.source, plugin, what, tool, ...(also ? { also } : {}), ...(onlyRun ? { only: onlyRun } : {}), said: aimWords(what, tool, onlyRun) };
   // Its row is pinned where it is on the list (itemrow.ts Pinned), until another list or none is drawn, or Refresh (app.ts pinnedRows).
   if (market.view) pin(pinnedPlugins(entry), plugin, pluginPlace(market.view, entry, plugin));
   // The control clicked waits until it is read back; Add gives way to the switch then. The focus goes back to it at the
   // list's end if nothing else took it; after Uninstall…, whose control goes with the copy, to the result's Undo (pluginspage.ts undoButton).
-  clickedLast = what === 'uninstall' || isInstructions(place) ? 'plugins-undo' : document.activeElement?.id?.replace(/^padd/, 'pswitch');
+  clickedLast = what === 'uninstall' || isInstructions(place)
+    ? { id: 'plugins-undo' }
+    : { id: onlyRun?.switchId ?? document.activeElement?.id?.replace(/^padd/, 'pswitch'), fallbackId: onlyRun?.fallbackId, plugin: onlyRun ? { source: entry.source, plugin } : undefined };
   join(click);
   rerender();
 }
-let clickedLast: string | undefined;
+let clickedLast: { id?: string; fallbackId?: string; plugin?: { source: string; plugin: string } } | undefined;
 
 /** What a row says of its click while it waits and while it runs: a tool's box names its tool ("Waiting to install in Codex"). */
-function aimWords(what: PluginTurn, tool?: HarnessId): PluginClick['said'] {
+function aimWords(what: PluginTurn, tool?: HarnessId, only?: OnlyRun): PluginClick['said'] {
+  if (only) return { waiting: `Waiting to put ${only.name} in ${toolNames[only.tool]}`, running: `Putting ${only.name} in ${toolNames[only.tool]}…` };
   const name = tool ? ` ${toolNames[tool]}` : '';
   const [to, doing] = { on: ['turn on', 'Turning on'], off: ['turn off', 'Turning off'], add: ['add', 'Adding'], 'keep-out': ['turn off in', 'Turning off in'], 'let-in': ['turn on in', 'Turning on in'],
     uninstall: ['uninstall from', 'Uninstalling from'] }[what];
@@ -752,33 +798,36 @@ function runEnded(): void {
   if (market.read.state === 'ready') viewFor = app.home?.readId;
   const place = lastRan!.place, last = runs.get(place);
   // A plugin that partly failed is said once, where it went and where not ("beta: installed in Claude Code, not in Codex");
-  // one that went nowhere is named as failed.
-  const lines = lastLines(place), went = new Set(lines.filter(line => line.ok).map(line => pluginKey(line.source, line.plugin)));
+  // one that went nowhere is named as failed. Isolated Put only clicks stay scoped to their own (kind, key), using surviving steps so a retry clears its earlier failure.
+  const lines = lastLines(place), went = new Set(lines.filter(line => line.ok).map(scopeKey));
   const label = pluginLabeler([...lines, ...ran, ...(last?.done ?? [])]);
-  const notIn = (source: string, plugin: string) => [...new Set(ran.filter(click => click.source === source && click.plugin === plugin).flatMap(click => click.ran?.done ?? []).filter(step => !succeeded(step.report)).map(step => toolNames[step.tool]))];
-  const withNotIn = (list: ResultLine[]) => list.map(line => (line.ok && notIn(line.source, line.plugin).length ? { ...line, text: `${line.text}, not in ${andList(notIn(line.source, line.plugin))}` } : line));
-  const failed = [...new Map(lines.filter(line => !line.ok && !went.has(pluginKey(line.source, line.plugin))).map(line => [pluginKey(line.source, line.plugin), label(line)])).values()];
+  const surviving = survivingClicks(ran);
+  const notIn = (line: ResultLine) => [...new Set(surviving.filter(({ click }) => scopeKey(click) === scopeKey(line)).flatMap(({ kept }) => kept).filter(step => !succeeded(step.report)).map(step => toolNames[step.tool]))];
+  const withNotIn = (list: ResultLine[]) => list.map(line => (line.ok && notIn(line).length ? { ...line, text: `${line.text}, not in ${andList(notIn(line))}` } : line));
+  const failed = [...new Map(lines.filter(line => !line.ok && !went.has(scopeKey(line))).map(line => [scopeKey(line), line.only ? `${label(line)} (${line.only.name})` : label(line)])).values()];
   const did = ran.some(click => click.ran?.done.some(step => succeeded(step.report)));
   const profileLine = last && did ? profileEndedLine(lastRan!.run.before) : undefined;
   if (last) last.profileLine = profileLine;
   const clickName = (click: PluginClick) => {
+    if (click.only) return `${click.only.name} in ${toolNames[click.only.tool]}`;
     const name = label(click);
     if (click.tool) return `${name} in ${toolNames[click.tool]}`;
     const changedSame = ran.some(other => other !== click && other.source === click.source && other.plugin === click.plugin && (other.ran!.stopped || other.ran!.done.length > 0));
     return changedSame ? `${name}’s other tools` : name;
   };
   const unchanged = [...new Set(ran.filter((click, at) => !click.ran!.stopped && !click.ran!.done.length
-    && !ran.slice(at + 1).some(later => later.source === click.source && later.plugin === click.plugin && (!click.tool || later.tool === click.tool) && (later.ran!.stopped || later.ran!.done.length > 0))).map(clickName))];
+    && !ran.slice(at + 1).some(later => later.source === click.source && later.plugin === click.plugin && (!click.tool || later.tool === click.tool)
+      && supersedes(click, later) && (later.ran!.stopped || later.ran!.done.length > 0))).map(clickName))];
   const unchangedText = unchanged.length ? `Nothing changed for ${andList(unchanged)}.` : '';
-  const one = ran.length === 1 ? ran[0]!.ran : undefined;
-  const oneLines = one ? withAlso(resultLines(one.done, false), ran[0]!.also) : [];
+  const oneClick = ran.length === 1 ? ran[0]! : undefined, one = oneClick?.ran;
+  const oneLines = one ? (oneClick?.only ? onlyLines(one.done, oneClick.only, false) : withAlso(resultLines(one.done, false), oneClick!.also)) : [];
   const oneFailed = oneLines.filter(line => !line.ok).map(line => `${label(line)}: ${line.text}`).join(' ');
   const note = noUndoNote(last, canUndo(place));
   const changedText = [resultSentence(withNotIn(lines), false, label), failed.length ? `${andList(failed)} failed.` : ''].filter(Boolean).join(' ');
   // Lead with any unchanged click so a narrow status bar keeps the news the header does not hold, and never repeat what the header already shows.
   const multi = [unchangedText, changedText ? `${changedText}${note}` : ''].filter(Boolean).join(' ') || 'Nothing changed.';
   const oneSaid = one ? resultSentence(withNotIn(oneLines), false, label) : '';
-  const base = one ? (one.stopped ?? (oneSaid ? `${oneSaid}${note}` : oneFailed || `Nothing changed for ${clickName(ran[0]!)}.`)) : multi;
+  const base = one ? (one.stopped ?? (oneSaid ? `${oneSaid}${note}` : oneFailed || `Nothing changed for ${clickName(oneClick!)}.`)) : multi;
   const full = [base, profileLine].filter(Boolean).join(' ');
   const here = showsPluginsResult(place);
   const { shown, elsewhere } = runDisplay(place);
@@ -787,41 +836,56 @@ function runEnded(): void {
   // a multi-click run with an unchanged click stays visible too, showing only the unchanged sentence when the header already holds the rest.
   const quiet = here && !(note && elsewhere) && (one ? !!one.stopped || !!oneFailed || shown : !lines.some(line => !line.ok) && !unchanged.length && shown);
   announce(full, quiet, undefined, undefined, !quiet && headerShows && unchangedText && !(note && elsewhere) ? unchangedText : undefined);
-  if (here && document.activeElement === document.body && clickedLast) {
-    // Undo was drawn off while the list ran, and the list's last draw comes after this: drawn usable first, so it takes the focus.
-    if (clickedLast === 'plugins-undo') rerender();
-    (document.getElementById(clickedLast) ?? (clickedLast === 'plugins-undo' ? document.getElementById('plugins-result') : null))?.focus({ preventScroll: true });
+  const target = clickedLast;
+  clickedLast = undefined;
+  const samePlugin = !target?.plugin || (current()?.entry.source === target.plugin.source && market.nav.plugin === target.plugin.plugin);
+  const focusLost = !document.activeElement || document.activeElement === document.body;
+  if (here && samePlugin && focusLost && target?.id) {
+    // Undo or a newly placed item switch was off while the list ran; draw unlocked first so focus lands cleanly.
+    if (target.id === 'plugins-undo' || target.plugin) rerender();
+    const usable = (id?: string) => { const el = id ? document.getElementById(id) : null; return el && !el.hasAttribute?.('disabled') && !(el as { disabled?: boolean }).disabled ? el : null; };
+    (usable(target.id) ?? usable(target.fallbackId) ?? (target.id === 'plugins-undo' ? document.getElementById('plugins-result') : null))?.focus({ preventScroll: true });
   }
 }
 
 /**
  * One click, in its turn, through main (marketplaces.ts turn: recorded first, then what its table owes): its row says it runs,
  * then what main returned; then the view is read back, so its switch and marks are true and it is free again, and the home owes
- * a read at the run's end. The last click to end holds the one Undo. A click another home
- * dropped (resetMarket) is passed over.
+ * a read at the run's end. The last reversible click to end holds the one Undo (a refused click with no change and no reversal
+ * preserves an earlier surviving Undo). A click another home dropped (resetMarket) is passed over.
  */
 async function runClick(click: PluginClick, home: string): Promise<void> {
   if (!clickList.turns.includes(click)) return;
   const before = profilesBefore();
   click.run.before ??= before;
+  const prev = runs.get(click.place);
   retire(click.plugin);
   const view = market.view;
   market.working = { source: click.source, plugin: click.plugin, tools: click.tool ? [click.tool] : view?.tools ?? [] };
   rerender();
-  const result = await api().turnPlugin(click.source, click.plugin, click.what, click.tool, home).catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
+  const onlyArg = click.only ? { kind: click.only.kind, key: click.only.key } : undefined;
+  const result = await api().turnPlugin(click.source, click.plugin, click.what, click.tool, home, onlyArg).catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
   if (!clickList.turns.includes(click)) return;
   // If × ended the run while this click was running, the new run it moved to still compares with before this click ran.
   click.run.before ??= before;
   oweHomeRead();
   click.ran = result;
   market.working = undefined;
-  const stop = result.stopped ? { stop: { source: click.source, plugin: click.plugin, ok: false, text: result.stopped, short: result.stopped } } : {};
-  const turn = result.back ? { turn: { source: click.source, plugin: click.plugin, before: result.before ?? null, back: result.back } } : {};
-  setRun({ done: result.done, undo: false, home, place: click.place, ...(click.also ? { also: click.also } : {}), ...stop, ...turn }, click.place);
+  const only = click.only;
+  const stop = result.stopped ? { stop: { source: click.source, plugin: click.plugin, ...(only ? { only } : {}), ok: false, text: result.stopped, short: result.stopped } } : {};
+  const hasTurn = only ? !!result.back?.length : !!result.back;
+  const changed = result.done.some(step => succeeded(step.report) && step.report.changed);
+  const refused = !!result.stopped || result.done.some(step => !succeeded(step.report));
+  const keptTurn = !changed && !result.back?.length && (refused || !!only) && prev && !prev.undo && prev.home === home && prev.turn?.back.length ? prev.turn : undefined;
+  const turn = keptTurn ? { turn: keptTurn }
+    : hasTurn ? { turn: { source: click.source, plugin: click.plugin, before: result.before ?? null, back: result.back!, ...(only ? { only } : {}) } } : {};
+  const onlyStops = !hasTurn && only ? onlyLines(result.done, only, false) : [];
+  const done = !hasTurn && only ? (keptTurn ? prev!.done : []) : result.done;
+  setRun({ done, undo: false, home, place: click.place, ...(click.also ? { also: click.also } : {}), ...stop, ...(onlyStops.length ? { stops: onlyStops } : {}), ...turn }, click.place);
   if (clickList.turns.some(turn => turn.run === click.run && turn.state === 'waiting')) {
     const label = pluginLabeler(result.done), display = runDisplay(click.place), note = noUndoNote(display.last, canUndo(click.place));
-    const said = resultSentence(withAlso(resultLines(result.done, false), click.also), false, label);
-    const nothing = click.tool ? `${label(click)} in ${toolNames[click.tool]}` : label(click);
+    const said = resultSentence(only ? onlyLines(result.done, only, false) : withAlso(resultLines(result.done, false), click.also), false, label);
+    const nothing = only ? `${only.name} in ${toolNames[only.tool]}` : click.tool ? `${label(click)} in ${toolNames[click.tool]}` : label(click);
     announce(result.stopped ?? (said ? `${said}${note}` : `Nothing changed for ${nothing}.`), showsPluginsResult(click.place) && !result.stopped && !(note && display.elsewhere) && display.shown);
   }
   rerender();
@@ -842,16 +906,17 @@ export function lastLines(place: RunPlace = placeNow()): ResultLine[] {
   const last = runs.get(place), ran = last ? ranFor(last) : [];
   if (!last || !ran.length) {
     return last ? [
-      ...withAlso(resultLines(last.done, last.undo), last.undo ? undefined : last.also),
+      ...(last.turn?.only ? onlyLines(last.done, last.turn.only, last.undo) : withAlso(resultLines(last.done, last.undo), last.undo ? undefined : last.also)),
       ...(last.recordLines ?? []),
       ...(last.stop ? [last.stop] : []),
       ...(last.stops ?? []),
     ] : [];
   }
-  // One clause a tool: a later click on the plugin in that tool is what the run says of it (a tick then an untick: turned off).
-  const there = (step: PluginDone) => (each: PluginDone) => each.source === step.source && each.plugin === step.plugin && each.tool === step.tool;
-  const later = (at: number, step: PluginDone) => ran.slice(at + 1).some(click => click.ran!.done.some(there(step)));
-  return ran.flatMap(({ source, plugin, also, ran: { done, stopped } = { done: [] } }, at) => [...withAlso(resultLines(done.filter(step => !later(at, step))), also), ...(stopped ? [{ source, plugin, ok: false, text: stopped, short: stopped }] : [])]);
+  // One clause a tool: a later whole-tool click supersedes earlier clicks in that tool, while isolated Put only clicks supersede only the same (kind, key).
+  return survivingClicks(ran).flatMap(({ click: { source, plugin, also, only }, kept, stopped }) => [
+    ...(only ? onlyLines(kept, only, false) : withAlso(resultLines(kept), also)),
+    ...(stopped ? [{ source, plugin, ...(only ? { only } : {}), ok: false, text: stopped, short: stopped }] : []),
+  ]);
 }
 
 /** Reload advice for the Plugins page's current run, settled chronologically so a later removal cancels an earlier write. */
@@ -961,16 +1026,26 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
     }
     await readAgain();
   }
-  // Focus returns to the single plugin undone (or Undo the rest / Select after a bulk Undo on Plugins).
-  if (single && last.turn) {
+  // Focus returns to the single plugin or item switch undone (or Undo the rest / Select after a bulk Undo on Plugins),
+  // unless the person deliberately moved focus elsewhere while Undo was pending.
+  if (single && last.turn && showsPluginsResult(place)) {
     const entry = market.view?.marketplaces.find(each => each.source === last.turn!.source);
-    const at = entry ? market.view!.marketplaces.indexOf(entry) : -1;
-    const back = entries[0]?.back ?? [];
-    const tool = back[0]?.tool ?? (place.startsWith('instructions:') ? place.slice(13) as HarnessId : undefined);
-    const id = isInstructions(place) && tool ? sessionOffId(tool, last.turn.source, last.turn.plugin)
-      : place !== 'plugins' && entry ? `harness-plugin-switch-${entry.name}-${last.turn.plugin}`
-      : `${entry && foundIn(market.view!, entry, last.turn.plugin).length ? 'padd' : 'pswitch'}-${market.nav.plugin ? 'page-' : ''}${at}-${last.turn.plugin}`;
-    if (showsPluginsResult(place)) focusWhenDone(id);
+    const at = entry ? market.view!.marketplaces.indexOf(entry) : -1, only = last.turn.only;
+    if (only && place === 'plugins') {
+      const active = document.activeElement;
+      const restore = !active || active === document.body || active.id === 'plugins-undo';
+      if (restore && entry && current()?.entry.source === entry.source && market.nav.plugin === last.turn.plugin) {
+        rerender();
+        const itemId = `pitem-${at}-${last.turn.plugin}-${only.tool}-${only.kind}-${only.key}`;
+        const nextId = document.getElementById(itemId) && market.view?.canWrite && !(app.home && whyKindReadOnly(app.home, pageOfPart[only.kind])) ? itemId : only.fallbackId;
+        if (nextId) focusWhenDone(nextId);
+      }
+    } else {
+      const tool = entries[0]?.back?.[0]?.tool ?? (place.startsWith('instructions:') ? place.slice(13) as HarnessId : undefined);
+      focusWhenDone(isInstructions(place) && tool ? sessionOffId(tool, last.turn.source, last.turn.plugin)
+        : place !== 'plugins' && entry ? `harness-plugin-switch-${entry.name}-${last.turn.plugin}`
+        : `${entry && foundIn(market.view!, entry, last.turn.plugin).length ? 'padd' : 'pswitch'}-${market.nav.plugin ? 'page-' : ''}${at}-${last.turn.plugin}`);
+    }
   } else if (showsPluginsResult(place) && place === 'plugins') {
     focusWhenDone(canUndo(place) ? 'plugins-undo' : 'plugins-select');
   }
@@ -1002,13 +1077,19 @@ export const pluginLabeler = (extra: { source: string; plugin: string; marketNam
 /**
  * Undo's label: "Undo the rest" after an Undo that didn't finish; with the click it reverses ("Undo gamma", "Undo gamma in Codex"
  * for a box on the Plugins page; on a tool's own Plugins tab the tool is not repeated) when the sentence beside it names more
- * than that one click; else "Undo".
+ * than that one click (or names a different click's refusal); else "Undo".
  */
-export function undoLabel(place: RunPlace = placeNow()): string {
-  const last = runs.get(place), ran = last ? ranFor(last) : [], click = ran.at(-1);
+export function undoLabel(place: RunPlace = placeNow(), alwaysName = false): string {
+  const last = runs.get(place), ran = last ? ranFor(last) : [];
   if (last?.undo) return 'Undo the rest';
-  const inTool = click?.tool && place === 'plugins' ? ` in ${toolNames[click.tool]}` : '';
-  return last?.turn && click && ran.length > 1 ? `Undo ${pluginLabel(click.source, click.plugin, [...ran, ...last.done])}${inTool}` : 'Undo';
+  if (!last?.turn) return 'Undo';
+  const sameOnly = (a?: OnlyRun, b?: OnlyRun) => !!a === !!b && (!a || (a.kind === b!.kind && a.key === b!.key && a.tool === b!.tool));
+  const click = ran.findLast(each => each.source === last.turn!.source && each.plugin === last.turn!.plugin && sameOnly(each.only, last.turn!.only));
+  const tool = last.turn.only?.tool ?? click?.tool;
+  const inTool = tool && place === 'plugins' ? ` in ${toolNames[tool]}` : '';
+  const what = last.turn.only ? last.turn.only.name : pluginLabel(last.turn.source, last.turn.plugin, [...ran, ...(last.done ?? [])]);
+  const more = alwaysName || ran.length > 1 || (ran.length === 1 && click !== ran[0]);
+  return more ? `Undo ${what}${inTool}` : 'Undo';
 }
 
 /** Undo, or "Undo the rest": the last run's way back, by the route that made it (turnPlugin, turnPluginsBulk, or applyPluginOps). */

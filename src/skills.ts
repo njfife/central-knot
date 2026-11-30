@@ -351,13 +351,17 @@ function pluginFor(disk: SkillDisk, item: Pick<Wanted, 'key' | 'hash'>, tool: Ha
   return plugin;
 }
 
+/** Why a tool can't take or load a skill by its name and SKILL.md shape (reserved name, dot folder, missing frontmatter, or tool-specific limit). */
+export function skillCannotLoad(tool: HarnessId, name: string, shape?: Skill): string | undefined {
+  if (harnesses[tool].reservedSkills.includes(name)) return `${nameOf(tool)} reserves the name “${name}”.`;
+  return shape ? targetFor(tool, '', { ...shape, folder: name }).skipped : undefined;
+}
+
 /** Why a tool can't be given a skill (librarypass.ts Disk.held, without `anotherWay`): a plugin's item where the plugin isn't, its name, or its shape. */
 function cannotTake(context: ShareContext, disk: SkillDisk, item: Wanted, tool: HarnessId): string | undefined {
   const linked = disk.linked(item, tool);
   if (linked && !linked.anotherWay) return linked.why;
-  if (harnesses[tool].reservedSkills.includes(item.name)) return `${nameOf(tool)} reserves the name “${item.name}”.`;
-  const shape = shapeOf(disk, item);
-  return shape ? wontLoad(context, tool, item.name, shape) : undefined;
+  return skillCannotLoad(tool, item.name, shapeOf(disk, item));
 }
 
 /**

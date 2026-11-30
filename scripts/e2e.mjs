@@ -5216,8 +5216,10 @@ async function practiceFlow() {
   await a.click('#nav-plugins');
   if (await a.exists('#plugin-back')) await a.click('#plugin-back');
   await a.click('#popen-0-issue-tracker');
-  for (let tries = 0; tries < 50 && !(await a.exists('.plugin-items-section')); tries++) await wait(100);
-  check('issue-tracker’s page lists its items, recorded by the move', /Its items[\s\S]*skill triage[\s\S]*MCP server issues/.test(await a.text('.plugin-items-section') ?? ''), await a.text('.plugin-page'));
+  for (let tries = 0; tries < 50 && !(await a.exists('#pitem-0-issue-tracker-pi-cli-skill-triage')); tries++) await wait(100);
+  check('issue-tracker’s page lists its items inline, recorded by the move',
+    await a.run(`document.querySelector('#pitem-0-issue-tracker-pi-cli-skill-triage')?.getAttribute('aria-checked') === 'true' && document.querySelector('#pitem-0-issue-tracker-pi-cli-mcp-issues')?.getAttribute('aria-checked') === 'true'`)
+    && !(await a.exists('.plugin-items-section')), await a.text('.plugin-page'));
   await openKind(a, 'skills');
   // Claude Code has the plugin itself: on Skills its mark says the skill comes through it (never "No copy" or "Can't load
   // it"), and its row in the details opens the plugin's page, where the plugin itself is handled.
@@ -5596,9 +5598,10 @@ async function practiceFlow() {
   check('pdf-reader, edited in Pi before the move, is his own now, said once', /pdf-reader is your own now/.test(pdfOwn) && !/from the plugin/.test(await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'pdf-reader')}"]`) ?? ''), [pdfOwn, await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'pdf-reader')}"]`)]);
   await a.click('#nav-plugins');
   if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-document-tools');
-  for (let tries = 0; tries < 50 && !(await a.exists('.plugin-items-section')); tries++) await wait(100);
-  const migrated = await a.text('.plugin-items-section') ?? '';
-  check('the migrated plugin’s page lists Its items: pdf-reader his own, spreadsheet kept out of Pi', /skill pdf-reader\s*Not brought in: you keep your own/.test(migrated) && /skill spreadsheet/.test(migrated), migrated);
+  for (let tries = 0; tries < 50 && !/Not brought in: you keep your own/.test(await a.text('.plugin-parts [data-key="skill:pdf-reader"]') ?? ''); tries++) await wait(100);
+  const migratedPdf = await a.text('.plugin-parts [data-key="skill:pdf-reader"]') ?? '', migratedSheet = await a.text('.plugin-parts [data-key="skill:spreadsheet"]') ?? '';
+  check('the migrated plugin’s page shows pdf-reader his own and spreadsheet kept out of Pi inline',
+    /Not brought in: you keep your own/.test(migratedPdf) && /spreadsheet/.test(migratedSheet) && !(await a.exists('.plugin-items-section')), [migratedPdf, migratedSheet]);
   await fitsAtMinimum(a, 'a migrated plugin’s page, with Its items');
   await a.shot('practice-plugin-migrated');
   // Pi joined just above: its folder goes once the pass bringing it up to date has ended, or that pass makes it again and the
@@ -8242,7 +8245,7 @@ async function antigravityFlow() {
   for (let tries = 0; tries < 50 && !(await a.exists(cell)); tries++) await wait(100);
   same('Antigravity is a column on Plugin marketplaces; a plugin off is in none of the tools', await a.run(`document.querySelector('${cell}')?.dataset.state`), 'absent');
   await a.click('[id^="popen-"][id$="-issue-tracker"]');
-  for (let tries = 0; tries < 40 && !(await a.exists('.plugin-items-section')); tries++) await wait(100);
+  for (let tries = 0; tries < 40 && !(await a.exists('.plugin-parts [data-key="skill:triage"]')); tries++) await wait(100);
   same('a plugin’s six tool boxes sit 3 × 2 at 1316 with the sidebar open', await toolBoxRows(a, [1316, 819]), [3, 3]);
   await fitsAtMinimum(a, 'a plugin’s page with six tools');
   await pictures('antigravity-plugin-page');
@@ -8471,7 +8474,7 @@ async function openCodeFlow() {
   }
   await p.click('#nav-plugins');
   await p.click('[id^="popen-"][id$="-issue-tracker"]');
-  for (let tries = 0; tries < 40 && !(await p.exists('.plugin-items-section')); tries++) await wait(100);
+  for (let tries = 0; tries < 40 && !(await p.exists('.plugin-parts [data-key="skill:triage"]')); tries++) await wait(100);
   same('a plugin’s five tool boxes sit in one row at 1316 with the sidebar open, and wrap 3 + 2 at 1100 where five no longer fit',
     [await toolBoxRows(p, [1316, 819]), await toolBoxRows(p, [1100, 819])], [[5], [3, 2]]);
   await fitsAtMinimum(p, 'a plugin’s page with five tools');
@@ -11743,8 +11746,8 @@ esac
   } else console.log('No main-process inspector: skipping Sync once from the menu on Plugin marketplaces.');
   // The first link to one of its items, before Skills was ever drawn, opens Skills with that row open.
   await a.click('#popen-0-issue-tracker');
-  for (let tries = 0; tries < 50 && !(await a.exists('.plugin-items-list [data-key="skill:triage"] button')); tries++) await wait(100);
-  await a.click('.plugin-items-list [data-key="skill:triage"] button');
+  for (let tries = 0; tries < 50 && !(await a.exists('.plugin-parts [data-key="skill:triage"] .plugin-part-link')); tries++) await wait(100);
+  await a.click('.plugin-parts [data-key="skill:triage"] .plugin-part-link');
   same('the first link to triage, before Skills was drawn, opens it with triage’s row open', await a.all('.ov-row.open', 'e.dataset.key'), [rowPart('', 'skills', 'triage')]);
   // Its items are rows of the item pages, from the plugin: one row each, Claude Code's copy (the plugin's) folded in.
   await openKind(a, 'skills');
@@ -11790,9 +11793,11 @@ esac
   await openKind(a, 'mcp');
   check('issues is one row on MCP servers, from the plugin too', /from the plugin issue-tracker/.test(await a.text(`.ov-row[data-key="${rowPart('', 'mcp', 'issues')}"]`) ?? ''), await a.text('.page'));
   await a.click('#nav-plugins');
-  if (!(await a.exists('.plugin-items-section'))) await a.click('#popen-0-issue-tracker');
-  for (let tries = 0; tries < 50 && !(await a.exists('.plugin-items-section')); tries++) await wait(100);
-  check('its page lists its items for Pi', /Its items[\s\S]*skill triage[\s\S]*MCP server issues/.test(await a.text('.plugin-items-section') ?? ''), await a.text('.plugin-page'));
+  if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-issue-tracker');
+  for (let tries = 0; tries < 50 && !(await a.exists('#pitem-0-issue-tracker-pi-cli-skill-triage')); tries++) await wait(100);
+  same('its page lists its linked items for Pi inline and on',
+    await a.run(`[document.querySelector('#pitem-0-issue-tracker-pi-cli-skill-triage')?.getAttribute('aria-checked'), document.querySelector('#pitem-0-issue-tracker-pi-cli-mcp-issues')?.getAttribute('aria-checked'), !!document.querySelector('.plugin-parts [data-key="skill:triage"] .plugin-part-link'), !!document.querySelector('.plugin-parts [data-key="mcp:issues"] .plugin-part-link'), !!document.querySelector('.plugin-items-section')]`),
+    ['true', 'true', true, true, false]);
   // Changed in Pi, triage is let go: the person's own from then on, said once on Skills; an update of the plugin's issues still follows.
   writeFileSync(join(home, '.pi/agent/skills/triage/SKILL.md'), `${readFileSync(join(home, '.pi/agent/skills/triage/SKILL.md'), 'utf8')}\nMine.\n`);
   await a.click('#header-refresh');
@@ -11807,7 +11812,7 @@ esac
   if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-issue-tracker');
   await a.click('#header-refresh');
   for (let tries = 0; tries < 50 && !(await a.exists('#pupdate-0-issue-tracker')); tries++) await wait(100);
-  check('its page says an update is ready for issues, and that triage is his own', /MCP server issues\s*An update is ready/.test(await a.text('.plugin-items-section') ?? '') && /skill triage\s*Not brought in: you keep your own/.test(await a.text('.plugin-items-section') ?? ''), await a.text('.plugin-items-section'));
+  check('its page says an update is ready for issues, and that triage is his own', /An update is ready/.test(await a.text('.plugin-parts [data-key="mcp:issues"] .plugin-part-note') ?? '') && /Not brought in: you keep your own/.test(await a.text('.plugin-parts [data-key="skill:triage"] .plugin-part-note') ?? ''), [await a.text('.plugin-parts [data-key="mcp:issues"]'), await a.text('.plugin-parts [data-key="skill:triage"]')]);
   await pictures('plugin-items-page');
   await a.click('#pupdate-0-issue-tracker');
   await done();
@@ -12501,7 +12506,7 @@ async function rootSkillPage() {
   writeFileSync(join(tools, '.local/bin/claude'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0\nexit 9\n', { mode: 0o755 });
   const a = await launch(data, [], tools, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${repo}.insteadOf`, GIT_CONFIG_VALUE_0: url });
   const busy = async () => { for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
-  const seen = async () => [readdirSync(join(home, '.pi/agent/skills')).sort(), await a.run(`[...document.querySelectorAll('.plugin-items-list [data-key]')].map(row => row.dataset.key)`),
+  const seen = async () => [readdirSync(join(home, '.pi/agent/skills')).sort(), await a.run(`[...document.querySelectorAll('.plugin-parts [data-key]')].map(row => row.dataset.key)`),
     readFileSync(join(home, '.pi/agent/skills/root-fixture/SKILL.md'), 'utf8').trim().split('\n').at(-1)];
   same('the marketplace is added', await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)}).then(result => result.problem ?? 'added')`), 'added');
   await a.click('#nav-plugins');
@@ -12510,8 +12515,8 @@ async function rootSkillPage() {
   for (let tries = 0; tries < 100 && !(await a.exists('#pbox-0-root-fixture-pi-cli')); tries++) await wait(100);
   await a.click('#pbox-0-root-fixture-pi-cli');
   await busy();
-  for (let tries = 0; tries < 50 && !(await a.exists('.plugin-items-list [data-key]')); tries++) await wait(100);
-  same('ticked for Pi: its root skill is in Pi under the plugin’s name, as Its items says', await seen(), [['root-fixture'], ['skill:root-fixture'], 'First root text.']);
+  for (let tries = 0; tries < 50 && !(await a.exists('#pitem-0-root-fixture-pi-cli-skill-root-fixture[aria-checked="true"]')); tries++) await wait(100);
+  same('ticked for Pi: its root skill is in Pi under the plugin’s name, as its unified row says', await seen(), [['root-fixture'], ['skill:root-fixture'], 'First root text.']);
   list(pins[1]);
   await a.click('#header-refresh');
   for (let tries = 0; tries < 100 && !(await a.exists('#pupdate-0-root-fixture')); tries++) await wait(100);
@@ -12539,7 +12544,7 @@ async function rootSkillPage() {
   await a.click('#nav-plugins');
   if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-root-fixture');
   for (let tries = 0; tries < 100 && !(await a.exists('#pupdate-0-root-fixture')); tries++) await wait(100);
-  same('its page offers Update for it, and no Use the plugin’s', [await a.text('.plugin-items-list [data-key="skill:root-fixture"] .plugin-outcome-what'), await a.exists('#pupdate-0-root-fixture'), await a.exists('.plugin-tool-yours')],
+  same('its page offers Update for it, and no Use the plugin’s', [await a.text('.plugin-parts [data-key="skill:root-fixture"] .plugin-part-note'), await a.exists('#pupdate-0-root-fixture'), await a.exists('.plugin-tool-yours')],
     ['An update is ready: Update brings it in', true, false]);
   await a.click('#pupdate-0-root-fixture');
   await busy();
@@ -12579,7 +12584,7 @@ async function nameClashPage() {
     for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100);
     for (let tries = 0; tries < 50 && !(await a.exists('.plugin-tool-yours')); tries++) await wait(100);
     await a.settle();
-    if (name === 'same') same('his of the same content: a state under Pi’s box, and its row says it is his, not the switch’s', [await a.text('.plugin-tool[data-tool="pi-cli"] .plugin-tool-yours'), await a.text('.plugin-items-list [data-key="agent:release-reviewer"] .plugin-outcome-what')],
+    if (name === 'same') same('his of the same content: a state under Pi’s box, and its row says it is his, not the switch’s', [await a.text('.plugin-tool[data-tool="pi-cli"] .plugin-tool-yours'), await a.text('.plugin-parts [data-key="agent:release-reviewer"] .plugin-part-note')],
       ['release-reviewer is the same as yours, so yours stays.', 'Yours, the same as the plugin’s: its switch leaves yours as it is']);
     if (shots) await a.shot(`name-conflict-${name}-1316`);
     await a.click('#plugin-back');
@@ -24274,8 +24279,8 @@ esac
   // The link to the one item, with From on Your own, which hides it: From is let go, and its row opens.
   await chooseFrom(a, 'yours');
   await a.click('#nav-plugins');
-  await until(() => a.exists('.plugin-items-list [data-key="agent:release-reviewer"] button'));
-  await a.click('.plugin-items-list [data-key="agent:release-reviewer"] button');
+  await until(() => a.exists('.plugin-parts [data-key="agent:release-reviewer"] .plugin-part-link'));
+  await a.click('.plugin-parts [data-key="agent:release-reviewer"] .plugin-part-link');
   same('the link to release-reviewer lets From go and opens its row', [await fromIs(a), await a.all('.ov-row[aria-expanded="true"]', 'e.dataset.key')], ['anywhere', [id('agents', 'release-reviewer')]]);
   await a.click(`#${rowPart('switch', 'agents', 'release-reviewer')}`); await done(a);
   check('turned On, it is in Pi again', await until(() => existsSync(reviewer)));
@@ -29137,14 +29142,15 @@ async function pluginPageSaysLessFlow() {
 
   // 3. Standing words are gone; Claude Code's whole-plugin rule is on Skills (2) (?).
   const pageText = await a.text('.plugin-page') ?? '';
-  same('standing headings and tutorials are gone from the plugin page',
+  same('standing headings and tutorials are gone from the plugin page, and alpha and beta each appear once linked and on',
     [await a.run(`[...document.querySelectorAll('.plugin-page h3')].some(h => h.textContent === 'What it holds')`),
       await a.exists('.plugin-parts-about'),
       pageText.includes('are items of Central Knot’s that follow the plugin'),
       pageText.includes('Turn a skill off, or back on,'),
       pageText.includes('Claude Code has no switch for a single skill of a plugin'),
-      await a.exists('.plugin-items-section')],
-    [false, false, false, false, false, true]);
+      await a.exists('.plugin-items-section'),
+      await a.run(`['alpha', 'beta'].map(k => [document.querySelectorAll(\`[data-key="skill:\${k}"]\`).length, !!document.querySelector(\`.plugin-parts [data-key="skill:\${k}"] .plugin-part-link\`), document.querySelector(\`#pitem-0-plain-kit-pi-cli-skill-\${k}\`)?.getAttribute('aria-checked'), document.querySelector(\`#pitem-0-plain-kit-opencode-cli-skill-\${k}\`)?.getAttribute('aria-checked')])`)],
+    [false, false, false, false, false, false, [[1, true, 'true', 'true'], [1, true, 'true', 'true']]]);
   same('Skills (2) has Claude Code’s whole-plugin rule on its infoMark card',
     [await a.run(`[...document.querySelectorAll('.plugin-group h4')].some(h => h.textContent === 'Skills (2)')`),
       await openCard('plugin-skills-info')],
@@ -29358,10 +29364,10 @@ async function pluginItemSwitchesFlow() {
   const done = async () => { for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const until = async fn => { for (let tries = 0; tries < 100 && !(await fn()); tries++) await wait(100); };
   const sw = (plugin, tool, kind, key) => `#pitem-0-${plugin}-${tool}-${kind}-${key}`;
-  const switches = plugin => a.run(`[...document.querySelectorAll('.plugin-items-list [id^="pitem-0-${plugin}-"]')].map(e => e.id.replace('pitem-0-${plugin}-', '') + ' ' + e.getAttribute('aria-checked'))`);
-  const cell = (kind, key, tool) => a.run(`(() => { const row = document.querySelector('.plugin-items-list [data-key="${kind}:${key}"]'), at = [...document.querySelectorAll('.plugin-items-section .skill-switch-head')].findIndex(e => e.title === ${JSON.stringify(tool)});
-    const place = row?.querySelectorAll('.skill-switches > .skill-switch')[at]; return place ? [place.textContent, place.title || place.querySelector('.switch, button')?.title || ''] : null; })()`);
-  const words = (kind, key) => a.text(`.plugin-items-list [data-key="${kind}:${key}"] .plugin-outcome-what`);
+  const switches = plugin => a.run(`[...document.querySelectorAll('.plugin-page [id^="pitem-0-${plugin}-"]')].map(e => e.id.replace('pitem-0-${plugin}-', '') + ' ' + e.getAttribute('aria-checked'))`);
+  const cell = (kind, key, tool) => a.run(`(() => { const place = document.querySelector('[data-key="${kind}:${key}"] .skill-switches > .skill-switch[data-tool-label=${JSON.stringify(tool)}]');
+    return place ? [place.textContent, place.title || place.querySelector('.switch, button')?.title || ''] : null; })()`);
+  const words = (kind, key) => a.run(`document.querySelector('[data-key="${kind}:${key}"] :is(.plugin-part-note, .plugin-outcome-what)')?.textContent ?? ''`);
   const toolSays = tool => a.text(`.plugin-tool[data-tool="${tool}"] .plugin-tool-state`);
   const header = () => a.text('#header [data-outcome] .band-text');
   const refresh = async () => { await a.click('#header-refresh'); await done(); };
@@ -29404,7 +29410,7 @@ async function pluginItemSwitchesFlow() {
       [`${name} changed since the page was read. Nothing was changed.`, filesBefore, []]);
   };
   // A picture with `place` in view (Its items: at 860 it is below the panel), the header's result above it, the pointer over `hover`.
-  const shot = async (name, [width, height], theme, place = '.plugin-items-section', hover) => { if (!shots) return; await a.run(`window.centralKnot.setAppearance('${theme}')`); await sizeTo(a, width, height);
+  const shot = async (name, [width, height], theme, place = '.plugin-skills', hover) => { if (!shots) return; await a.run(`window.centralKnot.setAppearance('${theme}')`); await sizeTo(a, width, height);
     await a.run(`document.querySelector('${place}')?.scrollIntoView({ block: 'end' })`);
     if (hover) { const [x, y] = await a.run(`(() => { const r = document.querySelector('${hover}').getBoundingClientRect(); return [r.left + 40, r.top + r.height / 2]; })()`); await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); }
     await a.settle(); await a.shot(name); await fullSize(a); await a.run(`window.centralKnot.setAppearance('system')`); };
@@ -29412,37 +29418,65 @@ async function pluginItemSwitchesFlow() {
 
   await a.click('#nav-plugins');
   await openPage('trio');
-  same('before Pi’s box is ticked, no item has a switch', await switches('trio'), []);
+  await until(() => a.exists(sw('trio', 'pi-cli', 'skill', 'draft')));
+  same('before Pi’s box is ticked, unified part rows already show off switches per tool with no duplicate Its items section',
+    [await a.exists('.plugin-items-section'), await switches('trio')],
+    [false, ['pi-cli-skill-draft false', 'opencode-cli-skill-draft false', 'antigravity-cli-skill-draft false', 'pi-cli-skill-polish false', 'opencode-cli-skill-polish false',
+      'antigravity-cli-skill-polish false', 'pi-cli-mcp-relay false', 'opencode-cli-mcp-relay false', 'antigravity-cli-mcp-relay false']]);
+  // Pre-install 1-click placement on one skill in Pi: places only draft in Pi, keeps polish actionable, shows item-specific result & Undo, and restores focus; Undo removes it again.
+  await a.click(sw('trio', 'pi-cli', 'skill', 'draft'));
+  await done();
+  await until(() => a.run(`document.querySelector('${sw('trio', 'pi-cli', 'skill', 'draft')}')?.getAttribute('aria-checked') === 'true'`));
+  same('pre-install 1-click places only draft in Pi, keeps sibling polish actionable, shows Put draft in Pi. with Undo, and keeps focus on the switch',
+    [existsSync(join(home, '.pi/agent/skills/draft/SKILL.md')), existsSync(join(home, '.pi/agent/skills/polish/SKILL.md')), existsSync(join(home, '.pi/agent/mcp.json')),
+      await a.run(`document.querySelector('${sw('trio', 'pi-cli', 'skill', 'polish')}')?.getAttribute('aria-checked')`),
+      (await a.text('#plugins-result') ?? '').includes('Put draft in Pi.'), await a.exists('#plugins-undo'), await a.exists('.plugin-items-section'),
+      await a.run(`document.activeElement?.id ?? null`)],
+    [true, false, false, 'false', true, true, false, 'pitem-0-trio-pi-cli-skill-draft']);
+  await a.click('#plugins-undo');
+  await done();
+  await until(() => a.run(`document.querySelector('${sw('trio', 'pi-cli', 'skill', 'draft')}')?.getAttribute('aria-checked') === 'false'`));
+  same('Undo of pre-install 1-click removes draft from Pi and returns focus to its off switch',
+    [existsSync(join(home, '.pi/agent/skills/draft')), await a.run(`document.activeElement?.id ?? null`)],
+    [false, 'pitem-0-trio-pi-cli-skill-draft']);
   await a.click('#pbox-0-trio-pi-cli');
   await done();
-  await until(() => a.exists(sw('trio', 'pi-cli', 'skill', 'draft')));
-  same('Pi’s box ticked: each item has a switch per tool under the tools’ marks, on in Pi, kept out of OpenCode and Antigravity, no words for it; its hover is the Library row’s',
-    [await a.all('.plugin-items-section .skill-switch-head', 'e.title'), await switches('trio'), await a.all('.plugin-items-list .plugin-outcome-what', 'e.textContent'), (await cell('skill', 'draft', 'Pi'))[1]],
-    [['Pi', 'OpenCode', 'Antigravity'], ['pi-cli-skill-draft true', 'opencode-cli-skill-draft false', 'antigravity-cli-skill-draft false', 'pi-cli-skill-polish true', 'opencode-cli-skill-polish false',
-      'antigravity-cli-skill-polish false', 'pi-cli-mcp-relay true', 'opencode-cli-mcp-relay false', 'antigravity-cli-mcp-relay false'], ['', '', ''],
+  await until(() => a.run(`document.querySelector('${sw('trio', 'pi-cli', 'skill', 'polish')}')?.getAttribute('aria-checked') === 'true'`));
+  same('Pi’s box ticked: each item has a switch per tool under the tools’ marks, on in Pi, kept out of OpenCode and Antigravity, no duplicate Its items; its hover is the Library row’s',
+    [await a.exists('.plugin-items-section'), await a.all('.plugin-skills:first-of-type .skill-switch-head', 'e.title'), await switches('trio'), await a.all('.plugin-parts .plugin-part-note', 'e.textContent'), (await cell('skill', 'draft', 'Pi'))[1]],
+    [false, ['Pi', 'OpenCode', 'Antigravity'], ['pi-cli-skill-draft true', 'opencode-cli-skill-draft false', 'antigravity-cli-skill-draft false', 'pi-cli-skill-polish true', 'opencode-cli-skill-polish false',
+      'antigravity-cli-skill-polish false', 'pi-cli-mcp-relay true', 'opencode-cli-mcp-relay false', 'antigravity-cli-mcp-relay false'], [],
       'draft in Pi: on. Click to keep it out of Pi: its copy there goes, and Central Knot keeps it.']);
   check('a switch is a target 24px tall: 2px above its drawing is still the switch', await a.run(`(() => { const s = document.querySelector('${sw('trio', 'pi-cli', 'skill', 'draft')}'), r = s.getBoundingClientRect();
     return r.height === 18 && document.elementFromPoint(r.left + r.width / 2, r.top - 2) === s && document.elementFromPoint(r.left + r.width / 2, r.bottom + 2) === s; })()`));
-  // 1-click file mark beside draft opens SKILL.md inline under its row, Escape closes and refocuses the mark, and the name still opens the Library.
+  // 1-click file mark beside draft opens SKILL.md inline under its row, opening offered file closes Library panel (single body per row), Escape closes and refocuses the mark, and Open in the Library opens the Library.
   await a.click('#file-skills-draft');
   await until(() => a.run(`(document.querySelector('#file-panel-plugins')?.textContent ?? '').includes('Plugin draft.')`));
   same('file mark beside draft opens its file inline full-width under its anchored row', await a.run(`(() => {
-    const row = document.querySelector('.plugin-items-list [data-key="skill:draft"]'), next = row?.nextElementSibling, panel = document.getElementById('file-panel-plugins');
-    const lr = document.querySelector('.plugin-items-list').getBoundingClientRect(), pr = next?.getBoundingClientRect();
-    return { anchored: !!row?.classList.contains('file-anchored'), under: !!next?.classList.contains('plugin-item-file') && !!next.contains(panel),
-      fullWidth: !!pr && Math.abs(pr.left - (lr.left + 1)) <= 2 && Math.abs(pr.right - (lr.right - 1)) <= 2,
+    const row = document.querySelector('.plugin-parts [data-key="skill:draft"]'), panelWrap = row?.querySelector('.plugin-item-file'), panel = document.getElementById('file-panel-plugins');
+    const lr = row.closest('.plugin-parts').getBoundingClientRect(), pr = panelWrap?.getBoundingClientRect();
+    return { anchored: !!row?.classList.contains('file-anchored'), under: !!panelWrap && !!panelWrap.contains(panel),
+      fullWidth: !!pr && Math.abs(pr.left - lr.left) <= 6 && Math.abs(pr.right - lr.right) <= 6,
       text: (panel?.textContent ?? '').includes('Plugin draft.') };
   })()`), { anchored: true, under: true, fullWidth: true, text: true });
+  await a.click('.plugin-parts [data-key="skill:draft"] .plugin-file-toggle');
+  await a.settle();
+  same('opening the offered file preview closes the Library file panel on the same row',
+    [await a.exists('#file-panel-plugins'), await a.exists('.plugin-parts [data-key="skill:draft"] > .plugin-file')], [false, true]);
+  await a.click('#file-skills-draft');
+  await until(() => a.exists('#file-panel-plugins'));
+  same('re-opening the Library file mark closes the offered file preview on the same row',
+    [await a.exists('#file-panel-plugins'), await a.exists('.plugin-parts [data-key="skill:draft"] > .plugin-file')], [true, false]);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await a.settle();
   same('Escape closes the open file panel and returns focus to draft’s file mark', [await a.exists('#file-panel-plugins'), await a.run(`document.activeElement?.id ?? null`)], [false, 'file-skills-draft']);
-  await a.click('.plugin-items-list [data-key="skill:draft"] .plugin-part-link');
+  await a.click('.plugin-parts [data-key="skill:draft"] .plugin-part-link');
   await until(() => a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'draft')}"]`));
-  same('clicking draft’s name still opens draft in the Library', await a.all('.ov-row.open', 'e.dataset.key'), [rowPart('', 'skills', 'draft')]);
+  same('clicking draft’s Library link still opens draft in the Library', await a.all('.ov-row.open', 'e.dataset.key'), [rowPart('', 'skills', 'draft')]);
   await a.click('#nav-plugins');
   await until(() => a.exists(sw('trio', 'pi-cli', 'skill', 'draft')));
   await shot('item-switches-light-860', SMALLEST, 'light');
-  await shot('item-switches-dark-1316', [1316, 819], 'dark', '.plugin-items-section', '.plugin-items-list [data-key="skill:polish"]');
+  await shot('item-switches-dark-1316', [1316, 819], 'dark', '.plugin-skills', '.plugin-parts [data-key="skill:polish"]');
   await fitsAtMinimum(a, 'a plugin’s page with its items’ switches');
   // Two siblings kept out of Pi on the page: each the Library row's act and sentence, with Undo; the box counts what is left.
   await a.click(sw('trio', 'pi-cli', 'skill', 'draft'));
@@ -29496,34 +29530,46 @@ async function pluginItemSwitchesFlow() {
     'on the Library’s row too, its Pi switch drawn before his shared copy came is refused; every tool’s files (outside OpenCode’s copy of polish) are unchanged and no click is recorded');
   await a.click('#nav-plugins');
   await openPage('trio');
-  // An Off line and a deleted one have no switch.
+  // An Off linked line stays actionable via off switches in unblocked tools (Pi & OpenCode still see polishShared from above -> Shared copy; Antigravity keeps its Off switch), while a deleted one has no switch.
   await a.run(`(async () => { const { home } = await window.centralKnot.refresh(); await window.centralKnot.applySkills([{ key: 'polish', on: false, except: [], seenOn: true }, { key: 'draft', on: false, except: [], deleted: true }], false, home); })()`);
   await refresh();
-  same('an Off line and a deleted one: their words, no switch', [await words('skill', 'polish'), await words('skill', 'draft'), (await switches('trio')).filter(each => !each.includes('relay'))], ['Off', 'Deleted here: tick to bring it back', []]);
-  // relay gone from the plugin: its line turns to going, still On, and has no switch.
+  same('an Off line stays actionable in unblocked tools (Shared copy where .agents/skills holds it) and a deleted one has no switch',
+    [await words('skill', 'polish'), await words('skill', 'draft'), (await switches('trio')).filter(each => each.includes('draft')), (await switches('trio')).filter(each => each.includes('polish')),
+      (await cell('skill', 'polish', 'Pi'))?.[0], (await cell('skill', 'polish', 'OpenCode'))?.[0]],
+    ['Off', 'Deleted here: tick to bring it back', [], ['antigravity-cli-skill-polish false'], 'Shared copy', 'Shared copy']);
+  // relay gone from the plugin: no longer in detail.mcpServers so it lands in the compact fallback Its items section, still On, with no switch.
   rmSync(join(market, 'plugins/trio/.mcp.json'));
   await refresh();
-  same('a line the plugin no longer has: its words, no switch', [await words('mcp', 'relay'), await switches('trio')], ['No longer in the plugin: Update turns it off', []]);
-  // pair: Pi's own mine is kept, so mine has Use the plugin's in Pi's place on its row; an agent has no switch in Antigravity.
+  same('a line the plugin no longer has falls back to Its items with its words and no switch',
+    [await a.exists('.plugin-items-section [data-key="mcp:relay"]'), await words('mcp', 'relay'), await a.exists('.plugin-items-section [data-key="mcp:relay"] :is(.switch, [id^="pitem-"])'), (await switches('trio')).filter(each => each.includes('relay'))],
+    [true, 'No longer in the plugin: Update turns it off', false, []]);
+  // pair: Pi's own mine is kept, so mine has Use the plugin's in Pi's place on its row; Agents omits Antigravity's column with one group-level note.
   await openPage('pair');
   await a.click('#pbox-0-pair-pi-cli');
   await done();
-  await until(() => a.exists(sw('pair', 'pi-cli', 'agent', 'checker')));
-  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; an agent: No agents in Antigravity, why on hover',
-    [(await switches('pair')).sort(), await cell('skill', 'mine', 'Pi'), await words('skill', 'mine'), await a.exists('#pclash-0-pair-pi-cli-skill-mine'), await cell('agent', 'checker', 'Antigravity'), readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
+  await until(() => a.run(`document.querySelector('${sw('pair', 'pi-cli', 'agent', 'checker')}')?.getAttribute('aria-checked') === 'true'`));
+  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; Agents omits Antigravity’s column with a group note',
+    [(await switches('pair')).sort(), await cell('skill', 'mine', 'Pi'), await words('skill', 'mine'), await a.exists('#pclash-0-pair-pi-cli-skill-mine'),
+      await cell('agent', 'checker', 'Antigravity'), await a.run(`[...document.querySelector('[data-key="agent:checker"]').closest('.plugin-group').querySelectorAll('.skill-switch-head')].map(e => e.title)`),
+      await a.run(`document.querySelector('[data-key="agent:checker"]').closest('.plugin-group').querySelector('.plugin-group-note')?.textContent ?? ''`),
+      readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
     [['opencode-cli-skill-mine false', 'antigravity-cli-skill-mine false', `pi-cli-skill-${long} true`, `opencode-cli-skill-${long} false`, `antigravity-cli-skill-${long} false`, 'pi-cli-agent-checker true', 'opencode-cli-agent-checker false'].sort(),
-      ['Use the plugin’s', 'Pi has its own copy of mine. Puts the plugin’s in its place there; Pi’s copy is kept as a version, and Undo puts it back.'], '', true, ['No agents', 'Antigravity takes no agents.'], mineInPi]);
+      ['Use the plugin’s', 'Pi has its own copy of mine. Puts the plugin’s in its place there; Pi’s copy is kept as a version, and Undo puts it back.'], '', true,
+      null, ['Pi', 'OpenCode'], 'Antigravity takes no agents.', mineInPi]);
   await sizeTo(a, ...SMALLEST);
   const railed = await a.run(`document.body.classList.contains('rail')`);
   if (railed) await a.click('#sidebar-toggle');
-  // At 860 its switches stay in its line; held narrower than any window makes it, the name is cut, never a switch pushed out.
-  same('at 860 with the sidebar open the 64-letter name and its switches fit in its line; held to 520px, the name is cut with an ellipsis and its switches stay in', await a.run(`(() => {
-    const list = document.querySelector('.plugin-items-list'), row = list.querySelector('[data-key="skill:${long}"]'), name = row.querySelector('.plugin-name');
-    const fits = () => [...row.querySelectorAll('.skill-switch')].at(-1).getBoundingClientRect().right <= row.getBoundingClientRect().right, wide = fits();
-    list.style.width = '520px';
-    const narrow = [name.scrollWidth > name.clientWidth, getComputedStyle(name).textOverflow, fits()];
-    list.style.width = '';
-    return [wide, ...narrow]; })()`), [true, true, 'ellipsis', true]);
+  // At 860 with sidebar open, the 64-letter name cuts with an ellipsis beside its switches without overflow; held to 520px, switches stack cleanly below with visible labels and no overflow; held to 360px, stacked name still cuts with an ellipsis.
+  same('at 860 with the sidebar open the 64-letter name cuts with an ellipsis beside its switches; held to 520px, switches stack cleanly; held to 360px, stacked name cuts cleanly', await a.run(`(() => {
+    const col = document.querySelector('.plugin-column'), row = col.querySelector('[data-key="skill:${long}"]'), name = row.querySelector('.plugin-name');
+    const fits = () => [...row.querySelectorAll('.skill-switch')].every(sw => sw.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1) && col.scrollWidth <= col.clientWidth + 1;
+    const wide = [name.scrollWidth > name.clientWidth, getComputedStyle(name).textOverflow, fits()];
+    col.style.width = '520px';
+    const stacked = [getComputedStyle(row.closest('.plugin-skills').querySelector('.skill-switch-cols')).display === 'none', fits()];
+    col.style.width = '360px';
+    const tight = [name.scrollWidth > name.clientWidth, getComputedStyle(name).textOverflow, fits()];
+    col.style.width = '';
+    return [...wide, ...stacked, ...tight]; })()`), [true, 'ellipsis', true, true, true, true, 'ellipsis', true]);
   if (railed) await a.click('#sidebar-toggle');
   await fullSize(a);
   await shot('item-switches-cannot-light-860', SMALLEST, 'light');
@@ -29560,7 +29606,7 @@ async function pluginItemSwitchesFlow() {
     await done();
     same('a copy gone by hand behind the page: the switch drawn before is refused, nothing written in OpenCode, his moved copy as it was, no click recorded',
       [await header(), existsSync(ocAgent), readNow(aside), await clicksSince(beforeGone)], ['checker changed since the page was read. Nothing was changed.', false, checkerText, []]);
-    same('then its place says what the Library’s row says: its copy was deleted there, and what sync does', [await a.exists(`.plugin-items-list [data-key="agent:checker"] .skill-switch-lock`), (await cell('agent', 'checker', 'OpenCode'))?.[1]],
+    same('then its place says what the Library’s row says: its copy was deleted there, and what sync does', [await a.exists(`.plugin-parts [data-key="agent:checker"] .skill-switch-lock`), (await cell('agent', 'checker', 'OpenCode'))?.[1]],
       [true, 'Its copy was deleted in OpenCode. When sync runs, the agent turns off; Central Knot keeps it.']);
     await shot('item-switches-copy-gone-light-860', SMALLEST, 'light');
   }

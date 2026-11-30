@@ -18,7 +18,7 @@ import { DIRECTORY, INLINE_SKILLS_CONFIG, hasPartSwitch, heldReason, loadsKind, 
 import { takesPlugins, type PluginTool } from './presence.ts';
 import { reloadAdvice, reloadStep, settleReloads, type ReloadChange, type ToolWays } from './reload.ts';
 import type { LibraryItem } from './library.ts';
-import { readPluginRecord } from './pluginrecord.ts';
+import { readPluginRecord, type PluginEntry } from './pluginrecord.ts';
 import { errorCode, itemKey, plainError, writeFileChecked } from './share.ts';
 import { SAFE_NAME, compareVersions, githubRepo, isCommitHash, isFolder, isHttps, record, strings, text, withoutBom } from './values.ts';
 
@@ -905,8 +905,9 @@ export type PluginHold = { why: string; anotherWay?: true };
  * linked to no recorded plugin, and in Pi, OpenCode and Antigravity, where a plugin's item is the library's like any other.
  * When plugins.json itself has a problem, sourcestore.ts pluginsRecordHold holds every plugin item in every tool instead.
  */
-export async function pluginHolds(home: { home: string; overrides?: Partial<Record<HarnessId, string>>; reads?: Map<string, Promise<unknown>> }, tools: HarnessId[]): Promise<(item: { source?: string }, tool: HarnessId) => PluginHold | undefined> {
-  const entries = (await readPluginRecord(home.home)).record?.plugins ?? [];
+export async function pluginHolds(home: { home: string; overrides?: Partial<Record<HarnessId, string>>; reads?: Map<string, Promise<unknown>>; extraPlugin?: PluginEntry }, tools: HarnessId[]): Promise<(item: { source?: string }, tool: HarnessId) => PluginHold | undefined> {
+  const stored = (await readPluginRecord(home.home)).record?.plugins ?? [];
+  const entries = home.extraPlugin ? [home.extraPlugin, ...stored.filter(each => each.id !== home.extraPlugin!.id)] : stored;
   if (!entries.length) return () => undefined;
   const context: PluginContext = { home: home.home, dataDir: '', binaries: {}, overrides: home.overrides, reads: home.reads ?? new Map() };
   const now = new Map<HarnessId, { readable: boolean; has: ToolPlugin[] }>();

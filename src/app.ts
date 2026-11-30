@@ -297,8 +297,8 @@ export function tell(outcome: Outcome | undefined, otherwise = '', options?: { c
   const told = outcome && withProfileEnded(outcome, options);
   state.outcome = told;
   // Said in a plugin run's place (Plugins, Instructions, or a tool's tab of either), the newer result: the run's goes, so this one's ×
-  // uncovers nothing older (pluginstate.ts overRun).
-  if (overRun(told)) closeRun();
+  // uncovers nothing older (pluginstate.ts overRun). A refused click (nothing changed) keeps any surviving plugin run Undo intact.
+  if (overRun(told) && !told?.refused) closeRun();
   if (!told) announce(otherwise);
   else { announce(spoken(told), !saidInStatusBar(told)); told.said = state.said.seq; }
   fadeLater();
@@ -437,7 +437,7 @@ const couldNotFinish = () => (state.home ? `That could not finish. Still on ${st
  * done (matrix.ts outcomeShown shows a result on its own page alone), the one way a result's place is taken at the click.
  */
 export async function busy(message: string, work: (page: Page) => Promise<void>) {
-  const focused = document.activeElement?.id, page = state.page;
+  const focused = document.activeElement?.id, started = document.activeElement, page = state.page;
   const before = state.said;
   // Any other action, an Undo too, ends the run of clicks (clicklist.ts).
   endRun();
@@ -454,12 +454,16 @@ export async function busy(message: string, work: (page: Page) => Promise<void>)
   finally { actBefore = previousBefore; }
   // When the work said nothing since its "Reading…", what was said before comes back.
   if (state.said.seq === working) announce(before.text, before.quiet, before.link, before.notices, before.shown);
+  // If the person moved focus elsewhere while the work ran, preserve that focus across the final redraw instead of stealing it back.
+  const active = document.activeElement;
+  const moved = !focusOnBody() && active !== started && (!focused || active?.id !== focused) ? active : undefined;
   state.busy = undefined;
   showActing();
   rerender();
   // Back on the control that had it without scrolling to it; a control the work put in its place is scrolled to.
-  const next = [focusAfterBusy, focused].map(id => (id ? document.getElementById(id) : null)).find(Boolean);
-  if (next) giveFocus(next, next.id === focused);
+  const movedEl = moved ? (moved.id ? document.getElementById(moved.id) : (moved as HTMLElement).isConnected ? moved as HTMLElement : null) : null;
+  const next = movedEl ?? [focusAfterBusy, focused].map(id => (id ? document.getElementById(id) : null)).find(Boolean);
+  if (next) giveFocus(next, next === movedEl || next.id === focused);
   focusAfterBusy = undefined;
   // Any change may change what differs from the git repo.
   afterActing();

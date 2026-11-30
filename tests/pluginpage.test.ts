@@ -575,3 +575,411 @@ test('Escape on Uninstall…’s question while Uninstall… itself is off (Sele
       [true, undefined, 0, true]);
   } finally { setRenderer(() => {}); market.asking = undefined; }
 });
+
+test('Pre-install unified groups offer 1-click placement across skills (root & renamed folder), agents (omitting Antigravity with group note), and MCP (punctuation preserved) with exact 6th IPC arg', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const calls: unknown[][] = [];
+  api.turnPlugin = async (...args: unknown[]) => {
+    calls.push(args);
+    return { done: [], before: null, back: [] };
+  };
+  api.plugins = async () => null;
+  api.look = async () => state.home;
+
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'Root-Kit', version: '1.0.0', description: 'Root skill plugin.', folder: 'plugins/root-kit' },
+      { name: 'combo-kit', version: '1.0.0', description: 'Combo.', folder: 'plugins/combo-kit' },
+    ],
+    states: { 'Root-Kit': {}, 'combo-kit': { 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/cop', skills: ['Fancy Title'] } } },
+  };
+  const rootDetail = {
+    skills: [{ name: 'Display Name', description: 'Root.', text: '# Root', path: '.' }],
+    commands: [], agents: [], instructions: [], onlyInstructions: false,
+    hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    offeredItems: [{ kind: 'skill', path: '.', key: 'root-kit', name: 'Root-Kit' }],
+  } as unknown as PluginDetail;
+  const comboDetail = {
+    skills: [{ name: 'Fancy Title', description: 'Folder skill.', text: '# Skill', path: 'skills/triage-folder' }],
+    commands: [],
+    agents: [{ name: 'Lead Reviewer', description: 'Reviews.', text: '# Agent', path: 'agents/lead.agent.md' }],
+    instructions: [], onlyInstructions: false,
+    hooks: [], hooksByTool: {},
+    mcpServers: [{ name: 'Org/Tracker.v1', runs: 'npx tracker', transport: 'stdio', entry: '{"command":"npx"}' }],
+    mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    offeredItems: [
+      { kind: 'skill', path: 'skills/triage-folder', key: 'triage-folder', name: 'triage-folder' },
+      { kind: 'agent', path: 'agents/lead.agent.md', key: 'lead', name: 'lead' },
+      { kind: 'mcp', path: 'mcp/Org/Tracker.v1', key: 'org/tracker.v1', name: 'Org/Tracker.v1' },
+    ],
+  } as unknown as PluginDetail;
+  market.details.set('/markets/team\u0000Root-Kit', { reading: false, value: rootDetail });
+  market.details.set('/markets/team\u0000combo-kit', { reading: false, value: comboDetail });
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry);
+  const fullView = { ...base, marketplaces: [switched] };
+  setRenderer(() => {});
+  try {
+    // 1. Root `.` skill uses plugin name key 'root-kit', not frontmatter display name.
+    const rootPage = renderPage(fullView, switched, 0);
+    const rootPi = findById(rootPage, 'pitem-0-Root-Kit-pi-cli-skill-root-kit');
+    assert.ok(rootPi, 'root skill has pre-install Off switch keyed by plugin name');
+    assert.equal(rootPi.attrs['aria-checked'], 'false');
+    rootPi.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(calls.at(-1), ['/markets/team', 'Root-Kit', 'let-in', 'pi-cli', '/tmp/h', { kind: 'skill', key: 'root-kit' }]);
+
+    // 2. Combo plugin: Skills has Copilot CLI + Pi + OpenCode + Antigravity; Agents omits Antigravity with group note; MCP has Pi + OpenCode + Antigravity.
+    const comboPage = renderPage(fullView, switched, 1);
+    const groups = findAll(comboPage, n => n.className.split(/\s+/).includes('plugin-group'));
+    const groupByTitle = (prefix: string) => groups.find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith(prefix))!;
+    const skillHeads = findAll(groupByTitle('Skills'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
+    const agentHeads = findAll(groupByTitle('Agents'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
+    const mcpHeads = findAll(groupByTitle('MCP servers'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
+    assert.deepEqual(skillHeads, ['Copilot CLI', 'Pi', 'OpenCode', 'Antigravity']);
+    assert.deepEqual(agentHeads, ['Pi', 'OpenCode'], 'Agents omits Antigravity column');
+    assert.match(textOf(groupByTitle('Agents')), /Antigravity takes no agents\./);
+    assert.deepEqual(mcpHeads, ['Pi', 'OpenCode', 'Antigravity']);
+
+    const skillSw = findById(comboPage, 'pitem-0-combo-kit-pi-cli-skill-triage-folder');
+    const agentSw = findById(comboPage, 'pitem-0-combo-kit-opencode-cli-agent-lead');
+    const mcpSw = findById(comboPage, 'pitem-0-combo-kit-antigravity-cli-mcp-org/tracker.v1');
+    assert.ok(skillSw && agentSw && mcpSw, 'all three kinds expose pre-install Off switches with exact keys');
+
+    skillSw.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(calls.at(-1), ['/markets/team', 'combo-kit', 'let-in', 'pi-cli', '/tmp/h', { kind: 'skill', key: 'triage-folder' }]);
+
+    agentSw.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(calls.at(-1), ['/markets/team', 'combo-kit', 'let-in', 'opencode-cli', '/tmp/h', { kind: 'agent', key: 'lead' }]);
+
+    mcpSw.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(calls.at(-1), ['/markets/team', 'combo-kit', 'let-in', 'antigravity-cli', '/tmp/h', { kind: 'mcp', key: 'org/tracker.v1' }]);
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin;
+    delete api.plugins;
+    delete api.look;
+  }
+});
+
+test('Pre-install gates suppress placement for unreadable/left-out/duplicate/SSE/non-agent parts, direct own copies, anotherWay/switchedOff/unread/user-owned items, and non-offered/gone/waitsToMove plugins', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+  state.home = {
+    ...baseHome(tools),
+    skills: {
+      tools,
+      unread: ['antigravity-cli'],
+      items: [
+        // Direct own copy in Pi (found-only, not in library), anotherWay in OpenCode
+        { key: 'own-skill', name: 'own-skill', copies: { 'pi-cli': { hash: 'h1' } }, paths: { 'pi-cli': '/tmp/h/.pi/agent/skills/own-skill' }, cannot: {}, anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' }, readsFrom: { 'opencode-cli': 'claude-cli' } },
+        // Switched off in Pi, user-owned Library item
+        { key: 'user-lib', name: 'user-lib', copies: {}, paths: {}, cannot: {}, switchedOff: ['pi-cli'] },
+      ],
+      notices: [],
+      library: {
+        'user-lib': { key: 'user-lib', name: 'user-lib', hash: 'hu', on: true, except: ['opencode-cli'], applied: {}, versions: [{ hash: 'hu', at: '2026-11-28T00:00:00Z' }] },
+      },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'edge-kit', version: '1.0.0', description: 'Edge cases.', folder: 'plugins/edge-kit' }],
+    states: { 'edge-kit': {} },
+  };
+  const detail = {
+    skills: [
+      { name: 'own-skill', description: 'Own.', text: '# Own', path: 'skills/own-skill' },
+      { name: 'user-lib', description: 'User lib.', text: '# User', path: 'skills/user-lib' },
+      { name: 'dup', description: 'Dup A.', text: '# A', path: 'skills/a/dup' },
+      { name: 'dup', description: 'Dup B.', text: '# B', path: 'skills/b/dup' },
+    ],
+    commands: [],
+    agents: [
+      { name: 'index', description: '', text: '# Doc', path: 'agents/index.md' },
+      { name: 'broken', description: '', text: '---\nname: [', path: 'agents/broken.md' },
+    ],
+    instructions: [], onlyInstructions: false,
+    hooks: [], hooksByTool: {},
+    mcpServers: [
+      { name: 'local-cmd', runs: './run.sh', transport: 'stdio', entry: '{"command":"./run.sh"}' },
+      { name: 'live-sse', runs: 'https://sse.example', transport: 'sse', entry: '{"type":"sse","url":"https://sse.example"}' },
+    ],
+    mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    offeredItems: [
+      { kind: 'skill', path: 'skills/own-skill', key: 'own-skill', name: 'own-skill' },
+      { kind: 'skill', path: 'skills/user-lib', key: 'user-lib', name: 'user-lib' },
+      { kind: 'skill', path: 'skills/a/dup', key: 'dup', name: 'dup', unreadable: 'two skills in the plugin are named dup', leftOut: true },
+      { kind: 'skill', path: 'skills/b/dup', key: 'dup', name: 'dup', unreadable: 'two skills in the plugin are named dup', leftOut: true },
+      // agents/index.md omitted (not an agent)
+      { kind: 'agent', path: 'agents/broken.md', key: 'broken', name: 'broken', unreadable: 'agents/broken.md can’t be read as an agent' },
+      { kind: 'mcp', path: 'mcp/local-cmd', key: 'local-cmd', name: 'local-cmd', unreadable: 'it runs files from the repository, which aren’t copied', leftOut: true },
+      { kind: 'mcp', path: 'mcp/live-sse', key: 'live-sse', name: 'live-sse', cannot: { 'pi-cli': 'Pi has no SSE transport.', 'opencode-cli': 'OpenCode has no SSE transport.', 'antigravity-cli': 'Antigravity has no SSE transport.' } },
+    ],
+  } as unknown as PluginDetail;
+  market.details.set('/markets/team\u0000edge-kit', { reading: false, value: detail });
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry);
+  const page = renderPage({ ...base, marketplaces: [switched] }, switched);
+
+  // Zero clickable placement switches anywhere on this plugin, and zero pre-install Use the plugin's takeovers!
+  assert.deepEqual(findAll(page, n => (n.attrs.id ?? '').startsWith('pitem-0-edge-kit-')), []);
+  assert.deepEqual(findAll(page, n => (n.attrs.id ?? '').startsWith('pclash-0-edge-kit-')), []);
+
+  const ownRow = findNode(page, n => n.attrs['data-key'] === 'skill:own-skill')!;
+  assert.ok(ownRow, 'own-skill row has data-key');
+  const ownCells = findAll(ownRow, n => n.className.split(/\s+/).includes('skill-switch'));
+  assert.equal(textOf(ownCells[0]), 'Its own copy', 'Pi direct own copy shows quiet state');
+  assert.equal(textOf(ownCells[1]), 'Via Claude Code', 'OpenCode readsFrom shows Via Claude Code');
+  assert.equal(textOf(ownCells[2]), '–', 'Antigravity kind-level unread does not offer a switch');
+
+  // Non-offered detail suppresses placement even for otherwise clean skills.
+  market.details.set('/markets/team\u0000edge-kit', { reading: false, value: { ...detail, offered: false, skills: [{ name: 'ok', description: 'Ok.', text: '# Ok', path: 'skills/ok' }], offeredItems: undefined } });
+  const notOffered = renderPage({ ...base, marketplaces: [switched] }, switched);
+  assert.deepEqual(findAll(notOffered, n => (n.attrs.id ?? '').startsWith('pitem-0-edge-kit-')), []);
+});
+
+test('Unified post-install view omits duplicate .plugin-items-section when all lines match, keeps sibling controls & single file body, keeps partial-fill siblings actionable, and retains fallback only for residual lines/problems', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  api.skillVersionFile = async () => ({ files: ['SKILL.md'], text: 'Library draft body.' });
+  const fromPlugin = { link: 'plugin:trio@team', label: 'plugin trio', removed: false };
+  const draftItem = { key: 'draft', name: 'draft', hash: 'h-draft', on: true, except: ['opencode-cli', 'antigravity-cli'], applied: { 'pi-cli': 'h-draft' }, source: 'plugin-trio', versions: [{ hash: 'h-draft', at: '2026-11-28T00:00:00Z' }] };
+  const offItem = { key: 'off-skill', name: 'off-skill', hash: 'h-off', on: false, except: [], applied: {}, source: 'plugin-trio', versions: [{ hash: 'h-off', at: '2026-11-28T00:00:00Z' }] };
+  const delItem = { key: 'del-skill', name: 'del-skill', hash: 'h-del', on: false, except: [], deleted: true, applied: {}, versions: [{ hash: 'h-del', at: '2026-11-28T00:00:00Z' }] };
+  state.home = {
+    ...baseHome(tools),
+    readId: 9,
+    skills: {
+      tools,
+      items: [
+        { key: 'draft', name: 'draft', copies: { 'pi-cli': { hash: 'h-draft', at: 1 } }, paths: { 'pi-cli': '/tmp/h/.pi/agent/skills/draft' }, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli'] } },
+        { key: 'off-skill', name: 'off-skill', copies: {}, paths: {}, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] } },
+      ],
+      notices: [],
+      library: { draft: draftItem, 'off-skill': offItem, 'del-skill': delItem },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio.', folder: 'plugins/trio' }],
+    states: { trio: {} },
+    items: {
+      trio: {
+        lines: [
+          { kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: ['opencode-cli', 'antigravity-cli'] },
+          { kind: 'skill', key: 'off-skill', name: 'off-skill', state: 'linked', on: false, except: [] },
+          { kind: 'skill', key: 'fresh-new', name: 'fresh-new', state: 'new' },
+          { kind: 'skill', key: 'del-skill', name: 'del-skill', state: 'deleted' },
+        ],
+        on: { 'pi-cli': 1 },
+        of: { 'pi-cli': 2, 'opencode-cli': 2, 'antigravity-cli': 2 },
+      },
+    },
+  };
+  const detail = {
+    skills: [
+      { name: 'draft', description: 'Draft.', text: '# Offered draft', path: 'skills/draft' },
+      { name: 'off-skill', description: 'Off.', text: '# Offered off', path: 'skills/off-skill' },
+      { name: 'fresh-new', description: 'New.', text: '# Offered new', path: 'skills/fresh-new' },
+      { name: 'del-skill', description: 'Deleted.', text: '# Offered del', path: 'skills/del-skill' },
+    ],
+    commands: [], agents: [], instructions: [], onlyInstructions: false,
+    hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    offeredItems: [
+      { kind: 'skill', path: 'skills/draft', key: 'draft', name: 'draft' },
+      { kind: 'skill', path: 'skills/off-skill', key: 'off-skill', name: 'off-skill' },
+      { kind: 'skill', path: 'skills/fresh-new', key: 'fresh-new', name: 'fresh-new' },
+      { kind: 'skill', path: 'skills/del-skill', key: 'del-skill', name: 'del-skill' },
+    ],
+  } as unknown as PluginDetail;
+  market.details.set('/markets/team\u0000trio', { reading: false, value: detail });
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: ['claude-cli', 'opencode-cli', 'antigravity-cli'] });
+  const fullView = { ...base, marketplaces: [switched] };
+  const redraw = () => renderPage(fullView, switched);
+  setRenderer(redraw);
+  try {
+    let page = redraw();
+    assert.equal(findNode(page, el => el.className.includes('plugin-items-section')), undefined, 'no duplicate .plugin-items-section when every line matches');
+
+    // Sibling controls (never nested button inside button).
+    const draftRow = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!;
+    const fileToggle = findNode(draftRow, el => el.className.includes('plugin-file-toggle'))!;
+    const libLink = findNode(draftRow, el => el.className.includes('plugin-part-link'))!;
+    const libMark = findById(draftRow, 'file-skills-draft')!;
+    assert.ok(fileToggle && libLink && libMark);
+    assert.equal(findNode(fileToggle, el => el.tag === 'button' && el !== fileToggle), undefined, 'no nested button inside file toggle');
+
+    // Partial-fill: Off linked sibling, undone pre-install (`once`) sibling, and readable new sibling remain actionable via pitem switches, while deleted stays without a switch.
+    assert.equal(findById(page, 'pitem-0-trio-pi-cli-skill-off-skill')?.attrs['aria-checked'], 'false');
+    assert.equal(findById(page, 'pitem-0-trio-pi-cli-skill-fresh-new')?.attrs['aria-checked'], 'false');
+    assert.equal(findById(page, 'pitem-0-trio-pi-cli-skill-del-skill'), undefined);
+    assert.ok(findById(page, 'file-kept-skills-del-skill-h-del'), 'deleted row retains kept-file mark');
+
+    // Undone pre-install placement (`once`): plugin entry removed (fromSource undefined) while Library retains Off item whose current version came from this plugin -> still actionable!
+    const onceHome = {
+      ...state.home,
+      skills: {
+        ...state.home!.skills,
+        items: [{ key: 'draft', name: 'draft', copies: {}, paths: {}, cannot: {} }],
+        library: { draft: { key: 'draft', name: 'draft', hash: 'h-draft', on: false, except: [], applied: {}, source: 'removed-plugin-id', versions: [{ hash: 'h-draft', at: '2026-11-28T00:00:00Z', from: { how: 'source', link: 'plugin:trio@team' } }] } },
+      },
+    };
+    const savedHome = state.home;
+    state.home = onceHome as unknown as typeof state.home;
+    const unrecordedEntry = withSwitches(base, { ...entry, items: undefined });
+    const afterUndoPage = renderPage({ ...base, marketplaces: [unrecordedEntry] }, unrecordedEntry);
+    assert.equal(findById(afterUndoPage, 'pitem-0-trio-pi-cli-skill-draft')?.attrs['aria-checked'], 'false', 'undone pre-install item (`once`) remains an actionable Off switch');
+    state.home = savedHome;
+    page = redraw();
+
+    // Single visible file body per row: open offered file, then open Library file -> offered file closes; Escape closes Library panel & restores focus.
+    const hasFileBody = (el: FakeNode) => el.className.split(/\s+/).includes('plugin-file');
+    fileToggle.click();
+    page = renderedRoot!;
+    assert.ok(findNode(findNode(page, el => el.attrs['data-key'] === 'skill:draft')!, hasFileBody));
+    findById(page, 'file-skills-draft')!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    page = renderedRoot!;
+    const draftNow = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!;
+    assert.equal(findNode(draftNow, hasFileBody), undefined, 'opening Library panel closes offered preview on the same row');
+    assert.ok(findById(draftNow, 'file-panel-plugins'));
+    dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false });
+    page = renderedRoot!;
+    assert.equal(findById(page, 'file-panel-plugins'), undefined);
+    assert.ok(findById(page, 'file-skills-draft')!.focused > 0);
+
+    // Unmatched removed line keeps compact fallback .plugin-items-section containing ONLY the residual line.
+    const withRemoved = {
+      ...switched,
+      items: { trio: { ...switched.items!.trio!, lines: [...switched.items!.trio!.lines, { kind: 'skill' as const, key: 'old-gone', name: 'old-gone', state: 'removed' as const }] } },
+    };
+    page = renderPage({ ...fullView, marketplaces: [withRemoved] }, withRemoved);
+    const fallback = findNode(page, el => el.className.includes('plugin-items-section'))!;
+    assert.ok(fallback, 'residual removed line renders compact fallback section');
+    assert.deepEqual(findAll(fallback, el => !!el.attrs['data-key']).map(el => el.attrs['data-key']), ['skill:old-gone']);
+  } finally {
+    setRenderer(() => {});
+    delete api.skillVersionFile;
+  }
+});
+
+test('CSS scopes .version:hover .version-cta color away from .version-cta-main and preserves white text contrast on hover', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.version:not\(:disabled\):hover\s+\.version-cta:not\(\.version-cta-main\)\s*\{\s*border-color:\s*var\(--accent\);\s*color:\s*var\(--accent\);/);
+  assert.doesNotMatch(css, /\.version:not\(:disabled\):hover\s+\.version-cta\s*\{/);
+  assert.match(css, /\.version:not\(:disabled\):hover\s+\.version-cta\.version-cta-main\s*\{[^}]*color:\s*#fff;/);
+});
+
+test('Plugin page handles constructor skill key in empty Library, surfaces frontmatter-less cannot, requires positive offeredItems eligibility, and handles gone without fetchedAt and unreadable offered detail with installed copies', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+
+  // 1. Skill named "constructor" beside an ordinary sibling in an empty Library must not crash (Object.hasOwn guard), and frontmatter-less cannot suppresses Pi/OpenCode switches while keeping Antigravity actionable.
+  const ctorEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team', fetchedAt: '2026-11-30T00:00:00Z',
+    plugins: [{ name: 'ctor-kit', version: '1.0.0', description: 'Constructor edge.', folder: 'plugins/ctor-kit' }],
+    states: { 'ctor-kit': {} },
+  };
+  const ctorDetail: PluginDetail = {
+    skills: [
+      { name: 'constructor', description: 'Prototype key.', text: '# Ctor', path: 'skills/constructor' },
+      { name: 'plain-md', description: 'No frontmatter.', text: '# Plain', path: 'skills/plain-md' },
+    ],
+    commands: [], agents: [], instructions: [], onlyInstructions: false,
+    hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    offeredItems: [
+      { kind: 'skill', path: 'skills/constructor', key: 'constructor', name: 'constructor' },
+      { kind: 'skill', path: 'skills/plain-md', key: 'plain-md', name: 'plain-md', cannot: { 'pi-cli': 'Pi will not load a skill with no YAML frontmatter.', 'opencode-cli': 'OpenCode 1.x will not load a skill with no YAML frontmatter.' } },
+    ],
+  };
+  market.details.set('/markets/team\u0000ctor-kit', { reading: false, value: ctorDetail });
+  const base = baseView(tools, ctorEntry);
+  const sw = withSwitches(base, ctorEntry);
+  const ctorPage = renderPage({ ...base, marketplaces: [sw] }, sw);
+  assert.equal(findById(ctorPage, 'pitem-0-ctor-kit-pi-cli-skill-constructor')?.attrs['aria-checked'], 'false', 'constructor skill renders Off switch in empty Library without crashing');
+  assert.equal(findById(ctorPage, 'pitem-0-ctor-kit-pi-cli-skill-plain-md'), undefined, 'frontmatter-less skill has no Pi switch');
+  assert.equal(findById(ctorPage, 'pitem-0-ctor-kit-opencode-cli-skill-plain-md'), undefined, 'frontmatter-less skill has no OpenCode switch');
+  assert.equal(findById(ctorPage, 'pitem-0-ctor-kit-antigravity-cli-skill-plain-md')?.attrs['aria-checked'], 'false', 'frontmatter-less skill keeps Antigravity Off switch');
+  const plainRow = findNode(ctorPage, el => el.attrs['data-key'] === 'skill:plain-md')!;
+  const plainCells = findAll(plainRow, el => el.className.split(/\s+/).includes('skill-switch'));
+  assert.match(plainCells[0]?.attrs.title ?? '', /YAML frontmatter/);
+  assert.match(plainCells[1]?.attrs.title ?? '', /YAML frontmatter/);
+
+  // 2. Positive eligibility: offered: true with offeredItems: undefined suppresses speculative pre-install switches.
+  market.details.set('/markets/team\u0000ctor-kit', { reading: false, value: { ...ctorDetail, offeredItems: undefined } });
+  const noAuthPage = renderPage({ ...base, marketplaces: [sw] }, sw);
+  assert.deepEqual(findAll(noAuthPage, el => (el.attrs.id ?? '').startsWith('pitem-0-ctor-kit-')), [], 'missing offeredItems suppresses speculative pre-install switches');
+
+  // 3. Gone plugin without fetchedAt (unread marketplace) also suppresses pre-install switches.
+  const goneUnreadEntry: MarketplaceView = {
+    ...ctorEntry, fetchedAt: undefined,
+    plugins: [{ name: 'ctor-kit', version: '1.0.0', description: 'Gone unread.', gone: true }],
+  };
+  market.details.set('/markets/team\u0000ctor-kit', { reading: false, value: ctorDetail });
+  const goneSw = withSwitches(baseView(tools, goneUnreadEntry), goneUnreadEntry);
+  const gonePage = renderPage({ ...baseView(tools, goneUnreadEntry), marketplaces: [goneSw] }, goneSw);
+  assert.deepEqual(findAll(gonePage, el => (el.attrs.id ?? '').startsWith('pitem-0-ctor-kit-')), [], 'gone plugin without fetchedAt suppresses pre-install switches');
+
+  // 4. Unreadable offered detail (detail.problem set, offered: false) with usable installed copies keeps detail.problem visible and matches linked lines once without duplicating or offering speculative pre-install switches.
+  const fromPlugin = { link: 'plugin:ctor-kit@team', label: 'plugin ctor-kit', removed: false };
+  const liveSkill = { key: 'live', name: 'live', hash: 'h-live', on: true, except: ['opencode-cli', 'antigravity-cli'], applied: { 'pi-cli': 'h-live' }, source: 'plugin-ctor', versions: [{ hash: 'h-live', at: '2026-11-30T00:00:00Z' }] };
+  state.home = {
+    ...baseHome(tools),
+    skills: {
+      tools,
+      items: [{ key: 'live', name: 'live', copies: { 'pi-cli': { hash: 'h-live', at: 1 } }, paths: { 'pi-cli': '/tmp/h/.pi/agent/skills/live' }, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli'] } }],
+      notices: [],
+      library: { live: liveSkill },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+  const problemEntry: MarketplaceView = {
+    ...ctorEntry,
+    items: {
+      'ctor-kit': {
+        lines: [
+          { kind: 'skill', key: 'live', name: 'live', state: 'linked', on: true, except: ['opencode-cli', 'antigravity-cli'] },
+          { kind: 'mcp', key: 'orphan', name: 'orphan', state: 'linked', on: true, except: ['opencode-cli', 'antigravity-cli'] },
+        ],
+        on: { 'pi-cli': 2 }, of: { 'pi-cli': 2, 'opencode-cli': 2, 'antigravity-cli': 2 },
+      },
+    },
+  };
+  const problemDetail: PluginDetail = {
+    skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false,
+    hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false,
+    offered: false, problem: 'Its repository couldn’t be read.',
+    installed: {
+      'claude-cli': {
+        skills: [
+          { name: 'live', description: 'Live.', text: '# Live', path: 'skills/live' },
+          { name: 'unlinked', description: 'Unlinked.', text: '# Unlinked', path: 'skills/unlinked' },
+        ],
+        commands: [], agents: [], instructions: [], version: '1.0.0',
+      },
+    },
+  };
+  market.details.set('/markets/team\u0000ctor-kit', { reading: false, value: problemDetail });
+  const probBase = baseView(tools, problemEntry);
+  const probSw = withSwitches(probBase, problemEntry, { on: true, except: ['claude-cli', 'opencode-cli', 'antigravity-cli'] });
+  const probPage = renderPage({ ...probBase, marketplaces: [probSw] }, probSw);
+  assert.ok(textOf(probPage).includes('Its repository couldn’t be read.'), 'unreadable offered problem message stays visible');
+  assert.equal(findAll(probPage, el => el.attrs['data-key'] === 'skill:live').length, 1, 'linked skill matched to installed copy appears once');
+  assert.equal(findById(probPage, 'pitem-0-ctor-kit-pi-cli-skill-live')?.attrs['aria-checked'], 'true', 'linked skill keeps its Library switch');
+  assert.equal(findById(probPage, 'pitem-0-ctor-kit-pi-cli-skill-unlinked'), undefined, 'unlinked installed skill gets no speculative pre-install switch');
+  const fallback = findNode(probPage, el => el.className.includes('plugin-items-section'))!;
+  assert.deepEqual(findAll(fallback, el => !!el.attrs['data-key']).map(el => el.attrs['data-key']), ['mcp:orphan'], 'only unmatched residual line falls back to Its items');
+});
