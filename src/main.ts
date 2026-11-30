@@ -43,7 +43,7 @@ import { applyBase, baseView, instructionsView, instructionVersion, repoBase, sa
 import { clearDraftFolders, draftSources, draftTools, promptNow, writeDraft } from './draftbase.ts';
 import { registerMarketplaces } from './marketplaces.ts';
 import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
-import { addSource, checkDue, checkSource, lookItemFile, previewSource, removeSource, rowClick, sourcesView } from './sources.ts';
+import { addSource, checkDue, checkSource, compareItem, lookItemFile, previewSource, removeSource, rowClick, sourcesView } from './sources.ts';
 import { searchFollower, type SearchDoc } from './search.ts';
 import { catalogDocs, libraryDocs } from './searchdocs.ts';
 import { readUsage } from './usage.ts';
@@ -1994,6 +1994,19 @@ app.whenReady().then(async () => {
   handleNow('sources:preview', async (link, home) => (home === current?.home && typeof link === 'string' ? previewSource(context(), await toolsNow(), link) : { refused: elsewhere, link: String(link ?? '') }));
   handleNow('sources:look-file', async (home, token, kind, key, file) => (home === current?.home && typeof token === 'string' && typeof kind === 'string' && typeof key === 'string'
     && (file === undefined || typeof file === 'string') ? (await lookItemFile(context(), token, kind, key, file)) ?? null : null));
+  // Compare on a waiting line (sources.ts compareItem): read only, its reads in one turn of the queue, where a Check swaps the
+  // saved read (its fetch stays outside) and a tool's management changes; the tools managed read in that turn, from the read the
+  // page's view was built from and that read alone (no new read, so no probe), and none once another home is open; refused for
+  // another home before anything is read, and unanswered once another home opens.
+  handleNow('sources:compare', async (home, id, kind, key, file) => {
+    const opened = current, snapshots = handoff.snapshots;
+    if (!opened || home !== opened.home || handoff.home !== opened.home) return null;
+    if (typeof id !== 'string' || typeof kind !== 'string' || typeof key !== 'string' || (file !== undefined && typeof file !== 'string')) return null;
+    const shared: ShareContext = { ...context(snapshots), read: async () => snapshots };
+    const toolsNow = async () => (current === opened ? managedNow(shared, snapshots) : undefined);
+    const answer = await compareItem(shared, toolsNow, home, id, kind, key, file, queued);
+    return current === opened ? answer : null;
+  });
   handle('sources:add', async (token, home) => (home === current?.home && typeof token === 'string' ? addSource(context(), await toolsNow(), token) : sourceElsewhere));
   handleNow('sources:check', async (id, home) => (home === current?.home && typeof id === 'string' ? checkSource(context(), toolsNow, id, queued) : sourceElsewhere));
   // A click on a name's line: its kind and click passed on as sent (as text), and refused there unless both are known.

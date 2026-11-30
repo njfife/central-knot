@@ -319,3 +319,30 @@ test('Your tools: a kind a tool doesn’t take is a dash whose (?) says so, with
     await rm(base, { recursive: true, force: true });
   }
 });
+
+test('Your tools: with a usage reading, a managed tool whose session history Central Knot doesn’t read (Antigravity) has a dash whose (?) says so, which is no unknown count for the key; with no reading the cell stays empty', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-sessions-');
+  try {
+    state.page = 'overview';
+    const home = await homeWithNotes(base, true), managed: HarnessId[] = [...tools, 'antigravity-cli'];
+    state.home = { ...home, sync: { ...home.sync, managed, present: managed } } as HomeView;
+    const read = (tool: HarnessId, unread?: true) => ({ tool, tells: { skill: 'sure' as const }, sessions: 0, recent: 0, used: [], ...(unread ? { unread } : {}) });
+    state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [read('claude-cli'), read('codex-cli')] } };
+    draw();
+    const dash = findById(rendered, 'overview-antigravity-cli-sessions-reason')!;
+    assert.deepEqual([textOf(dash), dash.attrs['aria-label'], textOf(findById(rendered, 'overview-antigravity-cli-sessions-reason-card'))],
+      ['—', 'About Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.']);
+    assert.equal(findById(rendered, 'overview-tools-key'), undefined, 'its sentence is no “?”');
+    // Codex's history couldn't be read: its "?" still brings the key.
+    state.usage = { state: 'ready', gen: 2, data: { at: new Date().toISOString(), tools: [read('claude-cli'), read('codex-cli', true)] } };
+    draw();
+    assert.ok(findById(rendered, 'overview-tools-key'));
+    state.usage = { state: 'failed', gen: 3 };
+    draw();
+    const cell = findNode(rendered, el => el.tag === 'tr' && el.dataset.tool === 'antigravity-cli');
+    assert.deepEqual([findById(rendered, 'overview-antigravity-cli-sessions-reason'), textOf(findNode(cell, el => el.className.includes('tools-sessions')))], [undefined, '']);
+  } finally {
+    state.usage = { state: 'reading', gen: 0 };
+    await rm(base, { recursive: true, force: true });
+  }
+});

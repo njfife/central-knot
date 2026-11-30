@@ -336,6 +336,8 @@ export interface DesktopApi {
   previewSource(link: string, home: string): Promise<SourcePreview>;
   /** One file or MCP entry of a looked-at link before Add (`token`, `kind`, `key`, optional tab `file`: sources.ts lookItemFile). */
   lookItemFile(home: string, token: string, kind: ItemKind, key: string, file?: string): Promise<FileRead | null>;
+  /** Compare on a line whose version waits: yours beside the source's, a skill's `file` asked for or its first that differs (sources.ts compareItem). */
+  compareSourceItem(home: string, id: string, kind: ItemKind, key: string, file?: string): Promise<SourceCompare | null>;
   /** Adds the source a preview read (`token`): what it holds comes into Central Knot, Off (sources.ts addSource). */
   addSource(token: string, home: string): Promise<SourceResult>;
   /** Reads a source again and carries out its table (sources.ts checkSource). */
@@ -1557,6 +1559,15 @@ export type SourcePreview = (SourceFound & { token: string; refused?: string; to
 export interface ToPlugins { address: string; name: string; plugins: number }
 /** A click on one name's line at a source (sources.ts rowClick): Add on one held deleted, Replace, Merge or Keep mine on one whose version waits. */
 export type SourceRowClick = 'bringBack' | 'replace' | 'merge' | 'keep';
+/** One file of a skill on Compare (SourceCompare), read as the diff reads, yours to the source's: `added` only at the source, `removed` only in yours. */
+export interface CompareFile { name: string; state: 'added' | 'removed' | 'changed' | 'same' }
+/**
+ * Compare on a line whose version waits (sources.ts compareItem): `files`, a skill's every file of either version, SKILL.md
+ * first (none for an agent or a server, whose one text is shown); `file`, the one shown; then yours and the source's text in one
+ * form (`mine`, `theirs`; a file one of them lacks is empty there), or why no line view is shown (`note`: a side not text or
+ * over 1 MB, too long to compare here, or a change no line shows). Or why nothing can be compared (`unavailable`).
+ */
+export type SourceCompare = ({ files: CompareFile[]; file: string } & ({ mine: string; theirs: string } | { note: string })) | { unavailable: string };
 /**
  * One item a source's click did something to: its pass's answer (PassResult sourced), its kind, and the tools it was written to
  * and taken out of (`written`, `removed`), from that pass's results for it.

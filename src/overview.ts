@@ -6,7 +6,7 @@
 // a card per kind (kindCard: its counts and whether it is in sync, then what the usage reading says of it, its most used each
 // with its file opening under the card: kindCards, cardFiles, a place of filepanel.ts's); the usage strip (usageStrip, with one
 // link to everything unused); a row per managed tool (toolsTable: its version, what it has of each kind and of plugins, a dash
-// whose (?) says why where it takes none, its sessions in the last 30 days). Nothing is written, and opening it reads nothing
+// whose (?) says why where it takes none, its sessions in the last 30 days, a dash too where its history isn't read). Nothing is written, and opening it reads nothing
 // more than the home's view; what it keeps between draws is the file open under a card or in the walkthrough's question (cardFiles), for its home and visit. The figures come from that view, the usage
 // reading on show and its sum (matrix.ts usageOnShow, usageSums, unusedCount: usagerow.ts usageSummary), Harnesses' counts
 // (harnesspage.ts tally, pluginstatus.ts pluginsInstalled) and the update state (updateview.ts updateLine). While a home's first
@@ -274,10 +274,15 @@ function usageStrip(kinds: readonly PageKind[]) {
 
 // ---------- A row per managed tool ----------
 
-/** Sessions in the last USAGE_DAYS days: "?" for unread history, a count followed by "?" for a partial read, or the count with its start day for a short history. */
-function sessionsCell(history: ToolHistory | undefined) {
+/**
+ * Sessions in the last USAGE_DAYS days: "?" for unread history, a count followed by "?" for a partial read, or the count with
+ * its start day for a short history. A tool a reading (`read`) holds no history of has none read (usage.ts readers: Antigravity),
+ * a dash whose (?) says so; with no reading the cell is empty, as the usage line says why.
+ */
+function sessionsCell(tool: HarnessId, history: ToolHistory | undefined, read: boolean) {
   if (firstReadingRuns()) return h('td.tools-sessions.tone-faint', {}, '…');
-  if (!history) return h('td.tools-sessions', {});
+  if (!history) return h(`td.tools-sessions${read ? '.tone-faint' : ''}`, {}, read
+    ? dash({ id: `overview-${tool}-sessions-reason`, label: `${toolNames[tool]} sessions`, text: `Central Knot doesn’t read ${toolNames[tool]}’s session history yet.` }) : null);
   if (history.goes === 'unread') return h('td.tools-sessions.tone-muted', {}, '?');
   if (history.goes === 'partial') return h('td.tools-sessions', {}, `${history.recent} ?`);
   if (history.goes === 'none') return h('td.tools-sessions.tone-muted', {}, 'no sessions');
@@ -291,8 +296,9 @@ interface DashWhy { id: string; label: string; text: string }
  * A count cell: the figure, "?" where what it holds isn't all known, or "—" where the tool takes none of it, with a (?) that says
  * why (`why`: the kind isn't handled for that tool, or it takes a plugin's items, not the plugin).
  */
-const countCell = (shown: string, why: DashWhy) => h(`td.num${shown === '—' ? '.tone-faint' : ''}`, {},
-  shown === '—' ? infoMark(why.id, why.label, why.text, { face: ['—', icon('circle-question-mark', 14)], look: 'tools-dash' }) : shown);
+const countCell = (shown: string, why: DashWhy) => h(`td.num${shown === '—' ? '.tone-faint' : ''}`, {}, shown === '—' ? dash(why) : shown);
+/** A cell's "—" with its (?), which says why. */
+const dash = (why: DashWhy) => infoMark(why.id, why.label, why.text, { face: ['—', icon('circle-question-mark', 14)], look: 'tools-dash' });
 const pluginsShown = (plugins: PluginsInstalled) => (plugins.state === 'unsupported' ? '—' : plugins.state === 'unknown' ? '?' : String(plugins.count));
 
 /**
@@ -303,13 +309,14 @@ const pluginsShown = (plugins: PluginsInstalled) => (plugins.state === 'unsuppor
  * with where their switch is.
  */
 function toolsTable(home: HomeView) {
-  const tools = homeTools(), kinds = heldKinds(home), plugins = !absentKinds().includes('plugins'), histories = usageSums()?.tools ?? [];
+  const tools = homeTools(), kinds = heldKinds(home), plugins = !absentKinds().includes('plugins'), sums = usageSums(), histories = sums?.tools ?? [];
   const version = (tool: HarnessId) => (home.mode === 'actual' ? home.snapshots.find(snapshot => snapshot.harness === tool)?.probe.version : undefined);
   const kindShown = (kind: PageKind, tool: HarnessId) => { const count = tally(home, kind, tool); return !count.supported ? '—' : home[kind].unread.includes(tool) ? '?' : String(count.total); };
   const rows = tools.map(tool => ({ tool, kinds: kinds.map(kind => [kind, kindShown(kind, tool)] as const),
-    plugins: plugins ? pluginsShown(pluginsInstalled(home, tool)) : undefined, sessions: sessionsCell(histories.find(each => each.tool === tool)) }));
-  const shown = rows.flatMap(row => [...row.kinds.map(([, count]) => count), row.plugins, row.sessions.textContent]);
-  const key = shown.some(value => value?.endsWith('?')) ? '?: not known, as what that tool keeps there couldn’t all be read. A number before the mark is what was counted, and there may be more.' : '';
+    plugins: plugins ? pluginsShown(pluginsInstalled(home, tool)) : undefined, history: histories.find(each => each.tool === tool) }));
+  // The key is for a "?": a count's, or a sessions cell's for a history read in part or not at all (never a (?)'s words).
+  const unknown = rows.some(row => [...row.kinds.map(([, count]) => count), row.plugins].some(value => value?.endsWith('?')) || row.history?.goes === 'unread' || row.history?.goes === 'partial');
+  const key = unknown ? '?: not known, as what that tool keeps there couldn’t all be read. A number before the mark is what was counted, and there may be more.' : '';
   const why = (tool: HarnessId, part: string, label: string, text: string): DashWhy => ({ id: `overview-${tool}-${part}-reason`, label: `${toolNames[tool]} ${label}`, text });
   const out = home.sync.present.filter(tool => !tools.includes(tool));
   return h('section.overview-tools', { 'aria-labelledby': 'overview-tools-title' },
@@ -322,7 +329,7 @@ function toolsTable(home: HomeView) {
           brandMark(row.tool, 14), h('span.tools-tool-name', {}, toolNames[row.tool])), version(row.tool) ? h('span.tools-version', {}, version(row.tool)!) : null),
         ...row.kinds.map(([kind, count]) => countCell(count, why(row.tool, kind, kindNouns[kind].title, kindNotUsed(row.tool, kind)))),
         row.plugins ? countCell(row.plugins, why(row.tool, 'plugins', 'Plugins', takesItemsOnly(toolNames[row.tool]))) : null,
-        row.sessions)))),
+        sessionsCell(row.tool, row.history, !!sums))))),
     key ? h('p.tools-table-note', { id: 'overview-tools-key' }, key) : null,
     out.length ? h('p.tools-table-note', { id: 'overview-left-out' }, `${toolList(out)} ${out.length === 1 ? 'is' : 'are'} installed and left out: `,
       link(out.length === 1 ? 'its switch is on Harnesses' : 'their switches are on Harnesses', 'overview-left-out-open', () => showPage('harnesses')), '.') : null);
