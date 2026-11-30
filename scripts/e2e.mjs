@@ -979,8 +979,10 @@ async function harnessFlow() {
   await a.click('button#harness-copilot-cli.harness-card-head');
   await a.click('#harness-tab-skills');
   await a.click('#nav-overview');
-  // The copies that differ are one line, under first setup's question while it is asked and after No, its Choose copies asking on the Overview.
-  same('while first setup’s question is asked, one line under it says the found item whose copies differ, as the walkthrough counts it', [await a.exists('#setup-question'), await a.text('#setup-choosing')], [true, '1 found item has copies that differ and stays as it is until you choose. Choose copies']);
+  // While first setup's question is asked, its breakdown holds the differing count and Choose copies; after No, the standalone line says it waits.
+  same('while first setup’s question is asked, its breakdown carries the differing count and single Choose copies with no duplicate banner',
+    [await a.exists('#setup-question'), await a.exists('#setup-choosing'), await a.text('#setup-breakdown'), await a.run('document.querySelectorAll("#setup-choose").length')],
+    [true, false, '1 differing (kept as is until you choose) Choose copies', 1]);
   await a.click('#setup-no');
   same('answered No, the line says it waits for a choice', await a.text('#setup-choosing'), '1 found item has copies that differ and waits for your choice. Choose copies');
   await a.click('#setup-choose');
@@ -1132,6 +1134,34 @@ async function harnessFlow() {
         same('at 1728×1117 six cards sit three and three', rows, [3, 3]);
       }
     }
+    // 860×560 with rail: first four cards fit completely above the Harnesses scrollport bottom at scrollTop 0.
+    await sizeTo(s, 860, 560);
+    same('at 860×560 with rail, the first four harness cards fit above the scrollport bottom at scrollTop 0',
+      await s.run(`(() => { const sc = document.getElementById('harnesses-scroll'); sc.scrollTop = 0; const sb = sc.getBoundingClientRect().bottom; const cards = [...document.querySelectorAll('.harness-card')].slice(0, 4); return [document.body.classList.contains('rail'), cards.length, cards.every(c => c.getBoundingClientRect().bottom <= sb + 1)]; })()`),
+      [true, 4, true]);
+    // 1316×822 with sidebar open: 3-part Skills breakdown ("10 synced · 2 not synced · 3 from plugins") stays whole on one baseline inside its note track, and unread rows carry passive warning spans.
+    for (let i = 1; i <= 8; i++) skill(join(sHome, '.claude/skills'), `sync-${i}`, text(`sync-${i}`, `Sync ${i}.`));
+    await s.run(`window.centralKnot.applySkills([${Array.from({ length: 8 }, (_, i) => `{ key: 'sync-${i + 1}', on: true, except: [] }`).join(', ')}], false, ${JSON.stringify(sHome)})`);
+    writeClaudeInstall(sHome, 'team', 'kit', '1.0.0', { 'skills/p1/SKILL.md': text('p1'), 'skills/p2/SKILL.md': text('p2'), 'skills/p3/SKILL.md': text('p3') });
+    writeFileSync(join(sHome, '.copilot/mcp-config.json'), '{ "mcpServers": { "broken": ');
+    await s.click('#header-refresh');
+    await sizeTo(s, 1316, 822);
+    same('at 1316×822 with sidebar open, a 3-part Skills breakdown fits on one baseline within its note track and unread rows use passive warning spans',
+      await s.run(`(() => {
+        const row = (tool, label) => [...document.querySelectorAll('#harness-card-' + tool + ' .harness-count')].find(r => r.querySelector('.harness-count-label')?.textContent === label);
+        const note = row('claude-cli', 'Skills')?.querySelector('.harness-count-note');
+        const parts = [...(note?.querySelectorAll('.harness-count-part') ?? [])];
+        const nr = note?.getBoundingClientRect();
+        const tops = parts.map(p => { const r = document.createRange(); r.selectNodeContents(p); return [...r.getClientRects()].map(b => Math.round(b.top)); });
+        const inside = !!nr && parts.every(p => { const b = p.getBoundingClientRect(); return b.left >= nr.left - 1 && b.right <= nr.right + 1; });
+        const unread = row('copilot-cli', 'MCP servers');
+        const uv = unread?.querySelector('.harness-count-value'), un = unread?.querySelector('.harness-count-note');
+        return [!document.body.classList.contains('rail'), parts.map(p => p.textContent), tops.every(t => t.length === 1) && new Set(tops.flat()).size === 1, inside,
+          uv?.tagName, uv?.classList.contains('harness-count-warn'), un?.tagName, un?.classList.contains('harness-count-warn'), getComputedStyle(un).cursor];
+      })()`),
+      [true, ['10 synced', '2 not synced', '3 from plugins'], true, true, 'SPAN', true, 'SPAN', true, 'default']);
+    writeFileSync(join(sHome, '.copilot/mcp-config.json'), sMcp);
+    await s.click('#header-refresh');
     await shotAt(s, 'harnesses-860-light', [860, 560], 'light');
     await shotAt(s, 'harnesses-1316-dark', [1316, 822], 'dark');
     await sizeTo(s, ...SMALLEST);
@@ -5924,12 +5954,38 @@ async function practiceFlow() {
   await a.shot('settings-light');
   await a.click('#appearance-system');
   check('System can be chosen again', await a.exists('#appearance-system[aria-checked="true"]'));
-  same('Settings rows use the page width, each control at the row end, text 16px in as on other pages', await a.run(`(() => {
-    const page = document.querySelector('.settings-scroll'), style = getComputedStyle(page), row = document.querySelector('#setting-log'), box = row.getBoundingClientRect();
-    return [Math.round(page.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - box.width),
+  await sizeTo(a, 1316, 822);
+  same('at 1316×822 with sidebar open, Settings sections cap at 800px, rows fill their section, controls align right, text starts 16px in, Appearance is compact, and full Log sits above fold at scrollTop 0', await a.run(`(() => {
+    const page = document.querySelector('#settings-scroll'), row = document.querySelector('#setting-log'), sec = row.closest('.settings-section');
+    page.scrollTop = 0;
+    const pb = page.getBoundingClientRect(), sb = sec.getBoundingClientRect(), box = row.getBoundingClientRect(), app = document.querySelector('.appearance-choices').getBoundingClientRect();
+    return [!document.body.classList.contains('rail'), Math.round(sb.width), Math.round(sb.width - box.width),
       Math.round(box.right - parseFloat(getComputedStyle(row).paddingRight) - document.querySelector('#open-log-folder').getBoundingClientRect().right),
-      Math.round(document.querySelector('#setting-log-title').getBoundingClientRect().left - page.getBoundingClientRect().left)];
-  })()`), [0, 0, 16]);
+      Math.round(document.querySelector('#setting-log-title').getBoundingClientRect().left - pb.left),
+      app.height <= 38, box.bottom <= pb.bottom + 1];
+  })()`), [true, 800, 0, 0, 16, true, true]);
+  // At 860×560 (both rail and open sidebar), both This home rows fit completely above the scrollport bottom at scrollTop 0.
+  for (const openSidebar of [false, true]) {
+    await sizeTo(a, 860, 560);
+    const railNow = await a.run(`document.body.classList.contains('rail')`);
+    if (openSidebar ? railNow : !railNow) await a.click('#sidebar-toggle');
+    same(`at 860×560 (${openSidebar ? 'open sidebar' : 'rail'}), both This home rows sit completely above the fold at scrollTop 0`, await a.run(`(() => {
+      const page = document.querySelector('#settings-scroll'), sync = document.getElementById('setting-sync-everything'), costs = document.getElementById('setting-session-costs');
+      if (!page || !sync || !costs) return [false, false, false];
+      page.scrollTop = 0;
+      const pb = page.getBoundingClientRect();
+      return [document.body.classList.contains('rail') === ${!openSidebar}, sync.getBoundingClientRect().bottom <= pb.bottom + 1, costs.getBoundingClientRect().bottom <= pb.bottom + 1];
+    })()`), [true, true, true]);
+    if (openSidebar ? railNow : !railNow) await a.click('#sidebar-toggle');
+  }
+  // When a section narrows to <= 511px, controls stack below labels and align left.
+  await sizeTo(a, 700, 600);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  same('at section width <= 511px, Settings controls stack below their labels and align left', await a.run(`(() => {
+    const row = document.getElementById('setting-log'), sec = row.closest('.settings-section'), text = row.querySelector('.setting-text').getBoundingClientRect(), ctrl = row.querySelector('.setting-control').getBoundingClientRect();
+    return [sec.getBoundingClientRect().width <= 511, ctrl.top >= text.bottom - 1, Math.round(ctrl.left - text.left)];
+  })()`), [true, true, 0]);
+  await fullSize(a);
   const appSettings = join(scratch, 'data/app-settings.json');
   const savedSettings = async () => JSON.parse(await readFile(appSettings, 'utf8'));
   // Every writer saves through one chain: saves sent together land in order, the file stays whole, and other fields stay.
@@ -10681,28 +10737,26 @@ async function firstSetupFlow() {
   const record = () => JSON.parse(readNow(join(home, '.central-knot/sync.json')) || '{}');
   const a = await launch(data, [], real);
   await a.click('#nav-overview');
-  same('a home never asked: the question is one line, saying it adds 2 of the 4 items the cards count, the 2 others differing as the quiet line under it says, with You can undo this. beside its buttons; its (?) says where they go and what the Undo covers; no lead above it',
-    [await a.text('#setup-question-title'), await a.text('#setup-breakdown'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
-    ['Add 2 of the 4 items found in your tools to every tool that can take them, and new ones as they turn up?', '2 differing', 'You can undo this.',
+  same('a home never asked: the question is one line, saying it adds 2 of the 4 items the cards count, the 2 differing items with Choose copies folded into its breakdown and no duplicate banner, with You can undo this. beside its buttons; its (?) says where they go and what the Undo covers; no lead above it',
+    [await a.text('#setup-question-title'), await a.text('#setup-breakdown'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
+    ['Add 2 of the 4 items found in your tools to every tool that can take them, and new ones as they turn up?', '2 differing (kept as is until you choose) Choose copies', false, 1, 'You can undo this.',
       'Each item goes to the tools that lack it and can take it. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
-  same('under it, one line says the found items whose copies differ stay as they are until a copy is chosen, with Choose copies',
-    await a.text('#setup-choosing'), '2 found items have copies that differ and stay as they are until you choose. Choose copies');
   // Probed before the answer, then left, so what Yes counts below is as it was.
   await a.click('#setup-choose');
-  same('its Choose copies opens the walkthrough in the line’s place on the Overview, at review, 1 of 2, the focus on its latest copy (Codex’s)',
-    [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough'), await a.exists('#setup-choosing'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
-    ['page', true, false, ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
+  same('its Choose copies opens the walkthrough in #overview-needs, suppressing the inline Choose copies while open, at review, 1 of 2, the focus on its latest copy (Codex’s)',
+    [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-breakdown'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
+    ['page', true, false, 0, '2 differing (kept as is until you choose)', ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
   await a.click('#walk-leave');
-  same('Leave puts the line back, the focus on its Choose copies', [await a.exists('#walkthrough'), await a.text('#setup-choosing'), await a.run('document.activeElement?.id')],
-    [false, '2 found items have copies that differ and stay as they are until you choose. Choose copies', 'setup-choose']);
+  same('Leave restores the inline Choose copies and focuses it', [await a.exists('#walkthrough'), await a.exists('#setup-choosing'), await a.text('#setup-breakdown'), await a.run('document.activeElement?.id')],
+    [false, false, '2 differing (kept as is until you choose) Choose copies', 'setup-choose']);
   same('Synchronize everything is the main button', await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), true);
   await fitsAtMinimum(a, 'the Overview with first setup’s question');
-  // The (?) opened at the smallest window: its card stays a margin clear of the page's scroll bar, as of the window's other edges.
+  // The (?) opened at the smallest window: its card stays a margin clear of the scrollport edge (and scroll bar if shown), and covers neither the buttons nor You can undo this.
   await sizeTo(a, ...SMALLEST);
   await a.click('#setup-question-info');
-  same('at 860, the open (?) card stays 8 px or more clear of the scroll bar, and covers neither the buttons nor You can undo this.', await a.run(`(() => { const scroll = document.querySelector('#overview-scroll'), card = document.querySelector('#setup-question-info-card').getBoundingClientRect();
+  same('at 860, the open (?) card stays 8 px or more clear of the scrollport edge, and covers neither the buttons nor You can undo this.', await a.run(`(() => { const scroll = document.querySelector('#overview-scroll'), card = document.querySelector('#setup-question-info-card').getBoundingClientRect();
     const covers = selector => { const box = document.querySelector(selector).getBoundingClientRect(); return card.left < box.right && box.left < card.right && card.top < box.bottom && box.top < card.bottom; };
-    return [scroll.offsetWidth > scroll.clientWidth && card.right + 8 <= scroll.getBoundingClientRect().left + scroll.clientWidth, covers('.setup-actions'), covers('#setup-undo-note')]; })()`), [true, false, false]);
+    return [card.right + 8 <= scroll.getBoundingClientRect().left + scroll.clientWidth, covers('.setup-actions'), covers('#setup-undo-note')]; })()`), [true, false, false]);
   await a.click('#setup-question-info');
   // The question's card has the edges of the cards' row under it: the left and right edges' distances from the row's.
   const spansCards = () => a.run(`(() => { const card = document.querySelector('#setup-question').getBoundingClientRect(), row = document.querySelector('.kind-cards').getBoundingClientRect();
@@ -12428,9 +12482,9 @@ echo "$@" >> "$HOME/copilot.calls"
   // stale-kit is behind in Claude Code and in Copilot CLI: Claude Code's tab offers its Update in Claude Code alone, right after
   // Uninstall…; a click updates Claude Code's copy and asks nothing of Copilot CLI, whose own tab still offers its own.
   const updateIn = `document.getElementById('harness-plugin-update-stale-kit@alpha-market')`;
-  same('Claude Code’s Plugins tab offers stale-kit’s Update in Claude Code alone, right after Uninstall…',
+  same('Claude Code’s Plugins tab offers stale-kit’s Update to 2.0.0 in Claude Code alone, right after Uninstall…',
     await a.run(`(button => [button?.textContent?.trim() ?? null, button?.title ?? null, button?.previousElementSibling?.id ?? null])(${updateIn})`),
-    ['Update in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.', 'harness-plugin-uninstall-alpha-market-stale-kit']);
+    ['Update to 2.0.0 in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.', 'harness-plugin-uninstall-alpha-market-stale-kit']);
   // At 860×560 with the sidebar open and its Uninstall… question open, the row's Update is whole and nothing is cut off.
   await sizeTo(a, 860, 560);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
@@ -12450,7 +12504,7 @@ echo "$@" >> "$HOME/copilot.calls"
     ['2.0.0', '1.0.0', false, true]);
   await pickHarness(a, 'copilot-cli');
   for (let tries = 0; tries < 50 && !(await a.run(`!!${updateIn}`)); tries++) await wait(100);
-  same('Copilot CLI’s Plugins tab still offers its own', await a.run(`${updateIn}?.textContent?.trim() ?? null`), 'Update in Copilot CLI');
+  same('Copilot CLI’s Plugins tab still offers its own', await a.run(`${updateIn}?.textContent?.trim() ?? null`), 'Update to 2.0.0 in Copilot CLI');
   await pickHarness(a, 'claude-cli');
   for (let tries = 0; tries < 50 && !(await a.exists('#harness-plugin-switch-beta-market-shared-kit')); tries++) await wait(100);
 
@@ -14850,7 +14904,7 @@ async function overviewFlow() {
   same('there, the most used plugin’s skill opens its SKILL.md in Claude Code’s copy of kit', [pluginOpen.under, pluginOpen.label, pluginOpen.item, pluginOpen.path?.endsWith('/SKILL.md')], ['overview-skills', 'File for one', 'one', true]);
   await a.press('Escape');
   same('another home whose only item is a plugin’s skill: the card counts it, and first setup’s question, which asks there in the lead’s place, says it is found and none is ready to add',
-    [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), /^None of the items found is ready to add\. /.test(await a.text('#setup-question-title') ?? '')], ['1 skill · none on · 1 from plugins', false, true]);
+    [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), /^None of the items found is ready to add\. /.test(await a.text('#setup-question-title') ?? '')], ['1 skill · none synced yet · 1 from plugins', false, true]);
   same('there, after Skills was drawn in the first home, a most used plugin’s skill opens its row on the first click', await openTop('skills', 'one'), ['kit@solo/one']);
   same('no page errors, the most used links', a.pageErrors, []);
   await a.quit();
@@ -17171,21 +17225,31 @@ async function usageFlow() {
   const cardLines = () => a.all('#overview-skills-usage > p', 'e.textContent');
   const sessionsSaid = () => a.all('.tools-table td.tools-sessions', 'e.textContent');
   const placesWhile = {}, placesAfter = {};
-  for (const [width, height] of [[1280, 800], [860, 600]]) { await sizeTo(a, width, height); placesWhile[width] = await places(); }
+  const measureAll = async bag => {
+    for (const [width, height] of [[1280, 800], [860, 600]]) { await sizeTo(a, width, height); bag[width] = await places(); }
+    await sizeTo(a, 860, 560);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    bag['860-open'] = await places();
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  };
+  await measureAll(placesWhile);
   const whileRunning = [await usageSaid(), await cardLines(), [...new Set(await sessionsSaid())]];
   await letGo();
-  for (let tries = 0; tries < 100 && !/^Usage collected/.test(await usageSaid() ?? ''); tries++) await wait(100);
+  for (let tries = 0; tries < 100 && !(await a.exists('#overview-collect-usage')); tries++) await wait(100);
   await a.settle();
-  for (const [width, height] of [[860, 600], [1280, 800]]) { await sizeTo(a, width, height); placesAfter[width] = await places(); }
+  await measureAll(placesAfter);
+  await sizeTo(a, 1280, 800);
   same('launched with nothing clicked, the Overview holds each figure’s room while the first reading runs: the line says it is collecting, the Skills card … where its count will be (its four lines’ room held by style.css), every sessions cell …',
     whileRunning, ['Collecting usage statistics: reading your tools’ session history on this computer. Nothing leaves it.', ['Used in 30 days: …'], ['…']]);
-  same('the figures land by themselves, and no card, table row, header cell or the usage line moved, at 1280 and at 860', [placesAfter[1280], placesAfter[860]], [placesWhile[1280], placesWhile[860]]);
+  same('the figures land by themselves, and no card, table row, header cell or the usage line moved, at 1280, 860 rail and 860 open sidebar',
+    [placesAfter[1280], placesAfter[860], placesAfter['860-open']], [placesWhile[1280], placesWhile[860], placesWhile['860-open']]);
   const cardUnusedLinks = await a.all('.kind-card button[id$="-unused"]', 'e.id');
   const unusedLinks = await a.all('#overview-usage #overview-unused', 'e.textContent.trim()');
   const unusedHasArrow = await a.run(`(() => { const b = document.querySelector('#overview-usage #overview-unused'); const svg = b?.lastElementChild; return svg?.tagName.toLowerCase() === 'svg' && /m12 5 7 7-7 7/.test(svg.innerHTML); })()`);
-  same('the Skills card says 3 used and the three most used with no per-kind unused link, and the usage strip holds one combined link for all 8 unused items with an arrow',
-    [await cardLines(), cardUnusedLinks, unusedLinks, unusedHasArrow, /^Usage collected today at [^.]+\. Update usage statistics · No use seen in 30 days: 8$/.test(await usageSaid() ?? '')],
-    [['Used in 30 days: 3Most used', 'alpha2 sessions', 'echo2 sessions', 'charlie1 session'], [], ['No use seen in 30 days: 8'], true, true]);
+  const unusedFirst = await a.run(`(() => { const u = document.getElementById('overview-unused'), m = document.querySelector('#overview-usage .overview-usage-meta'), r = document.getElementById('overview-collect-usage'); if (!u || !m || !r) return [false, false, false]; return [Boolean(u.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING), Boolean(u.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING), u.getBoundingClientRect().right <= m.getBoundingClientRect().left + 1]; })()`);
+  same('the Skills card says 3 used and the three most used with no per-kind unused link, and the usage strip puts the combined 8-unused pill first before the timestamp and refresh link',
+    [await cardLines(), cardUnusedLinks, unusedLinks, unusedHasArrow, unusedFirst, /^No use seen in 30 days: 8\s+Usage collected today at [^.]+\. Update usage statistics$/.test(await usageSaid() ?? '')],
+    [['Used in 30 days: 3Most used', 'alpha2 sessions', 'echo2 sessions', 'charlie1 session'], [], ['No use seen in 30 days: 8'], true, [true, true, true], true]);
   check('every tool’s sessions cell has its figure, or why there is none', (await sessionsSaid()).every(said => said && said !== '…'), await sessionsSaid());
   // Each name and its mark: apart, the marks one above another apart too; the name's hover says where it goes, the mark's the file.
   const marksApart = () => a.run(`(() => {
@@ -17266,6 +17330,44 @@ async function usageFlow() {
   same('with no unused items left, the usage strip shows no unused link', [await a.exists('#overview-unused'), await a.all('.kind-card button[id$="-unused"]', 'e.id'), /^Usage collected today at [^.]+\. Update usage statistics$/.test(await usageSaid() ?? '')], [false, [], true]);
   same('no page errors, the Overview', a.pageErrors, []);
   await a.quit();
+  // ---------- Overview 860×560 card usage baseline alignment with mixed summary wrap across all 3 kinds ----------
+  {
+    const alHome = join(scratch, 'align-home'), alData = join(scratch, 'align-data'), alReal = join(scratch, 'align-real');
+    for (const folder of [alHome, alData, alReal]) mkdirSync(folder, { recursive: true });
+    toolClis(alHome);
+    for (const dir of ['.claude/skills', '.codex/skills', '.claude/agents']) mkdirSync(join(alHome, dir), { recursive: true });
+    skill(join(alHome, '.claude/skills'), 'code-review', text('code-review', 'Review.'));
+    skill(join(alHome, '.claude/skills'), 'clash', text('clash', 'Claude copy.'));
+    skill(join(alHome, '.codex/skills'), 'clash', text('clash', 'Codex copy.'));
+    writeFileSync(join(alHome, '.claude.json'), JSON.stringify({ mcpServers: { github: { type: 'http', url: 'https://github.example.test/mcp' }, docs: { type: 'http', url: 'https://docs.example.test/mcp' } } }, null, 2));
+    writeClaudeInstall(alHome, 'team', 'kit', '1.0.0', { '.mcp.json': JSON.stringify({ mcpServers: { issues: { command: 'npx', args: ['-y', 'issues'] } } }), 'agents/plug-ag.md': '---\nname: plug-ag\ndescription: Plug.\n---\n\nPlug.\n' });
+    writeFileSync(join(alHome, '.claude/agents/reviewer.md'), '---\nname: reviewer\ndescription: Reviews.\n---\n\nReview.\n');
+    lines(join(alHome, '.claude/projects/-work/s1.jsonl'), [
+      { type: 'user', message: { content: 'work' }, timestamp: ago(2).toISOString() },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'code-review' } }, { type: 'tool_use', name: 'mcp__github__list', input: {} }, { type: 'tool_use', name: 'Agent', input: { subagent_type: 'reviewer' } }] }, timestamp: ago(2).toISOString() },
+    ]);
+    writeFileSync(join(alData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: alHome } }));
+    const al = await launch(alData, [], alReal);
+    try {
+      await al.click('#setup-no');
+      await al.run(`window.centralKnot.applySkills([{ key: 'code-review', on: true, except: [] }], false, ${JSON.stringify(alHome)})`);
+      await al.run(`window.centralKnot.applyServers([{ key: 'github', on: true, except: [] }, { key: 'docs', on: true, except: [] }], false, ${JSON.stringify(alHome)})`);
+      await al.run(`window.centralKnot.applyAgents([{ key: 'reviewer', on: true, except: [] }], false, ${JSON.stringify(alHome)})`);
+      await al.click('#header-refresh');
+      for (let tries = 0; tries < 100 && !(await al.exists('#overview-collect-usage')); tries++) await wait(100);
+      await sizeTo(al, 860, 560);
+      const aligned = await al.run(`(() => {
+        const cards = ['skills', 'mcp', 'agents'].map(k => ({
+          sumH: Math.round(document.querySelector('.kind-card:has(#overview-' + k + ') .kind-card-summary')?.getBoundingClientRect().height ?? 0),
+          top: document.querySelector('#overview-' + k + '-usage .kind-card-line')?.getBoundingClientRect().top ?? null,
+        }));
+        const tops = cards.map(c => c.top).filter(v => v !== null);
+        return { rail: document.body.classList.contains('rail'), visible: tops.length, sumDiffers: new Set(cards.map(c => c.sumH)).size >= 2, aligned: tops.length === 3 && Math.max(...tops) - Math.min(...tops) <= 1 };
+      })()`);
+      same('at 860×560 with rail, all three usage headings align within 1 CSS px despite mixed summary wrapping', aligned, { rail: true, visible: 3, sumDiffers: true, aligned: true });
+      same('no page errors, 3-card baseline alignment', al.pageErrors, []);
+    } finally { await al.quit(); }
+  }
   // ---------- Step UX-1A: one-line unused band (8 shown, 2 skipped, 6 turned off; keyboard disclosure; two ended profiles; emptied kind -> Show Agents / Show all N; Find/From miss -> no band) ----------
   {
     const uxHome = join(scratch, 'ux1a-home'), uxData = join(scratch, 'ux1a-data'), uxReal = join(scratch, 'ux1a-real');

@@ -734,7 +734,7 @@ export function settingsPage(): HTMLElement {
           appearances.map(choice => h(`button.appearance-choice${chosen === choice.value ? '.selected' : ''}`, {
             type: 'button', role: 'radio', id: `appearance-${choice.value}`, 'aria-checked': String(chosen === choice.value),
             tabindex: (chosen ?? 'system') === choice.value ? '0' : '-1', onclick: () => void chooseAppearance(choice.value),
-          }, icon(choice.glyph, 20), h('span', {}, choice.label))))),
+          }, icon(choice.glyph, 14), h('span', {}, choice.label))))),
       updatesRow(), buildRow()),
     every ? settingsSection('home', 'This home', every.row, sessionCostsRow()) : null,
     settingsSection('plugins', 'Plugins', pluginUpdatesRow(), pluginTextRow()),

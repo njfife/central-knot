@@ -15,7 +15,7 @@
 // Undo for the choices that press made (app.ts choiceUndoAct). What Yes does in the engine, and its one Undo, are everything.ts's.
 import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
 import { pluginReloads, reloadsFor } from './reload.ts';
-import { button, closeButton, h, icon, infoMark } from './dom.ts';
+import { button, closeButton, h, icon, infoMark, type Child } from './dom.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { inLibrary, rowClicks } from './libraryrow.ts';
 import { plural } from './model.ts';
@@ -73,12 +73,21 @@ function question(home: HomeView) {
   // takeInAnswer's `leave`, such as deleted earlier or switched off). Each found item is one of these or one Yes adds, so where
   // Yes adds them all there is no line.
   const onHold = foundIn(held.filter(kind => !ready.includes(kind))), left = found - takes - choosing - fromPlugins - onHold;
-  const parts = [[fromPlugins, 'from plugins'], [choosing, 'differing'], [onHold, 'on hold'], [left, 'left as is']] as const;
-  const breakdown = parts.filter(([count]) => count > 0).map(([count, what]) => `${count} ${what}`).join(' · ');
+  // While the question is shown, its breakdown owns the differing count and Choose copies (suppressed while #walkthrough is open).
+  const walkOpen = !!(walking() && walk.home === home.home && walkingAt());
+  const differing: Child[] = [`${choosing} differing (kept as is until you choose)`,
+    ...(walkOpen ? [] : [' ', button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })])];
+  const parts: Child[][] = [
+    ...(fromPlugins ? [[`${fromPlugins} from plugins`]] : []),
+    ...(choosing ? [differing] : []),
+    ...(onHold ? [[`${onHold} on hold`]] : []),
+    ...(left ? [[`${left} left as is`]] : []),
+  ];
+  const breakdown = parts.flatMap((part, at) => (at ? [' · ', ...part] : part));
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
     h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0))),
-    breakdown ? h('p.setup-breakdown', { id: 'setup-breakdown' }, breakdown) : null,
+    breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,
     h('div.setup-actions', {},
       button({ variant: 'primary', label: 'Synchronize everything', id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
@@ -250,9 +259,10 @@ export function copiesLine(home: HomeView, question: Parameters<typeof walkthrou
   if (walking() && (!can || !walkingAt())) walk.home = undefined;
   if (!can) return null;
   if (walkingAt()) return walkthroughBand(KINDS, question);
+  // While the setup question is shown, its breakdown carries the differing count and Choose copies instead of a second line.
+  if (asksNow(home) === 'question') return null;
   const count = waitingForChoice(home).length, one = count === 1;
-  const rest = asksNow(home) === 'question' ? (one ? 'stays as it is until you choose' : 'stay as they are until you choose') : one ? 'waits for your choice' : 'wait for your choice';
-  return count ? h('p.overview-line', { id: 'setup-choosing' }, icon('diff', 14, 'tone-warning'), `${plural(count, 'found item')} ${one ? 'has' : 'have'} copies that differ and ${rest}. `,
+  return count ? h('p.overview-line', { id: 'setup-choosing' }, icon('diff', 14, 'tone-warning'), `${plural(count, 'found item')} ${one ? 'has' : 'have'} copies that differ and ${one ? 'waits' : 'wait'} for your choice. `,
     button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })) : null;
 }
 

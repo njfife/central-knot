@@ -173,10 +173,11 @@ async function onCopies(run: (base: string) => Promise<void>, more?: (base: stri
 }
 
 test('Choose copies on the Overview: the walkthrough takes the line’s place, a copy’s file opens inside its question, a choice goes on to the next item’s latest copy, and the last chosen ends it, nothing waiting, the focus on the Overview’s button', () => onCopies(async () => {
-  assert.equal(textOf(findById(rendered, 'setup-choosing')), '2 found items have copies that differ and stay as they are until you choose. Choose copies');
+  assert.deepEqual([findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), !!findById(findById(rendered, 'setup-breakdown'), 'setup-choose')],
+    [undefined, '2 differing (kept as is until you choose) Choose copies', true]);
   press('setup-choose');
-  assert.deepEqual([state.page, walkAt(), !!findById(band(), 'walk-use-skills-review-claude-cli'), findById(rendered, 'setup-choosing'), focused()],
-    ['overview', ' · 1 of 2', true, undefined, 'walk-use-skills-review-codex-cli']);
+  assert.deepEqual([state.page, walkAt(), !!findById(band(), 'walk-use-skills-review-claude-cli'), findById(rendered, 'setup-choosing'), findById(rendered, 'setup-choose'), textOf(findById(rendered, 'setup-breakdown')), focused()],
+    ['overview', ' · 1 of 2', true, undefined, undefined, '2 differing (kept as is until you choose)', 'walk-use-skills-review-codex-cli']);
   // Codex's card mark opens its copy inside the question, in the page's one file place; Escape closes it back to the mark.
   findById(band(), 'file-skills-review-walk-codex-cli')!.click();
   await settle();
@@ -189,7 +190,7 @@ test('Choose copies on the Overview: the walkthrough takes the line’s place, a
   assert.deepEqual([state.page, walkAt(), focused()], ['overview', ' · 2 of 2', 'walk-use-skills-tidy-codex-cli']);
   // The last chosen: the draw after its click ends the walk, and what it finished still moves the focus.
   await choose('walk-use-skills-tidy-codex-cli');
-  assert.deepEqual([band(), findById(rendered, 'setup-choosing'), focused()], [undefined, undefined, 'nav-overview']);
+  assert.deepEqual([band(), findById(rendered, 'setup-choosing'), findById(rendered, 'setup-choose'), focused()], [undefined, undefined, undefined, 'nav-overview']);
 }));
 
 test('Choose copies on the Overview: a card’s mark says Open, the first word of its accessible name, while its copy is shut and while it is open in the question (pressed)', () => onCopies(async () => {
@@ -205,13 +206,13 @@ test('Choose copies on the Overview: a card’s mark says Open, the first word o
   assert.deepEqual(says(), ['Open', 'Open Codex’s copy of review', 'false']);
 }));
 
-test('Choose copies, Skip, then the last chosen: the walk ends, the line counts the skipped item, and its Choose copies has the focus', () => onCopies(async () => {
+test('Choose copies, Skip, then the last chosen: the walk ends, the breakdown counts the skipped item, and its inline Choose copies has the focus', () => onCopies(async () => {
   press('setup-choose');
   press('walk-skip');
   assert.deepEqual([walkAt(), focused()], [' · 2 of 2', 'walk-use-skills-tidy-codex-cli']);
   await choose('walk-use-skills-tidy-codex-cli');
-  assert.deepEqual([band(), textOf(findById(rendered, 'setup-choosing')), focused()],
-    [undefined, '1 found item has copies that differ and stays as it is until you choose. Choose copies', 'setup-choose']);
+  assert.deepEqual([band(), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), focused()],
+    [undefined, undefined, '1 differing (kept as is until you choose) Choose copies', 'setup-choose']);
 }));
 
 test('Use the latest for the rest moves only the walk it was pressed in: left and opened again while it runs, the new walk stays at what still waits, and the press keeps its result and Undo', () => onCopies(async () => {
@@ -234,7 +235,7 @@ test('Use the latest for the rest moves only the walk it was pressed in: left an
   await putSkill(base, '.codex/skills', 'plain', 'Codex’s plain.', 5_000_000);
 }));
 
-test('An open walk ends when a read leaves no tool managed: with the tools back, the line asks again, the walk not reopened by itself', () => onCopies(async base => {
+test('An open walk ends when a read leaves no tool managed: with the tools back, the breakdown asks again, the walk not reopened by itself', () => onCopies(async base => {
   press('setup-choose');
   assert.ok(band());
   state.home = { ...state.home!, sync: { ...state.home!.sync, managed: [] } };
@@ -242,7 +243,8 @@ test('An open walk ends when a read leaves no tool managed: with the tools back,
   assert.equal(band(), undefined);
   state.home = await homeView(base);
   draw();
-  assert.deepEqual([band(), textOf(findById(rendered, 'setup-choosing'))], [undefined, '2 found items have copies that differ and stay as they are until you choose. Choose copies']);
+  assert.deepEqual([band(), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown'))],
+    [undefined, undefined, '2 differing (kept as is until you choose) Choose copies']);
 }));
 
 /** The view main reads once Yes is stored: the same files, Synchronize everything on, Automatic sync as `syncOn` says. */
@@ -341,6 +343,61 @@ test('Your tools: with a usage reading, a managed tool whose session history Cen
     draw();
     const cell = findNode(rendered, el => el.tag === 'tr' && el.dataset.tool === 'antigravity-cli');
     assert.deepEqual([findById(rendered, 'overview-antigravity-cli-sessions-reason'), textOf(findNode(cell, el => el.className.includes('tools-sessions')))], [undefined, '']);
+  } finally {
+    state.usage = { state: 'reading', gen: 0 };
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('first launch cards say none synced yet only while setup asks and that kind’s library is empty (tombstones excluded, retained Off keeps none on)', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-none-');
+  try {
+    state.page = 'overview';
+    const summaryOf = () => textOf(findNode(findNode(rendered, el => el.classList.contains('kind-card') && !!findById(el, 'overview-skills')), el => el.classList.contains('kind-card-summary')));
+    // Unanswered setup with empty library: none synced yet.
+    const fresh = await homeWithNotes(base);
+    state.home = fresh;
+    draw();
+    assert.equal(summaryOf(), '1 skill · none synced yet');
+    // Tombstone only in library: still empty for inLibrary(), so none synced yet.
+    state.home = { ...fresh, skills: { ...fresh.skills, library: { gone: { on: false, deleted: true, except: [], applied: {} } } } } as unknown as HomeView;
+    draw();
+    assert.equal(summaryOf(), '1 skill · none synced yet');
+    // Retained Off item in library: library is non-empty, so none on.
+    state.home = { ...fresh, skills: { ...fresh.skills, library: { kept: { on: false, except: [], applied: {} } } } } as unknown as HomeView;
+    draw();
+    assert.equal(summaryOf(), '1 skill · none on');
+    // Question answered (syncEverything false) with empty library: none on.
+    state.home = await homeWithNotes(base, false);
+    draw();
+    assert.equal(summaryOf(), '1 skill · none on');
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('usage strip puts the actionable unused link first in DOM order when unused items exist, and omits it when zero', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-unused-order-');
+  try {
+    state.page = 'overview';
+    const home = await homeWithNotes(base, true);
+    const oldAt = new Date(Date.now() - 40 * 86_400_000).toISOString();
+    const onSkill = { ...home.skills.items[0]!, on: true, copies: { 'claude-cli': { ...home.skills.items[0]!.copies['claude-cli']!, modified: oldAt } } };
+    state.home = { ...home, skills: { ...home.skills, items: [onSkill], library: { [onSkill.key]: { on: true, except: [], applied: { 'claude-cli': 'h1' }, versions: [{ at: oldAt }] } } } } as unknown as HomeView;
+    state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [{ tool: 'claude-cli', tells: { skill: 'sure' }, sessions: 3, recent: 3, used: [], from: oldAt }] } };
+    draw();
+    const collected = findNode(rendered, el => el.classList.contains('overview-usage-text') && !el.classList.contains('band-unshown'))!;
+    const children = collected.children.filter((c): c is FakeNode => typeof c === 'object' && !!c && 'tag' in c);
+    assert.equal(children[0]?.attrs.id, 'overview-unused', 'unused link is first element in collected usage strip');
+    assert.equal(children[0]?.classList.contains('overview-unused-btn'), true);
+    assert.equal(textOf(children[0]), 'No use seen in 30 days: 1');
+    assert.equal(children[1]?.classList.contains('overview-usage-meta'), true, 'metadata group follows the unused link');
+    assert.ok(findById(children[1], 'overview-collect-usage'), 'refresh link lives in metadata group after unused link');
+    // Zero unused items: unused link omitted, metadata remains.
+    state.usage = { state: 'ready', gen: 2, data: { at: new Date().toISOString(), tools: [{ tool: 'claude-cli', tells: { skill: 'sure' }, sessions: 3, recent: 3, used: [{ kind: 'skill', name: onSkill.name, last: new Date().toISOString(), sessions: [0, 1] }], from: oldAt }] } };
+    draw();
+    assert.equal(findById(rendered, 'overview-unused'), undefined);
+    assert.ok(findById(rendered, 'overview-collect-usage'));
   } finally {
     state.usage = { state: 'reading', gen: 0 };
     await rm(base, { recursive: true, force: true });

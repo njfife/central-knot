@@ -16,6 +16,7 @@ const { realHomeName, setRenderer, state: app } = await import('../src/app.ts');
 const { goHarness, harnessesPage, harnessTitle } = await import('../src/harnesspage.ts');
 const { failPageData, putPageData } = await import('../src/pagedata.ts');
 const { clickList, drop } = await import('../src/clicklist.ts');
+const { pluginKey } = await import('../src/pluginplan.ts');
 const { market, resetMarket } = await import('../src/pluginstate.ts');
 
 const findAll = (node: unknown, match: (el: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] => {
@@ -527,7 +528,7 @@ test('a tool’s Plugins tab offers a plugin’s pending Update in that tool alo
     const rows = findAll(rendered, el => el.className.split(/\s+/).includes('harness-plugin'));
     const staleRow = rows.find(row => !!findById(row, 'harness-plugin-team-stale'))!;
     const update = findById(staleRow, 'harness-plugin-update-stale@team')!;
-    assert.deepEqual([textOf(update), update.attrs.title], ['Update in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.']);
+    assert.deepEqual([textOf(update), update.attrs.title], ['Update to 2.0.0 in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.']);
     const direct = staleRow.children as FakeNode[];
     assert.equal(direct.indexOf(update), direct.indexOf(findById(staleRow, 'harness-plugin-uninstall-team-stale')!) + 1, 'Update sits right after Uninstall…');
     assert.equal(findById(rows.find(row => !!findById(row, 'harness-plugin-team-fresh'))!, 'harness-plugin-update-fresh@team'), undefined, 'an up-to-date plugin offers none');
@@ -841,4 +842,74 @@ test('Harnesses shows Plugins 0 when known-zero (preserving ? when unread) and r
   rendered = harnessesPage() as unknown as FakeNode;
   const ocLocalLinks = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
   assert.equal(textOf(findNode(ocLocalLinks, el => el.classList.contains('harness-count-note'))), '2 not synced');
+});
+
+test('Harnesses Plugins tab shows Update to <target> in <tool> when a known newer release exists (folder or cached external manifest), and keeps generic Update in <tool> for same-version content refreshes or unknown version', () => {
+  resetMarket();
+  drop(() => true);
+  app.home = makeHome({ managed: ['claude-cli'] });
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'plugins', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  const whole = { 'claude-cli': { wanted: true, has: 'whole', takes: true } };
+  putPageData(market.read, {
+    home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
+    marketplaces: [mkMarket('/m1', 'team', [
+      { name: 'ext-ver', description: 'External newer manifest.', version: '0.4.1' } as never,
+      { name: 'same-ver', description: 'Same version, changed content.', version: '1.0.0', folder: '/m1/plugins/same-ver' } as never,
+      { name: 'no-ver', description: 'Unknown installed version.', version: '2.0.0', folder: '/m1/plugins/no-ver' } as never,
+    ], {
+      'ext-ver': { 'claude-cli': { state: 'installed', version: '0.4.1', path: '/e1' } },
+      'same-ver': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/s1' } },
+      'no-ver': { 'claude-cli': { state: 'installed', path: '/n1' } },
+    }, {
+      'ext-ver': { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'ext-ver', on: true, except: [] }, tools: whole },
+      'same-ver': { entry: { id: 'e2', source: '/m1', marketName: 'team', plugin: 'same-ver', on: true, except: [] }, tools: whole },
+      'no-ver': { entry: { id: 'e3', source: '/m1', marketName: 'team', plugin: 'no-ver', on: true, except: [] }, tools: whole },
+    })],
+  } as unknown as PluginsView);
+  const diffDetail = (version: string | undefined) => ({
+    offered: true, version,
+    skills: [{ name: 's', path: 'skills/s/SKILL.md', text: 'new body' }], commands: [], agents: [], mcp: [], hooks: [], instructions: [],
+    installed: { 'claude-cli': { skills: [{ name: 's', path: 'skills/s/SKILL.md', text: 'old body' }], commands: [], agents: [], mcp: [], hooks: [], instructions: [] } },
+  });
+  market.details.set(pluginKey('/m1', 'ext-ver'), { reading: false, value: diffDetail('0.5.0') as never });
+  market.details.set(pluginKey('/m1', 'same-ver'), { reading: false, value: diffDetail('1.0.0') as never });
+  market.details.set(pluginKey('/m1', 'no-ver'), { reading: false, value: diffDetail('2.0.0') as never });
+  try {
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'harness-plugin-update-ext-ver@team')), 'Update to 0.5.0 in Claude Code');
+    assert.equal(textOf(findById(rendered, 'harness-plugin-update-same-ver@team')), 'Update in Claude Code');
+    assert.equal(textOf(findById(rendered, 'harness-plugin-update-no-ver@team')), 'Update in Claude Code');
+  } finally { resetMarket(); }
+});
+
+test('Harnesses cards apply warning class to plain unread spans across kinds, failed instructions (no prior data) and unknown plugin records, leaving pending, unsupported and routine rows distinct', () => {
+  app.home = makeHome({
+    managed: ['claude-cli', 'pi-cli', 'antigravity-cli'],
+    mcpUnread: ['claude-cli'],
+    pluginRecordsUnread: ['claude-cli'],
+    snapshots: [
+      { harness: 'claude-cli', root: '/home/.claude', discovery: 'found', detection: 'App only', probe: { detail: '' }, app: { name: 'Claude desktop', version: '4.16336.0', carries: 'Code tab', carriedVersion: '2.1.317' }, skills: [], issues: [] },
+      { harness: 'pi-cli', root: '/home/.pi/agent', discovery: 'found', detection: 'Installed', probe: { version: '1.6.0', detail: '' }, skills: [], issues: [] },
+      { harness: 'antigravity-cli', root: '/home/.gemini/config', discovery: 'found', detection: 'Installed', probe: { version: '1.5.14', detail: '' }, skills: [], issues: [] },
+    ],
+  });
+  Object.assign(app, { page: 'harnesses', harness: undefined, busy: undefined, instructions: { state: 'failed', data: undefined, gen: 0 } });
+  rendered = harnessesPage() as unknown as FakeNode;
+  const rowIn = (card: FakeNode, label: string) => findAll(card, el => el.classList.contains('harness-count')).find(row => textOf(row.children[0]) === label)!;
+  const claude = findById(rendered, 'harness-card-claude-cli')!;
+  for (const label of ['MCP servers', 'Instructions', 'Plugins']) {
+    const row = rowIn(claude, label);
+    const val = findNode(row, el => el.classList.contains('harness-count-value'))!;
+    const note = findNode(row, el => el.classList.contains('harness-count-note'))!;
+    assert.deepEqual([val.tag, val.classList.contains('harness-count-warn'), note.tag, note.classList.contains('harness-count-warn')], ['span', true, 'span', true], `${label} unread row uses warning spans`);
+  }
+  const cowork = rowIn(claude, 'Cowork');
+  assert.equal(findNode(cowork, el => el.classList.contains('harness-count-warn')), undefined, 'Cowork dash stays non-warning');
+  const agAgents = rowIn(findById(rendered, 'harness-card-antigravity-cli')!, 'Agents');
+  assert.equal(findNode(agAgents, el => el.classList.contains('harness-count-warn')), undefined, 'unsupported capability dash stays non-warning');
+  // Pending instructions: faint ellipsis, not warning.
+  Object.assign(app, { instructions: { state: 'reading', data: undefined, gen: 1 } });
+  rendered = harnessesPage() as unknown as FakeNode;
+  const pendingIns = rowIn(findById(rendered, 'harness-card-claude-cli')!, 'Instructions');
+  assert.equal(findNode(pendingIns, el => el.classList.contains('harness-count-warn')), undefined, 'pending ellipsis stays non-warning');
 });
