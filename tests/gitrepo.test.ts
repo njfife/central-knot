@@ -24,6 +24,9 @@ test('Push puts the Managed set in the repo’s layout; another computer pulls i
     assert.equal(pushed.stopped, undefined);
     view = live(pushed.view);
     assert.deepEqual([view.incoming, view.outgoing], [[], []]);
+    const noopPush = await pushRepo(first);
+    assert.match(noopPush.stopped ?? '', /Nothing to push:.*Library/);
+    assert.doesNotMatch(noopPush.stopped ?? '', /Managed set/);
     // The layout, as anyone browsing the repo sees it.
     assert.deepEqual(git(box.remote, 'ls-tree', '-r', '--name-only', 'main').split('\n'), ['agents/planner.md', 'mcp/docs.json', 'skills/review/SKILL.md', 'skills/review/notes.log']);
     assert.deepEqual(JSON.parse(git(box.remote, 'show', 'main:mcp/docs.json')), { type: 'stdio', command: 'docs-server', args: ['--port', '7'], env: { TOKEN: 'abc' } });

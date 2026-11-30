@@ -107,15 +107,16 @@ export const isKeptHookOutcome = (outcome: unknown): outcome is HookRunOutcome =
   typeof outcome === 'string' && KEPT_HOOK_OUTCOMES.has(outcome as HookRunOutcome);
 
 /** Standing line above the first row of every strip that has a runnable hook. */
-export const HOOK_RUN_WARN = 'Collecting what a hook adds runs its command on this computer. Nothing is added to any session, but the command may change your files.';
-/** Standing line for a runnable strip: Codex also says it runs regardless of trust in Codex's /hooks command. */
-export const hookRunWarn = (tool: HarnessId): string =>
-  tool === 'codex-cli' ? 'Collecting what a hook adds runs its command on this computer, whether or not you have trusted it in Codex’s /hooks command. Nothing is added to any session, but the command may change your files.' : HOOK_RUN_WARN;
+export const HOOK_RUN_WARN = 'Runs locally (may change files); nothing is added to any session.';
+/** Standing line for a runnable strip (shared across tools; Codex's /hooks trust distinction sits in its (?) card). */
+export const hookRunWarn = (_tool: HarnessId): string => HOOK_RUN_WARN;
+/** Single-sentence Codex /hooks trust distinction shown in runnable Codex (?) cards on Instructions and Plugin pages. */
+const CODEX_RUN_TRUST = 'Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.';
 
 /** Whole-sentence parts for the first hooks strip's (?) card (at most 2 sentences, ≤30 words). */
 const hookStripHelpParts = (tool: HarnessId, runnable: boolean): string[] => [
   `This lists ${tool === 'copilot-cli' ? 'session-start' : 'session-start and prompt'} hooks, not URL, MCP, project or organisation.`,
-  ...(runnable ? ['“See what it adds” uses your home or the hook’s folder, and plugin hooks can change installed files.'] : []),
+  ...(runnable ? [tool === 'codex-cli' ? CODEX_RUN_TRUST : '“See what it adds” uses your home or the hook’s folder, and plugin hooks can change installed files.'] : []),
 ];
 
 /** Information-mark card text on the first hooks strip of a page (≤2 sentences, ≤30 words). */
@@ -123,8 +124,9 @@ export const hookStripHelp = (tool: HarnessId, runnable: boolean): string => hoo
 
 /** Standing text for one hooks strip's (?) card: at most two whole sentences, in order (why not runnable, tool note, then first-strip help if room). */
 export function hookStripCard(tool: HarnessId, strip: Pick<SessionStrip, 'note'>,
-  info: { first: boolean; anyRunnable: boolean; cantRun?: string }): string | undefined {
-  const parts = [info.cantRun, strip.note, ...(info.first ? hookStripHelpParts(tool, info.anyRunnable) : [])]
+  info: { first: boolean; anyRunnable: boolean; cantRun?: string; runnable?: boolean }): string | undefined {
+  const note = tool === 'codex-cli' && !info.cantRun && (info.runnable ?? info.anyRunnable) ? CODEX_RUN_TRUST : strip.note;
+  const parts = [info.cantRun, note, ...(info.first ? hookStripHelpParts(tool, info.anyRunnable) : [])]
     .filter((part): part is string => !!part).slice(0, 2);
   return parts.length ? parts.join(' ') : undefined;
 }

@@ -20,7 +20,7 @@ const UP_TO_DATE_CARD = 'Nothing to pull or push. Check again asks the repo for 
 const BRANCH_GONE_CARD = 'That branch is no longer in the repo. Push puts this computer’s saved commit back as the branch.';
 const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
 const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
-const MANAGED_NOTE = 'Only your Managed set goes to the repo: skills, MCP servers and agents in Central Knot (On or Off, not from plugins) and base instructions.';
+const LIBRARY_NOTE = 'Only Library skills, MCP servers and agents (On or Off, not from plugins) and base instructions go to the repo; Push leaves held changes out.';
 const PULL_FIRST = 'The repo has changes this computer doesn’t have yet. Pull them first, then push.';
 
 const commit = (id: string, subject = 'Update') => ({ id, subject, at: '2026-11-27T10:00:00.000Z' });
@@ -65,8 +65,44 @@ test('not-connected page keeps sign-in under Repo address, moves clone/SSH into 
   assert.ok(fold.includes('instructions/base.md'));
   assert.ok(fold.includes('one MCP server, in Claude Code’s format'), 'the layout names a server’s format as an agent’s');
   assert.ok(!fold.includes(SIGN_IN_NOTE), 'sign-in sentence must not repeat inside What goes where');
-  assert.ok(fold.includes(MANAGED_NOTE), `expected Managed set sentence in What goes where, got: ${fold}`);
+  assert.ok(fold.includes(LIBRARY_NOTE), `expected Library scope sentence in What goes where, got: ${fold}`);
+  assert.doesNotMatch(textOf(page), /Managed set/, 'not-connected page must use Library, not Managed set');
   assert.equal(findById(page, 'repo-see-library'), undefined, 'See what’s Managed link should be gone');
+});
+
+test('connected page appends folded What goes where inside #repo-scroll and uses Library wording everywhere', () => {
+  forgetRepoPrompts(true);
+  repo.view = connected();
+  let page = renderRepo();
+  const scroll = findById(page, 'repo-scroll');
+  const fold = findById(scroll, 'repo-what-goes-where') as (FakeNode & { ontoggle?: (e: { currentTarget: { open: boolean } }) => void }) | undefined;
+  assert.ok(fold, 'connected page includes #repo-what-goes-where inside #repo-scroll');
+  assert.equal('open' in fold.attrs, false, 'What goes where starts folded when connected');
+  assert.equal(scroll!.children[scroll!.children.length - 1], fold, 'What goes where sits at the bottom of #repo-scroll');
+  const foldText = textOf(fold);
+  assert.ok(foldText.includes('skills/<folder>/') && foldText.includes('instructions/base.md'));
+  assert.ok(foldText.includes(LIBRARY_NOTE), `expected Library scope sentence in connected What goes where, got: ${foldText}`);
+
+  fold.ontoggle?.({ currentTarget: { open: true } });
+  assert.equal(repo.layoutOpen, true);
+  page = renderRepo();
+  assert.equal('open' in findById(page, 'repo-what-goes-where')!.attrs, true, 'opened fold stays open across redraw');
+  forgetRepoPrompts();
+  assert.equal(repo.layoutOpen, false, 'leaving page resets layoutOpen');
+
+  for (const view of [
+    connected({ latest: commit('2222222222222'), pushBlocked: PULL_FIRST }),
+    connected({ latest: undefined, base: undefined, outgoing: [change()] }),
+    connected({ outgoing: [change()] }),
+  ]) {
+    forgetRepoPrompts(true);
+    repo.view = view;
+    const drawn = renderRepo();
+    assert.doesNotMatch(textOf(drawn), /Managed set/, 'connected page text must not say Managed set');
+    const pushBtn = findById(drawn, 'repo-push');
+    if (pushBtn?.attrs.title) assert.doesNotMatch(pushBtn.attrs.title, /Managed set/, 'Push tooltip must not say Managed set');
+  }
+  forgetRepoPrompts(true);
 });
 
 const SHA = '2222222222222222222222222222222222222222';
@@ -177,8 +213,8 @@ test('connected state (?) card matches the buttons actually drawn in every state
     { label: 'unreachable', view: connected({ problem: 'Could not reach origin.' }), want: /wait until the repo can be reached/ },
     { label: 'pull only', view: connected({ incoming: [change()], latest: commit('2222222222222'), pushBlocked: PULL_FIRST }), want: /Pull brings the repo’s changes.*Nothing moves until you click Pull\./ },
     { label: 'retry only', view: connected({ incoming: [change({ pull: 'again', retry: true, held: 'busy' })] }), want: /Pull again retries.*Nothing moves until you click Pull again\./ },
-    { label: 'push only', view: connected({ outgoing: [change()] }), want: /Push commits this computer’s Managed set.*Nothing moves until you click Push\./ },
-    { label: 'push with branch gone', view: connected({ outgoing: [change()], branchGone: true }), want: /branch is no longer in the repo\. Push commits this computer’s Managed set/ },
+    { label: 'push only', view: connected({ outgoing: [change()] }), want: /Push commits this computer’s ready Library and base changes.*Nothing moves until you click Push\./ },
+    { label: 'push with branch gone', view: connected({ outgoing: [change()], branchGone: true }), want: /branch is no longer in the repo\. Push commits this computer’s ready Library and base changes/ },
     { label: 'both, push blocked', view: connected({ incoming: [change()], outgoing: [change({ key: 'notes', name: 'notes' })], latest: commit('2222222222222'), pushBlocked: PULL_FIRST }), want: /Pull brings the repo’s changes.*then Push/ },
     { label: 'both, retry with push', view: connected({ incoming: [change({ pull: 'again', retry: true, held: 'busy' })], outgoing: [change({ key: 'notes', name: 'notes' })] }), want: /Pull again retries.*Push sends/ },
     { label: 'both, retry with push and branch gone', view: connected({ incoming: [change({ pull: 'again', retry: true, held: 'busy' })], outgoing: [change({ key: 'notes', name: 'notes' })], branchGone: true }), want: /Pull again retries.*Push commits.*puts the branch back/ },

@@ -11,12 +11,26 @@ import type { HomeView, SessionCostsView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 const pending: { home: string; on: boolean; resolve: (view: SessionCostsView) => void }[] = [];
+const keptReads: { home: string; bounds: number[]; readId: number }[] = [];
+const sweepCalls: string[] = [];
 let onChanged: ((view: SessionCostsView) => void) | undefined;
 let rendered: FakeNode | undefined;
 
 const api = {
   setKeepSessionCosts: (home: string, on: boolean) =>
     new Promise<SessionCostsView>(resolve => pending.push({ home, on, resolve })),
+  readKeptSessions: async (home: string, bounds: number[], readId: number): Promise<PeriodRows> => {
+    keptReads.push({ home, bounds, readId });
+    return {
+      period: { start: bounds[0]!, end: bounds[bounds.length - 1]! },
+      ratesDates: ['2026-11-24'],
+      days: [],
+      total: { sessions: 0, tokens: blankTokens, cost: makeCost({ dollars: undefined }) },
+      byTool: [{ tool: 'claude-cli', sessions: 0, tokens: blankTokens, cost: makeCost({ dollars: undefined }), unread: false }],
+      byModel: [],
+    };
+  },
+  sweepSessions: async (home: string) => { sweepCalls.push(home); },
   onSessionCostsChanged: (listener: (view: SessionCostsView) => void) => { onChanged = listener; },
   onNavigate() {},
   onSettingsChanged() {},
@@ -86,10 +100,13 @@ test('two clicks at once on Stop keeping disable the button while pending, send 
   assert.equal('disabled' in startAfter.attrs, false, 'Start button is enabled once save ends');
 });
 
-test('two clicks at once on Start keeping disable both controls while pending and leave keeping on afterwards', async () => {
+test('two clicks at once on Start keeping disable both controls while pending, leave keeping on, and auto-switch to 7 days without a redundant sweep', async () => {
   pending.length = 0;
+  keptReads.length = 0;
+  sweepCalls.length = 0;
   state.home = fakeHome(false, 2);
   state.page = 'sessions';
+  state.visit = 1;
   state.sessionsDay = 'today';
   state.sessions = { state: 'ready', data: undefined, gen: 0 };
   redraw();
@@ -120,6 +137,28 @@ test('two clicks at once on Start keeping disable both controls while pending an
   assert.equal(state.home.sessionCosts?.on, true, 'keeping stays on afterwards');
   assert.equal(state.said.text, 'Keeping session costs for this home.');
   assert.equal(state.said.seq - seqBefore, 1, 'Start sentence is announced once');
+  assert.equal(state.sessionsDay, 'week', 'Start auto-switches to 7 days on the same Sessions visit');
+  assert.equal(findById(rendered, 'sessions-day-week')?.attrs['aria-pressed'], 'true');
+  assert.equal(keptReads.length, 1, 'Start loads the 7-day kept record once');
+  assert.equal(sweepCalls.length, 0, 'Start does not trigger a redundant sweep');
+  assert.match(textOf(findById(rendered, 'sessions-heading')), /^7 days, /);
+
+  // Navigating away before Start resolves must not flip sessionsDay or read kept sessions for the left visit.
+  keptReads.length = 0;
+  sweepCalls.length = 0;
+  state.home = fakeHome(false, 4);
+  state.page = 'sessions';
+  state.visit = 2;
+  state.sessionsDay = 'today';
+  state.sessions = { state: 'ready', data: undefined, gen: 0 };
+  redraw();
+  findById(rendered, 'sessions-keep-start')!.click();
+  state.page = 'overview';
+  state.visit = 3;
+  pending.shift()!.resolve({ home: state.home.home, on: true, collecting: false, seq: 5 });
+  await settled();
+  assert.equal(state.sessionsDay, 'today', 'leaving Sessions cancels auto-switch');
+  assert.equal(keptReads.length, 0, 'leaving Sessions skips 7-day read');
 });
 
 test('switchSessionCosts announces nothing when no change was made', async () => {
