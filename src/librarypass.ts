@@ -72,7 +72,7 @@
 // - to come from a source too: its entry in sources.ts's table (that module's header has the recipe), with `merge`.
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn } from './library.ts';
+import { carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, planIn, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn } from './library.ts';
 import type { ItemNow } from './historyactions.ts';
 import type { Copies, FoundCopy, FoundKey, HarnessCopy, ItemKind, LeftFound, LibraryItem, Plan, Origin, Shelf, SourceSeen, TakenBy, Version } from './library.ts';
 import { appendHistory, historyCutoff, readHistory, replaceHistory } from './history.ts';
@@ -643,6 +643,8 @@ export interface SourceRead<Content> extends SourceSeen {
 }
 interface Pass extends AnyLook {
   shelf: Shelf<unknown>;
+  /** The one harness this pass writes in (PassOptions writeIn), if one. */
+  writeIn?: HarnessId;
   /** The record as last saved, to save it again only when it changed. */
   saved: string;
   /** What was asked of this pass for each item (a click, or Pull), as the History entry it becomes. */
@@ -665,11 +667,17 @@ export interface Followed { changed?: string; off?: true }
 export interface PassOptions<Content> {
   /**
    * The items this pass concerns, besides its clicks'; nothing else spreads. Given by a click with Automatic sync off (main.ts),
-   * and whatever Sync is set to by actions on named items, such as History's (restoreAll), a profile switch and Pull.
+   * and whatever Sync is set to by actions on named items, such as History's (restoreAll), a profile switch and Pull. With a
+   * `source`, of the items its table answered for, those alone (a plugin's Put only: pluginlibrary.ts onlyRun).
    */
   only?: Set<string>;
   /** An explicit Resume, for a record this app has no memory of. */
   resume?: boolean;
+  /**
+   * The one harness this pass writes or removes copies in (library.ts planIn: a plugin's Put only and its Undo, pluginlibrary.ts
+   * onlyRun, itemsBack): every other harness keeps what it holds, an owed write included, for the next pass.
+   */
+  writeIn?: HarnessId;
   /** What Pull brings, by item (gitrepo.ts): each becomes that item's current version before the pass (pull). */
   pulled?: Map<string, Pulled<Content>>;
   /**
@@ -715,15 +723,16 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const look: AnyLook = await lookAt(kind, context, managed, library, settle);
   const asRead = context.kept && new Map(look.disk.unseen); // before this pass's guards note more on it (guardFolders)
   const store = (item: LibraryItem, hash: string, content: unknown) => kind.store(context, item, hash, content as C);
-  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, asked: new Map(), giveBack: new Map(), told: !!options.told, takenIn: [], sourced: new Map(), results: [], notices: [], writes: 0, made: [], followed: new Map() };
+  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, writeIn: options.writeIn, asked: new Map(), giveBack: new Map(), told: !!options.told, takenIn: [], sourced: new Map(), results: [], notices: [], writes: 0, made: [], followed: new Map() };
   await deletionsTold(pass);
   await letGo(pass, pass.recorded);
   for (const [key, brought] of options.pulled ?? []) await pull(pass, key, brought);
   const sourceScope = options.source ? await fromSourceStep(pass, options.source) : undefined;
   for (const asked of clicks) await click(pass, asked);
   if (options.background && gate.record.syncEverything === true) await takeInByRule(pass);
-  // What this pass concerns: its clicks' items, and what a source's table answered for, else those in `only`, else every item.
-  const inScope = (key: string) => (sourceScope ? sourceScope.has(key) : !options.only || options.only.has(key)) || clicks.some(asked => asked.key === key);
+  // What this pass concerns: its clicks' items, and what a source's table answered for (of those, the ones in `only` where it is
+  // given), else those in `only`, else every item.
+  const inScope = (key: string) => (!options.only || options.only.has(key)) && (!sourceScope || sourceScope.has(key)) || clicks.some(asked => asked.key === key);
   const items = Object.values(library.items).filter(item => inScope(item.key));
   await guardFolders(pass, items, pass.shelf);
   for (const item of items) await syncItem(pass, item);
@@ -790,7 +799,7 @@ async function saveIfChanged(pass: Pass) {
  */
 async function syncItem(pass: Pass, item: LibraryItem) {
   const { kind, context } = pass, slot = pass.disk.byKey.get(item.key) ?? {}, giveBack = pass.giveBack.get(item.key) ?? {};
-  const copies = copiesOf(pass, item), made = plan(item, copies);
+  const copies = copiesOf(pass, item), made = pass.writeIn ? planIn(plan(item, copies), pass.writeIn) : plan(item, copies);
   const hadThroughShared = Object.keys(item.throughShared ?? {}) as HarnessId[], clicked = pass.asked.has(item.key);
   const lockedHeld = clicked ? new Set(pass.managed.filter(harness => !slot[harness] && pass.disk.locked.has(harness) && !pass.disk.held(item, harness))) : undefined;
   // A copy a take-in took over beside a plugin (takeIn): this plan leaves it in place, as the tool's own, and it is on record as

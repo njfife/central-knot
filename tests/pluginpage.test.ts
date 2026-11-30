@@ -452,8 +452,10 @@ test('Uninstall confirmation sits as a full-width sibling after .plugin-tool-row
     assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-confirm'), 'Confirm keeps exact ID');
     assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-cancel')!.focused > 0, 'Cancel gets focus after opening');
 
-    // Escape closes the confirmation and restores focus to Uninstall….
-    (ask as FakeNode & { onkeydown?: (event: { key: string }) => void }).onkeydown!({ key: 'Escape' });
+    // Escape closes the confirmation, and only it (it goes no further up the page), and restores focus to Uninstall….
+    let stopped = false;
+    (ask as FakeNode & { onkeydown?: (event: { key: string; stopPropagation(): void }) => void }).onkeydown!({ key: 'Escape', stopPropagation: () => { stopped = true; } });
+    assert.ok(stopped, 'Escape stops at the question');
     page = renderedRoot!;
     assert.equal(findNode(page, el => el.className.split(/\s+/).includes('uninstall-ask')), undefined);
     assert.ok(findById(page, 'puninstall-0-deploy-kit-claude-cli')!.focused > 0, 'Uninstall… regains focus on Escape');
@@ -544,4 +546,32 @@ test('CSS hides .market-list on plugin detail at all widths while keeping narrow
   assert.match(css, /\.plugin-panel\s*>\s*\.uninstall-ask\s*\{\s*margin-top:\s*10px;/, 'plugin panel uninstall margin added');
   assert.match(css, /\.plugin-uninstall-slot\s*\{\s*visibility:\s*hidden;\s*pointer-events:\s*none;/, 'uninstall trigger height slot styled');
   assert.doesNotMatch(css, /:is\(\.harness-plugin,\s*\.plugin-tool-rows\)\s*>\s*\.uninstall-ask/, 'old .plugin-tool-rows uninstall rule removed');
+});
+
+test('Escape on Uninstall…’s question while Uninstall… itself is off (Select’s mode on the Library): the question closes alone and the focus goes to Select’s Done', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  const { uninstallControl } = await import('../src/pluginparts.ts');
+  const { button, h } = await import('../src/dom.ts');
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'deploy-kit', version: '1.0.0', description: 'Deploy.', folder: 'plugins/deploy-kit' }],
+    states: { 'deploy-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+  };
+  const id = 'uninstall-skills-deploy-kit-claude-cli', line = { confirm: () => {}, off: true };
+  const draw = () => {
+    const [opener, question] = uninstallControl(entry, entry.plugins[0]!, 'claude-cli', id, {}, false, line);
+    renderedRoot = h('div', {}, opener, question, button({ label: 'Done', id: 'library-select', onclick: () => {} })) as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  try {
+    market.asking = '/markets/team\u0000deploy-kit\u0000claude-cli';
+    draw();
+    const ask = findNode(renderedRoot!, el => el.className.split(/\s+/).includes('uninstall-ask'));
+    assert.ok(ask, 'the question is open');
+    let stopped = false;
+    (ask as FakeNode & { onkeydown?: (event: { key: string; stopPropagation(): void }) => void }).onkeydown!({ key: 'Escape', stopPropagation: () => { stopped = true; } });
+    assert.deepEqual([stopped, findNode(renderedRoot!, el => el.className.split(/\s+/).includes('uninstall-ask')), findById(renderedRoot!, id)?.focused ?? 0, findById(renderedRoot!, 'library-select')!.focused > 0],
+      [true, undefined, 0, true]);
+  } finally { setRenderer(() => {}); market.asking = undefined; }
 });

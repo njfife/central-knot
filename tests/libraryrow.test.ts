@@ -600,10 +600,15 @@ test('Opened-row tool lines (detailLine) drop standing filler while closed-row m
   }]);
   assert.equal(skills.harnessLine(opencodeReads, onItem, 'opencode-cli', 'OpenCode'),
     'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder. Nothing of Central Knot’s goes there while it does.');
+  // Kept out, yet reading Claude Code's copy: the same short label, the whole kept-out sentence its card; Claude Code's own line says who reads its copy.
   const opencodeKeptOut = item({ except: ['opencode-cli'], applied: { 'claude-cli': 'b' } });
   assert.deepEqual(skills.detailLine(opencodeReads, opencodeKeptOut, 'opencode-cli', 'OpenCode'), [{
-    text: 'Kept out of this tool, but it still has it another way. OpenCode reads Claude Code’s copy, in Claude Code’s skills folder. Keeping it out stops only a folder of Central Knot’s here.',
+    text: 'Reads Claude Code’s copy',
+    card: 'Kept out of this tool, but it still has it another way. OpenCode reads Claude Code’s copy, in Claude Code’s skills folder. Keeping it out stops only a folder of Central Knot’s here.',
   }]);
+  assert.deepEqual(skills.detailLine(row(all, { readsFrom: { 'opencode-cli': 'claude-cli' } }, onItem), onItem, 'claude-cli', 'Claude Code'), [{ text: 'OpenCode reads this copy too' }]);
+  const twoRead = row(all, { readsFrom: { 'opencode-cli': 'claude-cli', 'pi-cli': 'claude-cli' } }, onItem);
+  assert.deepEqual(skills.detailLine(twoRead, onItem, 'claude-cli', 'Claude Code'), [{ text: 'Pi and OpenCode read this copy too' }]);
   const notCkCopy = row({}, { anotherWay: { 'opencode-cli': 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s.' } }, onItem);
   assert.deepEqual(skills.detailLine(notCkCopy, onItem, 'opencode-cli', 'OpenCode'), [{
     text: 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s. Nothing of Central Knot’s goes there while it does.',

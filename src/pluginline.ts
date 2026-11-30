@@ -1,8 +1,9 @@
 // A tool's line on a plugin's item opened in the Library, without the DOM: THE RULE for its control and visible line words, in
 // one place (lineControl), for both a plugin-only row and a library row a plugin also supplies. A switch where a click changes
 // only this item in that tool (pluginswitch.ts click, as before); a button that names the act where a click does more (Install
-// <plugin>, Put its <kinds> here, Turn the plugin on or off), with only what the button and tool name don't already say; a
-// sentence alone where nothing can be done. Where the tool has the item, what a click turns is pluginswitch.ts's answer
+// <plugin>, Put its <kinds> here, Turn the plugin on or off), with only what the button and tool name don't already say; in Pi,
+// OpenCode and Antigravity, where the item is known and the tool holds its kind, Put only <item> here first and the whole plugin's
+// placement a second act (`alt`); a sentence alone where nothing can be done. Where the tool has the item, what a click turns is pluginswitch.ts's answer
 // (wholeTurn); where the tool lacks the plugin, whether it may go in is the plugin's box on its own page (pluginstatus.ts boxOf),
 // asked of the Plugins page's view (pluginstate.ts lineBox): no second set of rules here.
 // Elsewhere: the buttons' clicks (pluginstate.ts turnFromLine, a plugin's turn in main), and their result on the line that acted
@@ -14,14 +15,20 @@ import { DIRECTORY, FROM_DIRECTORY, loadsKind, partWords, samePart } from './plu
 import { cantSwitch, wholeAlso, wholeTurn, type PluginItemAt } from './pluginswitch.ts';
 import { holds, takesPlugins } from './presence.ts';
 import { andList, toolNames as names } from './words.ts';
-import type { Components, HarnessId, InstalledPlugin, PartKind, PartRef } from './types.ts';
+import type { Components, HarnessId, InstalledPlugin, PartKind, PartRef, YourName } from './types.ts';
 
 /**
  * What a line's button does: install the plugin, put its items in a tool that takes no plugins, or turn the whole plugin off or on
  * there as its box on the plugin's page does (`keep-out`, `let-in`).
  */
 export type LineAct = 'install' | 'place' | 'keep-out' | 'let-in';
-export type LineControl = { control: 'switch'; sentence: string } | { control: 'button'; act: LineAct; label: string; sentence: string; title: string } | { control: 'none'; sentence: string };
+/**
+ * A line's control. A button's `only`: its placement puts that one item in (marketplaces.ts turn, pluginlibrary.ts ItemsAsk
+ * `only`); its `alt`: a second act beside it, the whole plugin's placement (the same `act`, without `only`).
+ */
+export type LineControl = { control: 'switch'; sentence: string }
+  | { control: 'button'; act: LineAct; label: string; sentence: string; title: string; only?: Pick<YourName, 'kind' | 'key'>; alt?: { label: string; title: string } }
+  | { control: 'none'; sentence: string };
 /** A tool's box on the plugin's page, as pluginstatus.ts boxOf answers it: ticked, and off with why, and why in short where it has it (`line`). */
 export type LineBox = { ticked: boolean; off?: string; line?: string };
 
@@ -44,6 +51,8 @@ export interface LineFacts {
   yours?: PartRef[];
   /** What its marketplace lists in it, for the counts; undefined where that isn't known. */
   parts?: Components;
+  /** The item whose line it is, by its name and its key in the Library (library.ts itemKey), where the caller knows it: Put only <item> here names it. */
+  item?: { name: string; key: string };
 }
 
 const button = (act: LineAct, label: string, sentence: string, title: string): LineControl => ({ control: 'button', act, label, sentence, title });
@@ -99,15 +108,24 @@ function install({ tool, kind, plugin, marketName, box, parts, yours = [] }: Lin
   if (box === 'ambiguous') return none(`Not installed in ${where}. ${twoNamed(marketName, plugin)}, so which one to install it from can’t be told here.`);
   if (box?.off) return none(box.off);
   if (!box || box.ticked) return none(`Not installed in ${where}.`);
-  // Claude Code loads each part its marketplace entry lists, as the catalog counts them. Copilot CLI reads a skills folder the
-  // entry names in place of the plugin's own, and Codex its own manifest, neither of which the count follows: not counted.
+  const mine = yours.length ? yoursStay(yours) : '';
+  // Copilot CLI installs a plugin whole and can then switch only its skills and MCP servers one by one: before Install, its line
+  // names what stays on whatever is switched there. Its skills are read by a rule of its own (a skills folder the entry names), so
+  // they are not counted here.
+  if (tool === 'copilot-cli' && parts) {
+    const along = [counted(parts.agents, 'agent'), counted(parts.commands, 'command'), parts.hooksIn.includes(tool) ? 'its hooks' : ''].filter(Boolean);
+    const sentence = along.length ? `Comes whole, with ${andList(along)}${mine ? `. ${mine}` : ''}` : ['Installs the whole plugin.', mine].filter(Boolean).join(' ');
+    return button('install', `Install ${plugin}`, sentence, [`Installs ${plugin} in ${where}. Its skills and MCP servers can then be switched off one by one.`, mine].filter(Boolean).join(' '));
+  }
+  // Claude Code loads each part its marketplace entry lists, as the catalog counts them. Codex reads its own manifest, which the
+  // count doesn't follow: not counted.
   const counts = parts && tool === 'claude-cli' ? countOf(parts) : '';
-  const sentence = counts ? `With ${counts}${yours.length ? `. ${yoursStay(yours)}` : ''}` : yours.length ? yoursStay(yours) : '';
-  const title = `Installs ${plugin} in ${where}${counts ? `, with its ${counts} on` : ''}.${yours.length ? ` ${yoursStay(yours)}` : ''}`;
+  const sentence = counts ? `With ${counts}${yours.length ? `. ${mine}` : ''}` : mine;
+  const title = `Installs ${plugin} in ${where}${counts ? `, with its ${counts} on` : ''}.${yours.length ? ` ${mine}` : ''}`;
   return button('install', `Install ${plugin}`, sentence, title);
 }
 
-function place({ tool, plugin, marketName, box, parts, yours = [] }: LineFacts): LineControl {
+function place({ tool, kind, plugin, marketName, box, parts, yours = [], item }: LineFacts): LineControl {
   const where = names[tool];
   if (box === 'unlisted') return none(`${where} takes no plugins, and ${unlisted(marketName)}, so its items can’t be put there.`);
   if (box === 'ambiguous') return none(`${where} takes no plugins, and ${twoNamed(marketName, plugin).replace(/^M/, 'm')}, so which one to put its items from can’t be told here.`);
@@ -125,6 +143,11 @@ function place({ tool, plugin, marketName, box, parts, yours = [] }: LineFacts):
   const title = [`Puts ${plugin}’s ${kindsList} into ${where}, following the plugin.`, yours.length ? yoursStay(yours) : '',
     cannot.length ? `${capital(andList(cannot))} can’t.` : ''].filter(Boolean).join(' ');
   const sentence = yours.length ? `Will follow ${plugin}. ${yoursStay(yours)}` : `Will follow ${plugin}`;
+  // The item itself, where the tool holds its kind and it is no name of his there: put alone first, the whole plugin beside it.
+  if (item && holds(tool, kind) && !yours.some(part => samePart(part, { kind, name: item.name }) || samePart(part, { kind, name: item.key }))) {
+    return { control: 'button', act: 'place', label: `Put only ${item.name} here`, sentence, title: `Puts only ${item.name} into ${where}, following ${plugin}.`,
+      only: { kind, key: item.key }, alt: { label: `Put all of ${plugin} here`, title } };
+  }
   return button('place', label, sentence, title);
 }
 
@@ -132,6 +155,8 @@ function place({ tool, plugin, marketName, box, parts, yours = [] }: LineFacts):
 export const yoursStay = (yours: PartRef[], then = '.') => `Your own ${andList(yours.map(part => part.name))} ${yours.length === 1 ? 'stays as it is' : 'stay as they are'}${then}`;
 const twoNamed = (marketName: string, plugin: string) => `More than one marketplace here named “${marketName}” lists ${plugin}`;
 
+/** "1 agent", "2 commands", or '' for none. */
+const counted = (count: number, noun: string) => (count ? `${count} ${noun}${count === 1 ? '' : 's'}` : '');
 /** How many of a kind its marketplace lists in the plugin. */
 const listed = (parts: Components, kind: PartKind) => ({ skill: parts.skills, agent: parts.agents, mcp: parts.mcp })[kind];
 /** The plugin's skills, agents and MCP servers its marketplace lists, in words: "3 skills and 1 MCP server". */

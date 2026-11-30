@@ -311,8 +311,11 @@ export interface DesktopApi {
   installPlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
   uninstallPlugin(source: string, marketName: string, plugin: string, tool: HarnessId, home: string): Promise<PluginActionResult>;
   updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
-  /** A whole plugin's switch (`on`, `off`), Add, or one tool's box on its page (`keep-out`, `let-in`): recorded first, then run as its table owes (marketplaces.ts turn). */
-  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string): Promise<PluginTurnResult>;
+  /**
+   * A whole plugin's switch (`on`, `off`), Add, or one tool's box on its page (`keep-out`, `let-in`): recorded first, then run as its table
+   * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here).
+   */
+  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>): Promise<PluginTurnResult>;
   /** The Undo of a turn: its record put back, then `back` run (marketplaces.ts undoTurn). */
   undoPluginTurn(source: string, plugin: string, before: PluginEntry | null, back: PluginOp[], home: string): Promise<{ stopped?: string; done: PluginDone[] }>;
   /** Use the plugin's: one name he has, the plugin's taken over his in one tool (marketplaces.ts take); its Undo is a turn's (undoPluginTurn). */

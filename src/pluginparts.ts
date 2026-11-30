@@ -1,5 +1,6 @@
 // Pieces the marketplace and plugin pages draw: a plugin's switch and its click's line (clickNote), a tool's mark on the list
-// and its box on the plugin's page, Uninstall… beside a tool's copy (uninstallControl, a tool's Plugins tab too), Update, the link
+// and its box on the plugin's page, Uninstall… beside a tool's copy (uninstallControl, a tool's Plugins tab and a tool's line in the
+// Library too, matrix.ts pluginLine), Update, the link
 // to its items in the Library (libraryLink), a README, and "a · b · c" lines. The switch's, a box's and Uninstall's click wait their
 // turn (pluginstate.ts turnPlugin); Update acts at once (applyPluginOps). What they say comes from pluginstatus.ts.
 import { acting, rerender, state as app } from './app.ts';
@@ -137,27 +138,33 @@ export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: Plugi
 /**
  * Uninstall… beside a tool's copy where its box offers it (pluginstatus.ts offersUninstall), outside the box's state line: the
  * button, and in its place while open the question (uninstallAsk), one open at a time (market.asking), on a line of its own with
- * its two buttons together under its words. Cancel has the focus; it and Escape close the question, the focus back on Uninstall…;
- * its confirm is the tool's own uninstall (turnPlugin `uninstall`).
+ * its two buttons together under its words. Cancel has the focus; it and Escape close the question (Escape goes no further, so
+ * nothing else on the page closes with it), the focus back on Uninstall…; its confirm is the tool's own uninstall (turnPlugin
+ * `uninstall`). `line`: a tool's line in the Library (matrix.ts pluginLine), whose confirm is that line's own click (`confirm`,
+ * pluginstate.ts turnFromLine) and whose own state turns both buttons off (`off`: its click waiting or running, Select, a home that can't change).
  */
-export function uninstallControl(entry: MarketplaceView, plugin: PluginView, tool: HarnessId, id: string, box: { off?: string }, showMarket = false): [HTMLElement | null, HTMLElement | null] {
+export function uninstallControl(entry: MarketplaceView, plugin: PluginView, tool: HarnessId, id: string, box: { off?: string }, showMarket = false,
+  line?: { confirm: () => void; off: boolean }): [HTMLElement | null, HTMLElement | null] {
   if (!offersUninstall(entry, plugin.name, tool, box)) return [null, null];
-  const key = pluginKey(entry.source, plugin.name), asks = `${key}\u0000${tool}`, busy = pluginBusy(entry.source, plugin.name);
+  const key = pluginKey(entry.source, plugin.name), asks = `${key}\u0000${tool}`, busy = pluginBusy(entry.source, plugin.name) || !!line?.off;
   // Opened, the question reads the plugin as it is now (pluginstate.ts readAgainNow): the copy compared, what the tool keeps for
   // it; its confirm (in the danger look, as Delete it now's) waits for that read.
   const ask = (open: boolean) => {
     if (open) readAgainNow(entry.source, plugin.name);
-    market.asking = open ? asks : undefined; rerender(); document.getElementById(open ? `${id}-cancel` : id)?.focus();
+    market.asking = open ? asks : undefined; rerender();
+    // Closed, the focus goes back to Uninstall…; where that is off now (Select's mode, on the Library), to Select's Done, else Find.
+    const back = document.getElementById(open ? `${id}-cancel` : id);
+    (back && !back.hasAttribute('disabled') ? back : document.getElementById('library-select') ?? document.getElementById('find'))?.focus();
   };
   if (market.asking !== asks) return [h('button.text-action.text-danger-quiet.plugin-uninstall', { type: 'button', id, disabled: busy, onclick: () => ask(true) }, 'Uninstall…'), null];
   // A new view drops a read in flight (pluginstate.ts markDetailsStale): the open question asks again, and acts on its answer alone.
   if (!market.details.has(key)) readAgainNow(entry.source, plugin.name);
   const read = market.details.get(key), detail = read && !read.reading ? read.value : undefined, facts = uninstallFacts(entry, plugin, tool, detail);
   const confirm = button({ variant: 'outline', size: 'small', label: `Uninstall from ${names[tool]}`, id: `${id}-confirm`, disabled: busy || detail === undefined,
-    onclick: () => { market.asking = undefined; turnPlugin(entry, plugin.name, 'uninstall', tool); } });
+    onclick: () => { market.asking = undefined; if (line) line.confirm(); else turnPlugin(entry, plugin.name, 'uninstall', tool); } });
   confirm.classList.add('delete-now');
   const title = showMarket ? `${pluginTitle(plugin)} (${marketTitle(entry)})` : pluginTitle(plugin);
-  return [null, h('div.band.uninstall-ask', { role: 'alert', onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') ask(false); } },
+  return [null, h('div.band.uninstall-ask', { role: 'alert', onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); ask(false); } } },
     h('span.band-text', {}, uninstallAsk(title, tool, facts)),
     h('span.uninstall-ask-actions', {}, button({ variant: 'outline', size: 'small', label: 'Cancel', id: `${id}-cancel`, onclick: () => ask(false) }), confirm))];
 }

@@ -837,13 +837,13 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .dock-title h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
 .dock-title p { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .dock-scroll { padding: 12px var(--pad-end) 16px 16px; }
-/* The dock is narrow: each tool's name sits above what it says, instead of beside it. */
-.dock .details-tool-head:not(.details-mcp *) { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+/* In the dock, what a tool says under its name (below: a narrow pane) sits close to it. */
+.dock .details-tool-head { row-gap: 2px; }
 
 /* ---------- A row's details, opened under it ---------- */
 /* --close-room: what shares the close button's line ends this far short of the details' right edge (the button reaches
    16px into it, then a gap). Their background and bar are their row's (.ov-row.open, above). */
-.details { --close-room: 28px; position: relative; display: flex; flex-direction: column; gap: 12px; margin: 0 0 1px; padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
+.details { --close-room: 28px; position: relative; display: flex; flex-direction: column; gap: 8px; margin: 0 0 1px; padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
 /* In the dock and the Files view the details are the panel's whole content: no band of their own and no close button, so
    no room is kept for one (matrix.ts details). */
 .details-bare { --close-room: 0px; margin: 0; padding: 0; background: none; box-shadow: none; border: 0; }
@@ -860,11 +860,18 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-status, .details-limits, .details-note { max-width: var(--measure); }
 .details-tools-head { display: flex; align-items: center; gap: 4px; margin-bottom: -6px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
 .details-tools { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.details-tool { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.details-tool { display: flex; flex-direction: column; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .details-tool:last-child { border-bottom: 0; }
 .details-tool-head { display: grid; grid-template-columns: 196px minmax(0, 1fr); align-items: baseline; gap: 8px; min-width: 0; font-size: 12.5px; }
 .details-tool-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .details-tool-line { min-width: 0; color: var(--ink-soft); }
+/* A tool's words on its line (matrix.ts toolSays): what it has, then its use, wrapping, never cut (the use's (?) is a control). The
+   use asks the room its longest figure takes ("used 5 days ago · 1 session · 1 session file couldn’t be read"), so it shares the
+   line, or takes the next, the same way while Collecting… and after: no row moves when a reading lands. */
+.details-tool-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+.details-tool-says > .details-tool-line:empty { display: none; }
+.details-tool-says > .details-usage { flex: 1 1 33em; min-width: min(33em, 100%); }
+.details-tool-says > .details-tool-alt { padding: 0; height: auto; font-size: 12px; }
 .details-tool-line .info-wrap { margin-left: 2px; vertical-align: middle; }
 .details-tool-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; }
 .details-tool-actions .btn { height: 26px; font-size: 12px; }
@@ -883,16 +890,13 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-path-tool { color: var(--ink-soft); }
 .details-path-line > .path-text { color: var(--ink); }
 .details-path-show { font-size: 12px; white-space: nowrap; }
-/*
- * MCP: each tool's row matches skills and agents (124px tool, middle status line, right controls), with Show in folder
- * at the right end (the settings file path is on its hover).
- */
-.details-mcp .details-tool-head { grid-template-columns: 124px minmax(0, 1fr) auto auto; column-gap: 12px; row-gap: 2px; align-items: center; }
-.details-mcp .details-tool-head > .details-path-show { grid-column: 4; grid-row: 1; }
-.details-mcp .details-tool-head > .details-tool-line { grid-column: 2; grid-row: 1; }
-/* The tool's Enabled switch sits in its name's line, before Show in folder. */
-.details-mcp .details-tool-head > .details-tool-actions { grid-column: 3; grid-row: 1; justify-self: end; margin-left: 0; }
-.details-mcp .details-tool-head > .details-tool-line:empty { display: none; }
+/* The folds under the tools' lines (Versions, Where each copy is or an MCP server's Settings files) share one line while closed;
+   an opened one takes the whole width, the other wrapping under it. */
+.details-folds { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; min-width: 0; }
+.details-folds > .fold[open] { flex: 1 1 100%; min-width: 0; }
+/* A closed fold's body is drawn (its controls stay in the page) but takes no room. */
+.details-folds > .fold:not([open]) > .fold-body { display: none; }
+.details-paths-body { font-size: 12px; color: var(--ink-soft); }
 /* A skill's own actions, together under its heading. */
 .details-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 6px; }
 .details-actions > .text-action { padding-left: 0; padding-right: 0; }
@@ -2315,20 +2319,25 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Marker comments and code read as typed: no ligatures turning <!-- into an arrow. */
 .ins-preview, .ins-diff, .ins-text { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
 
-/* Skills, agents and a plugin's items: every tool's row has the same three columns (tool, what it has, its own controls), so the controls line up. */
+/* Every kind's and a plugin's items: every tool's row has the same three columns (tool, what it says, its own controls), so the controls line up. */
 .details.details-grid .details-tool-head { grid-template-columns: 124px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
 .details-tool-head > .details-tool-actions { display: inline-flex; align-items: center; gap: 12px; justify-self: end; }
 .details-tools { container-type: inline-size; }
-/* In a narrow pane (the dock, the Files view's details) the tool and its controls share the first line; the sentence, if any, goes under. */
+/* In a narrow pane (the dock, the Files view's details), a tool with two controls or more, and below 440px every tool, has its name and
+   its controls on the first line and what it says, if anything, under them; a tool with one control keeps the three columns until then,
+   a short use or state beside its name. */
 @container (max-width: 560px) {
-  .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
-  .details.details-mcp .details-tool-head { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .details.details-grid .details-tool-head > .details-tool-label, .details.details-mcp .details-tool-head > .details-tool-label { grid-row: 1; grid-column: 1; }
-  .details.details-grid .details-tool-head > .details-tool-actions, .details.details-mcp .details-tool-head > .details-tool-actions { grid-row: 1; grid-column: 2; justify-self: end; }
-  .details.details-mcp .details-tool-head > .details-path-show { grid-row: 1; grid-column: 3; }
-  .details.details-grid .details-tool-head > .details-tool-line, .details.details-mcp .details-tool-head > .details-tool-line { grid-row: 2; grid-column: 1 / -1; }
-  .details.details-grid .details-tool-head > .details-tool-line:empty { display: none; }
+  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) { grid-template-columns: minmax(0, 1fr) auto; }
+  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
+  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> .details-usage)) { display: none; }
 }
+@container (max-width: 440px) {
+  .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
+  .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> .details-usage)) { display: none; }
+}
+/* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
+.details-tool > .uninstall-ask { margin: 2px 0 0; }
 .tool-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
 /* The app's switch, at its own size (the row's action-button height doesn't apply to it). */
 .details-tool-actions .tool-switch .switch { height: 18px; }
@@ -2348,6 +2357,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-outside .details-note { overflow-wrap: anywhere; }
 .details-outside > .details-actions { margin-top: 0; }
 .tool-switch-word { min-width: 56px; text-align: right; }
+/* Beside Uninstall… its word takes no more room than it needs, so the two sit as close as Uninstall… and a button do. */
+.details-tool-actions > .plugin-uninstall + .tool-switch > .tool-switch-word { min-width: 0; }
 .ov-page:has(#select-bar) .tool-switch:has(> .switch:disabled) .tool-switch-word { opacity: 0.4; }
 /* A tool whose own settings switch the item off: that state, said in its own word in place of Central Knot's switch. */
 .tool-switch-word-own { min-width: 0; color: var(--ink-soft); white-space: nowrap; }
@@ -2894,7 +2905,6 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* What a click would end of the profiles in use (matrix.ts endsMark): one line beside its control, "…" where it is cut; an opened row's whole sentence. */
 .profile-stop { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
 .profile-stop > span { overflow: hidden; text-overflow: ellipsis; }
-.details-head > .profile-stop { white-space: normal; max-width: var(--measure); }
 .select-line > .profile-stop { padding-right: 10px; border-right: 1px solid var(--line); }
 .band-act-stop { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .band-act-sep { padding-right: 10px; border-right: 1px solid var(--line); }
@@ -2929,6 +2939,8 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* An item a plugin brought (library.ts A PLUGIN): where it comes from, no warning. */
 .row-tag.row-tag-source.row-tag-plugin { color: var(--ink-soft); }
 .details-actions.details-danger { margin-top: 0; }
+/* What the row's switch would end of a profile, on its last line: whole, wrapping (its full forecast is its hover). */
+.details-actions > .profile-stop { white-space: normal; }
 
 /* An agent's versions in its opened row (versionlist.ts): one line each, newest first, in the look of the tools' rows above
    them. Three columns line up down the list: when, where it came from, its actions. Read opens the text under its line. */

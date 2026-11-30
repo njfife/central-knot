@@ -2,11 +2,12 @@
 // one row per content (library.ts listed), each with when it was made, where it came from and what it changed; a way to
 // read each, which marks what differs from the current version; and Make current on every other. Central Knot keeps every
 // version (library.ts), so a long list folds to its newest few with one line that shows the rest. Its words are libraryrow.ts's.
-// It draws what it is given and calls back on a click: matrix.ts keeps which list is unfolded and which version is being
-// read, gets a version's text as the kind gives it (librarypages.ts), and sends Make current as the item's click.
+// It draws what it is given and calls back on a click: matrix.ts keeps which list is unfolded, whether it is folded away under its
+// "Versions N" summary (open/onToggle: an opened row folds a list of one), and which version is being read, gets a version's text
+// as the kind gives it (librarypages.ts), and sends Make current as the item's click.
 import { foldVersions, madeFrom, versionChange, versionChangeHelp, versionOrigin } from './libraryrow.ts';
 import { readAgainst } from './diff.ts';
-import { button, h, icon, type Child } from './dom.ts';
+import { button, fold, h, icon, type Child } from './dom.ts';
 import { listed, theVersion, type LibraryItem, type Version, type VersionChange } from './library.ts';
 import { dayAndTime, timesApart } from './model.ts';
 import { partId } from './itemrow.ts';
@@ -33,6 +34,9 @@ export interface VersionListView {
   /** The version being read (its place in the list), its text, and the current version's, against which what differs is marked. */
   reading?: { index: number; text: VersionText; current: VersionText };
   now: number;
+  /** Whether the list shows under its "Versions N" summary, where its caller folds it (with onToggle); without them it always shows, under its title. */
+  open?: boolean;
+  onToggle?(open: boolean): void;
   onUnfold(): void;
   onRead(index: number): void;
   onMakeCurrent(version: Version): void;
@@ -94,8 +98,11 @@ export function versionList(view: VersionListView): HTMLElement {
   const times = said.slice(0, shown.length), backWhen = (back: Version) => said[shown.length + backs.indexOf(back)];
   const more = `Show ${rest} earlier ${rest === 1 ? 'version' : 'versions'}`;
   const unfold = rest > 0 ? button({ variant: 'link', size: 'small', label: more, id: partId('versions-all', view.rowId), onclick: view.onUnfold }) : null;
+  const rows = h('ul.version-rows', {}, shown.map((version, index) => versionRow(view, version, index, times[index], backWhen)));
+  if (view.onToggle) {
+    return fold({ id: partId('versions-fold', view.rowId), toggleId: partId('versions-toggle', view.rowId), label: `Versions ${all.length}`, open: !!view.open, onToggle: view.onToggle },
+      h('div.versions', { role: 'group', 'aria-label': `Versions of ${item.name}` }, rows, unfold));
+  }
   return h('div.versions', { role: 'group', 'aria-label': `Versions of ${item.name}` },
-    h('p.versions-title', {}, h('strong', {}, 'Versions'), h('span.versions-count', {}, String(all.length))),
-    h('ul.version-rows', {}, shown.map((version, index) => versionRow(view, version, index, times[index], backWhen))),
-    unfold);
+    h('p.versions-title', {}, h('strong', {}, 'Versions'), h('span.versions-count', {}, String(all.length))), rows, unfold);
 }

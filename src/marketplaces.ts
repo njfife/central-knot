@@ -11,11 +11,11 @@ import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, newE
 import { findBinary, probeVersion } from './discovery.ts';
 import * as engine from './plugins.ts';
 import { suggestedMarketplaces, type SuggestedMarketplace } from './suggested.ts';
-import { itemTools, itemsBack, itemsView, lookAtKinds, readPlugin, runItems, withItemsOf, type ItemsAsk, type ItemState, type KindLooks } from './pluginlibrary.ts';
+import { holdsItem, itemTools, itemsBack, itemsView, lookAtKinds, parseItems, readPlugin, runItems, withItemsOf, type ItemFiles, type ItemsAsk, type ItemState, type KindLooks } from './pluginlibrary.ts';
 import { recordedIds } from './sourcestore.ts';
 import { holds, pluginTools, takesPlugins, type PluginTool } from './presence.ts';
 import { waysFrom } from './reload.ts';
-import { wantedIn, type ItemKind } from './library.ts';
+import { itemKey, wantedIn, type ItemKind } from './library.ts';
 import type { ActionReport, BundledView, Catalog, ListedReport, DesktopApp, CatalogPlugin, HarnessId, InstallState, InstalledCopy, MarketplaceView, PartRef, PluginActionResult, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, Snapshot, SyncNotice, YourName } from './types.ts';
 import { harnessIds } from './harnesses.ts';
 import { errorCode, liftFirst, syncGate, writeDurably, type ShareContext } from './share.ts';
@@ -237,7 +237,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   }
 
   /** A plugin's files from its marketplace's copy as last read, for its items (pluginlibrary.ts), with when that copy was read. */
-  async function itemFiles(ctx: engine.PluginContext, source: string, plugin: string): Promise<{ files?: PluginFiles; commitAt: string; problem?: string }> {
+  async function itemFiles(ctx: engine.PluginContext, source: string, plugin: string): Promise<ItemFiles> {
     const { catalog } = await catalogFor(ctx, source, { counts: false });
     const read = catalog?.root ? await filesOf(ctx, catalog, plugin).catch(() => ({ problem: 'Its files can’t be read.' })) : { problem: MARKET_UNREAD };
     return { ...read, commitAt: catalog?.fetchedAt ?? '' };
@@ -393,16 +393,18 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * nothing linked is read too, and listed only where none of it can be on in a tool it is wanted in (itemsView `notIn`) or a
    * name it has is his (`yours`), so its page says why. A plugin whose parts wait to be moved (pluginstatus.ts waitsToMove) is not read: it has no Its items, so
    * Update and Update all bring it nothing. The home is looked at once for them all (pluginlibrary.ts lookAtKinds), when the first is read.
+   * `put`: Put only's plugin, read as its check read it (look `put`).
    */
-  async function withItems(ctx: engine.PluginContext, share: ShareContext, tools: HarnessId[], marketplaces: MarketplaceView[], entries: PluginEntry[]) {
+  async function withItems(ctx: engine.PluginContext, share: ShareContext, tools: HarnessId[], marketplaces: MarketplaceView[], entries: PluginEntry[], put?: { plugin: string; files: ItemFiles }) {
     const read = await withItemsOf(share, entries), recorded = (await recordedIds(share.home)).ids;
     const asked = [...read, ...entries.filter(entry => entry.on && !read.includes(entry) && itemTools(tools).some(tool => !entry.except.includes(tool)))];
     let looks: KindLooks | undefined;
     for (const market of marketplaces) for (const plugin of market.plugins) {
       const entry = entryOf({ plugins: asked }, market.source, plugin.name);
       if (!entry || waitsToMove(market, plugin.name)) continue;
-      const at: Awaited<ReturnType<typeof itemFiles>> = plugin.gone ? { commitAt: '', problem: MARKET_UNREAD } : await itemFiles(ctx, market.source, plugin.name);
-      const reads = at.files && await readPlugin(at.files, entry, at.commitAt, recorded, []);
+      // Put only's plugin as its check read it (its look is of that one marketplace: look `only`).
+      const at = put?.plugin === plugin.name ? put.files : plugin.gone ? { commitAt: '', problem: MARKET_UNREAD } : await itemFiles(ctx, market.source, plugin.name);
+      const reads = at.files && await readPlugin(at.files, entry, at.commitAt, recorded, [], [], at.parsed);
       looks ??= await lookAtKinds(share, tools);
       const shown = await itemsView(tools, looks, entry, reads || undefined, at.problem);
       if (read.includes(entry) || shown.notIn || shown.yours) (market.items ??= {})[plugin.name] = shown;
@@ -455,15 +457,16 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
 
   /**
    * The view, and how the plugins record was read for it (`known`). `only`: just that marketplace (a click on one of its
-   * plugins), with no suggestions.
+   * plugins), with no suggestions. `put`: Put only's (turn), with its plugin's items as read for its check, which this look reads
+   * too, and the record's first read kept unsaved (turn records it once the item is in).
    */
-  async function look(fresh = false, readId?: number, only?: string): Promise<{ view: PluginsView; known: RecordRead }> {
+  async function look(fresh = false, readId?: number, only?: string, put?: { plugin: string; files: ItemFiles }): Promise<{ view: PluginsView; known: RecordRead }> {
     const ctx: engine.PluginContext = { ...(await context({ clis: true })), reads: new Map() };
     const read = await host.read(readId);
     const tools = columns(read.tools);
     const writing = await host.writeAccess();
     const { known, parts, onRecord, complete } = await listedSources(ctx, tools);
-    const recordRead = await recordFor(ctx, tools, writing.allowed, parts);
+    const recordRead = await recordFor(ctx, tools, writing.allowed && !put, parts);
     const marketplaces: MarketplaceView[] = [];
     // All at once: one unreachable source doesn't hold up the others.
     const listed = only ? known.filter(item => engine.sameSource(item.source, only)) : known;
@@ -488,7 +491,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       ...(recordRead.problem ? { switchProblem: recordRead.problem } : {}), ...(partsWait ? { partsWait } : {}) };
     // The record of parts from before the library unreadable: no plugin is read as items, and Pi and OpenCode read as unknown.
     const share = host.share?.();
-    if (share && recordRead.record && recordRead.partsKnown) await withItems(ctx, share, read.tools, marketplaces, recordRead.record.plugins);
+    if (share && recordRead.record && recordRead.partsKnown) await withItems(ctx, share, read.tools, marketplaces, recordRead.record.plugins, put);
     for (const entry of marketplaces) entry.switches = Object.fromEntries(entry.plugins.map(plugin => [plugin.name, switchOf(shown, entry, plugin, recordRead)]));
     return { view: shown, known: recordRead };
   }
@@ -582,8 +585,11 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   const waitsForResume = async () => { const share = host.share?.(), gate = share && await syncGate(share); return gate?.state === 'needs-resume' ? gate.reason : undefined; };
   // Writes act only on the home on screen, only where writing is allowed there, on a home an earlier build wrote only once its
   // sync record is lifted (share.ts liftFirst: they can name a sixth tool), and in no tool whose Manage switch is off.
+  /** Why nothing is done for the page: the home it was drawn for is not the one open (`home`, as the page sent it). */
+  const notOpen = (home: unknown) => (home !== host.home()?.home ? 'The home on screen is not the one open. Nothing was changed. Read it again.' : undefined);
   const guard = async (home: unknown, tools: readonly HarnessId[] = []) => {
-    if (home !== host.home()?.home) return 'The home on screen is not the one open. Nothing was changed. Read it again.';
+    const away = notOpen(home);
+    if (away) return away;
     const writing = await host.writeAccess(), share = host.share?.();
     if (!writing.allowed) return writing.reason ?? 'Writing isn’t allowed in this home, so nothing was changed.';
     return (share && await liftFirst(share)) || leftOutOf(tools);
@@ -698,8 +704,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * Undefined when there is no record (nothing is changed).
    */
   let changing: Promise<unknown> = Promise.resolve();
-  const changeRecord = (home: string, change: (record: PluginRecord) => PluginRecord) => {
-    const step = changing.then(async () => { const { record } = await readPluginRecord(home); if (record) await savePluginRecord(home, change(record)); return record; });
+  /** The plugins record changed as it is on disk then; where there is none yet, `first` (its first read, recordFor) is what changes. */
+  const changeRecord = (home: string, change: (record: PluginRecord) => PluginRecord, first?: PluginRecord) => {
+    const step = changing.then(async () => { const record = (await readPluginRecord(home)).record ?? first; if (record) await savePluginRecord(home, change(record)); return record; });
     changing = step.catch(() => undefined);
     return step;
   };
@@ -760,12 +767,17 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * it, and what it owes runs by each tool's own route: On, Add and a tick run only installs and turn kept copies on, Off and an
    * untick only turn copies off (kept installed), Uninstall runs the tool's own uninstall in their place (clickRuns), a box only
    * in its tool. A tool where nothing can run (held, or its record can't be read) is a report saying why. `back` is the Undo:
-   * what changed, reversed (pluginplan.ts reverse).
+   * what changed, reversed (pluginplan.ts reverse). `only` (Put only <item> here): that tick puts that one item in (pluginlibrary.ts
+   * ItemsAsk `only`), checked first by onlyRefused, which reads the plugin's items once for the look and the run to read too; its
+   * entry is recorded once the item is in its tool, so a refusal, or an item that doesn't land (what the run did put back), leaves
+   * the record as it was, byte for byte, or none where there was none: nothing to undo.
    */
-  async function turn(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown): Promise<PluginTurnResult> {
+  async function turn(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>): Promise<PluginTurnResult> {
+    const checked = only && await onlyRefused(home, source, plugin, what, tool, only);
+    if (checked && 'refused' in checked) return { stopped: checked.refused, done: [] };
     const stopped = await guard(home);
     if (stopped) return { stopped, done: [] };
-    const { view: shown, known } = await look(false, undefined, source);
+    const { view: shown, known } = await look(false, undefined, source, checked ? { plugin, files: checked.files } : undefined);
     const entry = shown.marketplaces.find(candidate => engine.sameSource(candidate.source, source));
     const listed = entry?.plugins.find(candidate => candidate.name === plugin);
     if (shown.switchProblem || !known.record) return { stopped: shown.switchProblem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
@@ -782,8 +794,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const marketName = entry.name || after.marketName;
     for (const [each, owed] of Object.entries(switchOf(shown, entry, listed, known, record).tools) as [HarnessId, Owed][]) {
       if (tool && each !== tool) continue;
+      // Put only runs its one item in its tool even where the table owes that tool nothing, as when another of the plugin's items is there by its own switch.
       const act = clickRuns(what, owed);
-      if (act === 'install-items' || act === 'remove-items') itemsIn.push(each);
+      if (act === 'install-items' || act === 'remove-items' || (only && !act)) itemsIn.push(each);
       else if (act) ops.push({ source: entry.source, marketName, plugin, tool: each, action: act });
       // Said on the result, and nothing run there: a record that can't be read; held in this click's way; and for Off and Keep
       // out, a tool holding another marketplace under this name (read from its state: its plugins are not this one's), or a copy
@@ -803,8 +816,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       // A tool's refusal of this marketplace is said once, where its state is (pluginstatus.ts blocked), not on every click.
       if (why && why !== entry.refusedBy?.[each]) held.push({ source: entry.source, marketName, plugin, tool: each, action: clickGoes(what) === 'out' ? 'plugin-off' : 'install', report: { tool: each, outcome: 'held', message: why, runs: [] } });
     }
-    // Written onto the record as it is then, so what a check wrote while this click was reading (a tool joining) stays.
-    if (after !== before) await changeRecord(shown.home, now => withEntry(now, source, plugin, after));
+    // Written onto the record as it is then, so what a check wrote while this click was reading (a tool joining) stays. Put only's
+    // waits for its item to be in its tool (below).
+    if (after !== before && !checked) await changeRecord(shown.home, now => withEntry(now, source, plugin, after));
     const ran = ops.length ? await runPlan(ops, ownApi, String(home)) : { done: [] as PluginDone[] };
     // Uninstall's Undo puts it back as it was: the marketplace's copy installed (what the uninstall deleted with it staying deleted:
     // `deleted`), then turned off again where it was off; none where it can't be installed again (cantInstallAgain).
@@ -815,21 +829,49 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const back = what !== 'uninstall' ? reversed : cantInstallAgain(entry, plugin) ? [] : [...reinstall, ...offAgain];
     // Pi, OpenCode and Antigravity: its items (pluginlibrary.ts).
     // An untick that leaves the plugin Off takes its items there as Off does: each item's `except` stays for its next On.
-    const items = itemsIn.length && !ran.stopped ? await turnItems(entry.source, marketName, after, what === 'keep-out' && !after.on ? 'off' : what, itemsIn) : undefined;
-    if (items?.back) back.push({ source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back', items: items.back });
+    const put = checked ? { only: only!, files: checked.files } : undefined;
+    const items = itemsIn.length && !ran.stopped ? await turnItems(entry.source, marketName, after, what === 'keep-out' && !after.on ? 'off' : what, itemsIn, put) : undefined;
+    // Put only whose item didn't land in its tool changes nothing: what its run did is put back, and its entry isn't recorded.
+    if (put && tool && !items?.done.some(step => step.tool === tool && succeeded(step.report))) {
+      const share = host.share?.();
+      if (items?.back && share) await itemsBack(share, (await host.read()).tools, after.id, items.back, { source: entry.source, marketName, plugin, action: 'items-back' }, [tool], tool);
+      return { done: items?.done ?? [], before: before ?? null, back: [], ...(items?.stopped ? { stopped: items.stopped } : {}) };
+    }
+    if (put && after !== before) await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record);
+    if (items?.back) back.push({ source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back', items: items.back, ...(put ? { alone: true as const } : {}) });
     const ended = ran.stopped ?? items?.stopped;
     return { done: [...ran.done, ...(items?.done ?? []), ...held], before: before ?? null, back, ...(ended ? { stopped: ended } : {}) };
   }
 
-  /** A turn's part in the tools that take no plugins (`tools`), as pluginlibrary.ts ItemsAsk says. Its notices go to their pages. */
-  async function turnItems(source: string, marketName: string, entry: PluginEntry, what: PluginTurn, tools: HarnessId[]) {
+  /**
+   * A turn's part in the tools that take no plugins (`tools`), as pluginlibrary.ts ItemsAsk says. Its notices go to their pages.
+   * `put`: Put only's one item, with the plugin's files it was checked against (turn), which this run reads.
+   */
+  async function turnItems(source: string, marketName: string, entry: PluginEntry, what: PluginTurn, tools: HarnessId[], put?: { only: Pick<YourName, 'kind' | 'key'>; files: ItemFiles }) {
     const share = host.share?.();
     if (!share) return undefined;
     const goes = clickGoes(what) === 'in', op = { source, marketName, plugin: entry.plugin, action: goes ? 'install-items' as const : 'remove-items' as const };
-    const ask: ItemsAsk = goes ? { into: tools, on: true, ...(what === 'let-in' ? { letIn: true as const } : {}) } : { outOf: tools, ...(what === 'off' ? { off: true as const } : {}) };
-    const ran = await runItems(share, (await host.read()).tools, entry, ask, goes ? await itemFiles(await context(), source, entry.plugin) : { commitAt: '' }, op);
+    const ask: ItemsAsk = goes ? { into: tools, on: true, ...(what === 'let-in' ? { letIn: true as const } : {}), ...(put ? { only: put.only } : {}) } : { outOf: tools, ...(what === 'off' ? { off: true as const } : {}) };
+    const ran = await runItems(share, (await host.read()).tools, entry, ask, goes ? put?.files ?? await itemFiles(await context(), source, entry.plugin) : { commitAt: '' }, op);
     for (const told of ran.notices) host.notices?.(told.kind, told.notices);
     return ran;
+  }
+
+  /**
+   * Why Put only <item> here can't run (turn's `only`), if it can't, else the plugin's files with its items read once (pluginlibrary.ts
+   * parseItems), which the run reads: the home is the one open and lists the plugin's marketplace (asked without writing: no plugins
+   * record is made and nothing is fetched for a refusal there); it is one tool's box ticked, in a tool here that takes a plugin's items
+   * one by one and holds the item's kind; and those items hold it readable (pluginlibrary.ts holdsItem). Asked before anything is written.
+   */
+  async function onlyRefused(home: unknown, source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, only: Pick<YourName, 'kind' | 'key'>): Promise<{ refused: string } | { files: ItemFiles }> {
+    const away = notOpen(home);
+    if (away) return { refused: away };
+    const tools = (await host.read()).tools;
+    if (!(await listedSources(await context(), columns(tools))).known.some(item => engine.sameSource(item.source, source))) return { refused: 'It is no longer listed here, so nothing was changed. Read the page again.' };
+    if (what !== 'let-in' || !tool || takesPlugins(tool) || !holds(tool, only.kind) || !tools.includes(tool)) return { refused: `${only.key} can’t be put there alone, so nothing was changed. Read the page again.` };
+    const files = await parseItems(await itemFiles(await context(), source, plugin), plugin);
+    if (!holdsItem(files, only)) return { refused: `${files.problem ?? `${plugin} has no ${only.key} that can be read now`}, so nothing was changed. Read the page again.` };
+    return { files };
   }
 
   /**
@@ -846,7 +888,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it; then the tools' own steps.
     const items = back.filter(op => op.action === 'items-back'), tools = (await host.read()).tools;
     const done: PluginDone[] = [];
-    for (const op of items) if (id && host.share) done.push(...(await itemsBack(host.share(), tools, id, op.items ?? [], op, itemTools(tools))).done);
+    for (const op of items) if (id && host.share) done.push(...(await itemsBack(host.share(), tools, id, op.items ?? [], op, itemTools(tools), op.alone ? op.tool : undefined)).done);
     const installs = await runPlan(back.filter(op => op.action === 'install'), ownApi, String(home));
     for (const step of installs.done) {
       const deleted = back.find(op => op.action === 'install' && op.tool === step.tool && op.deleted)?.deleted;
@@ -1065,15 +1107,22 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
   });
   // A whole plugin's switch and its Undo (turn, undoTurn). An Undo's steps come back from the page as the turn gave them: each is
   // checked to be one a turn makes, for this plugin, before any runs.
+  // Put only's item (`only`): one tool's let-in, and an item by its key as the Library keys it (library.ts itemKey), which an MCP server's name can be.
   const TURNS: PluginTurn[] = ['on', 'off', 'add', 'keep-out', 'let-in', 'uninstall'];
-  handle('plugins:turn', async (source, plugin, what, tool, home) => (open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn) && (tool == null || harnessIds.includes(tool as HarnessId))
-    ? markets.turn(source, plugin, what as PluginTurn, (tool ?? undefined) as HarnessId | undefined, home) : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
+  const isOnly = (what: unknown, tool: unknown, only: unknown) => {
+    const pick = record(only);
+    return only == null || (what === 'let-in' && tool != null && !!pick && ['skill', 'agent', 'mcp'].includes(pick.kind as string) && isText(pick.key, 300) && itemKey(pick.key) === pick.key);
+  };
+  handle('plugins:turn', async (source, plugin, what, tool, home, only) => (open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn) && (tool == null || harnessIds.includes(tool as HarnessId)) && isOnly(what, tool, only)
+    ? markets.turn(source, plugin, what as PluginTurn, (tool ?? undefined) as HarnessId | undefined, home, (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined)
+    : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
   const isBack = (source: string, plugin: string) => (op: unknown): op is PluginOp => {
     const step = record(op);
     return !!step && step.source === source && step.plugin === plugin && isName(step.marketName) && harnessIds.includes(step.tool as HarnessId)
       && ['install', 'remove', 'plugin-off', 'plugin-on', 'items-back'].includes(step.action as string)
       && (step.keptOff === undefined || step.keptOff === true) && (step.deleted === undefined || step.deleted === true || step.deleted === 'unknown')
-      && (step.items === undefined || (step.action === 'items-back' && Array.isArray(step.items) && step.items.length <= 5000 && step.items.every(isItemState)));
+      && (step.items === undefined || (step.action === 'items-back' && Array.isArray(step.items) && step.items.length <= 5000 && step.items.every(isItemState)))
+      && (step.alone === undefined || (step.alone === true && step.action === 'items-back'));
   };
   const isEntry = (source: string, plugin: string) => (value: unknown): value is PluginEntry => {
     const entry = record(value);

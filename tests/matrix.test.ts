@@ -8,7 +8,7 @@ import { reloadAdvice } from '../src/reload.ts';
 import type { Outcome } from '../src/app.ts';
 import { icons } from '../src/icons.ts';
 import { pluginLink } from '../src/sourcelink.ts';
-import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, ToolCopy } from '../src/types.ts';
+import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, PluginsView, ToolCopy } from '../src/types.ts';
 import { resetPageData } from '../src/pagedata.ts';
 import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
@@ -20,6 +20,9 @@ let nextUndoPluginTurn: ((...args: unknown[]) => Promise<unknown>) | undefined;
 let drawnTree: FakeNode | undefined;
 let historyEvents: HistoryEvent[] = [];
 const undoCalls: unknown[][] = [];
+/** The Plugins page's view main answers (null: none), and each plugin turn the page sent main, with every argument. */
+let pluginsView: PluginsView | null = null;
+const turnCalls: unknown[][] = [];
 /**
  * What main was asked to do: each skills pass's changes, each whole plugin turned in a tool (`plugin what tool`), each plugin's skill
  * switched (`plugin/skill on|off tool`); `held`, while set, keeps a skills pass from ending, so the clicks after it wait their turn.
@@ -33,7 +36,9 @@ const { dispatch } = installDom({
     const results = changes.map(change => ({ item: change.key, harness: 'claude-cli', outcome: change.except.includes('claude-cli') ? 'removed' : 'written', message: '' }));
     return { results, writes: results.length, reloads: [] };
   },
-  turnPlugin: async (source: string, plugin: string, what: string, tool?: string, home?: unknown) => {
+  turnPlugin: async (...call: unknown[]) => {
+    turnCalls.push(call);
+    const [source, plugin, what, tool, home] = call as [string, string, string, string | undefined, unknown];
     if (nextTurnPlugin) return nextTurnPlugin(source, plugin, what, tool, home);
     sentToMain.plugins.push(`${plugin} ${what} ${tool}`);
     return { done: [] };
@@ -43,7 +48,7 @@ const { dispatch } = installDom({
     return { reports: [{ tool, outcome: on ? 'skill-on' : 'skill-off', changed: true, message: 'Done.', runs: [] }] };
   },
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
-  plugins: (fresh?: boolean, readId?: number) => (nextPlugins ? nextPlugins(fresh, readId) : Promise.resolve(null)),
+  plugins: (fresh?: boolean, readId?: number) => (nextPlugins ? nextPlugins(fresh, readId) : Promise.resolve(pluginsView)),
   undoPluginTurn: (...args: unknown[]) => (nextUndoPluginTurn ? nextUndoPluginTurn(...args) : Promise.resolve({ done: [] })),
   history: async () => ({ events: historyEvents }),
   // Every entry sent is taken back, as main's undoAdded does when none changed since; History then says each undone.
@@ -1794,6 +1799,85 @@ test('settleFileBox inside #notices-card clamps to a 160px minimum when a tall S
     doc.querySelector = prevQuery;
     globalThis.getComputedStyle = prevStyle;
   }
+});
+
+test('An opened row’s versions fold while there is one (nothing to compare) and show while there are two; Where each copy is and an MCP server’s Settings files start folded and stay as he leaves them across redraws; an MCP tool line has no Show in folder of its own', () => {
+  const { onSkill, library } = installFiveToolFixture();
+  // beta: two versions, the current one first.
+  const beta = makeItem('beta', true);
+  beta.versions = [{ hash: 'h-beta', at: OLD_AT, from: { how: 'edited', harness: 'claude-cli' } }, { hash: 'h-beta-0', at: '2026-08-01T00:00:00.000Z', from: { how: 'found', harness: 'claude-cli' } }];
+  const relay = makeItem('relay', true);
+  const relayFact = makeFact('relay', { on: true, copies: { 'claude-cli': { ...makeCopy('relay'), directory: '/home/.claude.json' }, 'copilot-cli': { ...makeCopy('relay'), directory: '/home/.copilot/mcp-config.json' } } });
+  app.home = { ...app.home!, skills: { ...app.home!.skills, items: [onSkill, makeFact('beta', { on: true, copies: { 'claude-cli': makeCopy('beta') } })], library: { ...library, beta } },
+    mcp: { ...app.home!.mcp, items: [relayFact], library: { relay } } } as HomeView;
+  Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', outcome: undefined });
+  openKind('all');
+  const open = (key: string) => { findById(libraryTable() as unknown as FakeNode, `open-${key}`)!.click(); return libraryTable() as unknown as FakeNode; };
+  const toggled = (fold: FakeNode | undefined, open: boolean) => (fold as unknown as { ontoggle: (e: { currentTarget: { open: boolean } }) => void }).ontoggle({ currentTarget: { open } });
+  let tree = open('skills-alpha');
+  const versions = findById(tree, 'versions-fold-skills-alpha');
+  assert.deepEqual([versions?.tag, 'open' in (versions?.attrs ?? {}), textOf(findById(tree, 'versions-toggle-skills-alpha'))], ['details', false, 'Versions 1'], 'one version: folded, its count in its summary');
+  const where = findById(tree, 'where-fold-skills-alpha');
+  assert.deepEqual([where?.tag, 'open' in (where?.attrs ?? {}), textOf(findById(tree, 'where-toggle-skills-alpha'))], ['details', false, 'Where each copy is']);
+  assert.ok(findNode(tree, el => el.className.split(/\s+/).includes('details-folds')), 'the two summaries share one line');
+  toggled(where, true);
+  toggled(findById(libraryTable() as unknown as FakeNode, 'versions-fold-skills-alpha'), true);
+  tree = libraryTable() as unknown as FakeNode;
+  assert.deepEqual(['open' in findById(tree, 'where-fold-skills-alpha')!.attrs, 'open' in findById(tree, 'versions-fold-skills-alpha')!.attrs], [true, true], 'opened, each stays open at the next draw');
+  tree = open('skills-beta');
+  assert.equal('open' in (findById(tree, 'versions-fold-skills-beta')?.attrs ?? {}), true, 'two versions: shown');
+  tree = open('mcp-relay');
+  const mcpLines = findAll(tree, el => el.className.split(/\s+/).includes('details-tool'));
+  assert.ok(mcpLines.length > 0);
+  assert.equal(mcpLines.some(line => !!findNode(line, el => el.className.split(/\s+/).includes('details-path-show'))), false, 'no Show in folder on a tool’s line');
+  const settings = findById(tree, 'where-fold-mcp-relay');
+  assert.deepEqual([settings?.tag, 'open' in (settings?.attrs ?? {}), textOf(findById(tree, 'where-toggle-mcp-relay'))], ['details', false, 'Settings files']);
+  toggled(settings, true);
+  tree = libraryTable() as unknown as FakeNode;
+  const paths = findAll(findById(tree, 'where-fold-mcp-relay'), el => el.className.split(/\s+/).includes('details-path-line')).map(textOf);
+  assert.deepEqual(paths.map(line => line.includes('Show in folder')), [true, true], 'opened, each settings file with its Show in folder');
+});
+
+test('An opened row’s tool line says what the tool has and its use in one wrapping cell; Files and contents sits on its last line beside Delete…', () => {
+  const { onSkill } = installFiveToolFixture();
+  Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', outcome: undefined });
+  openKind('all');
+  findById(libraryTable() as unknown as FakeNode, 'open-skills-alpha')!.click();
+  const tree = libraryTable() as unknown as FakeNode;
+  void onSkill;
+  const says = findAll(tree, el => el.className.split(/\s+/).includes('details-tool-says'));
+  assert.ok(says.length >= 5, 'each tool’s words in one wrapping cell');
+  assert.ok(says.every(cell => !!findNode(cell, el => el.className.split(/\s+/).includes('details-tool-line'))));
+  const last = findAll(tree, el => el.className.split(/\s+/).includes('details-danger'))[0];
+  assert.ok(last, 'the last line');
+  assert.deepEqual([!!findById(last!, 'files-skills-alpha'), !!findById(last!, 'delete-skills-alpha')], [true, true], 'Files and contents beside Delete…');
+});
+
+test('Put only on Pi’s line of a plugin’s skill sends the item by its key in the Library, its folder’s name, not the name its SKILL.md gives it', async () => {
+  const pluginItems: HomeView['pluginItems'] = [{ tool: 'claude-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '2.0.0', off: false, listed: true,
+    items: [{ kind: 'skill', name: 'Triage Helper', description: 'Triages.', path: 'skills/triage', keyName: 'triage' }] }];
+  state.home = { ...makeFiveToolHome([], {}, pluginItems), readId: 41 } as HomeView;
+  pluginsView = {
+    home: '/tool-page-unit', tools: FIVE, clis: {}, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [{ source: '/market', name: 'team', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder', plugins: [{ name: 'kit', description: '' }],
+      states: { kit: { 'claude-cli': { state: 'installed', version: '2.0.0' } } },
+      switches: { kit: { entry: { id: 'kit-id', source: '/market', marketName: 'team', plugin: 'kit', on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] },
+        tools: { 'pi-cli': { wanted: false, has: 'none', takes: true } } } } }],
+  } as unknown as PluginsView;
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 52, outcome: undefined });
+  openKind('skills');
+  const rowId = 'skills-kit@team/triage helper';
+  findById(libraryTable() as unknown as FakeNode, `open-${rowId}`)!.click();
+  await new Promise(done => setImmediate(done));
+  const put = findById(libraryTable() as unknown as FakeNode, `line-${rowId}-pi-cli`);
+  assert.equal(textOf(put), 'Put only Triage Helper here');
+  turnCalls.length = 0;
+  put!.click();
+  for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
+  assert.deepEqual(turnCalls[0]?.slice(2), ['let-in', 'pi-cli', '/tool-page-unit', { kind: 'skill', key: 'triage' }]);
+  pluginsView = null;
 });
 
 test('libraryMark preserves proper-noun capitalization for OpenCode and other tools in hover tooltips', () => {
