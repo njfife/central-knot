@@ -16,9 +16,9 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
 });
 
 const { setRenderer, state } = await import('../src/app.ts');
-const { activeSelect, market, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { activeSelect, catalogInstallState, installCatalogPlugin, loadPlugins, market, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
-const { bulkPluginCheck, ONLY_INSTRUCTIONS, toolNow } = await import('../src/pluginstatus.ts');
+const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, toolNow } = await import('../src/pluginstatus.ts');
 const { owedTo } = await import('../src/pluginrecord.ts');
 const { putPageData } = await import('../src/pagedata.ts');
 const { makeElement } = await import('./domstub.ts');
@@ -571,6 +571,187 @@ test('Bulk Turn restores keyboard focus to #plugins-undo (or #plugins-select whe
   } finally {
     setRenderer(() => {});
     renderedRoot = null;
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    delete api.refresh;
+    delete api.plugins;
+  }
+});
+
+test('catalogInstallPlan evaluates proposed On/Add rules (keep-outs, unread tools, Add leaving off copies alone, onlyInstructions, viewStopped)', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'fresh', description: 'Fresh.' },
+      { name: 'kept-out-one', description: 'Kept out of Codex.' },
+      { name: 'kept-out-all', description: 'Kept out everywhere.' },
+      { name: 'found-with-off', description: 'In Claude, off in Codex.' },
+      { name: 'off-copy-only', description: 'Recorded Off, installed off in Claude.' },
+      { name: 'notes-only', description: 'Instructions only.', onlyInstructions: true },
+    ],
+    states: {
+      fresh: {},
+      'kept-out-one': {},
+      'kept-out-all': {},
+      'found-with-off': {
+        'claude-cli': { state: 'installed', path: '/tmp/c' },
+        'codex-cli': { state: 'installed', path: '/tmp/x', off: true },
+      },
+      'off-copy-only': {
+        'claude-cli': { state: 'installed', path: '/tmp/o', off: true },
+      },
+      'notes-only': {},
+    },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, {
+    'kept-out-one': { on: false, except: ['codex-cli'] },
+    'kept-out-all': { on: false, except: ['claude-cli', 'copilot-cli', 'codex-cli'] },
+    'off-copy-only': { on: false, except: ['copilot-cli', 'codex-cli'] },
+  });
+  const byName = (name: string) => entry.plugins.find(p => p.name === name)!;
+
+  // Fresh plugin -> On across all 3 tools.
+  const fresh = catalogInstallPlan(view, entry, byName('fresh'), false);
+  assert.deepEqual(fresh, { canRun: true, what: 'on', targets: ['claude-cli', 'copilot-cli', 'codex-cli'], tip: 'Install fresh in Claude Code, Copilot CLI and Codex. Undo reverses it.' });
+
+  // Keep-out excludes Codex from tooltip targets.
+  const keptOne = catalogInstallPlan(view, entry, byName('kept-out-one'), false);
+  assert.deepEqual(keptOne, { canRun: true, what: 'on', targets: ['claude-cli', 'copilot-cli'], tip: 'Install kept-out-one in Claude Code and Copilot CLI. Undo reverses it.' });
+
+  // Kept out of every tool -> disabled with reason.
+  assert.deepEqual(catalogInstallPlan(view, entry, byName('kept-out-all'), false), { canRun: false, reason: 'Kept out of every tool here.' });
+
+  // Unread tool (has: 'unknown') is excluded from targets; if all wanted are unread, disabled with reason.
+  const unreadEntry: MarketplaceView = {
+    ...entry,
+    switches: {
+      ...entry.switches,
+      fresh: {
+        tools: {
+          'claude-cli': { wanted: false, has: 'unknown', takes: true },
+          'copilot-cli': { wanted: false, has: 'none', takes: true },
+          'codex-cli': { wanted: false, has: 'unknown', takes: true },
+        },
+      },
+    },
+  };
+  assert.deepEqual(catalogInstallPlan(view, unreadEntry, byName('fresh'), false),
+    { canRun: true, what: 'on', targets: ['copilot-cli'], tip: 'Install fresh in Copilot CLI. Undo reverses it.' });
+  const allUnreadEntry: MarketplaceView = {
+    ...entry,
+    switches: {
+      ...entry.switches,
+      fresh: {
+        tools: {
+          'claude-cli': { wanted: false, has: 'unknown', takes: true },
+          'copilot-cli': { wanted: false, has: 'unknown', takes: true },
+          'codex-cli': { wanted: false, has: 'unknown', takes: true },
+        },
+      },
+    },
+  };
+  const allUnread = catalogInstallPlan(view, allUnreadEntry, byName('fresh'), false);
+  assert.equal(allUnread.canRun, false);
+  assert.match((allUnread as { reason: string }).reason, /record of its plugins can’t be read now/);
+
+  // foundIn nonempty -> uses 'add' and leaves Codex's off copy alone (only targets Copilot CLI!).
+  const foundAdd = catalogInstallPlan(view, entry, byName('found-with-off'), false);
+  assert.deepEqual(foundAdd, { canRun: true, what: 'add', targets: ['copilot-cli'], tip: 'Install found-with-off in Copilot CLI. Undo reverses it.' });
+
+  // On with an off copy (not Add) -> turns on Claude Code's off copy.
+  const offCopyOn = catalogInstallPlan(view, entry, byName('off-copy-only'), false);
+  assert.deepEqual(offCopyOn, { canRun: true, what: 'on', targets: ['claude-cli'], tip: 'Turn off-copy-only on in Claude Code. Undo reverses it.' });
+
+  // Instructions-only blocked with ONLY_INSTRUCTIONS.
+  assert.deepEqual(catalogInstallPlan(view, entry, byName('notes-only'), true), { canRun: false, reason: ONLY_INSTRUCTIONS });
+
+  // Read-only view stopped.
+  const ro = catalogInstallPlan({ ...view, canWrite: false, reason: 'Preview only.' }, entry, byName('fresh'), false);
+  assert.deepEqual(ro, { canRun: false, reason: 'Preview only.' });
+});
+
+test('installCatalogPlugin gates on viewCurrent and exact source, reports partial failures, keeps Undo on record-only changes and failed refresh, and omits Undo on refusal/no-op', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'devkit', description: 'Dev kit.' }],
+    states: { devkit: {} },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, {});
+  const readyView = { ...view, marketplaces: [entry] };
+  state.page = 'library';
+
+  // Before viewCurrent() matches home.readId, catalogInstallState reports Reading and click is ignored.
+  const turnCalls: unknown[][] = [];
+  const undoCalls: unknown[][] = [];
+  api.plugins = async () => readyView;
+  api.refresh = async () => state.home;
+  api.turnPlugin = async (...args: unknown[]) => { turnCalls.push(args); return { done: [] }; };
+  api.undoPluginTurn = async (...args: unknown[]) => { undoCalls.push(args); return { done: [] }; };
+
+  try {
+    assert.deepEqual(catalogInstallState('/markets/team', 'devkit'), { canRun: false, reason: 'Reading marketplaces…' });
+    await installCatalogPlugin('/markets/team', 'devkit');
+    assert.equal(turnCalls.length, 0, 'blocked before viewCurrent()');
+
+    // Warm view via loadPlugins for home.readId.
+    await loadPlugins(false, state.home!.readId);
+    assert.equal(catalogInstallState('/markets/team', 'devkit').canRun, true);
+    // Different source with same marketplace name must NOT match!
+    assert.deepEqual(catalogInstallState('/markets/other', 'devkit'), { canRun: false, reason: 'It is no longer listed here.' });
+    await installCatalogPlugin('/markets/other', 'devkit');
+    assert.equal(turnCalls.length, 0, 'wrong marketplace source is ignored');
+
+    // 1. Partial failure: Claude succeeded, Codex failed -> reports BOTH success and failure, offers Undo.
+    api.turnPlugin = async (...args: unknown[]): Promise<PluginTurnResult> => {
+      turnCalls.push(args);
+      return {
+        done: [
+          { source: '/markets/team', marketName: 'team', plugin: 'devkit', tool: 'claude-cli', action: 'install', report: okReport('claude-cli', 'installed', true) },
+          { source: '/markets/team', marketName: 'team', plugin: 'devkit', tool: 'codex-cli', action: 'install', report: failReport('codex-cli', 'CLI failed.') },
+        ],
+        before: null,
+        back: [{ source: '/markets/team', marketName: 'team', plugin: 'devkit', tool: 'claude-cli', action: 'remove' }],
+      };
+    };
+    await installCatalogPlugin('/markets/team', 'devkit');
+    assert.equal(state.outcome?.warn, true);
+    assert.match(state.outcome?.text ?? '', /devkit: installed in Claude Code, not in Codex\./);
+    assert.deepEqual(state.outcome?.reasons, ['Codex: CLI failed.']);
+    assert.equal(state.outcome?.act?.label, 'Undo');
+
+    // 2. Record-only change (back: [], before: null) AND refresh failure -> Undo is STILL offered and calls undoPluginTurn with back: []!
+    api.turnPlugin = async (): Promise<PluginTurnResult> => ({ done: [], before: null, back: [] });
+    api.refresh = async () => { throw new Error('refresh boom'); };
+    await installCatalogPlugin('/markets/team', 'devkit');
+    assert.equal(state.outcome?.warn, true);
+    assert.ok(state.outcome?.reasons?.some(r => String(r).includes('couldn’t be read again')), 'reports refresh failure');
+    assert.equal(state.outcome?.act?.label, 'Undo', 'preserves Undo even when refresh fails and back is empty');
+    api.refresh = async () => state.home;
+    api.undoPluginTurn = async (...args: unknown[]) => { undoCalls.push(args); return { done: [] }; };
+    state.outcome!.act!.run();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(undoCalls.length, 1);
+    assert.deepEqual(undoCalls[0], ['/markets/team', 'devkit', null, [], '/tmp/h']);
+    assert.match(state.outcome?.text ?? '', /Undone: devkit is back as it was\./);
+
+    // 3. Preflight refusal (back: undefined) -> NO Undo!
+    await loadPlugins(false, state.home!.readId);
+    api.turnPlugin = async (): Promise<PluginTurnResult> => ({ stopped: 'That doesn’t apply to this plugin now.', done: [] });
+    await installCatalogPlugin('/markets/team', 'devkit');
+    assert.equal(state.outcome?.warn, true);
+    assert.equal(state.outcome?.act, undefined, 'no Undo on preflight refusal');
+
+    // 4. Confirmed no-op (back: [], before.on === true) -> NO Undo!
+    api.turnPlugin = async (): Promise<PluginTurnResult> => ({ done: [], before: makeEntry('devkit', true), back: [] });
+    await installCatalogPlugin('/markets/team', 'devkit');
+    assert.equal(state.outcome?.warn, false);
+    assert.equal(state.outcome?.act, undefined, 'no Undo on confirmed no-op');
+    assert.match(state.outcome?.text ?? '', /Nothing changed for devkit\./);
+  } finally {
     delete api.turnPlugin;
     delete api.undoPluginTurn;
     delete api.refresh;

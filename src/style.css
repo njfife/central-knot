@@ -551,15 +551,20 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .toolbar-lead { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; }
 .toolbar-group { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 0 auto; }
 .library-toolbar:not(.bar-wrap) .find { width: 240px; }
-.library-toolbar .toolbar-end { margin-left: 0; border-left: 0; padding-left: 0; gap: 8px; }
-.library-toolbar .btn.small { font-size: 12.5px; }
+.library-toolbar .toolbar-end { margin-left: 0; border-left: 0; padding-left: 0; gap: 6px; }
+.library-toolbar .order { gap: 5px; }
+.library-toolbar .order .select select { width: calc(7.1em + 30px); padding: 0 24px 0 9px; }
+.library-toolbar .order .select .icon { right: 6px; }
+.library-toolbar .btn.small { font-size: 12.5px; padding: 0 7px; }
+.library-toolbar.bar-short { padding-inline: 12px; gap: 6px; }
+.library-toolbar.bar-short .toolbar-lead { gap: 6px; }
 .library-toolbar.bar-wrap > :is(.toolbar-lead, .toolbar-group) { flex: 1 0 100%; }
-.library-toolbar :is(.chip, .chip-room) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; white-space: nowrap; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); box-shadow: var(--lift); color: var(--ink); font: inherit; font-size: 12.5px; }
-.library-toolbar.bar-short :is(.chip, .chip-room) { padding: 0 8px; }
+.library-toolbar :is(.chip, .chip-room) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; white-space: nowrap; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); box-shadow: var(--lift); color: var(--ink); font: inherit; font-size: 12.5px; }
+.library-toolbar.bar-short :is(.chip, .chip-room) { padding: 0 7px; }
 .library-toolbar .chip:hover { background: var(--press); }
 .library-toolbar .chip.chip-on, .btn.outline.filter-on { background: var(--picked); border-color: color-mix(in oklab, var(--accent) 48%, transparent); color: var(--accent-ink); }
 .library-toolbar .chip.chip-on:hover, .btn.outline.filter-on:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); }
-.order-slot { justify-items: end; align-items: center; }
+.order-slot { justify-items: start; align-items: center; }
 .order-slot > .order-word { white-space: nowrap; }
 .order-put { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
 .filter-wrap { position: relative; flex: none; }
@@ -626,6 +631,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .sync-notice > .kind-mark + .row-kind + .notice-text { max-width: calc(100% - 92px); }
 .sync-notice .btn { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
 .sync-notice > .notice-dismiss { position: absolute; top: 2px; right: 0; }
+.notices-card .sync-notice { padding-right: 0; }
 .notice-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; }
 .notice-age { color: var(--ink-faint); white-space: nowrap; }
 .notice-name { all: unset; cursor: pointer; font-weight: 600; color: var(--ink); }
@@ -2513,7 +2519,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-scroll > .tools-note { margin: 0; max-width: 80ch; }
 .harness-scroll > .tools-note:not(:has(> svg.icon)) { padding-left: 0; text-indent: 0; }
 .tools-note-mode { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; text-indent: 0; }
-.tools-note-profile { white-space: nowrap; }
 /* Cap auto-fit tracks at --tool-count (dom.ts withToolCount) so a full-width file panel (1 / -1) never adds an empty column in a wide window. */
 .harness-cards {
   --card-min: max(300px, calc((100% - (var(--tool-count, 6) - 1) * 12px - 1px) / var(--tool-count, 6)));
@@ -2852,10 +2857,15 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .ov-switch-row > .ov-managed { justify-content: flex-start; }
 .ov-name-fit.ov-name-bare { padding: 0; }
 @container table (width < 840px) { .ov-row.ov-switch-row { column-gap: 8px; padding-right: 6px; } }
-/* Find's group "In plugins you don't have" (matrix.ts catalogGroup): a row with no switch and no marks, its name in line with the
-   rows' above (past a switch's 32px and its gap) and the only thing on it that acts; its heading wraps its notes at 860;
-   "Show 10 more"; the reading's line under "Nothing matches". */
-.ov-row.ov-catalog-row { grid-template-columns: minmax(0, 1fr); padding: 0 8px 0 60px; cursor: default; }
+/* Find's group "In plugins you don't have" (matrix.ts catalogGroup): its name in line with the rows' above (past a switch's
+   32px and its gap), badge shortening cleanly beside the name, and an inline Install button outside .ov-name-fit; its heading
+   wraps its notes at 860; "Show 10 more"; the reading's line under "Nothing matches". */
+.ov-row.ov-catalog-row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 0 12px 0 60px; cursor: default; }
+.ov-catalog-row > .ov-name-fit { flex-wrap: nowrap; }
+.ov-catalog-row > .ov-name-fit > .row-tag.row-part { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.ov-catalog-row > .ov-name-fit > .row-tag.row-part > svg { flex: none; }
+.ov-catalog-row > .ov-name-fit > .row-tag.row-part > .row-part-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-catalog-action { display: flex; align-items: center; justify-content: flex-end; flex: none; }
 .ov-more { padding: 6px 8px 6px 52px; box-shadow: inset 0 -1px 0 var(--line); }
 .catalog-head .ov-section-label { flex-wrap: wrap; row-gap: 2px; }
 .catalog-none { margin: 0; padding: 10px 16px; font-size: 12px; color: var(--ink-soft); }
@@ -2982,6 +2992,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .source-name-text { font-weight: 500; overflow-wrap: anywhere; }
 .source-name-where { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .source-name-state { font-size: 12px; line-height: 16px; }
+.source-name-state:has(> .switch) { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .source-name-state .info-wrap, .source-not-coming .info-wrap { vertical-align: middle; }
 .source-name-actions { display: inline-flex; gap: 4px; white-space: nowrap; }
 .source-name > .details-file-only { grid-column: 2; margin-top: 6px; }

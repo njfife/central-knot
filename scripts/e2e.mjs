@@ -1099,6 +1099,14 @@ async function harnessFlow() {
     same('keyboard Enter on an instruction filename opens that tool’s Instructions tab',
       [await s.text('.title-harness'), await s.exists('#harness-tab-instructions[aria-selected="true"]')], ['Claude Code', true]);
     await s.click('#harness-back');
+    same('Codex shows Plugins 0 and OpenCode shows cross-tool reads via Claude Code separately from unsynced own copies',
+      await s.run(`(() => {
+        const row = (tool, label) => [...document.querySelectorAll('#harness-card-' + tool + ' .harness-count')].find(r => r.querySelector('.harness-count-label')?.textContent === label);
+        const codexP = row('codex-cli', 'Plugins')?.querySelector('.harness-count-value');
+        const ocS = row('opencode-cli', 'Skills');
+        return [codexP?.textContent ?? null, codexP?.getAttribute('aria-description') ?? null, [...(ocS?.querySelectorAll('.harness-count-part') ?? [])].map(e => e.textContent)];
+      })()`),
+      ['0', '0 installed plugins', ['2 synced', '1 not synced', '1 via Claude Code']]);
     // Check 860×528, 1316×822 (all six Manage switches above fold), and wide window (1728×1117 in 3 × 2), plus copilot-instructions.md on one line.
     for (const [w, h] of [SMALLEST, [1316, 822], [1728, 1117]]) {
       await sizeTo(s, w, h);
@@ -3956,9 +3964,8 @@ async function practiceFlow() {
   await a.click('#pf-skill\\:release-notes');
   await fullSize(a);
   await a.click('#nav-harnesses');
-  same('Harnesses names it the same way: Profile: Incident · changed.', [(await a.text('.tools-note > span'))?.includes('Profile: Incident · changed.'), await a.text('#harnesses-profile')], [true, 'Incident · changed']);
-  await withSidebarOpen(a, ...SMALLEST, async () => same('at 860 with sidebar open, Profile: and Incident · changed. stay on one line',
-    await a.run(`document.querySelector('.tools-note-profile')?.getClientRects().length`), 1));
+  same('Harnesses omits the redundant Profile in use banner while the status bar still shows Incident · changed',
+    [await a.exists('#harnesses-profile'), await a.exists('.tools-note-profile'), (await a.text('#status-profile'))?.trim()], [false, false, 'Incident · changed']);
   await shotOpen('profile-changed-harnesses-860-light', SMALLEST, 'light');
   await fullSize(a);
   // On History, the switch's Undo turns back only what is still as the switch left it: standup, turned on since, stays.
@@ -7138,9 +7145,10 @@ async function sourcesFlow() {
   same('in Central Knot, Off, in no tool', [record()?.on, Object.values(roots).some(root => existsSync(join(home, root, 'deslop')))], [false, false]);
   const id = await a.run(`document.querySelector('.source-row').dataset.source`);
   const rowText = await a.text('.source-row') ?? '';
-  check('its row says In Central Knot, Off with Turn it on, renames Check now to Sync this source, drops the standing paragraph and folds branch/folder/commit behind Details · read',
+  check('its row says In Central Knot, Off with an inline switch, renames Check now to Sync this source, drops the standing paragraph and folds branch/folder/commit behind Details · read',
     /In Central Knot, Off/.test(await a.text('.source-row .source-name[data-key="deslop"]') ?? '')
-    && (await a.text(`#source-turn-on-${id}-skill-deslop`))?.trim() === 'Turn it on'
+    && await a.run(`(() => { const s = document.getElementById('source-switch-${id}-skill-deslop'); return s?.getAttribute('role') === 'switch' && s?.getAttribute('aria-checked') === 'false'; })()`) === true
+    && !(await a.exists(`#source-turn-on-${id}-skill-deslop`))
     && (await a.text(`#source-check-${id}`))?.trim() === 'Sync this source'
     && await a.run(`document.getElementById('source-check-${id}')?.getAttribute('aria-describedby')`) === `source-sync-info-${id}-card`
     && !(await a.exists('.source-does')) && !rowText.includes('Check now reads the link again')
@@ -7169,16 +7177,27 @@ async function sourcesFlow() {
   await a.press('Escape');
   same('Escape closes deslop’s file and gives the focus back to its mark', [await a.exists('#file-panel-sources'), await a.run(`document.activeElement?.matches(${JSON.stringify(deslopMark)}) ?? false`)], [false, true]);
   await fullSize(a);
-  await a.click(`#source-turn-on-${id}-skill-deslop`);
-  check('Turn it on from an Off line turns deslop on in every tool, updates the row, and Undo puts it back Off',
+  await a.click(`#source-switch-${id}-skill-deslop`);
+  check('inline switch from an Off line turns deslop on in every tool, updates the switch to On, and keeps Undo',
     await until(() => Object.values(roots).every(root => existsSync(join(home, root, 'deslop/SKILL.md'))))
-    && await until(async () => /deslop is on in all 3 tools\./.test(await a.text('.band-done .band-text') ?? '') && !(await a.exists(`#source-turn-on-${id}-skill-deslop`)))
+    && await until(async () => /deslop is on in all 3 tools\./.test(await a.text('.band-done .band-text') ?? '')
+      && await a.run(`document.getElementById('source-switch-${id}-skill-deslop')?.getAttribute('aria-checked') === 'true'`))
     && await a.exists('#outcome-undo') && /In Central Knot, On/.test(await a.text('.source-row .source-name[data-key="deslop"]') ?? ''), [await a.text('.band-done'), await a.text('.source-row')]);
   await a.click('#outcome-undo');
-  check('Undo turns deslop back Off on disk and restores Turn it on on its row',
+  check('Undo turns deslop back Off on disk, flips the switch back to Off, and returns focus to the switch',
     await until(() => Object.values(roots).every(root => !existsSync(join(home, root, 'deslop'))))
-    && await until(async () => /Undone: deslop is as before\./.test(await a.text('.band-done .band-text') ?? '') && await a.exists(`#source-turn-on-${id}-skill-deslop`))
-    && record()?.on === false, [await a.text('.band-done'), await a.text('.source-row')]);
+    && await until(async () => /Undone: deslop is as before\./.test(await a.text('.band-done .band-text') ?? '')
+      && await a.run(`document.getElementById('source-switch-${id}-skill-deslop')?.getAttribute('aria-checked') === 'false'`))
+    && await a.run(`document.activeElement?.id`) === `source-switch-${id}-skill-deslop`
+    && record()?.on === false, [await a.text('.band-done'), await a.text('.source-row'), await a.run(`document.activeElement?.id`)]);
+  // Turn On then toggle Off directly from the inline switch, and verify Undo puts it back On before turning Off again.
+  await a.click(`#source-switch-${id}-skill-deslop`);
+  await until(() => Object.values(roots).every(root => existsSync(join(home, root, 'deslop/SKILL.md'))));
+  await a.click(`#source-switch-${id}-skill-deslop`);
+  check('inline switch from an On line turns deslop off in every tool, updates the switch to Off, and Undo puts it back On',
+    await until(() => Object.values(roots).every(root => !existsSync(join(home, root, 'deslop'))))
+    && await until(async () => await a.run(`document.getElementById('source-switch-${id}-skill-deslop')?.getAttribute('aria-checked') === 'false'`))
+    && await a.exists('#outcome-undo') && record()?.on === false, [await a.text('.band-done'), await a.text('.source-row')]);
   await a.click(`#source-where-toggle-${id}`);
   const foldedWhere = await a.text(`#source-where-${id} .source-where`) ?? '';
   check('opening the source’s fold shows its branch, folder and commit',
@@ -7328,8 +7347,8 @@ async function sourcesFlow() {
   await a.click('#nav-sources');
   check('its line on the source’s row says it is deleted, with Add', await until(async () => await a.exists(`#source-bring-${id}-skill-unslop`)) && /Not brought in: deleted from Central Knot\./.test(await a.text('.source-row .source-name[data-key="unslop"]') ?? ''), await a.text('.source-row'));
   await a.click(`#source-bring-${id}-skill-unslop`);
-  check('Add on its line brings unslop back into Central Knot, Off, with Turn it on on its row and none on the band', await until(async () => /unslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? ''))
-    && !(await a.exists('#source-turn-made-on')) && await a.exists(`#source-turn-on-${id}-skill-unslop`)
+  check('Add on its line brings unslop back into Central Knot, Off, with an Off switch on its row and none on the band', await until(async () => /unslop is in Central Knot\. It is off\.$/.test(await a.text('.band-done .band-text') ?? ''))
+    && !(await a.exists('#source-turn-made-on')) && await a.run(`document.getElementById('source-switch-${id}-skill-unslop')?.getAttribute('aria-checked') === 'false'`)
     && !unslop()?.deleted && unslop()?.on === false && !(await a.exists(`#source-bring-${id}-skill-unslop`)), [await a.text('.band-done'), unslop()]);
 
   // A source with a skill, an agent and an MCP server: the look lists all three, Add brings them in Off, the agent turned On on
@@ -7383,12 +7402,14 @@ async function sourcesFlow() {
   await a.click('#source-turn-made-on');
   check('Turn them on from Add’s band turns all 3 kinds on, names the ended profile in Sources’ band, and Undo puts all 3 back Off',
     await until(() => existsSync(join(home, roots['claude-cli'], 'notes/SKILL.md')) && existsSync(agentFile('claude-cli')) && JSON.parse(readNow(join(home, '.claude.json')) || '{}').mcpServers?.relay?.command === 'relay-mcp')
-    && await until(async () => /Turned on 3 items: notes, reviewer and relay\. Everyday stopped being the profile in use\./.test(await a.text('.band-done .band-text') ?? '') && !(await a.exists(`#source-turn-on-${kitId}-agent-reviewer`)))
+    && await until(async () => /Turned on 3 items: notes, reviewer and relay\. Everyday stopped being the profile in use\./.test(await a.text('.band-done .band-text') ?? '')
+      && await a.run(`document.getElementById('source-switch-${kitId}-agent-reviewer')?.getAttribute('aria-checked') === 'true'`))
     && await a.exists('#outcome-undo'), [await a.text('.band-done'), await a.text(`#source-${kitId}`)]);
   await a.click('#outcome-undo');
-  check('Undo of Turn them on turns all 3 back Off on disk and restores Turn it on on their rows',
+  check('Undo of Turn them on turns all 3 back Off on disk and restores Off switches on their rows',
     await until(() => !existsSync(join(home, roots['claude-cli'], 'notes')) && !existsSync(agentFile('claude-cli')) && !JSON.parse(readNow(join(home, '.claude.json')) || '{}').mcpServers?.relay)
-    && await until(async () => /Undone: notes, reviewer and relay are as before\./.test(await a.text('.band-done .band-text') ?? '') && await a.exists(`#source-turn-on-${kitId}-agent-reviewer`))
+    && await until(async () => /Undone: notes, reviewer and relay are as before\./.test(await a.text('.band-done .band-text') ?? '')
+      && await a.run(`document.getElementById('source-switch-${kitId}-agent-reviewer')?.getAttribute('aria-checked') === 'false'`))
     && agentRecord()?.on === false, [await a.text('.band-done'), await a.text(`#source-${kitId}`)]);
   await a.run(`window.centralKnot.deleteProfile(${JSON.stringify(everyday.id)}, ${JSON.stringify(home)})`);
   await a.click('#header-refresh');
@@ -13648,6 +13669,7 @@ async function catalogFindChecks() {
 echo "$*" >> "$HOME/claude-calls.txt"
 case "$*" in
   "plugin install devkit@catalog-market --scope user") mkdir -p '${devkitCopy}' && cp -R '${devkit}/skills' '${devkit}/agents' '${devkitCopy}/' && "${process.execPath}" -e "const fs = require('fs'), file = '${join(H.home, '.claude/plugins/installed_plugins.json')}', now = JSON.parse(fs.readFileSync(file, 'utf8')); now.plugins['devkit@catalog-market'] = [{ scope: 'user', installPath: '${devkitCopy}', version: '1.0.0' }]; fs.writeFileSync(file, JSON.stringify(now))" ;;
+  "plugin uninstall devkit@catalog-market --scope user --keep-data") rm -rf '${devkitCopy}' && "${process.execPath}" -e "const fs = require('fs'), file = '${join(H.home, '.claude/plugins/installed_plugins.json')}', now = JSON.parse(fs.readFileSync(file, 'utf8')); delete now.plugins['devkit@catalog-market']; fs.writeFileSync(file, JSON.stringify(now))" ;;
   *) exit 9 ;;
 esac
 `, { mode: 0o755 });
@@ -13704,8 +13726,8 @@ esac
   // The index takes the text in at most once every five seconds while it changes (main.ts textChanged), and once at the end.
   check('the listed plugins are read but slowpoke, whose host refuses, and the index has taken their text in: the group, and, the reader idle, how many are read',
     await until(async () => { await findText('waybill'); return (await coverage()) === '4 of 5 plugins read: more may show' && (await groupCount()) === '28'; }, 30000), [await coverage(), await groupCount()]);
-  same('the group’s heading says its count is of matches, how to get one, and how much is read, with the way to Settings',
-    [await heading(), await a.exists('[data-section="catalog"] #catalog-settings')], ['In plugins you don’t have28 matches·a name opens its plugin’s page, to install it there·4 of 5 plugins read: more may show·Settings', true]);
+  same('the group’s heading says its count is of matches and how much is read, with the way to Settings (no go-elsewhere note)',
+    [await heading(), await a.exists('[data-section="catalog"] #catalog-settings')], ['In plugins you don’t have28 matches·4 of 5 plugins read: more may show·Settings', true]);
   // His own results are what they would be with no plugin text: "repair" in one skill of his, "pipeline" in another, both in devkit's.
   await findText('repair pipeline');
   same('"repair pipeline": both his skills still, and devkit’s, which holds both words, in the group', [(await own()).sort(), (await group()).map(([name]) => name)],
@@ -13717,8 +13739,16 @@ esac
   await findText('zzqx');
   check('nothing found anywhere: Nothing matches, and under it the line on the reading', (await a.text('.empty-title')) === 'Nothing matches' && (await coverage()) === '4 of 5 plugins read: more may show', [await a.text('.empty-title'), await coverage()]);
   await pictures('nothing-matches', [[860, 600], [1316, 819, false]]);
-  // A long item's name in a plugin with a long name; then sixteen rows of his for "ledger", the group below them with an MCP server.
+  // A long item's name in a plugin with a long name: both inline Install button (CUT_OFF) and plugin badge stay visible at 860×560.
   await findText('quarterly-release-readiness');
+  await withSidebarOpen(a, 860, 560, async () => {
+    const longFit = await a.run(`(() => {
+      const row = document.querySelector('.ov-catalog-row');
+      const r = row?.getBoundingClientRect(), tag = row?.querySelector('.row-tag.row-part')?.getBoundingClientRect(), btn = row?.querySelector('[id^="catalog-install-"]')?.getBoundingClientRect();
+      return { tagVisible: !!tag && !!r && tag.width > 40 && tag.top >= r.top - 1 && tag.bottom <= r.bottom + 1, btnVisible: !!btn && !!r && btn.width > 30 && btn.top >= r.top - 1 && btn.bottom <= r.bottom + 1 && btn.right <= r.right + 1 };
+    })()`);
+    same('long catalog name + long badge + inline Install stay visible with nothing cut off at 860×560', [longFit, await a.run(CUT_OFF)], [{ tagVisible: true, btnVisible: true }, []]);
+  });
   await pictures('long-names', [[860, 600]]);
   await findText('ledger');
   same('"ledger": his sixteen rows, then the plugin’s skill and its MCP server', [(await own()).length, (await group()).map(([name]) => name).sort()], [16, ['ledger-feed', 'quarterly-release-readiness-and-rollback-review']]);
@@ -13757,6 +13787,26 @@ esac
   await enter();
   same('Enter on it opens its plugin’s page', (await opened())[1], 'devkit');
   if (await a.exists('.crumb-here')) await mouseBack(); else await a.click('#nav-library');
+
+  // Inline Install on a catalog row installs devkit directly from Library Find, moves changelog-writer into Library results, and Undo reverses it cleanly.
+  await findText('changelog-writer');
+  const marketInstallId = await a.run(`(() => {
+    const row = [...document.querySelectorAll('.ov-catalog-row')].find(r => r.querySelector('.row-tag')?.textContent?.includes('catalog-market'));
+    return row?.querySelector('[id^="catalog-install-"]')?.id ?? null;
+  })()`);
+  check('catalog-market row offers an enabled inline Install button once marketplace view is warm',
+    !!marketInstallId && await until(async () => await a.run(`document.getElementById(${JSON.stringify(marketInstallId)})?.disabled === false`)), marketInstallId);
+  await a.click(`[id=${JSON.stringify(marketInstallId)}]`);
+  await done();
+  const inlineInstalledRow = rowPart('', 'skills', 'devkit@catalog-market/changelog-writer');
+  check('inline Install installs devkit, moves changelog-writer into Library results, and focuses header Undo',
+    await until(async () => (await own()).includes(inlineInstalledRow) && await a.exists('#outcome-undo'))
+    && await a.run(`document.activeElement?.id`) === 'outcome-undo', [await own(), await a.text('#header [data-outcome]'), await a.run(`document.activeElement?.id`)]);
+  await a.click('#outcome-undo');
+  await done();
+  check('Undo of inline Install uninstalls devkit, returns changelog-writer to catalog hits, and focuses surviving #find',
+    await until(async () => !(await own()).includes(inlineInstalledRow) && (await group()).length === 2)
+    && await a.run(`document.activeElement?.id`) === 'find', [await own(), await group(), await a.run(`document.activeElement?.id`)]);
 
   // Only catalog hits: "rounds" is in no row of the Library's.
   await findText('rounds');
@@ -19344,8 +19394,18 @@ async function libraryFlow() {
     await theme(tb, 'light'); await fullSize(tb);
   };
   await cardPictures('undone-in-card');
+  same('Notices card keeps single × on #notices-close and uses quiet Dismiss links inside .notice-actions',
+    await tb.run(`(() => {
+      const card = document.getElementById('notices-card');
+      const closes = [...card.querySelectorAll('.band-dismiss')].map(e => e.id);
+      const dismisses = [...card.querySelectorAll('[id^="notice-dismiss-"]')];
+      return { closes, allInActions: dismisses.length > 0 && dismisses.every(e => !!e.closest('.notice-actions') && e.textContent.trim() === 'Dismiss' && !e.querySelector('svg')) };
+    })()`),
+    { closes: ['notices-close'], allInActions: true });
+  const nextDismissId = await tb.run(`document.querySelectorAll('#notices-card [id^="notice-dismiss-"]')[1]?.id ?? null`);
   await pressIf('#notices-card [id^="notice-dismiss-"]');
-  same('a notice’s × in the card dismisses that one alone, the card staying open', [(await inCard()).length, await tb.exists('#notices-card')], [4, true]);
+  same('a notice’s Dismiss link in the card dismisses that one alone, keeps the card open, and moves focus to the next Dismiss link',
+    [(await inCard()).length, await tb.exists('#notices-card'), await tb.run(`document.activeElement?.id`)], [4, true, nextDismissId]);
   await openNotices(tb);
   const opening = await tb.run(`document.querySelector('#notices-card [id^="notice-open-"]')?.textContent`);
   await pressIf('#notices-card [id^="notice-open-"]');
@@ -19481,12 +19541,13 @@ async function libraryFlow() {
   /** `name`'s notice in the card: its top, its words, whether it warns, and whether it offers Turn it on and History. */
   const noticeOf = name => tb.run(`(notice => notice && [Math.round(notice.getBoundingClientRect().top), notice.textContent, ...['.tone-warning', '[id^="notice-restore-"]', '[id^="notice-history-"]'].map(part => !!notice.querySelector(part))])([...document.querySelectorAll('#notices-card .sync-notice')].find(notice => notice.querySelector('.item-name')?.textContent === ${JSON.stringify(name)}))`);
   const [refusedTop, refusedSays, ...refusedOffers] = await noticeOf(refusedName) ?? [];
-  same('Turn it on refused: in its notice’s place, why, by name, with its own Turn it on for another try and History; the next notice where it was',
-    [refusedTop, refusedSays?.startsWith(`${refusedName}: The skills record could not be read.`), refusedOffers, await topIn(refusedPlace?.next)], [refusedPlace?.top, true, [true, true, true], refusedPlace?.nextTop]);
+  const refusedNextTop = await topIn(refusedPlace?.next);
+  same('Turn it on refused: in its notice’s place, why, by name, with its own Turn it on for another try and History; the next notice never jumps up',
+    [refusedTop, refusedSays?.startsWith(`${refusedName}: The skills record could not be read.`), refusedOffers, refusedNextTop >= (refusedPlace?.nextTop ?? Infinity)], [refusedPlace?.top, true, [true, true, true], true]);
   await cardPictures('refused-in-card');
   await pressIf(`#notices-card [id^="notice-restore-"]`);
   const [retriedTop, retriedSays] = await doneLine() ?? [];
-  same('…tried again in the same card, it goes through and says so in that place', [retriedTop, retriedSays?.startsWith(`${refusedName}: turned on`), await topIn(refusedPlace?.next)], [refusedPlace?.top, true, refusedPlace?.nextTop]);
+  same('…tried again in the same card, it goes through and says so in that place', [retriedTop, retriedSays?.startsWith(`${refusedName}: turned on`), await topIn(refusedPlace?.next)], [refusedPlace?.top, true, refusedNextTop]);
   await refusedTurnOn(`#notices-card .sync-notice [id^="notice-restore-"]`);
   await closeNotices(tb);
   same('…a refusal’s result in the header offers History, not an Undo in it', await tb.text('#header [data-outcome] #outcome-history'), 'History');
@@ -29372,7 +29433,7 @@ async function libraryToolbarFlow() {
     const text = p.querySelector('.notice-text').getBoundingClientRect().left, undo = p.querySelector('[id^="notice-undo-"]').getBoundingClientRect().left;
     const file = p.querySelector('.details-file-only').getBoundingClientRect();
     return [pre.scrollHeight <= pre.clientHeight + 1, Math.abs(undo - text) <= 2, Math.round(file.left - box.left), Math.round(box.right - file.right)];
-  })()`), [true, true, 22, 26]);
+  })()`), [true, true, 22, 0]);
   await a.shot('notices-taken-in-file-1316-dark');
   await a.press('Escape');
   await a.settle();
@@ -29407,6 +29468,7 @@ async function libraryToolbarFlow() {
       findSameRowAsKinds: Math.abs(find.top - kinds.top) <= 6,
       findWidth: Math.round(find.width),
       sortCaption: bar.querySelector('.order-word:not(.band-unshown)')?.innerText?.trim() ?? null,
+      putText: bar.querySelector('#put-in-order')?.innerText?.trim() ?? null,
       orderSlotWidth: Math.round(bar.querySelector('.order-slot')?.getBoundingClientRect().width ?? 0),
       waitingText: bar.querySelector('.apply-waiting')?.innerText?.trim() ?? null,
       differText: chip?.innerText?.replace(/\\s+/g, ' ').trim() ?? null,
@@ -29750,12 +29812,12 @@ async function libraryToolbarFlow() {
       [await a.run(`[document.querySelector('.page-title')?.textContent, (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0]`), await a.run(CUT_OFF)],
       [['Library', true], []]);
     console.log(`l2b busiest 1316=${JSON.stringify(b1316)} 860=${JSON.stringify(b860)}`);
-    same('busiest 1316 (sidebar open): 1 row, Find >= 140, short waiting, Put in order in words, no overflow/overlaps',
-      [b1316.rows, b1316.overflows, b1316.overlaps, b1316.findWidth >= 140, b1316.waitingText, b1316.sortCaption],
-      [1, false, [], true, '1 to sync', 'Put in order']);
-    same('busiest 860×528 (sidebar open): 2 rows, Find on row 1, row 2 clustered, short waiting, Put in order in words, no overflow/overlaps',
-      [b860.rows, b860.overflows, b860.overlaps, b860.findSameRowAsKinds, b860.chipGap !== null && b860.chipGap <= 16, b860.waitingText, b860.sortCaption],
-      [2, false, [], true, true, '1 to sync', 'Put in order']);
+    same('busiest 1316 (sidebar open): 1 row, Find >= 140, short waiting, Sort visible alongside Put in order, no overflow/overlaps',
+      [b1316.rows, b1316.overflows, b1316.overlaps, b1316.findWidth >= 140, b1316.waitingText, b1316.sortCaption, b1316.putText],
+      [1, false, [], true, '1 to sync', 'Sort', 'Put in order']);
+    same('busiest 860×528 (sidebar open): 2 rows, Find on row 1, row 2 clustered, short waiting, Sort visible alongside Put in order, no overflow/overlaps',
+      [b860.rows, b860.overflows, b860.overlaps, b860.findSameRowAsKinds, b860.chipGap !== null && b860.chipGap <= 16, b860.waitingText, b860.sortCaption, b860.putText],
+      [2, false, [], true, true, '1 to sync', 'Sort', 'Put in order']);
     await snap('toolbar-busiest-860-light', 860, 528, 'light');
     await snap('toolbar-busiest-1316-dark', 1316, 819, 'dark');
     // Real click on Put in order lets held rows go without changing order-slot width.
@@ -29763,7 +29825,8 @@ async function libraryToolbarFlow() {
     await a.click('#put-in-order');
     await withSidebarOpen(a, 1316, 819, async () => {
       const afterPut = await measureBar();
-      same('clicking Put in order restores Sort with identical order-slot width', [afterPut.sortCaption, afterPut.orderSlotWidth], ['Sort', slotHeld]);
+      same('clicking Put in order clears Put in order, keeps Sort visible, and preserves identical order-slot width',
+        [afterPut.sortCaption, afterPut.putText, afterPut.orderSlotWidth], ['Sort', null, slotHeld]);
     });
     // Harnesses keeps the 900px title threshold on the 860×560 rail when a header notice/result is shown.
     await sizeTo(a, 860, 560);

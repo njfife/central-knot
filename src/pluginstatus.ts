@@ -686,6 +686,62 @@ export function bulkPluginCheck(view: PluginsView, entry: MarketplaceView, plugi
   return { takes: false, cant: why };
 }
 
+/** Proposed whole-plugin Install/Add evaluation for a Library Find catalog hit (`catalogInstallPlan`). */
+export type CatalogInstallPlan =
+  | { canRun: true; what: 'on' | 'add'; targets: HarnessId[]; tip: string }
+  | { canRun: false; reason: string };
+
+/**
+ * Evaluates a Library Find catalog hit's inline Install button under the proposed On/Add rules (pluginrecord.ts owedTo +
+ * clickRuns) rather than the current record's owed actions: respects keep-outs (`except`), skips unreadable tools, leaves
+ * off copies alone under Add, and blocks instructions-only plugins.
+ */
+export function catalogInstallPlan(view: PluginsView, entry: MarketplaceView, plugin: PluginView, onlyIns: boolean): CatalogInstallPlan {
+  const stopped = viewStopped(view);
+  if (stopped) return { canRun: false, reason: stopped };
+  const sw = entry.switches?.[plugin.name];
+  if (!sw) return { canRun: false, reason: 'Can’t be installed now.' };
+  if (onlyIns) return { canRun: false, reason: ONLY_INSTRUCTIONS };
+  const recorded = sw.entry;
+  const found = foundIn(view, entry, plugin.name);
+  const what: 'on' | 'add' = found.length ? 'add' : 'on';
+  const wanted = what === 'add' ? view.tools : view.tools.filter(tool => !recorded?.except.includes(tool));
+  if (!wanted.length) return { canRun: false, reason: 'Kept out of every tool here.' };
+  const targets: HarnessId[] = [];
+  const reasons: string[] = [];
+  let installs = false;
+  for (const tool of wanted) {
+    const owed = sw.tools[tool];
+    if (!owed || owed.has === 'unknown') { reasons.push(recordUnread(tool)); continue; }
+    if (copyOff(entry, plugin.name, tool)) {
+      if (what === 'add') continue;
+      const stuck = cantUninstall(view, entry, plugin.name, tool);
+      if (stuck) reasons.push(stuck);
+      else targets.push(tool);
+      continue;
+    }
+    if (owed.has !== 'none') continue;
+    if (owed.takes) { targets.push(tool); installs = true; }
+    else {
+      const why = owed.held ?? unavailable(view, entry, plugin.name, tool);
+      if (why) reasons.push(why);
+    }
+  }
+  if (targets.length) {
+    const where = andList(targets.map(tool => names[tool]));
+    return { canRun: true, what, targets, tip: `${installs ? 'Install' : 'Turn'} ${plugin.name}${installs ? '' : ' on'} in ${where}. Undo reverses it.` };
+  }
+  if (what === 'add') {
+    return { canRun: true, what, targets: [], tip: `Add ${plugin.name} to Central Knot (already in ${andList(found.map(tool => names[tool]))}). Undo reverses it.` };
+  }
+  const alreadyEverywhere = wanted.every(tool => {
+    const owed = sw.tools[tool];
+    return !!owed && owed.has !== 'none' && owed.has !== 'unknown' && !copyOff(entry, plugin.name, tool);
+  });
+  if (alreadyEverywhere) return { canRun: false, reason: 'Already installed in every tool here.' };
+  return { canRun: false, reason: whyNotCarried(entry, plugin.name) ?? reasons[0] ?? 'No tool here can take this plugin.' };
+}
+
 /**
  * A tool's box on the plugin's page (pluginparts.ts toolBox; what a click records: pluginrecord.ts A TOOL'S BOX), from its mark
  * (toolMark): ticked or not; off where it can't act, with why (`off`): its mark held, a copy that can't be changed here
