@@ -1926,13 +1926,18 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .skill-switch-cols { display: flex; justify-content: flex-end; margin: 0 0 2px; padding-right: 4px; }
 /* With switches, each skill is a table row: a hairline and a hover tint carry the eye from the name to its switches on a wide window. */
 .plugin-skills .plugin-parts { gap: 0; border-top: 1px solid var(--control-line); }
-.plugin-skills .plugin-parts li.with-end { padding: 5px 4px; border-bottom: 1px solid var(--control-line); }
+.plugin-skills .plugin-parts li.with-end { padding: 4px 4px; border-bottom: 1px solid var(--control-line); }
 .plugin-skills .plugin-parts li.with-end:hover { background: var(--hover); }
-.plugin-parts li > .plugin-part-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 2px 0 0 17px; min-width: 0; }
+.plugin-skills .plugin-parts li.with-end > .plugin-file-toggle { padding: 2px 0; }
+.plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: 240px; }
+.plugin-parts li > .plugin-part-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 1px 0 0 17px; min-width: 0; line-height: 1.3; }
 .plugin-parts li.with-end > .plugin-part-meta { grid-column: 1 / 3; }
-.plugin-part-actions { display: inline-flex; align-items: center; gap: 8px; }
-.plugin-part-actions > .plugin-part-link { font-size: 11.5px; }
-.plugin-part-actions > .row-file-btn { width: 20px; height: 20px; }
+.plugin-part-sep { font-size: 11.5px; color: var(--ink-faint); }
+.plugin-part-actions { display: inline-flex; align-items: center; gap: 6px; }
+.plugin-part-actions > .plugin-part-link { font-size: 11.5px; color: var(--ink-soft); }
+.plugin-part-actions > .plugin-part-link:hover, .plugin-part-actions > .plugin-part-link:focus-visible { color: var(--ink); }
+.plugin-part-actions > .row-file-btn { width: 18px; height: 18px; margin-left: 0; border-color: var(--control-line); box-shadow: none; color: var(--ink-soft); }
+.plugin-part-actions > .row-file-btn:hover, .plugin-part-actions > .row-file-btn[aria-pressed="true"] { border-color: color-mix(in oklab, var(--accent-ink) 55%, transparent); color: var(--accent-ink); }
 .plugin-parts li > .plugin-item-file { grid-column: 1 / -1; margin-top: 6px; padding: 4px 8px 8px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); min-width: 0; }
 .plugin-part-note code { white-space: nowrap; }
 .plugin-parts li.with-end { grid-template-columns: minmax(100px, max-content) minmax(0, 1fr) auto; min-height: 28px; align-items: start; }
@@ -1956,34 +1961,36 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A switch's click target 24px tall, its drawing as it is. */
 .plugin-items-list .switch::after, .plugin-skills .switch::after { content: ''; position: absolute; inset: -3px -2px; }
 .item-cell-why { height: auto; min-height: 22px; font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); text-align: center; cursor: default; }
-.skill-switch, .skill-switch-head { width: 96px; display: inline-flex; justify-content: center; align-items: center; }
+.skill-switch, .skill-switch-head, .skill-switch-spacer { width: 96px; display: inline-flex; justify-content: center; align-items: center; }
 .skill-switch-head { flex-direction: column; font-size: 11.5px; color: var(--ink); white-space: nowrap; }
 .skill-switch-tool { display: inline-flex; align-items: center; gap: 5px; }
 /* A narrow page with four or five switch columns: each a little narrower, so a skill's name keeps its room. */
 @container plugin (width < 700px) {
-  .skill-switch, .skill-switch-head { width: 84px; }
+  .skill-switch, .skill-switch-head, .skill-switch-spacer { width: 84px; }
   .skill-switch-tool { gap: 3px; }
 }
 .skill-switch { position: relative; min-height: 22px; }
 .skill-switch .btn.micro { height: auto; min-height: 22px; padding: 2px 4px; white-space: normal; text-align: center; line-height: 1.2; }
-/* Narrow group widths: tighten columns at medium width, and stack the switch strip with visible tool labels when columns would squeeze. */
+/* Narrow group widths: tighten columns uniformly across groups in a section so Pi and OpenCode stay aligned vertically, and stack when columns would squeeze. */
 @container plugin-col (width < 540px) { .plugin-skills { --stack: 1; } }
 @container plugin-col (width < 660px) { .plugin-skills[data-cols="4"] { --stack: 1; } }
 @container plugin-col (width < 740px) { .plugin-skills[data-cols="5"] { --stack: 1; } }
 @container plugin-col (width < 760px) { .plugin-skills { --compact: 1; } }
-@container plugin-col (width < 840px) { .plugin-skills:is([data-cols="4"], [data-cols="5"]) { --compact: 1; } }
+@container plugin-col (width < 840px) { .plugin-section:has(.plugin-skills:is([data-cols="4"], [data-cols="5"])) .plugin-skills { --compact: 1; } }
 @container style(--compact: 1) {
-  .plugin-skills .skill-switch, .plugin-skills .skill-switch-head { width: 84px; }
+  .plugin-skills :is(.skill-switch, .skill-switch-head, .skill-switch-spacer) { width: 84px; }
   .plugin-skills .skill-switch-tool { gap: 3px; }
   .plugin-skills .skill-switch-lock { right: 6px; }
   .plugin-skills .plugin-parts li.with-end { grid-template-columns: minmax(0, 1fr) auto; }
-  .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle { grid-column: 1 / 2; grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle { grid-column: 1 / 2; grid-template-columns: minmax(0, 1fr); row-gap: 1px; }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: none; }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 17px; }
-  .plugin-skills .plugin-parts li.with-end > .plugin-part-meta { grid-column: 1 / 2; }
+  .plugin-skills .plugin-parts li.with-end > .plugin-part-meta { grid-column: 1 / 2; flex-direction: column; align-items: flex-start; }
+  .plugin-skills .plugin-parts li.with-end > .plugin-part-meta > .plugin-part-sep { display: none; }
 }
 @container style(--stack: 1) {
   .plugin-skills > .skill-switch-cols { display: none; }
+  .plugin-skills .skill-switch-spacer { display: none; }
   .plugin-skills .plugin-parts li.with-end { grid-template-columns: minmax(0, 1fr); }
   .plugin-skills .plugin-parts li.with-end > :is(.plugin-file-toggle, .plugin-part-meta) { grid-column: 1 / -1; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 4px 0 2px 17px; }
@@ -1998,13 +2005,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .skill-switch-stuck .switch { cursor: not-allowed; }
 .skill-switch-lock { position: absolute; right: 13px; color: var(--ink-soft); }
 .plugin-group-note code, .plugin-part-note code { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; }
-.plugin-part-note { font-size: 12px; color: var(--ink-soft); }
+.plugin-part-note { font-size: 11.5px; color: var(--ink-soft); }
 /* A skill, command, agent, instruction file or MCP server: the whole row opens its file or entry, shown as the Library's Files view shows a skill's SKILL.md */
 .plugin-parts li.open { margin-bottom: 6px; }
 .plugin-file-toggle { all: unset; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; min-width: 0; padding: 3px 0; border-radius: 6px; cursor: pointer; }
 .plugin-file-toggle:hover { background: var(--hover); }
 .plugin-file-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.plugin-file-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 240px; color: var(--ink); }
+.plugin-file-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink); }
 .plugin-file-name > .plugin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-file-name .icon { flex: none; color: var(--ink-soft); }
 .plugin-file { grid-column: 1 / -1; margin: 6px 0 4px 17px; min-width: 0; }

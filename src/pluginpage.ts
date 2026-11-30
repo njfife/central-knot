@@ -4,10 +4,12 @@
 // language servers and programs), and its In each tool and Readme folds (both shut at open). The switch and each tool's box
 // wait their turn in the page's list (pluginstate.ts turnPlugin), and the panel says how its click stands while waiting or
 // running (pluginparts.ts clickNote); once it ends, a result with something to act on is said once in the header and one with
-// nothing to act on goes to the status bar (pluginspage.ts runLine, app.ts saidInStatusBar); Update and the skill switches
-// under Skills act at once (pluginstate.ts applyPluginOps). An item's switch under Its items, and Use the plugin's over his own copy, are the
-// Library row's own act (matrix.ts flipInHarness → libraryrow.ts rowClicks.inHarness), checked again by stillLinked; where
-// a switch stands is the Library's rule (itemCells → libraryrow.ts toolSwitch).
+// nothing to act on goes to the status bar (pluginspage.ts runLine, app.ts saidInStatusBar); Update and native skill switches
+// under Skills act at once (pluginstate.ts applyPluginOps). Pi, OpenCode and Antigravity item switches live inline on Skills,
+// Agents and MCP servers (groupColumns, unifiedItemCell), with Its items (itemsSection) as the compact fallback when detail is
+// unavailable or residual lines aren't matched below: a linked item's switch and Use the plugin's over his own copy are the
+// Library row's own act (matrix.ts flipInHarness → libraryrow.ts rowClicks.inHarness), checked again by stillLinked (itemCells →
+// libraryrow.ts toolSwitch), while an unlinked/Off pre-install switch runs single-item placement (pluginstate.ts turnPlugin(..., only)).
 // Fold state lives here while that plugin's page is drawn (shownFolds, drawnPlugin; cleared by afterPluginPageDrawn).
 import { acting, rerender, state as app, whyKindReadOnly, type Click } from './app.ts';
 import { afterLayout, button, h, icon, infoMark, toggle as switchToggle, withToolCount } from './dom.ts';
@@ -49,7 +51,7 @@ const glyph: Record<Outcome['result'], Parameters<typeof icon>[0]> = { works: 'c
  * differ), it is a few plain lines; a limit anywhere makes it a table.
  */
 function outcomesBlock(view: PluginsView, entry: MarketplaceView, plugin: PluginView, components: Components) {
-  // Pi, OpenCode and Antigravity, which take its items instead, are described by Its items.
+  // Pi, OpenCode and Antigravity, which take its items instead, have their columns inline on Skills, Agents and MCP servers (with Its items as fallback).
   const native = nativeTools(view, entry, plugin.name);
   const tools = [
     ...native.filter(tool => limitsIn(tool, components).length),
@@ -187,17 +189,21 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
     ask);
 }
 
+/** Own-property lookup on a Library record, so item keys like `constructor` never grab Object.prototype properties. */
+const ownItem = <T>(map: Record<string, T> | undefined, key: string | undefined): T | undefined =>
+  map && key && Object.hasOwn(map, key) ? map[key] : undefined;
+
 /** A plugin's item as the Library has it, its row and item, while it is still linked to this plugin and On; else none. */
 function linkedOn(entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLine, 'kind' | 'key'>) {
-  const kind = pageOfPart[ref.kind], row = rowByKey(kind, ref.key), item = app.home ? kindSource(app.home, kind).library[ref.key] : undefined;
+  const kind = pageOfPart[ref.kind], row = rowByKey(kind, ref.key), item = app.home ? ownItem(kindSource(app.home, kind).library, ref.key) : undefined;
   const linked = !!row && !!item && !item.deleted && !!item.source && row.fromSource?.link === pluginLink(plugin, entry.name) && !row.fromSource.removed;
   return linked && item.on ? { kind, row, item } : undefined;
 }
 
 /**
- * What stands in each of `tools`' place on an item's line under Its items: where the line is linked to the plugin and On, the
- * Library's rule (libraryrow.ts toolSwitch), or `kind` in a tool that holds none of its kind; none on any other line. Read by the
- * drawing (itemsSection) and again by stillLinked before a click acts.
+ * What stands in each of `tools`' place for a linked item line (on unified Skills/Agents/MCP rows or fallback Its items): where
+ * the line is linked to the plugin and On, the Library's rule (libraryrow.ts toolSwitch), or `kind` in a tool that holds none of
+ * its kind; none on any other line. Read by unifiedItemCell/itemsSection and again by stillLinked before a click acts.
  */
 function itemCells(entry: MarketplaceView, plugin: string, line: PluginItemLine, tools: HarnessId[]): (ToolSwitch | 'kind')[] | undefined {
   const now = (line.state === 'linked' || line.state === 'update') && line.on !== false ? linkedOn(entry, plugin, line) : undefined;
@@ -221,7 +227,7 @@ async function stillLinked(entry: MarketplaceView, plugin: string, ref: Pick<Plu
 const historySaid = (kind: 'skills' | 'agents' | 'mcp', key: string, name: string, tool: HarnessId): Click['said'] => (notIn, _wrote, recorded) => {
   const same = recorded?.filter(each => { const hit = libraryEntry(each); return hit?.kind === kind && hit.key === key; }) ?? [];
   const recordedEvent = same.find(each => each.kind === 'on') ?? same[0], failed = notIn.includes(tool);
-  const sentence = !failed && recordedEvent && librarySentence(recordedEvent, libraryWords[kind], app.home?.[kind].tools ?? [], app.home?.[kind].library[key])?.text;
+  const sentence = !failed && recordedEvent && librarySentence(recordedEvent, libraryWords[kind], app.home?.[kind].tools ?? [], ownItem(app.home?.[kind].library, key))?.text;
   return sentence ? `${name}: ${sentence.replace(/^./, first => first.toLowerCase())}` : libraryPages[kind].say.said.inHarness(name, tool, false, failed);
 };
 
@@ -308,7 +314,7 @@ function matchGroup(kind: ItemKind, parts: FilePart[], detail: PluginDetail, plu
   });
   const count = (keys: (string | undefined)[]) => keys.reduce((map, k) => (k ? map.set(k, (map.get(k) ?? 0) + 1) : map), new Map<string, number>());
   const valid = rows.filter(row => !row.nonAgentDoc);
-  const candCounts = count(valid.map(row => row.rawKey)), authCounts = count(rows.map(row => row.offered?.key));
+  const authCounts = count(rows.map(row => row.offered?.key));
   for (const line of lines.filter(each => each.kind === kind)) {
     const authAll = rows.filter(row => row.offered?.key === line.key), authFree = authAll.filter(row => !row.line && !row.offered!.unreadable);
     const fallback = !authAll.length ? valid.filter(row => !row.line && row.rawKey === line.key && (!hasAuth || !row.isOffered)) : [];
@@ -319,9 +325,8 @@ function matchGroup(kind: ItemKind, parts: FilePart[], detail: PluginDetail, plu
     if (hit.file) openedForFileId.set(hit.file.mark.id.slice(5), `${owner}\u0000${fileKind}\u0000${hit.part.key}`);
   }
   for (const row of rows) {
-    if (!row.line && !row.nonAgentDoc && (row.offered ? authCounts.get(row.offered.key) === 1 : candCounts.get(row.rawKey) === 1)) {
-      row.key = row.offered ? row.offered.key : row.rawKey;
-    }
+    // Only authoritative offeredItems grant keys for unlinked pre-install placement (no speculative guessed-key fallback).
+    if (!row.line && row.offered && authCounts.get(row.offered.key) === 1) row.key = row.offered.key;
   }
   return new Map(rows.map(row => [row.part, row]));
 }
@@ -414,15 +419,16 @@ function unifiedItemCell(ctx: PageCtx, kind: ItemKind, match: MatchedPart, tool:
     return quiet('none', '–', itemLineState(line, undefined, [tool]) || `${where} can’t take ${part.name}.`);
   }
   const box = boxOf(view, entry, plugin.name, tool, markOf(view, entry, plugin, tool, compareTo));
-  const kindView = app.home?.[pageKind], facts = key ? kindView?.items.find(each => each.key === key) : undefined, libItem = key ? kindView?.library[key] : undefined;
+  const kindView = app.home?.[pageKind], facts = key ? kindView?.items.find(each => each.key === key) : undefined, libItem = ownItem(kindView?.library, key);
   const link = pluginLink(plugin.name, entry.name), curVer = libItem ? libItem.versions[currentIndex(libItem)] : undefined;
   // Matches library.ts linkedTo: linked to this plugin now (`this`), or its current version came from this plugin and wasn't changed since (`once`, e.g. after pre-install Undo).
   const mine = !!libItem && !libItem.deleted && ((!!facts?.fromSource && !facts.fromSource.removed && facts.fromSource.link === link)
     || (!facts?.fromSource && curVer?.from?.how === 'source' && curVer.from.link === link));
+  // Require positive authoritative eligibility (an actual readable OfferedPart) before offering pre-install placement.
   const cantOffer = !isOffered || !canOffer ? `${where} can’t take ${part.name} right now.`
-    : detail.offeredItems !== undefined
-      ? (!offered ? `${where} can’t take ${part.name}.` : offered.unreadable ? `${where} can’t take ${part.name}: ${offered.unreadable}.` : offered.cannot?.[tool])
-      : kind === 'mcp' && detail.mcpServers.find(server => server.name === part.name)?.transport === 'sse' ? `${where} has no SSE transport.` : undefined;
+    : !offered ? `${where} can’t take ${part.name}.`
+    : offered.unreadable ? `${where} can’t take ${part.name}: ${offered.unreadable}.`
+    : offered.cannot?.[tool];
   const cantHere = cantOffer ?? (!key || !key.trim() || key.length > 300 ? `${where} can’t take ${part.name}.`
     : box.held || (box.off && view.canWrite) ? box.off ?? `${where} can’t take ${part.name}.`
     : !kindView || kindView.unread?.includes(tool) ? (kindView ? `${where}’s ${partWords[kind][1]} couldn’t be read just now.` : 'Reading…')
@@ -444,9 +450,10 @@ function unifiedItemCell(ctx: PageCtx, kind: ItemKind, match: MatchedPart, tool:
       onchange: () => { if (!disabled) turnPlugin(entry, plugin.name, 'let-in', tool, undefined, { kind, key: key!, name: displayName, switchId: id, fallbackId: toggleId }); } }));
 }
 
-/** The tools' marks over a list's columns of switches: unified part groups (groupColumns) and the fallback section. */
-const switchHeads = (tools: HarnessId[]) => h('div.skill-switch-cols', { 'aria-hidden': 'true' }, h('span.skill-switches', {}, tools.map(tool => h('span.skill-switch-head', { title: names[tool] },
-  h('span.skill-switch-tool', {}, brandMark(tool, 14), names[tool])))));
+/** The tools' marks over a list's columns of switches (null keeps a blank spacer slot for vertical alignment across groups). */
+const switchHeads = (tools: (HarnessId | null)[]) => h('div.skill-switch-cols', { 'aria-hidden': 'true' }, h('span.skill-switches', {}, tools.map(tool =>
+  tool ? h('span.skill-switch-head', { title: names[tool] }, h('span.skill-switch-tool', {}, brandMark(tool, 14), names[tool]))
+    : h('span.skill-switch-spacer', { 'aria-hidden': 'true' }))));
 
 /**
  * One group of named parts, each description held to two lines. Once laid out, a description that was cut gets a "Show
@@ -478,8 +485,9 @@ function skillSwitch(view: PluginsView, entry: MarketplaceView, plugin: PluginVi
 }
 
 /**
- * Unified RowExtras for Skills, Agents, and MCP servers: native switchable columns (Skills only) plus non-plugin tools that
- * hold the kind (omitting Antigravity from Agents with one group-level note), Library links/marks, and row state notes.
+ * Unified RowExtras for Skills, Agents, and MCP servers: native switchable columns (Skills only) plus non-plugin tools (keeping
+ * an empty spacer slot for Antigravity in Agents with one group-level note so Pi and OpenCode align vertically across groups),
+ * Library links/marks, and row state notes.
  */
 function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, MatchedPart>, open: { mark: FileMark; panel: HTMLElement } | undefined): RowExtras | undefined {
   const { view, entry, plugin, marketIndex } = ctx, detail = ctx.detail!;
@@ -488,8 +496,11 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
   const allItemTools = view.tools.filter(tool => !takesPlugins(tool)), kindItemTools = allItemTools.filter(tool => holds(tool, kind));
   const noKindTools = kind === 'agent' ? allItemTools.filter(tool => !holds(tool, 'agent')) : [];
   const hasLinked = [...matched.values()].some(row => !!row.line);
-  const canOffer = detail.offered && !detail.problem && !noLongerOffered(entry, plugin) && !waitsToMove(entry, plugin.name) && !onlyInstructionsNow(entry, plugin);
-  const itemCols = kindItemTools.length && (hasLinked || canOffer) ? kindItemTools : [], cols = [...switchable, ...itemCols];
+  const canOffer = detail.offered && detail.offeredItems !== undefined && !detail.problem && !plugin.gone && !noLongerOffered(entry, plugin) && !waitsToMove(entry, plugin.name) && !onlyInstructionsNow(entry, plugin);
+  const showItemCols = kindItemTools.length > 0 && (hasLinked || canOffer);
+  const itemCols = showItemCols ? kindItemTools : [];
+  const itemSlots: (HarnessId | null)[] = showItemCols ? allItemTools.map(tool => (holds(tool, kind) ? tool : null)) : [];
+  const cols: (HarnessId | null)[] = [...switchable, ...itemSlots];
   const why = (tool: HarnessId, skill: string) => cantSwitchSkill(view, entry, plugin.name, tool, skill);
   const skillNames = parts.map(part => part.name);
   const sharedReason = (tool: HarnessId) => {
@@ -526,7 +537,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
     panel: part => { const file = matched.get(part)?.file; return open && file && open.mark === file ? open.panel : null; },
     end: cols.length ? (part, toggleId) => h('span.skill-switches', {},
       ...switchable.map(tool => skillSwitch(view, entry, plugin, tool, part.name, marketIndex)),
-      ...itemCols.map(tool => unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer))) : undefined,
+      ...itemSlots.map(tool => (tool ? unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer) : h('span.skill-switch-spacer', { 'aria-hidden': 'true' })))) : undefined,
     note: part => {
       const row = matched.get(part);
       const nativeNote = switchable.length ? [...new Set(switchable.map(tool => why(tool, part.name)).filter((reason): reason is string => !!reason && !columnWide.has(reason)))].join(' ') : '';

@@ -627,10 +627,10 @@ function legend(view: PluginsView, entry: MarketplaceView, selecting = false) {
 }
 
 /** The way back from the last run, as a button labelled by undoLabel. */
-function undoButton(): HTMLElement | null {
+function undoButton(alwaysName = false): HTMLElement | null {
   if (!canUndo()) return null;
   const back = undoOps();
-  const undo = button({ variant: 'outline', size: 'small', label: undoLabel(), id: 'plugins-undo', disabled: acting(), onclick: undoLast });
+  const undo = button({ variant: 'outline', size: 'small', label: undoLabel(undefined, alwaysName), id: 'plugins-undo', disabled: acting(), onclick: undoLast });
   const last = market.lastRun;
   const updated = !last?.undo && !!last?.done.some(entry => entry.action === 'update' && entry.report.changed);
   // A switch's Undo (and "Undo the rest" after a failed reinstall) names its plugin (and marketplace when shared) so its tooltip says what comes back.
@@ -655,7 +655,15 @@ export function pluginsResult(): HTMLElement[] {
   // or a band result (profile switches and held-plugin recovery from the status-bar menu). One with an action of the Plugins page's
   // own (Add back, Undo suggestion) is its own line here (runLine).
   const told = app.outcome;
-  if (told && overRun(told) && (!told.act || !!told.rows?.length || !!told.band)) return listResult();
+  if (told && overRun(told) && (!told.act || !!told.rows?.length || !!told.band)) {
+    const items = listResult();
+    if (told.refused && canUndo(here)) {
+      const undo = undoButton(true);
+      const actions = items[0]?.querySelector?.('.band-actions');
+      if (undo && actions) actions.append(undo);
+    }
+    return items;
+  }
   const problem = market.problem;
   const { last, lines, elsewhere, advice, shown } = runDisplay(here);
   const of = last ?? app.outcome, whole = of !== undefined && app.shownWhole === of, hasAdvice = advice.items.length > 0;

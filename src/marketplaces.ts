@@ -6,6 +6,8 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { inside, installedContents, marketplacePage, pluginDetail, pluginFiles, projectOfferedItems, readmeIn, sourceLabel, type PluginFiles } from './catalogdetail.ts';
 import { cannotHold } from './mcp.ts';
+import { readShape } from './skillfiles.ts';
+import { skillCannotLoad } from './skills.ts';
 import { searchPath } from './platform.ts';
 import { failedFor, reverse, runPlan, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
 import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, newEntry, owedTo, readPluginRecord, savePluginRecord, withEntry, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
@@ -502,7 +504,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * each tool's installed copy, which may be another version. `local` (the list's background read) reads only what is on
    * disk: a plugin whose files would have to be fetched first is not read (null), as if never asked.
    */
-  async function detail(source: string, plugin: string, local = false): Promise<PluginDetail | null> {
+  async function readDetail(source: string, plugin: string, local = false, includeOffered = true): Promise<PluginDetail | null> {
     const ctx = await context();
     const { catalog } = await catalogFor(ctx, source, { counts: false, local });
     const item = catalog?.plugins.find(entry => entry.name === plugin);
@@ -513,23 +515,43 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     }
     if (!catalog?.root || !item) return null;
     if (local && item.remote && !(await access(engine.remoteCopyFolder(ctx, item.remote)).then(() => true, () => false))) return null;
-    const [offered, installed] = await Promise.all([offeredDetail(ctx, catalog.root, item), installedCopies(ctx, catalog, source, item)]);
+    const [offered, installed] = await Promise.all([offeredDetail(ctx, catalog.root, item, includeOffered), installedCopies(ctx, catalog, source, item)]);
     if (offered) return { ...offered, installed };
     // Files the marketplace can't give (an npm or pip package) may still be read from a tool that installed it.
     return Object.keys(installed).length ? { ...empty, installed } : null;
   }
 
+  /** Page detail request, including read-only offeredItems projection for unified part switches. */
+  const detail = (source: string, plugin: string, local = false) => readDetail(source, plugin, local, true);
+
+  /** Isolates offeredItems projection (pluginFiles -> pluginItems -> projectOfferedItems) so a deep read failure never discards preview/README/installed copies. */
+  async function readOfferedItems(folder: string, entry: Record<string, unknown>, root: string, name: string) {
+    try {
+      const files = await pluginFiles(folder, entry, root);
+      const parsed = await parseItems({ files, commitAt: '' }, name);
+      if (!parsed.parsed) return undefined;
+      return await projectOfferedItems(files, parsed.parsed, {
+        mcp: cannotHold,
+        skill: async (skillName, dir, tools) => {
+          const shape = await readShape(dir);
+          const cant: Partial<Record<HarnessId, string>> = {};
+          for (const tool of tools) { const why = skillCannotLoad(tool, skillName, shape); if (why) cant[tool] = why; }
+          return cant;
+        },
+      });
+    } catch { return undefined; }
+  }
+
   /** What the marketplace offers of one plugin: from its own folder, or read from the repository it is kept in. */
-  async function offeredDetail(ctx: engine.PluginContext, root: string, item: CatalogPlugin): Promise<PluginDetail | null> {
+  async function offeredDetail(ctx: engine.PluginContext, root: string, item: CatalogPlugin, includeOffered = false): Promise<PluginDetail | null> {
     const where = await locate(ctx, root, item);
     // Nowhere to read it from: no detail at all. A repository that couldn't be read: an empty detail saying why.
     if ('problem' in where) return where.nowhere ? null : { ...empty, problem: where.problem };
-    const [shown, files] = await Promise.all([
+    const [shown, offeredItems] = await Promise.all([
       pluginDetail(where.folder, where.entry, where.root, !!item.folder && !!item.isMarketplaceRoot),
-      pluginFiles(where.folder, where.entry, where.root),
+      includeOffered ? readOfferedItems(where.folder, where.entry, where.root, item.name) : undefined,
     ]);
-    const parsed = await parseItems({ files, commitAt: '' }, item.name);
-    return { ...shown, ...(parsed.parsed ? { offeredItems: projectOfferedItems(files, parsed.parsed, cannotHold) } : {}) };
+    return offeredItems ? { ...shown, offeredItems } : shown;
   }
 
   /** The marketplace's own README, from the copy already read. */
@@ -691,7 +713,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
         if (entry.items?.[plugin.name]?.due && itemsTool) ops.push({ source: entry.source, marketName: entry.name, plugin: plugin.name, tool: itemsTool, action: 'update-items' });
         const copied = shown.tools.some(tool => { const state = entry.states[plugin.name]?.[tool]; return state?.state === 'installed' && !state.live && !state.directory; });
         if (!copied) continue;
-        const files = await detail(entry.source, plugin.name).catch(() => null);
+        const files = await readDetail(entry.source, plugin.name, false, false).catch(() => null);
         const offered = versionToCompare(plugin, files);
         const op = (tool: HarnessId) => ({ source: entry.source, marketName: entry.name, plugin: plugin.name, tool, action: 'update' as const, ...(offered || plugin.version ? { offered: offered ?? plugin.version } : {}) });
         // A copy the record keeps off (row 9) stays as it is until it is turned on again.

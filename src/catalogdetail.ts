@@ -511,29 +511,42 @@ export async function pluginFiles(folder: string, entry: Record<string, unknown>
 }
 
 /**
- * Projects the placement reader's (atlink.ts pluginItems) per-part identity, readability and per-tool MCP transport limits
- * onto read-only offered-detail metadata, using the exact source paths `filePartsOf` and `mcpPartsOf` key by.
+ * Projects the placement reader's (atlink.ts pluginItems) per-part identity, readability and per-tool skill/MCP load limits
+ * onto read-only offered-detail metadata, matching real files explicitly (never by array order) and using the exact source
+ * paths `filePartsOf` and `mcpPartsOf` key by.
  */
-export function projectOfferedItems(
+export async function projectOfferedItems(
   files: PluginFiles,
   read: Record<'skill' | 'agent' | 'mcp', { items: readonly { folder: string; folderName: string; key: string; name?: string; files: string[]; unreadable?: string; leftOut?: true; content?: unknown }[] }>,
-  cannot?: (tool: HarnessId, server: NeutralServer) => string | undefined,
-): OfferedPart[] {
+  cannot: {
+    mcp?: (tool: HarnessId, server: NeutralServer) => string | undefined;
+    skill?: (name: string, directory: string, tools: readonly HarnessId[]) => Promise<Partial<Record<HarnessId, string>>>;
+  } = {},
+): Promise<OfferedPart[]> {
   const out: OfferedPart[] = [];
   const reason = (item: { unreadable?: string; leftOut?: true }) => (item.unreadable ? { unreadable: item.unreadable, ...(item.leftOut ? { leftOut: true as const } : {}) } : {});
-  for (const item of read.skill.items.slice(files.unread.skills.filter(name => name !== '*').length)) {
-    out.push({ kind: 'skill', path: item.folder || '.', key: item.key, name: item.name ?? item.folderName, ...reason(item) });
+  const skillFolders = new Set(files.skills.map(dir => displayPath(relative(files.folder, dir))));
+  const skillItemTools = harnessIds.filter(tool => !takesPlugins(tool) && holds(tool, 'skill'));
+  for (const item of read.skill.items) {
+    if (!item.files.length || !skillFolders.has(item.folder)) continue;
+    const name = item.name ?? item.folderName;
+    const dir = (item.content as { directory?: string } | undefined)?.directory ?? join(files.folder, item.folder);
+    const cant = !item.unreadable && cannot.skill ? await cannot.skill(name, dir, skillItemTools) : {};
+    out.push({ kind: 'skill', path: item.folder || '.', key: item.key, name, ...reason(item), ...(Object.keys(cant).length ? { cannot: cant } : {}) });
   }
-  for (const item of read.agent.items.slice(files.unread.agents.filter(name => name !== '*').length)) {
+  const agentPaths = new Set(files.agents.map(agent => agent.path));
+  for (const item of read.agent.items) {
     if (!item.files.length) continue;
-    out.push({ kind: 'agent', path: item.folder ? `${item.folder}/${item.files[0]}` : item.files[0]!, key: item.key, name: item.name ?? item.key, ...reason(item) });
+    const path = item.folder ? `${item.folder}/${item.files[0]}` : item.files[0]!;
+    if (!agentPaths.has(path)) continue;
+    out.push({ kind: 'agent', path, key: item.key, name: item.name ?? item.key, ...reason(item) });
   }
   const mcpItemTools = harnessIds.filter(tool => !takesPlugins(tool) && holds(tool, 'mcp'));
   for (const item of read.mcp.items) {
     const serverName = item.name ?? item.key;
     const cant: Partial<Record<HarnessId, string>> = {};
-    if (!item.unreadable && cannot && item.content) {
-      for (const tool of mcpItemTools) { const why = cannot(tool, item.content as NeutralServer); if (why) cant[tool] = why; }
+    if (!item.unreadable && cannot.mcp && item.content) {
+      for (const tool of mcpItemTools) { const why = cannot.mcp(tool, item.content as NeutralServer); if (why) cant[tool] = why; }
     }
     out.push({ kind: 'mcp', path: `mcp/${serverName}`, key: item.key, name: serverName, ...reason(item), ...(Object.keys(cant).length ? { cannot: cant } : {}) });
   }

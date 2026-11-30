@@ -11795,7 +11795,9 @@ esac
   await a.click('#nav-plugins');
   if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-issue-tracker');
   for (let tries = 0; tries < 50 && !(await a.exists('#pitem-0-issue-tracker-pi-cli-skill-triage')); tries++) await wait(100);
-  check('its page lists its items for Pi inline', await a.exists('#pitem-0-issue-tracker-pi-cli-skill-triage') && await a.exists('#pitem-0-issue-tracker-pi-cli-mcp-issues') && !(await a.exists('.plugin-items-section')), await a.text('.plugin-page'));
+  same('its page lists its linked items for Pi inline and on',
+    await a.run(`[document.querySelector('#pitem-0-issue-tracker-pi-cli-skill-triage')?.getAttribute('aria-checked'), document.querySelector('#pitem-0-issue-tracker-pi-cli-mcp-issues')?.getAttribute('aria-checked'), !!document.querySelector('.plugin-parts [data-key="skill:triage"] .plugin-part-link'), !!document.querySelector('.plugin-parts [data-key="mcp:issues"] .plugin-part-link'), !!document.querySelector('.plugin-items-section')]`),
+    ['true', 'true', true, true, false]);
   // Changed in Pi, triage is let go: the person's own from then on, said once on Skills; an update of the plugin's issues still follows.
   writeFileSync(join(home, '.pi/agent/skills/triage/SKILL.md'), `${readFileSync(join(home, '.pi/agent/skills/triage/SKILL.md'), 'utf8')}\nMine.\n`);
   await a.click('#header-refresh');
@@ -29140,15 +29142,15 @@ async function pluginPageSaysLessFlow() {
 
   // 3. Standing words are gone; Claude Code's whole-plugin rule is on Skills (2) (?).
   const pageText = await a.text('.plugin-page') ?? '';
-  same('standing headings and tutorials are gone from the plugin page',
+  same('standing headings and tutorials are gone from the plugin page, and alpha and beta each appear once linked and on',
     [await a.run(`[...document.querySelectorAll('.plugin-page h3')].some(h => h.textContent === 'What it holds')`),
       await a.exists('.plugin-parts-about'),
       pageText.includes('are items of Central Knot’s that follow the plugin'),
       pageText.includes('Turn a skill off, or back on,'),
       pageText.includes('Claude Code has no switch for a single skill of a plugin'),
       await a.exists('.plugin-items-section'),
-      await a.exists('.plugin-parts [data-key="skill:alpha"]')],
-    [false, false, false, false, false, false, true]);
+      await a.run(`['alpha', 'beta'].map(k => [document.querySelectorAll(\`[data-key="skill:\${k}"]\`).length, !!document.querySelector(\`.plugin-parts [data-key="skill:\${k}"] .plugin-part-link\`), document.querySelector(\`#pitem-0-plain-kit-pi-cli-skill-\${k}\`)?.getAttribute('aria-checked'), document.querySelector(\`#pitem-0-plain-kit-opencode-cli-skill-\${k}\`)?.getAttribute('aria-checked')])`)],
+    [false, false, false, false, false, false, [[1, true, 'true', 'true'], [1, true, 'true', 'true']]]);
   same('Skills (2) has Claude Code’s whole-plugin rule on its infoMark card',
     [await a.run(`[...document.querySelectorAll('.plugin-group h4')].some(h => h.textContent === 'Skills (2)')`),
       await openCard('plugin-skills-info')],
@@ -29362,7 +29364,7 @@ async function pluginItemSwitchesFlow() {
   const done = async () => { for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const until = async fn => { for (let tries = 0; tries < 100 && !(await fn()); tries++) await wait(100); };
   const sw = (plugin, tool, kind, key) => `#pitem-0-${plugin}-${tool}-${kind}-${key}`;
-  const switches = plugin => a.run(`[...document.querySelectorAll('.plugin-parts [id^="pitem-0-${plugin}-"]')].map(e => e.id.replace('pitem-0-${plugin}-', '') + ' ' + e.getAttribute('aria-checked'))`);
+  const switches = plugin => a.run(`[...document.querySelectorAll('.plugin-page [id^="pitem-0-${plugin}-"]')].map(e => e.id.replace('pitem-0-${plugin}-', '') + ' ' + e.getAttribute('aria-checked'))`);
   const cell = (kind, key, tool) => a.run(`(() => { const place = document.querySelector('[data-key="${kind}:${key}"] .skill-switches > .skill-switch[data-tool-label=${JSON.stringify(tool)}]');
     return place ? [place.textContent, place.title || place.querySelector('.switch, button')?.title || ''] : null; })()`);
   const words = (kind, key) => a.run(`document.querySelector('[data-key="${kind}:${key}"] :is(.plugin-part-note, .plugin-outcome-what)')?.textContent ?? ''`);
@@ -29539,8 +29541,8 @@ async function pluginItemSwitchesFlow() {
   rmSync(join(market, 'plugins/trio/.mcp.json'));
   await refresh();
   same('a line the plugin no longer has falls back to Its items with its words and no switch',
-    [await a.exists('.plugin-items-section [data-key="mcp:relay"]'), await words('mcp', 'relay'), (await switches('trio')).filter(each => each.includes('relay'))],
-    [true, 'No longer in the plugin: Update turns it off', []]);
+    [await a.exists('.plugin-items-section [data-key="mcp:relay"]'), await words('mcp', 'relay'), await a.exists('.plugin-items-section [data-key="mcp:relay"] :is(.switch, [id^="pitem-"])'), (await switches('trio')).filter(each => each.includes('relay'))],
+    [true, 'No longer in the plugin: Update turns it off', false, []]);
   // pair: Pi's own mine is kept, so mine has Use the plugin's in Pi's place on its row; Agents omits Antigravity's column with one group-level note.
   await openPage('pair');
   await a.click('#pbox-0-pair-pi-cli');

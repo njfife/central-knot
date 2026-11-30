@@ -340,7 +340,7 @@ export function readersNow(row: LibraryRow | undefined, tool: string, readers: r
     say(none, 'doesn’t have it now', 'don’t have it now')].filter(Boolean).join(' ');
 }
 
-/** What a tool's own switch for an On item does (`out`: kept out there now), as its tooltip says: in the opened row (matrix.ts) and on a plugin's page under Its items (pluginpage.ts itemSwitch). */
+/** What a tool's own switch for an On item does (`out`: kept out there now), as its tooltip says: in the opened row (matrix.ts) and on a plugin's page (pluginpage.ts itemSwitch). */
 export const inHarnessDoes = (where: string, out: boolean, copy: string) =>
   (out ? `Click to put it in ${where} again, its ${copy} as it was.` : `Click to keep it out of ${where}: its copy there goes, and Central Knot keeps it.`);
 

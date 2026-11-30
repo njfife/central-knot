@@ -46,6 +46,7 @@ import { managedTools } from './presence.ts';
 import { NOTHING_CHANGED } from './words.ts';
 import type { HarnessId, HistoryDays, HomeMode, PlanTarget, Skill, Snapshot, SyncGate, WriteAccess } from './types.ts';
 import type { KeptReads } from './librarypass.ts';
+import type { PluginEntry } from './pluginrecord.ts';
 import type { ToolWays } from './reload.ts';
 
 /**
@@ -95,6 +96,8 @@ export interface ShareContext {
   reads?: Map<string, Promise<unknown>>;
   /** Each kind's read its pass of the whole home left standing, for the view made right after, whose look takes it (librarypass.ts KeptReads, lookFor): main.ts pass and syncAndView only. */
   kept?: KeptReads;
+  /** In-flight plugin entry not yet saved to plugins.json (pluginlibrary.ts onlyRun), so pluginHolds holds plugin-native tools identically to when it is on disk. */
+  extraPlugin?: PluginEntry;
   /** The app's log (main.ts log): where recovery leaves a copy it would otherwise remove, it says so there (skillfiles.ts recoverFolders). */
   log?: (line: string) => void;
   /** Test seam: throws at a named step, standing in for a crash. */

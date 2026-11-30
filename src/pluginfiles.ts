@@ -150,7 +150,7 @@ export function partIds(prefix: string) {
  * a text that differs from the marketplace's in the warning tone. A closed row says which tools' copies differ. A description stays at two lines, since the file holds it whole.
  * `idFor` gives each part its element id; `offeredRead` says the marketplace's own copy was read (see differsNote);
  * `state` supplies open/toggle callbacks and an optional info-card id prefix (`infoPrefix`, defaulting to `'plugin'`);
- * `extras` adds the skills' switches (see skillColumns).
+ * `extras` adds the group's inline switches, Library actions and state notes (see groupColumns).
  */
 export function fileGroup(
   idFor: (key: string) => string,
@@ -184,6 +184,7 @@ export function fileGroup(
       const meta = note || actions.length
         ? h('div.plugin-part-meta', {},
           note ? h('span.plugin-part-note', {}, ...inlineMarkdown(note, openLink)) : null,
+          note && actions.length ? h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·') : null,
           actions.length ? h('span.plugin-part-actions', {}, actions) : null)
         : null;
       return h(

@@ -16,7 +16,7 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
 });
 
 const { setRenderer, state } = await import('../src/app.ts');
-const { activeSelect, catalogInstallState, installCatalogPlugin, loadPlugins, market, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { activeSelect, catalogInstallState, closeRun, installCatalogPlugin, loadPlugins, market, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
 const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
 const { catalogDocs } = await import('../src/searchdocs.ts');
@@ -962,6 +962,142 @@ test('Single-item turnPlugin sends exact 6th IPC arg, shows item-specific waitin
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.deepEqual(undoCalls[0], ['/markets/team', 'release-kit', null, [backOp], '/tmp/h']);
     assert.ok(findById(renderedRoot!, 'pfile-0-skills-triage')!.focused > 0, 'Undo falls back to file toggle when switch is absent');
+  } finally {
+    setRenderer(() => {});
+    renderedRoot = null;
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    delete api.plugins;
+    delete api.look;
+    delete api.refresh;
+  }
+});
+
+test('Single-item Undo preserves deliberate user focus movement, refused 2nd click (isolated or stale linked-row) preserves 1st click’s Undo, and retrying a failed sibling drops stale failure from announcement', async () => {
+  const { tell } = await import('../src/app.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'release-kit', description: 'Release kit.' }],
+    states: { 'release-kit': {} },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, {});
+  const fullView = { ...view, marketplaces: [entry] };
+  putPageData(market.read, fullView);
+  market.nav.source = '/markets/team';
+  market.nav.plugin = 'release-kit';
+
+  const btn = (id: string) => { const el = makeElement('button'); el.attrs.id = id; return el; };
+  const triageSw = btn('pitem-0-release-kit-pi-cli-skill-triage');
+  const triageToggle = btn('pfile-0-skills-triage');
+  const siblingToggle = btn('pfile-0-skills-changelog');
+  const undoEl = btn('plugins-undo');
+  const draw = () => {
+    const host = makeElement('div');
+    host.children.push(triageSw, triageToggle, siblingToggle, undoEl);
+    renderedRoot = host;
+  };
+  setRenderer(draw);
+  draw();
+
+  const triageBack: PluginOp = { source: '/markets/team', marketName: 'team', plugin: 'release-kit', tool: 'pi-cli', action: 'items-back', items: [{ kind: 'skill', key: 'triage', on: false, except: ['opencode-cli'] }], alone: true };
+  const changelogBack: PluginOp = { source: '/markets/team', marketName: 'team', plugin: 'release-kit', tool: 'pi-cli', action: 'items-back', items: [{ kind: 'skill', key: 'changelog', on: false, except: ['opencode-cli'] }], alone: true };
+  let failChangelog = true;
+  let changelogStop = false;
+  let releaseUndo!: () => void;
+  let undoGate: Promise<void> | undefined;
+  const undoCalls: unknown[][] = [];
+
+  api.turnPlugin = async (...args: unknown[]): Promise<PluginTurnResult> => {
+    const only = args[5] as { kind: string; key: string } | undefined;
+    if (only?.key === 'triage') {
+      return {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'release-kit', tool: 'pi-cli', action: 'install-items', report: okReport('pi-cli', 'installed', true) }],
+        before: null,
+        back: [triageBack],
+      };
+    }
+    if (only?.key === 'changelog') {
+      if (changelogStop) return { stopped: 'changelog changed since the page was read.', done: [] };
+      if (failChangelog) {
+        return {
+          done: [{ source: '/markets/team', marketName: 'team', plugin: 'release-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', message: 'changelog: Pi has its own copy.', runs: [], changed: false } }],
+          before: makeEntry('release-kit', true, ['claude-cli', 'opencode-cli']),
+          back: [],
+        };
+      }
+      return {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'release-kit', tool: 'pi-cli', action: 'install-items', report: okReport('pi-cli', 'installed', true) }],
+        before: makeEntry('release-kit', true, ['claude-cli', 'opencode-cli']),
+        back: [changelogBack],
+      };
+    }
+    return { done: [], before: null, back: [] };
+  };
+  api.undoPluginTurn = async (...args: unknown[]) => {
+    undoCalls.push(args);
+    if (undoGate) await undoGate;
+    return { done: [{ source: '/markets/team', marketName: 'team', plugin: 'release-kit', tool: 'pi-cli', action: 'items-back', report: okReport('pi-cli', 'uninstalled', true) }] };
+  };
+  api.plugins = async () => fullView;
+  api.look = async () => state.home;
+  api.refresh = async () => state.home;
+
+  try {
+    // 1. Refused 2nd isolated click (held with back: []) preserves 1st click's Undo.
+    turnPlugin(entry, 'release-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'triage', name: 'triage', switchId: 'pitem-0-release-kit-pi-cli-skill-triage', fallbackId: 'pfile-0-skills-triage' });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(canUndo(), true);
+
+    turnPlugin(entry, 'release-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'changelog', name: 'changelog', switchId: 'pitem-0-release-kit-pi-cli-skill-changelog', fallbackId: 'pfile-0-skills-changelog' });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(canUndo(), true, 'held 2nd click preserves 1st click’s Undo');
+    assert.equal(undoLabel(), 'Undo triage in Pi', 'Undo label names surviving 1st item');
+    assert.ok(findById(pluginsResult()[0] as unknown as FakeNode, 'plugins-undo'), '#plugins-undo stays rendered after held 2nd click');
+
+    // Also when 2nd isolated click stops with no change and no reversal.
+    changelogStop = true;
+    turnPlugin(entry, 'release-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'changelog', name: 'changelog', switchId: 'pitem-0-release-kit-pi-cli-skill-changelog', fallbackId: 'pfile-0-skills-changelog' });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(canUndo(), true, 'stopped 2nd click preserves 1st click’s Undo');
+    assert.equal(undoLabel(), 'Undo triage in Pi');
+    changelogStop = false;
+
+    // 2. Retrying failed changelog cleanly in the same run must NOT announce "not in Pi".
+    failChangelog = false;
+    turnPlugin(entry, 'release-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'changelog', name: 'changelog', switchId: 'pitem-0-release-kit-pi-cli-skill-changelog', fallbackId: 'pfile-0-skills-changelog' });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.doesNotMatch(state.said.text, /not in Pi/, 'retrying failed sibling clears stale failure from announcement');
+    assert.match(state.said.text, /put changelog in Pi/);
+
+    // 3. Fresh placement followed by a stale linked-row refusal preserves surviving #plugins-undo.
+    closeRun();
+    turnPlugin(entry, 'release-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'triage', name: 'triage', switchId: 'pitem-0-release-kit-pi-cli-skill-triage', fallbackId: 'pfile-0-skills-triage' });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(canUndo(), true);
+    tell({ page: 'plugins', item: 'polish', warn: true, band: true, refused: true, text: 'polish changed since the page was read. Nothing was changed.' });
+    assert.equal(canUndo(), true, 'stale linked-row refusal does not wipe surviving placement Undo');
+    const afterStale = pluginsResult();
+    assert.match(textOf(afterStale[0] as unknown as FakeNode), /polish changed since the page was read/);
+    const staleUndo = findById(afterStale[0] as unknown as FakeNode, 'plugins-undo');
+    assert.ok(staleUndo, '#plugins-undo stays rendered on stale linked-row refusal');
+    assert.equal(textOf(staleUndo), 'Undo triage in Pi');
+
+    // 4. Moving focus to a sibling's file toggle while Undo is pending preserves that focus across final redraw.
+    undoEl.focus();
+    undoGate = new Promise<void>(resolve => { releaseUndo = resolve; });
+    const triageSwBefore = triageSw.focused;
+    const triageToggleBefore = triageToggle.focused;
+    undoLast();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    siblingToggle.focus();
+    releaseUndo();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(undoCalls.length, 1);
+    assert.equal(document.activeElement, siblingToggle as unknown as Element, 'deliberate focus moved while Undo is pending is preserved');
+    assert.equal(triageSw.focused, triageSwBefore, 'Undo did not steal focus back to Off switch');
+    assert.equal(triageToggle.focused, triageToggleBefore, 'Undo did not steal focus back to fallback toggle');
   } finally {
     setRenderer(() => {});
     renderedRoot = null;

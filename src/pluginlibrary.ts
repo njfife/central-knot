@@ -159,26 +159,28 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const one = (each: SourceRead<unknown>, key: string) => ({ ...each, whole: false, names: new Map([...each.names].filter(([name]) => name === key)), take: new Set([key]) });
   const reads = taken ? read.filter(each => each.kind === taken.kind).map(each => one(each, taken.key)) : read.map(each => (bringsBack ? { ...each, bringBack: new Set(each.names.keys()) } : each));
   const results: Passed[] = [], passed = (kind: ItemKind, result: PassResult) => { results.push({ kind, result }); return !result.stopped; };
+  // Put only runs before plugins.json records `entry`, so pass it in-flight for pluginHolds to hold plugin-native tools identically.
+  const ctx: ShareContext = only ? { ...context, extraPlugin: entry, kept: undefined } : context;
   /**
    * The clicks on one kind's items linked to the plugin (`keys`: those alone, written in `writeIn` alone: Put only's), after its read,
    * so they reach what it made or linked again.
    */
   const clickIn = async (kind: SourceKind, keys?: ReadonlySet<string>, writeIn?: HarnessId) => {
     // A tool let in stays out of each item it has a copy of its own of (Central Knot never applied it there): never written over.
-    const disk = 'into' in ask && ask.letIn ? (await lookFor(kind.kind, context, tools)).look.disk.byKey : undefined;
+    const disk = 'into' in ask && ask.letIn ? (await lookFor(kind.kind, ctx, tools)).look.disk.byKey : undefined;
     const own = (item: LibraryItem) => (tool: HarnessId) => ownCopy(disk, item.key, tool, item);
-    const linked = (await linkedItems(context, entry.id)).filter(each => each.kind === kind.kind.kind && (!keys || keys.has(each.item.key)));
-    return !linked.length || passed(kind.kind.kind, await kind.apply(context, tools, linked.map(({ item }) => clickOn(ask, item, own(item), entry.id)), { only: new Set(), writeIn }));
+    const linked = (await linkedItems(ctx, entry.id)).filter(each => each.kind === kind.kind.kind && (!keys || keys.has(each.item.key)));
+    return !linked.length || passed(kind.kind.kind, await kind.apply(ctx, tools, linked.map(({ item }) => clickOn(ask, item, own(item), entry.id)), { only: new Set(), writeIn }));
   };
   // Put only (onlyRun) stops before it changes anything where its tool has a copy of its own of the item: it never lands there.
-  const blocked = !!only && 'into' in ask && await ownThere(context, tools, only, ask.into[0]!);
-  if (only && !blocked) await onlyRun(context, tools, read, only, 'into' in ask ? ask.into[0]! : undefined, passed, clickIn);
+  const blocked = !!only && 'into' in ask && await ownThere(ctx, tools, only, ask.into[0]!);
+  if (only && !blocked) await onlyRun(ctx, tools, read, only, 'into' in ask ? ask.into[0]! : undefined, passed, clickIn);
   else if (!only) for (const kind of sourceKinds()) {
     const read = reads.find(each => each.kind === kind.kind.kind);
-    if (read && !passed(kind.kind.kind, await kind.apply(context, tools, [], { source: read }))) break;
+    if (read && !passed(kind.kind.kind, await kind.apply(ctx, tools, [], { source: read }))) break;
     if (!('read' in ask) && !taken && !(await clickIn(kind))) break;
   }
-  const after = await linkedItems(context, entry.id);
+  const after = await linkedItems(ctx, entry.id);
   const sourced = results.flatMap(({ kind, result }) => (result.sourced ?? []).map(said => ({ kind, said }))), made = new Set(sourced.filter(({ said }) => said.answer === 'make').map(({ kind, said }) => `${kind}:${said.name}`));
   const took = new Map(sourced.flatMap(({ kind, said }) => (said.answer === 'take' && said.history ? [[`${kind}:${itemKey(said.name)}`, said.history] as const] : [])));
   const undo = after.flatMap(({ kind, item }): ItemState[] => {
@@ -192,7 +194,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   // his own or another source's by the pass's answer), and an item made now and kept out had a copy of its kind and name there.
   const lines: PluginItemLine[] = [...read.flatMap(each => [...each.names].flatMap(([key, name]) => ('unreadable' in name ? [{ kind: each.kind, key, name: key, state: 'not-brought' as const, why: name.unreadable }] : []))),
     ...sourced.flatMap(({ kind, said }) => (['differs', 'another', 'alike'].includes(said.answer) ? [{ kind, key: said.name, name: said.name, state: 'not-brought' as const, why: { another: ANOTHER, alike: SAME }[said.answer as string] ?? YOURS }] : []))];
-  const looks = await lookAtKinds(context, tools);
+  const looks = await lookAtKinds(ctx, tools);
   const madeOut = (tool: HarnessId) => (item: LibraryItem, kind: ItemKind) => item.except.includes(tool) && made.has(`${kind}:${item.name}`);
   const outs = (tool: HarnessId) => outsIn(tool, lines, after, madeOut(tool), heldByShared(looks, tool));
   const why = (tool: HarnessId) => files.problem ?? `Nothing of ${entry.plugin} is on in ${toolNames[tool]}. ${notInWhy(tool, entry.plugin, outs(tool)).join(' ')}`;

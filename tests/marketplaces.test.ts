@@ -1789,7 +1789,7 @@ test('Unreadable Claude Code settings.json reports ownSettings unknown in detail
   } finally { await box.cleanup(); }
 });
 
-test('detail projects authoritative offeredItems from pluginFiles -> pluginItems for skills (root, renamed, duplicate), agents (agent.md, doc, broken), and MCP (punctuation, relative, SSE)', async () => {
+test('detail projects authoritative offeredItems from pluginFiles -> pluginItems for skills (root, renamed, duplicate), agents (agent.md, doc, broken), and MCP (punctuation, relative, SSE)', async t => {
   const box = await setup({ pi: true });
   const mkt = join(box.base, 'market');
   try {
@@ -1845,5 +1845,74 @@ test('detail projects authoritative offeredItems from pluginFiles -> pluginItems
     assert.match(byPath('mcp', 'mcp/live-sse')?.cannot?.['pi-cli'] ?? '', /SSE/);
     assert.match(byPath('mcp', 'mcp/live-sse')?.cannot?.['opencode-cli'] ?? '', /SSE/);
     assert.match(byPath('mcp', 'mcp/live-sse')?.cannot?.['antigravity-cli'] ?? '', /SSE/);
+
+    // Frontmatter-less SKILL.md projects per-tool cannot for Pi and OpenCode while Antigravity stays loadable.
+    await put(join(mkt, 'plugins/mixed-kit/skills/no-fm/SKILL.md'), '# Plain markdown\nNo YAML frontmatter here.\n');
+    const withNoFm = await box.markets.detail(mkt, 'mixed-kit');
+    const noFm = withNoFm?.offeredItems?.find(item => item.kind === 'skill' && item.path === 'skills/no-fm');
+    assert.ok(noFm, 'frontmatter-less skill is projected in offeredItems');
+    assert.match(noFm.cannot?.['pi-cli'] ?? '', /YAML frontmatter/);
+    assert.match(noFm.cannot?.['opencode-cli'] ?? '', /YAML frontmatter/);
+    assert.equal(noFm.cannot?.['antigravity-cli'], undefined, 'Antigravity stays eligible for frontmatter-less skill');
+
+    // Unreadable deeper file inside a skill folder isolates offeredItems projection failure without discarding readable preview or README.
+    await put(join(mkt, 'plugins/mixed-kit/README.md'), '# Mixed kit README\n');
+    const locked = join(mkt, 'plugins/mixed-kit/skills/folder-key/sub/locked.txt');
+    await put(locked, 'cannot read\n');
+    await chmod(locked, 0o000);
+    try {
+      const isolated = await box.markets.detail(mkt, 'mixed-kit');
+      assert.ok(isolated, 'detail still returns readable preview when offeredItems projection fails');
+      assert.equal(isolated.offered, true);
+      assert.equal(isolated.offeredItems, undefined, 'failed projection omits offeredItems cleanly');
+      assert.equal(isolated.skills.some(s => s.path === 'skills/folder-key'), true, 'readable skill preview survives');
+      assert.match(isolated.readme ?? '', /Mixed kit README/, 'README survives');
+
+      // pendingUpdates and native update copy comparison do not run offeredItems projection (and never hash deep skill files).
+      await put(join(mkt, 'plugins/mixed-kit/skills/folder-key/sub/deep.txt'), 'deep payload\n');
+      let hashedDeep = 0;
+      const origStream = fs.createReadStream;
+      t.mock.method(fs, 'createReadStream', ((...args: Parameters<typeof origStream>) => {
+        if (String(args[0]).endsWith('deep.txt')) hashedDeep++;
+        return origStream(...args);
+      }) as typeof origStream);
+      syncBuiltinESMExports();
+      let differsSaw: boolean | undefined;
+      const updBox = await setup({
+        pi: true,
+        engine: {
+          update: async (_ctx, _cat, _plugin, tool, differs) => {
+            differsSaw = await differs?.();
+            return { tool, outcome: 'updated', message: 'Updated.', runs: [], changed: true };
+          },
+        },
+      });
+      try {
+        await updBox.markets.add(mkt);
+        const claudeCache = join(updBox.home, '.claude/plugins/cache/team/mixed-kit/1.0.0');
+        await put(join(claudeCache, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'mixed-kit', version: '1.0.0' }));
+        await put(join(claudeCache, 'skills/folder-key/SKILL.md'), '---\nname: Fancy Title\ndescription: Older copy.\n---\nOld.\n');
+        await put(join(updBox.home, '.claude/plugins/installed_plugins.json'), JSON.stringify({
+          version: 2,
+          plugins: { 'mixed-kit@team': [{ scope: 'user', installPath: claudeCache, version: '1.0.0' }] },
+        }));
+        const pending = await updBox.markets.pendingUpdates(updBox.home);
+        assert.equal(pending.ops.some(op => op.plugin === 'mixed-kit' && op.tool === 'claude-cli' && op.action === 'update'), true, 'pendingUpdates detects copy diff without offeredItems projection');
+        const updated = await updBox.markets.update(mkt, 'team', 'mixed-kit', ['claude-cli'], updBox.home);
+        assert.deepEqual([updated.reports[0]?.outcome, differsSaw], ['updated', true], 'native update copy comparison runs without offeredItems projection');
+        assert.equal(hashedDeep, 0, 'neither pendingUpdates nor native update hashes deep skill files');
+        // Contrast: page detail() DOES read/hash the skill tree once readable again.
+        await chmod(locked, 0o644);
+        const fullDetail = await updBox.markets.detail(mkt, 'mixed-kit');
+        assert.ok(fullDetail?.offeredItems?.some(item => item.path === 'skills/folder-key'), 'page detail() runs offeredItems projection');
+        assert.equal(hashedDeep > 0, true, 'page detail() hashes deep skill files');
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+        await updBox.cleanup();
+      }
+    } finally {
+      await chmod(locked, 0o644);
+    }
   } finally { await box.cleanup(); }
 });
