@@ -8,7 +8,7 @@ import { reloadAdvice } from '../src/reload.ts';
 import type { Outcome } from '../src/app.ts';
 import { icons } from '../src/icons.ts';
 import { pluginLink } from '../src/sourcelink.ts';
-import type { HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, ToolCopy } from '../src/types.ts';
+import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, ToolCopy } from '../src/types.ts';
 import { resetPageData } from '../src/pagedata.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
@@ -17,7 +17,24 @@ let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; rows:
 let drawnTree: FakeNode | undefined;
 let historyEvents: HistoryEvent[] = [];
 const undoCalls: unknown[][] = [];
+/**
+ * What main was asked to do: each skills pass's changes, each whole plugin turned in a tool (`plugin what tool`), each plugin's skill
+ * switched (`plugin/skill on|off tool`); `held`, while set, keeps a skills pass from ending, so the clicks after it wait their turn.
+ */
+const sentToMain = { skills: [] as Change[][], plugins: [] as string[], held: undefined as Promise<void> | undefined };
 const { dispatch } = installDom({
+  // Each change goes through in Claude Code, as main says it: removed there once kept out, written there otherwise.
+  applySkills: async (changes: Change[]) => {
+    sentToMain.skills.push(changes);
+    await sentToMain.held;
+    const results = changes.map(change => ({ item: change.key, harness: 'claude-cli', outcome: change.except.includes('claude-cli') ? 'removed' : 'written', message: '' }));
+    return { results, writes: results.length, reloads: [] };
+  },
+  turnPlugin: async (_source: string, plugin: string, what: string, tool: string) => { sentToMain.plugins.push(`${plugin} ${what} ${tool}`); return { done: [] }; },
+  setPluginSkill: async (_source: string, _market: string, plugin: string, skill: string, tool: HarnessId, on: boolean) => {
+    sentToMain.plugins.push(`${plugin}/${skill} ${on ? 'on' : 'off'} ${tool}`);
+    return { reports: [{ tool, outcome: on ? 'skill-on' : 'skill-off', changed: true, message: 'Done.', runs: [] }] };
+  },
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
   history: async () => ({ events: historyEvents }),
   // Every entry sent is taken back, as main's undoAdded does when none changed since; History then says each undone.
@@ -41,6 +58,7 @@ const { drawPage, forgetHistoryReads, oweHomeRead, pinnedRows, readHomeOnce, set
 const { runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
+const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
 const { selecting, startSelecting, stopSelecting } = await import('../src/selection.ts');
 const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
@@ -93,6 +111,8 @@ function installFiveToolFixture() {
     except: ['codex-cli'],
     copies: { 'claude-cli': makeCopy('alpha'), 'copilot-cli': makeCopy('alpha'), 'pi-cli': makeCopy('alpha') },
     anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    readBy: { 'claude-cli': ['opencode-cli'] },
     loads: { 'opencode-cli': { folder: 'alpha', name: 'alpha', skillFile: '/home/.claude/skills/alpha/SKILL.md', in: 'claude-cli', switchedOff: false } },
     plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli', 'copilot-cli', 'pi-cli'], ownCopy: [] },
   });
@@ -285,30 +305,280 @@ test('reloadLines folds from exactly 3 shown steps on every page band (including
   }
 });
 
-test('tool tab shows only this tool’s mark on ordinary and plugin rows and keeps global switch labels', () => {
+/** Lets the page's awaits run on to the next call to main. */
+const settled = async () => { for (let round = 0; round < 20; round++) await new Promise(done => setImmediate(done)); };
+/** No click in the page's list and no run open, as a test of clicks starts. */
+const noClicks = () => { drop(() => true); endRun(); };
+/** A switch's or Add's click, as a person makes it. */
+const press = (control: FakeNode | undefined) => { assert.ok(control, 'the control is drawn'); control.onclick!({ stopPropagation() {} }); };
+/** The words drawn in a row's switch place, and that place's switch if it holds one. */
+const switchPlace = (tree: FakeNode, key: string) => {
+  const cell = findAll(findAll(tree, el => el.attrs['data-key'] === key)[0], el => el.className.split(/\s+/).includes('ov-managed'))[0]!;
+  return { words: textOf(cell), title: findAll(cell, el => !!el.attrs.title)[0]?.attrs.title, toggle: findAll(cell, el => el.attrs.role === 'switch')[0] };
+};
+
+test('tool tab shows only this tool’s mark, and each row’s switch, a plugin’s row’s too, is named for this tool alone, with no Every tool head', () => {
   installFiveToolFixture();
   const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const alphaRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-alpha')[0]!;
   const pluginRow = findAll(tabTree, el => el.className.split(/\s+/).includes('ov-plugin-row'))[0]!;
   assert.deepEqual(findAll(alphaRow, el => el.className.split(/\s+/).includes('tool-mark')).map(el => el.dataset.tool), ['claude-cli']);
   assert.deepEqual(findAll(pluginRow, el => el.className.split(/\s+/).includes('tool-mark')).map(el => el.dataset.tool), ['claude-cli']);
-  assert.equal(findById(tabTree, 'switch-skills-alpha')!.attrs['aria-label'], 'alpha: on in 4 of 5 tools. Click to take it out of every tool; Central Knot keeps it.');
+  // OpenCode reads Claude Code's folder (readBy), so keeping alpha out of Claude Code says so before the click.
+  assert.equal(findById(tabTree, 'switch-skills-alpha')!.attrs['aria-label'],
+    'alpha in Claude Code: on. Click to keep it out of Claude Code: its copy there goes, and Central Knot keeps it. OpenCode reads it from there too.');
+  assert.equal(findById(tabTree, 'switch-skills-off-one')!.attrs['aria-label'], 'off-one in Claude Code: off. Click to turn it on in Claude Code only.');
   const pluginSwitch = findAll(pluginRow, el => el.attrs.role === 'switch')[0]!;
-  assert.match(pluginSwitch.attrs['aria-label'] ?? '', /every tool that can switch it/);
+  assert.equal(pluginSwitch.attrs['aria-label'], 'triage: on in Claude Code. Click to turn it off in Claude Code. In Claude Code, which has no switch for one skill of a plugin, it turns off everything kit brings there.');
+  assert.equal(findAll(tabTree, el => el.className.split(/\s+/).includes('ov-tab-head')).length, 0, 'a tool’s tab heads no switch column');
 });
 
-test('tool tab switch column head states Every tool with its info mark and Library omits it', () => {
+test('on OpenCode’s tab a skill it reads from Claude Code’s folder shows Another way in the switch’s place, also once it is on in Claude Code only', () => {
   installFiveToolFixture();
-  const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
-  const head = findAll(tabTree, el => el.className.split(/\s+/).includes('ov-tab-head'))[0];
-  assert.ok(head, 'tool tab renders its switch column head');
-  assert.ok(textOf(head).includes('Every tool'));
-  assert.ok(findById(head, 'tab-switch-info'), 'Every tool carries its (?) info mark');
-  assert.match(textOf(findById(head, 'tab-switch-info-card')), /every tool that can take it/i);
+  const shared = switchPlace(itemsTable('skills', 'opencode-cli') as unknown as FakeNode, 'skills-alpha');
+  assert.deepEqual([shared.words, shared.title, shared.toggle], ['Another way', 'OpenCode reads Claude Code’s skills folder.', undefined]);
+  // Turned on in Claude Code only (rowClicks.onOnly), OpenCode is kept out, yet it still reads Claude Code's copy: its word stands, not a switch.
+  const onlyHere = makeFact('beta', {
+    on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'], copies: { 'claude-cli': makeCopy('beta') },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' }, readsFrom: { 'opencode-cli': 'claude-cli' },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  app.home = makeFiveToolHome([onlyHere], { beta: makeItem('beta', true, ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli']) });
+  const kept = switchPlace(itemsTable('skills', 'opencode-cli') as unknown as FakeNode, 'skills-beta');
+  assert.deepEqual([kept.words, kept.toggle], ['Another way', undefined]);
+});
 
-  openKind('skills');
-  const libTree = libraryTable() as unknown as FakeNode;
-  assert.equal(findAll(libTree, el => el.className.split(/\s+/).includes('ov-tab-head')).length, 0);
+test('a tool that can’t take an item shows Can’t take it in the switch’s place on its own tab, its reason on hover', () => {
+  installFiveToolFixture();
+  const cant = makeFact('gamma', {
+    on: true, copies: { 'claude-cli': makeCopy('gamma') }, cannot: { 'pi-cli': 'Pi can’t store a skill with this name.' },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  app.home = makeFiveToolHome([cant], { gamma: makeItem('gamma', true) });
+  const place = switchPlace(itemsTable('skills', 'pi-cli') as unknown as FakeNode, 'skills-gamma');
+  assert.deepEqual([place.words, place.title, place.toggle], ['Can’t take it', 'Pi can’t store a skill with this name.', undefined]);
+});
+
+test('on Claude Code’s tab a row’s switch changes Claude Code alone: On keeps it out of Claude Code, Off turns it on there only, a plugin’s row turns only Claude Code’s copy', async () => {
+  installFiveToolFixture();
+  noClicks();
+  sentToMain.skills.length = 0; sentToMain.plugins.length = 0;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  drawnTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  press(findById(drawnTree, 'switch-skills-alpha'));
+  await settled();
+  press(findById(drawnTree, 'switch-skills-off-one'));
+  await settled();
+  const others: HarnessId[] = ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  assert.deepEqual(sentToMain.skills, [
+    [{ key: 'alpha', on: true, except: ['codex-cli', 'claude-cli'], seenOn: true }],
+    [{ key: 'off-one', on: true, except: others, seenOn: false }],
+  ]);
+  // The plugin's row: its copy in Claude Code turns (the whole plugin there: Claude Code has no switch for one skill), never Copilot CLI's.
+  press(findAll(findAll(drawnTree, el => el.className.split(/\s+/).includes('ov-plugin-row'))[0], el => el.attrs.role === 'switch')[0]);
+  await settled();
+  assert.deepEqual(sentToMain.plugins, ['kit keep-out claude-cli']);
+  drawnTree = undefined;
+});
+
+test('a run of clicks on Claude Code’s tab is one result naming Claude Code, and keeps saying what OpenCode, which reads Claude Code’s folder, has now', async () => {
+  const { library } = installFiveToolFixture();
+  const before = app.home!;
+  noClicks();
+  sentToMain.skills.length = 0;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  // As main leaves it after each click: alpha kept out of Claude Code, OpenCode given a copy of its own; then off-one on in Claude Code only.
+  const onlyClaude: HarnessId[] = ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const alphaOut = { except: ['codex-cli', 'claude-cli'] as HarnessId[], copies: { 'copilot-cli': makeCopy('alpha'), 'pi-cli': makeCopy('alpha'), 'opencode-cli': makeCopy('alpha') }, anotherWay: {}, readsFrom: {}, readBy: {}, loads: {} };
+  const homeAfter = (offOneOn: boolean) => makeFiveToolHome(before.skills.items.map(fact => (fact.key === 'alpha' ? { ...fact, ...alphaOut }
+    : fact.key === 'off-one' && offOneOn ? { ...fact, on: true, except: onlyClaude, copies: { 'claude-cli': makeCopy('off-one') } } : fact)),
+  { ...library, alpha: makeItem('alpha', true, ['codex-cli', 'claude-cli']), ...(offOneOn ? { 'off-one': makeItem('off-one', true, onlyClaude) } : {}) }, before.pluginItems);
+  const reads = [homeAfter(false), homeAfter(true)];
+  nextRefresh = async () => reads.shift() ?? homeAfter(true);
+  try {
+    drawnTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    press(findById(drawnTree, 'switch-skills-alpha'));
+    press(findById(drawnTree, 'switch-skills-off-one'));
+    await settled();
+    assert.equal(sentToMain.skills.length, 2);
+    assert.equal(app.outcome?.text, '1 skill is off in Claude Code: alpha; 1 skill is on in Claude Code: off-one. alpha: OpenCode has its own copy now.');
+  } finally { nextRefresh = undefined; drawnTree = undefined; }
+});
+
+/** The five-tool home with one row's facts changed (`patch`) and its library item put as `item`: as main reads it after a change. */
+const homeWithRow = (home: HomeView, key: string, patch: Partial<LibraryFacts>, item?: LibraryItem) => makeFiveToolHome(
+  home.skills.items.map(fact => (fact.key === key ? { ...fact, ...patch } : fact)), { ...home.skills.library, ...(item ? { [key]: item } : {}) }, home.pluginItems);
+/** Holds the next skills pass until the returned function lets it end. */
+const holdPass = () => { let release = () => {}; sentToMain.held = new Promise(done => { release = () => { sentToMain.held = undefined; done(); }; }); return release; };
+/** A row's switch on a tool's tab, drawn afresh. */
+const tabSwitchOf = (tool: HarnessId, key: string) => { drawnTree = itemsTable('skills', tool) as unknown as FakeNode; return findById(drawnTree, `switch-skills-${key}`); };
+const OUT_OF_CLAUDE: Partial<LibraryFacts> = { except: ['codex-cli', 'claude-cli'], copies: { 'copilot-cli': makeCopy('alpha'), 'pi-cli': makeCopy('alpha') }, anotherWay: {}, readsFrom: {}, loads: {},
+  plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['copilot-cli', 'pi-cli'], ownCopy: [] } };
+
+test('a tool’s switch waiting its turn is refused once the row is not as it was clicked: the item turned Off, or this tool’s copy edited', async () => {
+  installFiveToolFixture();
+  noClicks();
+  sentToMain.skills.length = 0;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  try {
+    // Kept out of Claude Code, its switch there clicked to put it back, waiting behind off-one's; meanwhile it is turned Off everywhere.
+    const keptOut = homeWithRow(app.home!, 'alpha', OUT_OF_CLAUDE, makeItem('alpha', true, ['codex-cli', 'claude-cli']));
+    app.home = keptOut;
+    let release = holdPass();
+    press(tabSwitchOf('claude-cli', 'off-one'));
+    press(tabSwitchOf('claude-cli', 'alpha'));
+    nextRefresh = async () => homeWithRow(keptOut, 'alpha', { on: false, except: [] }, makeItem('alpha', false));
+    release();
+    await settled();
+    assert.deepEqual(sentToMain.skills.map(changes => changes[0]!.key), ['off-one'], 'an Off item is never turned on in Claude Code alone by a click made while it was On');
+    assert.ok(app.outcome?.reasons?.includes('alpha changed in Claude Code since the page was read. Nothing was changed.'), JSON.stringify(app.outcome));
+
+    // On in Claude Code, its switch there clicked off, waiting; meanwhile its copy there is edited (the next pass takes it in).
+    installFiveToolFixture();
+    noClicks();
+    sentToMain.skills.length = 0;
+    const fixture = app.home!, alphaPlan = fixture.skills.items.find(fact => fact.key === 'alpha')!.plan!;
+    release = holdPass();
+    press(tabSwitchOf('claude-cli', 'off-one'));
+    press(tabSwitchOf('claude-cli', 'alpha'));
+    nextRefresh = async () => homeWithRow(fixture, 'alpha', { plan: { ...alphaPlan, takeIn: 'claude-cli', current: ['copilot-cli', 'pi-cli'] } });
+    release();
+    await settled();
+    assert.deepEqual(sentToMain.skills.map(changes => changes[0]!.key), ['off-one'], 'an edited copy is not removed by a click made on the copy before it');
+  } finally { nextRefresh = undefined; drawnTree = undefined; sentToMain.held = undefined; }
+});
+
+test('a second click turning back a tool’s click still running is built on what the first left, keeps another tool’s keep-out, and the run says only the last of what OpenCode has', async () => {
+  installFiveToolFixture();
+  noClicks();
+  sentToMain.skills.length = 0;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  const before = app.home!;
+  try {
+    const release = holdPass();
+    press(tabSwitchOf('claude-cli', 'alpha'));
+    // Drawn as the running click asks (off), its pending switch keeps the tool and the readers in its words.
+    const pending = tabSwitchOf('claude-cli', 'alpha')!;
+    assert.equal(pending.attrs['aria-label'], 'alpha in Claude Code: being turned off. OpenCode reads it from there too.');
+    press(pending);
+    // After the first: kept out of Claude Code, OpenCode given its own copy; after the second: back, OpenCode reading Claude Code's again.
+    const reads = [homeWithRow(before, 'alpha', { ...OUT_OF_CLAUDE, copies: { ...OUT_OF_CLAUDE.copies, 'opencode-cli': makeCopy('alpha') } }, makeItem('alpha', true, ['codex-cli', 'claude-cli'])), before];
+    nextRefresh = async () => reads.shift() ?? before;
+    release();
+    await settled();
+    assert.deepEqual(sentToMain.skills.map(changes => changes[0]!.except), [['codex-cli', 'claude-cli'], ['codex-cli']], 'Codex stays kept out');
+    assert.equal(app.outcome?.text, '1 skill is on in Claude Code: alpha. alpha: OpenCode reads it from there too.');
+  } finally { nextRefresh = undefined; drawnTree = undefined; sentToMain.held = undefined; }
+});
+
+test('a second click turning back a tool’s click still running is refused where that click left the copy edited there meanwhile', async () => {
+  installFiveToolFixture();
+  noClicks();
+  sentToMain.skills.length = 0;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  const before = app.home!, onlyClaude: HarnessId[] = ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  try {
+    const release = holdPass();
+    press(tabSwitchOf('claude-cli', 'off-one'));
+    press(tabSwitchOf('claude-cli', 'off-one'));
+    // The first left it on in Claude Code only, and its copy there was edited before the second's turn (the next pass takes it in).
+    nextRefresh = async () => homeWithRow(before, 'off-one', { on: true, except: onlyClaude, copies: { 'claude-cli': makeCopy('off-one') },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [], takeIn: 'claude-cli' } }, makeItem('off-one', true, onlyClaude));
+    release();
+    await settled();
+    assert.deepEqual(sentToMain.skills.map(changes => changes[0]!.on), [true], 'the edited copy is not removed');
+    assert.ok(app.outcome?.reasons?.includes('off-one changed in Claude Code since the page was read. Nothing was changed.'), JSON.stringify(app.outcome?.reasons));
+  } finally { nextRefresh = undefined; drawnTree = undefined; sentToMain.held = undefined; }
+});
+
+test('an Off skill turned on from Claude Code’s tab says once that OpenCode reads it from there', async () => {
+  installFiveToolFixture();
+  noClicks();
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  const reading = { anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' }, readsFrom: { 'opencode-cli': 'claude-cli' as HarnessId },
+    loads: { 'opencode-cli': { folder: 'off-one', name: 'off-one', skillFile: '/home/.claude/skills/off-one/SKILL.md', in: 'claude-cli' as HarnessId, switchedOff: false } } };
+  const before = homeWithRow(app.home!, 'off-one', { readBy: { 'claude-cli': ['opencode-cli'] } });
+  app.home = before;
+  nextRefresh = async () => homeWithRow(before, 'off-one', { on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'], copies: { 'claude-cli': makeCopy('off-one') }, ...reading },
+    makeItem('off-one', true, ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']));
+  try {
+    press(tabSwitchOf('claude-cli', 'off-one'));
+    await settled();
+    assert.equal(app.outcome?.text, 'off-one is on in Claude Code. OpenCode reads it from there too.');
+  } finally { nextRefresh = undefined; drawnTree = undefined; }
+});
+
+test('a skill Copilot CLI has through a plugin: its switch on Copilot CLI’s tab turns that item, is refused while it can’t be written, once the plugin no longer brings it, and when another plugin brings it now', async () => {
+  installFiveToolFixture();
+  noClicks();
+  sentToMain.skills.length = 0; sentToMain.plugins.length = 0;
+  Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  // triage, a skill of his in Claude Code, that Copilot CLI has through the plugin kit.
+  const triage = makeFact('triage', { on: true, copies: { 'claude-cli': makeCopy('triage') }, plugin: { 'copilot-cli': { plugin: 'kit', marketplace: 'team' } },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } });
+  const home = makeFiveToolHome([...app.home!.skills.items, triage], { ...app.home!.skills.library, triage: makeItem('triage', true) }, app.home!.pluginItems);
+  app.home = home;
+  try {
+    const drawn = tabSwitchOf('copilot-cli', 'triage')!;
+    assert.match(drawn.attrs['aria-label'] ?? '', /^triage in Copilot CLI: on\. Click to turn it off in Copilot CLI\./);
+    press(drawn);
+    await settled();
+    assert.deepEqual(sentToMain.plugins, ['kit/triage off copilot-cli'], 'Copilot CLI’s own switch for the one skill');
+
+    // Its switch there held (Copilot CLI's settings unreadable), as the page read it once the click waits: refused, saying why.
+    noClicks();
+    sentToMain.plugins.length = 0;
+    app.home = home;
+    let release = holdPass();
+    press(tabSwitchOf('copilot-cli', 'alpha'));
+    press(tabSwitchOf('copilot-cli', 'triage'));
+    nextRefresh = async () => makeFiveToolHome(home.skills.items, home.skills.library, home.pluginItems!.map(install => (install.tool === 'copilot-cli' ? { ...install, switchesHeld: 'Copilot CLI’s settings can’t be read.' } : install)));
+    release();
+    await settled();
+    assert.deepEqual(sentToMain.plugins, []);
+    assert.ok(app.outcome?.reasons?.includes('triage: nothing changed. Still on in Copilot CLI: Copilot CLI’s settings can’t be read.'), JSON.stringify(app.outcome?.reasons));
+
+    // The plugin uninstalled from Copilot CLI meanwhile: refused, never "nothing left to change".
+    noClicks();
+    app.home = home;
+    release = holdPass();
+    press(tabSwitchOf('copilot-cli', 'alpha'));
+    press(tabSwitchOf('copilot-cli', 'triage'));
+    nextRefresh = async () => makeFiveToolHome(home.skills.items, home.skills.library, home.pluginItems!.filter(install => install.tool !== 'copilot-cli'));
+    release();
+    await settled();
+    assert.deepEqual(sentToMain.plugins, []);
+    assert.ok(app.outcome?.reasons?.includes('triage changed in Copilot CLI since the page was read. Nothing was changed.'), JSON.stringify(app.outcome?.reasons));
+
+    // kit gone from Copilot CLI meanwhile, and another plugin, other-kit, bringing triage there: refused, never other-kit's switch turned.
+    noClicks();
+    app.home = home;
+    release = holdPass();
+    press(tabSwitchOf('copilot-cli', 'alpha'));
+    press(tabSwitchOf('copilot-cli', 'triage'));
+    const otherKit = { tool: 'copilot-cli' as HarnessId, plugin: 'other-kit', source: '/market', marketName: 'team', off: false, listed: true, items: [{ kind: 'skill' as const, name: 'triage', description: 'Triages.' }] };
+    nextRefresh = async () => makeFiveToolHome(home.skills.items.map(fact => (fact.key === 'triage' ? { ...fact, plugin: { 'copilot-cli': { plugin: 'other-kit', marketplace: 'team' } } } : fact)),
+      home.skills.library, [...home.pluginItems!.filter(install => install.tool !== 'copilot-cli'), otherKit]);
+    release();
+    await settled();
+    assert.deepEqual(sentToMain.plugins, []);
+    assert.ok(app.outcome?.reasons?.includes('triage changed in Copilot CLI since the page was read. Nothing was changed.'), JSON.stringify(app.outcome?.reasons));
+  } finally { nextRefresh = undefined; drawnTree = undefined; sentToMain.held = undefined; }
+});
+
+test('a plugin’s row’s switch on a tool’s tab, while its click is out, keeps the tool and what else it turns there in its words', async () => {
+  installFiveToolFixture();
+  noClicks();
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  try {
+    const release = holdPass();
+    press(tabSwitchOf('claude-cli', 'alpha'));
+    const pluginSwitch = () => findAll(findAll(itemsTable('skills', 'claude-cli') as unknown as FakeNode, el => el.className.split(/\s+/).includes('ov-plugin-row'))[0], el => el.attrs.role === 'switch')[0];
+    press(pluginSwitch());
+    assert.equal(pluginSwitch()!.attrs['aria-label'], 'triage in Claude Code: being turned off. In Claude Code, which has no switch for one skill of a plugin, it turns off everything kit brings there.');
+    release();
+    await settled();
+  } finally { drawnTree = undefined; sentToMain.held = undefined; }
 });
 
 test('tool tab places What the marks mean by the toolbar with one entry per visual look and keeps every tool in opened details', () => {

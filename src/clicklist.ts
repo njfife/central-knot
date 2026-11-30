@@ -10,10 +10,12 @@
 // unless something ended it (endRun: its result's ×, its Undo or any other action, another home; another page or tool's page
 // once the list's clicks are carried out: app.ts leaveResults).
 // Here: the list, the runs, a click's place in them, taking a waiting click back, and the state a row's switch is drawn in
-// meanwhile (wantedOn). Each route keeps its own work, its row while its click waits (the item lists draw the new state; Plugins
-// say "Waiting to…": pluginparts.ts clickNote) and its result with its Undo (app.ts sayRun; pluginstate.ts market.lastRun).
+// meanwhile (wantedOn). A row's click on a tool's tab is that tool's (its row's `tool`: matrix.ts tabSwitch): only that tool's switch
+// on the row is drawn from it or takes it back, never the Library's switch of the same row, nor another tool's. Each route keeps its
+// own work, its row while its click waits (the item lists draw the new state; Plugins say "Waiting to…": pluginparts.ts clickNote)
+// and its result with its Undo (app.ts sayRun; pluginstate.ts market.lastRun).
 import { afterActing, FADE_MS, homeReadOwed, readHomeOnce, rerender, showActing, type PageKind, type ProfilesBefore } from './app.ts';
-import type { RowKey } from './itemrow.ts';
+import type { RowKey, Tool } from './itemrow.ts';
 
 /**
  * A run of clicks: its place (an item list, or a tool's tab of one kind under Harnesses: app.ts placeNow; or Plugins),
@@ -28,8 +30,11 @@ export interface Turn {
   /** Its work, done in its turn. Each route says its own failures; a click whose work throws ends all the same. */
   work: () => Promise<void>;
   run: Run;
-  /** An item list's row (its kind and key) and the state its switch asks for, which the row is drawn in until the click ends. */
-  row?: RowKey & { on: boolean };
+  /**
+   * An item list's row (its kind and key) and the state its switch asks for, which the row is drawn in until the click ends; `tool`:
+   * on a tool's tab, the tool whose switch it is (none for the Library's switch and for Add, which act in every tool).
+   */
+  row?: RowKey & { on: boolean; tool?: Tool };
   /** Called after its run's home read, before a different run starts or when the list empties (Plugins: its run's clicks said once). */
   ended?: () => void;
 }
@@ -67,15 +72,16 @@ export function join(turn: Turn): void {
 /** These clicks leave the list: a run's ended clicks once a new run starts on their place, or what another home leaves behind. */
 export function drop(which: (turn: Turn) => boolean): void { clickList.turns = clickList.turns.filter(turn => !which(turn)); }
 
-/** The latest unended click on an item list's row, if one is there. */
-const latestOn = (kind: PageKind, key: string) => clickList.turns.findLast(turn => turn.state !== 'ended' && turn.row?.kind === kind && turn.row.key === key);
+/** The latest unended click on an item list's row, if one is there: its switch's for `tool` on that tool's tab, else the Library's or Add's. */
+const latestOn = (kind: PageKind, key: string, tool?: Tool) =>
+  clickList.turns.findLast(turn => turn.state !== 'ended' && turn.row?.kind === kind && turn.row.key === key && turn.row.tool === tool);
 
-/** The state a row's switch is drawn in: the one its latest unended click asks for; undefined when none is (the view's, then). */
-export const wantedOn = (kind: PageKind, key: string): boolean | undefined => latestOn(kind, key)?.row?.on;
+/** The state a row's switch (`tool`'s, on its tab) is drawn in: the one its latest unended click asks for; undefined when none is (the view's, then). */
+export const wantedOn = (kind: PageKind, key: string, tool?: Tool): boolean | undefined => latestOn(kind, key, tool)?.row?.on;
 
-/** A second click on a row whose latest click still waits takes that click back, and nothing is run; one running is not. */
-export function takeBack(kind: PageKind, key: string): boolean {
-  const turn = latestOn(kind, key);
+/** A second click on a row's switch (`tool`'s, on its tab) whose latest click still waits takes that click back, and nothing is run; one running is not. */
+export function takeBack(kind: PageKind, key: string, tool?: Tool): boolean {
+  const turn = latestOn(kind, key, tool);
   if (turn?.state !== 'waiting') return false;
   drop(other => other === turn);
   return true;
