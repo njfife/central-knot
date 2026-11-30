@@ -1672,6 +1672,12 @@ export interface ProfilesView {
    * days, or it is gone.
    */
   last?: string;
+  /**
+   * With no `last`, the profile that was the one in use before what is on stopped matching it, by id (profileplan.ts inferredNow):
+   * kept in memory by main.ts followProfiles from one view of the open home to the next, given with every view of it, and never
+   * stored; named `<Profile> · changed` like `last` (profileplan.ts profileNow). Unset for a home just opened until a view finds one.
+   */
+  inferred?: string;
 }
 
 /**

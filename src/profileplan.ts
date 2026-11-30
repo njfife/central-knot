@@ -6,7 +6,8 @@
 // - Where it keeps each of its library items out is effectiveOut's alone: of the tools the item's kind is managed in, those
 //   outside its `tools` and its `out` for the item; a profile with neither, and any tool not managed, keep the Library's
 //   keep-outs. switchPlan's `except` sets them, inUse compares them, listedChanges says them (`Changes tools`), undoPlan puts
-//   them back; toolsOf is the tools its strip ticks, withTool a tick there; outNow fills `out` from the Library.
+//   them back; toolsOf is the tools its strip ticks, withTool a tick there; outNow fills `out` from the Library; itemTools is
+//   one item's own tools a row offers, outWithTool a tick there.
 // - Claude Code has no switch for one skill of a plugin, so there a profile that chooses plugin items has a plugin on while it
 //   ticks any item the plugin brings there and off while it ticks none (takenWhole, the one rule; a skill it leaves out comes on
 //   with a ticked one: comesWith, PluginTurn `along`; the plugins a switch turns on or off there: wholeTurns). One run per plugin
@@ -21,7 +22,8 @@
 //   otherwise a standing rule rides on `LiveItem.copilotOff` (`switchPlan`, `inUse`, `switchPreview`, `copilotUndo`) and
 //   `profiles.ts runCopilotRules` writes it.
 // - `inUse` holds while a switch changes and holds nothing (never stored); while none is, the one last switched to is named
-//   `Everyday · changed` (`lastSwitched`, from History, never stored either): `profileNow` is the one rule every place that names
+//   `Everyday · changed` (`lastSwitched`, from History, never stored either), or with none switched to, the one in use before
+//   (`inferredNow`, kept in memory by main.ts from one view to the next): `profileNow` is the one rule every place that names
 //   the profile in use asks; `switchSaid`, `switchOffer` and `listedChangeCount` are the shared rules for switch eligibility and listed changes, and `statusMenuRows` orders the status bar's profile menu (a heading, Switch back and See changes… under `changed`). `endedByChanges` says before a Library click which in use it would end (its changes projected over the
 //   live and plugin items: projected), by the rule its result says after it (`endedProfiles`), and the name every place would then give;
 //   `listedPlugins` is the one rule for which plugin rows
@@ -178,6 +180,24 @@ export const toolsOf = (profile: Pick<Profile, 'tools'>, managed: readonly Harne
 /** A profile's `out` as the Library has its ticked items now (`live`): each one's keep-outs, where it has any (profiles.ts saveProfile fills one in so). */
 export const outNow = (profile: Pick<Profile, 'items'>, live: LiveItem[]) =>
   Object.fromEntries(live.filter(item => profile.items.includes(item.id) && item.except.length).map(item => [item.id, [...item.except]]));
+/**
+ * One ticked item's own tools in a profile (the Profiles page's row disclosure): those it offers (`shown`, the tools the profile
+ * applies in that hold the item's kind: LiveItem `managed`) and of them those a switch puts it in (`ticked`: not kept out by
+ * effectiveOut, or by the Library for a profile with neither field).
+ */
+export function itemTools(profile: Pick<Profile, 'tools' | 'out'>, item: Pick<LiveItem, 'id' | 'except' | 'managed'>) {
+  const shown = toolsOf(profile, item.managed ?? []), out = effectiveOut(profile, item) ?? item.except;
+  return { shown, ticked: shown.filter(tool => !out.includes(tool)) };
+}
+/**
+ * A profile's `out` once `tool` is ticked (`on`) or unticked among item `id`'s own tools: its own map, or for a profile with none
+ * yet the Library's keep-outs of every item it ticks (outNow), since a map sent whole replaces it and no other row may move; only
+ * that entry changes, by that tool alone (never by its `tools`, so a tool ticked back in Applies in takes the item again).
+ */
+export function outWithTool(profile: Pick<Profile, 'items' | 'out'>, live: LiveItem[], id: string, tool: HarnessId, on: boolean): Record<string, HarnessId[]> {
+  const base = profile.out ?? outNow(profile, live), was = base[id] ?? [];
+  return { ...base, [id]: on ? was.filter(each => each !== tool) : [...new Set([...was, tool])] };
+}
 
 // ---------- A plugin's items ----------
 
@@ -585,19 +605,46 @@ export function lastSwitched(events: readonly HistoryEvent[], profiles: readonly
   return (entry.toId ? profiles.find(profile => profile.id === entry.toId) : profiles.find(profile => profile.name === entry.toName))?.id;
 }
 
-/** The profiles now: those in use, else the one last switched to (`changed`; can it be switched to now: `canSwitchBack`, switchable), and the name every place says. */
-export interface ProfileNow { inUse: Profile[]; changed?: Profile; canSwitchBack?: boolean; name: string }
+/** One observation of a home's profiles (main.ts followProfiles makes one with each view and each save): the view, and the live and plugins' items. */
+export interface ProfilesSeen { view: Pick<ProfilesView, 'profiles' | 'last' | 'inferred'>; live: LiveItem[]; plugins: PluginLive[] }
+/**
+ * The profile that was in use before what is on stopped matching it, where none was switched to (types.ts ProfilesView
+ * `inferred`), from the observation `before` (the last of the same home, which carries its own) and `now`: none while one switched
+ * to stands (`last`); the one in use where exactly one is, none where two or more are (a later change couldn't say which); while
+ * none is, `before`'s, unless it is gone, or its own definition changed since in a way that ends its match with what was on
+ * before (an edit, not a change in the tools; a fill of the same keep-outs keeps it).
+ */
+export function inferredNow(before: ProfilesSeen | undefined, now: ProfilesSeen): string | undefined {
+  if (now.view.last && now.view.profiles.some(profile => profile.id === now.view.last)) return undefined;
+  const matching = inUse(now.view.profiles, now.live, now.plugins);
+  if (matching.length) return matching.length === 1 ? matching[0]!.id : undefined;
+  const id = before?.view.inferred, was = before?.view.profiles.find(profile => profile.id === id), is = now.view.profiles.find(profile => profile.id === id);
+  if (!was || !is) return undefined;
+  const base = (profile: Profile) => JSON.stringify([profile.items, profile.switchesPluginItems, profile.tools]);
+  const sameOut = JSON.stringify(was.out) === JSON.stringify(is.out)
+    || (!was.tools && !was.out && (JSON.stringify(is.out) === JSON.stringify(outNow(was, before!.live)) || JSON.stringify(is.out) === JSON.stringify(outNow(was, now.live))));
+  return (base(was) === base(is) && sameOut) || inUse([is], before!.live, before!.plugins).length ? id : undefined;
+}
+
+/**
+ * The profiles now: those in use, else the one last switched to, or the one in use before (`changed`; `inferred` for the latter;
+ * can it be switched to now: `canSwitchBack`, switchable), and the name every place says.
+ */
+export interface ProfileNow { inUse: Profile[]; changed?: Profile; canSwitchBack?: boolean; inferred?: true; name: string }
 /**
  * The profiles now, the one rule every place that names the profile in use asks (the status bar and its menu, the menu bar's
  * Profile menu, the tray's tooltip and title, the Profiles list, picker, title and the profile it opens, Harnesses' line, an
  * act's result and the Library's forecast of it): those in use, by name ("Development and Incident"); else, while none is, the
- * one last switched to (`changed`: ProfilesView `last`, from History: lastSwitched), named `Everyday · changed` (words.ts
- * changedName); else No profile.
+ * one last switched to (`changed`: ProfilesView `last`, from History: lastSwitched), or with none, the one in use before
+ * (ProfilesView `inferred`: inferredNow) while a switch to it would change something (switchOffer), named `Everyday · changed`
+ * (words.ts changedName); else No profile.
  */
-export function profileNow(view: Pick<ProfilesView, 'profiles' | 'last'>, live: LiveItem[], plugins: PluginLive[]): ProfileNow {
-  const now = inUse(view.profiles, live, plugins), changed = now.length ? undefined : view.profiles.find(profile => profile.id === view.last);
+export function profileNow(view: Pick<ProfilesView, 'profiles' | 'last' | 'inferred'>, live: LiveItem[], plugins: PluginLive[]): ProfileNow {
+  const now = inUse(view.profiles, live, plugins), find = (id?: string) => (now.length ? undefined : view.profiles.find(profile => profile.id === id));
+  const last = find(view.last), before = last ? undefined : find(view.inferred);
+  const changed = last ?? (before && switchOffer(before, live, plugins, true).offered ? before : undefined);
   const name = now.length ? andList(now.map(profile => profile.name)) : changed ? changedName(changed.name) : NO_PROFILE;
-  return { inUse: now, ...(changed ? { changed, canSwitchBack: switchable(changed, live, plugins) } : {}), name };
+  return { inUse: now, ...(changed ? { changed, canSwitchBack: switchable(changed, live, plugins), ...(changed === before ? { inferred: true as const } : {}) } : {}), name };
 }
 /** One profile's name where profiles are listed (both menus, the picker): `Everyday · changed` for profileNow's `changed`. */
 export const nameNow = (now: ProfileNow, profile: Profile) => (profile.id === now.changed?.id ? changedName(profile.name) : profile.name);

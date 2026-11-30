@@ -13,7 +13,7 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import { allTurns, changeWords, copilotKeptOnBy, effectiveOut, filledWords, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOut, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
+import { allTurns, changeWords, copilotKeptOnBy, effectiveOut, filledWords, inferredNow, itemTools, outWithTool, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOut, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pluginOnIn } from '../src/pluginrows.ts';
@@ -30,6 +30,7 @@ import type { HarnessId, HistoryEvent, HomeView, InstalledPlugin, LibraryFacts, 
 import type { PluginCopy } from '../src/profileplan.ts';
 import { bytes, folderOf, put, sandbox, skillText, type Box, type Tool } from './skillclicks.ts';
 import { standIn } from './standin.ts';
+import { changedCard } from '../src/words.ts';
 
 // ---------- The rules ----------
 
@@ -286,6 +287,75 @@ test('A switch is planned against where it leaves things: an On server Copilot C
   assert.deepEqual([copilotKeptOnBy(his, item, copy), copilotKeptOnBy({ ...his, out: { 'mcp:issues': ['copilot-cli'] } }, item, copy)], [{ by: 'own' }, undefined], 'his own, kept out of Copilot CLI by the profile, keeps nothing on there');
   const keptOutNow = { ...copy, sharesWith: { own: ['mcp:issues'], plugins: [], out: ['mcp:issues'] } };
   assert.deepEqual([copilotKeptOnBy(his, item, keptOutNow), copilotKeptOnBy({ ...his, out: {} }, item, keptOutNow)], [undefined, { by: 'own' }], 'kept out now: as now with neither field, let in by one that holds them');
+});
+
+test('A ticked item’s own tools in a profile: those it applies in that hold the item’s kind, ticked where a switch puts it; a tick changes that one tool of that one item, an older profile filled in from the Library first so no other row moves', () => {
+  const library = libraryOf([['skill', 'notes', true], ['skill', 'pager', true], ['agent', 'writer', true]]);
+  library.skill.pager!.except = ['codex-cli', 'pi-cli'];
+  // Pi is not managed here, and Antigravity holds no agent.
+  const live = liveItems(library, new Set(), ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli']), [notes, pager, writer] = live;
+  const everyday = profile('Everyday', ['skill:notes', 'skill:pager', 'agent:writer', 'skill:gone']);
+  assert.deepEqual([itemTools(everyday, notes!), itemTools(everyday, pager!), itemTools(everyday, writer!).shown], [
+    { shown: ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli'], ticked: ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli'] },
+    { shown: ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli'], ticked: ['claude-cli', 'copilot-cli', 'antigravity-cli'] },
+    ['claude-cli', 'copilot-cli', 'codex-cli']], 'an older profile shows the Library’s keep-outs');
+  // The first untick on an older profile fills in every ticked item’s keep-outs (Pi’s too, which isn’t managed here), so pager keeps its own.
+  const out = outWithTool(everyday, live, 'skill:notes', 'copilot-cli', false);
+  assert.deepEqual(out, { 'skill:pager': ['codex-cli', 'pi-cli'], 'skill:notes': ['copilot-cli'] });
+  assert.deepEqual(switchPlan({ ...everyday, out }, live).except.map(turn => [turn.item.id, turn.to]), [['skill:notes', ['copilot-cli']]], 'only notes changes tools');
+  assert.deepEqual(outWithTool({ ...everyday, out }, live, 'skill:notes', 'copilot-cli', true), { 'skill:pager': ['codex-cli', 'pi-cli'], 'skill:notes': [] }, 'ticked back: none of its own');
+  // A profile that holds its own keep-outs is the map: its empty entry stands over the Library’s, a dormant id’s entry is kept, and its
+  // Applies in never goes into an item’s entry, so ticking Codex back there puts the item back in Codex.
+  const focused: Profile = { ...profile('Focused', ['skill:notes', 'skill:pager']), tools: without('codex-cli'), out: { 'skill:pager': [], 'skill:gone': ['claude-cli'] } };
+  assert.deepEqual(itemTools(focused, pager!), { shown: ['claude-cli', 'copilot-cli', 'antigravity-cli'], ticked: ['claude-cli', 'copilot-cli', 'antigravity-cli'] });
+  const kept = outWithTool(focused, live, 'skill:pager', 'antigravity-cli', false);
+  assert.deepEqual(kept, { 'skill:pager': ['antigravity-cli'], 'skill:gone': ['claude-cli'] });
+  assert.deepEqual(itemTools({ ...focused, tools: withTool(focused, 'codex-cli', true), out: kept }, pager!).ticked, ['claude-cli', 'copilot-cli', 'codex-cli']);
+  // A keep-out in a tool outside Applies in now stays through a tick in another, for when that tool is ticked back.
+  const outside = { ...focused, out: { 'skill:notes': ['codex-cli' as const] } };
+  assert.deepEqual([outWithTool(outside, live, 'skill:notes', 'claude-cli', false), itemTools(outside, notes!).ticked], [{ 'skill:notes': ['codex-cli', 'claude-cli'] }, ['claude-cli', 'copilot-cli', 'antigravity-cli']]);
+});
+
+test('With no switch to go by, the one profile in use is remembered when what is on stops matching it: named `Everyday · changed` with its own card while a switch to it would change something; two in use, a switch, its deletion or an edit of its own definition forget it', () => {
+  const live = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', true]]), new Set());
+  const drifted = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', false]]), new Set());
+  const everyday = profile('Everyday', ['skill:notes', 'agent:writer']), focus = profile('Focus', ['skill:notes', 'skill:draft']);
+  type Seen = Parameters<typeof inferredNow>[1];
+  const seen = (profiles: Profile[], items = live, last?: string): Seen => ({ view: { profiles, ...(last ? { last } : {}) }, live: items, plugins: [] });
+  /** One observation after another, as main.ts followProfiles makes them: each view carries what the one before it remembered. */
+  const follow = (before: Seen | undefined, now: Seen): Seen => { const inferred = inferredNow(before, now); return { ...now, view: { ...now.view, ...(inferred ? { inferred } : {}) } }; };
+  const launch = follow(undefined, seen([everyday, focus]));
+  assert.equal(launch.view.inferred, 'Everyday', 'at launch Everyday alone is in use');
+  const handOff = follow(launch, seen([everyday, focus], drifted));
+  assert.deepEqual(profileNow(handOff.view, drifted, []), { inUse: [], changed: everyday, canSwitchBack: true, inferred: true, name: 'Everyday · changed' }, 'a hand click');
+  assert.deepEqual([nameNow(profileNow(handOff.view, drifted, []), everyday), changedCard('Everyday', true, true), changedCard('Everyday', true)], ['Everyday · changed',
+    'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.',
+    'What is on differs from Everyday, the profile you last switched to. Everyday itself is as you saved it; switching to it again sets what Central Knot manages as it says.']);
+  assert.equal(profileNow(follow(handOff, seen([everyday, focus])).view, live, []).name, 'Everyday', 'Undo by hand: in use again');
+  const renamed = follow(handOff, seen([{ ...everyday, name: 'Daily' }, focus], drifted));
+  assert.equal(profileNow(renamed.view, drifted, []).name, 'Daily · changed', 'a rename keeps it');
+  // Forgotten: two in use at once (a later mismatch can’t tell which), one switched to (History’s, which stands), and Everyday deleted.
+  const both = follow(launch, seen([everyday, focus, { ...everyday, id: 'Same', name: 'Same' }]));
+  assert.deepEqual([both.view.inferred, profileNow(follow(both, seen([everyday, focus, { ...everyday, id: 'Same', name: 'Same' }], drifted)).view, drifted, []).name], [undefined, 'No profile']);
+  assert.deepEqual([follow(launch, seen([everyday, focus], live, 'Focus')).view.inferred, follow(handOff, seen([focus], drifted)).view.inferred], [undefined, undefined]);
+  // An edit of its own definition, the tools as they were: a tick that breaks its match forgets it, and so does one while it is changed already.
+  const ticked = { ...everyday, items: [...everyday.items, 'skill:draft'] };
+  assert.equal(follow(launch, seen([ticked, focus])).view.inferred, undefined, 'its definition, not the tools, changed');
+  assert.equal(follow(handOff, seen([ticked, focus], drifted)).view.inferred, undefined, 'Switch back would no longer mean what was in use');
+  // Its keep-outs filled in from the Library (profiles.ts saveProfile, after a Tools untick on another profile) mean the same: kept (both at match and while already changed).
+  assert.equal(follow(launch, seen([{ ...everyday, out: {} }, focus], drifted)).view.inferred, 'Everyday');
+  assert.equal(follow(handOff, seen([{ ...everyday, out: {} }, focus], drifted)).view.inferred, 'Everyday', 'unrelated legacy fill while already changed keeps inferred');
+  // An unresolvable `last` does not block an inferred match; a read-only home still shows `Everyday · changed` while omitting Switch back from its menu.
+  assert.equal(follow(undefined, seen([everyday, focus], live, 'deleted-id')).view.inferred, 'Everyday');
+  assert.deepEqual(statusMenuRows([everyday, focus], profileNow(handOff.view, drifted, []), drifted, [], false).map(r => r.kind),
+    ['changed-heading', 'see-changes', 'profile'], 'read-only home keeps Everyday · changed and See changes…, without offering Switch back');
+  // Only while a switch would change something: Everyday’s items deleted since can’t be brought back by one.
+  const deleted = liveItems(libraryOf([['skill', 'notes', true, true], ['skill', 'draft', false], ['skill', 'extra', true], ['agent', 'writer', true, true]]), new Set());
+  assert.equal(profileNow(follow(handOff, seen([everyday, focus], deleted)).view, deleted, []).name, 'No profile');
+  // Before a Library click, from the same rule: turning writer off would name Everyday changed.
+  const home = viewOf({ library: libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', true]]), rows: { skill: [], mcp: [], agent: [] } });
+  home.profiles = { profiles: [everyday, focus], inferred: 'Everyday' };
+  assert.deepEqual(endedByChanges(home, [{ kind: 'agent', change: { key: 'writer', on: false, except: [] } }]), { ended: [everyday], changed: everyday });
 });
 
 /** A plugin as the home records it (pluginrecord.ts PluginEntry), as the view carries it. */

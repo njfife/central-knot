@@ -2433,6 +2433,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profiles-split .toolbar-end { border-left: 0; padding-left: 0; gap: 8px; }
 .profile-subtitle { display: flex; align-items: center; gap: 4px 6px; min-width: 0; flex-wrap: wrap; }
 .profile-subtitle > .info-wrap { flex: none; margin-left: -2px; }
+.pf-view-group { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .profile-header .pane-title h2, .profile-header .pane-title p { overflow-wrap: anywhere; }
 .profile-changed-word { font-weight: 400; color: var(--ink-soft); }
 /* What a switch will do is said whole: it wraps rather than being cut */
@@ -2453,9 +2454,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A profile's Tools strip: one tick box a managed tool, wrapping onto a second line in a narrow window */
 .pf-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .pf-tools-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
-.pf-tools .tick { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; cursor: pointer; }
-.pf-tools .tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.pf-tools .tick-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+:is(.pf-tools, .pf-item-tools) .tick { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; cursor: pointer; }
+:is(.pf-tools, .pf-item-tools) .tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+:is(.pf-tools, .pf-item-tools) .tick-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 /* The result of a switch spans the pane, like the table under it */
 .page.profiles-page > .bands > .band { padding-right: 16px; }
 /* Narrow-window profile picker bar (shown under 880 px in place of the stacked list; Profiles-only, leaving shared .split unchanged) */
@@ -2470,6 +2471,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .profiles-split .profiles-list .toolbar-title, .profiles-split .list-scroll { display: none; }
   .profiles-split .pf-picker { display: inline-flex; }
   .profiles-split .detail-column, .profiles-split .pf-scroll { flex: none; min-height: auto; overflow: visible; }
+  /* Changes keeps more of its rows in view: its header and Applies in strip draw closer (All keeps its spacing) */
+  .profiles-split .pf-changes-view .profile-header { min-height: 0; padding-block: 6px; row-gap: 4px; }
+  .profiles-split .pf-changes-view .pf-tools { padding-block: 4px; }
 }
 
 /* Profiles table: each library item with its box, and what a switch does to it */
@@ -2494,6 +2498,20 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-mark-keep > .row-file-btn { margin-left: 6px; vertical-align: middle; }
 .pf-main > .row-tag { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: break-word; align-items: flex-start; }
 .pf-main > .row-tag > svg { flex: none; margin-top: 2px; }
+/* A row's description after its name (profilespage.ts descLine), muted and cut with … in the room the name, its own tools' button
+   and its plugin's tag leave: no width of its own (its margin takes back the gap before it, its indent gives it back), so it never
+   adds a line; left out in a narrow table, whole on the name's hover. */
+.pf-desc { flex: 1 1 0; min-width: 0; margin-left: -8px; text-indent: 8px; font-size: 12px; line-height: 22px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (width < 560px) { .pf-desc { display: none; } }
+/* A ticked row's own tools (profilespage.ts ownTools): a pill beside the name where it isn't in every tool, else "Tools" on hover
+   or focus at the end of the row (taking no width at rest so descriptions line up with unticked rows); open, a box a tool under the name */
+.pf-tools-toggle { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 4px 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-soft); font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+.pf-tools-toggle:not(.pf-tools-partial) { order: 1; }
+.pf-tools-toggle.pf-tools-partial { background: var(--chrome); box-shadow: inset 0 0 0 1px var(--control-line); }
+.pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { background: var(--press); color: var(--ink); }
+.pf-tools-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pf-row:not(:hover):not(:focus-within) .pf-tools-toggle:not(.pf-tools-partial):not([aria-expanded="true"]) { width: 0; padding: 0; margin-left: -8px; overflow: hidden; opacity: 0; }
+.pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 2px 0 4px 28px; font-size: 12.5px; }
 /* A skill that comes on in Claude Code with the ticked row above it, its plugin being whole there (profilespage.ts withBrought). */
 .pf-row.pf-beneath .pf-name { padding-left: 40px; }
 /* What a switch turns whole in Claude Code, under Find, with the whole-plugin rule behind (?) (profilespage.ts claudeBand) */
@@ -2503,7 +2521,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* What the profile leaves out reads quieter, so its set reads as a set at any width */
 .pf-row:not(.pf-included):not(.pf-head) .pf-name-text { color: var(--ink-soft); font-weight: 400; }
 /* A plugin's item: under its name, each tool that doesn't switch it, and why, wrapped at any width */
-.pf-name:has(> .pf-notes) { flex-wrap: wrap; row-gap: 2px; }
+.pf-name:has(> .pf-notes, > .pf-item-tools) { flex-wrap: wrap; row-gap: 2px; }
 .pf-notes { flex: 1 0 100%; display: flex; flex-direction: column; padding-left: 28px; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .pf-note .info-wrap { margin-left: 2px; vertical-align: middle; }
 .pf-note .info-mark { width: 18px; height: 16px; }
@@ -2517,6 +2535,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-state { padding: 6px 16px; font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
 .pf-state-moves { color: var(--ink); font-weight: 500; }
 .pf-section { display: flex; align-items: center; height: 33px; padding: 0 16px; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); position: sticky; top: 40px; z-index: 1; }
+/* Changes has no head row (profilespage.ts table): its sections stick at the top */
+.pf-table.pf-changes .pf-section { top: 0; }
 .pf-section-label { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
 .pf-section-label > .info-wrap { margin-left: -4px; flex: none; }
 .pf-section-count { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
