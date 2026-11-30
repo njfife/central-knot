@@ -1600,13 +1600,13 @@ const shownOf = (read: SourceCompare) => ('unavailable' in read ? read : { file:
 const marked = (read: SourceCompare) => ('mine' in read
   ? lineDiff(read.mine, read.theirs).filter(line => line.kind !== 'same').map(line => `${line.kind === 'added' ? '+' : '−'} ${line.text}`) : read);
 
-test('Compare on a skill whose version waits: every file of yours and of the source’s, SKILL.md first, each added, removed, changed or the same; the first that differs shown line by line, another on asking; one not text, over 1 MB, too long, or changed only in its line endings or run bit says so', async () => {
+test('Compare on a skill whose version waits: every file of yours and of the source’s, SKILL.md first, each added, removed, changed or the same; the first that differs shown line by line, another on asking, one in neither refused; one not text, over 1 MB, too long, or changed only in its line endings or run bit says so', async () => {
   const box = await sandbox();
   try {
     const repo = await repository(hosts, 'https://github.com/team/compared');
-    const long = Array.from({ length: 1001 }, (_, line) => `Line ${line + 1}.`).join('\n');
+    const long = Array.from({ length: 1001 }, (_, line) => `Line ${line + 1}.`).join('\n'), wide = (word: string, lines: number) => `${word.repeat(400)}\n`.repeat(lines);
     await repo.commit({ 'SKILL.md': skillMd('compared', 'First.'), 'same.md': 'The same.\n', 'endings.md': 'one\ntwo\n', 'logo.bin': 'GIF\0one', 'big.txt': 'small\n',
-      'gone.md': 'Only yours now.\n', 'long.md': `${long}\n`, 'wide.md': 'Short.\n', 'run.sh': 'echo hi\n' }, '2026-11-01T10:00:00Z');
+      'gone.md': 'Only yours now.\n', 'long.md': `${long}\n`, 'one-wide.md': wide('word ', 1), 'wide.md': wide('word ', 4), 'run.sh': 'echo hi\n' }, '2026-11-01T10:00:00Z');
     await add(box, 'https://github.com/team/compared');
     const id = await sourceId(box);
     await applySkills(box.context, box.tools, [{ key: 'compared', on: true, except: [], seenOn: false }]);
@@ -1614,15 +1614,17 @@ test('Compare on a skill whose version waits: every file of yours and of the sou
     await writeFile(join(repo.dir, 'latin.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
     if (!posixModeSkip) await chmod(join(repo.dir, 'run.sh'), 0o755);
     await repo.commit({ 'SKILL.md': skillMd('compared', 'Theirs.'), 'endings.md': 'one\r\ntwo\r\n', 'logo.bin': 'GIF\0two', 'big.txt': 'x'.repeat(1024 * 1024 + 1),
-      'gone.md': null, 'new.md': 'New at the source.\n', 'long.md': `${long.replace('Line 500.', 'Line five hundred.')}\n`, 'wide.md': `${'word '.repeat(501)}\n` }, '2026-11-04T10:00:00Z');
+      'gone.md': null, 'new.md': 'New at the source.\n', 'long.md': `${long.replace('Line 500.', 'Line five hundred.')}\n`, 'many.md': 'n\n'.repeat(1001),
+      'one-wide.md': wide('term ', 1), 'wide.md': wide('term ', 4) }, '2026-11-04T10:00:00Z');
     assert.deepEqual(answered(await check(box, id)), [{ name: 'compared', answer: 'wait' }]);
 
     const first = await compare(box, id, 'skill', 'compared');
     assert.ok(!('unavailable' in first), JSON.stringify(first));
     assert.deepEqual(first.files, [
       { name: 'SKILL.md', state: 'changed' }, { name: 'big.txt', state: 'changed' }, { name: 'endings.md', state: 'changed' }, { name: 'gone.md', state: 'removed' },
-      { name: 'latin.txt', state: 'added' }, { name: 'logo.bin', state: 'changed' }, { name: 'long.md', state: 'changed' }, { name: 'new.md', state: 'added' },
-      { name: 'run.sh', state: posixModeSkip ? 'same' : 'changed' }, { name: 'same.md', state: 'same' }, { name: 'wide.md', state: 'changed' },
+      { name: 'latin.txt', state: 'added' }, { name: 'logo.bin', state: 'changed' }, { name: 'long.md', state: 'changed' }, { name: 'many.md', state: 'added' },
+      { name: 'new.md', state: 'added' }, { name: 'one-wide.md', state: 'changed' }, { name: 'run.sh', state: posixModeSkip ? 'same' : 'changed' },
+      { name: 'same.md', state: 'same' }, { name: 'wide.md', state: 'changed' },
     ], 'SKILL.md first, then by path; read yours to the source’s');
     assert.deepEqual(marked(first), ['− Mine.', '+ Theirs.'], 'SKILL.md, the first that differs, is shown at once, in the same form on both sides');
     const shown = async (file: string) => shownOf(await compare(box, id, 'skill', 'compared', file));
@@ -1632,11 +1634,13 @@ test('Compare on a skill whose version waits: every file of yours and of the sou
     assert.deepEqual(await shown('logo.bin'), { file: 'logo.bin', note: 'Yours: Not a text file. Source’s: Not a text file.' });
     assert.deepEqual(await shown('latin.txt'), { file: 'latin.txt', note: 'Source’s: Not a text file.' }, 'bytes that aren’t UTF-8 are no text, though they hold no zero byte');
     assert.deepEqual(await shown('big.txt'), { file: 'big.txt', note: 'Source’s: Over 1 MB, so not shown here.' });
-    assert.deepEqual([await shown('long.md'), await shown('wide.md')], [{ file: 'long.md', note: 'Too long to compare line by line here.' }, { file: 'wide.md', note: 'Too long to compare line by line here.' }],
-      'too many lines, or a line of too many words, to compare here');
+    const tooLong = (file: string) => ({ file, note: 'Too long to compare line by line here.' });
+    assert.deepEqual([await shown('long.md'), await shown('many.md'), await shown('wide.md')], [tooLong('long.md'), tooLong('many.md'), tooLong('wide.md')],
+      'too many lines on a side, a whole new file of them too, or too many long lines changed, to compare here');
+    assert.ok('mine' in await compare(box, id, 'skill', 'compared', 'one-wide.md'), 'one long line changed is shown');
     assert.deepEqual(await shown('endings.md'), { file: 'endings.md', note: 'Only its line endings differ.' });
     if (!posixModeSkip) assert.deepEqual(await shown('run.sh'), { file: 'run.sh', note: 'Only whether it can run as a program differs.' });
-    assert.equal((await shown('../../outside.md') as { file: string }).file, 'SKILL.md', 'a file in neither version is never read: the first that differs is shown');
+    assert.deepEqual(await shown('../../outside.md'), { unavailable: 'That file is in neither version.' }, 'a file in neither version is refused, never read');
   } finally { await box.cleanup(); }
 });
 
@@ -1669,6 +1673,7 @@ test('Compare on an agent shows both in Claude Code’s form, whatever form each
       { file: '', mine: '---\nname: reviewer\ndescription: Reviews code.\n---\n\nYou review code, my way.\n', theirs: '---\nname: reviewer\ndescription: Reviews code, closely.\n---\n\nYou review code.\n' },
       ['− description: Reviews code.', '+ description: Reviews code, closely.', '− You review code, my way.', '+ You review code.'],
     ], 'the source’s Codex file is shown as Claude Code would have it, beside yours');
+    assert.deepEqual(await compare(box, id, 'agent', 'reviewer', 'reviewer.md'), { unavailable: 'That file is in neither version.' }, 'an agent has no files to ask for');
     const server = await compare(box, id, 'mcp', 'relay');
     assert.ok('mine' in server, JSON.stringify(server));
     assert.deepEqual([Object.keys(JSON.parse(server.mine).env), Object.keys(JSON.parse(server.theirs).env)], [['A', 'B'], ['A', 'B', 'C']], 'every object’s keys in order, on both sides');
@@ -1685,7 +1690,8 @@ test('Compare reads nothing and says why where a line has nothing to compare: an
     await check(box, id);
     assert.ok('mine' in await compare(box, id, 'skill', 'notes'), 'it waits: Compare shows it');
     const gone = { unavailable: 'This line is no longer on the page.' };
-    assert.deepEqual([await compareItem(box.context, box.tools, join(box.base, 'another-home'), id, 'skill', 'notes'), await compare(box, id, 'plugin', 'notes')], [gone, gone]);
+    assert.deepEqual([await compareItem(box.context, box.tools, join(box.base, 'another-home'), id, 'skill', 'notes'), await compare(box, id, 'plugin', 'notes'), await compare(box, '../notes', 'skill', 'notes')],
+      [gone, gone, gone], 'another home, a kind no source brings, an id that names no source’s folder');
     assert.deepEqual(await compare(box, randomUUID(), 'skill', 'notes'), { unavailable: 'That source is no longer recorded.' });
     const kept = join(box.home, '.central-knot/sources', id), aside = `${kept}.aside`;
     await rename(kept, aside);
@@ -1693,5 +1699,60 @@ test('Compare reads nothing and says why where a line has nothing to compare: an
     await rename(aside, kept);
     await rowClick(box.context, box.tools, id, 'skill', 'notes', 'keep');
     assert.deepEqual(await compare(box, id, 'skill', 'notes'), { unavailable: 'Its update no longer waits.' }, 'Keep mine ended the wait: the table says so, not two hashes');
+  } finally { await box.cleanup(); }
+});
+
+test('Compare says the source couldn’t be read, not that nothing waits, where its last read doesn’t hold the line readably: its SKILL.md stopped parsing there, or the link’s folder is gone from it; a record that can’t be read says why', async () => {
+  const box = await sandbox();
+  try {
+    const repo = await repository(hosts, 'https://github.com/team/kit-folder');
+    await repo.commit({ 'kit/SKILL.md': skillMd('kit', 'First.') }, '2026-11-01T10:00:00Z');
+    await add(box, 'https://github.com/team/kit-folder/tree/main/kit');
+    const id = await sourceId(box);
+    await applySkills(box.context, box.tools, [{ key: 'kit', on: true, except: [], seenOn: false }]);
+    await editHere(box, 'kit', 'Mine.');
+    await repo.commit({ 'kit/SKILL.md': skillMd('kit', 'Theirs.') }, '2026-11-04T10:00:00Z');
+    assert.deepEqual(answered(await check(box, id)), [{ name: 'kit', answer: 'wait' }]);
+    const saved = join(box.home, '.central-knot/sources', id, 'kit'), unread = { unavailable: 'The saved source couldn’t be read. Sync this source to try again.' };
+    await writeFile(join(saved, 'SKILL.md'), '---\nname: [kit\n---\nBroken.\n');
+    assert.deepEqual(await compare(box, id, 'skill', 'kit'), unread, 'its SKILL.md doesn’t parse in the saved read');
+    await rm(saved, { recursive: true, force: true });
+    assert.deepEqual(await compare(box, id, 'skill', 'kit'), unread, 'the link’s folder is gone from the saved read, the rest of it kept');
+    await writeFile(join(box.home, '.central-knot/skills.json'), '{');
+    const damaged = await compare(box, id, 'skill', 'kit');
+    assert.ok('unavailable' in damaged && /skills record/i.test(damaged.unavailable), JSON.stringify(damaged));
+  } finally { await box.cleanup(); }
+});
+
+test('Compare on a skill whose files are the same on both sides, waiting because yours has an empty folder (one Git can’t hold), says only empty folders differ', async () => {
+  const box = await sandbox();
+  try {
+    const { repo, id } = await oneSkill(box, 'notes', { on: true });
+    await put(box, 'claude-cli', { 'SKILL.md': skillMd('notes', 'Both.') }, ['drafts'], 'notes');
+    await applySkills(box.context, box.tools, []);
+    await repo.commit({ 'SKILL.md': skillMd('notes', 'Both.') }, '2026-11-04T10:00:00Z');
+    assert.deepEqual(answered(await check(box, id)), [{ name: 'notes', answer: 'wait' }]);
+    assert.deepEqual(await compare(box, id, 'skill', 'notes'), { files: [{ name: 'SKILL.md', state: 'same' }], file: 'SKILL.md', note: 'Its files are the same: only its empty folders differ.' });
+  } finally { await box.cleanup(); }
+});
+
+test('Compare asked while a Check swaps in a new read of the source waits its turn in the same queue: what waits and the text shown are of the new read, never half of each', async () => {
+  const box = await sandbox();
+  try {
+    const { repo, id } = await oneSkill(box, 'notes', { on: true });
+    await editHere(box, 'notes', 'Mine.');
+    await repo.commit({ 'SKILL.md': skillMd('notes', 'Theirs.') }, '2026-11-04T10:00:00Z');
+    await check(box, id);
+    await repo.commit({ 'SKILL.md': skillMd('notes', 'Theirs, again.') }, '2026-11-05T10:00:00Z');
+    // main.ts's queue: each work after the one before. Compare is asked just as the Check's swap takes its turn, which starts
+    // late here, so a Compare outside the queue would have read the saved read before the swap.
+    let queue: Promise<unknown> = Promise.resolve(), compared: Promise<SourceCompare> | undefined;
+    const turn = <T>(work: () => Promise<T>) => { const next = queue.then(work); queue = next.catch(() => undefined); return next; };
+    await checkSource(box.context, now(box), id, work => {
+      const swap = turn(() => new Promise<void>(resolve => setTimeout(resolve, 300)).then(work));
+      compared = compareItem(box.context, box.tools, box.home, id, 'skill', 'notes', undefined, turn);
+      return swap;
+    });
+    assert.deepEqual(marked(await compared!), ['− Mine.', '+ Theirs, again.']);
   } finally { await box.cleanup(); }
 });

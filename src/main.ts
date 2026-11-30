@@ -1970,13 +1970,15 @@ app.whenReady().then(async () => {
   handleNow('sources:preview', async (link, home) => (home === current?.home && typeof link === 'string' ? previewSource(context(), await toolsNow(), link) : { refused: elsewhere, link: String(link ?? '') }));
   handleNow('sources:look-file', async (home, token, kind, key, file) => (home === current?.home && typeof token === 'string' && typeof kind === 'string' && typeof key === 'string'
     && (file === undefined || typeof file === 'string') ? (await lookItemFile(context(), token, kind, key, file)) ?? null : null));
-  // Compare on a waiting line (sources.ts compareItem): read only, beside the queue, with the tools of the read the page's view
-  // was built from (no new read, no probe); refused while that read is another home's, and unanswered once another home opens.
+  // Compare on a waiting line (sources.ts compareItem): read only, its reads in one turn of the queue, where a Check swaps the
+  // saved read (its fetch stays outside); with the tools of the read the page's view was built from and that read alone (no new
+  // read, so no probe); refused for another home before anything is read, and unanswered once another home opens.
   handleNow('sources:compare', async (home, id, kind, key, file) => {
     const opened = current, snapshots = handoff.snapshots;
-    if (!opened || handoff.home !== opened.home || typeof id !== 'string' || typeof kind !== 'string' || typeof key !== 'string') return null;
-    if (file !== undefined && typeof file !== 'string') return null;
-    const shared = context(snapshots), answer = await compareItem(shared, await managedNow(shared, snapshots), home, id, kind, key, file);
+    if (!opened || home !== opened.home || handoff.home !== opened.home) return null;
+    if (typeof id !== 'string' || typeof kind !== 'string' || typeof key !== 'string' || (file !== undefined && typeof file !== 'string')) return null;
+    const shared: ShareContext = { ...context(snapshots), read: async () => snapshots };
+    const answer = await compareItem(shared, await managedNow(shared, snapshots), home, id, kind, key, file, queued);
     return current === opened ? answer : null;
   });
   handle('sources:add', async (token, home) => (home === current?.home && typeof token === 'string' ? addSource(context(), await toolsNow(), token) : sourceElsewhere));

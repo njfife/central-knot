@@ -72,12 +72,14 @@ export const sources = {
 /**
  * A Compare open on a line whose version waits (compareLine): the line (its source's id, its kind and key), the read of its
  * source it was opened on (`readAt`), the file asked for, main's answer (sources.ts compareItem: undefined while it is read,
- * null when none came) with its lines, and whether they are shown whole (`full`).
+ * null when none came) with its lines, whether they are shown whole (`full`), and whether a skill's files the same in both
+ * are shown as tabs too (`sameShown`).
  */
-interface Comparing { id: string; readAt?: string; kind: ItemKind; key: string; file?: string; read?: SourceCompare | null; lines?: Line[]; full?: boolean }
+interface Comparing { id: string; readAt?: string; kind: ItemKind; key: string; file?: string; read?: SourceCompare | null; lines?: Line[]; full?: boolean; sameShown?: boolean }
 
-/** Leaving the page or the home: its questions, open folds, and (another home) its view and look, belong to it alone. */
+/** Leaving the page or the home: its questions, open folds, and (another home) its view and look, belong to it alone; a reading asked before is not drawn. */
 export function forgetSourcePrompts(homeChanged = false): void {
+  loads += 1;
   sources.problem = undefined;
   sources.confirmRemove = undefined;
   sources.openWhere.clear();
@@ -88,12 +90,13 @@ export function forgetSourcePrompts(homeChanged = false): void {
 }
 const clearLookFileLists = () => { for (const key of sources.openFileLists) if (key.startsWith('look-')) sources.openFileLists.delete(key); };
 
-/** Reads the sources (no network: each one's last read), and redraws. */
+/** Each reading of the sources asked for (loadSources), counted, and each leaving of the page or the home (forgetSourcePrompts). */
+let loads = 0;
+/** Reads the sources (no network: each one's last read), and redraws; a reading that lands once another was asked, or the page or the home was left, is dropped. */
 export async function loadSources(): Promise<void> {
-  const home = state.home?.home;
+  const asked = ++loads;
   const view = await api().sources().catch((error: unknown) => new Error(String(error instanceof Error ? error.message : error)));
-  // A reading asked for one home that lands once another is open is not that home's.
-  if (state.home?.home !== home) return;
+  if (asked !== loads) return;
   if (view instanceof Error) sources.problem = `Couldn’t read the sources: ${view.message}`; else sources.view = view ?? undefined;
   keepCompare();
   rerender();
@@ -208,6 +211,8 @@ function toggleCompare(source: SourceView, name: SourceName) {
   else { closeFile(); askCompare({ id: source.id, readAt: source.readAt, kind: name.kind, key: name.key }); }
   rerender();
 }
+/** Refresh closes Compare at once, and drops any answer still to come (app.ts readAgain): it is read again when opened again. */
+export function closeCompare() { sources.compare = undefined; }
 /** Compare stays open while its line still waits at the read of its source it was opened on, and is asked again (yours may have changed); a Sync, the daily check or Remove closes it. */
 function keepCompare() {
   const open = sources.compare, source = sources.view?.sources.find(each => each.id === open?.id);
@@ -229,20 +234,31 @@ const FILE_STATES: Record<CompareFile['state'], { mark: string; title: string }>
   added: { mark: '+ ', title: 'Only in the source’s version' }, removed: { mark: '− ', title: 'Only in yours' },
   changed: { mark: '', title: 'Changed' }, same: { mark: '', title: 'The same in both' },
 };
-/** One file's tab on Compare, `shown` the file asked for: pressed, its file is asked for. */
-const compareTab = (open: Comparing, shown: string | undefined, file: CompareFile) => h(`button.file-tab${file.name === shown ? '.is-active' : ''}`, {
-  type: 'button', role: 'tab', 'aria-selected': String(file.name === shown), title: FILE_STATES[file.state].title, 'data-state': file.state,
-  onclick: () => { if (file.name !== shown) { askCompare({ ...open, file: file.name, full: false }); rerender(); } },
+/** One file's tab on Compare (`id`: the panel's), active for the file asked for: pressed, its file is asked for. */
+const compareTab = (open: Comparing, file: CompareFile, id: string) => h(`button.file-tab${file.name === open.file ? '.is-active' : ''}`, {
+  type: 'button', role: 'tab', id: `${id}-file-${file.name}`, 'aria-selected': String(file.name === open.file), title: FILE_STATES[file.state].title,
+  onclick: () => { if (file.name !== open.file) { askCompare({ ...open, file: file.name, full: false }); rerender(); } },
 }, `${FILE_STATES[file.state].mark}${file.name}`);
 /**
+ * A skill's files on Compare (`called`: its name): a tab for each that differs, none for one alone; those the same in both behind
+ * a quiet toggle, which shows them as tabs too. Nothing for an agent or a server, which have no files.
+ */
+function compareFiles(open: Comparing, files: CompareFile[], id: string, called: string) {
+  const differ = files.filter(file => file.state !== 'same'), same = files.length - differ.length, tabs = open.sameShown ? files : differ.length > 1 ? differ : [];
+  const toggle = same ? h('button.source-compare-same', { type: 'button', id: `${id}-same`, 'aria-expanded': String(!!open.sameShown),
+    onclick: () => { open.sameShown = !open.sameShown; rerender(); } }, `${plural(same, 'file')} the same`) : null;
+  return tabs.length || toggle ? h('div.source-compare-files', {},
+    tabs.length ? h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${called}` }, tabs.map(file => compareTab(open, file, id))) : null, toggle) : null;
+}
+/**
  * Compare's panel under a waiting line (`called`: its name): yours against the source's as the Instructions page's Base
- * instructions diff draws them (editparts.ts legend, diffView), a skill's files as tabs; or why no lines are shown, or why
- * nothing can be compared.
+ * instructions diff draws them (editparts.ts legend, diffView), under a skill's files (compareFiles); or why no lines are
+ * shown, or why nothing can be compared.
  */
 function comparePanel(open: Comparing, called: string) {
   const read = open.read, id = lineId('diff', open.id, open), reading = h('p.source-note', {}, 'Reading…');
   const body = read === undefined ? [reading] : !read || 'unavailable' in read ? [sayLine('circle-alert', 'tone-warning', read?.unavailable ?? 'Couldn’t compare it just now.')] : [
-    read.files.length > 1 ? h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${called}` }, read.files.map(file => compareTab(open, open.file, file))) : null,
+    compareFiles(open, read.files, id, called),
     legend('Yours', 'Source’s'),
     open.file !== read.file ? reading : 'note' in read ? sayLine('info', 'tone-muted', read.note)
       : diffView(`${id}-lines`, open.lines ?? [], !!open.full, () => { open.full = true; rerender(); }, `${called}: yours compared with the source’s`)];

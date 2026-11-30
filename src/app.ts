@@ -14,7 +14,7 @@
 // every rule a page shows (the engines' answers in the view: libraryrow.ts, historyactions.ts, profileplan.ts). Two calls go
 // into matrix.ts, which imports this module: resultInHeader, and holdOrder, which holds the list on screen as a reading lands.
 import { forgetRepoPrompts, loadRepo, loadRepoSoon } from './repopage.ts';
-import { forgetSourcePrompts, loadSources } from './sourcespage.ts';
+import { closeCompare, forgetSourcePrompts, loadSources } from './sourcespage.ts';
 import { forgetHistoryFolds } from './historypage.ts';
 import { forgetManageQuestion } from './managecard.ts';
 import { loadSettings, openHistoryWindow, openSettings } from './settingspage.ts';
@@ -1202,6 +1202,8 @@ export async function readAgain() {
   endListNews();
   forgetResults();
   resetHookSources(true);
+  // A Compare open on the sources' page shows what was read before: it closes, and its answer still to come is dropped.
+  closeCompare();
   await busy(noToolManaged() ? 'Reading…' : `Reading ${heldKindNames()}…`, async () => {
     const view = await api().refresh(true);
     if (!view) return;

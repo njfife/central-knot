@@ -2765,12 +2765,13 @@ function pointAt(a, selector, words) {
 }
 /**
  * Where the middle of `words` is in the text box `selector`, as a point in the window: measured on a copy of its text laid out as
- * the box lays it out (its font, padding, width and wrapping), less its scroll; none unless that point is on the box itself.
+ * the box lays it out (its font, padding, width and wrapping), less its scroll; or, where that point isn't on the box, why (`why`).
  */
 function pointInArea(a, selector, words) {
   return a.run(`(() => {
     const area = document.querySelector(${JSON.stringify(selector)}), at = area?.value.indexOf(${JSON.stringify(words)}) ?? -1;
-    if (!(area instanceof HTMLTextAreaElement) || at < 0) return null;
+    if (!(area instanceof HTMLTextAreaElement)) return { why: 'no text box ' + ${JSON.stringify(selector)} + '; the focus is on ' + document.activeElement?.id };
+    if (at < 0) return { why: 'its text has no ' + ${JSON.stringify(words)} };
     const style = getComputedStyle(area), box = area.getBoundingClientRect(), mirror = document.createElement('div');
     for (const name of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
       'borderStyle', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'tabSize', 'textTransform', 'wordSpacing', 'overflowWrap', 'wordBreak']) mirror.style[name] = style[name];
@@ -2781,8 +2782,9 @@ function pointInArea(a, selector, words) {
     document.body.append(mirror);
     const glyphs = mark.getBoundingClientRect();
     mirror.remove();
-    const x = glyphs.left + glyphs.width / 2 - area.scrollLeft, y = glyphs.top + glyphs.height / 2 - area.scrollTop;
-    return document.elementFromPoint(x, y) === area ? { x, y } : null;
+    const x = glyphs.left + glyphs.width / 2 - area.scrollLeft, y = glyphs.top + glyphs.height / 2 - area.scrollTop, hit = document.elementFromPoint(x, y);
+    const on = hit ? hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') : 'nothing';
+    return hit === area ? { x, y } : { why: 'the point ' + Math.round(x) + ', ' + Math.round(y) + ' is on ' + on + ', not the box' };
   })()`);
 }
 /**
@@ -7347,10 +7349,12 @@ async function sourcesFlow() {
   await shotAt(a, 's5-waiting-860-light', [860, 560], 'light', inView(`${deslopLine}`));
   await a.click(compare);
   await until(() => a.exists(`${compared} .ins-diff`));
-  same('Compare opens yours beside the source’s under deslop’s line, − my way and + firmly marked, its toggle expanded',
+  same('Compare opens yours beside the source’s under deslop’s line, − my way and + firmly marked, its toggle expanded; SKILL.md, the one file that differs, '
+    + 'has no tab, and the 7 the same are behind their toggle',
     await a.run(`(() => { const d = document.querySelector('${compared}'), t = kind => [...d.querySelectorAll('.ins-' + kind + ' .ins-code')].map(e => e.textContent.trim());
-      return [document.querySelector('${compare}').getAttribute('aria-expanded'), d.parentElement.matches('${deslopLine}'), d.querySelector('.base-legend').textContent, t('removed'), t('added')]; })()`),
-    ['true', true, '− Yours+ Source’s', ['Remove slop, my way.'], ['Remove slop, firmly.']]);
+      return [document.querySelector('${compare}').getAttribute('aria-expanded'), d.parentElement.matches('${deslopLine}'), d.querySelector('.base-legend').textContent, t('removed'), t('added'),
+        d.querySelectorAll('[role="tab"]').length, d.querySelector('.source-compare-same')?.textContent]; })()`),
+    ['true', true, '− Yours+ Source’s', ['Remove slop, my way.'], ['Remove slop, firmly.'], 0, '7 files the same']);
   for (const [w, h] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, w, h, async () => { same(`Compare open has nothing cut off at ${w}×${h}`, await a.run(CUT_OFF), []); });
   }
@@ -11324,7 +11328,8 @@ async function draftFlow() {
     await press({ x: word.x + 12, y: word.y }, 1);
     await until(() => a.run(`document.activeElement?.id === 'ins-text-codex-cli'`));
     const inEditor = await pointInArea(a, '#ins-text-codex-cli', 'last');
-    if (inEditor) await press(inEditor, 2);
+    check('once opened, the editor has “last” where a click lands on it', 'x' in inEditor, inEditor);
+    if ('x' in inEditor) await press(inEditor, 2);
     await a.settle();
     selected = await a.run(`(() => { const area = document.activeElement; return area instanceof HTMLTextAreaElement ? [area.id, area.value.slice(area.selectionStart, area.selectionEnd)] : [area?.id ?? null, null]; })()`);
   } finally {

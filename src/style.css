@@ -2725,11 +2725,12 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-cards[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @container (min-width: 1300px) { .harness-cards[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @container (max-width: 600px) { .harness-cards[data-count="4"] { grid-template-columns: minmax(0, 1fr); } }
-/* The smallest window (860×560): the cards' padding, gaps and count rows a little tighter, so more of the grid shows. After the
-   rules above, so it wins; a taller window keeps them. The 18px count row still holds the dash's 16px box. */
+/* The smallest window (860×560): the cards' padding, gaps and count rows a little tighter, so more of the grid shows; the gap
+   between columns stays the 12px --card-min counts on. After the rules above, so it wins; a taller window keeps them. The 18px
+   count row still holds the dash's 16px box. */
 @media (max-height: 680px) {
   .harness-scroll { padding-top: 8px; gap: 8px; }
-  .harness-cards { gap: 8px; }
+  .harness-cards { row-gap: 8px; }
   .harness-card-main { gap: 6px; padding-top: 10px; padding-bottom: 10px; }
   .harness-counts { row-gap: 2px; padding-top: 6px; line-height: 18px; }
   .harness-card-links { padding-bottom: 6px; }
@@ -3068,12 +3069,19 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .source-name > .details-file-only { grid-column: 2; margin-top: 6px; }
 /* Compare under a waiting line (sourcespage.ts comparePanel), in the place a file panel takes; a file the same in both is a quiet tab. */
 .source-name > .source-compare { grid-column: 2; display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 6px; }
-.source-compare .file-tab[data-state='same'] { color: var(--ink-faint); }
+/* A skill's files on Compare: the tabs of those that differ, then the quiet toggle for those the same, in the tabs' soft ink. */
+.source-compare-files { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.source-compare-same { all: unset; cursor: pointer; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
+.source-compare-same:hover { color: var(--ink); text-decoration: underline; }
+.source-compare-same:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+/* Compare open: its toggle reads as pressed, apart from the actions beside it (a ring of the tint, so nothing moves). */
+.source-name-actions .btn[aria-expanded='true'] { background: var(--picked); box-shadow: 0 0 0 3px var(--picked); border-radius: 2px; }
 /* From 900px of content an item's line is one row: its name, then its state and switch or actions at the row's end, each wrapping
-   to a row of its own when it doesn't fit; a files fold keeps a row of its own. Narrower, they stack. */
+   to a row of its own when it doesn't fit, where the state stays at the end; a files fold keeps a row of its own. Narrower, they stack. */
 @container content (width >= 900px) {
   .source-name-main { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 16px; }
   .source-name-main > .fold { flex-basis: 100%; }
+  .source-name-state { margin-left: auto; }
   .source-name-actions { flex-wrap: wrap; }
 }
 .source-name[data-state='differs'] .source-name-state, .source-name[data-state='another'] .source-name-state, .source-name[data-state='deleted'] .source-name-state, .source-name[data-state='unreadable'] .source-name-state { color: var(--ink-soft); }
