@@ -579,3 +579,92 @@ test('History Find does not flash an older row brought to index 0, while keeping
   assert.equal(findById(page, 'history-row-newest-ev')?.classList.contains('row-flash'), true);
   forgetHistoryFolds();
 });
+
+test('History renders muted status on unmarked reversed whole-item switch rows only, without mutating events or adding .history-undone', () => {
+  forgetHistoryFolds();
+  state.page = 'history';
+  state.busy = undefined;
+  state.outcome = undefined;
+  state.home = makeHome(six, six);
+  const at = '2026-11-27T10:00:00.000Z';
+  const libItem = (key: string, on: boolean, extra: Record<string, unknown> = {}) => ({
+    key, name: key, on, hash: 'w',
+    versions: [{ hash: 'w', at, from: { how: 'found', harness: 'claude-cli' } }],
+    except: [], applied: {}, own: {}, ...extra,
+  });
+  Object.assign(state.home.skills.library, {
+    'now-on': libItem('now-on', true),
+    'now-off': libItem('now-off', false),
+    'tombstone-on': libItem('tombstone-on', true, { deleted: { at } }),
+    'except-codex': libItem('except-codex', true, { except: ['codex-cli'] }),
+    'except-pi': libItem('except-pi', true, { except: ['pi-cli'] }),
+    'except-none': libItem('except-none', true, { except: [] }),
+  });
+  const base = { at, of: 'skill' as const, losers: [], orderProved: true };
+  const events: HistoryEvent[] = [
+    // Both directions of unmarked reversed whole-item switches.
+    { ...base, id: 'sup-off', key: 'now-on', item: 'now-on', kind: 'off', cause: 'switch' },
+    { ...base, id: 'sup-on', key: 'now-off', item: 'now-off', kind: 'on', cause: 'switch' },
+    // Unchanged state keeps its existing action button.
+    { ...base, id: 'same-off', key: 'now-off', item: 'now-off', kind: 'off', cause: 'switch' },
+    { ...base, id: 'same-on', key: 'now-on', item: 'now-on', kind: 'on', cause: 'switch' },
+    // Missing item and deleted tombstone with matching opposite bit get no inferred status.
+    { ...base, id: 'missing-item', key: 'no-such-skill', item: 'no-such-skill', kind: 'off', cause: 'switch' },
+    { ...base, id: 'tombstone-off', key: 'tombstone-on', item: 'tombstone-on', kind: 'off', cause: 'switch' },
+    // Scoped, multi-tool keep-out, in-line, take-in, and tookFrom rows get no inferred status.
+    { ...base, id: 'only-off', key: 'now-on', item: 'now-on', kind: 'off', cause: 'switch', only: 'codex-cli' },
+    { ...base, id: 'except-only', key: 'except-codex', item: 'except-codex', kind: 'off', cause: 'switch', exceptOnly: true, wasExcept: ['codex-cli'], nowExcept: ['pi-cli'] },
+    { ...base, id: 'inline-off', key: 'now-on', item: 'now-on', kind: 'off', cause: 'in-line' },
+    { ...base, id: 'found-on', key: 'now-off', item: 'now-off', kind: 'on', cause: 'found' },
+    { ...base, id: 'sync-on', key: 'now-off', item: 'now-off', kind: 'on', cause: 'sync-everything' },
+    { ...base, id: 'took-from-on', key: 'now-off', item: 'now-off', kind: 'on', cause: 'switch', tookFrom: [{ tool: 'claude-cli', hash: 'gone' }] },
+    // Recorded keep-out snapshots: both recorded + matching passes (including empty arrays); mismatched or half-recorded fails.
+    { ...base, id: 'keep-match', key: 'except-codex', item: 'except-codex', kind: 'off', cause: 'switch', wasExcept: ['codex-cli'], nowExcept: [] },
+    { ...base, id: 'keep-empty-match', key: 'except-none', item: 'except-none', kind: 'off', cause: 'switch', wasExcept: [], nowExcept: ['codex-cli'] },
+    { ...base, id: 'keep-mismatch', key: 'except-pi', item: 'except-pi', kind: 'off', cause: 'switch', wasExcept: ['codex-cli'], nowExcept: [] },
+    { ...base, id: 'keep-half-was', key: 'except-none', item: 'except-none', kind: 'off', cause: 'switch', wasExcept: [] },
+    { ...base, id: 'keep-half-now', key: 'except-none', item: 'except-none', kind: 'off', cause: 'switch', nowExcept: [] },
+    // Marked Restore keeps .history-undone and its existing label.
+    { ...base, id: 'marked-off', key: 'now-on', item: 'now-on', kind: 'off', cause: 'switch', undoneBy: 'restore-1' },
+  ];
+  state.history.state = 'ready';
+  state.history.data = events;
+
+  const page = draw();
+  const inspect = (id: string) => {
+    const row = findById(page, `history-row-${id}`)!;
+    const acts = findNode(row, el => el.classList.contains('history-actions'))!;
+    return {
+      undone: row.classList.contains('history-undone'),
+      done: textOf(findNode(acts, el => el.classList.contains('history-done'))) || null,
+      btn: textOf(findNode(acts, el => el.tag === 'button')) || null,
+    };
+  };
+
+  for (const [id, expected] of [
+    ['sup-off', { undone: false, done: 'Turned on since', btn: null }],
+    ['sup-on', { undone: false, done: 'Turned off since', btn: null }],
+    ['same-off', { undone: false, done: null, btn: 'Turn it on' }],
+    ['same-on', { undone: false, done: null, btn: 'Turn it off' }],
+    ['missing-item', { undone: false, done: null, btn: null }],
+    ['tombstone-off', { undone: false, done: null, btn: null }],
+    ['only-off', { undone: false, done: null, btn: null }],
+    ['except-only', { undone: false, done: null, btn: null }],
+    ['inline-off', { undone: false, done: null, btn: null }],
+    ['found-on', { undone: false, done: null, btn: null }],
+    ['sync-on', { undone: false, done: null, btn: null }],
+    ['took-from-on', { undone: false, done: null, btn: null }],
+    ['keep-match', { undone: false, done: 'Turned on since', btn: null }],
+    ['keep-empty-match', { undone: false, done: 'Turned on since', btn: null }],
+    ['keep-mismatch', { undone: false, done: null, btn: null }],
+    ['keep-half-was', { undone: false, done: null, btn: null }],
+    ['keep-half-now', { undone: false, done: null, btn: null }],
+    ['marked-off', { undone: true, done: 'Turned on since', btn: null }],
+  ] as [string, { undone: boolean; done: string | null; btn: string | null }][]) {
+    assert.deepEqual(inspect(id), expected, id);
+  }
+  // Unmarked events are never mutated.
+  assert.equal(events.find(e => e.id === 'sup-off')!.undoneBy, undefined);
+  assert.equal(events.find(e => e.id === 'sup-on')!.undoneBy, undefined);
+  forgetHistoryFolds();
+});
