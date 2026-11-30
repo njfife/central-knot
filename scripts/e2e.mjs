@@ -688,8 +688,8 @@ async function backPlaceFlow() {
     return placeOf(id);
   };
   const readme = async y => { await until(() => a.exists('.plugin-readme')); return scrollTo('plugins-scroll', y); };
-  // Settings, with its log shown only where the page can't scroll without it: Settings opens again without its log, as a new visit.
-  const settings = async y => { const at = await scrollTo('settings-scroll', y); if (at > 0) return at; await a.click('#show-log'); await until(() => a.exists('#log-end')); return scrollTo('settings-scroll', y); };
+  // Settings reopens without its log, so its scroll journeys run at a height where Settings naturally overflows without #show-log.
+  const settings = y => scrollTo('settings-scroll', y);
   const typeIn = async (id, words) => { await a.run(`(() => { const box = document.getElementById(${JSON.stringify(id)}); box.value = ${JSON.stringify(words)}; box.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle(); };
   /** The mouse's Back or Forward button over the page. */
   const mouse = async button => {
@@ -728,6 +728,11 @@ async function backPlaceFlow() {
   for (const [width, height] of [[860, 600], [1316, 819]]) {
     size = `${width}×${height}`;
     await sizeTo(a, width, height);
+    const atSettingsHeight = async run => {
+      if (height <= 560) return run();
+      await sizeTo(a, width, 560);
+      try { return await run(); } finally { await sizeTo(a, width, height); }
+    };
     // The Library on Skills, Find "skill", From on Any plugin: a plugin's skill opened, and its link to its plugin's page.
     await openKind(a, 'skills');
     await typeIn('find', 'skill');
@@ -753,8 +758,8 @@ async function backPlaceFlow() {
     await a.click('#harness-tab-skills');
     await typeIn('find', 'sample');
     await a.click(`#${rowPart('open', 'skills', 'sample-16')}`);
-    await journey('Claude Code’s Skills tab → Settings', 'table-skills-claude-cli', () => scrollTo('table-skills-claude-cli', 117, row('sample-16')), () => a.click('#nav-settings'), 'settings-scroll', () => settings(220),
-      { viewBack: { find: '', chips: [], opened: [] } });
+    await atSettingsHeight(() => journey('Claude Code’s Skills tab → Settings', 'table-skills-claude-cli', () => scrollTo('table-skills-claude-cli', 117, row('sample-16')), () => a.click('#nav-settings'), 'settings-scroll', () => settings(220),
+      { viewBack: { find: '', chips: [], opened: [] } }));
     // The Library on Skills, Find "sample", sample-16 opened → its Files: back by the window's Back, then by the Files view's own.
     await openKind(a, 'skills');
     if (await withFilter(a, () => a.run(`document.querySelector('#item-from')?.value`)) !== 'anywhere') await chooseFrom(a, 'anywhere');
@@ -770,7 +775,7 @@ async function backPlaceFlow() {
     await until(() => a.exists('#overview-collect-usage'));
     await journey('Overview → the Library', 'overview-scroll', () => scrollTo('overview-scroll', 180), () => a.click('#nav-library'), library, () => scrollTo(library, 400));
     await a.click('#nav-settings');
-    await journey('Settings → the Library', 'settings-scroll', () => settings(225), () => a.click('#nav-library'), library, () => scrollTo(library, 403));
+    await atSettingsHeight(() => journey('Settings → the Library', 'settings-scroll', () => settings(225), () => a.click('#nav-library'), library, () => scrollTo(library, 403)));
   }
 
   // ---------- One step past ----------
@@ -12494,6 +12499,32 @@ echo "$@" >> "$HOME/copilot.calls"
   same('at 860×560 with the sidebar open and stale-kit’s Uninstall… question open, its Update stays whole and nothing is cut off',
     [await a.run(`(button => button.getBoundingClientRect().width > 0 && button.scrollWidth <= button.clientWidth + 1)(${updateIn})`), await a.run(CUT_OFF)], [true, []]);
   await a.click('#harness-plugin-uninstall-alpha-market-stale-kit-cancel');
+  // With Uninstall… closed and a very long target version at 860×560 open sidebar, controls wrap cleanly inside the list bounds with zero overlap.
+  const alphaManifest = join(alphaM, '.claude-plugin/marketplace.json'), savedAlpha = readFileSync(alphaManifest, 'utf8');
+  const longVer = '2.0.0-beta.12+0123456789abcdef0123456789abcdef01234567';
+  writeFileSync(alphaManifest, savedAlpha.replace('"name": "stale-kit",\n      "description": "Behind in Claude Code and Copilot CLI.",\n      "version": "2.0.0"', `"name": "stale-kit",\n      "description": "Behind in Claude Code and Copilot CLI.",\n      "version": "${longVer}"`));
+  await a.click('#header-refresh');
+  for (let tries = 0; tries < 50 && !(await a.run(`${updateIn}?.textContent?.includes(${JSON.stringify(longVer)})`)); tries++) await wait(100);
+  await a.run(`${updateIn}.scrollIntoView({ block: 'center' })`);
+  same('at 860×560 with sidebar open, Uninstall… closed, and a long target version, the row keeps the full target and all actions inside the list bounds with zero overlap',
+    await a.run(`(() => {
+      const btn = ${updateIn}, row = btn?.closest('.harness-plugin'), list = row?.closest('.harness-plugins');
+      if (!btn || !row || !list) return null;
+      const lr = list.getBoundingClientRect();
+      const kids = [...row.children].filter(el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
+      const boxes = kids.map(el => el.getBoundingClientRect());
+      const inside = boxes.every(b => b.left >= lr.left - 1 && b.right <= lr.right + 1 && b.bottom <= lr.bottom + 1);
+      let overlaps = 0;
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlaps++;
+      }
+      return { text: btn.textContent.trim(), kids: kids.length, inside, overlaps, btnWhole: btn.scrollWidth <= btn.clientWidth + 1, cutOff: ${CUT_OFF} };
+    })()`),
+    { text: `Update to ${longVer} in Claude Code`, kids: 5, inside: true, overlaps: 0, btnWhole: true, cutOff: [] });
+  writeFileSync(alphaManifest, savedAlpha);
+  await a.click('#header-refresh');
+  for (let tries = 0; tries < 50 && !(await a.run(`${updateIn}?.textContent?.trim() === 'Update to 2.0.0 in Claude Code'`)); tries++) await wait(100);
   await fullSize(a);
   writeFileSync(join(home, 'copilot.calls'), '');
   await a.run(`${updateIn}.click()`);

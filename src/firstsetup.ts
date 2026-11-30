@@ -33,8 +33,9 @@ import { andList, kindNouns, rowNames } from './words.ts';
 // ---------- The question ----------
 
 /**
- * The Overview's one place for first setup: the question, in a home never asked (Resume first, in one that waits for it). Nothing
- * else: the found items whose copies differ are copiesLine's.
+ * The Overview's one place for first setup: the question, in a home never asked (Resume first, in one that waits for it). While
+ * the question is shown, its breakdown carries the differing count and Choose copies; copiesLine owns the walkthrough band and
+ * the standalone line once answered.
  */
 export function setupLead(home: HomeView): HTMLElement | null {
   const asks = asksNow(home), { gate } = home.sync;
@@ -51,11 +52,11 @@ const yesInfo = (takes: number, choosing: boolean) => `${takes === 1 ? 'It goes'
 /**
  * The question, one line: what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row new to Central
  * Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one Central Knot holds
- * already; to the tools that can take them. Under it, where Yes adds fewer than are found, what the others are (`breakdown`),
- * then the found kinds whose record stops them. Beside its buttons, that Yes can be undone. No's words are its hover; what is
- * on is said to stay on only where something is. Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear
- * of the buttons. Not here: the found items whose copies differ (copiesLine, under it in overview.ts needsYou) and Automatic
- * sync off (needsYou's, with Sync once).
+ * already; to the tools that can take them. Under it, where Yes adds fewer than are found, what the others are (`breakdown`,
+ * including the differing count and its inline Choose copies while the walkthrough is closed), then the found kinds whose record
+ * stops them. Beside its buttons, that Yes can be undone. No's words are its hover; what is on is said to stay on only where
+ * something is. Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: an open
+ * walkthrough (copiesLine, under it in overview.ts needsYou) and Automatic sync off (needsYou's, with Sync once).
  */
 function question(home: HomeView) {
   const { takes, choosing } = whatYesDoes(home), ready = setupKinds(home), { managed, present } = home.sync;
@@ -248,10 +249,10 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
 
 /**
  * The Overview's line for the found items whose copies differ, counted as the walkthrough walks them (waitingForChoice: "1 of N"
- * is that N): they stay as they are until a copy is chosen while the question asks, else wait for a choice; with Choose copies.
- * While the walk is open the band stands in its place, its copy question `question`'s (overview.ts: the Library's, its file marks
- * in the Overview's one file place). A walk with no item left, or in a home with no tool managed or that can't be written, ends
- * here, so none comes back by itself; nothing is drawn in those last two.
+ * is that N): once the setup question is answered, they wait for a choice with Choose copies (while the question asks, question()
+ * folds Choose copies into its breakdown). While the walk is open the band stands in its place, its copy question `question`'s
+ * (overview.ts: the Library's, its file marks in the Overview's one file place). A walk with no item left, or in a home with no
+ * tool managed or that can't be written, ends here, so none comes back by itself; nothing is drawn in those last two.
  */
 export function copiesLine(home: HomeView, question: Parameters<typeof walkthroughBand>[1]): HTMLElement | null {
   const can = !noToolManaged() && !whyReadOnly(home);

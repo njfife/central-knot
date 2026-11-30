@@ -2611,8 +2611,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-cards > .details-file-only > .file-open-box { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); border-left: 3px solid var(--accent); }
 .harness-card { container-type: inline-size; display: flex; flex-direction: column; color: var(--ink); }
 .harness-card.file-anchored { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--accent), var(--lift); }
-.harness-card-main { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; }
-.harness-card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 6px 8px; margin-top: -4px; }
+.harness-card-main { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+.harness-card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 8px 8px; margin-top: -4px; }
 .harness-card-missing { color: var(--ink-soft); }
 .harness-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 button.harness-card-head { align-self: flex-start; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -2621,7 +2621,7 @@ button.harness-card-head:focus-visible { outline: 2px solid var(--focus); outlin
 button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-name { font-size: 14px; line-height: 20px; font-weight: 600; }
 .harness-card-status { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 7px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
+.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
 .harness-count, .harness-count-group { display: contents; }
 .harness-count-label { color: var(--ink-soft); font-size: 12px; }
 .harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
@@ -2630,9 +2630,9 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-count-note { color: color-mix(in oklab, var(--ink-soft) 78%, var(--ink-faint)); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
 .harness-count-warn { color: color-mix(in oklab, var(--warning) 84%, var(--ink-soft)); cursor: default; }
 .harness-count-note.harness-count-warn { font-weight: 500; }
-.harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; overflow-x: clip; }
+.harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; overflow-x: clip; }
 .harness-count-part { white-space: nowrap; }
-.harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 7px; margin-left: -7px; text-align: center; }
+.harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 6px; margin-left: -6px; text-align: center; }
 .harness-count-span { grid-column: 2 / -1; }
 .harness-count-link { all: unset; cursor: pointer; color: var(--accent-ink); font: inherit; overflow-wrap: anywhere; }
 .harness-count-link:hover:not(:disabled) { text-decoration: underline; }
@@ -2642,13 +2642,13 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-attention:hover:not(:disabled) { background: var(--hover); text-decoration: underline; }
 .harness-card-attention:disabled { opacity: 0.5; cursor: default; }
 .harness-card-attention:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.harness-card-path { display: flex; min-width: 0; font-size: 12px; color: var(--ink-soft); margin-top: auto; padding: 0 12px 10px; }
+.harness-card-path { display: flex; min-width: 0; font-size: 12px; color: var(--ink-soft); margin-top: auto; padding: 0 14px 10px; }
 .harness-card-path > .path-text { min-width: 0; max-width: 100%; }
 .harness-card-next { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 /* Compact footer: a tool's Manage switch (managecard.ts) and middle-cut config path share one row on installed cards
    (managed and left-out) so switches stay level across a row; when a left-out tool's question opens beneath the switch,
    the footer wraps so Manage takes full width above the path. */
-.harness-card-foot { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: auto 12px 0; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+.harness-card-foot { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: auto 14px 0; padding: 8px 0 10px; border-top: 1px solid var(--line); }
 .harness-card-foot:has(.manage-question) { flex-wrap: wrap; }
 .harness-manage { display: flex; flex-direction: column; gap: 6px; flex: none; min-width: 0; }
 .harness-manage:has(> .manage-question) { flex: 1 0 100%; }
@@ -2676,17 +2676,17 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-tab-count { font-size: 12px; font-weight: 500; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .harness-page .harness-tab-body { flex: 1; min-height: 0; }
 .harness-plugins { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
-.harness-plugin { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); min-height: 52px; }
+.harness-plugin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); min-height: 52px; }
 .harness-plugin:not(:has(> .uninstall-ask)):hover { background: var(--hover); }
 .harness-plugin:last-child { border-bottom: 0; }
-.harness-plugin-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.harness-plugin-text { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.harness-plugin > .btn.link.micro { flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; min-height: 24px; padding-block: 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .harness-plugin-version, .harness-plugin-market { font-weight: 400; color: var(--ink-soft); }
 .harness-plugin-version { font-variant-numeric: tabular-nums; }
 .harness-plugin-state { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .harness-plugin-state-line { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 /* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and below the
    tool rows on a plugin's page; its words, then its two buttons side by side. */
-.harness-plugin:has(> .uninstall-ask) { flex-wrap: wrap; }
 .harness-plugin > .uninstall-ask { flex-basis: 100%; }
 .plugin-panel > .uninstall-ask { margin-top: 10px; }
 .plugin-uninstall { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; font-size: 12px; line-height: 16px; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink-soft) 45%, transparent); text-underline-offset: 3px; }
