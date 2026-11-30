@@ -794,6 +794,10 @@ export interface CatalogPlugin {
   /** Its folder is the marketplace's own root ("source": "./"), whose entry may list the plugin's skills. */
   isMarketplaceRoot?: boolean;
   components?: Components;
+  /** Total offered parts counted when local catalog contents were read (skills, commands, agents, instructions, hooks, MCP, LSP, bin), omitted if hooks were unreadable or contents weren't read. */
+  partCount?: number;
+  /** True when local catalog contents were only partly readable (e.g. unreadable hooks), so pre-open Parts stays unnumbered. */
+  partsIncomplete?: true;
   /** True when local catalog files hold instruction files alone (catalogdetail.ts holdsOnlyInstructions), so installing writes nothing any tool reads. */
   onlyInstructions?: boolean;
   displayName?: string;
@@ -993,9 +997,10 @@ export interface YourName { kind: ItemKind; key: string; name: string; same?: tr
 
 /**
  * One named part of a plugin (a skill, command, agent or instruction file): what it says it does, its whole file (SKILL.md,
- * NAME.md, CLAUDE.md…) as written, and where it sits in the plugin (`path`, the same in every copy of the plugin).
+ * NAME.md, CLAUDE.md…) as written, where it sits in the plugin (`path`, the same in every copy of the plugin), and its local
+ * file path on disk (`file`, when read from a local file).
  */
-export interface NamedPart { name: string; description: string; text: string; path: string }
+export interface NamedPart { name: string; description: string; text: string; path: string; file?: string }
 /** One hook event a plugin listens to, such as PreToolUse, with each command its hooks run then, as written (never run here). */
 /**
  * One hook as a file declares it (catalogdetail.ts readHooks), for a plugin's copy and the person's own settings alike. Nothing

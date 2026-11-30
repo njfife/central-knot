@@ -11,24 +11,24 @@
 // Library row's own act (matrix.ts flipInHarness → libraryrow.ts rowClicks.inHarness), checked again by stillLinked (itemCells →
 // libraryrow.ts toolSwitch), while an unlinked/Off pre-install switch runs single-item placement (pluginstate.ts turnPlugin(..., only)).
 // Fold state lives here while that plugin's page is drawn (shownFolds, drawnPlugin; cleared by afterPluginPageDrawn).
-import { acting, rerender, state as app, whyKindReadOnly, type Click } from './app.ts';
+import { acting, applyClick, focusWhenDone, rerender, setHome, state as app, whyKindReadOnly, type Click } from './app.ts';
 import { afterLayout, button, h, icon, infoMark, toggle as switchToggle, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { itemFile, keptFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import { libraryEntry, librarySentence } from './historyactions.ts';
 import { kindSource, type ItemRow } from './itemrow.ts';
-import { currentIndex, itemKey, type ItemKind } from './library.ts';
+import { aloneIn, currentIndex, itemKey, type ItemKind, type LibraryItem } from './library.ts';
 import { libraryPages } from './librarypages.ts';
-import { inHarnessDoes, libraryWords, rowClicks, switchDrawn, TOOL_STATE_WORDS, toolSwitch, type ToolSwitch } from './libraryrow.ts';
+import { harnessIs, inHarnessDoes, libraryWords, loadsFrom, rowClicks, switchDrawn, TOOL_STATE_WORDS, toolSwitch, type ToolSwitch } from './libraryrow.ts';
 import { groupBy } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type RowExtras } from './pluginfiles.ts';
 import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHooksAbout } from './pluginoutcomes.ts';
 import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun, versionNote } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey, type PluginOp } from './pluginplan.ts';
-import { DIRECTORY, ONLY_INSTRUCTIONS, boxOf, cantSwitchSkill, copyOff, itemsAllIn, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, NO_SKILL_SWITCH, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, skillOff, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
+import { DIRECTORY, ONLY_INSTRUCTIONS, boxOf, cantSwitchSkill, copyOff, itemsAllIn, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, NO_SKILL_SWITCH, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, recordUnread, skillOff, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
-import { applyPluginOps, loadPlugins, market, onlyInstructionsNow, openLink, pluginBusy, shownDetail, toggleOpened, turnPlugin, usePlugins } from './pluginstate.ts';
+import { applyPluginOps, hasCurrentDetail, market, onlyInstructionsNow, openLink, pluginBusy, readPlugins, shownDetail, toggleOpened, turnPlugin, usePlugins } from './pluginstate.ts';
 import { pluginLink } from './sourcelink.ts';
 import type { Components, DeclaredHook, HarnessId, HookSourceRef, InstalledPlugin, LibraryFacts, MarketplaceView, OfferedPart, Outcome, PluginDetail, PluginItemClash, PluginItemLine, PluginView, PluginsView, YourName } from './types.ts';
 import { nameOfFile } from './values.ts';
@@ -192,12 +192,54 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
 const ownItem = <T>(map: Record<string, T> | undefined, key: string | undefined): T | undefined =>
   map && key && Object.hasOwn(map, key) ? map[key] : undefined;
 
-/** A plugin's item as the Library has it, its row and item, while it is still linked to this plugin and On; else none. */
-function linkedOn(entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLine, 'kind' | 'key'>) {
+const placedAlone = (entry: { alone?: Partial<Record<HarnessId, readonly string[]>> } | undefined, tool: HarnessId, kind: ItemKind, key: string) =>
+  aloneIn(entry?.alone, kind, key).includes(tool);
+
+/** A plugin's nondeleted Library row still linked to this plugin (On or Off); else none. */
+function linkedRow(entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLine, 'kind' | 'key'>) {
   const kind = pageOfPart[ref.kind], row = rowByKey(kind, ref.key), item = app.home ? ownItem(kindSource(app.home, kind).library, ref.key) : undefined;
   const linked = !!row && !!item && !item.deleted && !!item.source && row.fromSource?.link === pluginLink(plugin, entry.name) && !row.fromSource.removed;
-  return linked && item.on ? { kind, row, item } : undefined;
+  return linked ? { kind, row, item } : undefined;
 }
+
+/** A plugin's item as the Library has it, its row and item, while it is still linked to this plugin and On; else none. */
+function linkedOn(entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLine, 'kind' | 'key'>) {
+  const now = linkedRow(entry, plugin, ref);
+  return now?.item.on ? now : undefined;
+}
+
+/** Tier-2 native standalone block: unconfirmed/conflicting whole install, unread plugin record, or switchProblem. */
+function nativeWholeBlock(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId): string | undefined {
+  const st = stateOf(entry, plugin, tool), owed = entry.switches?.[plugin]?.tools[tool];
+  if (st.state === 'not-known' || st.state === 'held') return st.reason;
+  if (view.switchProblem) return view.switchProblem;
+  if (!owed || owed.has === 'unknown') return recordUnread(tool);
+  return owed.has === 'whole' ? `${names[tool]} already has ${plugin} installed.` : undefined;
+}
+
+/** Confirmed fresh Plugins view and marketplace entry for `drawnHome` (the home that drew the control) and the open home; undefined on failed, null, superseded, or cross-home reads. */
+async function freshPluginsEntry(source: string, drawnHome: string) {
+  const read = await readPlugins(false, app.home?.readId);
+  const view = market.view, openHome = app.home?.home;
+  if (read !== 'ready' || !view || !drawnHome || openHome !== drawnHome || view.home !== drawnHome) return undefined;
+  const entry = view.marketplaces.find(each => each.source === source);
+  return entry ? { view, entry } : undefined;
+}
+
+/** Verified owned standalone native row (whole absent, no Tier-2 block, exact `alone[tool]`, nondeleted linked Library row) with its `toolSwitch` cell. */
+function ownedStandalone(view: PluginsView, entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLine, 'kind' | 'key'>, tool: HarnessId) {
+  if (!takesPlugins(tool) || installed(entry, plugin, tool) || nativeWholeBlock(view, entry, plugin, tool)) return undefined;
+  if (!placedAlone(entry.switches?.[plugin]?.entry, tool, ref.kind, ref.key)) return undefined;
+  const now = linkedRow(entry, plugin, ref);
+  if (!now) return undefined;
+  const row = now.row.aloneIn?.includes(tool) ? now.row : { ...now.row, aloneIn: [...(now.row.aloneIn ?? []), tool] };
+  return { ...now, row, cell: holds(tool, ref.kind) ? toolSwitch(row, now.item, tool) : 'kind' as const };
+}
+
+/** Verified structured direct local-copy clash for an owned standalone native item (On elsewhere, kept out here, direct copy in this tool). */
+const hasNativeOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, ref: Pick<PluginItemLine, 'kind' | 'key'>, row: ItemRow, item: LibraryItem) =>
+  hasOwnClash(entry, plugin, tool, ref) && harnessIs(row, item, tool) === 'own-copy' && !row.anotherWay?.[tool] && !row.unseen?.[tool]
+  && row.hashes?.[tool] !== undefined && item.applied[tool] === undefined;
 
 /**
  * What stands in each of `tools`' place for a linked item line (on unified Skills/Agents/MCP rows or fallback Its items): where
@@ -209,17 +251,37 @@ function itemCells(entry: MarketplaceView, plugin: string, line: PluginItemLine,
   return now && tools.map(tool => (holds(tool, line.kind) ? toolSwitch(now.row, now.item, tool) : 'kind'));
 }
 
+/** Falls back focus to `fallbackId` (or nearest surviving page control) when a refused switch disappears after reread. */
+const restoreFallback = (switchId?: string, fallbackId?: string) => {
+  if (!switchId || document.getElementById(switchId)) return;
+  const next = [fallbackId, 'plugin-items-info', 'plugin-back'].find((id): id is string => !!id && !!document.getElementById(id));
+  if (next) focusWhenDone(next);
+};
+
 /**
  * What a click on an item's switch or Use the plugin's (both matrix.ts flipInHarness) must find still so once the plugins are read
- * again: the item's line linked and On with its switch in that tool (itemCells); or (`clash`) the item linked and his own copy
- * still there under that tool's box.
+ * again: confirmed successful Plugins read for the home that drew the control, plus the item linked and On with its switch (or verified
+ * own-copy clash) in that tool. Restores focus to `fallbackId` if the switch disappeared on refusal.
  */
-async function stillLinked(entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLine, 'kind' | 'key'>, tool: HarnessId, clash = false) {
-  await loadPlugins(false, app.home?.readId);
-  const items = market.view?.marketplaces.find(each => each.source === entry.source)?.items?.[plugin];
-  if (clash) return !!linkedOn(entry, plugin, ref) && !!items?.clashes?.some(each => each.clash === 'own' && each.tool === tool && each.kind === ref.kind && each.key === ref.key);
-  const line = items?.lines.find(each => each.kind === ref.kind && each.key === ref.key);
-  return !!line && itemCells(entry, plugin, line, [tool])?.[0] === 'switch';
+async function stillLinked(drawnHome: string, entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLine, 'kind' | 'key'>, tool: HarnessId,
+  { clash = false, switchId, fallbackId }: { clash?: boolean; switchId?: string; fallbackId?: string } = {}) {
+  const fresh = await freshPluginsEntry(entry.source, drawnHome);
+  let ok = false;
+  if (fresh) {
+    if (takesPlugins(tool)) {
+      const owned = ownedStandalone(fresh.view, fresh.entry, plugin, ref, tool);
+      ok = !!owned && owned.item.on && (clash ? owned.cell === 'own-copy' && hasNativeOwnClash(fresh.entry, plugin, tool, ref, owned.row, owned.item) : owned.cell === 'switch');
+    } else {
+      const items = fresh.entry.items?.[plugin];
+      if (clash) ok = !!linkedOn(fresh.entry, plugin, ref) && hasOwnClash(fresh.entry, plugin, tool, ref);
+      else {
+        const line = items?.lines.find(each => each.kind === ref.kind && each.key === ref.key);
+        ok = !!line && itemCells(fresh.entry, plugin, line, [tool])?.[0] === 'switch';
+      }
+    }
+  }
+  if (!ok) restoreFallback(switchId, fallbackId);
+  return ok;
 }
 
 /** Use the plugin's over his own copy says History's sentence for the entry it made, which names his copy kept as a version. */
@@ -256,8 +318,8 @@ const openedForFileId = new Map<string, string>();
 pluginFiles.opening = id => { const openKey = openedForFileId.get(id); if (openKey) market.opened.delete(openKey); };
 
 const isLinkedLine = (line: PluginItemLine) => line.state !== 'new' && line.state !== 'not-brought' && line.state !== 'deleted';
-const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, line: PluginItemLine) =>
-  !!entry.items?.[plugin]?.clashes?.some(clash => clash.clash === 'own' && clash.tool === tool && clash.kind === line.kind && clash.key === line.key);
+const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, ref: Pick<PluginItemLine, 'kind' | 'key'>) =>
+  !!entry.items?.[plugin]?.clashes?.some(clash => clash.clash === 'own' && clash.tool === tool && clash.kind === ref.kind && clash.key === ref.key);
 
 /**
  * State sentence for one PluginItemLine (used in both unified rows and the compact fallback Its items section). A line waiting
@@ -309,7 +371,7 @@ interface PageCtx {
   updates: PluginOp[];
 }
 
-interface MatchedPart { part: FilePart; offered?: OfferedPart; key?: string; isOffered: boolean; line?: PluginItemLine; file?: FileMark }
+interface MatchedPart { part: FilePart; offered?: OfferedPart; key?: string; isOffered: boolean; uniqueOffer: boolean; line?: PluginItemLine; file?: FileMark }
 
 /** Matches one group's FileParts against authoritative offeredItems and PluginItemLines (each line consumed at most once; ambiguous duplicate keys stay unmatched for fallback). */
 function matchGroup(kind: ItemKind, parts: FilePart[], detail: PluginDetail, pluginName: string, lines: PluginItemLine[], consumed: Set<PluginItemLine>, owner: string, fileKind: 'skills' | 'agents' | 'mcp'): Map<FilePart, MatchedPart> {
@@ -318,11 +380,12 @@ function matchGroup(kind: ItemKind, parts: FilePart[], detail: PluginDetail, plu
   const rows = parts.map(part => {
     const isOffered = detail.offered && part.copies.some(copy => copy.marketplace), offered = isOffered ? byPath.get(part.key) : undefined;
     const nonAgentDoc = isOffered && hasAuth && !offered;
-    return { part, offered, isOffered, nonAgentDoc, rawKey: offered ? offered.key : partCandidateKey(kind, part, pluginName), line: undefined as PluginItemLine | undefined, key: undefined as string | undefined, file: undefined as FileMark | undefined };
+    return { part, offered, isOffered, uniqueOffer: false, nonAgentDoc, rawKey: offered ? offered.key : partCandidateKey(kind, part, pluginName), line: undefined as PluginItemLine | undefined, key: undefined as string | undefined, file: undefined as FileMark | undefined };
   });
   const count = (keys: (string | undefined)[]) => keys.reduce((map, k) => (k ? map.set(k, (map.get(k) ?? 0) + 1) : map), new Map<string, number>());
   const valid = rows.filter(row => !row.nonAgentDoc);
   const authCounts = count(rows.map(row => row.offered?.key));
+  for (const row of rows) row.uniqueOffer = !!row.offered && !row.offered.unreadable && authCounts.get(row.offered.key) === 1;
   for (const line of lines.filter(each => each.kind === kind)) {
     const authAll = rows.filter(row => row.offered?.key === line.key), authFree = authAll.filter(row => !row.line && !row.offered!.unreadable);
     const fallback = !authAll.length ? valid.filter(row => !row.line && row.rawKey === line.key && (!hasAuth || !row.isOffered)) : [];
@@ -346,38 +409,45 @@ function linkedCell(ctx: PageCtx, line: PluginItemLine, tool: HarnessId, cell: T
     : cellWhy(line, tool, cell, cell === 'another-way' ? linkedOn(ctx.entry, ctx.plugin.name, line)?.row : undefined);
 }
 
+type ResidualRow = { line: PluginItemLine; hasCells: boolean; itemCells?: (ToolSwitch | 'kind')[]; file?: FileMark };
+
 /**
  * Compact fallback Its items section: rendered ONLY when detail is loading/unavailable, items.problem exists,
- * or residual lines (removed, unmatched deleted, ambiguous keys) were not represented in unified Skills/Agents/MCP rows.
+ * or residual lines (removed, unmatched deleted, ambiguous keys, or offline owned native items) were not represented in unified rows.
  */
-function itemsSection(ctx: PageCtx, residual: { line: PluginItemLine; cells?: (ToolSwitch | 'kind')[]; file?: FileMark }[], open: { mark: FileMark; panel: HTMLElement } | undefined, hasUnified: boolean) {
-  const { view, entry, plugin } = ctx;
-  const items = entry.items?.[plugin.name], tools = view.tools.filter(tool => !takesPlugins(tool));
+function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[], open: { mark: FileMark; panel: HTMLElement } | undefined, hasUnified: boolean) {
+  const { entry, plugin } = ctx;
+  const items = entry.items?.[plugin.name], itemTools = tools.filter(tool => !takesPlugins(tool));
   if (!items || !tools.length || (!items.problem && !residual.length)) return null;
   const card = hasUnified
     ? 'Other items Central Knot keeps for this plugin that aren’t listed in its files below.'
     : 'Central Knot’s copies of the plugin’s skills, agents and MCP servers, turned on one by one in tools that take no plugins. The plugin’s own files are listed below.';
+  const quiet = (tool: HarnessId, why: string) =>
+    h('span.skill-switch.item-cell-why', { title: why, 'aria-label': why, 'data-cell': 'none', 'data-tool': tool, 'data-tool-label': names[tool] }, '–');
   return h('section.plugin-section.plugin-items-section', { 'aria-label': 'Its items' },
     h('div.plugin-section-head', { 'data-info-block': true },
       h('span.plugin-head-label', {}, h('h3', {}, 'Its items'), infoMark('plugin-items-info', 'Its items', card))),
     items.problem ? h('p.plugin-muted', {}, `${items.problem} Its items stay as they are.`) : null,
-    residual.some(({ cells }) => cells) ? switchHeads(tools) : null,
-    residual.length ? h('ul.plugin-outcome-list.plugin-items-list', {}, residual.flatMap(({ line, cells, file }) => {
-      const panel = open && open.mark === file ? open.panel : null;
-      return [h(`li.plugin-outcome-row${cells ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`, { 'data-key': `${line.kind}:${line.key}` },
+    residual.some(row => row.hasCells) ? switchHeads(tools) : null,
+    residual.length ? h('ul.plugin-outcome-list.plugin-items-list', {}, residual.flatMap(({ line, hasCells, itemCells: cells, file }) => {
+      const panel = open && open.mark === file ? open.panel : null, fallback = file?.mark.id ?? 'plugin-items-info';
+      return [h(`li.plugin-outcome-row${hasCells ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`, { 'data-key': `${line.kind}:${line.key}` },
         h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, isLinkedLine(line)
           ? h('button.inline-link.plugin-part-link', { type: 'button', title: `Open ${line.name} in the Library`, onclick: () => openKind(pageOfPart[line.kind], { key: line.key }) }, h('code.plugin-name', {}, line.name))
           : h('code.plugin-name', {}, line.name), file?.mark),
-        h('span.plugin-outcome-what', {}, itemLineState(line, cells, tools)),
-        cells ? h('span.skill-switches', {}, tools.map((tool, at) => linkedCell(ctx, line, tool, cells[at]!))) : null),
+        h('span.plugin-outcome-what', {}, itemLineState(line, cells, itemTools)),
+        hasCells ? h('span.skill-switches', {}, tools.map(tool => (takesPlugins(tool)
+          ? ownedNativeCell(ctx, line, tool, fallback) ?? quiet(tool, `${names[tool]} doesn’t hold ${line.name} alone.`)
+          : cells ? linkedCell(ctx, line, tool, cells[itemTools.indexOf(tool)]!) : quiet(tool, `${names[tool]} can’t take ${line.name}.`)))) : null),
         panel ? h('li.plugin-item-file', {}, panel) : null];
     })) : null);
 }
 
 /** An item's switch in a tool that takes items one by one, on unless kept out as the home its click (matrix.ts flipInHarness) reads has it; where its copy isn't
  * as the switch says (waits for sync, deleted by hand, unseen), a mark beside it and its label give the Library row's line (libraryrow.ts harnessLine). */
-function itemSwitch(view: PluginsView, entry: MarketplaceView, plugin: string, line: PluginItemLine, tool: HarnessId, marketIndex: number) {
+function itemSwitch(view: PluginsView, entry: MarketplaceView, plugin: string, line: PluginItemLine, tool: HarnessId, marketIndex: number, fallbackId?: string) {
   const where = names[tool], kind = pageOfPart[line.kind], now = linkedOn(entry, plugin, line), drawn = now && switchDrawn(now.row, now.item, tool);
+  const drawnHome = app.home?.home === view.home ? view.home : '';
   const on = drawn ? !drawn.out : !line.except?.includes(tool);
   const more = now && drawn && !['current', 'kept-out', 'none'].includes(drawn.is) ? libraryPages[kind].say.harnessLine(now.row, now.item, tool, where) : '';
   const label = `${line.name} in ${where}: ${on ? 'on' : 'off'}. ${more ? `${more} ` : ''}${inHarnessDoes(where, !on, libraryPages[kind].words.copy, true)}`;
@@ -385,7 +455,7 @@ function itemSwitch(view: PluginsView, entry: MarketplaceView, plugin: string, l
   const flipHere = now && drawn && !cantChange(view, kind) ? { kind, changes: [rowClicks.inHarness(now.row, now.item, tool, !drawn.out)] } : undefined;
   return h('span.skill-switch', { 'data-state': on ? 'on' : 'off', 'data-tool': tool, 'data-tool-label': where, title: more || undefined },
     switchToggle({ on, label, disabled: cantChange(view, kind) || !drawn, id, attrs: flipHere ? endsOnHover(label, () => [flipHere]) : undefined,
-      onchange: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(entry, plugin, line, tool) }) }),
+      onchange: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(drawnHome, entry, plugin, line, tool, { switchId: id, fallbackId }) }) }),
     more ? icon('circle-alert', 13, 'skill-switch-lock') : null);
 }
 
@@ -407,41 +477,115 @@ function cellWhy(line: PluginItemLine, tool: HarnessId, cell: Exclude<ToolSwitch
 }
 
 /** His own copy in a tool, said once, on its item's row: Use the plugin's (matrix.ts flipInHarness while that clash stands: stillLinked), with History's sentence. */
-function useOverOwnCopy(view: PluginsView, entry: MarketplaceView, plugin: string, line: PluginItemLine, tool: HarnessId, marketIndex: number) {
+function useOverOwnCopy(view: PluginsView, entry: MarketplaceView, plugin: string, line: PluginItemLine, tool: HarnessId, marketIndex: number, fallbackId?: string) {
   const kind = pageOfPart[line.kind], where = names[tool], now = linkedOn(entry, plugin, line), drawn = now && switchDrawn(now.row, now.item, tool);
+  const drawnHome = app.home?.home === view.home ? view.home : '';
+  const id = `pclash-${marketIndex}-${plugin}-${tool}-${line.kind}-${line.key}`;
   const title = `${where} has its own copy of ${line.name}. Puts the plugin’s in its place there; ${where}’s copy is kept as a version, and Undo puts it back.`;
-  return h('span.skill-switch', { 'data-tool': tool, 'data-tool-label': where }, button({ variant: 'link', size: 'micro', label: 'Use the plugin’s', id: `pclash-${marketIndex}-${plugin}-${tool}-${line.kind}-${line.key}`, disabled: cantChange(view, kind) || !drawn,
+  return h('span.skill-switch', { 'data-tool': tool, 'data-tool-label': where }, button({ variant: 'link', size: 'micro', label: 'Use the plugin’s', id, disabled: cantChange(view, kind) || !drawn,
     attrs: { title, 'aria-label': `Use the plugin’s ${line.name} in ${where}` },
-    onclick: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(entry, plugin, line, tool, true), said: historySaid(kind, line.key, line.name, tool) }) }));
+    onclick: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(drawnHome, entry, plugin, line, tool, { clash: true, switchId: id, fallbackId }), said: historySaid(kind, line.key, line.name, tool) }) }));
 }
 
-/** One non-plugin tool cell on a unified part row: existing linked itemCells first, else pre-install / partial-fill 1-click placement or quiet refusal state. */
-function unifiedItemCell(ctx: PageCtx, kind: ItemKind, match: MatchedPart, tool: HarnessId, toggleId: string, canOffer: boolean): HTMLElement {
-  const { view, entry, plugin, marketIndex, compareTo } = ctx, detail = ctx.detail!, { part, offered, key, isOffered, line } = match;
-  const cells = line && itemCells(entry, plugin.name, line, [tool]);
-  if (cells) return linkedCell(ctx, line!, tool, cells[0]!);
+/** Reason a globally-Off owned standalone native row cannot silently re-enable (unseen/unread, another way, or local own copy). */
+function aloneOffBlock(row: ItemRow, item: LibraryItem, tool: HarnessId, kind: ItemKind, name: string) {
+  const where = names[tool], pageKind = pageOfPart[kind], is = harnessIs(row, item, tool);
+  if (is === 'unseen' || app.home?.[pageKind]?.unread?.includes(tool)) {
+    return { cell: 'cannot', word: '–', why: row.unseen?.[tool] ?? `${where}’s ${partWords[kind][1]} couldn’t be read just now.` };
+  }
+  if (row.anotherWay?.[tool]) return { cell: 'another-way', word: anotherWayWord(row, tool), why: row.anotherWay[tool]! };
+  if (is === 'own-copy' || loadsFrom(row, item, tool) === 'elsewhere' || (row.hashes?.[tool] !== undefined && item.applied[tool] === undefined)) {
+    return { cell: 'own-copy', word: TOOL_STATE_WORDS['own-copy'], why: `${where} has its own copy of ${name}, which stays as it is.` };
+  }
+  return undefined;
+}
+
+/** Globally-Off owned standalone native item: re-verifies drawn home, ownership, absent whole install, Off state and eligibility after a confirmed fresh read, then applies Library `rowClicks.onOnly`. */
+function turnAloneOn(drawnHome: string, entry: MarketplaceView, plugin: string, line: PluginItemLine, tool: HarnessId, switchId: string, fallbackId: string) {
+  const kind = pageOfPart[line.kind];
+  void applyClick(async () => {
+    setHome(await window.centralKnot.look());
+    const fresh = await freshPluginsEntry(entry.source, drawnHome);
+    const owned = fresh && ownedStandalone(fresh.view, fresh.entry, plugin, line, tool);
+    const ok = !!owned && !owned.item.on && !!app.home?.[kind].tools.includes(tool)
+      && owned.cell === 'switch' && !aloneOffBlock(owned.row, owned.item, tool, line.kind, line.name);
+    if (!ok) {
+      restoreFallback(switchId, fallbackId);
+      return { page: app.page, item: line.name, warn: true, band: true, refused: true, text: `${line.name} changed since the page was read. Nothing was changed.` };
+    }
+    const said: Click['said'] = notIn => {
+      const after = rowByKey(kind, line.key), afterItem = after && app.home ? ownItem(kindSource(app.home, kind).library, line.key) : undefined;
+      return libraryPages[kind].say.said.onOnly(line.name, tool, notIn.includes(tool), after, app.home?.[kind].tools ?? [], afterItem);
+    };
+    return { kind, items: [line.name], rows: [{ kind, key: line.key }], changes: [rowClicks.onOnly(owned.row, owned.item, tool)],
+      focus: () => [switchId, fallbackId, 'plugin-items-info', 'plugin-back'].find(id => !!document.getElementById(id)) ?? fallbackId, said };
+  });
+}
+
+/** Live Library control for a verified owned standalone native row (On switch, verified own-copy clash, or globally-Off onOnly switch); undefined when not owned. */
+function ownedNativeCell(ctx: PageCtx, line: PluginItemLine, tool: HarnessId, fallbackId: string): HTMLElement | undefined {
+  const { view, entry, plugin, marketIndex } = ctx, owned = ownedStandalone(view, entry, plugin.name, line, tool);
+  if (!owned) return undefined;
+  const where = names[tool], pageKind = pageOfPart[line.kind];
+  if (owned.item.on) {
+    if (owned.cell === 'switch') return itemSwitch(view, entry, plugin.name, line, tool, marketIndex, fallbackId);
+    if (owned.cell === 'own-copy' && hasNativeOwnClash(entry, plugin.name, tool, line, owned.row, owned.item)) {
+      return useOverOwnCopy(view, entry, plugin.name, line, tool, marketIndex, fallbackId);
+    }
+    return cellWhy(line, tool, owned.cell, owned.cell === 'another-way' ? owned.row : undefined);
+  }
+  if (owned.cell !== 'switch') return cellWhy(line, tool, owned.cell, owned.cell === 'another-way' ? owned.row : undefined);
+  const blocked = aloneOffBlock(owned.row, owned.item, tool, line.kind, line.name);
+  if (blocked) return h('span.skill-switch.item-cell-why', { title: blocked.why, 'aria-label': blocked.why, 'data-cell': blocked.cell, 'data-tool': tool, 'data-tool-label': where }, blocked.word);
+  const drawnHome = app.home?.home === view.home ? view.home : '';
+  const id = `pitem-${marketIndex}-${plugin.name}-${tool}-${line.kind}-${line.key}`;
+  const offReason = cantChange(view, pageKind), disabled = !!offReason || pluginBusy(entry.source, plugin.name);
+  const onHere = !disabled ? { kind: pageKind, changes: [rowClicks.onOnly(owned.row, owned.item, tool)] } : undefined;
+  const label = `${line.name} in ${where}: off. ${typeof offReason === 'string' ? offReason : `Click to turn it on in ${where} only.`}`;
+  return h('span.skill-switch', { 'data-state': 'off', 'data-tool': tool, 'data-tool-label': where },
+    switchToggle({ on: false, label, disabled, id, attrs: onHere ? endsOnHover(label, () => [onHere]) : undefined,
+      onchange: () => { if (!disabled) turnAloneOn(drawnHome, entry, plugin.name, line, tool, id, fallbackId); } }));
+}
+
+/** One standalone tool cell on a unified part row (item-only tools, plus uninstalled Claude/Copilot/Codex skills and Codex agents): live Library route first where owned, else 1-click placement or quiet refusal state. */
+function unifiedItemCell(ctx: PageCtx, kind: ItemKind, match: MatchedPart, tool: HarnessId, toggleId: string, canOffer: boolean, currentDetail: boolean): HTMLElement {
+  const { view, entry, plugin, marketIndex, compareTo } = ctx, { part, offered, isOffered, uniqueOffer, line } = match;
   const where = names[tool], pageKind = pageOfPart[kind];
   const quiet = (cell: string, word: string, why: string) =>
     h('span.skill-switch.item-cell-why', { title: why, 'aria-label': why, 'data-cell': cell, 'data-tool': tool, 'data-tool-label': where }, word);
+  if (takesPlugins(tool)) {
+    if (installed(entry, plugin.name, tool)) return quiet('cannot', '–', `${where} already has ${plugin.name} installed.`);
+    const wholeBlock = nativeWholeBlock(view, entry, plugin.name, tool);
+    if (wholeBlock) return quiet('cannot', '–', wholeBlock);
+    const live = line && ownedNativeCell(ctx, line, tool, toggleId);
+    if (live) return live;
+  } else {
+    const cells = line && itemCells(entry, plugin.name, line, [tool]);
+    if (cells) return linkedCell(ctx, line!, tool, cells[0]!);
+  }
   if (line && ['deleted', 'going', 'not-brought', 'alike'].includes(line.state)) {
     return quiet('none', '–', itemLineState(line, undefined, [tool]) || `${where} can’t take ${part.name}.`);
   }
   const box = boxOf(view, entry, plugin.name, tool, markOf(view, entry, plugin, tool, compareTo));
-  const kindView = app.home?.[pageKind], facts = key ? kindView?.items.find(each => each.key === key) : undefined, libItem = ownItem(kindView?.library, key);
+  const offerKey = uniqueOffer ? offered!.key : undefined;
+  const kindView = app.home?.[pageKind], facts = offerKey ? kindView?.items.find(each => each.key === offerKey) : undefined, libItem = ownItem(kindView?.library, offerKey);
   const link = pluginLink(plugin.name, entry.name), curVer = libItem ? libItem.versions[currentIndex(libItem)] : undefined;
   // Matches library.ts linkedTo: linked to this plugin now (`this`), or its current version came from this plugin and wasn't changed since (`once`, e.g. after pre-install Undo).
   const mine = !!libItem && !libItem.deleted && ((!!facts?.fromSource && !facts.fromSource.removed && facts.fromSource.link === link)
     || (!facts?.fromSource && curVer?.from?.how === 'source' && curVer.from.link === link));
-  // Require positive authoritative eligibility (an actual readable OfferedPart) before offering pre-install placement.
+  // Require positive authoritative eligibility (a unique readable OfferedPart) before offering pre-install placement.
   const cantOffer = !isOffered || !canOffer ? `${where} can’t take ${part.name} right now.`
     : !offered ? `${where} can’t take ${part.name}.`
     : offered.unreadable ? `${where} can’t take ${part.name}: ${offered.unreadable}.`
+    : !uniqueOffer ? `${where} can’t take ${part.name}.`
     : offered.cannot?.[tool];
-  const cantHere = cantOffer ?? (!key || !key.trim() || key.length > 300 ? `${where} can’t take ${part.name}.`
-    : box.held || (box.off && view.canWrite) ? box.off ?? `${where} can’t take ${part.name}.`
+  const boxBlocked = !box.installOnly && (box.held || (box.off && view.canWrite));
+  const pluginOnlyHold = takesPlugins(tool) && mine && !!facts?.cannot?.[tool]?.startsWith(`${where} gets it only with the plugin ${plugin.name}, `);
+  const cantHere = cantOffer ?? (!holds(tool, kind) || !offerKey || !offerKey.trim() || offerKey.length > 300 ? `${where} can’t take ${part.name}.`
+    : boxBlocked ? box.off ?? `${where} can’t take ${part.name}.`
     : !kindView || kindView.unread?.includes(tool) ? (kindView ? `${where}’s ${partWords[kind][1]} couldn’t be read just now.` : 'Reading…')
     : libItem && !libItem.deleted && !mine && !!facts?.fromSource && !facts.fromSource.removed ? `Another source has ${part.name} here.`
-    : facts?.unseen?.[tool] ?? facts?.cannot?.[tool]);
+    : facts?.unseen?.[tool] ?? (pluginOnlyHold ? undefined : facts?.cannot?.[tool]));
   if (cantHere) return quiet('cannot', '–', cantHere);
   if ((libItem && !libItem.deleted && !mine) || (facts?.copies[tool] && libItem?.applied[tool] === undefined)) {
     return quiet('own-copy', TOOL_STATE_WORDS['own-copy'], libItem && !libItem.deleted && !mine
@@ -449,13 +593,15 @@ function unifiedItemCell(ctx: PageCtx, kind: ItemKind, match: MatchedPart, tool:
   }
   if (facts?.anotherWay?.[tool]) return quiet('another-way', anotherWayWord(facts, tool), facts.anotherWay[tool]!);
   if (facts?.switchedOff?.includes(tool)) return quiet('switched-off', `Off in ${where}’s settings`, `${where}’s own settings keep ${part.name} off.`);
-  const id = `pitem-${marketIndex}-${plugin.name}-${tool}-${kind}-${key}`, displayName = offered?.name ?? line?.name ?? part.name;
-  const offReason = cantChange(view, pageKind), disabled = !!offReason || pluginBusy(entry.source, plugin.name);
+  const id = `pitem-${marketIndex}-${plugin.name}-${tool}-${kind}-${offerKey}`, displayName = offered?.name ?? line?.name ?? part.name;
+  // Gate fresh unowned placement on a completed current detail read so a stale `market.previous` offer can never fire while re-reading,
+  // keeping the control disabled in place so focus restoration (`waitingFocus`) still lands once the fresh detail arrives.
+  const offReason = cantChange(view, pageKind) || (!currentDetail ? 'Reading…' : false), disabled = !!offReason || pluginBusy(entry.source, plugin.name);
   const action = line?.state === 'linked' || line?.state === 'update'
     ? `Click to turn ${displayName} on in ${where}; Undo puts it back.` : `Click to put ${displayName} in ${where}; Undo takes it out again.`;
   return h('span.skill-switch', { 'data-state': 'off', 'data-tool': tool, 'data-tool-label': where },
     switchToggle({ on: false, label: `${displayName} in ${where}: off. ${typeof offReason === 'string' ? offReason : action}`, disabled, id,
-      onchange: () => { if (!disabled) turnPlugin(entry, plugin.name, 'let-in', tool, undefined, { kind, key: key!, name: displayName, switchId: id, fallbackId: toggleId }); } }));
+      onchange: () => { if (!disabled) turnPlugin(entry, plugin.name, 'let-in', tool, undefined, { kind, key: offerKey!, name: displayName, switchId: id, fallbackId: toggleId }); } }));
 }
 
 /** The tools' marks over a list's columns of switches (null keeps a blank spacer slot for vertical alignment across groups). */
@@ -499,16 +645,22 @@ function skillSwitch(view: PluginsView, entry: MarketplaceView, plugin: PluginVi
  */
 function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, MatchedPart>, open: { mark: FileMark; panel: HTMLElement } | undefined): RowExtras | undefined {
   const { view, entry, plugin, marketIndex } = ctx, detail = ctx.detail!;
-  const parts = [...matched.keys()], native = kind === 'skill' ? view.tools.filter(tool => installed(entry, plugin.name, tool)) : [];
-  const noSwitch = native.filter(tool => NO_SKILL_SWITCH[tool]), switchable = native.filter(tool => !NO_SKILL_SWITCH[tool]);
+  const parts = [...matched.keys()], nativeInstalled = kind === 'skill' ? view.tools.filter(tool => installed(entry, plugin.name, tool)) : [];
+  const noSwitch = nativeInstalled.filter(tool => NO_SKILL_SWITCH[tool]), switchable = nativeInstalled.filter(tool => !NO_SKILL_SWITCH[tool]);
   const allItemTools = view.tools.filter(tool => !takesPlugins(tool)), kindItemTools = allItemTools.filter(tool => holds(tool, kind));
   const noKindTools = kind === 'agent' ? allItemTools.filter(tool => !holds(tool, 'agent')) : [];
   const hasLinked = [...matched.values()].some(row => !!row.line);
+  const currentDetail = hasCurrentDetail(pluginKey(entry.source, plugin.name));
   const canOffer = detail.offered && detail.offeredItems !== undefined && !detail.problem && !plugin.gone && !noLongerOffered(entry, plugin) && !waitsToMove(entry, plugin.name) && !onlyInstructionsNow(entry, plugin);
+  const hasOwnedStandalone = (tool: HarnessId) => [...matched.values()].some(row => !!row.line && !!ownedStandalone(view, entry, plugin.name, row.line, tool));
+  const nativeAllow = (tool: HarnessId) => (kind === 'skill' ? takesPlugins(tool) : kind === 'agent' && tool === 'codex-cli');
+  const nativeCols = view.tools.filter(tool => (nativeAllow(tool)
+    ? installed(entry, plugin.name, tool) ? kind === 'skill' && !NO_SKILL_SWITCH[tool] : canOffer || hasOwnedStandalone(tool)
+    : false));
   const showItemCols = kindItemTools.length > 0 && (hasLinked || canOffer);
   const itemCols = showItemCols ? kindItemTools : [];
   const itemSlots: (HarnessId | null)[] = showItemCols ? allItemTools.map(tool => (holds(tool, kind) ? tool : null)) : [];
-  const cols: (HarnessId | null)[] = [...switchable, ...itemSlots];
+  const cols: (HarnessId | null)[] = [...nativeCols, ...itemSlots];
   const why = (tool: HarnessId, skill: string) => cantSwitchSkill(view, entry, plugin.name, tool, skill);
   const skillNames = parts.map(part => part.name);
   const sharedReason = (tool: HarnessId) => {
@@ -547,8 +699,10 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
     },
     panel: part => { const file = matched.get(part)?.file; return open && file && open.mark === file ? open.panel : null; },
     end: cols.length ? (part, toggleId) => h('span.skill-switches', {},
-      ...switchable.map(tool => skillSwitch(view, entry, plugin, tool, part.name, marketIndex)),
-      ...itemSlots.map(tool => (tool ? unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer) : h('span.skill-switch-spacer', { 'aria-hidden': 'true' })))) : undefined,
+      ...nativeCols.map(tool => (installed(entry, plugin.name, tool)
+        ? skillSwitch(view, entry, plugin, tool, part.name, marketIndex)
+        : unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail))),
+      ...itemSlots.map(tool => (tool ? unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail) : h('span.skill-switch-spacer', { 'aria-hidden': 'true' })))) : undefined,
     note: part => {
       const row = matched.get(part);
       const nativeNote = switchable.length ? [...new Set(switchable.map(tool => why(tool, part.name)).filter((reason): reason is string => !!reason && !columnWide.has(reason)))].join(' ') : '';
@@ -748,9 +902,15 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
       mcp: matchGroup('mcp', mcpParts, detail, plugin.name, allLines, consumed, owner, 'mcp'),
     }
     : { skill: new Map(), agent: new Map(), mcp: new Map() };
-  const residual = items && itemTools.length ? allLines.filter(line => !consumed.has(line)).map(line => ({
-    line, cells: itemCells(entry, plugin.name, line, itemTools), file: libraryMark(line, false),
-  })) : [];
+  const unmatched = items ? allLines.filter(line => !consumed.has(line)) : [];
+  const residualNative = view.tools.filter(tool => takesPlugins(tool) && unmatched.some(line => !!ownedStandalone(view, entry, plugin.name, line, tool)));
+  const residualTools = [...residualNative, ...itemTools];
+  const residual: ResidualRow[] = items && residualTools.length ? unmatched.map(line => {
+    const file = libraryMark(line, false);
+    const native = residualNative.some(tool => !!ownedStandalone(view, entry, plugin.name, line, tool));
+    const cells = itemTools.length ? itemCells(entry, plugin.name, line, itemTools) : undefined;
+    return { line, hasCells: native || !!cells, itemCells: cells, file };
+  }) : [];
   const unifiedMarks = (['skill', 'agent', 'mcp'] as const).flatMap(kind => [...matched[kind].values()].map(row => row.file));
   // Reconcile the Library file panel once per render across both unified rows and residual fallback rows.
   const openFile = placePanel(pluginFiles, [...unifiedMarks, ...residual.map(row => row.file)]);
@@ -763,7 +923,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
       facts.length ? h('p.plugin-meta', {}, dotted(facts)) : null,
       library ? h('p.plugin-meta', {}, library) : null),
     installPanel(view, entry, plugin, marketIndex, compareTo, pageKey, ctx.updates, components),
-    itemsSection(ctx, residual, openFile, consumed.size > 0),
+    itemsSection(ctx, residual, residualTools, openFile, consumed.size > 0),
     // Parts and In each tool, beside the README fold on a wide page (style.css), one above the other otherwise.
     h('div.plugin-columns', {},
       h('div.plugin-column', {},

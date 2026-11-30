@@ -7,7 +7,7 @@ import type { ItemKind } from './library.ts';
 import type { ItemState } from './pluginlibrary.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import type { ActionReport, HarnessId, PartRef, PluginActionResult } from './types.ts';
-import { andList, byToolOrder, toolNames as names } from './words.ts';
+import { andList, byToolOrder, leftOutSentence, toolNames as names } from './words.ts';
 
 /**
  * Install, update or uninstall a plugin, turn one of its skills (ENB-06: skill-off, skill-on) or one of its MCP servers or
@@ -60,6 +60,8 @@ export interface ResultLine {
   part?: PartRef;
   /** Set on a single-item placement's line (Put only), keeping isolated sibling results distinct in one run. */
   only?: OnlyRun;
+  /** The tool that failed (or was stopped for), when known on a failed line (pluginspage.ts failureLead). */
+  tool?: HarnessId;
   ok: boolean;
   text: string;
   /** The same with three or more tools counted, not named ("installed in 3 tools"), for a narrow place; a skill's tools are always named. */
@@ -215,12 +217,12 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     if (said(false)) lines.push({ source, plugin, ...named, ok: true, text: said(false), short: said(true) });
     for (const entry of mine.filter(candidate => !succeeded(candidate.report))) {
       const text = item ? `${names[entry.tool]}, ${item}: ${entry.report.message}` : toolSaid(entry.tool, entry.report.message);
-      lines.push({ source, plugin, ...named, ok: false, text, short: text });
+      lines.push({ source, plugin, ...named, tool: entry.tool, ok: false, text, short: text });
     }
     // A note on a step that worked (an update that couldn't turn a server off again, plugins.ts) needs reading, like a failure.
     for (const entry of mine.filter(candidate => succeeded(candidate.report) && candidate.report.notes?.length && !isItems(candidate.action))) {
       const text = `${names[entry.tool]}: ${entry.report.notes!.join(' ')}`;
-      lines.push({ source, plugin, ok: false, text, short: text });
+      lines.push({ source, plugin, tool: entry.tool, ok: false, text, short: text });
     }
   }
   return lines;
@@ -421,12 +423,16 @@ export interface PlanApi {
   items?(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string, bring?: boolean): Promise<PluginActionResult>;
 }
 
+/** Tool attributed to a tool-specific guard stop (`leftOutSentence`), or undefined for home-wide stops. */
+export const stoppedTool = (stopped: string | undefined, tools: readonly HarnessId[]): HarnessId | undefined =>
+  stopped ? tools.find(tool => stopped === leftOutSentence(tool)) : undefined;
+
 /**
  * Runs the ops in batches() order and returns what each tool did. A step whose call throws fails for its tools and the run
  * goes on. A refusal for the whole home (it changed, or writing isn't allowed) stops the run; that step and the rest don't
- * run and aren't recorded.
+ * run and aren't recorded. `stoppedStep` preserves the step stopped by guard(home, tools) so attributable stops keep their tool.
  */
-export async function runPlan(ops: PluginOp[], api: PlanApi, home: string, onStep: (step: Step) => void = () => {}): Promise<{ done: PluginDone[]; stopped?: string }> {
+export async function runPlan(ops: PluginOp[], api: PlanApi, home: string, onStep: (step: Step) => void = () => {}): Promise<{ done: PluginDone[]; stopped?: string; stoppedStep?: Step }> {
   const done: PluginDone[] = [];
   for (const step of batches(ops)) {
     onStep(step);
@@ -441,7 +447,7 @@ export async function runPlan(ops: PluginOp[], api: PlanApi, home: string, onSte
         : step.skill ? await api.setSkill(step.source, step.marketName, step.plugin, step.skill, step.tools[0]!, step.action === 'skill-on', home)
         : { reports: failedFor(step.tools, 'That choice named no skill, so nothing ran.') };
     } catch { result = { reports: failedFor(step.tools, 'It stopped unexpectedly. Refresh to see where it stands.') }; }
-    if (result.stopped) return { done, stopped: result.stopped };
+    if (result.stopped) return { done, stopped: result.stopped, stoppedStep: step };
     for (const report of result.reports) done.push({ source: step.source, marketName: step.marketName, plugin: step.plugin, tool: report.tool, action: step.action, ...(step.skill ? { skill: step.skill } : {}), ...(step.part ? { part: step.part } : {}), report });
   }
   return { done };

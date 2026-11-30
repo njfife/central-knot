@@ -124,9 +124,10 @@ async function skillsIn(root: string, folder: string, paths: string[], subfolder
     const path = displayPath(relative(folder, dir)) || '.';
     // A folder listed twice (skills/ and skills/pdf) is one skill.
     if (found.some(part => part.path === path)) return true;
-    const body = await partFile(root, join(dir, 'SKILL.md'));
-    if (body === undefined) { if (unread && await present(join(dir, 'SKILL.md'))) unread.push(basename(dir)); return false; }
-    found.push({ ...skillPart(body, dir), text: body, path });
+    const file = join(dir, 'SKILL.md');
+    const body = await partFile(root, file);
+    if (body === undefined) { if (unread && await present(file)) unread.push(basename(dir)); return false; }
+    found.push({ ...skillPart(body, dir), text: body, path, file });
     return true;
   };
   const walk = async (dir: string, level: number): Promise<void> => {
@@ -163,7 +164,7 @@ async function markdownIn(root: string, folder: string, paths: string[], unread?
       const body = await partFile(root, file);
       if (body === undefined) { if (unread && await present(file)) unread.push(agentName(file)); continue; }
       const meta = nameAndDescription(body);
-      found.push({ name: meta.name || agentName(file), description: meta.description ?? '', text: body, path: rel });
+      found.push({ name: meta.name || agentName(file), description: meta.description ?? '', text: body, path: rel, file });
     }
   }
   return found.sort((first, second) => first.name.localeCompare(second.name));
@@ -181,8 +182,9 @@ async function instructionsIn(root: string, folder: string): Promise<NamedPart[]
   const inFolder = async (path: string) => (await listInside(root, join(folder, path))).filter(name => name.endsWith('.md')).sort().map(name => displayPath(join(path, name)));
   const found: NamedPart[] = [];
   for (const path of (await Promise.all(INSTRUCTION_FILES.map(path => (path.endsWith('/') ? inFolder(path) : [path])))).flat()) {
-    const body = await partFile(root, join(folder, path));
-    if (body !== undefined) found.push({ name: path, description: '', text: body, path });
+    const file = join(folder, path);
+    const body = await partFile(root, file);
+    if (body !== undefined) found.push({ name: path, description: '', text: body, path, file });
   }
   return found;
 }
@@ -526,7 +528,7 @@ export async function projectOfferedItems(
   const out: OfferedPart[] = [];
   const reason = (item: { unreadable?: string; leftOut?: true }) => (item.unreadable ? { unreadable: item.unreadable, ...(item.leftOut ? { leftOut: true as const } : {}) } : {});
   const skillFolders = new Set(files.skills.map(dir => displayPath(relative(files.folder, dir))));
-  const skillItemTools = harnessIds.filter(tool => !takesPlugins(tool) && holds(tool, 'skill'));
+  const skillItemTools = harnessIds.filter(tool => holds(tool, 'skill'));
   for (const item of read.skill.items) {
     if (!item.files.length || !skillFolders.has(item.folder)) continue;
     const name = item.name ?? item.folderName;

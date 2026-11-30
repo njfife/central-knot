@@ -778,6 +778,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .switch:disabled, .switch[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 /* On in some tools only (kept out of others by the person, or switched off in a tool's own settings): on, its track striped, so it never reads as on everywhere nor as halfway. */
 .switch.switch-partial[aria-checked="true"] { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, color-mix(in oklab, var(--switch-on) 52%, var(--switch-off)) 4px 7px); }
+@media (prefers-color-scheme: dark) {
+  .switch.switch-partial[aria-checked="true"] { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, #064e3b 4px 7px); }
+}
 /* Draw the focus ring outside the track so an off switch never looks filled in with the focus colour. */
 .switch:focus-visible { outline-offset: 2px; }
 
@@ -1844,6 +1847,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A tool behind the marketplace: the note, then Update for every such tool, wrapping under it when the name column is narrow. */
 .plugin-row-update { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
 .plugin-row-update > .btn { padding-inline: 0; }
+.plugin-row-update-btn > .icon { color: var(--warning); }
 /* Icon-only tool columns only where names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
 @container market (width < 480px) { .plugin-table { --icons-only: 1; } }
 @container market (width < 540px) { .plugin-table[data-tools="3"] { --icons-only: 1; } }
@@ -2001,10 +2005,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container plugin-col (width < 540px) { .plugin-skills { --stack: 1; } }
 @container plugin-col (width < 660px) { .plugin-section:has(.plugin-skills[data-cols="4"]) .plugin-skills { --stack: 1; } }
 @container plugin-col (width < 740px) { .plugin-section:has(.plugin-skills[data-cols="5"]) .plugin-skills { --stack: 1; } }
+@container plugin-col (width < 760px) { .plugin-section:has(.plugin-skills[data-cols="6"]) .plugin-skills { --stack: 1; } }
 @container plugin-col (width < 760px) { .plugin-skills { --compact: 1; } }
 @container plugin-col (width < 840px) { .plugin-section:has(.plugin-skills:is([data-cols="4"], [data-cols="5"])) .plugin-skills { --compact: 1; } }
+@container plugin-col (width < 920px) { .plugin-section:has(.plugin-skills[data-cols="6"]) .plugin-skills { --compact: 1; } }
 @container style(--compact: 1) {
   .plugin-skills :is(.skill-switch, .skill-switch-head, .skill-switch-spacer) { width: 84px; }
+  .plugin-skills .skill-switch-head { font-size: 10.5px; }
   .plugin-skills .skill-switch-tool { gap: 3px; }
   .plugin-skills .skill-switch-lock { right: 6px; }
   .plugin-skills .plugin-parts li.with-end { grid-template-columns: minmax(0, 1fr) auto; }
@@ -2041,6 +2048,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-file-name > .plugin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-file-name .icon { flex: none; color: var(--ink-soft); }
 .plugin-file { grid-column: 1 / -1; margin: 6px 0 4px 17px; min-width: 0; }
+.plugin-page .plugin-file pre.content { max-width: none; }
+.plugin-file .content-block:has(> .plugin-file-paths) > pre.content { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.plugin-file-paths { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; background: var(--chrome); overflow: hidden; }
+.plugin-file-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 12px; font-size: 11.5px; color: var(--ink-soft); }
+.plugin-file-foot + .plugin-file-foot { border-top: 1px solid var(--line); }
+.plugin-file-who { flex: none; font-weight: 500; color: var(--ink); }
+.plugin-file-foot > .path-text { flex: 1 1 160px; min-width: 0; }
+.plugin-file-foot > .path-text > .middle-tail { flex: none; max-width: 100%; }
 /* In an item's details the file sits under each tool's switch, in its own scrolling box, so a long file never fills the page. */
 .details-plugin .plugin-file { max-height: 40vh; overflow: auto; overscroll-behavior: contain; }
 .details-file > .details-actions { margin-top: 0; }
