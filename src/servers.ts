@@ -74,7 +74,7 @@ type ServerLook = Look<NeutralServer, McpEntry, ServerDisk>;
 async function readDisk(context: ShareContext, managed: HarnessId[], library: KindLibrary): Promise<ServerDisk> {
   const disk: ServerDisk = {
     byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], shapes: new Map(), unseenNames: new Map(), namedIn: new Map(), switchedOff: new Map(),
-    viaPlugin: await serversThroughPlugins(context, managed, library.items), switches: await readMcpSwitches(context, managed), linked: await pluginHolds(context, managed),
+    viaPlugin: await serversThroughPlugins(context, managed, library.items), switches: await readMcpSwitches(context, managed), linked: await pluginHolds(context, managed, 'mcp'),
     held: (item, tool) => {
       const linked = disk.linked(item, tool);
       if (linked) return linked;

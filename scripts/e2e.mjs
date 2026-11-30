@@ -25839,19 +25839,16 @@ async function stillLoadsFlow() {
   const piIssues = () => jsonOrNothing(join(home, '.pi/agent/mcp.json'))?.mcpServers?.issues?.args, claudeIssues = () => jsonOrNothing(join(home, '.claude.json'))?.mcpServers?.issues?.args;
   same('Pi runs the plugin’s issues; Claude Code keeps his', [piIssues(), claudeIssues()], [['-y', '@example/issues-mcp'], mine.args]);
   const taken = await rowNow();
-  same('his row counts the five tools that load it, four running their own copies; beside each of those four switches, unticked as before, that it runs its own copy; Pi’s On',
+  same('his row counts the five tools that load it, four running their own copies; beside OpenCode’s switch, unticked as before, that it runs its own copy; Pi’s On',
     [taken.tags.filter(tag => !tag.startsWith('from')), taken.tools], [['in 5 of 5 tools · 4 run their own copies'],
-      [['claude-cli', 'false', 'Its own copy'], ['copilot-cli', 'false', 'Its own copy'], ['codex-cli', 'false', 'Its own copy'], ['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Its own copy']]]);
+      [['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Its own copy']]]);
+  // Claude Code, Copilot CLI and Codex take the plugin itself, and it isn't placed alone there (library.ts A PLUGIN, PLACED ALONE):
+  // each line is the plugin's, Install <plugin> keeping his own, never a switch the plugin would hold back.
+  const lineIn = name => a.run(`(() => { const head = [...document.querySelectorAll('.details .details-tool-head')].find(each => each.querySelector('.details-tool-label strong')?.textContent === ${JSON.stringify(name)}); return head ? [head.querySelector('.details-tool-line').textContent, head.querySelector('.details-tool-actions button')?.textContent ?? null] : null; })()`);
+  same('Claude Code’s, Copilot CLI’s and Codex’s lines: Install issue-tracker, his own issues staying his, no Put only over it', [await lineIn('Claude Code'), (await lineIn('Copilot CLI'))?.[1], (await lineIn('Codex'))?.[1], claudeIssues()],
+    [['Comes whole, with 1 skill. Your own issues stays as it is.', 'Install issue-tracker'], 'Install issue-tracker', 'Install issue-tracker', mine.args]);
   await pictures('still-loads-taken');
   await fitsAtMinimum(a, 'a row after Use the plugin’s, opened');
-  // The switch beside "Its own copy" does what it always did (rowClicks.inHarness): Claude Code is let in again.
-  await a.click(`#${rowPart('enable', 'mcp', 'issues', 'claude-cli')}`);
-  await done();
-  // The plugin's item now: what keeps it out of Claude Code isn't told apart from where a placement never put it, so no "again".
-  same('a click there does what it did before this step: Claude Code is let in again, its file as it was, his copy still running there', [claudeIssues(), (await a.text('.band-done'))?.startsWith('issues is on in Claude Code.')], [mine.args, true]);
-  await a.click('#outcome-undo');
-  await done();
-  same('its Undo gives the row back as the take left it', await rowNow(), taken);
   // The take's Undo, from History: the row exactly as before the take.
   // Second visit to History keeps the earlier rows while loadHistory() runs outside busy(); wait for the take's row.
   const findUndoTake = () => a.run(`[...document.querySelectorAll('li.history-row')].find(row => /^Use the plugin’s/.test(row.querySelector('.history-about')?.textContent ?? ''))?.querySelector('.history-actions button')?.id`);
@@ -25869,9 +25866,9 @@ async function stillLoadsFlow() {
   await a.click('#ptake-0-issue-tracker-pi-cli-skill-triage');
   await done();
   const skillTaken = await rowNow('skills', 'triage');
-  same('his skill’s row counts the five tools that load it, OpenCode, reading Claude Code’s folder, among them; beside its switch, unticked, that it has it another way',
+  same('his skill’s row counts the five tools that load it, OpenCode, reading Claude Code’s folder, among them; beside its switch, unticked, that it has it another way (the tools that take plugins: the plugin’s lines)',
     [skillTaken.tags.filter(tag => !tag.startsWith('from')), skillTaken.tools], [['in 5 of 5 tools · 3 run their own copies · OpenCode has it another way'],
-      [['claude-cli', 'false', 'Its own copy'], ['copilot-cli', 'false', 'Its own copy'], ['codex-cli', 'false', 'Its own copy'], ['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Another way']]]);
+      [['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Another way']]]);
   await pictures('still-loads-taken-skill');
   // His skill one kept out of OpenCode, which reads Claude Code's folder, where Central Knot's copy stays: OpenCode still loads it.
   same('one is kept out of OpenCode', await a.run(`window.centralKnot.applySkills([{ key: 'one', on: true, except: ['opencode-cli'] }], false, ${JSON.stringify(home)}).then(result => result.stopped ?? 'ok')`), 'ok');
@@ -26456,27 +26453,13 @@ async function pluginRecordHoldsFlow() {
  * uninstall and switch a plugin as the real ones record it. A copy of the home takes the same clicks from the Plugins page's
  * boxes first: the plugins record and Copilot CLI's files each route leaves are compared byte for byte.
  */
-async function libraryLinesFlow() {
-  const market = join(scratch, 'market-lines'), tools = join(scratch, 'tools-lines'), seeded = join(scratch, 'home-lines-seed');
-  writeMarket(market, 'ck-test-market');
-  // A plugin with a long name, an agent, a skill and an MCP server; Claude Code's copy has one skill more than the marketplace's.
-  const plugin = 'varo-incident-response', id = `${plugin}@ck-test-market`, catalog = join(market, '.claude-plugin/marketplace.json');
-  const listing = JSON.parse(readFileSync(catalog, 'utf8'));
-  listing.plugins.push({ name: plugin, source: `./plugins/${plugin}`, version: '1.10.0', description: 'Runs a live incident.' });
-  writeFileSync(catalog, JSON.stringify(listing, null, 2));
-  const files = { 'agents/incident-lead.md': '---\nname: incident-lead\ndescription: Leads a live incident.\n---\n\nLead it.\n', 'skills/incident-triage/SKILL.md': text('incident-triage'), '.mcp.json': JSON.stringify({ mcpServers: { 'incident-io': { command: 'npx', args: ['-y', 'incident-io-mcp'] } } }) };
-  for (const [path, body] of Object.entries(files)) { mkdirSync(dirname(join(market, 'plugins', plugin, path)), { recursive: true }); writeFileSync(join(market, 'plugins', plugin, path), body); }
-  // The seeded home, as 0.7.0 alpha 6 leaves it: the plugin in Claude Code alone, its entry kept out of every other tool; and
-  // document-tools installed in Claude Code by hand, with no entry; and lone-tool from a marketplace added nowhere here.
-  writeClaudeInstall(seeded, 'ck-test-market', plugin, '1.10.0', { ...files, 'skills/incident-extra/SKILL.md': text('incident-extra') });
-  writeClaudeInstall(seeded, 'ck-test-market', 'document-tools', '1.2.0', { 'skills/pdf-reader/SKILL.md': text('pdf-reader') });
-  writeClaudeInstall(seeded, 'other-market', 'lone-tool', '1.0.0', { 'skills/lone/SKILL.md': text('lone') });
-  writeFileSync(join(seeded, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'ck-test-market': { source: { source: 'git', url: market } } }));
-  for (const folder of ['.copilot', '.codex', '.pi/agent', '.config/opencode', '.gemini/config', '.central-knot']) mkdirSync(join(seeded, folder), { recursive: true });
-  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
-  writeFileSync(join(seeded, '.central-knot/plugins.json'), `${JSON.stringify({ formatVersion: 1, tools: six, knows: six, plugins: [{ id: 'seeded-varo', source: market, marketName: 'ck-test-market', plugin, on: true, except: six.slice(1) }] }, null, 2)}\n`);
-  // The stand-ins: each CLI answers --version; Claude Code and Copilot CLI add the marketplace, install, uninstall, enable and
-  // disable; `fail-<tool>` in the home makes its install fail in its own words, `slow` makes each step take two seconds.
+/**
+ * The tools' stand-ins in `tools`/.local/bin, for a marketplace `market` named ck-test-market: each CLI answers --version; Claude Code
+ * and Copilot CLI add the marketplace, install, uninstall, enable and disable (Copilot CLI's copy cached, or live from a folder
+ * marketplace); `fail-<tool>` in the home makes its install fail in its own words, `slow` (`slower`) makes each step take two (six)
+ * seconds. Each call is noted in `<tool>-calls.txt` in the home.
+ */
+function writePluginStandIns(tools, market) {
   const standIn = join(tools, 'standin.cjs');
   mkdirSync(join(tools, '.local/bin'), { recursive: true });
   writeFileSync(standIn, `const fs = require('fs'), p = require('path'), [tool, ...args] = process.argv.slice(2), H = process.env.HOME, market = ${JSON.stringify(market)};
@@ -26514,6 +26497,28 @@ if (tool === 'claude') {
 }
 `);
   for (const name of ['claude', 'copilot', 'codex', 'pi', 'opencode', 'agy']) writeFileSync(join(tools, '.local/bin', name), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(standIn)} ${name} "$@"\n`, { mode: 0o755 });
+}
+
+async function libraryLinesFlow() {
+  const market = join(scratch, 'market-lines'), tools = join(scratch, 'tools-lines'), seeded = join(scratch, 'home-lines-seed');
+  writeMarket(market, 'ck-test-market');
+  // A plugin with a long name, an agent, a skill and an MCP server; Claude Code's copy has one skill more than the marketplace's.
+  const plugin = 'varo-incident-response', id = `${plugin}@ck-test-market`, catalog = join(market, '.claude-plugin/marketplace.json');
+  const listing = JSON.parse(readFileSync(catalog, 'utf8'));
+  listing.plugins.push({ name: plugin, source: `./plugins/${plugin}`, version: '1.10.0', description: 'Runs a live incident.' });
+  writeFileSync(catalog, JSON.stringify(listing, null, 2));
+  const files = { 'agents/incident-lead.md': '---\nname: incident-lead\ndescription: Leads a live incident.\n---\n\nLead it.\n', 'skills/incident-triage/SKILL.md': text('incident-triage'), '.mcp.json': JSON.stringify({ mcpServers: { 'incident-io': { command: 'npx', args: ['-y', 'incident-io-mcp'] } } }) };
+  for (const [path, body] of Object.entries(files)) { mkdirSync(dirname(join(market, 'plugins', plugin, path)), { recursive: true }); writeFileSync(join(market, 'plugins', plugin, path), body); }
+  // The seeded home, as 0.7.0 alpha 6 leaves it: the plugin in Claude Code alone, its entry kept out of every other tool; and
+  // document-tools installed in Claude Code by hand, with no entry; and lone-tool from a marketplace added nowhere here.
+  writeClaudeInstall(seeded, 'ck-test-market', plugin, '1.10.0', { ...files, 'skills/incident-extra/SKILL.md': text('incident-extra') });
+  writeClaudeInstall(seeded, 'ck-test-market', 'document-tools', '1.2.0', { 'skills/pdf-reader/SKILL.md': text('pdf-reader') });
+  writeClaudeInstall(seeded, 'other-market', 'lone-tool', '1.0.0', { 'skills/lone/SKILL.md': text('lone') });
+  writeFileSync(join(seeded, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'ck-test-market': { source: { source: 'git', url: market } } }));
+  for (const folder of ['.copilot', '.codex', '.pi/agent', '.config/opencode', '.gemini/config', '.central-knot']) mkdirSync(join(seeded, folder), { recursive: true });
+  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  writeFileSync(join(seeded, '.central-knot/plugins.json'), `${JSON.stringify({ formatVersion: 1, tools: six, knows: six, plugins: [{ id: 'seeded-varo', source: market, marketName: 'ck-test-market', plugin, on: true, except: six.slice(1) }] }, null, 2)}\n`);
+  writePluginStandIns(tools, market);
   const only = { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' };
   const start = (name, home) => {
     const data = join(scratch, `${name}-data`);
@@ -26567,7 +26572,7 @@ if (tool === 'claude') {
     await until(() => q.exists(`#pbox-0-${plugin}-copilot-cli:not([disabled])`)); await q.run(`document.querySelector('#pbox-0-${plugin}-copilot-cli').click()`);
   });
   const quitFromLine = await quitDuring('quit-line', async q => {
-    await openKind(q, 'agents'); const opener = byId(rowPart('open', 'agents', `${plugin}@ck-test-market/incident-lead`)), button = byId(rowPart('line', 'agents', `${plugin}@ck-test-market/incident-lead`, 'copilot-cli'));
+    await openKind(q, 'agents'); const opener = byId(rowPart('open', 'agents', `${plugin}@ck-test-market/incident-lead`)), button = byId(rowPart('line-all', 'agents', `${plugin}@ck-test-market/incident-lead`, 'copilot-cli'));
     await until(() => q.exists(opener)); await q.click(opener); await until(() => q.exists(`${button}:not([disabled])`)); await q.run(`document.querySelector(${JSON.stringify(button)}).click()`);
   });
   same('quit while an install started from the line runs: the home is left as quitting during the box’s install leaves it', quitFromLine, quitFromBox);
@@ -26597,9 +26602,11 @@ if (tool === 'claude') {
   await open('agents', lead);
   await until(() => a.exists(act('agents', lead, 'copilot-cli')));
   // Example 1: an agent only through a plugin that is in Claude Code and not in Copilot CLI.
-  same('an agent only through a plugin: Copilot CLI’s line offers Install <plugin>, saying it comes whole (nothing else of it beside this agent runs there whatever is switched; skills and servers can then be switched one by one, on hover)',
-    [await label(act('agents', lead, 'copilot-cli')), await lineOf('Copilot CLI'), await a.run(`document.querySelector(${JSON.stringify(act('agents', lead, 'copilot-cli'))})?.title`)],
-    ['Install varo-incident-response', 'Comes whole', 'Installs varo-incident-response in Copilot CLI. Its skills and MCP servers can then be switched off one by one.']);
+  same('an agent only through a plugin: Copilot CLI’s line puts it there alone first, Will follow <plugin>; Install <plugin> is its quiet second act, saying on hover it comes whole (skills and servers can then be switched one by one)',
+    [await label(act('agents', lead, 'copilot-cli')), await lineOf('Copilot CLI'), await a.run(`document.querySelector(${JSON.stringify(act('agents', lead, 'copilot-cli'))})?.title`),
+      await label(allOf('agents', lead, 'copilot-cli')), await a.run(`document.querySelector(${JSON.stringify(allOf('agents', lead, 'copilot-cli'))})?.title`)],
+    ['Put only incident-lead here', 'Will follow varo-incident-response', 'Puts only incident-lead into Copilot CLI, following varo-incident-response.',
+      'Install varo-incident-response', 'Comes whole. Installs varo-incident-response in Copilot CLI. Its skills and MCP servers can then be switched off one by one.']);
   same('Uninstall… only where a tool that takes plugins has this one installed whole: Claude Code, not Copilot CLI (not installed), Pi or Codex',
     await a.run(`['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'].map(tool => !!document.getElementById(${JSON.stringify(rowPart('uninstall', 'agents', lead))} + '-' + tool))`), [true, false, false, false]);
   await openedRowShots(a, 'librow-copilot-before-install');
@@ -26610,7 +26617,8 @@ if (tool === 'claude') {
     [await a.run(`[...document.querySelectorAll('.details .details-tool')].some(line => /plugin’s page|Plugin marketplaces/.test(line.textContent))`), await a.text('.details .plugin-strip')],
     [false, `varo-incident-response 1.10.0·in Claude Code·Its page`]);
   // Example 10: Codex reads its own manifest, which isn't read here, and loads no plugin's agents: nothing counted for it.
-  same('Codex loads no plugin’s agents: its line on an agent says so, with no button', [await a.exists(act('agents', lead, 'codex-cli')), await lineOf('Codex')], [false, 'Codex doesn’t load a plugin’s agents.']);
+  same('Codex loads no plugin’s agents: its line on an agent puts it there alone, with no Install beside it', [await label(act('agents', lead, 'codex-cli')), await a.exists(allOf('agents', lead, 'codex-cli')), await lineOf('Codex')],
+    ['Put only incident-lead here', false, 'Will follow varo-incident-response']);
   // Example 11: a home 0.7.0 alpha 6 left, opened and its plugin's row open: nothing written.
   same('opening the home and the row writes nothing: the plugins record and each tool’s files as they were', [readNow(join(home, '.central-knot/plugins.json')), toolFiles()], [recordBefore, filesBefore]);
   if (shots) for (const [width, height, rail] of [[...SMALLEST, true], [1316, 819, false], [2560, 1440, false]]) {
@@ -26622,18 +26630,18 @@ if (tool === 'claude') {
 
   // Example 7: the install fails in the tool's own words; the button is still there; the record is as the box's route left it.
   writeFileSync(join(home, 'fail-copilot'), '');
-  await a.click(act('agents', lead, 'copilot-cli'));
+  await a.click(allOf('agents', lead, 'copilot-cli'));
   await until(async () => /^Not installed in Copilot CLI/.test((await resultOf('Copilot CLI'))?.[0] ?? ''));
   const failedLine = (await resultOf('Copilot CLI'))?.[0];
   check('a failed install says so on its own line in Copilot CLI’s words; the button is still there',
-    /^Not installed in Copilot CLI: Failed to install varo-incident-response@ck-test-market: the network is unreachable\.$/.test(failedLine ?? '') && await lineOf('Copilot CLI') === 'Comes whole'
-    && await a.run(`!!document.querySelector('${act('agents', lead, 'copilot-cli')}') && !document.querySelector('${act('agents', lead, 'copilot-cli')}').disabled`), failedLine);
+    /^Not installed in Copilot CLI: Failed to install varo-incident-response@ck-test-market: the network is unreachable\.$/.test(failedLine ?? '') && await lineOf('Copilot CLI') === 'Will follow varo-incident-response'
+    && await a.run(`!!document.querySelector('${allOf('agents', lead, 'copilot-cli')}') && !document.querySelector('${allOf('agents', lead, 'copilot-cli')}').disabled`), failedLine);
   same('after the failed install, the plugins record and Copilot CLI’s files are byte for byte what the box’s failed tick left', left(home), failedByBox);
   rmSync(join(home, 'fail-copilot'));
 
   // Example 2: the install from the line, what its line says while it runs and once done, and the bytes it leaves.
   writeFileSync(join(home, 'slow'), '');
-  await press(act('agents', lead, 'copilot-cli'));
+  await press(allOf('agents', lead, 'copilot-cli'));
   await until(async () => /^Installing/.test((await lineOf('Copilot CLI')) ?? ''), 50);
   same('while it runs: its line says so, its button off, and the rest of the page usable',
     [await lineOf('Copilot CLI'), await a.run(`document.querySelector('${act('agents', lead, 'copilot-cli')}').disabled`), await a.run(`!document.querySelector('${act('agents', lead, 'opencode-cli')}').disabled`)],
@@ -26658,8 +26666,8 @@ if (tool === 'claude') {
   // skill (which fails, its stand-in installing nothing) started while Copilot CLI's result is up.
   writeFileSync(join(home, 'slow'), '');
   await open('skills', triage);
-  await until(() => a.exists(act('skills', triage, 'codex-cli')));
-  await press(act('skills', triage, 'codex-cli'));
+  await until(() => a.exists(allOf('skills', triage, 'codex-cli')));
+  await press(allOf('skills', triage, 'codex-cli'));
   await until(async () => /^Installing/.test((await lineOf('Codex')) ?? ''), 50);
   const retired = [await a.exists('#outcome-undo'), /in Copilot CLI/.test(await a.text('#header') ?? '')];
   await a.run(openKindNow('agents'));
@@ -26837,8 +26845,8 @@ if (tool === 'claude') {
   // A plugin installed by hand, with no entry: its line installs it, and the turn makes its entry.
   const pdf = `document-tools@ck-test-market/pdf-reader`, inCopilot = () => readNow(join(home, '.copilot/config.json')).includes('"document-tools"');
   await open('skills', pdf);
-  await until(() => a.exists(act('skills', pdf, 'copilot-cli')));
-  await a.click(act('skills', pdf, 'copilot-cli'));
+  await until(() => a.exists(allOf('skills', pdf, 'copilot-cli')));
+  await a.click(allOf('skills', pdf, 'copilot-cli'));
   await until(() => inCopilot(), 300);
   await idle();
   same('installed by hand with no entry: its line installs it in Copilot CLI, and the turn makes its entry', [!!entryNow('document-tools'), entryNow('document-tools')?.except.includes('copilot-cli')], [true, false]);
@@ -26849,8 +26857,8 @@ if (tool === 'claude') {
   await a.click(serverSwitch);
   await idle();
   await open('skills', pdf);
-  await until(() => a.exists(act('skills', pdf, 'copilot-cli')));
-  await a.click(act('skills', pdf, 'copilot-cli'));
+  await until(() => a.exists(allOf('skills', pdf, 'copilot-cli')));
+  await a.click(allOf('skills', pdf, 'copilot-cli'));
   await until(() => inCopilot(), 300);
   await idle();
   await open('mcp', 'incident-io');
@@ -26904,11 +26912,14 @@ if (tool === 'claude') {
   await a.click('#header-refresh');
   await open('skills', 'incident-triage');
   await until(() => a.exists(act('skills', 'incident-triage', 'claude-cli')));
-  same('a library item from the plugin, Off: Claude Code’s line installs the plugin, from its listing', [await label(act('skills', 'incident-triage', 'claude-cli')), await lineOf('Claude Code'), await switchOn(a, 'skills', 'incident-triage')],
-    ['Install varo-incident-response', 'Comes whole, with 1 MCP server and 1 agent', false]);
+  same('a library item from the plugin, Off: Claude Code’s line puts it there alone, or installs the plugin from its listing, saying on hover what comes whole',
+    [await label(act('skills', 'incident-triage', 'claude-cli')), await label(allOf('skills', 'incident-triage', 'claude-cli')), await a.run(`document.querySelector(${JSON.stringify(allOf('skills', 'incident-triage', 'claude-cli'))})?.title`),
+      await switchOn(a, 'skills', 'incident-triage')],
+    ['Put only incident-triage here', 'Install varo-incident-response', 'Comes whole, with 1 MCP server and 1 agent. Installs varo-incident-response in Claude Code, with its 1 skill, 1 agent and 1 MCP server on.', false]);
   await a.click(`.ov-row[data-key="${row('skills', 'incident-triage')}"] .switch`);
   await idle();
-  same('On, the same', [await label(act('skills', 'incident-triage', 'claude-cli')), await switchOn(a, 'skills', 'incident-triage')], ['Install varo-incident-response', true]);
+  same('On, the same', [await label(act('skills', 'incident-triage', 'claude-cli')), await label(allOf('skills', 'incident-triage', 'claude-cli')), await switchOn(a, 'skills', 'incident-triage')],
+    ['Put only incident-triage here', 'Install varo-incident-response', true]);
   check('its switch’s result names only where it is on; the On row drops its bold summary; its marks say those tools get it with the plugin',
     /incident-triage is on in Pi\./.test(await a.text('#header') ?? '') && !(await a.exists('.details-status'))
     && await a.run(`['claude-cli', 'copilot-cli', 'codex-cli'].every(tool => document.getElementById(${JSON.stringify(rowPart('cell', 'skills', 'incident-triage'))} + '-' + tool)?.dataset.state === 'with-plugin')`), [await a.text('#header'), await a.text('.details-status')]);
@@ -26919,9 +26930,9 @@ if (tool === 'claude') {
   }
   await fullSize(a);
   writeFileSync(join(home, 'slow'), '');
-  await press(act('skills', 'incident-triage', 'codex-cli'));
+  await press(allOf('skills', 'incident-triage', 'codex-cli'));
   await until(async () => /^Installing/.test((await lineOf('Codex')) ?? ''), 50);
-  await press(act('skills', 'incident-triage', 'claude-cli'));
+  await press(allOf('skills', 'incident-triage', 'claude-cli'));
   same('a second line’s click waits its turn, said on its own line', [await lineOf('Codex'), await lineOf('Claude Code')], ['Installing varo-incident-response in Codex… This can take a few minutes.', 'Waiting to install varo-incident-response in Claude Code…']);
   // Pictured while the clicks run: a resize here waits for nothing, as sizeTo waits for the page to settle.
   if (shots) for (const [width, height] of [SMALLEST, [2560, 1440]]) { await a.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); await wait(300); await a.shot(`lines-skill-installing-and-waiting-${width}`); }
@@ -27220,7 +27231,8 @@ if (tool === 'claude') {
 
   // Example 12: nothing cut off with the long plugin name and six tools' lines, at each size and his own window.
   await open('agents', 'incident-lead');
-  same('a library agent from a plugin still shows Codex’s line', await lineOf('Codex'), 'Codex doesn’t load a plugin’s agents.');
+  same('a library agent from a plugin still shows Codex’s line: it puts the agent there alone, as Codex’s plugins can’t', [await lineOf('Codex'), await label(act('agents', 'incident-lead', 'codex-cli'))],
+    ['Will follow varo-incident-response', 'Put only incident-lead here']);
   await fitsAtMinimum(a, 'an agent of varo-incident-response opened, with six tools’ lines');
   for (const [width, height] of [[1280, 800], [1316, 819], [1728, 1117], [2560, 1440]]) { await sizeTo(a, width, height); same(`nothing cut off at ${width}×${height}: the plugin’s agent opened`, await a.run(CUT_OFF), []); await a.shot(`lines-agent-after-${width}`); }
   await fullSize(a);
@@ -27228,7 +27240,7 @@ if (tool === 'claude') {
   await idle();
   same('an On library agent from a plugin leaves Codex out of the header result, drops the bold On summary, and keeps Codex’s line',
     [(await a.text('#header [data-outcome] .band-text'))?.trim(), await a.text('.details-status'), await lineOf('Codex')],
-    ['incident-lead is on in Claude Code, Copilot CLI and Pi.', null, 'Codex doesn’t load a plugin’s agents.']);
+    ['incident-lead is on in Claude Code, Copilot CLI and Pi.', null, 'Will follow varo-incident-response']);
   same('no page errors', a.pageErrors, []);
   await a.quit();
 
@@ -27281,6 +27293,120 @@ if (tool === 'claude') {
  * folder as wrapping tabs, text/binary/cap states, real path footer (or Stored in Central Knot when Off), Escape/close mark,
  * and tasks 3 and 7 one click from the closed row without opening the row's details.
  */
+/**
+ * Put only <item> here in a tool that takes plugins, where the plugin isn't installed (library.ts A PLUGIN, PLACED ALONE), on a home
+ * with no Pi, OpenCode or Antigravity: release-helper (two skills, an agent, a command and hooks) installed in Claude Code alone.
+ * release-notes' opened row: Copilot CLI's line puts it there alone first, Install release-helper beside it as a quiet second act;
+ * one click puts release-notes alone in Copilot CLI's own skills folder (no install, no sibling, agent, command or hook), and its
+ * line is then the item's own switch, On, with its result and Undo; the Undo leaves Copilot CLI and plugins.json as they were.
+ * Put there again, it stays through a restart and a pass; with Automatic sync off, Install release-helper beside it leaves the
+ * plugin's own copy alone, Central Knot's gone at once. The agent goes into Codex alone, where the plugin can't give Codex agents.
+ * Pictured before and after the click at 1316×822 dark and 860×560 light (openedRowShots).
+ */
+async function pluginAloneFlow() {
+  const market = join(scratch, 'market-alone'), tools = join(scratch, 'tools-alone'), home = join(scratch, 'home-alone'), data = join(scratch, 'alone-data');
+  const plugin = 'release-helper', inPlugin = path => join(market, 'plugins', plugin, path), skills = ['release-notes', 'changelog-check'];
+  writeMarket(market, 'ck-test-market');
+  for (const name of skills) { mkdirSync(inPlugin(`skills/${name}`), { recursive: true }); writeFileSync(inPlugin(`skills/${name}/SKILL.md`), text(name)); }
+  writeClaudeInstall(home, 'ck-test-market', plugin, '0.4.1', Object.fromEntries([...skills.map(name => [`skills/${name}/SKILL.md`, text(name)]),
+    ['agents/release-reviewer.md', readFileSync(inPlugin('agents/release-reviewer.md'), 'utf8')], ['hooks/hooks.json', readFileSync(inPlugin('hooks/hooks.json'), 'utf8')]]));
+  writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'ck-test-market': { source: { source: 'git', url: market } } }));
+  for (const folder of ['.copilot', '.codex', '.central-knot']) mkdirSync(join(home, folder), { recursive: true });
+  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], record = join(home, '.central-knot/plugins.json');
+  writeFileSync(record, `${JSON.stringify({ formatVersion: 1, tools: six.slice(0, 3), knows: six, plugins: [{ id: 'seeded-release', source: market, marketName: 'ck-test-market', plugin, on: true, except: six.slice(1) }] }, null, 2)}\n`);
+  writePluginStandIns(tools, market);
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
+  writeFileSync(join(data, 'marketplaces.json'), JSON.stringify([market]));
+  const start = () => launch(data, [], tools, { CK_TEST_HOME_ONLY: 'claude,copilot,codex' });
+  const until = async (test, tries = 150) => { for (let at = 0; at < tries && !(await test()); at++) await wait(100); };
+  const notes = `${plugin}@ck-test-market/release-notes`, standalone = join(home, '.copilot/skills/release-notes/SKILL.md');
+  // Copilot CLI's files (a folder the placement made stays, empty, as a library item's removal leaves it).
+  const copilotFiles = () => Object.fromEntries(Object.entries(tree(join(home, '.copilot'))).filter(([, is]) => is !== 'dir'));
+  const entry = () => JSON.parse(readNow(record)).plugins.find(each => each.plugin === plugin);
+  let a = await start();
+  const act = (kind, key, tool) => byId(rowPart('line', kind, key, tool)), allOf = (kind, key, tool) => byId(rowPart('line-all', kind, key, tool));
+  const open = async (kind, key) => { await openKind(a, kind); await until(() => a.exists(byId(rowPart('open', kind, key)))); if (!(await a.exists(`.ov-row.open[data-key="${rowPart('', kind, key)}"]`))) await a.click(byId(rowPart('open', kind, key))); };
+  const lineOf = tool => a.run(`(() => { const head = [...document.querySelectorAll('.details .details-tool-head')].find(each => each.querySelector('.details-tool-label strong')?.textContent === ${JSON.stringify(tool)}); return head ? head.querySelector('.details-tool-line').textContent : null; })()`);
+  const label = selector => a.run(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`);
+  const title = selector => a.run(`document.querySelector(${JSON.stringify(selector)})?.title ?? null`);
+  const idle = async () => { await until(() => a.run(`document.body.dataset.busy !== 'true' && !/(Waiting to|Installing|Putting|Removing) /.test(document.querySelector('.details')?.textContent ?? '')`), 300); await a.settle(); };
+  const copilotSwitch = byId(rowPart('enable', 'skills', 'release-notes', 'copilot-cli'));
+
+  await open('skills', notes);
+  await until(() => a.exists(act('skills', notes, 'copilot-cli')));
+  same('Copilot CLI’s line, kit not installed there: Put only release-notes here first, Will follow release-helper; Install release-helper beside it, saying on hover what comes whole',
+    [await label(act('skills', notes, 'copilot-cli')), await title(act('skills', notes, 'copilot-cli')), await lineOf('Copilot CLI'), await label(allOf('skills', notes, 'copilot-cli')),
+      /^Comes whole/.test(await title(allOf('skills', notes, 'copilot-cli')) ?? '')],
+    ['Put only release-notes here', 'Puts only release-notes into Copilot CLI, following release-helper.', 'Will follow release-helper', 'Install release-helper', true]);
+  check('Install’s hover names what comes whole first', /^Comes whole, with 1 agent.*\. Installs release-helper in Copilot CLI\./.test(await title(allOf('skills', notes, 'copilot-cli')) ?? ''), await title(allOf('skills', notes, 'copilot-cli')));
+  await sizeTo(a, ...SMALLEST);
+  same('the opened row’s two acts on Copilot CLI’s line fit at 860', await a.run(CUT_OFF), []);
+  await fullSize(a);
+  await openedRowShots(a, 'alone-copilot-before');
+
+  // One click: release-notes alone, in Copilot CLI's own folder; its line is its own switch, On; the result and Undo in the header
+  // (the row only through the plugin is the Library's row now, as after Put only in Pi).
+  const [recordBefore, copilotBefore] = [readNow(record), copilotFiles()];
+  await a.click(act('skills', notes, 'copilot-cli'));
+  await until(() => existsSync(standalone));
+  await idle();
+  await open('skills', 'release-notes');
+  await until(() => a.exists(copilotSwitch));
+  const added = Object.entries(copilotFiles()).filter(([path, is]) => copilotBefore[path] !== is).map(([path]) => path);
+  same('put alone: Copilot CLI has release-notes and nothing else of release-helper, installed nowhere new; its entry marks it placed alone there; its line is its own switch, On; the header has its result and Undo',
+    [added, readNow(join(home, 'copilot-calls.txt')), entry().alone, await a.run(`document.querySelector(${JSON.stringify(copilotSwitch)})?.getAttribute('aria-checked')`), await a.exists('#outcome-undo')],
+    [['skills/release-notes/SKILL.md'], '', { 'copilot-cli': ['skill:release-notes'] }, 'true', true]);
+  check('its result says it was put in Copilot CLI', /Put release-notes in Copilot CLI\./.test(await a.text('#header') ?? ''), await a.text('#header'));
+  await openedRowShots(a, 'alone-copilot-after');
+  await a.click('#outcome-undo');
+  await until(() => !existsSync(standalone));
+  await idle();
+  same('its Undo: Copilot CLI and plugins.json as they were', [JSON.stringify(copilotFiles()) === JSON.stringify(copilotBefore), readNow(record) === recordBefore], [true, true]);
+
+  // Again, from its row in the Library now (Off, the Undo's), then a restart and a pass: it stays, its line its own switch, nothing else written.
+  await open('skills', 'release-notes');
+  await until(() => a.exists(act('skills', 'release-notes', 'copilot-cli')));
+  same('after the Undo, its Library row’s Copilot CLI line puts it there alone again', await label(act('skills', 'release-notes', 'copilot-cli')), 'Put only release-notes here');
+  await a.click(act('skills', 'release-notes', 'copilot-cli'));
+  await until(() => existsSync(standalone));
+  await idle();
+  const placed = { copilot: copilotFiles(), record: readNow(record) };
+  same('no page errors, before the restart', a.pageErrors, []);
+  await a.quit();
+  a = await start();
+  await a.click('#header-refresh');
+  await idle();
+  await open('skills', 'release-notes');
+  await until(() => a.exists(copilotSwitch));
+  same('through a restart and a pass: Copilot CLI’s copy and plugins.json as the click left them, its line still its own switch, On',
+    [JSON.stringify(copilotFiles()) === JSON.stringify(placed.copilot), readNow(record) === placed.record, await a.run(`document.querySelector(${JSON.stringify(copilotSwitch)})?.getAttribute('aria-checked')`)], [true, true, 'true']);
+
+  // Automatic sync off, then Install release-helper on its sibling's line (a Library row since Put only made it, as in Pi): the
+  // plugin's copy alone, Central Knot's gone at once.
+  await a.click('#sync-switch');
+  await open('skills', 'changelog-check');
+  await until(() => a.exists(allOf('skills', 'changelog-check', 'copilot-cli')));
+  await a.click(allOf('skills', 'changelog-check', 'copilot-cli'));
+  await until(() => readNow(join(home, '.copilot/config.json')).includes(`"${plugin}"`), 300);
+  await idle();
+  same('installed whole with Automatic sync off: release-notes only in the plugin’s copy, the mark gone', [existsSync(standalone), existsSync(join(home, '.copilot/installed-plugins/ck-test-market', plugin, 'skills/release-notes/SKILL.md')), entry().alone],
+    [false, true, undefined]);
+  await a.click('#sync-switch');
+
+  // Codex, whose plugins give it no agents: the agent alone (its row a Library row too, made beside release-notes).
+  await open('agents', 'release-reviewer');
+  await until(() => a.exists(act('agents', 'release-reviewer', 'codex-cli')));
+  same('Codex’s line on the agent: Put only, with no Install beside it', [await label(act('agents', 'release-reviewer', 'codex-cli')), await a.exists(allOf('agents', 'release-reviewer', 'codex-cli'))],
+    ['Put only release-reviewer here', false]);
+  await a.click(act('agents', 'release-reviewer', 'codex-cli'));
+  await until(() => existsSync(join(home, '.codex/agents/release-reviewer.toml')));
+  await idle();
+  same('the agent alone in Codex’s own agents folder, marked there', [existsSync(join(home, '.codex/agents/release-reviewer.toml')), entry().alone], [true, { 'codex-cli': ['agent:release-reviewer'] }]);
+  same('no page errors, putting one item alone in Copilot CLI and Codex', a.pageErrors, []);
+  await a.quit();
+}
+
 async function skillFileFlow() {
   const until = async (test, tries = 80) => { for (let count = 0; count < tries && !(await test()); count++) await wait(100); return test(); };
   const home = join(scratch, 'skill-file-home'), data = join(scratch, 'skill-file-data'), real = join(scratch, 'skill-file-real');
@@ -30249,7 +30375,7 @@ const groups = [
   [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
-  [backFlow, backPlaceFlow, libraryLinesFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
+  [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.
 const runs = flow => flow !== crashFlow || (canWriteRealHome && crashRounds > 0);

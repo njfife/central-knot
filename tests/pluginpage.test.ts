@@ -1019,3 +1019,18 @@ test('A waiting item’s row carries the page’s own Update beside its words, n
       [undefined, 'An update is ready: Update brings it in'], 'a home that can’t be written offers no Update, and its words say what Update does');
   } finally { setRenderer(() => {}); }
 });
+
+test('Update on a home with no Pi, OpenCode or Antigravity: an item placed alone in Copilot CLI is read again there; none placed alone, nothing to read', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli'];
+  const { updateOps } = await import('../src/pluginparts.ts');
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio.', folder: 'plugins/trio' }], states: { trio: {} },
+    items: { trio: { lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'update', on: true, except: [] }], on: {}, of: {}, ready: true } },
+  };
+  const base = baseView(tools, entry);
+  const placed = withSwitches(base, entry, { on: false, except: [...tools] });
+  placed.switches!.trio!.entry!.alone = { 'copilot-cli': ['skill:draft'] };
+  assert.deepEqual(updateOps(base, placed, placed.plugins[0]!).map(op => [op.tool, op.action]), [['copilot-cli', 'update-items']]);
+  assert.deepEqual(updateOps(base, withSwitches(base, entry, { on: false, except: [...tools] }), entry.plugins[0]!), []);
+});

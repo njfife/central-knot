@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clickHeld, clickRuns, firstRecord, owedTo, readPluginRecord, savePluginRecord, type Holding, type ToolNow } from '../src/pluginrecord.ts';
+import { clickHeld, clickRuns, firstRecord, owedTo, placedAlone, readPluginRecord, savePluginRecord, withAlone, withoutAloneTool, type Holding, type PluginEntry, type ToolNow } from '../src/pluginrecord.ts';
+import { harnessIds } from '../src/harnesses.ts';
 import type { HarnessId } from '../src/types.ts';
 
 const on = { on: true, except: [] }, off = { on: false, except: [] };
@@ -126,5 +127,26 @@ test('plugins.json: none is no record; one damaged or newer stops writes; one sa
     await rm(join(home, '.central-knot/plugins.json'));
     await mkdir(join(home, '.central-knot/plugins.json'));
     assert.equal((await readPluginRecord(home)).problem, 'The plugins record could not be read. Nothing was written or deleted. Put the record back, then try again. Its plugins’ items are held as they are until then. The next sync takes them up again once the record is back.');
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test('An entry’s items placed alone (`alone`): each a kind and a key as the Library keys it, by a tool that takes plugins, split at the first colon; read back as saved; any other shape is a damaged record', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'ck-pluginrecord-'));
+  try {
+    const entry: PluginEntry = { id: 'kit-id', source: '/markets/team', marketName: 'team', plugin: 'kit', on: false, except: [...harnessIds] };
+    const placed = withAlone(withAlone(entry, 'copilot-cli', { kind: 'skill', key: 'notes' }), 'codex-cli', { kind: 'mcp', key: 'jira:prod' });
+    assert.deepEqual(placed.alone, { 'copilot-cli': ['skill:notes'], 'codex-cli': ['mcp:jira:prod'] });
+    assert.deepEqual([placedAlone(placed, 'copilot-cli', 'skill', 'notes'), placedAlone(placed, 'codex-cli', 'mcp', 'jira:prod'), placedAlone(placed, 'claude-cli', 'skill', 'notes'), placedAlone(entry, 'copilot-cli', 'skill', 'notes')],
+      [true, true, false, false]);
+    assert.equal(withAlone(placed, 'copilot-cli', { kind: 'skill', key: 'notes' }).alone?.['copilot-cli']?.length, 1, 'marked once');
+    assert.deepEqual(withoutAloneTool(placed, 'copilot-cli').alone, { 'codex-cli': ['mcp:jira:prod'] });
+    assert.equal('alone' in withoutAloneTool(withoutAloneTool(placed, 'copilot-cli'), 'codex-cli'), false, 'none left: no field');
+    await savePluginRecord(home, { tools: ['claude-cli'], knows: [...harnessIds], plugins: [placed] });
+    assert.deepEqual((await readPluginRecord(home)).record?.plugins[0]?.alone, placed.alone);
+    for (const alone of [{ 'pi-cli': ['skill:notes'] }, { 'copilot-cli': ['hook:notes'] }, { 'copilot-cli': ['skill:Notes'] }, { 'copilot-cli': ['skill:'] }, { 'copilot-cli': ['notes'] },
+      { 'copilot-cli': 'skill:notes' }, { 'copilot-cli': [1] }, ['skill:notes'], null]) {
+      await writeFile(join(home, '.central-knot/plugins.json'), JSON.stringify({ formatVersion: 1, tools: [], knows: [...harnessIds], plugins: [{ ...entry, alone }] }));
+      assert.match((await readPluginRecord(home)).problem ?? '', /damaged/, JSON.stringify(alone));
+    }
   } finally { await rm(home, { recursive: true, force: true }); }
 });

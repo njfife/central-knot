@@ -112,7 +112,7 @@ export async function readDisk(context: ShareContext, managed: HarnessId[]): Pro
     byKey: new Map(), unseen: new Map(), uncopied: new Set(), locked: new Map(), problems: [], outside: new Map(), ways: new Map(), readsFrom: {},
     through: await throughPlugins(context, managed, 'skill'), shapes: new Map(), switches: new Map(), switchedOff: new Map(),
     sharedNow: new Set(), dangling: new Map(), holdsBack: new Map(),
-    linked: await pluginHolds(context, managed),
+    linked: await pluginHolds(context, managed, 'skill'),
     anotherWay: (item, tool) => anotherWay(disk, managed, item, tool)?.why,
     cannotTake: (item, tool) => cannotTake(context, disk, item, tool),
     held: (item, tool) => {

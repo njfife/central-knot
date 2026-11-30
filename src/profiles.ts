@@ -98,7 +98,7 @@ export async function readProfileFile(home: string): Promise<{ view: ProfilesVie
 
 /** The home's profiles, for the page and the menus, with the plugins the home records (types.ts ProfilesView `plugins`). */
 export const readProfiles = async (home: string): Promise<ProfilesView> =>
-  ({ ...(await readProfileFile(home)).view, plugins: (await recordedIds(home)).plugins.map(({ id, plugin, marketName, on }) => ({ id, plugin, marketName, on })) });
+  ({ ...(await readProfileFile(home)).view, plugins: (await recordedIds(home)).plugins.map(({ id, plugin, marketName, on, alone }) => ({ id, plugin, marketName, on, ...(alone ? { alone } : {}) })) });
 /**
  * The home's profiles as main.ts reads them for every view, every save's result and the menus (readProfiles), with the one last
  * switched to, worked out from History now (types.ts ProfilesView `last`: profileplan.ts lastSwitched), so a rename or a tick keeps it.
@@ -240,7 +240,8 @@ const placedKey = ({ item, copy }: CopyTurn) => ('libraryKey' in copy.target ? `
  * The clicks for the placed copies in `copies` of one kind, one for each library item however many of its tools are turned,
  * taken only while it is still the plugin's (Change `forPlugin`: the same pass may let go of a copy edited since). Turned off
  * in some of the tools it is in now and not others (an Undo, after it was let into another tool), it stays On and is kept out
- * of those it is turned off in; else it is turned On or Off, kept out where it is (`libraries`, as read now).
+ * of those it is turned off in; else it is turned On or Off, kept out where it is (`libraries`, as read now) but in the tools it is
+ * turned on in (a tool it is placed alone in may be kept out now: profileplan.ts pluginLive lists it there, the item On elsewhere).
  */
 function placedClicks(kind: ItemKind, copies: CopyTurn[], libraries: Libraries): Change[] {
   return [...groupBy(copies.filter(turn => turn.item.kind === kind && placedKey(turn)), turn => placedKey(turn)!).values()].flatMap(turns => {
@@ -249,7 +250,7 @@ function placedClicks(kind: ItemKind, copies: CopyTurn[], libraries: Libraries):
     const turned = turns.map(turn => turn.copy.tool);
     const stays = !on && item.copies.some(other => 'libraryKey' in other.target && other.on && !other.gone && !turned.includes(other.tool));
     return [stays ? { key: record.key, on: true, except: [...new Set([...record.except, ...turned])], seenOn: true, forPlugin: record.source }
-      : { key: record.key, on, except: [...record.except], seenOn: !on, forPlugin: record.source }];
+      : { key: record.key, on, except: on ? record.except.filter(tool => !turned.includes(tool)) : [...record.except], seenOn: on ? record.on : true, forPlugin: record.source }];
   });
 }
 

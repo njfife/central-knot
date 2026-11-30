@@ -103,7 +103,7 @@ test('A harness the agent is kept out of: no copy, a copy still to go, or a copy
   assert.equal(markIn({ 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' }, item({ except: ['codex-cli'] }), 'codex-cli'), 'leaving');
 });
 
-test('What stands in a tool’s place for an item’s own switch, one rule for the Library row and a plugin’s page: its switch; none where it can’t go; the tool’s own state where it isn’t kept out; his own copy where it is', () => {
+test('What stands in a tool’s place for an item’s own switch, one rule for the Library row and a plugin’s page: its switch; none where it can’t go; the tool’s own state where it isn’t kept out; his own copy where it is; a plugin’s Off item’s switch where it is placed alone', () => {
   const on = item(), all = { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' }, out = item({ except: ['codex-cli'], applied: { 'claude-cli': 'b', 'copilot-cli': 'b' } });
   const at = (hashes: LibraryRow['hashes'], agent: LibraryItem | undefined, more: Partial<LibraryRow> = {}) => tools.map(tool => toolSwitch(row(hashes, more, agent), agent, tool));
   assert.deepEqual(at(all, on), ['switch', 'switch', 'switch']);
@@ -112,8 +112,10 @@ test('What stands in a tool’s place for an item’s own switch, one rule for t
   // Codex's own settings keep it off; Codex has it another way; Codex can't take it.
   assert.deepEqual([at(all, on, { switchedOff: ['codex-cli'] })[2], at({ 'claude-cli': 'b', 'copilot-cli': 'b' }, on, { anotherWay: { 'codex-cli': 'claude-cli' } })[2],
     at(all, on, { cannot: { 'codex-cli': 'Codex can’t hold it.' } })[2]], ['switched-off', 'another-way', 'cannot']);
-  // Not in Central Knot; Off and from a plugin.
-  assert.deepEqual([at({ 'claude-cli': 'a' }, undefined), at({}, item({ on: false, applied: {} }), { fromSource: { link: 'plugin:kit@team' } as LibraryRow['fromSource'] })], [['none', 'none', 'none'], ['none', 'none', 'none']]);
+  // Not in Central Knot; Off and from a plugin; but where it is placed alone in Codex (library.ts A PLUGIN, PLACED ALONE), its switch there.
+  const plugin = { fromSource: { link: 'plugin:kit@team' } as LibraryRow['fromSource'] };
+  assert.deepEqual([at({ 'claude-cli': 'a' }, undefined), at({}, item({ on: false, applied: {} }), plugin), at({}, item({ on: false, applied: {} }), { ...plugin, aloneIn: ['codex-cli'] })],
+    [['none', 'none', 'none'], ['none', 'none', 'none'], ['none', 'none', 'switch']]);
 });
 
 test('An Off agent has no copy anywhere; one that turns up is its harness’s own; a found agent’s copies are just there', () => {
@@ -728,7 +730,7 @@ test('A plugin’s agent on in Claude Code through the plugin names Codex as una
     agents: { tools: five, items: [], library: {} },
     pluginItems: [{ tool: 'claude-cli', plugin: 'release-helper', marketName: 'team-tools', items: [] }],
   } as unknown as HomeView;
-  const getsWithPlugin = withPluginOnly(home, 'agents', { fromSource: { link }, on: true, except: agent.except });
+  const getsWithPlugin = withPluginOnly(home, 'agents', { fromSource: { link } });
   const rowWith = (claudeWhy: string, pluginOn: string[]): LibraryRow => {
     const cannot = held(claudeWhy);
     const copies: Copies = Object.fromEntries(five.map(tool => [

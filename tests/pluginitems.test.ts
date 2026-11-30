@@ -275,7 +275,7 @@ test('a plugin whose marketplace is on no tool any more says where it is handled
   assert.equal(handledWhere(directory!), 'Installed in Claude Code from the Anthropic Directory. Claude Code’s own /plugin updates, turns off or removes it.');
 });
 
-test('withPluginOnly and pluginKindNotLoaded follow loadsKind: Codex for a plugin’s agent is unloaded, while Codex for a skill or own agent is not', () => {
+test('withPluginOnly and pluginKindNotLoaded follow loadsKind: Codex for a plugin’s agent is unloaded, while Codex for a skill or own agent is not, nor a tool the item is placed alone in', () => {
   const five: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
   const installed: InstalledPlugin = {
     tool: 'claude-cli',
@@ -291,21 +291,21 @@ test('withPluginOnly and pluginKindNotLoaded follow loadsKind: Codex for a plugi
     agents: { tools: five, items: [], library: {} },
     pluginItems: [installed],
   } as unknown as HomeView;
-  const linked = { fromSource: { link: 'plugin:release-helper@team-tools' }, on: true, except: ['pi-cli', 'opencode-cli'] };
+  const linked = { fromSource: { link: 'plugin:release-helper@team-tools' } };
   assert.deepEqual(withPluginOnly(home, 'agents', linked), ['copilot-cli']);
   assert.deepEqual(withPluginOnly(home, 'skills', linked), ['copilot-cli', 'codex-cli']);
   assert.deepEqual(
     [
-      pluginKindNotLoaded('agents', { ...linked, on: false }, 'codex-cli'),
       pluginKindNotLoaded('agents', linked, 'codex-cli'),
-      pluginKindNotLoaded('agents', { ...linked, except: ['codex-cli'] }, 'codex-cli'),
+      pluginKindNotLoaded('agents', { ...linked, aloneIn: ['codex-cli'] }, 'codex-cli'),
       pluginKindNotLoaded('skills', linked, 'codex-cli'),
-      pluginKindNotLoaded('agents', { on: false, except: [] }, 'codex-cli'),
+      pluginKindNotLoaded('agents', {}, 'codex-cli'),
       pluginKindNotLoaded('agents', linked, 'claude-cli'),
       pluginKindNotLoaded('agents', linked, 'pi-cli'),
     ],
-    [true, true, false, false, false, false, false],
+    [true, false, false, false, false, false],
   );
+  assert.deepEqual(withPluginOnly(home, 'skills', { ...linked, aloneIn: ['codex-cli'] }), ['copilot-cli'], 'placed alone in Codex: its own switch there');
 });
 
 test('reading plugin items for one plugin in two tools walks and hashes no files of its skill folders beyond SKILL.md', async () => {

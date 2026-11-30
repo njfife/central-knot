@@ -1,11 +1,13 @@
-// A plugin's skills, agents and MCP servers as library items in Pi, OpenCode and Antigravity, which have no plugin installer (library.ts A
-// PLUGIN: the table's rows that differ for a plugin, decided by SourceSeen `plugin`). This module owns:
+// A plugin's skills, agents and MCP servers as library items in Pi, OpenCode and Antigravity, which have no plugin installer, and in
+// Claude Code, Copilot CLI and Codex one placed alone there (library.ts A PLUGIN, and its PLACED ALONE: the table's rows that differ
+// for a plugin, decided by SourceSeen `plugin`). This module owns:
 // - the plugin's read (readPlugin): its files as catalogdetail.ts pluginFiles reads them from the marketplace's copy
 //   (marketplaces.ts locate, never a tool's installed copy), made into one SourceRead per kind by the one reader of a plugin's
 //   items (atlink.ts pluginItems, its `marketplace` route), and whether each kind was read whole;
 // - running it (runItems): each kind's pass (sources.ts sourceKinds) with that read and the clicks the plugin's switch makes on
 //   its items, one pass per kind, as a profile switch makes them, or Use the plugin's (library.ts TAKE), or Put only one item (onlyRun);
-//   and its Undo (itemsBack);
+//   and its Undo (itemsBack); and the items placed alone in a tool brought into line there once the plugin's install comes or goes
+//   (settleAlone);
 //   with the one-time move of a root skill an earlier build named otherwise (movedFrom, movedTicks: library.ts A PLUGIN, THE MOVE);
 // - what the Plugins page shows of them (itemsView: "Its items", and "has it" in each tool), from one look at the home that every
 //   plugin of a view shares (lookAtKinds), with why none of them is on in such a tool, which the run's report says too
@@ -23,7 +25,7 @@ import { basename } from 'node:path';
 import { pluginItems, wasRead, type PluginKindRead } from './atlink.ts';
 import type { PluginFiles } from './catalogdetail.ts';
 import { keptBack } from './clickplan.ts';
-import { earlierRootName, fromLinkSinceTakeIn, itemKey, linkedTo, sourceAnswers, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
+import { aloneIn, earlierRootName, fromLinkSinceTakeIn, itemKey, linkedTo, sourceAnswers, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
 import { copiesOf, firstPlacedOut, lookFor, restoreAll, takeHeld, type KindLibrary, type SourceRead } from './librarypass.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -93,10 +95,12 @@ export async function withItemsOf(context: ShareContext, entries: PluginEntry[])
 }
 
 /**
- * How many items linked to the plugin are wanted in a tool with no installer (none in one with an installer), from the record
- * alone: for a run (its report; where a name it makes goes: pluginOutOf). The page counts what its look finds there (itemsView `on`).
+ * How many items linked to the plugin are wanted in a tool with no installer (in one with an installer, those placed alone there by
+ * `alone`, its entry's marks), from the record alone: for a run (its report; where a name it makes goes: pluginOutOf). The page
+ * counts what its look finds there (itemsView `on`).
  */
-const onIn = (linked: Linked[], tool: HarnessId) => (takesPlugins(tool) ? 0 : linked.filter(({ item }) => wantedIn(item, tool)).length);
+const onIn = (linked: Linked[], tool: HarnessId, alone?: PluginEntry['alone']) =>
+  linked.filter(({ kind, item }) => (!takesPlugins(tool) || aloneIn(alone, kind, item.key).includes(tool)) && wantedIn(item, tool)).length;
 
 /**
  * The tools a name the plugin makes is kept out of (library.ts A PLUGIN): each managed tool with no installer where the plugin
@@ -181,7 +185,8 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     const disk = placing ? (await lookFor(kind.kind, ctx, tools)).look.disk : undefined;
     const own = (item: LibraryItem) => (tool: HarnessId) => ownCopy(disk?.byKey, item.key, tool, item);
     const first = (item: LibraryItem) => [...outOf, ...(disk ? firstPlacedOut(disk, kind.kind.harnesses(tools), item.key) : [])];
-    return !linked.length || passed(kind.kind.kind, await kind.apply(ctx, tools, linked.map(({ item }) => clickOn(ask, item, own(item), entry.id, first(item))), { only: new Set(), writeIn }));
+    const marked = (item: LibraryItem) => aloneIn(entry.alone, kind.kind.kind, item.key);
+    return !linked.length || passed(kind.kind.kind, await kind.apply(ctx, tools, linked.map(({ item }) => clickOn(ask, item, own(item), entry.id, first(item), marked(item))), { only: new Set(), writeIn }));
   };
   // Put only (onlyRun) stops before it changes anything where its tool has a copy of its own of the item: it never lands there.
   const blocked = !!only && 'into' in ask && await ownThere(ctx, tools, only, ask.into[0]!);
@@ -317,18 +322,20 @@ const ran = (done: PluginDone[], results: Passed[]): Ran => {
 
 /**
  * The click a plugin's switch makes on one item linked to it (ItemsAsk); `own`: whether a tool has a copy of its own of it;
- * `placed`: the tools it is kept out of where it is placed for the first time (as a name the run makes would be: clickIn).
+ * `placed`: the tools it is kept out of where it is placed for the first time (as a name the run makes would be: clickIn);
+ * `marked`: the tools that take plugins where it is placed alone (PluginEntry `alone`). Put only's click (`putOnly`) has History
+ * keep the keep-outs before and after, so its entry's Undo puts back where the item was kept out (librarypass.ts turn).
  */
-function clickOn(ask: ItemsAsk, item: LibraryItem, own: (tool: HarnessId) => boolean, id: string, placed: HarnessId[]): Change {
+function clickOn(ask: ItemsAsk, item: LibraryItem, own: (tool: HarnessId) => boolean, id: string, placed: HarnessId[], marked: HarnessId[]): Change {
   const on = 'on' in ask ? true : 'off' in ask ? false : item.on;
   // A tick turns On only what it brings into its tool (pluginrecord.ts A TOOL'S BOX): an item Off till now is in no tool, so it
-  // is kept out of every other one.
-  const reach = item.on ? item.except : [...new Set([...item.except, ...itemTools(harnessIds)])];
+  // is kept out of every other one it could go to (with no installer, or placed alone there).
+  const reach = item.on ? item.except : [...new Set([...item.except, ...itemTools(harnessIds), ...marked])];
   // The plugin's On places an item placed in no tool (library.ts LibraryItem unplaced) as the read places a name it makes.
   const first = 'into' in ask && ask.on && !ask.letIn && item.unplaced ? [...new Set(placed)] : undefined;
   const except = first ?? ('into' in ask && ask.letIn ? reach.filter(tool => !ask.into.includes(tool) || own(tool))
     : 'outOf' in ask && !ask.off ? [...new Set([...item.except, ...ask.outOf])] : item.except);
-  return { key: item.key, on, except, forPlugin: id };
+  return { key: item.key, on, except, forPlugin: id, ...('into' in ask && ask.only ? { putOnly: true as const } : {}) };
 }
 
 /**
@@ -387,9 +394,9 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
       .map((state): Change => ({ key: state.key, on: state.on, except: state.except, forPlugin: id, ...(state.unplaced ? { unplaced: true as const } : {}) }));
     if (clicks.length) results.push({ kind: kind.kind.kind, result: await kind.apply(context, tools, clicks, { only: new Set(), writeIn }) });
   }
-  const after = await linkedItems(context, id);
+  const after = await linkedItems(context, id), alone = context.extraPlugin?.alone;
   const done = named.map((tool): PluginDone => {
-    const has = onIn(after, tool) > 0, changed = has !== onIn(before, tool) > 0 || wroteIn(results, tool), reloads = reloadsIn(results, tool);
+    const has = onIn(after, tool, alone) > 0, changed = has !== onIn(before, tool, alone) > 0 || wroteIn(results, tool), reloads = reloadsIn(results, tool);
     // A write or removal there that failed leaves its step for Undo the rest (`failed`); one held back is said as held.
     const said = (outcome: 'held' | 'failed') => results.flatMap(({ result }) => result.results)
       .filter(each => each.harness === tool && each.outcome === outcome).map(each => `${each.item}: ${each.message}`);
@@ -398,6 +405,23 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
     return { ...op, tool, report: { tool, outcome, message, runs: [], changed, ...(reloads.length ? { reloads } : {}) } };
   });
   return ran(done, results);
+}
+
+/**
+ * The items of a plugin placed alone in `tool` (PluginEntry `alone`, by `entry`), brought into line there by one pass of those
+ * items alone that writes in `tool` alone (PassOptions writeIn), whatever Automatic sync is: once the plugin's own install there
+ * went in, Central Knot's copies go (plugins.ts pluginHolds: installed wins), and once that install's Undo took it out, they come
+ * back (marketplaces.ts turn, undoTurn). A report for `tool` only where a copy there failed to be written or removed, so both
+ * copies are never left loading unsaid.
+ */
+export async function settleAlone(context: ShareContext, tools: HarnessId[], entry: PluginEntry, tool: HarnessId, op: Op): Promise<PluginDone[]> {
+  const results: Passed[] = [];
+  for (const kind of sourceKinds()) {
+    const keys = (entry.alone?.[tool] ?? []).flatMap(id => (id.startsWith(`${kind.kind.kind}:`) ? [id.slice(kind.kind.kind.length + 1)] : []));
+    if (keys.length) results.push({ kind: kind.kind.kind, result: await kind.apply(context, tools, [], { only: new Set(keys), writeIn: tool }) });
+  }
+  const failed = results.flatMap(({ result }) => result.results).filter(each => each.harness === tool && each.outcome === 'failed').map(each => `${each.item}: ${each.message}`);
+  return failed.length ? [{ ...op, tool, report: { tool, outcome: 'failed', message: failed.join(' '), runs: [], changed: wroteIn(results, tool) } }] : [];
 }
 
 // ---------- The page ----------

@@ -129,6 +129,8 @@ export interface LibraryRow {
   pluginOn?: readonly string[];
   /** The tools an item from a plugin gets only by installing that plugin (pluginrows.ts withPluginOnly): said apart from those that can't take it. */
   getsWithPlugin?: readonly string[];
+  /** The tools that take plugins where an item from a plugin is placed alone (pluginrows.ts placedAloneIn): its own switch there, On or Off (toolSwitch). */
+  aloneIn?: readonly string[];
 }
 
 const FOLLOWS_IN = 'In Pi, OpenCode and Antigravity';
@@ -295,7 +297,7 @@ export const rowClicks = {
  * THE TOOL SWITCH: what stands in one tool's place for an item's own switch there, one rule for the Library's opened row (matrix.ts
  * libraryHarnessSwitch) and a plugin's page's item switches (pluginpage.ts itemCells), and found again by their one click (matrix.ts
  * flipInHarness, by switchDrawn) before it acts.
- * `none`: not in the library, or Off and from a plugin. `cannot`: the tool can't take it (`row.cannot` says why). Where it isn't
+ * `none`: not in the library, or Off and from a plugin (but in a tool it is placed alone in: LibraryRow `aloneIn`). `cannot`: the tool can't take it (`row.cannot` says why). Where it isn't
  * kept out there, the tool's own state in its word: `switched-off` (its own settings keep it off) or `another-way`. `own-copy`:
  * kept out, and the tool loads a copy of his that Central Knot didn't write (its own folder, or one it reads such as the shared
  * skills folder): the Library's switch lets it in over his copy, kept as a version; a plugin's page leaves that to Use the
@@ -304,7 +306,7 @@ export const rowClicks = {
 export type ToolSwitch = 'none' | 'cannot' | 'switched-off' | 'another-way' | 'own-copy' | 'switch';
 export function toolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool: string): ToolSwitch {
   const lib = inLibrary(item);
-  if (!lib || (!lib.on && pluginOf(row.fromSource?.link ?? ''))) return 'none';
+  if (!lib || (!lib.on && pluginOf(row.fromSource?.link ?? '') && !row.aloneIn?.includes(tool))) return 'none';
   const is = harnessIs(row, lib, tool);
   if (is === 'cannot') return 'cannot';
   if (!lib.on || !lib.except.includes(tool as HarnessId)) return row.switchedOff?.includes(tool) ? 'switched-off' : is === 'another-way' ? 'another-way' : 'switch';

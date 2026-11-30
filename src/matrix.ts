@@ -64,7 +64,7 @@ import { lineControl, type LineFacts } from './pluginline.ts';
 import { succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, turnEvery, wholeWords, type PluginItemAt } from './pluginswitch.ts';
 import { pageOfPart, partOfPage } from './pluginstatus.ts';
-import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, pluginKindNotLoaded, pluginOnIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
+import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOnIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
 import { folded, lineDiff } from './diff.ts';
@@ -164,7 +164,8 @@ type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
  * page's list (turnFromLine).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string) {
-  const name = nameOf(row), control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) } });
+  const readers = 'readBy' in row ? row.readBy?.[facts.tool] : undefined;
+  const name = nameOf(row), control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers?.length ? { readers } : {}) });
   const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool);
   const text = [busy ?? control.sentence, result ? '' : reload].filter(Boolean).join(' ');
   const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
@@ -179,7 +180,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string) {
     controls.push(button({ variant: 'outline', size: 'micro', label: control.label, id: elId('line', row, facts.tool), disabled: off, attrs: { title: control.title },
       onclick: (event: MouseEvent) => { event.stopPropagation(); turnFromLine(aim(act, only)); } }));
     if (control.alt) {
-      alt = smallAction(control.alt.label, elId('line-all', row, facts.tool), () => turnFromLine(aim(act)), '.details-tool-alt', off);
+      const altAct = control.alt.act ?? act;
+      alt = smallAction(control.alt.label, elId('line-all', row, facts.tool), () => turnFromLine(aim(altAct)), '.details-tool-alt', off);
       if (!off) alt.title = control.alt.title;
     }
   }
@@ -377,7 +379,10 @@ function rowsOf(kind: PageKind): ItemRow[] {
   if (!state.home) return [];
   const { facts } = kindSource(state.home, kind);
   // Where a plugin has it on is read from the plugins the tools have, beside the facts (an Off item's words say it).
-  if (factsCache[kind]?.from !== facts) factsCache[kind] = { from: facts, list: facts.map(fact => fromFacts(kind, fact)).map(row => ({ ...row, pluginOn: pluginOnIn(state.home, kind, row), getsWithPlugin: withPluginOnly(state.home, kind, row) })) };
+  if (factsCache[kind]?.from !== facts) {
+    factsCache[kind] = { from: facts, list: facts.map(fact => fromFacts(kind, fact)).map(row => ({ ...row, aloneIn: placedAloneIn(state.home, kind, row) }))
+      .map(row => ({ ...row, pluginOn: pluginOnIn(state.home, kind, row), getsWithPlugin: withPluginOnly(state.home, kind, row) })) };
+  }
   return factsCache[kind]!.list;
 }
 /** A kind's row by its key, as the home on screen has it now: what a result reads of each row it changed (app.ts runOutcome, stillRead). */

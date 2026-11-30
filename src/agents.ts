@@ -59,7 +59,7 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
     skills: await skillsLoaded(context, managed),
     // A plugin's item, in a tool that takes the plugin, is held by the plugin alone (plugins.ts pluginHolds); its can't-take
     // answer keeps a copy the tool has.
-    linked: await pluginHolds(context, managed),
+    linked: await pluginHolds(context, managed, 'agent'),
     held: (item, tool) => {
       const linked = disk.linked(item, tool);
       if (linked) return linked;
