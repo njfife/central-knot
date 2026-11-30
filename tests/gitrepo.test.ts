@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { connectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoSettingsChange } from '../src/gitrepo.ts';
 import { readHistory } from '../src/history.ts';
@@ -24,6 +24,9 @@ test('Push puts the Managed set in the repo’s layout; another computer pulls i
     assert.equal(pushed.stopped, undefined);
     view = live(pushed.view);
     assert.deepEqual([view.incoming, view.outgoing], [[], []]);
+    const noopPush = await pushRepo(first);
+    assert.equal(noopPush.stopped, 'No ready changes to push.');
+    assert.doesNotMatch(noopPush.stopped ?? '', /Managed set/);
     // The layout, as anyone browsing the repo sees it.
     assert.deepEqual(git(box.remote, 'ls-tree', '-r', '--name-only', 'main').split('\n'), ['agents/planner.md', 'mcp/docs.json', 'skills/review/SKILL.md', 'skills/review/notes.log']);
     assert.deepEqual(JSON.parse(git(box.remote, 'show', 'main:mcp/docs.json')), { type: 'stdio', command: 'docs-server', args: ['--port', '7'], env: { TOKEN: 'abc' } });
@@ -67,6 +70,12 @@ test('Push puts the Managed set in the repo’s layout; another computer pulls i
     assert.deepEqual((await serversView(second, tools)).items.map(server => [server.key, server.on, Object.keys(server.copies)]), [['docs', false, []]]);
     assert.deepEqual((await skillRows(second)).map(item => [item.key, item.on, Object.keys(item.copies)]), [['review', false, []]]);
     assert.deepEqual((await agentsView(second, tools)).items.map(agent => [agent.key, agent.on, Object.keys(agent.copies)]), [['planner', false, []]]);
+    // A push when every outgoing change is held refuses with held-specific wording.
+    await skill(first, '.claude/skills', 'linked');
+    await applySkillsIn(first, [{ key: 'linked', on: true, except: [] }]);
+    await rm(join(first.home, '.central-knot/items/skills/linked'), { recursive: true, force: true });
+    assert.deepEqual(live(await repoView(first)).outgoing.map(row => [row.name, Boolean(row.held)]), [['linked', true]]);
+    assert.equal((await pushRepo(first)).stopped, 'Nothing to push: every outgoing change here is held.');
   } finally { await box.cleanup(); }
 });
 

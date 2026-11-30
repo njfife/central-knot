@@ -1,6 +1,7 @@
 // Shared minimal fake DOM for renderer page unit tests (sessionspage.test.ts, harnesspage.test.ts, settingspage.test.ts).
 export interface FakeNode {
   tag: string;
+  id: string;
   className: string;
   attrs: Record<string, string>;
   dataset: Record<string, string>;
@@ -77,6 +78,12 @@ const queryIn = (root: FakeNode, selector: string): FakeNode | null => {
 export const makeElement = (tag = 'div'): FakeNode => {
   const node: FakeNode = {
     tag,
+    get id() {
+      return node.attrs.id ?? '';
+    },
+    set id(value: string) {
+      node.setAttribute('id', value);
+    },
     className: '',
     attrs: {},
     dataset: {},

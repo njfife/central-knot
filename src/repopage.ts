@@ -1,4 +1,4 @@
-// Git repo: the Managed set kept in a git repo (GitHub, GitLab or any git server), with Pull to bring the repo's changes into the
+// Git repo: Library items and base instructions kept in a git repo (GitHub, GitLab or any git server), with Pull to bring the repo's changes into the
 // tools and Push to send this computer's. The page says which repo and commit are in use, when it last pulled and pushed, and
 // what differs each way; nothing moves until Pull or Push is clicked. Every row's mark opens the copy that differs under the row
 // (rowMark): this computer's, or the repo's own at the commit the page shows (filepanel.ts RepoTarget, gitrepo.ts repoItemFile).
@@ -27,7 +27,7 @@ export const repo = {
   problemField: 'url' as 'url' | 'branch',
   /** Disconnect asks once, in place. */
   confirmDisconnect: false,
-  /** Whether the unconnected page's "What goes where" fold is open on this visit. */
+  /** Whether the "What goes where" fold is open on this visit. */
   layoutOpen: false,
   /** Whether an explicit Check again just found nothing new; clears after FADE_MS. */
   checkedNote: false,
@@ -164,7 +164,7 @@ const connect = () => busy('Connecting to the repo…', async () => {
   const view = result.view;
   const waiting = view.connected ? waitingCounts(view).pull : 0;
   await settle(result, `Connected. Nothing changed in your tools${waiting ? `; Pull brings in ${plural(waiting, 'item')} from the repo` : ''}.`);
-  if (!result.stopped) { repo.draftUrl = ''; repo.draftBranch = ''; }
+  if (!result.stopped) { repo.draftUrl = ''; repo.draftBranch = ''; repo.layoutOpen = false; }
   // A failed Connect points at what to fix (the branch, when the branch was refused; else the address), marked until edited.
   else { repo.problemField = result.field ?? 'url'; requestAnimationFrame(() => document.getElementById(`repo-${repo.problemField}`)?.focus()); }
 });
@@ -404,20 +404,20 @@ function repoStateInfo(view: ConnectedRepoView, counts: Waiting, phase: RepoPhas
   const pullable = counts.pull > 0 || counts.retry > 0;
   const pushable = counts.push > 0;
   if (pullable && pushable && view.pushBlocked) {
-    return 'Pull brings the repo’s changes into your tools first (each with Undo in History), then Push sends this computer’s Managed set.';
+    return 'Pull brings the repo’s changes into your tools first (each with Undo in History), then Push sends this computer’s ready Library and base changes.';
   }
   if (pullable && pushable && view.branchGone) {
-    return 'Pull again retries what the last Pull couldn’t finish; Push commits this computer’s Managed set and puts the branch back.';
+    return 'Pull again retries what the last Pull couldn’t finish; Push commits this computer’s ready Library and base changes and puts the branch back.';
   }
-  if (pullable && pushable) return 'Pull again retries what the last Pull couldn’t finish; Push sends this computer’s Managed set.';
+  if (pullable && pushable) return 'Pull again retries what the last Pull couldn’t finish; Push sends this computer’s ready Library and base changes.';
   if (pullable && view.branchGone) {
     return 'Pull again retries what the last Pull couldn’t finish; Push puts this computer’s saved commit back as the branch.';
   }
-  if (pushable && view.pushBlocked) return 'Pull moves this computer to the repo’s latest commit first, then Push sends this computer’s Managed set.';
+  if (pushable && view.pushBlocked) return 'Pull moves this computer to the repo’s latest commit first, then Push sends this computer’s ready Library and base changes.';
   if (counts.pull > 0) return 'Pull brings the repo’s changes into your tools, each with Undo in History. Nothing moves until you click Pull.';
   if (counts.retry > 0) return 'Pull again retries what the last Pull couldn’t finish (with Undo in History). Nothing moves until you click Pull again.';
-  if (view.branchGone) return 'That branch is no longer in the repo. Push commits this computer’s Managed set and puts the branch back.';
-  return 'Push commits this computer’s Managed set to the repo; other files stay as they are. Nothing moves until you click Push.';
+  if (view.branchGone) return 'That branch is no longer in the repo. Push commits this computer’s ready Library and base changes and puts the branch back.';
+  return 'Push commits this computer’s ready Library and base changes to the repo; other files stay as they are. Nothing moves until you click Push.';
 }
 
 /** The state in one line: up to date, which way changes wait, or that the repo couldn't be reached. */
@@ -490,11 +490,14 @@ function pullButton(view: ConnectedRepoView, { pull: pullable, retry: retryable 
 /** Push: shown when something here can go, or the branch is gone from the repo (Push puts it back with nothing else to send). */
 function pushButton(view: ConnectedRepoView, pushable: number, moving: boolean) {
   if (!pushable && !view.branchGone) return null;
+  const pushTitle = !pushable && view.branchGone
+    ? `Put this computer’s saved commit back as ${view.branch}.`
+    : `Commit this computer’s ready Library and base changes to ${view.branch} and push it.`;
   return button({
     variant: view.pushBlocked || view.problem ? 'outline' : 'primary', size: 'small', icon: 'arrow-up-from-line', id: 'repo-push', disabled: moving || !!view.pushBlocked,
     label: pushable ? `Push ${pushable}` : 'Push',
     // Waiting on Pull, its hover says why (the words beside it say "after Pull").
-    attrs: view.problem ? { 'aria-describedby': WAITING_ID } : { title: view.pushBlocked ?? `Commit the Managed set as it is here to ${view.branch} and push it.` },
+    attrs: view.problem ? { 'aria-describedby': WAITING_ID } : { title: view.pushBlocked ?? pushTitle },
     onclick: (event: MouseEvent) => push(event.detail === 0),
   });
 }
@@ -554,16 +557,17 @@ function connectedPage(view: ConnectedRepoView) {
       phase === 'problem' ? h('p.repo-stale', { id: WAITING_ID }, icon('info', 12), `${view.latest ? 'These lists are from the last time the repo was reached' : 'The repo hasn’t been reached yet'}; Pull and Push wait until it can be.`) : null,
       phase === 'held' ? null
         : inSync && phase === 'branch-gone' ? h('div.repo-in-sync', {}, h('span', {}, `Push puts the branch ${view.branch} back in the repo.`), pushControl)
-        : inSync && phase === 'newer-commit' ? h('div.repo-in-sync', {}, h('span', {}, 'The repo has a newer commit that changes nothing in your Managed set. Pull to move to it.'), pullControl)
+        : inSync && phase === 'newer-commit' ? h('div.repo-in-sync', {}, h('span', {}, 'The repo has a newer commit that changes nothing in your Library or base instructions. Pull to move to it.'), pullControl)
         : phase === 'up-to-date' ? h('div.repo-in-sync', {}, checkButton(locked || repo.checking), repo.checkedNote && !repo.checking ? h('span', { id: 'repo-checked-note' }, 'Checked just now: nothing new.') : null)
         : inSync ? null
         : h('div.repo-sides', {},
           // When Pull moves none of the rows, the note under it explains the list, so no count beside it.
           changeList({ id: 'repo-incoming', title: 'From the repo', changes: view.incoming, side: 'in', action: pullControl, fileOf,
-            empty: view.latest ? 'Nothing new in the repo.' : 'The repo is empty. Push to put your Managed set in it.', stuck: pullMovesNone ? '' : words.stuckIn,
+            empty: view.latest ? 'Nothing new in the repo.' : pushControl ? 'The repo is empty. Push to put your Library items and base instructions in it.' : 'The repo is empty.', stuck: pullMovesNone ? '' : words.stuckIn,
             note: pullMovesNone && !view.problem ? { id: PULL_NOTE_ID, text: movesNoneText, warns: false, act: turnSyncOn } : undefined }),
           changeList({ id: 'repo-outgoing', title: 'From this computer', changes: view.outgoing, side: 'out', action: pushControl, fileOf,
-            waits: view.pushBlocked && !view.problem ? 'after Pull' : undefined, empty: 'Nothing here that the repo doesn’t have.', stuck: words.stuckOut }))));
+            waits: view.pushBlocked && !view.problem ? 'after Pull' : undefined, empty: 'Nothing here that the repo doesn’t have.', stuck: words.stuckOut })),
+      whatGoesWhere()));
 }
 
 /** Turns Automatic sync on, beside the words that ask for it (none while it is already on). */
@@ -591,12 +595,19 @@ function problemBand(unreachable: string | undefined) {
       : button({ variant: 'outline', size: 'small', icon: 'refresh-cw', label: 'Try again', id: 'repo-try-again', disabled: !!state.busy, onclick: () => void loadRepo(true) }));
 }
 
-/** The repo's layout, folded before connecting so people can set one up by hand or know what Push will make. */
+/** The repo's layout and scope, folded by default on both the disconnected and connected views. */
 const layout = () => h('dl.repo-layout', { 'aria-label': 'What goes where in the repo' },
   h('dt.mono', {}, 'skills/<folder>/'), h('dd', {}, 'one folder per skill, byte for byte'),
   h('dt.mono', {}, 'mcp/<name>.json'), h('dd', {}, 'one MCP server, in Claude Code’s format'),
   h('dt.mono', {}, 'agents/<name>.md'), h('dd', {}, 'one agent, in Claude Code’s format'),
   h('dt.mono', {}, 'instructions/base.md'), h('dd', {}, 'the base instructions'));
+
+const whatGoesWhere = () => fold({
+  id: 'repo-what-goes-where', toggleId: 'repo-what-goes-where-toggle', label: 'What goes where',
+  open: repo.layoutOpen, onToggle: open => { repo.layoutOpen = open; }, bodyClass: 'repo-fold-body',
+},
+  layout(),
+  h('p.empty-aside', {}, 'Only Library skills, MCP servers and agents (On or Off, not from plugins) and base instructions go to the repo; Push leaves held changes out.'));
 
 function connectForm(allowed: boolean) {
   const ready = () => !acting() && allowed && !!repo.draftUrl.trim();
@@ -632,14 +643,8 @@ export function repoPage(): HTMLElement {
   if (!view) return h('div.page.repo-page', {}, h('div.toolbar.repo-toolbar', {}, h('span.toolbar-spacer'), repo.confirmDisconnect ? null : disconnectButton(!!acting())),
     h('div.bands', {}, disconnectQuestion(), problemBand(lastReadFailure)));
   if (view.connected) return connectedPage(view);
-  const whatGoesWhere = fold({
-    id: 'repo-what-goes-where', toggleId: 'repo-what-goes-where-toggle', label: 'What goes where',
-    open: repo.layoutOpen, onToggle: open => { repo.layoutOpen = open; }, bodyClass: 'repo-fold-body',
-  },
-    layout(),
-    h('p.empty-aside', {}, 'Only your Managed set goes to the repo: skills, MCP servers and agents in Central Knot (On or Off, not from plugins) and base instructions.'));
   return h('div.page.repo-page', {},
     h('div.bands', {}, view.access.allowed ? null : h('div.band', { role: 'status' }, icon('eye', 14), h('span.band-text', {}, view.access.reason)), problemBand(undefined), outcomeBand()),
-    h('div.scroll', { id: 'repo-scroll' }, emptyState('git-branch', 'Keep your Managed set in a git repo', undefined,
-      h('div.repo-start', {}, connectForm(view.access.allowed), whatGoesWhere))));
+    h('div.scroll', { id: 'repo-scroll' }, emptyState('git-branch', 'Keep your Library in a git repo', undefined,
+      h('div.repo-start', {}, connectForm(view.access.allowed), whatGoesWhere()))));
 }

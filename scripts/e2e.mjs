@@ -5576,6 +5576,12 @@ async function practiceFlow() {
   await a.click('#ins-about summary');
   const order = [...await a.all('#instructions-scroll > *', `e.id || e.className`), ...await a.all('.ins-tool-cards > *', `e.querySelector('h2').textContent`)];
   same('the tools’ own cards come first, then the base card', order.slice(0, 6), ['ins-about-line', 'ins-tool-cards', 'base-card', 'Claude Code', 'Copilot CLI', 'Codex']);
+  same('top jump strip lists each tool inside .ins-about-line between #ins-about and #ins-go-base',
+    await a.run(`(() => { const top = document.querySelector('.ins-about-line'); return [[...top.children].map(el => el.id || el.className), [...top.querySelectorAll('.ins-jump-strip button')].map(b => b.id)]; })()`),
+    [['ins-about', 'ins-jump-strip', 'ins-go-base'], ['ins-jump-claude-cli', 'ins-jump-copilot-cli', 'ins-jump-codex-cli']]);
+  await a.click('#ins-jump-codex-cli');
+  check('clicking a tool jump link scrolls its head into view, keeps the header pinned, and focuses its heading',
+    await a.run(`(() => { const sc = document.getElementById('instructions-scroll').getBoundingClientRect(), head = document.getElementById('ins-head-codex-cli'), r = head.getBoundingClientRect(), top = document.getElementById('header').getBoundingClientRect(), h2 = head.querySelector('h2.tool-title'); return top.top === 0 && sc.top >= top.bottom - 1 && r.top < sc.bottom && r.bottom > sc.top && document.activeElement === h2; })()`));
   await a.click('#ins-go-base');
   check('clicking Base instructions brings the base card into view, keeps the header pinned, and focuses its primary action', await a.run(`(() => { const sc = document.getElementById('instructions-scroll').getBoundingClientRect(), card = document.getElementById('base-card').getBoundingClientRect(), head = document.getElementById('header').getBoundingClientRect(); return head.top === 0 && sc.top >= head.bottom - 1 && card.top < sc.bottom && card.bottom > sc.top && document.activeElement?.id === 'base-write'; })()`));
   check('a tool with no file says so, and its one action names it', (await a.text('#ins-head-copilot-cli')).includes('No file yet') && (await a.text('#ins-edit-copilot-cli')) === 'Add instructions for Copilot CLI', await a.text('#ins-head-copilot-cli'));
@@ -5708,6 +5714,17 @@ async function practiceFlow() {
         && /Shows the change first, keeps the replaced text under Earlier versions, and can be undone\./.test(putBtn?.title ?? '')
         && !fold.contains(document.querySelector('#base-diff-codex-cli')); })()`),
     await a.text('#base-card'));
+  // At 860×560 (rail and open sidebar), .ins-about-line with jump strip, expanded About and Base waiting pill wraps with zero clipping.
+  await a.click('#ins-about summary');
+  for (const rail of [true, false]) {
+    await sizeTo(a, 860, 560);
+    if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle');
+    same(`Instructions top jump strip with About open and Base waiting pill fits at 860×560 (${rail ? 'rail' : 'sidebar'})`,
+      [await a.run(`(() => { const sc = document.getElementById('instructions-scroll'); return sc.scrollWidth <= sc.clientWidth + 1; })()`), await a.run(CUT_OFF)],
+      [true, []]);
+  }
+  await a.click('#ins-about summary');
+  await fullSize(a);
   // On Codex's harness page the strip's "Choose what to do…" goes to that choice on Instructions (its target isn't on a harness tab).
   await a.click('#nav-harnesses'); await a.click('#harness-codex-cli'); await a.click('#harness-tab-instructions');
   await a.click('#ins-base-go-codex-cli');
@@ -6705,12 +6722,12 @@ async function repoBaseFlow() {
   const UP_TO_DATE_CARD = 'Nothing to pull or push. Check again asks the repo for new commits now.';
   const BRANCH_GONE_CARD = 'That branch is no longer in the repo. Push puts this computer’s saved commit back as the branch.';
   const PULL_ONLY_CARD = 'Pull brings the repo’s changes into your tools, each with Undo in History. Nothing moves until you click Pull.';
-  const PUSH_ONLY_CARD = 'Push commits this computer’s Managed set to the repo; other files stay as they are. Nothing moves until you click Push.';
+  const PUSH_ONLY_CARD = 'Push commits this computer’s ready Library and base changes to the repo; other files stay as they are. Nothing moves until you click Push.';
   const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
   const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
-  const MANAGED_NOTE = 'Only your Managed set goes to the repo: skills, MCP servers and agents in Central Knot (On or Off, not from plugins) and base instructions.';
+  const LIBRARY_NOTE = 'Only Library skills, MCP servers and agents (On or Off, not from plugins) and base instructions go to the repo; Push leaves held changes out.';
 
-  // Not connected: standing intro gone; sign-in note under Repo address; clone/SSH behind its (?); Connect's note only its hover; paths and Managed set words folded behind What goes where.
+  // Not connected: standing intro gone; sign-in note under Repo address; clone/SSH behind its (?); Connect's note only its hover; paths and Library scope words folded behind What goes where.
   await first.click('#nav-repo');
   await until(() => first.exists('#repo-url'));
   const startPage = await first.text('.repo-page') ?? '';
@@ -6730,12 +6747,13 @@ async function repoBaseFlow() {
   }
   await first.click('#repo-what-goes-where-toggle');
   const foldText = await first.text('#repo-what-goes-where') ?? '';
-  check('opening What goes where shows the 4 paths and Managed set words, without the sign-in note or See what’s Managed link',
+  check('opening What goes where shows the 4 paths and Library scope words, without the sign-in note or See what’s Managed link',
     await first.run(`(() => { const d = document.getElementById('repo-what-goes-where'), s = document.getElementById('repo-what-goes-where-toggle'), l = document.querySelector('.repo-layout'); return d?.open === true && l?.checkVisibility() === true && d.getBoundingClientRect().height > s.getBoundingClientRect().height + 2; })()`)
     && foldText.includes('skills/<folder>/')
     && foldText.includes('instructions/base.md')
     && !foldText.includes(SIGN_IN_NOTE)
-    && foldText.includes(MANAGED_NOTE)
+    && foldText.includes(LIBRARY_NOTE)
+    && !foldText.includes('Managed set')
     && !(await first.exists('#repo-see-library')), foldText);
   await first.click('#header-refresh');
   check('an opened What goes where fold stays open through Refresh',
@@ -6756,13 +6774,26 @@ async function repoBaseFlow() {
   // Wait for the pushed state and its check to finish: the first draw can still hold the pre-push view, then "Checking the repo…" while the fetch runs.
   await until(async () => (await first.text('#announcement') ?? '').includes('Checked the repo: up to date.') && await first.exists('#repo-check:not([disabled])'));
   const connectedPageText = await first.text('.repo-page') ?? '';
-  check('connected in-sync Git repo drops Refresh checks… and the scope aside, keeps the state line, and offers Check again',
+  check('connected in-sync Git repo drops Refresh checks… and the scope aside, keeps the state line, offers Check again, and keeps What goes where folded',
     !(await first.exists('p.repo-in-sync')) && !(await first.exists('.repo-aside'))
     && !connectedPageText.includes('Refresh checks the repo for new commits.')
     && !connectedPageText.includes('A skill from a source is sent like any other')
+    && !connectedPageText.includes('Managed set')
     && (await first.text('#repo-state') ?? '').includes('Up to date with the repo')
     && (await first.text('#repo-check'))?.trim() === 'Check again'
-    && await first.exists('#repo-check:not([disabled])'), connectedPageText);
+    && await first.exists('#repo-check:not([disabled])')
+    && await first.run(`(() => { const d = document.getElementById('repo-what-goes-where'), l = d?.querySelector('.repo-layout'); return !!d && d.closest('#repo-scroll') !== null && d.open === false && l?.checkVisibility() === false; })()`), connectedPageText);
+  await first.click('#repo-what-goes-where-toggle');
+  await sizeTo(first, ...SMALLEST);
+  check('connected What goes where opens inside #repo-scroll and its contents are reachable at 860×560',
+    await first.run(`(() => { const d = document.getElementById('repo-what-goes-where'), l = d?.querySelector('.repo-layout'), s = document.getElementById('repo-scroll');
+      if (!d?.open || !l?.checkVisibility() || !s) return false;
+      d.scrollIntoView({ block: 'end' });
+      const lr = l.getBoundingClientRect(), sr = s.getBoundingClientRect();
+      return lr.top >= sr.top - 1 && lr.bottom <= sr.bottom + 1 && d.textContent.includes(${JSON.stringify(LIBRARY_NOTE)}); })()`)
+    && (await first.run(CUT_OFF)).length === 0);
+  await first.click('#repo-what-goes-where-toggle');
+  await fullSize(first);
   for (const [w, h] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(first, w, h, async () => {
       await checkCard(first, 'repo-state-info', UP_TO_DATE_CARD, `Git repo up-to-date state card at ${w}×${h}`);
@@ -6859,7 +6890,7 @@ async function repoBaseFlow() {
   await first.click('#repo-check');
   await until(() => first.exists('div.repo-in-sync #repo-pull'));
   check('Check again finds a newer commit, offers Pull in div.repo-in-sync, and announces it',
-    (await first.text('div.repo-in-sync') ?? '').includes('The repo has a newer commit that changes nothing in your Managed set. Pull to move to it.')
+    (await first.text('div.repo-in-sync') ?? '').includes('The repo has a newer commit that changes nothing in your Library or base instructions. Pull to move to it.')
     && (await first.text('#announcement') ?? '').includes('Checked the repo: a newer commit to pull.'), await first.text('.repo-page'));
   await first.click('#repo-pull');
   await until(() => first.exists('div.repo-in-sync #repo-check:not([disabled])'));
@@ -11154,9 +11185,16 @@ async function draftFlow() {
   await a.click('#header-refresh');
   await until(async () => (await says(codexText)).includes('last line'));
   const word = await pointAt(a, codexText, 'last line');
-  for (const clickCount of [1, 2]) for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await a.send('Input.dispatchMouseEvent', { type, x: word.x + 12, y: word.y, button: 'left', buttons, clickCount });
-  await a.settle();
-  same('a double-click on a word selects it, in the editor its first click opened', await a.run(`(() => { const area = document.activeElement; return [area.id, area.value.slice(area.selectionStart, area.selectionEnd)]; })()`), ['ins-text-codex-cli', 'last']);
+  await a.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  let selected;
+  try {
+    for (const clickCount of [1, 2]) for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await a.send('Input.dispatchMouseEvent', { type, x: word.x + 12, y: word.y, button: 'left', buttons, clickCount });
+    await a.settle();
+    selected = await a.run(`(() => { const area = document.activeElement; return [area.id, area.value.slice(area.selectionStart, area.selectionEnd)]; })()`);
+  } finally {
+    await a.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  }
+  same('a double-click on a word selects it, in the editor its first click opened', selected, ['ins-text-codex-cli', 'last']);
   same('scrolled, the focused editor stays where it was when a change outside is read in the background', await placeThroughRedraw(a, '#ins-text-codex-cli', readInBackground), [true, 40]);
   same('and with nothing typed, its file replaced outside and read again shows the new text from its top', await placeThroughRedraw(a, '#ins-text-codex-cli', async () => {
     writeFileSync(agentsMd, Array.from({ length: 30 }, (_, line) => `Replaced outside, line ${line + 1}.`).join('\n'));
@@ -14042,6 +14080,14 @@ async function ownPartsFlow() {
     ['imported by CLAUDE.md, line 7 · missing', true], ['imported by CLAUDE.md, line 8 · not a file', true],
     ['imported by CLAUDE.md, line 9 · 300 KB, so not shown here', false], ['imported by CLAUDE.md, line 6 · 200 lines', false]]);
   same('a file with nothing to show has no Show: one missing, a folder, one past the cap', await Promise.all(['.claude/notes/gone.md', '.claude/notes', '.claude/notes/huge.md'].map(path => a.exists(press('claude-cli', path)))), [false, false, false]);
+  same('Show in folder appears grouped with Show on readable imported files and never on URLs, relative paths, missing files, folders, or capped files',
+    [await a.exists(`${part('claude-cli', '.claude/notes/style.md')} .ins-part-actions .details-path-show`),
+      await a.text(`${part('claude-cli', '.claude/notes/style.md')} .ins-part-actions .details-path-show`),
+      await a.exists(`${part('opencode-cli', 'shared/team.md')} .ins-part-actions .details-path-show`),
+      await a.exists('#ins-parts-opencode-cli .ins-part[data-path="docs/*.md"] .details-path-show'),
+      await a.exists('#ins-parts-opencode-cli .ins-part[data-path="https://example.com/house-rules.md"] .details-path-show'),
+      ...await Promise.all(['.claude/notes/gone.md', '.claude/notes', '.claude/notes/huge.md'].map(p => a.exists(`${part('claude-cli', p)} .details-path-show`)))],
+    [true, 'Show in folder', true, false, false, false, false, false]);
   same('each file’s press has its own id, two paths that differ only by / and - included', await a.run(`(() => { const ids = [...document.querySelectorAll('#ins-parts-claude-cli .ins-part-line .btn')].map(press => press.id); return [ids.length, new Set(ids).size]; })()`), [12, 12]);
   same('a part that is another tool’s own file says whose it is, and where it is edited', (await says('.codex/AGENTS.md'))[0], 'imported by CLAUDE.md, line 10 · Codex’s own file: edited on its card · 1 line');
   // A long file has its Hide at its end too, and that one folds it.
@@ -17431,13 +17477,13 @@ async function keepSessionCostsFlow() {
     const edge = page.getBoundingClientRect().right - parseFloat(getComputedStyle(page).paddingRight);
     return [...page.querySelectorAll('*')].flatMap(e => e.getBoundingClientRect().right > edge + 1 ? ['past the page’s edge: ' + (e.id || e.className || e.tagName)] : []); })()`;
   const captureAndCheck = async (a, prefix, checkSessionsSpills, scrollTarget) => {
-    const headingTops = {};
+    const barGeometry = {};
     for (const [width, height] of [[860, 560], [1316, 820]]) {
       await sizeTo(a, width, height);
       if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
       if (scrollTarget) await a.run(`document.querySelector(${JSON.stringify(scrollTarget)})?.scrollIntoView({ block: 'center' })`);
       await wait(100);
-      if (checkSessionsSpills) headingTops[width] = Math.round(await a.run(`document.querySelector('#sessions-heading')?.getBoundingClientRect().top ?? 0`));
+      if (checkSessionsSpills) barGeometry[width] = await a.run(`(() => { const b = document.querySelector('.sessions-bar')?.getBoundingClientRect(); return b ? [Math.round(b.top), Math.round(b.height)] : null; })()`);
       const cut = [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT), ...(checkSessionsSpills ? await a.run(SPILLS) : [])];
       same(`nothing cut off at ${width}×${height} with sidebar open (${prefix})`, cut, []);
       if (shots) {
@@ -17450,7 +17496,7 @@ async function keepSessionCostsFlow() {
       }
     }
     await fullSize(a);
-    return headingTops;
+    return barGeometry;
   };
   const captureCard = async (a, buttonSelector, cardSelector, prefix, scrollTarget) => {
     for (const [width, height] of [[860, 560], [1316, 820]]) {
@@ -17497,13 +17543,17 @@ async function keepSessionCostsFlow() {
     const topsBefore = await captureAndCheck(a, 'sessions-before', true);
     await captureCard(a, '#sessions-keep-info', '#sessions-keep-info-card', 'sessions-card');
 
-    // Click Start: enters Collecting… while FIFO blocks open(pipe1, 'r') until release().
+    // Click Start: enters Collecting… while FIFO blocks open(pipe1, 'r') until release(), and auto-switches to 7 days.
     await a.click('#sessions-keep-start');
     for (let tries = 0; tries < 150 && !(await a.exists('#sessions-collecting')); tries++) await wait(50);
+    for (let tries = 0; tries < 100 && !(await a.run(`(document.querySelector('#sessions-heading')?.textContent ?? '').startsWith('7 days, ')`)); tries++) await wait(50);
     await wait(300);
-    same('during the first sweep: Collecting… replaces Start alone (no Stop keeping) and status bar announces keeping',
-      [await a.text('#sessions-collecting'), await a.exists('#sessions-keep-start'), await a.exists('#sessions-keep-stop'), await a.text('#announcement')],
-      ['Collecting…', false, false, 'Keeping session costs for this home.']);
+    same('during the first sweep: Collecting… replaces Start alone (no Stop keeping), 7 days auto-activates, and status bar announces keeping',
+      [await a.text('#sessions-collecting'), await a.exists('#sessions-keep-start'), await a.exists('#sessions-keep-stop'),
+        await a.run(`document.querySelector('#sessions-day-week')?.getAttribute('aria-pressed')`),
+        await a.run(`(() => { const b = document.querySelector('.sessions-bar')?.getBoundingClientRect(), c = document.querySelector('#sessions-collecting')?.getBoundingClientRect(); return !!b && !!c && Math.abs(c.right - b.right) <= 2; })()`),
+        await a.text('#announcement')],
+      ['Collecting…', false, false, 'true', true, 'Keeping session costs for this home.']);
     const topsCollecting = await captureAndCheck(a, 'sessions-collecting', true);
     same('still Collecting… until FIFO is released', await a.exists('#sessions-collecting'), true);
 
@@ -17538,19 +17588,20 @@ async function keepSessionCostsFlow() {
     const kept1 = jsonOrNothing(monthFileA);
     const ids1 = (kept1?.sessions ?? []).flatMap(s => Object.keys(s.requests).map(id => `${s.tool}:${id}`)).sort();
     same('kept record holds stand-in Claude Code and Codex requests', ids1, ['claude-cli:m1', 'claude-cli:m2', 'codex-cli:r1']);
+    for (let tries = 0; tries < 100 && !(await a.run(`(document.querySelector('#sessions-heading')?.textContent ?? '').startsWith('7 days, ')`)); tries++) await wait(50);
     const topsAfter = await captureAndCheck(a, 'sessions-after', true);
-    same('Fix 5: sessions bar keeps one height across before, collecting, and after (0 px jump at 860 and 1316)',
+    same('Fix 5: sessions bar keeps one geometry across before, collecting, and after (0 px jump at 860 and 1316)',
       [topsCollecting, topsAfter], [topsBefore, topsBefore]);
     await sizeTo(a, 860, 560);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     await a.settle();
     const fit = await whenIdle(collecting => {
-      const stop = document.querySelector('#sessions-keep-stop'), info = document.querySelector('#sessions-keep-info'), seg = document.querySelector('#sessions-day-week');
-      if (!stop || !info || !seg) return { ok: false, collecting, missing: ['#sessions-keep-stop', '#sessions-keep-info', '#sessions-day-week'].filter(id => !document.querySelector(id)) };
-      const s = stop.getBoundingClientRect(), i = info.getBoundingClientRect(), w = seg.getBoundingClientRect();
-      return { ok: Math.abs(s.top - w.top) < 6 && Math.abs(i.top - s.top) < 8 && s.left >= w.right && i.width >= 16, stop: { top: s.top, left: s.left }, info: { top: i.top, width: i.width }, seg: { top: w.top, right: w.right } };
+      const bar = document.querySelector('.sessions-bar'), stop = document.querySelector('#sessions-keep-stop'), info = document.querySelector('#sessions-keep-info'), seg = document.querySelector('#sessions-day-week');
+      if (!bar || !stop || !info || !seg) return { ok: false, collecting, missing: ['.sessions-bar', '#sessions-keep-stop', '#sessions-keep-info', '#sessions-day-week'].filter(id => !document.querySelector(id)) };
+      const b = bar.getBoundingClientRect(), s = stop.getBoundingClientRect(), i = info.getBoundingClientRect(), w = seg.getBoundingClientRect();
+      return { ok: Math.abs(s.top - w.top) < 6 && Math.abs(i.top - s.top) < 8 && s.left >= w.right + 40 && Math.abs(i.right - b.right) <= 2 && i.width >= 16, bar: { right: b.right }, stop: { top: s.top, left: s.left }, info: { top: i.top, right: i.right, width: i.width }, seg: { top: w.top, right: w.right } };
     }, 5000);
-    check('at 860×560 with sidebar open: Stop keeping and its info mark fit on the same line as Today | Yesterday | 7 days', fit.ok, fit);
+    check('at 860×560 with sidebar open: Stop keeping and its info mark sit right-aligned on the same line as Today | Yesterday | 7 days', fit.ok, fit);
     await fullSize(a);
 
     // Fix 2: Refresh started during Collecting… whose reply lands after the sweep ends must not restore Collecting….
@@ -17935,12 +17986,11 @@ async function sessionsWeekFlow() {
   for (let tries = 0; tries < 100 && !(await a.exists('#sessions-day-week')); tries++) await wait(50);
   for (let tries = 0; tries < 100 && await a.exists('#sessions-collecting'); tries++) await wait(50);
   await a.settle();
-  same('two clicks at once on Start keeping in an empty home: disables while pending, starts once and keeps keeping on afterwards',
-    [startBusy, turnedCount('on') - onBefore, await a.exists('#sessions-day-week'), await a.exists('#sessions-keep-stop')],
-    [true, 1, true, true]);
-  await a.click('#sessions-day-week');
+  same('two clicks at once on Start keeping in an empty home: disables while pending, starts once, keeps keeping on, and auto-selects 7 days',
+    [startBusy, turnedCount('on') - onBefore, await a.exists('#sessions-day-week'), await a.run(`document.querySelector('#sessions-day-week')?.getAttribute('aria-pressed')`), await a.exists('#sessions-keep-stop')],
+    [true, 1, true, 'true', true]);
   for (let tries = 0; tries < 100 && !(await a.exists('#sessions-none')); tries++) await wait(100);
-  same('a home that keeps with nothing in 7 days: one sentence naming the tools read', await a.text('#sessions-none'), 'No Claude Code or Codex sessions in the last 7 days.');
+  same('a home that keeps with nothing in 7 days: auto-renders one sentence naming the tools read', await a.text('#sessions-none'), 'No Claude Code or Codex sessions in the last 7 days.');
   await fits('sessions-week-empty');
   same('no page error on the 7 days', a.pageErrors, []);
   main?.close();
@@ -22273,17 +22323,19 @@ async function hookRunFlow() {
   same('nothing ran on opening Instructions, Refresh, or a redraw landing', [markerCount(), existsSync(pluginMarker)], [0, false]);
 
   // Check 3: single standing line on runnable strips (true for both button states), no standing note, at most one (?) a strip.
-  const runWarn = 'Collecting what a hook adds runs its command on this computer. Nothing is added to any session, but the command may change your files.';
-  const codexRunWarn = 'Collecting what a hook adds runs its command on this computer, whether or not you have trusted it in Codex’s /hooks command. Nothing is added to any session, but the command may change your files.';
+  const runWarn = 'Runs locally (may change files); nothing is added to any session.';
+  const codexRunWarn = runWarn;
+  const codexRunCard = 'Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.';
   const helpCardText = 'This lists session-start and prompt hooks, not URL, MCP, project or organisation. “See what it adds” uses your home or the hook’s folder, and plugin hooks can change installed files.';
-  same('standing warning is on Claude Code and Codex strips (Codex one sentence) and absent on Copilot CLI prompt-only strip',
-    [await a.text('#session-claude-cli .session-run-warn'), await a.text('#session-codex-cli .session-run-warn'), await a.text('#session-copilot-cli .session-run-warn')],
-    [runWarn, codexRunWarn, null]);
+  same('standing warning is the muted 1-liner on Claude Code and Codex strips and absent on Copilot CLI prompt-only strip',
+    [await a.text('#session-claude-cli .session-run-warn'), await a.text('#session-codex-cli .session-run-warn'), await a.text('#session-copilot-cli .session-run-warn'),
+      await a.run(`getComputedStyle(document.querySelector('#session-claude-cli .session-run-warn')).fontWeight`)],
+    [runWarn, codexRunWarn, null, '400']);
   same('Codex runnable strip and Copilot CLI prompt-only strip draw no standing note; each (?) holds its note',
     [await a.run(`document.querySelectorAll(':is(#session-codex-cli, #session-copilot-cli) .session-strip-head > p:not(.session-run-warn)').length`),
       await a.text('#session-hooks-info-codex-cli-card'), await a.text('#session-hooks-info-copilot-cli-card'),
       await a.run(`document.querySelectorAll('#session-copilot-cli button[data-hook-run]').length`)],
-    [0, 'Codex runs a hook only after you trust it in its /hooks command.', 'Copilot CLI ignores what prompt hooks print.', 0]);
+    [0, codexRunCard, 'Copilot CLI ignores what prompt hooks print.', 0]);
   const helpInfo = await a.run(`(() => {
     const perStrip = [...document.querySelectorAll('.session-strip')].map(s => s.querySelectorAll('.info-mark').length);
     const ids = [...document.querySelectorAll('.session-strip .info-mark')].map(m => m.id);
@@ -22363,7 +22415,7 @@ async function hookRunFlow() {
     pluginOffRes.includes('Not run: release-helper is turned off in Claude Code.')
     && readNow(pluginMarker).trim().split('\n').filter(Boolean).length === pluginCountAfterRun, pluginOffRes);
   await pictures('plugin-refused', `#session-claude-cli .session-group:has(#${pluginRow.runId})`);
-  await a.run(`document.getElementById(${JSON.stringify(pluginRow.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Forget this result"]')?.click()`);
+  await a.run(`document.getElementById(${JSON.stringify(pluginRow.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Clear this result"]')?.click()`);
   writeFileSync(claudeSettings, initialClaudeJson);
 
   // Check 1 & 8 & page-stays-still: keyboard Enter runs two-lines.sh, keeps scrollTop when in view, Escape closes & refocuses Run it, Space runs again.
@@ -22424,18 +22476,18 @@ async function hookRunFlow() {
   await wait(200);
   same('kept click across redraw runs once', markerCount(), 4);
 
-  // HOOK-RESULT-A real-window check: leave and return keeps result on FIRST draw with Collected day & time, hover detail, Collect again and Forget link without re-running; fits at 860 and 1316 (light & dark).
+  // HOOK-RESULT-A real-window check: leave and return keeps result on FIRST draw with Collected day & time, hover detail, Collect again and Clear link without re-running; fits at 860 and 1316 (light & dark).
   await a.click('#nav-overview');
   await waitFor(`document.querySelector('.nav-row[aria-current=page]')?.id === 'nav-overview'`);
   await a.click('#nav-instructions');
   await waitFor(`!!document.getElementById(${JSON.stringify(twoIds.runId)})`);
   const keptOnReturn = await a.run(`(() => { const b = document.getElementById(${JSON.stringify(twoIds.runId)});
     const p = b?.closest('.session-hook')?.querySelector('.hook-run');
-    const c = p?.querySelector('button[aria-label="Forget this result"]');
+    const c = p?.querySelector('button[aria-label="Clear this result"]');
     return { btn: b?.textContent ?? '', text: p?.textContent ?? '', metaTitle: p?.querySelector('.hook-run-meta')?.getAttribute('title') ?? '', forget: [c?.textContent, c?.getAttribute('aria-label'), c?.getAttribute('title')] }; })()`);
-  check('leaving and returning keeps result on first draw with Collected day & time, hover detail, Forget link and Collect again without re-running',
+  check('leaving and returning keeps result on first draw with Collected day & time, hover detail, Clear link and Collect again without re-running',
     keptOnReturn.btn === 'Collect again' && /^Would add Collected today at /.test(keptOnReturn.text) && keptOnReturn.metaTitle === 'as Claude Code, run in ~'
-    && JSON.stringify(keptOnReturn.forget) === JSON.stringify(['Forget', 'Forget this result', 'Forget this result'])
+    && JSON.stringify(keptOnReturn.forget) === JSON.stringify(['Clear', 'Clear this result', 'Clear this result'])
     && keptOnReturn.text.includes('First line from hook\nSecond line from hook') && markerCount() === 4,
     { keptOnReturn, count: markerCount() });
   for (const [w, h] of [[860, 560], [1316, 820]]) {
@@ -22454,7 +22506,7 @@ async function hookRunFlow() {
   }
   await fullSize(a);
   await pictures('kept-result', `#session-claude-cli .session-hook:has(#${twoIds.runId})`, bothSizes);
-  await a.run(`document.getElementById(${JSON.stringify(twoIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Forget this result"]')?.click()`);
+  await a.run(`document.getElementById(${JSON.stringify(twoIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Clear this result"]')?.click()`);
   await waitFor(`document.getElementById(${JSON.stringify(twoIds.runId)})?.textContent === 'See what it adds'`);
 
   // Check 2 & 7: JSON hook with Show all it printed + Standard error folds kept across redraw.
@@ -22492,10 +22544,10 @@ async function hookRunFlow() {
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
     await a.run(`document.getElementById(${JSON.stringify(longIds.runId)})?.closest('.session-hook')?.scrollIntoView({ block: 'start' })`);
     await a.settle();
-    same(`long output box caps height, keeps Forget button, and scrolls without overflow at ${w}×${h} dark`,
+    same(`long output box caps height, keeps Clear button, and scrolls without overflow at ${w}×${h} dark`,
       await a.run(`(() => { const sc = document.getElementById('instructions-scroll');
         const box = document.getElementById(${JSON.stringify(longIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run');
-        const pre = box?.querySelector('pre'), close = box?.querySelector('button[aria-label="Forget this result"]');
+        const pre = box?.querySelector('pre'), close = box?.querySelector('button[aria-label="Clear this result"]');
         return [sc.scrollWidth <= sc.clientWidth + 1, pre.getBoundingClientRect().height <= 322, pre.scrollHeight > pre.clientHeight, !!close]; })()`),
       [true, true, true, true]);
   }
@@ -22720,7 +22772,7 @@ async function hookRunFlow() {
   const stopReturnAfter = await a.run(`document.getElementById(${JSON.stringify(lateIds.runId)})?.closest('.session-hook')?.nextElementSibling?.getBoundingClientRect().top ?? 0`);
   check('returning after Collect again -> Stop shows earlier kept result immediately without shifting rows below',
     stopReturnFirst.kept && Math.abs(stopReturnAfter - stopReturnFirst.nextTop) <= 1, { stopReturnFirst, stopReturnAfter });
-  await a.run(`document.getElementById(${JSON.stringify(lateIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Forget this result"]')?.click()`);
+  await a.run(`document.getElementById(${JSON.stringify(lateIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Clear this result"]')?.click()`);
 
   // Collect two-lines.sh, switch to Practice copy and back: Practice copy has no Run it and drops late runs, and returning to actual home keeps two-lines.sh and prompt hook dup.sh on first draw!
   await runAndWait('session-claude-cli', 'two-lines.sh');
@@ -22823,9 +22875,9 @@ async function hookRunFlow() {
   // Click 3: Run it runs installed copy and shows text inline in place.
   const pluginPageIds = await rowOf('plugin-session-hooks', 'hello.sh');
   const pluginPageRes = await runAndWait('plugin-session-hooks', 'hello.sh');
-  check('Run it on plugin page shows installed hook text inline with Collected time, hover tool & plugin version and Close result cross',
+  check('Run it on plugin page shows installed hook text inline with Collected time, hover tool & plugin version and unified Clear link',
     /^Would add Collected today at /.test(pluginPageRes) && await metaTitleOf(pluginPageIds.runId) === 'as Claude Code, plugin 0.4.1, run in ~'
-    && await a.run(`document.querySelector('#plugin-session-hooks .hook-run .band-dismiss')?.getAttribute('aria-label')`) === 'Close result'
+    && await a.run(`(() => { const b = document.querySelector('#plugin-session-hooks .hook-run button[aria-label="Clear this result"]'); return [b?.textContent ?? null, !document.querySelector('#plugin-session-hooks .hook-run .band-dismiss')]; })()`).then(r => JSON.stringify(r) === JSON.stringify(['Clear', true]))
     && pluginPageRes.includes('Releases ship on Tuesdays. Run smoke checks before tagging.')
     && !pluginPageRes.includes('Marketplace only text') && pluginMarkerCount() === pluginMarkerBefore + 1, pluginPageRes);
   for (const [w, h] of [[860, 560], [1316, 820]]) {
@@ -22838,8 +22890,8 @@ async function hookRunFlow() {
   }
   await fullSize(a);
   await pictures('plugin-hooks-result', '#plugin-session-hooks', bothSizes);
-  // Item 1 sequence B: collect on plugin page, Close result there, open Instructions -> not kept on Instructions.
-  await a.click('#plugin-session-hooks .hook-run button[aria-label="Close result"]');
+  // Item 1 sequence B: collect on plugin page, Clear there, open Instructions -> not kept on Instructions.
+  await a.click('#plugin-session-hooks .hook-run button[aria-label="Clear this result"]');
   await a.click('#nav-instructions');
   await waitFor(`!!document.getElementById(${JSON.stringify(pluginRow.runId)})`);
   await steady();
@@ -22857,7 +22909,7 @@ async function hookRunFlow() {
   await waitFor(`!!document.getElementById(${JSON.stringify(pluginRow.runId)})`);
   check('collecting on plugin page does not replace the kept result on Instructions',
     (await a.run(`document.getElementById(${JSON.stringify(pluginRow.runId)})?.closest('.session-hook')?.querySelector('.hook-run')?.textContent ?? ''`)).includes('note=Tuesday-releases'));
-  await a.run(`document.getElementById(${JSON.stringify(pluginRow.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Forget this result"]')?.click()`);
+  await a.run(`document.getElementById(${JSON.stringify(pluginRow.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Clear this result"]')?.click()`);
   writeFileSync(claudeSettings, initialClaudeJson);
   await a.click('#nav-plugins');
   await waitFor(`!!document.querySelector('#plugin-session-hooks button[data-hook-run]')`);
@@ -22893,9 +22945,10 @@ async function hookRunFlow() {
   await a.run(`(() => { const s = document.getElementById('plugin-hook-tool'); s.value = 'codex-cli'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await waitFor(`document.querySelector('#plugin-session-hooks .session-command')?.textContent?.includes('codex-hello.sh')`);
   const asCodexWarn = await a.text('#plugin-session-hooks .session-run-warn');
-  same('switching to As Codex shows Codex’s warning in .session-run-warn',
-    [asCodexWarn !== runWarn && !!asCodexWarn?.includes('Codex’s /hooks command'), await a.text('#plugin-session-hooks .session-command')],
-    [true, '${PLUGIN_ROOT}/hooks/codex-hello.sh']);
+  const asCodexHelp = await a.run(`document.getElementById('plugin-hooks-info-card')?.textContent ?? ''`);
+  same('switching to As Codex keeps the calm 1-liner warning and puts Codex’s /hooks trust distinction in #plugin-hooks-info',
+    [asCodexWarn, asCodexHelp.includes(codexRunCard), await a.text('#plugin-session-hooks .session-command')],
+    [runWarn, true, '${PLUGIN_ROOT}/hooks/codex-hello.sh']);
   const codexPageIds = await rowOf('plugin-session-hooks', 'codex-hello.sh');
   const codexPageRes = await runAndWait('plugin-session-hooks', 'codex-hello.sh');
   check('Run it as Codex on plugin page runs Codex installed hook with Collected time, hover tool & plugin version and trust note',
@@ -23066,8 +23119,8 @@ async function hookRunFlow() {
 
   // Forget hello.sh before restart check so restart verifies both kept (two-lines.sh) and forgotten/plugin-closed (hello.sh).
   await pickHarness(a, 'claude-cli');
-  await waitFor(`!![...document.querySelectorAll('#session-claude-cli .session-hook')].find(x => x.querySelector('.session-command')?.textContent.includes('hello.sh'))?.querySelector('.hook-run button[aria-label="Forget this result"]')`);
-  await a.run(`document.getElementById(${JSON.stringify((await rowOf('session-claude-cli', 'hello.sh')).runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Forget this result"]')?.click()`);
+  await waitFor(`!![...document.querySelectorAll('#session-claude-cli .session-hook')].find(x => x.querySelector('.session-command')?.textContent.includes('hello.sh'))?.querySelector('.hook-run button[aria-label="Clear this result"]')`);
+  await a.run(`document.getElementById(${JSON.stringify((await rowOf('session-claude-cli', 'hello.sh')).runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Clear this result"]')?.click()`);
   const hasClaudeHello = () => {
     try { return Object.keys(JSON.parse(readNow(join(data, 'hook-results.json'))).entries ?? {}).some(k => { const p = JSON.parse(k); return p[2] === 'claude-cli' && p[4] === 'release-helper'; }); }
     catch { return false; }
