@@ -70,7 +70,7 @@ const twinOf = (sources: SourceRecord[], where: Resolved) =>
  */
 export interface SourceKind<Content = unknown> {
   kind: Kind<Content, Seen>;
-  apply(context: ShareContext, tools: HarnessId[], changes: Change[], options: Pick<PassOptions<Content>, 'source' | 'only'>): Promise<PassResult>;
+  apply(context: ShareContext, tools: HarnessId[], changes: Change[], options: Pick<PassOptions<Content>, 'source' | 'only' | 'writeIn'>): Promise<PassResult>;
   at: ReaderAt<Content>;
   noneThere: string;
 }

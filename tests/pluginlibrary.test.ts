@@ -1998,7 +1998,10 @@ test('Put only notes in Pi where Pi has a notes of its own, review there by its 
     await rm(box.pi('skills/notes'), { recursive: true, force: true });
     await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'Pi’s own'));
     await applySkills(box.share, box.tools, []);
-    const record = () => readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), was = { record: await record(), skills: await skillStates(box) };
+    // Another plugin's entry after kit's: the record's order is part of what stays.
+    const path = join(box.home, '.central-knot/plugins.json'), now = JSON.parse(await readFile(path, 'utf8'));
+    await writeFile(path, `${JSON.stringify({ ...now, plugins: [...now.plugins, { id: 'other-id', source: box.root, marketName: 'team', plugin: 'other', on: true, except: [] }] }, null, 2)}\n`);
+    const record = () => readFile(path, 'utf8'), was = { record: await record(), skills: await skillStates(box) };
     const pi = await files(box.pi(''));
     const put1 = await box.only('notes');
     assert.deepEqual([put1.back, { record: await record(), skills: await skillStates(box) }], [[], was], 'nothing changed, so nothing to undo');
@@ -2100,6 +2103,40 @@ test('Put only maps in Pi where his identical maps is kept out of Pi: it doesn�
     const put1 = await box.only('maps', 'mcp');
     assert.deepEqual([put1.done.map(step => [step.report.outcome, step.report.message]), put1.back], [[['held', 'maps: the same as yours, so yours stays.']], []]);
     assert.deepEqual({ record: await record(), library: await box.library(), files: await box.toolFiles() }, was);
+  } finally { await box.cleanup(); }
+});
+
+test('Put only notes in Pi while OpenCode still holds the version before Central Knot’s (its write was held): Pi gets Central Knot’s, OpenCode keeps its copy byte for byte, through the Undo too', { skip: lockSkip }, async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(box.home, '.config/opencode'), { recursive: true });
+    await box.turn('on');
+    await box.turn('keep-out', 'pi-cli');
+    const openCodeSkills = join(box.home, '.config/opencode/skills');
+    await put(join(box.kit, 'skills/notes/SKILL.md'), skill('notes', 'v2'));
+    await withLock(openCodeSkills, 'dir-readonly', () => box.update());
+    const openCode = await files(join(box.home, '.config/opencode')), notes = (await box.library()).skill.notes!;
+    assert.deepEqual([openCode['skills/notes/SKILL.md'], notes.applied['opencode-cli'] === notes.hash], [skill('notes'), false], 'OpenCode holds the version before; Central Knot has v2');
+    const put1 = await box.only('notes');
+    assert.deepEqual([put1.done.find(step => step.tool === 'pi-cli')?.report.outcome, await readFile(box.pi('skills/notes/SKILL.md'), 'utf8'), await files(join(box.home, '.config/opencode'))],
+      ['installed', skill('notes', 'v2'), openCode]);
+    await box.undo(put1);
+    assert.deepEqual([await exists(box.pi('skills/notes')), await files(join(box.home, '.config/opencode'))], [false, openCode]);
+  } finally { await box.cleanup(); }
+});
+
+test('Put only in a home with no plugins record yet: where Pi has its own notes, refused with nothing written, no plugins record made; once Pi’s own is gone, notes goes in and the record is made, ticked for Pi', async () => {
+  const box = await kitHome();
+  try {
+    const record = join(box.home, '.central-knot/plugins.json');
+    await rm(record, { force: true });
+    await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'Pi’s own'));
+    const held = await box.only('notes');
+    assert.deepEqual([held.done.map(step => step.report.outcome), await exists(record), await readFile(box.pi('skills/notes/SKILL.md'), 'utf8')], [['held'], false, skill('notes', 'Pi’s own')]);
+    await rm(box.pi('skills/notes'), { recursive: true, force: true });
+    const put1 = await box.only('notes');
+    const kit = JSON.parse(await readFile(record, 'utf8')).plugins.find((entry: { plugin: string }) => entry.plugin === 'kit');
+    assert.deepEqual([put1.done.map(step => step.report.outcome), await exists(box.pi('skills/notes/SKILL.md')), kit?.on, kit?.except.includes('pi-cli')], [['installed'], true, true, false]);
   } finally { await box.cleanup(); }
 });
 

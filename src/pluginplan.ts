@@ -44,6 +44,8 @@ export interface PluginOp {
   deleted?: true | 'unknown';
   /** For items-back: each item as it was before the switch (pluginlibrary.ts ItemState). */
   items?: ItemState[];
+  /** For items-back: a Put only's (pluginlibrary.ts onlyRun), whose Undo writes in its `tool` alone (itemsBack `writeIn`). */
+  alone?: true;
 }
 /** One line of a run's result: a plugin and what happened to it ("installed in Codex"), or one tool's failure. */
 export interface ResultLine {

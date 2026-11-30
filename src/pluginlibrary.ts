@@ -159,13 +159,16 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const one = (each: SourceRead<unknown>, key: string) => ({ ...each, whole: false, names: new Map([...each.names].filter(([name]) => name === key)), take: new Set([key]) });
   const reads = taken ? read.filter(each => each.kind === taken.kind).map(each => one(each, taken.key)) : read.map(each => (bringsBack ? { ...each, bringBack: new Set(each.names.keys()) } : each));
   const results: Passed[] = [], passed = (kind: ItemKind, result: PassResult) => { results.push({ kind, result }); return !result.stopped; };
-  /** The clicks on one kind's items linked to the plugin (`keys`: those alone), after its read, so they reach what it made or linked again. */
-  const clickIn = async (kind: SourceKind, keys?: ReadonlySet<string>) => {
+  /**
+   * The clicks on one kind's items linked to the plugin (`keys`: those alone, written in `writeIn` alone: Put only's), after its read,
+   * so they reach what it made or linked again.
+   */
+  const clickIn = async (kind: SourceKind, keys?: ReadonlySet<string>, writeIn?: HarnessId) => {
     // A tool let in stays out of each item it has a copy of its own of (Central Knot never applied it there): never written over.
     const disk = 'into' in ask && ask.letIn ? (await lookFor(kind.kind, context, tools)).look.disk.byKey : undefined;
     const own = (item: LibraryItem) => (tool: HarnessId) => ownCopy(disk, item.key, tool, item);
     const linked = (await linkedItems(context, entry.id)).filter(each => each.kind === kind.kind.kind && (!keys || keys.has(each.item.key)));
-    return !linked.length || passed(kind.kind.kind, await kind.apply(context, tools, linked.map(({ item }) => clickOn(ask, item, own(item), entry.id)), { only: new Set() }));
+    return !linked.length || passed(kind.kind.kind, await kind.apply(context, tools, linked.map(({ item }) => clickOn(ask, item, own(item), entry.id)), { only: new Set(), writeIn }));
   };
   // Put only (onlyRun) stops before it changes anything where its tool has a copy of its own of the item: it never lands there.
   const blocked = !!only && 'into' in ask && await ownThere(context, tools, only, ask.into[0]!);
@@ -232,19 +235,20 @@ async function ownThere(context: ShareContext, tools: HarnessId[], only: Pick<Yo
 /**
  * Put only (ItemsAsk `only`), so that it changes its one item in its one tool and nothing else: that item's pass first, concerning it
  * alone (PassOptions `only`), its read holding only it, and only where Central Knot has no item of it linked to the plugin now (one it
- * has stays at its version, its other tools untouched; one he deleted comes back); then its click into `tool` (`clickIn`). Once it is
+ * has stays at its version; one he deleted comes back); then its click into `tool` (`clickIn`); both passes write in `tool` alone
+ * (PassOptions `writeIn`: another tool's copy stays as it is, a write owed there included). Once it is
  * there, a pass per kind with the plugin's names Central Knot has no item of at all, made kept out of every tool (runItems' `outOf`),
  * concerning none: no tool is written and no other item is read again, updated, linked again or brought back.
  */
 async function onlyRun(context: ShareContext, tools: HarnessId[], reads: SourceRead<unknown>[], only: Pick<YourName, 'kind' | 'key'>, tool: HarnessId | undefined,
-  passed: (kind: ItemKind, result: PassResult) => boolean, clickIn: (kind: SourceKind, keys?: ReadonlySet<string>) => Promise<boolean>) {
+  passed: (kind: ItemKind, result: PassResult) => boolean, clickIn: (kind: SourceKind, keys?: ReadonlySet<string>, writeIn?: HarnessId) => Promise<boolean>) {
   const kindOf = (kind: ItemKind) => sourceKinds().find(each => each.kind.kind === kind)!;
   const items = async (kind: ItemKind) => (await kindOf(kind).kind.open(context)).library.items;
   const mine = reads.find(read => read.kind === only.kind)!, its = (await items(only.kind))[only.key];
   const linked = !!its && !its.deleted && linkedTo(its, mine, mine.recorded) === 'this';
   const alone = { ...mine, whole: false, names: new Map([...mine.names].filter(([key]) => key === only.key)), bringBack: new Set([only.key]) };
-  if (!linked && !passed(only.kind, await kindOf(only.kind).apply(context, tools, [], { source: alone, only: new Set([only.key]) }))) return;
-  if (!(await clickIn(kindOf(only.kind), new Set([only.key]))) || !tool) return;
+  if (!linked && !passed(only.kind, await kindOf(only.kind).apply(context, tools, [], { source: alone, only: new Set([only.key]), writeIn: tool }))) return;
+  if (!(await clickIn(kindOf(only.kind), new Set([only.key]), tool)) || !tool) return;
   const { look } = await lookFor(kindOf(only.kind).kind, context, tools), now = look.library.items[only.key];
   if (!now || !wantedIn(now, tool) || copiesOf(look, now)[tool]?.is !== 'present') return;
   for (const read of reads) {
@@ -352,14 +356,15 @@ const reloadsIn = (results: Passed[], tool: HarnessId) => results.flatMap(({ res
  * The Undo of a run on a plugin's items (runItems' `back`): each item as it was, by the same clicks, taken only while it is
  * still linked to the plugin; one the run made goes Off, linked, with its versions (the plugin's next On turns it On again); one
  * it took over his (`entry`) by its take's own Undo, as History's (library.ts TAKE): his own again, never Off and still linked.
+ * `writeIn`: a Put only's, written in its one tool alone (PassOptions writeIn).
  */
-export async function itemsBack(context: ShareContext, tools: HarnessId[], id: string, states: ItemState[], op: Op, named: HarnessId[]): Promise<Ran> {
+export async function itemsBack(context: ShareContext, tools: HarnessId[], id: string, states: ItemState[], op: Op, named: HarnessId[], writeIn?: HarnessId): Promise<Ran> {
   const before = await linkedItems(context, id), results: Passed[] = [];
   for (const kind of sourceKinds()) {
     const mine = states.filter(state => state.kind === kind.kind.kind), taken = mine.flatMap(state => (state.entry ? [state.entry] : []));
     if (taken.length) results.push({ kind: kind.kind.kind, result: await restoreAll(kind.kind, context, tools, taken) });
     const clicks = mine.filter(state => !state.entry).map((state): Change => ({ key: state.key, on: state.on, except: state.except, forPlugin: id }));
-    if (clicks.length) results.push({ kind: kind.kind.kind, result: await kind.apply(context, tools, clicks, { only: new Set() }) });
+    if (clicks.length) results.push({ kind: kind.kind.kind, result: await kind.apply(context, tools, clicks, { only: new Set(), writeIn }) });
   }
   const after = await linkedItems(context, id);
   const done = named.map((tool): PluginDone => {

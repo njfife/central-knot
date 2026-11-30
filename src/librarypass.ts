@@ -72,7 +72,7 @@
 // - to come from a source too: its entry in sources.ts's table (that module's header has the recipe), with `merge`.
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn } from './library.ts';
+import { carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, planIn, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn } from './library.ts';
 import type { ItemNow } from './historyactions.ts';
 import type { Copies, FoundCopy, FoundKey, HarnessCopy, ItemKind, LeftFound, LibraryItem, Plan, Origin, Shelf, SourceSeen, TakenBy, Version } from './library.ts';
 import { appendHistory, historyCutoff, readHistory, replaceHistory } from './history.ts';
@@ -643,6 +643,8 @@ export interface SourceRead<Content> extends SourceSeen {
 }
 interface Pass extends AnyLook {
   shelf: Shelf<unknown>;
+  /** The one harness this pass writes in (PassOptions writeIn), if one. */
+  writeIn?: HarnessId;
   /** The record as last saved, to save it again only when it changed. */
   saved: string;
   /** What was asked of this pass for each item (a click, or Pull), as the History entry it becomes. */
@@ -671,6 +673,11 @@ export interface PassOptions<Content> {
   only?: Set<string>;
   /** An explicit Resume, for a record this app has no memory of. */
   resume?: boolean;
+  /**
+   * The one harness this pass writes or removes copies in (library.ts planIn: a plugin's Put only and its Undo, pluginlibrary.ts
+   * onlyRun, itemsBack): every other harness keeps what it holds, an owed write included, for the next pass.
+   */
+  writeIn?: HarnessId;
   /** What Pull brings, by item (gitrepo.ts): each becomes that item's current version before the pass (pull). */
   pulled?: Map<string, Pulled<Content>>;
   /**
@@ -716,7 +723,7 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const look: AnyLook = await lookAt(kind, context, managed, library, settle);
   const asRead = context.kept && new Map(look.disk.unseen); // before this pass's guards note more on it (guardFolders)
   const store = (item: LibraryItem, hash: string, content: unknown) => kind.store(context, item, hash, content as C);
-  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, asked: new Map(), giveBack: new Map(), told: !!options.told, takenIn: [], sourced: new Map(), results: [], notices: [], writes: 0, made: [], followed: new Map() };
+  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, writeIn: options.writeIn, asked: new Map(), giveBack: new Map(), told: !!options.told, takenIn: [], sourced: new Map(), results: [], notices: [], writes: 0, made: [], followed: new Map() };
   await deletionsTold(pass);
   await letGo(pass, pass.recorded);
   for (const [key, brought] of options.pulled ?? []) await pull(pass, key, brought);
@@ -792,7 +799,7 @@ async function saveIfChanged(pass: Pass) {
  */
 async function syncItem(pass: Pass, item: LibraryItem) {
   const { kind, context } = pass, slot = pass.disk.byKey.get(item.key) ?? {}, giveBack = pass.giveBack.get(item.key) ?? {};
-  const copies = copiesOf(pass, item), made = plan(item, copies);
+  const copies = copiesOf(pass, item), made = pass.writeIn ? planIn(plan(item, copies), pass.writeIn) : plan(item, copies);
   const hadThroughShared = Object.keys(item.throughShared ?? {}) as HarnessId[], clicked = pass.asked.has(item.key);
   const lockedHeld = clicked ? new Set(pass.managed.filter(harness => !slot[harness] && pass.disk.locked.has(harness) && !pass.disk.held(item, harness))) : undefined;
   // A copy a take-in took over beside a plugin (takeIn): this plan leaves it in place, as the tool's own, and it is on record as
