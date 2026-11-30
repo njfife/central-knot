@@ -1788,3 +1788,62 @@ test('Unreadable Claude Code settings.json reports ownSettings unknown in detail
     assert.equal(rejected.stopped, 'That request was malformed, so nothing ran.');
   } finally { await box.cleanup(); }
 });
+
+test('detail projects authoritative offeredItems from pluginFiles -> pluginItems for skills (root, renamed, duplicate), agents (agent.md, doc, broken), and MCP (punctuation, relative, SSE)', async () => {
+  const box = await setup({ pi: true });
+  const mkt = join(box.base, 'market');
+  try {
+    await put(join(mkt, '.claude-plugin/marketplace.json'), JSON.stringify({
+      name: 'team',
+      plugins: [
+        { name: 'Root-Kit', source: './plugins/root-dir', version: '1.0.0' },
+        { name: 'mixed-kit', source: './plugins/mixed-kit', version: '1.0.0', skills: ['./extra/dup'] },
+      ],
+    }));
+    // Root skill at plugin root (.): frontmatter display name differs from catalog plugin name -> key must come from plugin.name ('root-kit').
+    await put(join(mkt, 'plugins/root-dir/SKILL.md'), '---\nname: display-only\ndescription: Root skill.\n---\nBody.\n');
+    // Folder skill with renamed frontmatter -> key comes from leaf folder ('folder-key'), not frontmatter ('Fancy Title').
+    await put(join(mkt, 'plugins/mixed-kit/skills/folder-key/SKILL.md'), '---\nname: Fancy Title\ndescription: Folder skill.\n---\nBody.\n');
+    // Duplicate skills in two folders sharing leaf name 'dup' -> both marked unreadable + leftOut.
+    await put(join(mkt, 'plugins/mixed-kit/skills/dup/SKILL.md'), '---\nname: dup\ndescription: First dup.\n---\nA.\n');
+    await put(join(mkt, 'plugins/mixed-kit/extra/dup/SKILL.md'), '---\nname: dup\ndescription: Second dup.\n---\nB.\n');
+    // Agents: .agent.md stripped via nameOfFile -> 'lead'; plain markdown without frontmatter omitted; broken frontmatter marked unreadable.
+    await put(join(mkt, 'plugins/mixed-kit/agents/lead.agent.md'), '---\nname: Lead Reviewer\ndescription: Reviews.\n---\nPrompt.\n');
+    await put(join(mkt, 'plugins/mixed-kit/agents/index.md'), '# Just a doc with no frontmatter\n');
+    await put(join(mkt, 'plugins/mixed-kit/agents/broken.md'), '---\nname: [unclosed\n---\nPrompt.\n');
+    // MCP servers: punctuation kept ('org/tracker.v1'), relative command left out, SSE carries per-tool cannot for Pi/OpenCode/Antigravity.
+    await put(join(mkt, 'plugins/mixed-kit/.mcp.json'), JSON.stringify({
+      mcpServers: {
+        'Org/Tracker.v1': { command: 'npx', args: ['-y', '@example/tracker'] },
+        'local-script': { command: './run.sh' },
+        'live-sse': { type: 'sse', url: 'https://sse.example.test/events' },
+      },
+    }));
+    await box.markets.add(mkt);
+
+    const rootDetail = await box.markets.detail(mkt, 'Root-Kit');
+    assert.ok(rootDetail?.offeredItems, 'root detail carries offeredItems');
+    assert.deepEqual(rootDetail.offeredItems, [{ kind: 'skill', path: '.', key: 'root-kit', name: 'Root-Kit' }]);
+
+    const mixed = await box.markets.detail(mkt, 'mixed-kit');
+    assert.ok(mixed?.offeredItems, 'mixed detail carries offeredItems');
+    const byPath = (kind: string, path: string) => mixed.offeredItems!.find(item => item.kind === kind && item.path === path);
+
+    assert.deepEqual(byPath('skill', 'skills/folder-key'), { kind: 'skill', path: 'skills/folder-key', key: 'folder-key', name: 'folder-key' });
+    assert.equal(byPath('skill', 'skills/dup')?.leftOut, true);
+    assert.match(byPath('skill', 'skills/dup')?.unreadable ?? '', /two skills/);
+    assert.equal(byPath('skill', 'extra/dup')?.leftOut, true);
+
+    assert.deepEqual(byPath('agent', 'agents/lead.agent.md'), { kind: 'agent', path: 'agents/lead.agent.md', key: 'lead', name: 'lead' });
+    assert.equal(byPath('agent', 'agents/index.md'), undefined, 'plain markdown doc with no frontmatter is omitted from offeredItems');
+    assert.ok(byPath('agent', 'agents/broken.md')?.unreadable, 'broken agent frontmatter is marked unreadable');
+
+    assert.deepEqual(byPath('mcp', 'mcp/Org/Tracker.v1'), { kind: 'mcp', path: 'mcp/Org/Tracker.v1', key: 'org/tracker.v1', name: 'Org/Tracker.v1' });
+    assert.equal(byPath('mcp', 'mcp/local-script')?.leftOut, true);
+    assert.match(byPath('mcp', 'mcp/local-script')?.unreadable ?? '', /files from the repository/);
+    assert.equal(byPath('mcp', 'mcp/live-sse')?.unreadable, undefined);
+    assert.match(byPath('mcp', 'mcp/live-sse')?.cannot?.['pi-cli'] ?? '', /SSE/);
+    assert.match(byPath('mcp', 'mcp/live-sse')?.cannot?.['opencode-cli'] ?? '', /SSE/);
+    assert.match(byPath('mcp', 'mcp/live-sse')?.cannot?.['antigravity-cli'] ?? '', /SSE/);
+  } finally { await box.cleanup(); }
+});

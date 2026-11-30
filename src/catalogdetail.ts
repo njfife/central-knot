@@ -5,9 +5,10 @@ import { lstat, open, readdir, realpath, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { nameAndDescription } from './discovery.ts';
 import { displayPath } from './machine.ts';
-import { pluginTools } from './presence.ts';
+import { harnessIds } from './harnesses.ts';
+import { holds, pluginTools, takesPlugins } from './presence.ts';
 import type { NeutralServer } from './mcp.ts';
-import type { DeclaredHook, HarnessId, NamedPart, PluginContents, PluginDetail } from './types.ts';
+import type { DeclaredHook, HarnessId, NamedPart, OfferedPart, PluginContents, PluginDetail } from './types.ts';
 import { githubRepo, isFolder, isHttps, nameOfFile, record, strings, text } from './values.ts';
 import { commandLine } from './words.ts';
 
@@ -507,6 +508,36 @@ export async function pluginFiles(folder: string, entry: Record<string, unknown>
     else unread.agents.push(agentName(file));
   }
   return { folder, skills, agents, servers: servers.values, unread };
+}
+
+/**
+ * Projects the placement reader's (atlink.ts pluginItems) per-part identity, readability and per-tool MCP transport limits
+ * onto read-only offered-detail metadata, using the exact source paths `filePartsOf` and `mcpPartsOf` key by.
+ */
+export function projectOfferedItems(
+  files: PluginFiles,
+  read: Record<'skill' | 'agent' | 'mcp', { items: readonly { folder: string; folderName: string; key: string; name?: string; files: string[]; unreadable?: string; leftOut?: true; content?: unknown }[] }>,
+  cannot?: (tool: HarnessId, server: NeutralServer) => string | undefined,
+): OfferedPart[] {
+  const out: OfferedPart[] = [];
+  const reason = (item: { unreadable?: string; leftOut?: true }) => (item.unreadable ? { unreadable: item.unreadable, ...(item.leftOut ? { leftOut: true as const } : {}) } : {});
+  for (const item of read.skill.items.slice(files.unread.skills.filter(name => name !== '*').length)) {
+    out.push({ kind: 'skill', path: item.folder || '.', key: item.key, name: item.name ?? item.folderName, ...reason(item) });
+  }
+  for (const item of read.agent.items.slice(files.unread.agents.filter(name => name !== '*').length)) {
+    if (!item.files.length) continue;
+    out.push({ kind: 'agent', path: item.folder ? `${item.folder}/${item.files[0]}` : item.files[0]!, key: item.key, name: item.name ?? item.key, ...reason(item) });
+  }
+  const mcpItemTools = harnessIds.filter(tool => !takesPlugins(tool) && holds(tool, 'mcp'));
+  for (const item of read.mcp.items) {
+    const serverName = item.name ?? item.key;
+    const cant: Partial<Record<HarnessId, string>> = {};
+    if (!item.unreadable && cannot && item.content) {
+      for (const tool of mcpItemTools) { const why = cannot(tool, item.content as NeutralServer); if (why) cant[tool] = why; }
+    }
+    out.push({ kind: 'mcp', path: `mcp/${serverName}`, key: item.key, name: serverName, ...reason(item), ...(Object.keys(cant).length ? { cannot: cant } : {}) });
+  }
+  return out;
 }
 
 /**

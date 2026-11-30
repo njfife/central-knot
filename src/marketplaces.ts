@@ -4,7 +4,8 @@
 import { access, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { inside, installedContents, marketplacePage, pluginDetail, pluginFiles, readmeIn, sourceLabel, type PluginFiles } from './catalogdetail.ts';
+import { inside, installedContents, marketplacePage, pluginDetail, pluginFiles, projectOfferedItems, readmeIn, sourceLabel, type PluginFiles } from './catalogdetail.ts';
+import { cannotHold } from './mcp.ts';
 import { searchPath } from './platform.ts';
 import { failedFor, reverse, runPlan, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
 import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, newEntry, owedTo, readPluginRecord, savePluginRecord, withEntry, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
@@ -523,7 +524,12 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const where = await locate(ctx, root, item);
     // Nowhere to read it from: no detail at all. A repository that couldn't be read: an empty detail saying why.
     if ('problem' in where) return where.nowhere ? null : { ...empty, problem: where.problem };
-    return pluginDetail(where.folder, where.entry, where.root, !!item.folder && !!item.isMarketplaceRoot);
+    const [shown, files] = await Promise.all([
+      pluginDetail(where.folder, where.entry, where.root, !!item.folder && !!item.isMarketplaceRoot),
+      pluginFiles(where.folder, where.entry, where.root),
+    ]);
+    const parsed = await parseItems({ files, commitAt: '' }, item.name);
+    return { ...shown, ...(parsed.parsed ? { offeredItems: projectOfferedItems(files, parsed.parsed, cannotHold) } : {}) };
   }
 
   /** The marketplace's own README, from the copy already read. */

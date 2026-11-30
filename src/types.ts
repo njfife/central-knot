@@ -1051,6 +1051,16 @@ export interface PluginContents {
   /** Its version: its plugin.json's, else its marketplace entry's, as Claude Code reads them. */
   version?: string;
 }
+/** One offered skill, agent or MCP server projected from the placement reader (atlink.ts pluginItems): its source path, Library key, readable/excluded state and per-tool MCP limits. */
+export interface OfferedPart {
+  kind: ItemKind;
+  path: string;
+  key: string;
+  name: string;
+  unreadable?: string;
+  leftOut?: true;
+  cannot?: Partial<Record<HarnessId, string>>;
+}
 /** A plugin's contents and README, read when its page opens; for a plugin kept elsewhere, from its own repository. */
 export interface PluginDetail extends PluginContents {
   readme?: string;
@@ -1058,6 +1068,8 @@ export interface PluginDetail extends PluginContents {
   problem?: string;
   /** Whether the marketplace's own copy of its files was read; when not, its parts come only from the tools' copies. */
   offered: boolean;
+  /** Authoritative offered-part identity and readability from pluginFiles -> pluginItems (marketplaces.ts offeredDetail). */
+  offeredItems?: OfferedPart[];
   /** Each tool's installed copy, read from where that tool keeps it: its version and its parts with their files. */
   installed?: Partial<Record<HarnessId, InstalledCopy>>;
 }

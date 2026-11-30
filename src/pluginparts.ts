@@ -218,6 +218,7 @@ export function pluginSwitch(view: PluginsView, entry: MarketplaceView, plugin: 
 export function clickWords(click: PluginClick): { text: string; failed: boolean } {
   if (!click.ran) return { text: click.state === 'waiting' ? click.said.waiting : click.said.running, failed: false };
   const lines = resultLines(click.ran.done), failed = !!click.ran.stopped || lines.some(line => !line.ok);
+  if (click.only && click.tool) return { text: failed ? `Not put in ${names[click.tool]}` : click.ran.done.length ? `Put ${click.only.name} in ${names[click.tool]}` : 'Nothing changed', failed };
   return { text: rowWords(click.what, click.ran), failed };
 }
 /** Each click's verb on a row, and the word before its tools. */

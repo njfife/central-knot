@@ -636,7 +636,7 @@ function undoButton(): HTMLElement | null {
   // A switch's Undo (and "Undo the rest" after a failed reinstall) names its plugin (and marketplace when shared) so its tooltip says what comes back.
   const single = last?.turn ?? (last?.turns?.length === 1 ? last.turns[0] : undefined);
   const plugin = single ? pluginLabel(single.source, single.plugin, [...lastLines(), ...last!.done]) : undefined;
-  undo.title = acting() ?? undoTitle(back, { plugin, updated });
+  undo.title = acting() ?? (single?.only ? `Puts ${single.only.name} back as it was in ${names[single.only.tool]}.` : undoTitle(back, { plugin, updated }));
   return undo;
 }
 
