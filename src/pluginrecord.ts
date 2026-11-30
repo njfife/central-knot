@@ -1,7 +1,9 @@
 // A whole plugin's one switch: what the home records of it, and the one table that decides what each managed tool is owed.
 //
-//   .central-knot/plugins.json   per plugin: `id`, the marketplace as added (`source`, `marketName`), `plugin`, `on` and
-//                                `except` (the tools it is kept out of); per home: `tools`, the managed tools that
+//   .central-knot/plugins.json   per plugin: `id`, the marketplace as added (`source`, `marketName`), `plugin`, `on`,
+//                                `except` (the tools it is kept out of) and `alone` (its items placed alone in a tool that
+//                                takes plugins, where it isn't installed: library.ts A PLUGIN, PLACED ALONE; no part of the
+//                                table, which is the whole plugin's); per home: `tools`, the managed tools that
 //                                are not new here (the first read puts every managed tool there but one an install waited
 //                                for; the automatic updates add a new tool after their first check for it; a tool managed
 //                                again leaves it), and `knows`, the tools it was written knowing (bringForward). Nothing
@@ -62,9 +64,10 @@ import { errorCode, libraryGate, storeDirectory, writeDurably, type ShareContext
 import { NOTHING_CHANGED } from './words.ts';
 import type { Kind, Seen } from './librarypass.ts';
 import type { HarnessId, PluginTurn } from './types.ts';
-import { onlyAllowed } from './values.ts';
+import { everySlot, onlyAllowed, plainRecord } from './values.ts';
 // "Wanted" means what it means for a library item (On, and not kept out of the tool): one rule, library.ts's.
-import { wantedIn } from './library.ts';
+import { aloneId, aloneIn, itemKey, wantedIn, type ItemKind } from './library.ts';
+import { takesPlugins } from './presence.ts';
 
 /** One plugin as the home records it. */
 export interface PluginEntry {
@@ -77,6 +80,12 @@ export interface PluginEntry {
   on: boolean;
   /** The tools it is kept out of: those whose box he unticked, and those the first read's rule left out (the first read, and a tick on a plugin Off or with no entry: A TOOL'S BOX). */
   except: HarnessId[];
+  /**
+   * By a tool that takes plugins, its items placed alone there (`kind:key`, library.ts aloneId) by Put only <item> here while the
+   * plugin isn't installed there: each is the library's there (library.ts A PLUGIN, PLACED ALONE). Absent: none. An earlier build
+   * keeps the field as read and leaves such a copy where it is.
+   */
+  alone?: Partial<Record<HarnessId, string[]>>;
 }
 /** plugins.json. */
 export interface PluginRecord {
@@ -116,9 +125,10 @@ export interface Owed {
 
 /**
  * One listed plugin's switch as the page gets it (types.ts MarketplaceView switches): its entry as recorded (none: never
- * recorded, so the plugin is found where a tool has it) and the table's answer for each managed tool.
+ * recorded, so the plugin is found where a tool has it), with its items placed alone (the page's Update reaches them), and the
+ * table's answer for each managed tool.
  */
-export interface PluginSwitch { entry?: Pick<PluginEntry, 'on' | 'except'>; tools: Partial<Record<HarnessId, Owed>> }
+export interface PluginSwitch { entry?: Pick<PluginEntry, 'on' | 'except' | 'alone'>; tools: Partial<Record<HarnessId, Owed>> }
 
 
 /** THE TABLE (the header's rows), for one tool. `seen`: the home's `tools`; `offSomewhere`: some tool has the plugin off by its own switch. */
@@ -159,6 +169,38 @@ export const entryOf = (record: Pick<PluginRecord, 'plugins'> | undefined, sourc
 
 /** A new entry for a plugin, On everywhere or Off. */
 export const newEntry = (source: string, marketName: string, plugin: string, on: boolean): PluginEntry => ({ id: randomUUID(), source, marketName, plugin, on, except: [] });
+
+/** Whether an item of the plugin is placed alone in `tool` (PluginEntry `alone`). */
+export const placedAlone = (entry: Pick<PluginEntry, 'except' | 'alone'> | undefined, tool: HarnessId, kind: ItemKind, key: string) => aloneIn(entry?.alone, kind, key).includes(tool);
+/** The entry with one item marked placed alone in `tool`. */
+export function withAlone<Entry extends Pick<PluginEntry, 'except' | 'alone'>>(entry: Entry, tool: HarnessId, item: { kind: ItemKind; key: string }): Entry {
+  const id = aloneId(item.kind, item.key), there = entry.alone?.[tool] ?? [];
+  return there.includes(id) ? entry : { ...entry, alone: { ...entry.alone, [tool]: [...there, id] } };
+}
+/** The entry with no item placed alone in `tool` any more: the plugin installed whole there now (marketplaces.ts turn). */
+export function withoutAloneTool<Entry extends Pick<PluginEntry, 'except' | 'alone'>>(entry: Entry, tool: HarnessId): Entry {
+  const { [tool]: _gone, ...rest } = entry.alone ?? {}, { alone: _all, ...plain } = entry;
+  return (Object.keys(rest).length ? { ...plain, alone: rest } : plain) as Entry;
+}
+/**
+ * Whether a value is an entry's `alone` as recorded (absent, or a plain record by tools that take plugins, each slot of a tool's
+ * list an item once as `kind:key`, a kind the library holds and a key as the Library keys it and the page sends it: nonblank,
+ * split at the first colon, so a key with a colon in it stays whole). The record's read and an Undo sent back by the page
+ * (marketplaces.ts) both ask it; the read then drops a tool whose list is empty (aloneRead).
+ */
+export function isAlone(value: unknown): value is PluginEntry['alone'] {
+  if (value === undefined) return true;
+  const byTool = plainRecord(value);
+  return !!byTool && Object.entries(byTool).every(([tool, ids]) => takesPlugins(tool) && Array.isArray(ids) && new Set(ids).size === ids.length && everySlot(ids, id => {
+    const at = typeof id === 'string' ? id.indexOf(':') : -1, kind = at > 0 ? (id as string).slice(0, at) : '', key = at > 0 ? (id as string).slice(at + 1) : '';
+    return ['skill', 'agent', 'mcp'].includes(kind) && !!key.trim() && key.length <= 300 && itemKey(key) === key;
+  }));
+}
+/** An entry's marks as read: a tool whose list is empty dropped, and the field with it where none is left. */
+const aloneRead = (entry: PluginEntry): PluginEntry => {
+  const kept = Object.entries(entry.alone ?? {}).filter(([, ids]) => ids?.length), { alone: _read, ...plain } = entry;
+  return kept.length ? { ...plain, alone: Object.fromEntries(kept) } : plain;
+};
 
 /** The record with one plugin's entry put in place (or taken out, `entry` undefined). */
 export function withEntry(record: PluginRecord, source: string, plugin: string, entry: PluginEntry | undefined): PluginRecord {
@@ -239,7 +281,7 @@ const recordPath = (home: string) => join(storeDirectory(home), 'plugins.json');
 const isEntry = (value: unknown): value is PluginEntry => {
   const entry = value as Partial<PluginEntry> | null;
   return !!entry && ['id', 'source', 'marketName', 'plugin'].every(field => typeof entry[field as keyof PluginEntry] === 'string')
-    && typeof entry.on === 'boolean' && Array.isArray(entry.except) && onlyAllowed(entry.except, harnessIds).length === entry.except.length;
+    && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone);
 };
 
 /**
@@ -256,7 +298,7 @@ export async function readPluginRecord(home: string): Promise<{ record?: PluginR
     if ((read?.formatVersion ?? 0) > FORMAT_VERSION) return { problem: `The plugins record was written by a newer Central Knot. ${held}` };
     const tools = onlyAllowed(read?.tools, harnessIds), knows = read?.knows === undefined ? KNEW_FIVE : onlyAllowed(read.knows, harnessIds);
     if (read?.formatVersion === FORMAT_VERSION && Array.isArray(read.tools) && tools.length === read.tools.length && Array.isArray(read.plugins) && read.plugins.every(isEntry)) {
-      return { record: { tools, knows, plugins: read.plugins.map(entry => ({ ...entry, except: keptOutOfNew(entry.except, knows) })) } };
+      return { record: { tools, knows, plugins: read.plugins.map(entry => aloneRead({ ...entry, except: keptOutOfNew(entry.except, knows) })) } };
     }
   } catch { /* said below */ }
   return { problem: `The plugins record is damaged. ${held}` };

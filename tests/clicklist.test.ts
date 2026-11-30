@@ -5131,3 +5131,39 @@ test('Put only <item> here on Pi’s line: main gets Pi’s box ticked with that
   await main.answer({ done: [step('pi-cli', 'install-items', 'held', 'triage: Pi has a skill of its own by that name.')], before: alphaEntry, back: [] });
   assert.equal(app.outcome?.text, 'Not put in Pi: triage: Pi has a skill of its own by that name.');
 });
+
+test('A line’s result says every note and failure of its tool: an install whose copy placed alone couldn’t go yet, and a Put only whose cleanup failed too', async t => {
+  lineWorld(t);
+  const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'copilot-cli' as HarnessId, act: 'install' as const, item: { kind: 'skill' as const, name: 'triage' }, page: 'library' as const };
+  turnFromLine(aim);
+  await settled();
+  const note = 'triage: Central Knot’s copy is still there. The next sync takes it out.';
+  await main.answer({ done: [{ ...step('copilot-cli', 'remove', 'installed', 'Installed.'), action: 'install' as const, report: { ...step('copilot-cli', 'remove', 'installed', 'Installed.').report, notes: [note] } }], before: alphaEntry, back: [] });
+  assert.match(app.outcome?.text ?? '', /^Installed alpha in Copilot CLI\..* triage: Central Knot’s copy is still there\. The next sync takes it out\.$/);
+  turnFromLine({ ...aim, act: 'place', only: { kind: 'skill', key: 'triage' } });
+  await settled();
+  await main.answer({ done: [step('copilot-cli', 'install-items', 'held', 'triage: Copilot CLI reads yours from the shared skills folder.'),
+    { ...step('copilot-cli', 'install-items', 'held', 'triage: it couldn’t be removed.'), action: 'items-back' as const, report: { ...step('copilot-cli', 'install-items', 'held', '').report, outcome: 'failed' as const, message: 'triage: it couldn’t be removed.' } }], before: alphaEntry, back: [] });
+  assert.equal(app.outcome?.text, 'Not put in Copilot CLI: triage: Copilot CLI reads yours from the shared skills folder. triage: it couldn’t be removed.');
+});
+
+test('A line’s Undo that didn’t finish (an install’s Undo whose copy placed alone isn’t back) says what it did and offers Undo the rest, which sends what is left', async t => {
+  const { onScreen } = lineWorld(t);
+  onScreen.mock.mockImplementation(() => element());
+  const undone: unknown[][] = [], back = [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'copilot-cli' as HarnessId, action: 'remove' as const }];
+  const failedRemove = { ...step('copilot-cli', 'remove', 'uninstalled', ''), report: { ...step('copilot-cli', 'remove', 'uninstalled', '').report, outcome: 'failed' as const, message: 'Uninstalled from Copilot CLI, but what was put there alone isn’t back yet: triage: can’t write there.' } };
+  t.mock.method(api, 'undoPluginTurn', async (...args: unknown[]) => { undone.push(args); return { done: undone.length === 1 ? [failedRemove] : [step('copilot-cli', 'remove', 'uninstalled', 'Uninstalled.')] }; });
+  const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'copilot-cli' as HarnessId, act: 'install' as const, item: { kind: 'skill' as const, name: 'triage' }, page: 'library' as const };
+  turnFromLine(aim);
+  await settled();
+  await main.answer({ done: [{ ...step('copilot-cli', 'remove', 'installed', 'Installed.'), action: 'install' as const }], before: alphaEntry, back });
+  resultOn('copilot-cli', { kind: 'skill', name: 'triage' })!.undo!();
+  await settled();
+  const said = resultOn('copilot-cli', { kind: 'skill', name: 'triage' });
+  assert.doesNotMatch(said?.words ?? '', /Nothing changed/);
+  assert.match(said?.words ?? '', /isn’t back yet/);
+  assert.deepEqual([said?.rest, typeof said?.undo], [true, 'function']);
+  said!.undo!();
+  await settled();
+  assert.deepEqual(undone[1]!.slice(1, 4), ['alpha', alphaEntry, back]);
+});

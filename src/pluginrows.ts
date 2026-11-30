@@ -5,6 +5,7 @@
 // opened row turns the item on or off there, or installs the plugin, puts its items in or removes it (pluginline.ts), and a profile
 // ticks the item by its own rows (profileplan.ts pluginLive). Which tools have such a row of his on through a plugin is decided here
 // too (pluginOnIn), for the Library's rows and for what a profile switch leaves loaded.
+import { aloneIn } from './library.ts';
 import { DIRECTORY, loadsKind, partOfPage, samePart, versionWord } from './pluginstatus.ts';
 import { lacksIt } from './pluginline.ts';
 import { onNow, type PluginItemAt } from './pluginswitch.ts';
@@ -168,16 +169,29 @@ export function handledWhere(row: PluginRow): string {
   return `Installed in ${andList(tools)} from the marketplace “${row.marketName}”, which isn’t added in Central Knot or in ${tools.length === 1 ? 'that tool' : 'those tools'} now, so the plugin has no page here. ${tools.length === 1 ? `${tools[0]}’s` : 'Each tool’s'} own plugin commands update, turn off or remove it.`;
 }
 
-type PluginRowRef = { fromSource?: { link: string }; on?: boolean; except?: readonly string[] };
-/** Whether a library item from a plugin (library.ts A PLUGIN) goes through the plugin in `tool`, which takes plugins, unless it is On and kept out of `tool` (where its own switch lets it in). */
+type PluginRowRef = { fromSource?: { link: string }; aloneIn?: readonly string[] };
+/**
+ * Whether a library item from a plugin (library.ts A PLUGIN) goes through the plugin in `tool`, which takes plugins, unless it is
+ * placed alone there (`aloneIn`: placedAloneIn), where its own switch is its line. Kept out or not: letting it in there goes by Put
+ * only <item> here, which marks it so first.
+ */
 const pluginHandles = (row: PluginRowRef, tool: string) =>
-  !!pluginOf(row.fromSource?.link ?? '') && takesPlugins(tool as HarnessId) && !(row.on && row.except?.includes(tool));
+  !!pluginOf(row.fromSource?.link ?? '') && takesPlugins(tool as HarnessId) && !row.aloneIn?.includes(tool);
 
 /**
- * The tools a library item from a plugin (library.ts A PLUGIN) gets only by installing that plugin: those that take plugins,
- * load its kind (pluginstatus.ts loadsKind) and don't have it installed, but one the item is On and kept out of, where its own
- * switch lets it in. There its row's line offers Install <plugin> (pluginline.ts), and its mark says it gets it with the
- * plugin (matrix.ts markOf); its switch's result doesn't count it among the tools it is on in (matrix.ts canHave).
+ * The tools that take plugins where a library item from a plugin is placed alone (library.ts A PLUGIN, PLACED ALONE), by its
+ * plugin's entry as the home's profiles view carries it (types.ts ProfilesView `plugins`): a row's `aloneIn` (matrix.ts rowsOf).
+ */
+export function placedAloneIn(home: Pick<HomeView, 'profiles' | Page> | undefined, page: Page, row: { key: string }): HarnessId[] {
+  const source = home?.[page].library[row.key]?.source, entry = source ? home?.profiles.plugins?.find(each => each.id === source) : undefined;
+  return entry ? aloneIn(entry.alone, partOfPage[page], row.key) : [];
+}
+
+/**
+ * The tools a library item from a plugin (library.ts A PLUGIN) gets only by installing that plugin, or by Put only <item> here:
+ * those that take plugins, load its kind (pluginstatus.ts loadsKind) and don't have it installed, but one it is placed alone in.
+ * There its row's line offers both (pluginline.ts), and its mark says it gets it with the plugin (matrix.ts markOf); its switch's
+ * result doesn't count it among the tools it is on in (matrix.ts canHave).
  */
 export function withPluginOnly(home: Pick<HomeView, 'pluginItems' | Page> | undefined, page: Page, row: PluginRowRef): HarnessId[] {
   const link = row.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
@@ -188,9 +202,9 @@ export function withPluginOnly(home: Pick<HomeView, 'pluginItems' | Page> | unde
 
 /**
  * Whether a library item from a plugin (library.ts A PLUGIN) cannot load in `tool`, which takes plugins, because `tool` does
- * not load a plugin's items of this kind (pluginstatus.ts loadsKind), unless it is On and kept out of `tool` (where its own
- * switch lets it in). Asked by matrix.ts canHave (never counted as on in a click's result) and matrix.ts rowPluginFacts (its
- * opened-row line still explains why).
+ * not load a plugin's items of this kind (pluginstatus.ts loadsKind), unless it is placed alone there (a Codex agent, say).
+ * Asked by matrix.ts canHave (never counted as on in a click's result) and matrix.ts rowPluginFacts (its opened-row line
+ * explains why, and offers Put only <item> here).
  */
 export const pluginKindNotLoaded = (page: Page, row: PluginRowRef, tool: string): boolean =>
   pluginHandles(row, tool) && !loadsKind(tool as HarnessId, partOfPage[page]);

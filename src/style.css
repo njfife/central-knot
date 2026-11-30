@@ -871,7 +871,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-tool-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
 .details-tool-says > .details-tool-line:empty { display: none; }
 .details-tool-says > .details-usage { flex: 1 1 33em; min-width: min(33em, 100%); }
-.details-tool-says > .details-tool-alt { padding: 0; height: auto; font-size: 12px; }
+.details-tool-says > .details-tool-alt { padding: 0; height: auto; font-size: 12px; text-align: start; }
 .details-tool-line .info-wrap { margin-left: 2px; vertical-align: middle; }
 .details-tool-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; }
 .details-tool-actions .btn { height: 26px; font-size: 12px; }

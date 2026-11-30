@@ -112,7 +112,7 @@ export async function readDisk(context: ShareContext, managed: HarnessId[]): Pro
     byKey: new Map(), unseen: new Map(), uncopied: new Set(), locked: new Map(), problems: [], outside: new Map(), ways: new Map(), readsFrom: {},
     through: await throughPlugins(context, managed, 'skill'), shapes: new Map(), switches: new Map(), switchedOff: new Map(),
     sharedNow: new Set(), dangling: new Map(), holdsBack: new Map(),
-    linked: await pluginHolds(context, managed),
+    linked: await pluginHolds(context, managed, 'skill'),
     anotherWay: (item, tool) => anotherWay(disk, managed, item, tool)?.why,
     cannotTake: (item, tool) => cannotTake(context, disk, item, tool),
     held: (item, tool) => {
@@ -803,7 +803,8 @@ export async function skillsView(context: ShareContext, tools: HarnessId[], noti
   for (const key of keys) items.push(await rowFacts(look, key, live.find(item => item.key === key), fromSource.get(key)));
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread: unreadIn(look.disk, managed), notices };
+  const readsFrom = Object.keys(look.disk.readsFrom).length ? { readsFrom: look.disk.readsFrom } : {};
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread: unreadIn(look.disk, managed), notices, ...readsFrom };
 }
 
 /** One copy as the page shows it (types.ts ToolCopy): the copy question quotes its first line of body text; Read both copies opens the Files view. */

@@ -25,6 +25,19 @@ export const strings = (value: unknown): string[] | undefined => (typeof value =
 
 /** A plain object (not null, not an array), or undefined. */
 export const record = (value: unknown): Record<string, unknown> | undefined => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined);
+/** A plain record (as JSON gives one: no Date, Map or class instance), or undefined. */
+export const plainRecord = (value: unknown): Record<string, unknown> | undefined => {
+  const found = record(value), proto = found && Object.getPrototypeOf(found);
+  return found && (proto === Object.prototype || proto === null) ? found : undefined;
+};
+/** Whether `value` is an array whose every slot, read index by index, passes `test`: a hole (which `every` passes over) doesn't. */
+export function everySlot<T>(value: unknown, test: (slot: unknown) => slot is T): value is T[];
+export function everySlot(value: unknown, test: (slot: unknown) => boolean): boolean;
+export function everySlot(value: unknown, test: (slot: unknown) => boolean): boolean {
+  if (!Array.isArray(value)) return false;
+  for (let at = 0; at < value.length; at++) if (!(at in value) || !test(value[at])) return false;
+  return true;
+}
 
 /**
  * A file's text read as a JSON object (main.ts loadAppSettings); undefined where it is not one: empty, cut short, not JSON, a

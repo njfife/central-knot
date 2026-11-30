@@ -537,6 +537,8 @@ export interface Change {
    * plugin (library.ts A PLUGIN). Made in main alone, never sent by the page.
    */
   forPlugin?: string;
+  /** With `forPlugin`: Put only <item> here's click, whose History entry keeps the keep-outs before and after (librarypass.ts turn). Made in main alone. */
+  putOnly?: true;
   /** With `forPlugin`, its Undo's: the item goes back to placed in no tool (library.ts LibraryItem unplaced). Made in main alone. */
   unplaced?: true;
   /**
@@ -1189,6 +1191,8 @@ export interface LibraryView {
   unread: HarnessId[];
   /** What a pass did on its own since the page last read. */
   notices: SyncNotice[];
+  /** Skills: each managed tool that reads another managed tool's skills folder, by the tool it reads (skills.ts SkillDisk readsFrom). */
+  readsFrom?: Partial<Record<HarnessId, HarnessId>>;
 }
 
 /** One row of a library kind in the Library: what each managed harness holds of the item and, for one in the library, what the next pass does. */
@@ -1655,9 +1659,10 @@ export interface ProfilesView {
   profiles: Profile[];
   /**
    * The plugins the home records (pluginrecord.ts PluginEntry): an item linked to one is outside the profiles' own items
-   * (profileplan.ts liveItems), and is that plugin's item (profileplan.ts pluginLive).
+   * (profileplan.ts liveItems), and is that plugin's item (profileplan.ts pluginLive), the library's where placed alone in a tool
+   * that takes plugins (`alone`: library.ts A PLUGIN, PLACED ALONE), which the Library's rows read too (pluginrows.ts).
    */
-  plugins?: { id: string; plugin: string; marketName: string; on: boolean }[];
+  plugins?: { id: string; plugin: string; marketName: string; on: boolean; alone?: Partial<Record<HarnessId, string[]>> }[];
   /** Why profiles can't be read or saved here, if they can't. */
   problem?: string;
   /**

@@ -35,7 +35,7 @@
 //   both History and the header ask. `itemRowState` and `pluginLiveState` word an item's live state for its row tooltip (`pluginRowState` gives the `Off · on in <Tool>` tag for an in-use plugin row). Dormant ids
 //   stay skipped; plugin-linked library items belong to `pluginLive` (`pluginItemKey`), not `liveItems`; found-only rows no
 //   profile can tick are counted by `leftOut` (`leftOutWords`).
-import { earlierRootName, itemKey, type ItemKind, type LibraryItem } from './library.ts';
+import { aloneIn, earlierRootName, itemKey, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
 import { hashesOf, keptByOff, placeOf, type LoadWay } from './libraryrow.ts';
 import { plural } from './model.ts';
 import { itemThrough, pluginOnIn } from './pluginrows.ts';
@@ -260,7 +260,9 @@ function keyedAsBefore(home: PluginHome, kind: ItemKind, item: LibraryItem, entr
  * Every plugin's item a tool has now, one per pluginItemKey whichever way each tool has it: installed whole, then placed in Pi,
  * OpenCode or Antigravity, a library item linked to a plugin the home records, in each of those managed tools it isn't kept out
  * of (Off too: its On brings it back there; `plugin-off` while the plugin is Off on Plugins, whose Off turned the item Off:
- * pluginlibrary.ts runItems), but one placed in no tool (library.ts LibraryItem unplaced). A tool whose copy of a plugin couldn't be read has an `unread` copy of each of that plugin's items
+ * pluginlibrary.ts runItems), and in each managed tool that takes plugins where it is placed alone and the plugin isn't installed,
+ * kept out or not (its switch there, whatever the plugin's On: library.ts A PLUGIN, PLACED ALONE), but one placed in no tool
+ * (library.ts LibraryItem unplaced). A tool whose copy of a plugin couldn't be read has an `unread` copy of each of that plugin's items
  * another tool has, of the kinds it loads (pluginstatus.ts loadsKind); an item only that copy has isn't known, so isn't listed.
  */
 export function pluginLive(home: PluginHome): PluginLive[] {
@@ -281,10 +283,14 @@ export function pluginLive(home: PluginHome): PluginLive[] {
       if (!entry) continue;
       const name = keyedAsBefore(home, kind, item, entry) ? entry.plugin : item.name;
       const key = pluginItemKey(entry, { kind, name }), row = home[pageOfPart[kind]].items.find(each => each.key === item.key);
-      for (const tool of tools.filter(each => !takesPlugins(each) && !item.except.includes(each))) {
-        const way = entry.on ? { way: 'switch' as const } : { way: 'plugin-off' as const, why: pluginOff(entry.plugin, tool) };
+      // Placed alone in a tool that has the plugin installed whole now (by hand, or an install's Undo that kept it, off): the plugin's
+      // copy there is the one listed above, never Central Knot's beside it.
+      const whole = (tool: HarnessId) => !!home.pluginItems?.some(install => install.tool === tool && install.plugin === entry.plugin && install.marketName === entry.marketName);
+      const alone = aloneIn(entry.alone, kind, item.key).filter(tool => !whole(tool));
+      for (const tool of tools.filter(each => (takesPlugins(each) ? alone.includes(each) : !item.except.includes(each)))) {
+        const way = entry.on || alone.includes(tool) ? { way: 'switch' as const } : { way: 'plugin-off' as const, why: pluginOff(entry.plugin, tool) };
         const gone = item.on && !!item.applied[tool] && !row?.copies[tool] ? { gone: true as const } : {};
-        add(kind, key, item.name, entry, { tool, on: item.on, target: { libraryKey: item.key }, ...way, ...gone });
+        add(kind, key, item.name, entry, { tool, on: wantedIn(item, tool), target: { libraryKey: item.key }, ...way, ...gone });
       }
     }
   }
@@ -626,7 +632,8 @@ export function profileNowIn(home: PluginHome): ProfileNow {
 export interface ItemChange { kind: ItemKind; change: Pick<Change, 'key' | 'on' | 'deleted' | 'except'> }
 /**
  * The live and plugins' items as a click's changes would leave them, each item by its last change (nothing is written): a deleted
- * item goes; a live one takes its change's `on` and `except`, and so does a copy placed from it (pluginLive `libraryKey`); one the library doesn't
+ * item goes; a live one takes its change's `on` and `except`, and so does a copy placed from it (pluginLive `libraryKey`: on where
+ * the change wants it in that tool); one the library doesn't
  * hold, or holds deleted, comes in On when turned on (Add); a server of his deleted or kept out of Copilot CLI no longer shares its name there (`sharesWith.own`).
  */
 function projected(home: PluginHome, live: LiveItem[], plugins: PluginLive[], changes: readonly ItemChange[]) {
@@ -640,7 +647,7 @@ function projected(home: PluginHome, live: LiveItem[], plugins: PluginLive[], ch
   return { live: after, plugins: plugins.map(item => ({ ...item, copies: item.copies.flatMap((copy): PluginCopy[] => {
     const own = 'libraryKey' in copy.target ? to(itemId(item.kind, copy.target.libraryKey)) : undefined;
     const sharesWith = copy.sharesWith && { ...copy.sharesWith, own: copy.sharesWith.own.filter(id => !left(id)) };
-    return own?.deleted ? [] : [{ ...copy, on: own ? own.on : copy.on, ...(sharesWith ? { sharesWith } : {}) }];
+    return own?.deleted ? [] : [{ ...copy, on: own ? own.on && !own.except.includes(copy.tool) : copy.on, ...(sharesWith ? { sharesWith } : {}) }];
   }) })) };
 }
 /**

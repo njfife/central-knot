@@ -17,8 +17,8 @@ import { partOff, serverHeld, withPartSwitch } from './partswitch.ts';
 import { DIRECTORY, INLINE_SKILLS_CONFIG, hasPartSwitch, heldReason, loadsKind, noCli, offByBareName, noSwitchReason } from './pluginstatus.ts';
 import { takesPlugins, type PluginTool } from './presence.ts';
 import { reloadAdvice, reloadStep, settleReloads, type ReloadChange, type ToolWays } from './reload.ts';
-import type { LibraryItem } from './library.ts';
-import { readPluginRecord, type PluginEntry } from './pluginrecord.ts';
+import type { ItemKind, LibraryItem } from './library.ts';
+import { placedAlone, readPluginRecord, type PluginEntry } from './pluginrecord.ts';
 import { errorCode, itemKey, plainError, writeFileChecked } from './share.ts';
 import { SAFE_NAME, compareVersions, githubRepo, isCommitHash, isFolder, isHttps, record, strings, text, withoutBom } from './values.ts';
 
@@ -899,14 +899,18 @@ export async function partsHolding(home: Parameters<typeof throughPlugins>[0], t
 export type PluginHold = { why: string; anotherWay?: true };
 /**
  * The one answer for an item linked to a plugin (library.ts A PLUGIN) in Claude Code, Copilot CLI or Codex, which take the plugin
- * itself: the tool has the item another way where it has the plugin installed (on or turned off there); else it can't be given
- * it, with why: its record of its plugins can't be read now, the plugin is off or kept out of it, or it isn't installed there.
+ * itself: the tool has the item another way where it has the plugin installed (on or turned off there), but one placed alone
+ * there while its install's files are missing (`not-known`), held as it is; else none where the item is placed alone there
+ * (pluginrecord.ts PluginEntry `alone`, of `kind`: library.ts A PLUGIN, PLACED ALONE), the library's there as in Pi; else it
+ * can't be given it, with why: its record of its plugins can't be read now, the plugin is off or kept out of it, or it isn't
+ * installed there.
  * Each kind asks it before its own reasons (skills.ts, agents.ts and servers.ts readDisk), the can't-take answer through
  * Disk.refuses too, so a copy of that name the tool has stays as it is. Read once per pass or view; undefined for an item
  * linked to no recorded plugin, and in Pi, OpenCode and Antigravity, where a plugin's item is the library's like any other.
  * When plugins.json itself has a problem, sourcestore.ts pluginsRecordHold holds every plugin item in every tool instead.
  */
-export async function pluginHolds(home: { home: string; overrides?: Partial<Record<HarnessId, string>>; reads?: Map<string, Promise<unknown>>; extraPlugin?: PluginEntry }, tools: HarnessId[]): Promise<(item: { source?: string }, tool: HarnessId) => PluginHold | undefined> {
+export async function pluginHolds(home: { home: string; overrides?: Partial<Record<HarnessId, string>>; reads?: Map<string, Promise<unknown>>; extraPlugin?: PluginEntry }, tools: HarnessId[],
+  kind: ItemKind): Promise<(item: { source?: string; key: string }, tool: HarnessId) => PluginHold | undefined> {
   const stored = (await readPluginRecord(home.home)).record?.plugins ?? [];
   const entries = home.extraPlugin ? [home.extraPlugin, ...stored.filter(each => each.id !== home.extraPlugin!.id)] : stored;
   if (!entries.length) return () => undefined;
@@ -922,7 +926,12 @@ export async function pluginHolds(home: { home: string; overrides?: Partial<Reco
     const name = toolNames[tool], plugin = entry.plugin;
     if (!there.readable) return { why: `${name}’s record of its plugins can’t be read now, so nothing of the plugin ${plugin} is written there.` };
     const installed = there.has.find(found => found.plugin === plugin && found.marketplace === entry.marketName && found.state.state !== 'not-installed');
+    // Listed there with its files missing (an install that half happened): an item placed alone there keeps Central Knot's copy,
+    // the only one that loads, held as it is until the plugin's own copy is there.
+    const alone = placedAlone(entry, tool, kind, item.key);
+    if (installed && alone && installed.state.state === 'not-known') return { why: `${name} lists the plugin ${plugin}, but its files aren’t there, so Central Knot’s copy stays as it is.` };
     if (installed) return { why: `${name} has it with the plugin ${plugin}${installed.off ? ', turned off there' : ''}, so no separate copy is placed there.`, anotherWay: true };
+    if (alone) return undefined;
     const why = !entry.on ? `the plugin is off` : entry.except.includes(tool) ? `the plugin is kept out of ${name}` : `it isn’t installed there (its line on the plugin’s page says why)`;
     return { why: `${name} gets it only with the plugin ${plugin}, and ${why}.` };
   };

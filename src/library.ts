@@ -292,6 +292,12 @@
 // itemsView, `ready` and `due`). An edit no pass has taken in still comes first and lets it go, and so does a version made
 // current that the plugin never gave (his, one TAKE kept) or another link gave.
 //
+// PLACED ALONE: in Claude Code, Copilot CLI and Codex, which take the plugin itself, an item linked to it is the plugin's alone
+// (plugins.ts pluginHolds), but where its entry marks it placed alone in that tool (pluginrecord.ts PluginEntry `alone`, made by
+// Put only <item> here: marketplaces.ts turn) and the plugin isn't installed there: then it is the library's there as in Pi,
+// in or out by its own On and `except`. The mark is permission only. The plugin installed there, on or off, always wins (the
+// install clears the mark and takes Central Knot's copy out: marketplaces.ts turn).
+//
 // THE MOVE: a build before this one named that root skill for the folder it read the plugin from, the marketplace's folder for
 // it or its own copy's (earlierRootName). The plugin's next read moves it once, where the read's one skill is the root skill and
 // the one skill linked to the plugin has such a name: the root skill is made in its place, On or Off as it was and kept out of
@@ -446,6 +452,14 @@ export interface LibraryItem {
 
 /** An item's key, from its name as a harness writes it: one key across harnesses, compared as macOS compares file names (LibraryItem key). */
 export const itemKey = (name: string) => name.normalize('NFC').toLowerCase();
+
+/** One item of a plugin placed alone in a tool that takes plugins, as its plugin's entry records it (A PLUGIN, PLACED ALONE): `kind:key`. */
+export const aloneId = (kind: ItemKind, key: string) => `${kind}:${key}`;
+/** The tools that take plugins with some item of a plugin placed alone there, by its entry's marks (pluginrecord.ts PluginEntry `alone`). */
+export const aloneTools = (alone: Partial<Record<HarnessId, readonly string[]>> | undefined) => Object.keys(alone ?? {}) as HarnessId[];
+/** The tools that take plugins where an item is placed alone, by its plugin's entry's marks (pluginrecord.ts PluginEntry `alone`). */
+export const aloneIn = (alone: Partial<Record<HarnessId, readonly string[]>> | undefined, kind: ItemKind, key: string): HarnessId[] =>
+  aloneTools(alone).filter(tool => alone![tool]!.includes(aloneId(kind, key)));
 
 export const newItem = (key: string, name: string): LibraryItem =>
   ({ key, name, on: false, hash: '', versions: [], except: [], applied: {}, own: {} });

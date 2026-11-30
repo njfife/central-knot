@@ -75,6 +75,8 @@ export interface ItemRow {
   pluginOn?: Tool[];
   /** The tools an item from a plugin gets only by installing that plugin (pluginrows.ts withPluginOnly; libraryrow.ts LibraryRow says it). */
   getsWithPlugin?: Tool[];
+  /** The tools that take plugins where an item from a plugin is placed alone (pluginrows.ts placedAloneIn; libraryrow.ts LibraryRow says it). */
+  aloneIn?: Tool[];
 }
 
 /**

@@ -13,6 +13,7 @@ import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, 
 import { pluginUpdates } from './pluginupdateview.ts';
 import type { Components, HarnessId, MarketplaceView, NamedPart, PluginTurn, PluginView, PluginsView } from './types.ts';
 import { takesPlugins } from './presence.ts';
+import { aloneTools } from './library.ts';
 import { andList, toolNames as names } from './words.ts';
 import { pluginFrom, pluginsHere } from './origins.ts';
 import { openKind } from './matrix.ts';
@@ -250,9 +251,11 @@ export function updateOps(view: PluginsView, entry: MarketplaceView, plugin: Plu
   const detail = shownDetail(pluginKey(entry.source, plugin.name));
   const tools = updateTools(view, entry, plugin.name, versionToCompare(plugin, detail), detail);
   const op = (tool: PluginOp['tool'], action: PluginOp['action']): PluginOp => ({ source: entry.source, marketName: entry.name, plugin: plugin.name, tool, action });
-  // Its items, read again where the plugin has something for them (pluginlibrary.ts itemsView `ready`).
+  // Its items, read again where the plugin has something for them (pluginlibrary.ts itemsView `ready`): in the tools with no installer
+  // that hold them, else one; with none managed, one an item is placed alone in (pluginrecord.ts PluginEntry `alone`).
   const itemTools = view.tools.filter(tool => !takesPlugins(tool)), holding = itemTools.filter(tool => itemsIn(entry, plugin.name, tool));
-  const items = view.canWrite && entry.items?.[plugin.name]?.ready ? (holding.length ? holding : itemTools.slice(0, 1)) : [];
+  const alone = aloneTools(entry.switches?.[plugin.name]?.entry?.alone).filter(tool => view.tools.includes(tool));
+  const items = view.canWrite && entry.items?.[plugin.name]?.ready ? (holding.length ? holding : itemTools.length ? itemTools.slice(0, 1) : alone.slice(0, 1)) : [];
   return [...tools.map(tool => op(tool, 'update')), ...items.map(tool => op(tool, 'update-items'))];
 }
 

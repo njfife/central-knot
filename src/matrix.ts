@@ -64,7 +64,7 @@ import { lineControl, type LineFacts } from './pluginline.ts';
 import { succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, turnEvery, wholeWords, type PluginItemAt } from './pluginswitch.ts';
 import { pageOfPart, partOfPage } from './pluginstatus.ts';
-import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, pluginKindNotLoaded, pluginOnIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
+import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOnIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
 import { folded, lineDiff } from './diff.ts';
@@ -164,7 +164,9 @@ type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
  * page's list (turnFromLine).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string) {
-  const name = nameOf(row), control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) } });
+  // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
+  const readsFrom = facts.kind === 'skill' ? state.home?.skills.readsFrom ?? {} : {}, readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === facts.tool);
+  const name = nameOf(row), control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}) });
   const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool);
   const text = [busy ?? control.sentence, result ? '' : reload].filter(Boolean).join(' ');
   const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
@@ -179,7 +181,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string) {
     controls.push(button({ variant: 'outline', size: 'micro', label: control.label, id: elId('line', row, facts.tool), disabled: off, attrs: { title: control.title },
       onclick: (event: MouseEvent) => { event.stopPropagation(); turnFromLine(aim(act, only)); } }));
     if (control.alt) {
-      alt = smallAction(control.alt.label, elId('line-all', row, facts.tool), () => turnFromLine(aim(act)), '.details-tool-alt', off);
+      const altAct = control.alt.act ?? act;
+      alt = smallAction(control.alt.label, elId('line-all', row, facts.tool), () => turnFromLine(aim(altAct)), '.details-tool-alt', off);
       if (!off) alt.title = control.alt.title;
     }
   }
@@ -206,7 +209,7 @@ function resultLine(row: ItemRow | PluginRow, tool: Tool) {
   const said = resultOn(tool as HarnessId, { kind: partOfPage[kindOf(row)], name: nameOf(row) });
   if (!said) return null;
   const main = h('p.details-tool-result', { 'data-result': resultKey(said.aim), 'data-failed': String(said.failed) }, icon(said.failed ? 'triangle-alert' : 'check', 12, said.failed ? 'tone-warning' : 'tone-success'),
-    h('span.details-tool-result-text', {}, [said.words, said.next].filter(Boolean).join(' ')), said.undo ? smallAction('Undo', elId('line-undo', row, tool), said.undo, '', selectOff() ?? !!acting()) : null,
+    h('span.details-tool-result-text', {}, [said.words, said.next].filter(Boolean).join(' ')), said.undo ? smallAction(said.rest ? 'Undo the rest' : 'Undo', elId('line-undo', row, tool), said.undo, '', selectOff() ?? !!acting()) : null,
     closeButton(() => closeLineResult(said), { id: elId('line-close', row, tool), label: 'Close this result' }));
   return said.profileLine ? h('div.details-tool-results', {}, main, profileSpan(said.profileLine, elId('profile-changed-info', row, tool))) : main;
 }
@@ -377,7 +380,10 @@ function rowsOf(kind: PageKind): ItemRow[] {
   if (!state.home) return [];
   const { facts } = kindSource(state.home, kind);
   // Where a plugin has it on is read from the plugins the tools have, beside the facts (an Off item's words say it).
-  if (factsCache[kind]?.from !== facts) factsCache[kind] = { from: facts, list: facts.map(fact => fromFacts(kind, fact)).map(row => ({ ...row, pluginOn: pluginOnIn(state.home, kind, row), getsWithPlugin: withPluginOnly(state.home, kind, row) })) };
+  if (factsCache[kind]?.from !== facts) {
+    factsCache[kind] = { from: facts, list: facts.map(fact => fromFacts(kind, fact)).map(row => ({ ...row, aloneIn: placedAloneIn(state.home, kind, row) }))
+      .map(row => ({ ...row, pluginOn: pluginOnIn(state.home, kind, row), getsWithPlugin: withPluginOnly(state.home, kind, row) })) };
+  }
   return factsCache[kind]!.list;
 }
 /** A kind's row by its key, as the home on screen has it now: what a result reads of each row it changed (app.ts runOutcome, stillRead). */
@@ -3477,9 +3483,9 @@ const switchStatus = (t: Table, skill: ItemRow) => statusLine(skill, itemOf(skil
 
 /**
  * A library row's line in one tool that is a plugin's (pluginline.ts): the tool has the item through a plugin, or the item is from a
- * plugin (library.ts A PLUGIN) that this tool gets only with the plugin (pluginrows.ts withPluginOnly) or cannot load as a plugin's
- * kind (pluginrows.ts pluginKindNotLoaded), or, Off, that this tool, which takes no plugins, has none of placed. An item On and kept out
- * of a tool keeps the library's own switch there, which lets it in.
+ * plugin (library.ts A PLUGIN) that this tool gets only with the plugin or by Put only (pluginrows.ts withPluginOnly) or cannot load
+ * as a plugin's kind (pluginrows.ts pluginKindNotLoaded), or, Off, that this tool, which takes no plugins, has none of placed. A tool
+ * that takes plugins where the item is placed alone (ItemRow aloneIn) keeps the library's own switch.
  */
 function rowPluginFacts(skill: ItemRow, tool: Tool) {
   const through = itemThrough(state.home, skill.kind, skill, tool), kind = partOfPage[skill.kind];

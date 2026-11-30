@@ -1178,7 +1178,7 @@ async function click(pass: Pass, asked: Change) {
 }
 
 /**
- * The switches: the item On or Off (recording changed keep-outs for a person's switch), or harnesses kept out or let in: one
+ * The switches: the item On or Off (recording changed keep-outs for a person's switch and Put only's), or harnesses kept out or let in: one
  * (`only`), or several managed ones at once (`exceptOnly`, with the keep-outs before and after: a profile switch's Undo).
  * Records `alsoRead` when a person's switch turns the item on in one managed harness alone and `disk.readers` names readers for it.
  */
@@ -1192,7 +1192,7 @@ function turn(pass: Pass, item: LibraryItem, asked: Change) {
   const keptOuts = { wasExcept: [...was.except], nowExcept: [...item.except] };
   if (was.on !== item.on) {
     const entry: Asked = item.on ? { kind: 'on', cause: 'switch', fill: 'written' } : { kind: 'off', cause: 'switch', fill: 'removed' };
-    if (!asked.forPlugin && (out.length || back.length)) Object.assign(entry, keptOuts);
+    if ((!asked.forPlugin || asked.putOnly) && (out.length || back.length)) Object.assign(entry, keptOuts);
     if (item.on && !asked.forPlugin) {
       const onlyIn = pass.managed.filter(tool => !item.except.includes(tool));
       const alsoRead = onlyIn.length === 1 ? pass.disk.readers?.(item, onlyIn[0]!) : undefined;
