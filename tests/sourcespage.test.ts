@@ -72,7 +72,7 @@ const api = {
   checkSource: async (id: string) => checkSource(boxNow!.context, async () => boxNow!.tools, id, work => work()),
   rowClick: async (id: string, kind: ItemKind, key: string, click: SourceRowClick) => rowClick(boxNow!.context, boxNow!.tools, id, kind, key, click),
   compareSourceItem: async (home: string, id: string, kind: ItemKind, key: string, file?: string) =>
-    (compareHook ? compareHook(file) : compareItem(boxNow!.context, boxNow!.tools, home, id, kind, key, file)),
+    (compareHook ? compareHook(file) : compareItem(boxNow!.context, async () => boxNow!.tools, home, id, kind, key, file)),
   history: async () => ({ events: boxNow ? await readHistory(boxNow.context) : [], days: 30 }),
   restore: async (id: string) => {
     const events = await readHistory(boxNow!.context);
@@ -1144,5 +1144,74 @@ test('The sources read twice draw only the reading asked last, and none asked be
     await flush();
     assert.deepEqual([findById(rendered, `source-diff-${id}-skill-notes`), findById(rendered, `source-compare-${id}-skill-notes`)?.attrs['aria-expanded']], [undefined, 'false'],
       'its answer, landing after, is dropped');
+  } finally { await box.cleanup(); }
+});
+
+test('Hiding the files the same while one of them is shown, or still asked for, asks for the first that differs in its place: no file the same is left without its tab', async () => {
+  const box = await sandbox();
+  try {
+    const id = await waitingNotes(box, 'compare-hide');
+    await openOnBox(box);
+    const panelId = `source-diff-${id}-skill-notes`, panel = () => textOf(findById(rendered, panelId));
+    const asked: { file?: string; answer: (read: SourceCompare | null) => void }[] = [];
+    compareHook = file => new Promise(answer => { asked.push({ file, answer }); });
+    const files = [{ name: 'SKILL.md', state: 'changed' }, { name: 'a.md', state: 'same' }, { name: 'b.md', state: 'same' }] as const;
+    const read = (file: string, text: string): SourceCompare => ({ files: [...files], file, mine: `${text} mine.\n`, theirs: `${text} theirs.\n` });
+    const press = (end: string) => findById(rendered, `${panelId}-${end}`)!.click();
+    const tabs = () => allNodes(findById(rendered, panelId), el => el.attrs.role === 'tab').map(textOf);
+    findById(rendered, `source-compare-${id}-skill-notes`)!.click();
+    asked.shift()!.answer(read('SKILL.md', 'Skill'));
+    await flush();
+
+    press('same');
+    press('file-a.md');
+    asked.shift()!.answer(read('a.md', 'Same'));
+    await flush();
+    assert.match(panel(), /Same mine\./);
+    press('same');
+    assert.deepEqual([asked.map(each => each.file), tabs()], [['SKILL.md'], []], 'a file the same shown when they are hidden: the one that differs is asked for');
+    asked.shift()!.answer(read('SKILL.md', 'Skill'));
+    await flush();
+    assert.match(panel(), /Skill mine\./);
+
+    press('same');
+    press('file-b.md');
+    press('same');
+    assert.deepEqual(asked.map(each => each.file), ['b.md', 'SKILL.md'], 'one still asked for when they are hidden: the one that differs is asked for instead');
+    asked.shift()!.answer(read('b.md', 'Late'));
+    asked.shift()!.answer(read('SKILL.md', 'Skill again'));
+    await flush();
+    assert.deepEqual([/Late/.test(panel()), /Skill again mine\./.test(panel()), tabs()], [false, true, []]);
+  } finally { await box.cleanup(); }
+});
+
+test('Compare on an agent asks for no file, then or when the sources are read again, so it stays open on its two texts', async () => {
+  const repo = await repository(hosts, 'https://github.com/team/compare-agent');
+  await repo.commit({ 'agents/reviewer.md': kitFiles['agents/reviewer.md'] }, '2026-11-01T10:00:00Z');
+  const box = await sandbox();
+  try {
+    const look = await previewSource(box.context, box.tools, 'https://github.com/team/compare-agent');
+    assert.ok('token' in look);
+    await addSource(box.context, box.tools, look.token);
+    await applyAgents(box.context, box.tools, [{ key: 'reviewer', on: true, except: [] }]);
+    const inClaude = join(box.home, '.claude/agents/reviewer.md');
+    await writeFile(inClaude, (await readFile(inClaude, 'utf8')).replace('You review code.', 'You review code, my way.'));
+    await applyAgents(box.context, box.tools, []);
+    await repo.commit({ 'agents/reviewer.md': kitFiles['agents/reviewer.md'].replace('Reviews code.', 'Reviews code closely.') }, '2026-11-02T10:00:00Z');
+    const id = (await sourcesView(box.context, box.tools)).sources[0]!.id;
+    await checkSource(box.context, async () => box.tools, id, work => work());
+    await openOnBox(box);
+    const asks: (string | undefined)[] = [], panelId = `source-diff-${id}-agent-reviewer`;
+    let landed = 0;
+    compareHook = file => { asks.push(file); return compareItem(box.context, async () => box.tools, box.home, id, 'agent', 'reviewer', file).then(read => { landed += 1; return read; }); };
+    const answered = async (count: number) => {
+      for (let tries = 0; tries < 200 && landed < count; tries++) await new Promise(resolve => setTimeout(resolve, 10));
+      await flush();
+    };
+    findById(rendered, `source-compare-${id}-agent-reviewer`)!.click();
+    await answered(1);
+    await loadSources();
+    await answered(2);
+    assert.deepEqual([asks, /my way/.test(textOf(findById(rendered, panelId))), /neither version/.test(textOf(findById(rendered, panelId)))], [[undefined, undefined], true, false]);
   } finally { await box.cleanup(); }
 });

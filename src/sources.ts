@@ -471,27 +471,31 @@ const NO_FILE = 'That file is in neither version.';
  * in one form (SourceKind `compare`). Only for the home open (`home`, as the page names it), a source it records (its id a UUID,
  * as sourcestore.ts names its folder), a kind of the table and a line the table says waits now, with the tools managed (namesOf
  * on libraryNow: never two hashes alone); else why not (SourceCompare `unavailable`), "no longer waits" only for a line read
- * whole and answered otherwise. Its reads take one turn in main's queue (`turn`), where Check now swaps a saved read, so what
- * waits, the files and the bytes shown are of one read. Nothing is written, no git runs.
+ * there, or one absent from its kind's read whole (atlink.ts readOf). Its reads, the tools managed (`toolsNow`: none once the
+ * home is no longer open) among them, take one turn in main's queue (`turn`), where Check now swaps a saved read and a tool's
+ * management changes, so what waits, the files and the bytes shown are of one read. Nothing is written, no git runs.
  */
-export async function compareItem(context: ShareContext, tools: HarnessId[], home: unknown, id: string, kind: string, key: string, file?: string,
-  turn: <T>(work: () => Promise<T>) => Promise<T> = work => work()): Promise<SourceCompare> {
+export async function compareItem(context: ShareContext, toolsNow: () => Promise<HarnessId[] | undefined>, home: unknown, id: string, kind: string, key: string,
+  file?: string, turn: <T>(work: () => Promise<T>) => Promise<T> = work => work()): Promise<SourceCompare> {
   const entry = sourceKinds().find(each => each.kind.kind === kind);
   if (home !== context.home || !entry || !UUID.test(id)) return { unavailable: GONE };
   return turn(async (): Promise<SourceCompare> => {
+    const tools = await toolsNow();
+    if (!tools) return { unavailable: GONE };
     const { sources, problem } = await readSources(context.home), source = sources.find(each => each.id === id);
     if (problem || !source) return { unavailable: problem ?? 'That source is no longer recorded.' };
     try {
       if (!(await exists(copyOf(context.home, id)))) return { unavailable: UNREAD_SOURCE };
       const found = await lastFound(context, source), library = await libraryNow(context, entry, tools);
       if (library.problem) return { unavailable: library.problem };
-      const line = namesOf(source, found, entry, library, await recordedIds(context.home)).find(name => name.key === key);
+      const recorded = await recordedIds(context.home), line = namesOf(source, found, entry, library, recorded).find(name => name.key === key);
       const there = itemsOf(found, entry).find(each => each.key === key), item = Object.hasOwn(library.items, key) ? library.items[key] : undefined;
       if (line?.state === 'wait' && there && !('unreadable' in there) && item) {
         return await entry.compare(context, key, item.hash, there.content, file) ?? { unavailable: 'Your version is no longer kept in Central Knot.' };
       }
-      // Answered otherwise only where the link's folder was read, and this line in it.
-      if ((found.holds !== 'items' && found.holds !== 'plugin') || line?.state === 'unreadable' || line?.state === 'leftOut') return { unavailable: UNREAD_SOURCE };
+      // Answered otherwise only for a line read in the link's folder, or one absent from its kind's read there, read whole.
+      const read = there ? (found.holds === 'items' || found.holds === 'plugin') && !('unreadable' in there) : readOf(source, found, entry, recorded.ids).whole;
+      if (!read) return { unavailable: UNREAD_SOURCE };
       return { unavailable: line ? 'Its update no longer waits.' : GONE };
     } catch { return { unavailable: UNREAD_SOURCE }; }
   });

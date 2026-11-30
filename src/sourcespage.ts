@@ -198,7 +198,8 @@ function askCompare(asking: Comparing) {
   sources.compare = asking;
   void api().compareSourceItem(state.home!.home, asking.id, asking.kind, asking.key, asking.file).catch(() => null).then(read => {
     if (sources.compare !== asking) return; // nothing to draw
-    Object.assign(asking, { read, lines: read && 'mine' in read ? lineDiff(read.mine, read.theirs) : undefined, ...(read && 'file' in read ? { file: read.file } : {}) });
+    // A skill's file shown is the one its next ask names; an agent's or a server's answer names none, so none is asked for.
+    Object.assign(asking, { read, lines: read && 'mine' in read ? lineDiff(read.mine, read.theirs) : undefined, ...(read && 'files' in read && read.files.length ? { file: read.file } : {}) });
     rerender();
   });
 }
@@ -241,12 +242,18 @@ const compareTab = (open: Comparing, file: CompareFile, id: string) => h(`button
 }, `${FILE_STATES[file.state].mark}${file.name}`);
 /**
  * A skill's files on Compare (`called`: its name): a tab for each that differs, none for one alone; those the same in both behind
- * a quiet toggle, which shows them as tabs too. Nothing for an agent or a server, which have no files.
+ * a quiet toggle, which shows them as tabs too. Hidden again while one of them is shown or asked for, the first that differs is
+ * asked for in its place. Nothing for an agent or a server, which have no files.
  */
 function compareFiles(open: Comparing, files: CompareFile[], id: string, called: string) {
   const differ = files.filter(file => file.state !== 'same'), same = files.length - differ.length, tabs = open.sameShown ? files : differ.length > 1 ? differ : [];
+  const hidesShown = () => open.sameShown && differ[0] && files.some(file => file.name === open.file && file.state === 'same');
   const toggle = same ? h('button.source-compare-same', { type: 'button', id: `${id}-same`, 'aria-expanded': String(!!open.sameShown),
-    onclick: () => { open.sameShown = !open.sameShown; rerender(); } }, `${plural(same, 'file')} the same`) : null;
+    onclick: () => {
+      if (hidesShown()) askCompare({ ...open, sameShown: false, file: differ[0]!.name, full: false });
+      else open.sameShown = !open.sameShown;
+      rerender();
+    } }, `${plural(same, 'file')} the same`) : null;
   return tabs.length || toggle ? h('div.source-compare-files', {},
     tabs.length ? h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${called}` }, tabs.map(file => compareTab(open, file, id))) : null, toggle) : null;
 }
@@ -260,7 +267,7 @@ function comparePanel(open: Comparing, called: string) {
   const body = read === undefined ? [reading] : !read || 'unavailable' in read ? [sayLine('circle-alert', 'tone-warning', read?.unavailable ?? 'Couldn’t compare it just now.')] : [
     compareFiles(open, read.files, id, called),
     legend('Yours', 'Source’s'),
-    open.file !== read.file ? reading : 'note' in read ? sayLine('info', 'tone-muted', read.note)
+    open.file !== undefined && open.file !== read.file ? reading : 'note' in read ? sayLine('info', 'tone-muted', read.note)
       : diffView(`${id}-lines`, open.lines ?? [], !!open.full, () => { open.full = true; rerender(); }, `${called}: yours compared with the source’s`)];
   return h('div.source-compare', { id, role: 'region', 'aria-label': `Compare ${called}` }, ...body);
 }

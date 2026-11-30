@@ -1593,7 +1593,7 @@ test('lookItemFile refuses bad tokens/kinds, out-of-stage symlinks, malformed si
 // ---------- Compare on a line whose version waits (compareItem) ----------
 
 /** Compare as the page asks it (main.ts sources:compare, with the page's home). */
-const compare = (box: Box, id: string, kind: string, key: string, file?: string) => compareItem(box.context, box.tools, box.home, id, kind, key, file);
+const compare = (box: Box, id: string, kind: string, key: string, file?: string) => compareItem(box.context, now(box), box.home, id, kind, key, file);
 /** What Compare shows of one file: its name and both texts, or its note, or why nothing is shown. */
 const shownOf = (read: SourceCompare) => ('unavailable' in read ? read : { file: read.file, ...('note' in read ? { note: read.note } : { mine: read.mine, theirs: read.theirs }) });
 /** The lines a line view marks, yours (−) then the source's (+), as Compare draws them (diff.ts lineDiff). */
@@ -1690,8 +1690,9 @@ test('Compare reads nothing and says why where a line has nothing to compare: an
     await check(box, id);
     assert.ok('mine' in await compare(box, id, 'skill', 'notes'), 'it waits: Compare shows it');
     const gone = { unavailable: 'This line is no longer on the page.' };
-    assert.deepEqual([await compareItem(box.context, box.tools, join(box.base, 'another-home'), id, 'skill', 'notes'), await compare(box, id, 'plugin', 'notes'), await compare(box, '../notes', 'skill', 'notes')],
-      [gone, gone, gone], 'another home, a kind no source brings, an id that names no source’s folder');
+    assert.deepEqual([await compareItem(box.context, now(box), join(box.base, 'another-home'), id, 'skill', 'notes'), await compare(box, id, 'plugin', 'notes'),
+      await compare(box, '../notes', 'skill', 'notes'), await compareItem(box.context, async () => undefined, box.home, id, 'skill', 'notes')],
+    [gone, gone, gone, gone], 'another home, a kind no source brings, an id that names no source’s folder, a home no longer open by its turn');
     assert.deepEqual(await compare(box, randomUUID(), 'skill', 'notes'), { unavailable: 'That source is no longer recorded.' });
     const kept = join(box.home, '.central-knot/sources', id), aside = `${kept}.aside`;
     await rename(kept, aside);
@@ -1750,9 +1751,30 @@ test('Compare asked while a Check swaps in a new read of the source waits its tu
     const turn = <T>(work: () => Promise<T>) => { const next = queue.then(work); queue = next.catch(() => undefined); return next; };
     await checkSource(box.context, now(box), id, work => {
       const swap = turn(() => new Promise<void>(resolve => setTimeout(resolve, 300)).then(work));
-      compared = compareItem(box.context, box.tools, box.home, id, 'skill', 'notes', undefined, turn);
+      compared = compareItem(box.context, now(box), box.home, id, 'skill', 'notes', undefined, turn);
       return swap;
     });
     assert.deepEqual(marked(await compared!), ['− Mine.', '+ Theirs, again.']);
+  } finally { await box.cleanup(); }
+});
+
+test('Compare on a server whose .mcp.json in the saved read stopped parsing, with two servers linked to it: neither can be told apart there, so the source couldn’t be read, not that nothing waits', async () => {
+  const box = await sandbox();
+  try {
+    const repo = await repository(hosts, 'https://github.com/team/two-servers');
+    const servers = (relay: string) => `${JSON.stringify({ mcpServers: { relay: { command: relay }, docs: { command: 'docs-mcp' } } }, null, 2)}\n`;
+    await repo.commit({ '.mcp.json': servers('relay-mcp') }, '2026-11-01T10:00:00Z');
+    await add(box, 'https://github.com/team/two-servers');
+    const id = await sourceId(box);
+    await applyServers(box.context, box.tools, [{ key: 'relay', on: true, except: [], seenOn: false }]);
+    const claudeJson = join(box.home, '.claude.json'), settings = JSON.parse(await readFile(claudeJson, 'utf8'));
+    settings.mcpServers.relay = { command: 'relay-mine' };
+    await writeFile(claudeJson, JSON.stringify(settings, null, 2));
+    await applyServers(box.context, box.tools, []);
+    await repo.commit({ '.mcp.json': servers('relay-theirs') }, '2026-11-04T10:00:00Z');
+    assert.deepEqual(answered(await check(box, id)), [{ name: 'relay', answer: 'wait' }]);
+    assert.ok('mine' in await compare(box, id, 'mcp', 'relay'));
+    await writeFile(join(box.home, '.central-knot/sources', id, '.mcp.json'), '{"mcpServers": {"relay": ');
+    assert.deepEqual(await compare(box, id, 'mcp', 'relay'), { unavailable: 'The saved source couldn’t be read. Sync this source to try again.' });
   } finally { await box.cleanup(); }
 });

@@ -1971,14 +1971,16 @@ app.whenReady().then(async () => {
   handleNow('sources:look-file', async (home, token, kind, key, file) => (home === current?.home && typeof token === 'string' && typeof kind === 'string' && typeof key === 'string'
     && (file === undefined || typeof file === 'string') ? (await lookItemFile(context(), token, kind, key, file)) ?? null : null));
   // Compare on a waiting line (sources.ts compareItem): read only, its reads in one turn of the queue, where a Check swaps the
-  // saved read (its fetch stays outside); with the tools of the read the page's view was built from and that read alone (no new
-  // read, so no probe); refused for another home before anything is read, and unanswered once another home opens.
+  // saved read (its fetch stays outside) and a tool's management changes; the tools managed read in that turn, from the read the
+  // page's view was built from and that read alone (no new read, so no probe), and none once another home is open; refused for
+  // another home before anything is read, and unanswered once another home opens.
   handleNow('sources:compare', async (home, id, kind, key, file) => {
     const opened = current, snapshots = handoff.snapshots;
     if (!opened || home !== opened.home || handoff.home !== opened.home) return null;
     if (typeof id !== 'string' || typeof kind !== 'string' || typeof key !== 'string' || (file !== undefined && typeof file !== 'string')) return null;
     const shared: ShareContext = { ...context(snapshots), read: async () => snapshots };
-    const answer = await compareItem(shared, await managedNow(shared, snapshots), home, id, kind, key, file, queued);
+    const toolsNow = async () => (current === opened ? managedNow(shared, snapshots) : undefined);
+    const answer = await compareItem(shared, toolsNow, home, id, kind, key, file, queued);
     return current === opened ? answer : null;
   });
   handle('sources:add', async (token, home) => (home === current?.home && typeof token === 'string' ? addSource(context(), await toolsNow(), token) : sourceElsewhere));
