@@ -41,7 +41,7 @@ import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHIN
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type CantSay, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
-import { noteMove, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
+import { focusWhenDone, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
 import { afterLayout, button, cardPlace, closeButton, emptyState, fileBlocks, findInput, fold, h, icon, infoMark, middle, pathText, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
@@ -60,7 +60,7 @@ import { pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
 import { catalogInstallState, closeLineResult, installCatalogPlugin, lineBox, lineBusy, listingOf, market, resultKey, resultOn, turnFromLine, wantView, type LineAim } from './pluginstate.ts';
 import { uninstallControl } from './pluginparts.ts';
-import { lineControl, type LineFacts } from './pluginline.ts';
+import { follows, lineControl, type LineFacts } from './pluginline.ts';
 import { succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, turnEvery, wholeWords, type PluginItemAt } from './pluginswitch.ts';
 import { pageOfPart, partOfPage } from './pluginstatus.ts';
@@ -129,14 +129,16 @@ const pluginItemLabel = (item: PluginItemAt) => `${item.name} in ${names[item.to
 /**
  * The plugin an opened row's item comes with, in one line: "varo-risk 1.10.0 · in Claude Code and Copilot CLI · Its page" (a link,
  * to look: each act is on its tool's line), each tool's version where they differ; where no marketplace here lists it, `handled`
- * says how the tools handle it instead (pluginrows.ts handledWhere).
+ * says how the tools handle it instead (pluginrows.ts handledWhere). `follows`: a tool's line below offers to place it there
+ * following the plugin (pluginline.ts follows), which the strip says once for every such line.
  */
-function pluginStrip(plugin: string, marketName: string, installs: InstalledPlugin[], id: string, handled?: string) {
+function pluginStrip(plugin: string, marketName: string, installs: InstalledPlugin[], id: string, handled?: string, follows = false) {
   const versions = new Set(installs.map(install => install.version)), one = versions.size === 1 ? [...versions][0] : undefined;
   const tools = installs.sort((first, second) => byToolOrder(first.tool, second.tool)).map(install => `${names[install.tool]}${!one && install.version ? ` ${install.version}` : ''}`);
   const source = installs.find(install => install.listed)?.source, listed = installs.some(install => install.listed) || !!listingOf(plugin, marketName, source);
   const page = listed ? [h('button.inline-link', { type: 'button', id, onclick: (event: Event) => { event.stopPropagation(); openPlugin({ source, plugin, marketplace: marketName }); } }, 'Its page')] : [];
-  const parts: Child[] = [`${plugin}${one ? ` ${one}` : ''}`, tools.length ? `in ${andList(tools)}` : 'installed in no tool here', ...page];
+  const parts: Child[] = [`${plugin}${one ? ` ${one}` : ''}`, tools.length ? `in ${andList(tools)}` : 'installed in no tool here', ...page,
+    ...(follows ? [h('span.plugin-strip-follows', {}, `Copies placed here follow ${plugin}’s updates.`)] : [])];
   return h('p.details-limits.details-note.details-part.plugin-strip', {}, icon('puzzle', 12, 'tone-muted'),
     h('span', {}, ...parts.flatMap((part, at) => (at ? [h('span.meta-dot', { 'aria-hidden': 'true' }, '·'), part] : [part])), listed || !handled ? '' : ` ${handled}`));
 }
@@ -161,9 +163,9 @@ type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
  * names its act, and Uninstall… where the tool has the plugin installed whole (lineUninstall, its question drawn under the line);
  * beside Put only <item> here, the whole plugin's placement as a quiet second act after its words (`alt`); while its click waits or
  * runs, what it is doing, then its result with its Undo (resultLine: pluginstate.ts LineResult). Every button waits its turn in the
- * page's list (turnFromLine).
+ * page's list (turnFromLine). `t`: the table a plugin's row is drawn in, whose details Put only keeps open (keepOpenAcross).
  */
-function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string) {
+function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t?: Table) {
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
   const readsFrom = facts.kind === 'skill' ? state.home?.skills.readsFrom ?? {} : {}, readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === facts.tool);
   const name = nameOf(row), control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}) });
@@ -179,7 +181,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string) {
   if (control.control === 'button') {
     const { act, only } = control;
     controls.push(button({ variant: 'outline', size: 'micro', label: control.label, id: elId('line', row, facts.tool), disabled: off, attrs: { title: control.title },
-      onclick: (event: MouseEvent) => { event.stopPropagation(); turnFromLine(aim(act, only)); } }));
+      onclick: (event: MouseEvent) => { event.stopPropagation(); turnFromLine(aim(act, only), only && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool) : undefined); } }));
     if (control.alt) {
       const altAct = control.alt.act ?? act;
       alt = smallAction(control.alt.label, elId('line-all', row, facts.tool), () => turnFromLine(aim(altAct)), '.details-tool-alt', off);
@@ -187,7 +189,76 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string) {
     }
   }
   const shown = controls.filter(Boolean);
-  return { text, result, question, alt, control: shown.length ? h('span.details-tool-actions', {}, shown) : null };
+  // A placement here follows its plugin: its strip says so (pluginStrip `follows`), for this plugin's lines.
+  const placed = follows(control) ? { plugin: facts.plugin, marketName: facts.marketName } : undefined;
+  return { text, result, question, alt, follows: placed, control: shown.length ? h('span.details-tool-actions', {}, shown) : null };
+}
+
+/** A Put only handoff waiting for the Library's refreshed Find answer before migrating View.comparing (keepOpenAcross). */
+interface PendingOpen {
+  view: View; from: string; to: string; key: string; pluginRowKey: string; kind: PageKind; part: PartKind;
+  name: string; tool: HarnessId; fromBtnId: string; visit: number; home: string; readId: number; openedAt: number; find: string;
+}
+let pendingOpen: PendingOpen | undefined;
+/** The table currently on screen matching `t`'s view (Library segment kinds may have changed while a click ran), or undefined if the view was left. */
+function currentTableFor(t: Table): Table | undefined {
+  if (!t.tool) return state.page === 'library' && state.libraryView === 'list' ? { ...t, kinds: segmentKinds() } : undefined;
+  return state.page === 'harnesses' && state.harness === t.tool && harnessKindShown() === t.kinds[0] ? t : undefined;
+}
+/** Completes a verified Put only handoff onto `to`, transferring focus and bringing the canonical row and its line result into view. */
+function completeHandoff(cur: Table, to: string, part: PartKind, name: string, tool: HarnessId, fromBtnId: string) {
+  cur.view.comparing = to;
+  passFocus(fromBtnId, [partId('line-undo', to, tool), partId('enable', to, tool), partId('line', to, tool), partId('line-close', to, tool), partId('open', to)]);
+  const result = resultKey({ tool, item: { kind: part, name } });
+  // Its row first, below the list's sticky headings where it can be, then its line's result, wherever the row now is.
+  requestAnimationFrame(() => {
+    const rowEl = document.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(to)}"]`), list = rowEl?.closest<HTMLElement>('.scroll');
+    if (!rowEl || !list) return;
+    const above = list.getBoundingClientRect().top + parseFloat(getComputedStyle(rowEl).scrollMarginTop) - rowEl.getBoundingClientRect().top;
+    if (above > 0) list.scrollTop -= above;
+    scrollIntoBox(document.querySelector(`[data-result="${CSS.escape(result)}"]`), 'nearest');
+  });
+}
+/** Whether a Find-deferred handoff still matches the current home read, visit, open source row and folded replacement. */
+const holdsPending = (p: PendingOpen, view: View) =>
+  p.view === view && view.comparing === p.from && view.openedAt === p.openedAt
+  && state.visit === p.visit && !!state.home && state.home.home === p.home && state.home.readId === p.readId
+  && view.find === p.find && !!pageRows(state.home, p.kind).folded.get(p.key)?.some(each => each.key === p.pluginRowKey);
+/** Resolves a Find-deferred handoff once the refreshed search answer lands (askAgain): 'moved', 'dropped' (needs redraw to close stale source), or 'none'. */
+function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
+  const p = pendingOpen;
+  if (!p) return 'none';
+  pendingOpen = undefined;
+  const cur = currentTableFor({ kinds: segmentKinds(), view: p.view });
+  if (!cur || !holdsPending(p, cur.view) || !drawnRows(cur, pinnedHere(cur)).shown.some(each => idOf(each) === p.to)) return 'dropped';
+  completeHandoff(cur, p.to, p.part, p.name, p.tool, p.fromBtnId);
+  return 'moved';
+}
+/**
+ * Put only on a plugin's row's line gives its item a row of its own in the Library, into which the plugin's row is folded once the
+ * home is read again (pluginrows.ts pageRows `folded`). Its click runs this as that home lands, before it is drawn (pluginstate.ts
+ * runLine `afterRead`): the details open on the plugin's row open on the item's row instead, only while the plugin's row is still the
+ * one opened (as it was at the press), on that visit and home, the plugin's row folded into the item's, and the item's row drawn in
+ * the current table; if Library Find still holds a stale answer carrying the old row id, it defers until the refreshed answer lands.
+ * The focus the pressed button had goes to its line's Undo (or another surviving control in the row), and its result is brought into view.
+ */
+function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
+  const from = idOf(row), key = libraryKeyOf(row), kind = kindOf(row), to = rowId(kind, key), visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
+  const fromBtnId = elId('line', row, tool), name = nameOf(row);
+  return () => {
+    const cur = currentTableFor(t), view = t.view;
+    if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return;
+    if (!pageRows(state.home, kind).folded.get(key)?.some(each => each.key === row.key)) return;
+    if (drawnRows(cur, pinnedHere(cur)).shown.some(each => idOf(each) === to)) {
+      pendingOpen = undefined;
+      completeHandoff(cur, to, row.kind, name, tool, fromBtnId);
+      return;
+    }
+    const dest = rowsIn(cur).find(each => idOf(each) === to);
+    if (searching(cur) && dest && picked(cur, dest) && (answerFor(cur)?.hits.has(from) || findAnswer.state === 'reading')) {
+      pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, fromBtnId, visit, home, readId: state.home.readId, openedAt: opened, find: view.find };
+    }
+  };
 }
 
 /**
@@ -208,8 +279,13 @@ function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, 
 function resultLine(row: ItemRow | PluginRow, tool: Tool) {
   const said = resultOn(tool as HarnessId, { kind: partOfPage[kindOf(row)], name: nameOf(row) });
   if (!said) return null;
+  const undoId = elId('line-undo', row, tool);
+  const runUndo = () => {
+    if (document.activeElement?.id === undoId) focusWhenDone([undoId, elId('line', row, tool), elId('enable', row, tool), elId('line-close', row, tool), elId('open', row)]);
+    said.undo!();
+  };
   const main = h('p.details-tool-result', { 'data-result': resultKey(said.aim), 'data-failed': String(said.failed) }, icon(said.failed ? 'triangle-alert' : 'check', 12, said.failed ? 'tone-warning' : 'tone-success'),
-    h('span.details-tool-result-text', {}, [said.words, said.next].filter(Boolean).join(' ')), said.undo ? smallAction(said.rest ? 'Undo the rest' : 'Undo', elId('line-undo', row, tool), said.undo, '', selectOff() ?? !!acting()) : null,
+    h('span.details-tool-result-text', {}, [said.words, said.next].filter(Boolean).join(' ')), said.undo ? smallAction(said.rest ? 'Undo the rest' : 'Undo', undoId, runUndo, '', selectOff() ?? !!acting()) : null,
     closeButton(() => closeLineResult(said), { id: elId('line-close', row, tool), label: 'Close this result' }));
   return said.profileLine ? h('div.details-tool-results', {}, main, profileSpan(said.profileLine, elId('profile-changed-info', row, tool))) : main;
 }
@@ -256,23 +332,24 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
   // The file shows right under the link that shows it, below the tools' lines, as in the Files view: the switches stay in view.
   const fileShown = !shown ? null : !copies?.length ? h('p.details-limits', {}, copies ? 'Its file couldn’t be read.' : 'Reading…')
     : h('div.plugin-file', { id: elId('pfile', row, 'shown') }, fileBlocks(elId('pfile', row, 'text'), 'SKILL.md', copies, holders => `SKILL.md · ${andList(holders.map(holder => names[holder.tool]))}`, { named: copies.length > 1 }));
+  // Each tool's line, worked out before the strip, which says once what any of them would place follows the plugin.
+  const lines = tools.map(tool => {
+    const at = tool as HarnessId, install = row.installs[at], copy = row.copies[at] ? install : undefined;
+    const item: PluginItemAt | undefined = copy && { kind: row.kind, name: row.name, tool: at, install: copy };
+    const reload = state.outcome && outcomeShown(state.outcome, t)
+      ? rowReload(state.outcome.reloads, row.kind, itemKey(row.name), at, `${row.plugin}@${row.marketName}`, toolWays()) : '';
+    return { tool, copy, line: pluginLine(row, lineFacts(row.kind, row.plugin, row.marketName, at, item, copy ? undefined : install), reload, t) };
+  });
   return h(`div.compare.details.details-plugin.details-grid${placement === 'row' ? '' : '.details-bare'}`, { role: 'region', 'aria-label': `Details for ${row.name}` },
     h('div.details-head', {},
       row.kind === 'mcp' && row.description ? h('dl.details-definition', {}, h('dt', {}, 'Type'), h('dd', {}, type === 'Command' ? 'Command (stdio)' : type), h('dt', {}, type === 'Command' ? 'Command' : 'URL'), h('dd.mono', {}, rest.join(' · ')))
         : row.description ? h('p.details-description.details-description-whole', {}, row.description) : null,
       excerptLine(t, row),
-      pluginStrip(row.plugin, row.marketName, Object.values(row.installs).filter(install => !!install), elId('open-whole', row), handledWhere(row))),
+      pluginStrip(row.plugin, row.marketName, Object.values(row.installs).filter(install => !!install), elId('open-whole', row), handledWhere(row), lines.some(({ line }) => !!line.follows))),
     tools.length ? h('p.details-tools-head', { 'data-info-block': true }, 'In each tool', infoMark(elId('shared', row), 'In each tool', pluginToolsCard())) : null,
-    h('div.details-tools', {}, tools.map(tool => {
-      const at = tool as HarnessId, install = row.installs[at], copy = row.copies[at] ? install : undefined;
-      const item: PluginItemAt | undefined = copy && { kind: row.kind, name: row.name, tool: at, install: copy };
-      const reload = state.outcome && outcomeShown(state.outcome, t)
-        ? rowReload(state.outcome.reloads, row.kind, itemKey(row.name), at, `${row.plugin}@${row.marketName}`, toolWays()) : '';
-      const line = pluginLine(row, lineFacts(row.kind, row.plugin, row.marketName, at, item, copy ? undefined : install), reload);
-      return h('div.details-tool', {}, h('div.details-tool-head', {},
-        h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
-        toolSays(h('span.details-tool-line', {}, line.text || null), line.alt, line.result ? null : usageLine(t, row, tool, !copy)), line.control), line.result, line.question);
-    })),
+    h('div.details-tools', {}, lines.map(({ tool, copy, line }) => h('div.details-tool', {}, h('div.details-tool-head', {},
+      h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
+      toolSays(h('span.details-tool-line', {}, line.text || null), line.alt, line.result ? null : usageLine(t, row, tool, !copy)), line.control), line.result, line.question))),
     row.kind !== 'skill' ? null : h('div.details-file', {}, h('div.details-actions', {}, smallAction(shown ? 'Hide its SKILL.md' : 'Show its SKILL.md', elId('pfile', row), () => toggleFile(row))), fileShown));
 }
 
@@ -280,7 +357,9 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
 function pluginRowEl(t: Table, row: PluginRow) {
   const id = idOf(row), open = t.view.comparing === id, fileOpen = t.view.openFile?.id === id && !t.view.openFile.occurrenceId, tools = toolsFor(t, kindOf(row)), shown = markTools(t, tools);
   const mark = (tool: Tool) => {
-    const look: MarkLook = !row.copies[tool as HarnessId] ? 'none' : offIn(row, tool as HarnessId) ? 'off' : 'on';
+    const key = pluginMarkKey(row, tool as HarnessId);
+    if (!drawsMark(t, key)) return h('span.tool-mark.mark-blank', { 'aria-hidden': 'true' });
+    const look: MarkLook = key === 'none' ? 'none' : key === 'plugin-off' ? 'off' : 'on';
     const drawn = toolMark(look, tool);
     drawn.id = elId('cell', row, tool);
     drawn.title = cellWords(row, tool as HarnessId);
@@ -298,7 +377,7 @@ function pluginRowEl(t: Table, row: PluginRow) {
       h('div.ov-marks', { role: 'cell' }, h('span.tool-marks', { role: 'img', 'aria-label': shown.map(tool => cellWords(row, tool as HarnessId)).join('. ') }, inColumns(t, shown, mark))),
       h('div.ov-open', { role: 'cell' }, openButton(t, row))),
     open && underRow(t, id) ? openedPart(t, row, 'row') : null,
-    fileOpen && !open ? filePanel(t, row, t.view.openFile!) : null,
+    fileOpen && !open ? filePanel(t, row, t.view.openFile!, false, undefined, true) : null,
   ];
 }
 
@@ -1122,6 +1201,7 @@ function pluginDock(t: Table, row: PluginRow) {
  * them, and so does `id`'s own file, which would otherwise be drawn in its details' place.
  */
 function markOpen(view: View, id: string | undefined) {
+  if (pendingOpen?.view === view) pendingOpen = undefined;
   if (view.openFile && (view.openFile.id === id || fileInDetails(view, view.comparing))) view.openFile = undefined;
   Object.assign(view, { comparing: id, openedOn: state.visit, openedAt: state.said.seq });
 }
@@ -1192,11 +1272,19 @@ function rowPlugins(skill: ItemRow) {
  * the name wraps out of sight, and only then does the name shorten (style.css .ov-name-fit). Its full text is always in the tooltip. Nothing in it is a control: the row's switch and chevron
  * are its only ones, so Copies differ is said here, not clicked.
  */
+/** A tool-tab row pinned under another heading after a read moved it (sectionOf !== heading): committed state only, never optimistic wantedOn. */
+function movedTag(t: Table, skill: ItemRow, heading: Role) {
+  if (!t.tool) return null;
+  const live = sectionOf(t, skill);
+  if (live === heading) return null;
+  const text = live === 'on' ? 'Now on' : live === 'off' || live === 'away' ? 'Now off' : '';
+  return text ? h(`span.row-tag.row-now${live === 'on' ? '.row-now-on' : '.row-now-off'}`, {}, text) : null;
+}
 function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
   const name = skill.name ?? skill.key, open = t.view.comparing === idOf(skill) && !fileInDetails(t.view, idOf(skill));
   return h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell', title: skill.description ? `${name}: ${skill.description}` : name },
     h('span.ov-name-main', {}, kindMark(t, skill.kind),
-      h('span.ov-name-text', {}, name), fileButton(t, skill), kindWord(t, skill.kind, name),
+      h('span.ov-name-text', {}, name), fileButton(t, skill), kindWord(t, skill.kind, name), movedTag(t, skill, heading),
       attention ? h('span.row-tag.row-tag-differs', { id: elId('decide', skill) }, 'copies differ') : null),
     libraryTag(t, skill, heading),
     sourceTag(skill),
@@ -2014,7 +2102,9 @@ function tableOf(name: keyof typeof views, kinds: PageKind[], harness?: Tool, fi
   const { shown, plugins } = drawnRows(t, pins), drawn = [...shown, ...plugins];
   const holds = (id: string) => drawn.some(row => idOf(row) === id);
   if (view.comparing && view.openedOn !== state.visit && rowsIn(t).some(skill => idOf(skill) === view.comparing && isDiffering(skill))) view.comparing = undefined;
-  if (view.comparing && !holds(view.comparing)) view.comparing = undefined;
+  const deferOpen = !!pendingOpen && holdsPending(pendingOpen, view) && searching(t);
+  if (!deferOpen && pendingOpen?.view === view) pendingOpen = undefined;
+  if (view.comparing && !deferOpen && !holds(view.comparing)) view.comparing = undefined;
   if (view.confirmDelete && !holds(view.confirmDelete)) view.confirmDelete = undefined;
   const walkAt = walkingAt();
   const walkIdNow = walkAt && t.kinds.includes(walkAt.kind) ? rowId(walkAt.kind, walkAt.key) : undefined;
@@ -2119,7 +2209,9 @@ function askAgain() {
   const text = views.library.find;
   if (!text.trim()) return;
   void askFind(text).then(came => {
-    if (came !== 'new' || state.page !== 'library') return;
+    const settled = settlePendingOpen();
+    if (settled === 'none' && (came !== 'new' || state.page !== 'library')) return;
+    if (state.page !== 'library') return;
     const was = document.activeElement?.id;
     rerender();
     const active = document.activeElement;
@@ -2135,7 +2227,7 @@ export function findInHome(home: string) {
   askAgain();
 }
 /** Find given new text (typed, Escape, Clear Find, a link that lets it go, a view started afresh): an armed Delete disarms, the group's first rows only are drawn, and on the Library the rows held are let go. */
-const newFind = (view: View, text: string) => { Object.assign(view, { find: text, confirmDelete: undefined, revealed: MORE }); if (view === views.library) unpin(); };
+const newFind = (view: View, text: string) => { if (pendingOpen?.view === view) pendingOpen = undefined; Object.assign(view, { find: text, confirmDelete: undefined, revealed: MORE }); if (view === views.library) unpin(); };
 /**
  * Find typed, or emptied (Escape in it, Clear Find under "Nothing matches"): the new list shows from its top (listFromTop) as it is
  * drawn. A tool's tab is drawn at once; the Library's list once main has answered (askFind), at once with Find empty. Until
@@ -2232,7 +2324,7 @@ function catalogRow(t: Table, target: CatalogTarget) {
         h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), h('span.row-part-text', {}, item.marketName)),
         about(hit.excerpt, item.description)),
       h('div.ov-catalog-action', { role: 'cell' }, install)),
-    fileOpen ? filePanel(t, target, t.view.openFile!) : null,
+    fileOpen ? filePanel(t, target, t.view.openFile!, false, undefined, true) : null,
   ];
 }
 /** What main last said of the plugin text (plugintext.ts view): the reading's words on the group's heading (coverageWords), and whether an empty Library offers Find (pluginsListed). Asked once, then followed. */
@@ -2902,6 +2994,13 @@ function toolMark(look: MarkLook, tool: Tool | undefined, glyph?: IconName, size
   return h(`span.tool-mark.mark-${look}`, { 'aria-hidden': 'true' }, glyph ? icon(glyph, size, look === 'differs' || look === 'waits' ? 'tone-warning' : look === 'held' ? 'tone-faint' : '') : tool ? brandMark(tool, size) : icon('blocks', size, 'sample-mark'));
 }
 
+/** Semantic keys that only repeat a tool tab's routine on/off/absent state (already said by its scope and switch). */
+const TAB_ROUTINE_KEYS = new Set<keyof typeof keyWords>(['on', 'none', 'off-in-ck', 'plugin-off']);
+/** Whether a mark with semantic `key` is drawn visually on table `t` (always on Library; exceptions only on a single-tool tab). */
+const drawsMark = (t: Table, key: keyof typeof keyWords) => !t.tool || !TAB_ROUTINE_KEYS.has(key);
+/** A plugin row's mark key for one tool, shared between pluginRowEl and markLegend. */
+const pluginMarkKey = (row: PluginRow, tool: HarnessId): keyof typeof keyWords => (!row.copies[tool] ? 'none' : offIn(row, tool) ? 'plugin-off' : 'on');
+
 /** Which tools' marks a row or key draws: on a tool's tab, only that tool; elsewhere, every tool the kind uses. */
 const markTools = (t: Table, holds: Tool[]) => (t.tool ? holds.filter(tool => tool === t.tool) : holds);
 
@@ -2910,7 +3009,8 @@ function rowMarks(t: Table, skill: ItemRow, size = 14, table = true) {
   const shown = markTools(t, toolsFor(t, skill.kind)), marks = shown.map(tool => ({ tool, ...markOf(skill, tool) }));
   return h('span.tool-marks', table ? { role: 'img', 'aria-label': marks.map(mark => mark.words).join('. ') } : { 'aria-hidden': 'true' },
     inColumns(t, shown, tool => {
-      const { look, words, glyph, state } = marks.find(each => each.tool === tool)!;
+      const { look, words, glyph, state, key } = marks.find(each => each.tool === tool)!;
+      if (!drawsMark(t, key)) return h('span.tool-mark.mark-blank', { 'aria-hidden': 'true' });
       const mark = toolMark(look, tool, glyph, size);
       if (table) mark.id = elId('cell', skill, tool);
       Object.assign(mark.dataset, { tool, state, look });
@@ -2926,9 +3026,15 @@ const inColumns = (t: Table, holds: Tool[], draw: (tool: Tool) => HTMLElement) =
 function markLegend(t: Table, list: ItemRow[], plugins: PluginRow[]) {
   if (!columns(t).length) return null;
   const seen = new Map<keyof typeof keyWords, { look: MarkLook; glyph?: IconName }>();
-  for (const skill of list) for (const each of markTools(t, toolsFor(t, skill.kind))) { const { look, glyph, key } = markOf(skill, each); seen.set(key, { look, glyph }); }
+  for (const skill of list) for (const each of markTools(t, toolsFor(t, skill.kind))) {
+    const { look, glyph, key } = markOf(skill, each);
+    if (drawsMark(t, key)) seen.set(key, { look, glyph });
+  }
   // A plugin's own rows: on there, or off there (no copy kept: a plugin's item has none of its own).
-  for (const row of plugins) for (const each of markTools(t, toolsFor(t, kindOf(row)))) if (row.copies[each as HarnessId]) seen.set(offIn(row, each as HarnessId) ? 'plugin-off' : 'on', { look: offIn(row, each as HarnessId) ? 'off' : 'on' });
+  for (const row of plugins) for (const each of markTools(t, toolsFor(t, kindOf(row)))) {
+    const key = pluginMarkKey(row, each as HarnessId);
+    if (row.copies[each as HarnessId] && drawsMark(t, key)) seen.set(key, { look: key === 'plugin-off' ? 'off' : 'on' });
+  }
   const entries = (Object.keys(keyWords) as (keyof typeof keyWords)[]).filter(key => seen.has(key)).map(key => ({ key, ...seen.get(key)! }));
   const shown = [...groupBy(entries, item => `${item.look}:${item.glyph ?? ''}`).values()].map(group => ({ ...group[0]!, label: group.map(item => keyWords[item.key]).join(' / ') }));
   const keyed = h('div.legend', { 'aria-label': 'Key' }, shown.map(item => h('span.legend-item', {}, toolMark(item.look, t.tool, item.glyph), item.label)));
@@ -2950,7 +3056,7 @@ function row(t: Table, skill: ItemRow, heading: Role) {
       h('div.ov-marks', { role: 'cell' }, rowMarks(t, skill)),
       h('div.ov-open', { role: 'cell' }, openButton(t, skill))),
     open && underRow(t, id) ? openedPart(t, skill, 'row') : null,
-    fileOpen && !open ? filePanel(t, skill, t.view.openFile!) : null,
+    fileOpen && !open ? filePanel(t, skill, t.view.openFile!, false, undefined, true) : null,
   ];
 }
 
@@ -3164,8 +3270,10 @@ function unusedBand(t: Table, shown: ItemRow[]) {
   const clicks = theseOff(off), turn = off.length ? button({ variant: 'outline', size: 'micro', label: `Turn ${off.length} off everywhere`, id: 'turn-unused-off',
     // The home's gate: a kind whose own record stops its writes is skipped and named by the click (app.ts applyByKind), and not forecast.
     disabled: writeOff(homeStops()) || state.usage.state === 'reading', onclick: () => turnTheseOff(clicks) }) : null;
+  const skipped = shown.length - off.length;
+  const scope = turn && skipped > 0 ? h('span.usage-scope', { id: 'unused-scope' }, `${off.length} in this action · ${skipped === 1 ? '1 from a plugin' : `${skipped} from plugins`}`) : null;
   const ends = turn && endsMark(endsOf(clicks.filter(click => !kindStops(click.kind))), 'If off', 'unused-profile');
-  return shell(lead, ends ? h('span.band-act', {}, turn, ends) : turn, toggleCounted, open ? h('div.usage-more', { id: 'unused-counted' }, more.map(line => h('p', {}, line))) : null);
+  return shell(lead, scope || ends ? h('span.band-act.usage-act', {}, scope, turn, ends) : turn, toggleCounted, open ? h('div.usage-more', { id: 'unused-counted' }, more.map(line => h('p', {}, line))) : null);
 }
 
 /** The rows Turn these off takes of those the chip shows: all but a plugin's items and items linked to a plugin, each left to its own row (usagerow.ts leftToItsRow). */
@@ -3431,9 +3539,9 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
 }
 
 let jumpFlashTimer: ReturnType<typeof setTimeout> | undefined;
-/** Small jump to every drawn section on a long tool tab: plain links, names only, nothing stored. */
+/** Small jump to every drawn section on a long list (Library or tool tab, never Library Find): plain links, names only, nothing stored. */
 function sectionJump(t: Table, sections: (HTMLElement | null | false | undefined)[]) {
-  if (!t.tool) return null;
+  if (searching(t)) return null;
   const heads = sections.map(group => group && group.querySelector<HTMLElement>('.ov-section')).filter((head): head is HTMLElement => !!head);
   if (heads.length < 2) return null;
   return h('nav.section-jump', { 'aria-label': 'Jump to section', hidden: true }, h('span.section-jump-lead', {}, 'Jump to:'),
@@ -3510,7 +3618,7 @@ function rowPluginFacts(skill: ItemRow, tool: Tool) {
  * switch for that harness and what its kind adds there (libraryHarnessSwitch), or nothing where the tool has it through a plugin
  * whose copy isn't read.
  */
-function detailToolLine(t: Table, skill: ItemRow, tool: Tool): { text?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null; question?: HTMLElement | null; alt?: HTMLElement | null; absentPlugin?: boolean } {
+function detailToolLine(t: Table, skill: ItemRow, tool: Tool): { text?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null; question?: HTMLElement | null; alt?: HTMLElement | null; absentPlugin?: boolean; follows?: { plugin: string; marketName: string } } {
   const plugged = rowPluginFacts(skill, tool), through = plugged?.through;
   const reload = state.outcome && outcomeShown(state.outcome, useTableShown())
     ? rowReload(state.outcome.reloads, toItemKind(skill.kind), through ? itemKey(through.name) : skill.key, tool as HarnessId, through ? `${through.install.plugin}@${through.install.marketName}` : undefined, toolWays()) : '';
@@ -3670,8 +3778,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
       part.text,
       part.card ? infoMark(elId('line-info', skill, tool), part.text, part.card) : null,
     ]));
-  const toolRow = (tool: Tool) => {
-    const line = detailToolLine(t, skill, tool);
+  const toolRow = (tool: Tool, line: ReturnType<typeof detailToolLine>) => {
     return h('div.details-tool', {},
       h('div.details-tool-head', {},
         h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
@@ -3691,6 +3798,9 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
   const status = inFiles ? '' : switchStatus(t, skill);
   // The Files view keeps where each copy is in its own column (filesLayout).
   const folds = [libraryVersions(t, lib, skill), inFiles ? null : wherePaths(t, skill)].filter(Boolean);
+  // Each tool's line, worked out before the strips: each plugin's says once what its lines would place follows it (pluginStrip).
+  const lines = tools.map(tool => [tool, detailToolLine(t, skill, tool)] as const);
+  const followsIn = (plugin: string, marketName: string) => lines.some(([, line]) => line.follows?.plugin === plugin && line.follows.marketName === marketName);
   return box(
     h('div.details-head', {},
       // The Files view's pane says it under the skill's name; an On row's tool lines already say where it is.
@@ -3698,13 +3808,13 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
       // Its description whole: the closed row cuts it.
       skill.description ? h('p.details-description.details-description-whole', {}, skill.description) : null,
       excerptLine(t, skill),
-      rowPlugins(skill).map(({ plugin, marketName, installs }) => pluginStrip(plugin, marketName, installs, elId('strip', skill, plugin)))),
+      rowPlugins(skill).map(({ plugin, marketName, installs }) => pluginStrip(plugin, marketName, installs, elId('strip', skill, plugin), undefined, followsIn(plugin, marketName)))),
     // What every tool shares of it, and what stays each harness's own, said where it is true: an item in Central Knot, or a
     // found one that can be taken in (a plugin-linked item also states its following/detaching rule here).
     (tools.length > 1 || !!pluginOf(skill.fromSource?.link ?? '')) && (inLibrary(itemOf(skill)) || canAdd(skill))
       ? h('p.details-tools-head', { 'data-info-block': true }, 'In each tool', infoMark(elId('shared', skill), 'In each tool',
         pluginOf(skill.fromSource?.link ?? '') ? pluginToolsCard(lib.words.shared) : lib.words.shared)) : null,
-    h('div.details-tools', {}, tools.map(tool => toolRow(tool)), usageElsewhere(t, skill)),
+    h('div.details-tools', {}, lines.map(([tool, line]) => toolRow(tool, line)), usageElsewhere(t, skill)),
     folds.length ? h('div.details-folds', {}, folds) : null,
     skill.fromSource ? fromSourceLine(skill, skill.fromSource) : null,
     files || ends || remove ? h('div.details-actions.details-danger', {}, files, ends, remove) : null);
@@ -3791,15 +3901,21 @@ function settleDescriptions(): void {
 }
 afterLayout(settleDescriptions);
 
-/** Shows a tool tab's section jump only when its collapsed rows overflow the list height (subtracting opened details and inline file panels, both .details). */
+/** Shows a table's section jump only when its collapsed rows overflow the list height (excluding opened details, inline file panels, their margins and expanded-row wrapping height). */
 function settleSectionJump(): void {
-  const jump = document.querySelector<HTMLElement>('.harness-page .section-jump');
+  const jump = document.querySelector<HTMLElement>('.ov-page .section-jump');
   const scroller = jump?.parentElement?.querySelector<HTMLElement>(':scope > .scroll.matrix');
   const table = scroller?.querySelector<HTMLElement>('.ov');
   if (!jump || !scroller || !table || !scroller.clientHeight) return;
   jump.hidden = true;
-  const open = [...table.querySelectorAll<HTMLElement>(':scope > [role="rowgroup"] > .details')].reduce((sum, panel) => sum + panel.offsetHeight, 0);
-  jump.hidden = table.offsetHeight - open <= scroller.clientHeight + 1;
+  const closedRow = table.querySelector<HTMLElement>(':scope > [role="rowgroup"] > .ov-row:not(.open)')?.offsetHeight ?? 40;
+  const open = [...table.querySelectorAll<HTMLElement>(':scope > [role="rowgroup"] > .details')].reduce((sum, panel) => {
+    const s = getComputedStyle(panel);
+    return sum + panel.offsetHeight + (parseFloat(s.marginTop) || 0) + (parseFloat(s.marginBottom) || 0);
+  }, 0);
+  const grown = [...table.querySelectorAll<HTMLElement>(':scope > [role="rowgroup"] > .ov-row.open')].reduce((sum, r) => sum + Math.max(0, r.offsetHeight - closedRow), 0);
+  jump.hidden = table.offsetHeight - open - grown <= scroller.clientHeight + 1;
+  if (!jump.hidden) settleFileBox();
 }
 afterLayout(settleSectionJump);
 

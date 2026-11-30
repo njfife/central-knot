@@ -220,28 +220,38 @@ export const setPlaceDrawn = (place: () => string) => { placeDrawn = place; };
  * focus is still on the body before and after that draw. A disabled control takes no focus, so without this the focus would
  * stay on the body.
  */
-let waitingFocus: { id: string; place: string } | undefined;
+let waitingFocus: { ids: readonly string[]; place: string } | undefined;
 /** Whether nothing has the focus. */
 const focusOnBody = () => !document.activeElement || document.activeElement === document.body;
-/** Focuses the control; one drawn disabled is kept as waitingFocus. */
-const giveFocus = (control: HTMLElement | null, preventScroll: boolean) => {
+/** Focuses the control; one drawn disabled is kept as waitingFocus (with its fallback ids, if any). */
+const giveFocus = (control: HTMLElement | null, preventScroll: boolean, ids?: readonly string[]) => {
   control?.focus({ preventScroll });
   const disabled = control && document.activeElement !== control && (control as HTMLButtonElement).disabled;
-  waitingFocus = disabled ? { id: control.id, place: placeDrawn() } : undefined;
+  waitingFocus = disabled ? { ids: ids ?? [control.id], place: placeDrawn() } : undefined;
 };
+/**
+ * A control replaced, while its click ran, by another under a new id (matrix.ts keepOpenAcross: a plugin's row's Put only, whose line
+ * is now the Library row's): the focus it had, or was waiting to get back (waitingFocus), goes to the first drawn enabled id in `to`.
+ * A focus the person moved elsewhere meanwhile stays where it is.
+ */
+export function passFocus(from: string, to: string | readonly string[]) {
+  const had = document.activeElement?.id === from, waited = focusOnBody() && !!waitingFocus?.ids.includes(from);
+  if (had) (document.activeElement as HTMLElement).blur();
+  if (had || waited) waitingFocus = { ids: typeof to === 'string' ? [to] : to, place: placeDrawn() };
+}
 /** Draws, then puts focus back on the control that had it (or waitingFocus), found by id and without scrolling to it: a control drawn again is a new element. */
 export const keepingFocus = (draw: () => void) => {
   const active = document.activeElement;
   const wait = waitingFocus;
   const samePlace = wait?.place === placeDrawn();
-  const waited = focusOnBody() && samePlace ? wait!.id : undefined;
-  const focused = active?.id || waited;
+  const waited = focusOnBody() && samePlace ? wait!.ids : undefined;
+  const focused = active?.id ? [active.id] : waited;
   waitingFocus = undefined;
   draw();
-  if (!focused || document.activeElement?.id === focused) return;
+  if (!focused?.length || (document.activeElement?.id && focused.includes(document.activeElement.id))) return;
   // A waiting focus never takes over from a control the draw itself focused.
   if (focused === waited && !focusOnBody()) return;
-  giveFocus(document.getElementById(focused), true);
+  giveFocus(focused.map(id => document.getElementById(id)).find(Boolean) ?? null, true, focused);
 };
 /** Re-renders (renderer.ts render, which keeps the focus where it was). */
 export const rerender = () => render();
@@ -402,9 +412,9 @@ export function setHome(view: HomeView | null | undefined, { reload = true, say,
 }
 
 /** Where focus goes when the running work ends, when its result replaced the control that started it (a review opening, Add's switch, the row an Undo undid). */
-let focusAfterBusy: string | undefined;
-/** Sets focusAfterBusy from another page's action (the Plugins page's Undo). */
-export const focusWhenDone = (id: string) => { focusAfterBusy = id; };
+let focusAfterBusy: string | readonly string[] | undefined;
+/** Sets focusAfterBusy from another page's action (the Plugins page's Undo, or a line's Undo returning focus to its row). */
+export const focusWhenDone = (id: string | readonly string[]) => { focusAfterBusy = id; };
 
 /**
  * Why the page is acting, while it is: work under busy (its line), or clicks in the page's list (clicklist.ts). Meanwhile no
@@ -464,7 +474,8 @@ export async function busy(message: string, work: (page: Page) => Promise<void>)
   rerender();
   // Back on the control that had it without scrolling to it; a control the work put in its place is scrolled to.
   const movedEl = moved ? (moved.id ? document.getElementById(moved.id) : (moved as HTMLElement).isConnected ? moved as HTMLElement : null) : null;
-  const next = movedEl ?? [focusAfterBusy, focused].map(id => (id ? document.getElementById(id) : null)).find(Boolean);
+  const afterIds = typeof focusAfterBusy === 'string' ? [focusAfterBusy] : focusAfterBusy ?? [];
+  const next = movedEl ?? [...afterIds, focused].map(id => (id ? document.getElementById(id) : null)).find(Boolean);
   if (next) giveFocus(next, next === movedEl || next.id === focused);
   focusAfterBusy = undefined;
   // Any change may change what differs from the git repo.

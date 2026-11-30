@@ -23,6 +23,7 @@ import { pluginsPage, pluginsResult } from './pluginspage.ts';
 import { pluginsResultPlace } from './pluginstate.ts';
 import { afterPluginPageDrawn } from './pluginpage.ts';
 import { backFromFiles, headerNotices, listResult, noticeKindsShown, resultInHeader, unseenNotices, unshownReloadRows } from './matrix.ts';
+import { settleFileBox } from './filepanel.ts';
 import { historyPage } from './historypage.ts';
 import { mcpSigninPage } from './mcpsigninpage.ts';
 import { neededInHome } from './mcpsignin.ts';
@@ -323,11 +324,31 @@ function fitReloadChips(header: HTMLElement): boolean {
   }
   return any;
 }
+/** Anchors #notices-card directly below #notices, clamped within #header's content width and above #status, then re-sizes any open notice file box. */
+function placeNoticesCard(): void {
+  const card = document.getElementById('notices-card'), btn = document.getElementById('notices'), header = document.getElementById('header');
+  if (!card || !btn || !header) return;
+  const box = btn.getBoundingClientRect(), pane = header.getBoundingClientRect();
+  if (!box.width || !pane.width) return;
+  const status = document.getElementById('status')?.getBoundingClientRect();
+  const floor = status && status.height > 0 && status.top > 0 ? Math.min(window.innerHeight, status.top) : window.innerHeight;
+  const cardTop = Math.round(box.bottom) + 4;
+  const width = card.getBoundingClientRect().width;
+  const left = Math.max(pane.left + 8, Math.min(box.right - width, pane.right - 8 - width));
+  Object.assign(card.style, {
+    top: `${cardTop - Math.round(pane.top)}px`,
+    left: `${Math.round(left - pane.left)}px`,
+    right: 'auto',
+    maxHeight: `${Math.max(160, Math.floor(floor - cardTop - 8))}px`,
+  });
+  settleFileBox();
+}
 afterLayout(() => {
   const header = region('header'), more = header.querySelector<HTMLElement>('[data-when-cut]');
   const textCut = more ? (more.hidden = true, [...header.querySelectorAll('.problem-text, .problem-text > *, .band-done > .band-text, .toolbar-result-text, .band-profile-name')].some(cut)) : false;
   if (more) more.hidden = !textCut;
   if (!fitReloadChips(header) && more && !textCut && more.hasAttribute('data-has-advice')) { more.hidden = false; fitReloadChips(header); }
+  placeNoticesCard();
 });
 
 /** The whole window drawn again, the focus kept on the control that had it (app.ts keepingFocus). */

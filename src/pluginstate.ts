@@ -1203,8 +1203,11 @@ export interface LineAim {
   page: Page;
   fromProfile?: boolean;
 }
-/** A line's click in the page's list (clicklist.ts), a run of its own: its line says it waits and runs (lineBusy). */
-interface LineClick extends Turn { aim: LineAim }
+/**
+ * A line's click in the page's list (clicklist.ts), a run of its own: its line says it waits and runs (lineBusy). `afterRead`: what
+ * the row it was pressed on does once the home is read again after it, before that home is drawn (matrix.ts keepOpenAcross).
+ */
+interface LineClick extends Turn { aim: LineAim; afterRead?: () => void }
 const isLineClick = (turn: Turn): turn is LineClick => 'aim' in turn;
 const LINE_WORDS: Record<LineAim['act'], { waiting: string; running: string; done: string; not: string }> = {
   install: { waiting: 'Waiting to install', running: 'Installing', done: 'Installed', not: 'Not installed in' },
@@ -1275,8 +1278,8 @@ export function lineBusy(plugin: string, marketName: string, tool: HarnessId): s
  * A line's click (pluginline.ts: Install the plugin, Put its items here, Turn the plugin on or off; from Profiles, its Turn the plugin on):
  * it joins the page's list as a run of its own, run in its turn by main as the plugin's box on its page is (marketplaces.ts turn).
  */
-export function turnFromLine(aim: LineAim): void {
-  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, work: () => runLine(click) };
+export function turnFromLine(aim: LineAim, afterRead?: () => void): void {
+  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, afterRead, work: () => runLine(click) };
   join(click);
   rerender();
 }
@@ -1306,6 +1309,7 @@ async function runLine(click: LineClick): Promise<void> {
     setHome(home);
     if (view) viewFor = app.home?.readId;
     showView(view);
+    click.afterRead?.();
   } catch { read = false; }
   const where = toolNames[aim.tool], words = LINE_WORDS[aim.act], ran = mine.length > 0 || !!result.stopped;
   const already = aim.act !== 'uninstall' && (!ran || (!problem && aim.act === 'keep-out' && !mine.some(step => step.report.changed)));

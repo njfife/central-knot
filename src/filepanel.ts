@@ -325,9 +325,10 @@ export function namesMarked(parts: readonly SentencePart[], markAt: (index: numb
  * differ (suppressed when pinned to one card's tool), close mark, fileBlocks
  * body and path footer (a server's entry: its settings file), the item's name first where the place asks (FilePlace named) or when pinned.
  * Under its closed row alone; `back` is the "‹ Back to details" over it in its open row's details' place, under the row or in
- * the dock (openedPart). `bare`: no band of its own (the dock's, the Overview's, a copy question's).
+ * the dock (openedPart). `bare`: no band of its own (the dock's, the Overview's, a copy question's). `showName`: show the item's
+ * name beside its files in a standalone row panel's head (without changing `t.named` version/footer rules).
  */
-export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare = false, back?: HTMLElement) {
+export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare = false, back?: HTMLElement, showName = false) {
   const id = fileTargetId(target), name = fileTargetName(target);
   const offered = storedOf(t, target), stored = !!offered && !open.copy && !open.pinned;
   const copies = fileCopies(t, target);
@@ -381,16 +382,20 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const lookLabel = isLook(target) && (target.of === 'mcp' || (target.of === 'agent' && tabs.length < 2));
   const label = open.file ? h(`span.file-open-name${stored || isPluginPart(target) || (isLook(target) && target.of === 'mcp') ? '.file-open-definition' : ''}`, {}, open.file) : null;
   const where = open.loaded?.holder ? h('span.file-open-where', {}, `In ${open.loaded.holder}`) : null;
-  const lead = isServerRow(target) ? (open.pinned ? (where ? h('span.file-open-lead', {}, where) : null)
-    : h('span.file-open-lead', {}, where, where && !chooser ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, chooser ? null : label)) : null;
+  const lead = isServerRow(target) ? (open.pinned || chooser ? (where ? h('span.file-open-lead', {}, where) : null)
+    : where || label ? h('span.file-open-lead', {}, where, where ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, label) : null) : null;
   // On a table with a chooser, an empty span holds column 1 of .file-open-head's two-column grid so the controls stay right.
   const shows = isAgentRow(target) || keptDefinition(target) || leftOutDefinition(target) || lookLabel || (isRepo(target) && tabs.length < 2) ? label
-    : isPluginPart(target) ? (chooser ? (t.named ? null : h('span', {})) : label)
+    : isPluginPart(target) ? (chooser ? null : label)
     : isServerRow(target) ? lead
     : h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${name}` }, tabs.map(tab));
+  const headLead = t.named || open.pinned
+    ? h('span.file-open-named', {}, h('strong.file-open-item', {}, name),
+      ...words.now.map((part, index) => h('span.file-open-now', {}, index || !words.glyph ? null : icon(words.glyph, 12), part)), words.file ? shows : null)
+    : showName ? h('span.file-open-named', {}, h('strong.file-open-item', {}, name), shows)
+    : shows ?? h('span', {});
   return h(`div.details.details-file-only${bare ? '.details-bare' : ''}`, { role: 'region', 'aria-label': `File for ${name}` }, back ?? null, h('div.file-open-box', {},
-    h('div.file-open-head', {}, t.named || open.pinned ? h('span.file-open-named', {}, h('strong.file-open-item', {}, name),
-      ...words.now.map((part, index) => h('span.file-open-now', {}, index || !words.glyph ? null : icon(words.glyph, 12), part)), words.file ? shows : null) : shows,
+    h('div.file-open-head', {}, headLead,
       h('span.file-open-controls', {}, chooser, close)),
     // A table panel keeps its foot's room while its read is out (Reading…), then drops it if the read leaves nothing to say.
     ...body, foot.length || (!t.named && open.loaded === undefined) ? h('div.file-open-foot', {}, ...foot) : null));
