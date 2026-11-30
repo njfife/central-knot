@@ -10,9 +10,9 @@ import { installDom, textOf, type FakeNode } from './domstub.ts';
 installDom({});
 
 await import('../src/settingspage.ts');
-const { drawPage, state: app, unpin } = await import('../src/app.ts');
+const { drawPage, setRenderer, state: app, unpin } = await import('../src/app.ts');
 const { pin, rowId } = await import('../src/itemrow.ts');
-const { libraryTable, openKind } = await import('../src/matrix.ts');
+const { itemsTable, libraryTable, openKind } = await import('../src/matrix.ts');
 
 const OLD_AT = '2026-09-01T00:00:00.000Z';
 
@@ -247,4 +247,173 @@ test('Off card names left-out tools and unreadBand folds plural plugin reasons i
   assert.equal(bandText(sameToolTree), 'What the plugin p1 brings in Claude Code isn’t listed');
   assert.equal(cardText(sameToolTree, 'unread-plugins-info'),
     'Claude Code lists p1, but its files are not where Claude Code records them.\nClaude Code lists p1, but its files are not where Claude Code records them.');
+});
+
+test('Tool tab headings show inline pinned counts and unique Put in order actions that regroup rows without false notes for filtered-in-place rows', t => {
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+  const claudeOn = (key: string) => makeFact(key, { copies: { 'claude-cli': makeCopy(key), 'codex-cli': makeCopy(key) }, on: true });
+  const onlyCodex = (key: string) => makeFact(key, { copies: { 'codex-cli': makeCopy(key) }, on: true, except: ['claude-cli'] });
+  const offRow = (key: string) => makeFact(key, { on: false });
+
+  t.after(() => { setRenderer(() => {}); unpin(); });
+  let latestTree: FakeNode | undefined;
+  const drawTab = () => {
+    const tree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    latestTree = tree;
+    return tree;
+  };
+  setRenderer(() => { drawPage(() => drawTab()); });
+
+  // Start with bench-runner turned On in Claude Code (pinned under Off), review kept out of Claude Code (pinned under On -> away),
+  // and away-skill turned On in Claude Code (pinned under away).
+  app.home = makeHome({
+    homePath: '/tool-tab-pinned-headings',
+    tools,
+    skills: [
+      claudeOn('steady-on'),
+      onlyCodex('review'),
+      claudeOn('away-turned-on'),
+      claudeOn('bench-runner'),
+      offRow('draft-rfc'),
+    ],
+    library: {
+      'steady-on': makeItem('steady-on', true),
+      review: { ...makeItem('review', true), except: ['claude-cli'] },
+      'away-turned-on': makeItem('away-turned-on', true),
+      'bench-runner': makeItem('bench-runner', true),
+      'draft-rfc': makeItem('draft-rfc', false),
+    },
+  });
+  drawPage(() => drawTab());
+  pin(app.pinned, rowId('skills', 'bench-runner'), 'off');
+  pin(app.pinned, rowId('skills', 'review'), 'on');
+  pin(app.pinned, rowId('skills', 'away-turned-on'), 'away');
+
+  const tree = drawTab();
+  const headingOf = (root: FakeNode, role: string) => findAll(root, el => el.attrs?.['data-section'] === role)[0]!;
+  const afterTexts = (head: FakeNode) => findAll(head, el => el.className.includes('ov-section-after')).map(el => textOf(el));
+
+  assert.deepEqual(afterTexts(headingOf(tree, 'off')), ['·1 turned on', '·Put in order']);
+  assert.deepEqual(afterTexts(headingOf(tree, 'on')), ['·1 turned off', '·Put in order']);
+  assert.deepEqual(afterTexts(headingOf(tree, 'away')), ['·1 turned on', '·Put in order']);
+
+  // Each inline Put in order button has a unique DOM ID across headings.
+  const putButtons = findAll(tree, el => (el.attrs?.id ?? '').startsWith('put-in-order-'));
+  assert.deepEqual(putButtons.map(b => b.attrs.id).sort(), ['put-in-order-away', 'put-in-order-off', 'put-in-order-on']);
+
+  // Clicking Put in order on Off regroups every pinned row cleanly and clears the notes.
+  const offPut = putButtons.find(b => b.attrs.id === 'put-in-order-off')!;
+  offPut.click();
+  assert.ok(latestTree, 'Put in order triggers redraw');
+  assert.deepEqual(afterTexts(headingOf(latestTree!, 'off')), []);
+  assert.deepEqual(afterTexts(headingOf(latestTree!, 'on')), []);
+  const onGroup = headingOf(latestTree!, 'on').parent!;
+  const onKeys = findAll(onGroup, el => !!el.attrs?.['data-key']).map(el => el.attrs['data-key']);
+  assert.ok(onKeys.includes(rowId('skills', 'bench-runner')), 'bench-runner regroups under On');
+  assert.ok(!onKeys.includes(rowId('skills', 'review')), 'review leaves On for Not in Claude Code');
+
+  // A row pinned in its OWN section (e.g. kept visible under a filter chip without changing sectionOf) must NOT show a turned on/off note.
+  pin(app.pinned, rowId('skills', 'steady-on'), 'on');
+  const ownPinTree = drawTab();
+  assert.deepEqual(afterTexts(headingOf(ownPinTree, 'on')), []);
+});
+
+test('Keyboard Put in order on a tool tab scrolls off-screen regrouped targets into view and falls back cleanly when the moved row leaves an active filter', t => {
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+  const claudeOn = (key: string) => makeFact(key, { copies: { 'claude-cli': makeCopy(key), 'codex-cli': makeCopy(key) }, on: true });
+  const onlyCodex = (key: string) => makeFact(key, { copies: { 'codex-cli': makeCopy(key) }, on: true, except: ['claude-cli'] });
+
+  let latestTree: FakeNode | undefined;
+  const doc = document as unknown as {
+    activeElement?: unknown;
+    getElementById: (id: string) => unknown;
+  };
+  const prevGetById = doc.getElementById;
+  t.after(() => {
+    setRenderer(() => {});
+    unpin();
+    doc.activeElement = undefined;
+    doc.getElementById = prevGetById;
+  });
+
+  // 1. Long tab: moved row lands off-screen (y=1212) inside a .scroll container with scrollTop=0 -> Put in order scrolls .scroll and focuses the moved switch!
+  const drawTab = () => {
+    latestTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    const scroll = findAll(latestTree, el => el.className.split(/\s+/).includes('scroll'))[0];
+    if (scroll) scroll.rect = { top: 100, bottom: 500, height: 400 };
+    const offscreen = findAll(latestTree, el => el.attrs?.id === `switch-${rowId('skills', 'moved-off')}`)[0];
+    if (offscreen) offscreen.rect = { top: 1212, bottom: 1244, height: 32 };
+    return latestTree;
+  };
+  setRenderer(() => { drawPage(() => drawTab()); });
+  app.home = makeHome({
+    homePath: '/tool-tab-put-focus-long',
+    tools,
+    skills: [onlyCodex('moved-off'), claudeOn('steady-on')],
+    library: {
+      'moved-off': { ...makeItem('moved-off', true), except: ['claude-cli'] },
+      'steady-on': makeItem('steady-on', true),
+    },
+  });
+  drawPage(() => drawTab());
+  pin(app.pinned, rowId('skills', 'moved-off'), 'on');
+  const tree = drawTab();
+
+  // Wire document.getElementById to the latest rendered fake tree so Put in order exercises the real focus + scrollIntoBox path.
+  doc.getElementById = (id: string) => findAll(latestTree, el => el.attrs?.id === id)[0] ?? null;
+  const putBtn = findAll(tree, el => el.attrs?.id === 'put-in-order-on')[0]!;
+  doc.activeElement = putBtn;
+  putBtn.click();
+
+  const movedSwitch = findAll(latestTree, el => el.attrs?.id === `switch-${rowId('skills', 'moved-off')}`)[0]!;
+  const scrollBox = findAll(latestTree, el => el.className.split(/\s+/).includes('scroll'))[0]!;
+  assert.ok(movedSwitch.focused > 0, 'keyboard Put in order focuses the surviving moved row switch');
+  assert.ok(scrollBox.scrollTop > 0, `off-screen target (y=1212) scrolls .scroll into view (scrollTop=${scrollBox.scrollTop})`);
+
+  // 2. Active Copies differ chip removes the moved row completely on unpin -> falls back to surviving visible row switch.
+  const differA = makeFact('differ-a', {
+    copies: { 'codex-cli': makeCopy('differ-a', 'h-diff') },
+    on: true, except: ['claude-cli'],
+  });
+  const differB = makeFact('differ-b', {
+    copies: { 'claude-cli': makeCopy('differ-b', 'h-1'), 'codex-cli': makeCopy('differ-b', 'h-2') },
+    on: false,
+    takeInAnswers: answersFor({ deleted: false, copies: [{ harness: 'claude-cli', hash: 'h-1' }, { harness: 'codex-cli', hash: 'h-2' }] }),
+  });
+  app.home = makeHome({
+    homePath: '/tool-tab-put-focus-filter',
+    tools,
+    skills: [differA, differB],
+    library: {
+      'differ-a': { ...makeItem('differ-a', true), except: ['claude-cli'] },
+    },
+  });
+  drawPage(() => drawTab());
+  const chip = findAll(drawTab(), el => el.attrs?.id === 'chip-attention')[0]!;
+  chip.click();
+  drawPage(() => drawTab());
+  pin(app.pinned, rowId('skills', 'differ-a'), 'on');
+  const filteredTree = drawTab();
+  const putFiltered = findAll(filteredTree, el => el.attrs?.id === 'put-in-order-on')[0]!;
+  doc.activeElement = putFiltered;
+  putFiltered.click();
+  const survivor = findAll(latestTree, el => el.attrs?.id === `add-${rowId('skills', 'differ-b')}`)[0]!;
+  assert.equal(findAll(latestTree, el => el.attrs?.id === `switch-${rowId('skills', 'differ-a')}`).length, 0, 'moved row leaves Copies differ list');
+  assert.ok(survivor.focused > 0, 'falls back to visible surviving row control when moved row leaves filter');
+
+  // 3. When NO focusable row control survives after unpin (e.g. the only moved row becomes non-switchable / filtered out), falls back cleanly to #find!
+  app.home = makeHome({
+    homePath: '/tool-tab-put-focus-empty-fallback',
+    tools,
+    skills: [makeFact('cannot-row', { copies: { 'codex-cli': makeCopy('cannot-row') }, on: true, cannot: { 'claude-cli': 'Cannot take it.' } })],
+    library: { 'cannot-row': makeItem('cannot-row', true) },
+  });
+  drawPage(() => drawTab());
+  pin(app.pinned, rowId('skills', 'cannot-row'), 'on');
+  const cannotTree = drawTab();
+  const putCannot = findAll(cannotTree, el => el.attrs?.id === 'put-in-order-on')[0]!;
+  doc.activeElement = putCannot;
+  putCannot.click();
+  const findAfter = findAll(latestTree, el => el.attrs?.id === 'find')[0]!;
+  assert.ok(findAfter.focused > 0, 'falls back to #find when no focusable row control remains after Put in order');
 });

@@ -43,7 +43,7 @@ import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
 import { noteMove, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
-import { afterLayout, button, cardPlace, closeButton, emptyState, fileBlocks, findInput, fold, h, icon, infoMark, middle, pathText, toggle, whyOff, withToolCount, type Child } from './dom.ts';
+import { afterLayout, button, cardPlace, closeButton, emptyState, fileBlocks, findInput, fold, h, icon, infoMark, middle, pathText, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
 import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
@@ -2211,9 +2211,10 @@ function catalogRow(t: Table, target: CatalogTarget) {
   const open = () => openPlugin({ source: item.source, plugin: item.plugin, marketplace: item.marketName });
   const link = h('button.inline-link.ov-name-text', { type: 'button', id: partId('name', hit.id), title: `Open the plugin ${item.plugin} in ${pageNames.plugins}`, onclick: open }, item.name);
   const plan = catalogInstallState(item.source, item.plugin);
-  const disabled = acting() ?? (plan.canRun ? false : plan.reason);
+  const offWhy = acting() ?? (plan.canRun ? false : plan.reason);
+  const disabled = typeof offWhy === 'string' ? (offWhy.includes(item.plugin) ? offWhy : `Install ${item.plugin}: ${offWhy}`) : offWhy;
   const install = button({
-    variant: 'outline', size: 'micro', label: 'Install', name: `Install ${item.plugin} from ${item.marketName}`,
+    variant: 'outline', size: 'micro', label: `Install ${item.plugin}`, name: `Install ${item.plugin} from ${item.marketName}`,
     id: partId('catalog-install', hit.id), disabled,
     attrs: plan.canRun ? { title: plan.tip, 'aria-description': plan.tip } : {},
     onclick: (event: Event) => { event.stopPropagation(); void installCatalogPlugin(item.source, item.plugin); },
@@ -2222,7 +2223,7 @@ function catalogRow(t: Table, target: CatalogTarget) {
     h(`div.ov-row.ov-catalog-row${fileOpen ? '.ov-file-anchored' : ''}`, { role: 'row', 'data-key': hit.id },
       h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell' },
         h('span.ov-name-main', {}, kindMark(t, pageOfPart[item.kind]), link, fileButton(t, target)),
-        h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), h('span.row-part-text', {}, `${item.plugin} · ${item.marketName}`)),
+        h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), h('span.row-part-text', {}, item.marketName)),
         about(hit.excerpt, item.description)),
       h('div.ov-catalog-action', { role: 'cell' }, install)),
     fileOpen ? filePanel(t, target, t.view.openFile!) : null,
@@ -3346,7 +3347,8 @@ const listedIds = (t: Table, pins: Pinned<Role>) => (searching(t) ? foundRows(t,
   inOrder(rowsIn(t).filter(skill => (picked(t, skill) || pins.rows.has(idOf(skill))) && placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins).map(idOf)));
 /**
  * Whether rows on this list are held where they were (a row's own click pinned it, or a reading as it landed: holdOrder), so that
- * putting them in order would move one: the one place that says so. Put in order, beside Sort, lets them go (orderChoice).
+ * putting them in order would move one: the one place that says so. Put in order lets them go (orderPutSlot on the Library
+ * toolbar; inline on a tool tab's heading in section).
  */
 const rowsHeld = (t: Table) => pinnedHere(t).rows.size > 0 && listedIds(t, pinnedHere(t)).join('\n') !== listedIds(t, noPins()).join('\n');
 /** A row's time while the rows go by it: how long ago (itemrow.ts lastUpdated), the day and time in its tooltip; empty with none. */
@@ -3367,8 +3369,9 @@ function offCard(): string {
  * Rows under one heading: On, Found, Off, or (on a harness's page) the ones only other tools have. `rows`: the rows drawn under
  * it, in their order (drawTable); `truly`: the rows whose own heading it is, whose picked rows its count counts. They differ once
  * a row's own switch is clicked: the row stays under the heading it was under (itemrow.ts Pinned), and its switch and its line say
- * its state, so "On 11" may head 12 rows, one drawn Off. Standing words sit behind `infoMark`; the live note speaks only while every
- * drawn row is truly a matching row of this heading (otherwise its room stays hidden so no row below moves).
+ * its state, so "On 11" may head 12 rows, one drawn Off. Standing words sit behind `infoMark`; on the Library the live note speaks
+ * only while every drawn row is truly a matching row of this heading (otherwise its room stays hidden so no row below moves), while
+ * on a tool tab cross-section pinned rows show an inline count and Put in order action in that note slot.
  */
 function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   if (!rows.length) return null;
@@ -3379,6 +3382,35 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   const card = role === 'found' ? foundCard() : role === 'off' ? offCard() : '';
   const mark = card ? infoMark(`section-${role}-info`, label, card) : null;
   const note = role === 'found' ? foundNote(about) : '';
+  const moved = t.tool ? rows.filter(skill => sectionOf(t, skill) !== role) : [];
+  const turnedOn = moved.filter(skill => sectionOf(t, skill) === 'on').length;
+  const turnedOff = moved.filter(skill => sectionOf(t, skill) === 'off' || sectionOf(t, skill) === 'away').length;
+  const pinnedWords = [turnedOn ? `${turnedOn} turned on` : '', turnedOff ? `${turnedOff} turned off` : ''].filter(Boolean).join(', ');
+  const pinnedNote = pinnedWords ? [
+    sectionNote(true, pinnedWords),
+    sectionNote(true, h('button.inline-link.order-put', {
+      type: 'button', id: `put-in-order-${role}`,
+      onclick: () => {
+        const focused = document.activeElement?.id === `put-in-order-${role}`;
+        const candidates = [...moved, ...rows.filter(skill => !moved.includes(skill))].map(skill => controlId(skill, ''));
+        unpin(); rerender();
+        if (!focused) return;
+        const canFocus = (el: HTMLElement | null | undefined) => {
+          const tag = (el?.tagName ?? (el as { tag?: string } | null)?.tag ?? '').toLowerCase();
+          return el && !el.hasAttribute?.('disabled') && (tag === 'button' || tag === 'input' || el.getAttribute?.('role') === 'switch') ? el : null;
+        };
+        const target = candidates.map(id => canFocus(document.getElementById(id))).find(Boolean)
+          ?? canFocus(document.getElementById(tableId(t))?.querySelector<HTMLElement>('[role="switch"]:not([disabled]), .add-item:not([disabled])'))
+          ?? canFocus(document.getElementById('find'))
+          ?? canFocus(document.getElementById(`harness-tab-${t.kinds[0]}`))
+          ?? canFocus(document.getElementById('header-refresh'));
+        if (!target) return;
+        const box = target.closest?.('.scroll'), rect = box && target.getBoundingClientRect?.(), view = box?.getBoundingClientRect?.();
+        if (rect && view && (rect.top < view.top + 96 || rect.bottom > view.bottom)) scrollIntoBox(target, 'center');
+        target.focus({ preventScroll: true });
+      },
+    }, 'Put in order')),
+  ] : null;
   return h('div', { role: 'rowgroup' },
     h(`div.ov-section${role === 'off' || role === 'away' ? '.ov-section-away' : ''}`,
       { role: 'row', 'data-section': role, ...(mark ? { 'data-info-block': true } : {}) },
@@ -3388,7 +3420,7 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
         h('strong.ov-section-title', {}, label),
         h('span.ov-section-count', {}, String(matching.length)),
         mark,
-        note ? sectionNote(own, note) : null)),
+        pinnedNote ?? (note ? sectionNote(own, note) : null))),
     rows.flatMap(skill => row(t, skill, role)));
 }
 
@@ -3725,13 +3757,15 @@ const ABOUT_MIN = 90;
 const NAME_CUT_MIN = 280;
 
 /**
- * Undocked tables keep every row's description on or off together (.no-about on the table), cutting a long name past half
- * its cell and NAME_CUT_MIN (.name-cut) first so one long name doesn't drop every description. Docked tables never cut a
+ * Undocked tables keep untagged rows' descriptions on or off together (.no-about on the table), cutting a long name past half
+ * its cell and NAME_CUT_MIN (.name-cut) first so one long name doesn't drop every description; a row cramped by its own direct
+ * tag (.row-tag) hides only its own description so untagged neighbors and short-tagged rows keep theirs. Docked tables never cut a
  * name for its description; only a row whose own description lacks room hides it (.no-about on its .ov-name cell), while
  * other rows keep theirs (full text stays on the cell's tooltip). Run after layout (dom.ts afterLayout).
  */
 function settleDescriptions(): void {
   const short = (about: HTMLElement) => about.offsetTop >= about.offsetHeight || about.clientWidth < ABOUT_MIN;
+  const tagged = (about: HTMLElement) => !!about.parentElement!.querySelector(':scope > .row-tag');
   for (const table of document.querySelectorAll<HTMLElement>('.ov')) {
     table.classList.remove('no-about');
     for (const node of table.querySelectorAll('.name-cut, .no-about')) node.classList.remove('name-cut', 'no-about');
@@ -3743,8 +3777,10 @@ function settleDescriptions(): void {
     for (const cell of abouts.filter(short).map(about => about.parentElement!)) {
       if (cell.querySelector<HTMLElement>('.ov-name-main')!.offsetWidth > Math.max(cell.clientWidth / 2, NAME_CUT_MIN)) cell.classList.add('name-cut');
     }
-    table.classList.toggle('no-about', abouts.some(short));
-    if (table.classList.contains('no-about')) for (const cut of table.querySelectorAll('.name-cut')) cut.classList.remove('name-cut');
+    const shortNow = abouts.filter(short), tableOff = shortNow.some(about => !tagged(about));
+    table.classList.toggle('no-about', tableOff);
+    if (tableOff) for (const cut of table.querySelectorAll('.name-cut')) cut.classList.remove('name-cut');
+    else for (const about of shortNow) { about.parentElement!.classList.add('no-about'); about.parentElement!.classList.remove('name-cut'); }
   }
 }
 afterLayout(settleDescriptions);

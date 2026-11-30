@@ -225,10 +225,10 @@ test('The switch says what a click does: off everywhere, or on everywhere; a fou
   // Kept out of a tool (partial) shows on the closed row too: where it is, so it never reads as on everywhere.
   assert.deepEqual(placeTag(all, item({ except: ['codex-cli'], applied: notInCodex }), tools), { text: 'in 2 of 3 tools · kept out of Codex', title: 'Kept out of Codex. Its switch there, in the opened row, puts it back.' });
   assert.equal(switchLabel(all, item({ except: ['codex-cli'], applied: notInCodex }), tools), 'reviewer: on in 2 of 3 tools. Click to take it out of every tool; Central Knot keeps it.');
-  // So does a tool that can't take it: the tag says where it can be, its tooltip why.
+  // So does a tool that can't take it: the tag says where it can be (by exclusion when > half), its tooltip why.
   const why = 'Codex can’t store this name (é). Rename it in Claude Code to use it there.';
   const cannotOnly = row({ 'claude-cli': 'b', 'copilot-cli': 'b' }, { cannot: { 'codex-cli': why } }, item());
-  assert.deepEqual(placeTag(cannotOnly, item(), tools), { text: 'Claude Code and Copilot CLI only', title: why });
+  assert.deepEqual(placeTag(cannotOnly, item(), tools), { text: 'not in Codex', title: why });
   const keptOut = item({ except: ['copilot-cli'] }), cannot = row({ 'claude-cli': 'b' }, { cannot: { 'codex-cli': why } }, keptOut);
   assert.deepEqual(placeTag(cannot, keptOut, tools), { text: 'in 1 of 3 tools · kept out of Copilot CLI', title: `${why} Kept out of Copilot CLI. Its switch there, in the opened row, puts it back.` });
   // A tool that still holds an older copy (its folder can't be written) has it, so the tag doesn't say "only".
@@ -865,4 +865,80 @@ test('said.off drops the copy-restoration tail only for brief partial Off refusa
   assert.equal(skills.said.off('workflow-02', ['claude-cli'], tools, [], [], [], true), 'workflow-02 is off, but still in Claude Code.');
   assert.equal(skills.said.off('workflow-02', ['claude-cli'], tools, [], [], [], false), 'workflow-02 is off, but still in Claude Code. Central Knot keeps it, and turning it on puts each folder back as it was.');
   assert.equal(skills.said.off('workflow-02', [], tools, [], [], [], true), 'workflow-02 is off: no tool has it. Central Knot keeps it, and turning it on puts each folder back as it was.');
+});
+
+test('placeTag omits placement tag when all capable tools load the item (including via plugin), uses “not in …” above half, and retains “… only” at or below half', () => {
+  const fiveAgents = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+  const sixSkills = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const onAll = item({ applied: Object.fromEntries(sixSkills.map(t => [t, 'b'])) });
+
+  // 5/5 agents where Copilot CLI loads it through a plugin (cannot + pluginOn): zero capable tools missing -> omit tag.
+  const pluginLoaded = row(
+    { 'claude-cli': 'b', 'codex-cli': 'b', 'pi-cli': 'b', 'opencode-cli': 'b' },
+    { cannot: { 'copilot-cli': 'Copilot CLI has this agent through the plugin doc-kit.' }, pluginOn: ['copilot-cli'] },
+    onAll,
+  );
+  assert.equal(placeTag(pluginLoaded, onAll, fiveAgents), undefined);
+
+  // 5/6 skills (missing Codex only): > half -> "not in Codex".
+  const fiveOfSix = row(
+    { 'claude-cli': 'b', 'copilot-cli': 'b', 'pi-cli': 'b', 'opencode-cli': 'b', 'antigravity-cli': 'b' },
+    { cannot: { 'codex-cli': 'Codex cannot take it.' } },
+    onAll,
+  );
+  assert.deepEqual(placeTag(fiveOfSix, onAll, sixSkills), { text: 'not in Codex', title: 'Codex cannot take it.' });
+
+  // 4/6 skills (missing Codex and Antigravity): > half -> "not in Codex and Antigravity".
+  const fourOfSix = row(
+    { 'claude-cli': 'b', 'copilot-cli': 'b', 'pi-cli': 'b', 'opencode-cli': 'b' },
+    { cannot: { 'codex-cli': 'Codex cannot take it.', 'antigravity-cli': 'Antigravity cannot take it.' } },
+    onAll,
+  );
+  assert.deepEqual(placeTag(fourOfSix, onAll, sixSkills), { text: 'not in Codex and Antigravity', title: 'Codex cannot take it. Antigravity cannot take it.' });
+
+  // 3/6 skills (exactly half) and 1/2 (exactly half): retain "… only".
+  const threeOfSix = row(
+    { 'claude-cli': 'b', 'copilot-cli': 'b', 'pi-cli': 'b' },
+    { cannot: { 'codex-cli': 'No.', 'opencode-cli': 'No.', 'antigravity-cli': 'No.' } },
+    onAll,
+  );
+  assert.equal(placeTag(threeOfSix, onAll, sixSkills)?.text, 'Claude Code, Copilot CLI and Pi only');
+  const oneOfTwo = row({ 'claude-cli': 'b' }, { cannot: { 'codex-cli': 'No.' } }, onAll);
+  assert.equal(placeTag(oneOfTwo, onAll, ['claude-cli', 'codex-cli'])?.text, 'Claude Code only');
+
+  // Unread tool or locally switched-off tool alongside a cannot tool is never falsely named under "not in …".
+  const withUnread = row(
+    { 'claude-cli': 'b', 'copilot-cli': 'b', 'pi-cli': 'b', 'opencode-cli': 'b' },
+    { cannot: { 'codex-cli': 'Codex cannot take it.' }, unseen: { 'antigravity-cli': 'Antigravity could not be read.' } },
+    onAll,
+  );
+  assert.equal(placeTag(withUnread, onAll, sixSkills)?.text, 'not in Codex');
+  const withSwitchedOff = row(
+    { 'claude-cli': 'b', 'copilot-cli': 'b', 'opencode-cli': 'b', 'antigravity-cli': 'b' },
+    { cannot: { 'codex-cli': 'Codex cannot take it.' }, switchedOff: ['pi-cli'] },
+    onAll,
+  );
+  assert.equal(placeTag(withSwitchedOff, onAll, sixSkills)?.text, 'not in Codex · switched off in Pi');
+
+  // Preserve unread-tool caution at <= half coverage too: never emit exhaustive "… only" or "in no tool" when a capable tool is unread.
+  const twoOfFiveMixed = row(
+    { 'claude-cli': 'b', 'copilot-cli': 'b' },
+    { cannot: { 'codex-cli': 'Codex cannot take it.' }, unseen: { 'pi-cli': 'Pi could not be read.' }, switchedOff: ['opencode-cli'] },
+    onAll,
+  );
+  assert.equal(placeTag(twoOfFiveMixed, onAll, fiveAgents)?.text, 'not in Codex · switched off in OpenCode');
+
+  const zeroOfFiveUnread = row(
+    {},
+    { cannot: { 'codex-cli': 'Codex cannot take it.' }, unseen: { 'pi-cli': 'Pi could not be read.' }, switchedOff: ['opencode-cli'] },
+    onAll,
+  );
+  assert.equal(placeTag(zeroOfFiveUnread, onAll, fiveAgents)?.text, 'not in Claude Code, Copilot CLI and Codex · switched off in OpenCode');
+
+  const zeroOfFiveAllCannotOrUnread = row(
+    {},
+    { cannot: { 'claude-cli': 'No.', 'copilot-cli': 'No.', 'codex-cli': 'No.', 'opencode-cli': 'No.' }, unseen: { 'pi-cli': 'Pi could not be read.' } },
+    onAll,
+  );
+  assert.equal(placeTag(zeroOfFiveAllCannotOrUnread, onAll, fiveAgents)?.text, 'not in Claude Code, Copilot CLI, Codex and OpenCode');
 });

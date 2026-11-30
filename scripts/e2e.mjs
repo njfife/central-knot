@@ -1345,9 +1345,9 @@ async function harnessFlow() {
       if (tab === 'agents') {
         const beforeH = await heightOf('.ov-section[data-section="found"]');
         await h.click(`#${rowPart('add', 'agents', 'found-agent')}`);
-        same('Claude Code’s Agents tab: pinned Found 0 keeps count 0, card true, no misleading note, and same heading height',
+        same('Claude Code’s Agents tab: pinned Found 0 keeps count 0, shows pinned heading note with Put in order, card true, and same heading height',
           [await headingSays(h, 'found'), await heightOf('.ov-section[data-section="found"]'), await keyboardCard('section-found-info')],
-          ['Found0', beforeH, { focused: 'section-found-info', opened: true, cardText: FOUND_OFF_CARD, closed: true, keptFocus: 'section-found-info' }]);
+          ['Found0·1 turned on·Put in order', beforeH, { focused: 'section-found-info', opened: true, cardText: FOUND_OFF_CARD, closed: true, keptFocus: 'section-found-info' }]);
       }
     }
 
@@ -2891,14 +2891,17 @@ const headerResultWords = a => a.run(`(() => {
   return parts.join(' ');
 })()`);
 
-/** Checks that the header stays 48px and `sentence` (or its "stopped being..." or " · changed" words when `allowShortName`) is shown whole without Show all, with Undo, × and any (?) inside the window. */
+/** Checks that `.header-bar` stays 48px with `.page-title` visible and `sentence` (or its "stopped being..." or " · changed" words when `allowShortName`) is shown whole in Row 2 without Show all, with Undo, × and any (?) inside the window. */
 const profileSentenceWhole = (a, sentence, { allowShortName = false, undoId = '#outcome-undo', dismissId = '#outcome-dismiss' } = {}) => a.run(`((sentence, allowShortName, undoId, dismissId) => {
   const header = document.querySelector('#header');
+  const bar = header?.querySelector('.header-bar');
+  const title = header?.querySelector('.page-title');
   const result = header?.querySelector('.header-result:not(.result-whole)');
   const undo = undoId ? header?.querySelector(undoId) : null;
   const dismiss = header?.querySelector(dismissId);
-  if (!header || !result || (undoId && !undo) || !dismiss) return { ok: false, why: 'missing header/result/undo/dismiss' };
-  const hRect = header.getBoundingClientRect(), rRect = result.getBoundingClientRect();
+  if (!header || !bar || !result || (undoId && !undo) || !dismiss) return { ok: false, why: 'missing header/bar/result/undo/dismiss' };
+  const bRect = bar.getBoundingClientRect(), hRect = header.getBoundingClientRect(), rRect = result.getBoundingClientRect();
+  const titleVisible = !!title && title.offsetWidth > 0;
   const uRect = undo?.getBoundingClientRect(), dRect = dismiss.getBoundingClientRect();
   const el = result.querySelector('.band-profile'), words = ${PROFILE_WORDS}(el);
   if (!el || words !== sentence) return { ok: false, why: 'sentence not in .band-profile', got: words };
@@ -2916,8 +2919,8 @@ const profileSentenceWhole = (a, sentence, { allowShortName = false, undoId = '#
   const moreOk = !moreEl || moreEl.hidden || (moreEl.getBoundingClientRect().height <= 20 && moreEl.scrollWidth <= moreEl.clientWidth + 1);
   const controlsFit = (!uRect || (uRect.width > 0 && uRect.right <= window.innerWidth + 1 && uRect.bottom <= hRect.bottom + 1))
     && dRect.width > 0 && dRect.right <= window.innerWidth + 1 && dRect.bottom <= hRect.bottom + 1;
-  return { ok: Math.round(hRect.height) === 48 && !restClipped && !nameClipped && moreOk && controlsFit && markFits && el.getAttribute('title') === sentence,
-    headerH: Math.round(hRect.height), restClipped, nameClipped, nameShortened, moreOk, controlsFit, markFits, title: el.getAttribute('title'),
+  return { ok: Math.round(bRect.height) === 48 && titleVisible && !restClipped && !nameClipped && moreOk && controlsFit && markFits && el.getAttribute('title') === sentence,
+    barH: Math.round(bRect.height), headerH: Math.round(hRect.height), titleVisible, restClipped, nameClipped, nameShortened, moreOk, controlsFit, markFits, title: el.getAttribute('title'),
     nameScrollW: nameEl.scrollWidth, nameClientW: nameEl.clientWidth, restScrollW: restEl.scrollWidth, restClientW: restEl.clientWidth };
 })(${JSON.stringify(sentence)}, ${JSON.stringify(allowShortName)}, ${JSON.stringify(undoId)}, ${JSON.stringify(dismissId)})`);
 
@@ -3845,9 +3848,9 @@ async function practiceFlow() {
     [barSwitchText, await a.text('#status-profile')]);
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
-  same('a result without the profile sentence at 860 with sidebar open has no profile row and keeps the 48px header',
-    [await a.exists('#header .band-profile, #header .result-profile-row'), await a.run(`Math.round(document.querySelector('#header').getBoundingClientRect().height)`)],
-    [false, 48]);
+  same('a result without the profile sentence at 860 with sidebar open has no profile row, keeps .header-bar 48px and .page-title visible',
+    [await a.exists('#header .band-profile, #header .result-profile-row'), await a.run(`Math.round(document.querySelector('#header > .header-bar').getBoundingClientRect().height)`), await a.run(`(document.querySelector('#header .page-title')?.offsetWidth ?? 0) > 0`)],
+    [false, 48, true]);
   if (shots) {
     await a.run(`window.centralKnot.setAppearance('light')`);
     await wait(80);
@@ -4074,11 +4077,13 @@ async function practiceFlow() {
       await a.click(`#${rowPart('switch', 'skills', 'review')}`);
       await withSidebarOpen(a, ...SMALLEST, async () => {
         const whole = await profileSentenceWhole(a, sentence, { allowShortName: true });
-        check(`at 860 with sidebar open, ${name === oneName ? 'a 35-letter profile name gives way' : 'two 35-letter profile names give way'} while the rest of "${sentence.slice(-34)}" stays whole, with hover title`,
-          whole.ok && whole.nameShortened, whole);
-        await a.click('#problems-show-all');
-        check('Show all reveals the whole sentence', (await a.text('#header .result-whole .band-text') ?? '').includes(sentence), await a.text('#header .result-whole .band-text'));
-        await a.click('#problems-show-all');
+        check(`at 860 with sidebar open, ${name === oneName ? 'a 35-letter profile name fits cleanly' : 'two 35-letter profile names give way'} while the rest of "${sentence.slice(-34)}" stays whole, with hover title`,
+          whole.ok && (name === oneName || whole.nameShortened), whole);
+        if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
+          await a.click('#problems-show-all');
+          check('Show all reveals the whole sentence', (await a.text('#header .result-whole .band-text') ?? '').includes(sentence), await a.text('#header .result-whole .band-text'));
+          await a.click('#problems-show-all');
+        }
       });
       await fullSize(a);
       await a.click('#outcome-undo');
@@ -4376,14 +4381,14 @@ async function practiceFlow() {
   check('and a banner says automatic sync is off', (await a.text('.bands') ?? '').includes('Automatic sync is off'));
   check('and the toolbar counts it', (await a.text('.toolbar-end') ?? '').includes('1 to sync'), await a.text('.toolbar-end'));
   await a.shot('practice-sync-off');
-  const firstRowTop = () => a.run(`Math.round(document.querySelector('.ov-row[data-key]').getBoundingClientRect().top)`), topBeforeOnce = await firstRowTop();
+  const firstRowTop = () => a.run(`Math.round(document.querySelector('.ov-row[data-key]').getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom)`), topBeforeOnce = await firstRowTop();
   await a.click('#sync-now');
   check('Sync now spreads it once', readFileSync(standupPath('copilot'), 'utf8').includes('Sync off'));
-  // Its notice is the header's: the band stays, saying sync is off, and no row moves.
+  // Its notice is the header's: the band stays, saying sync is off, and no row moves relative to #header.
   for (let tries = 0; tries < 50 && !(await noticesName(a, 'standup')); tries++) await wait(100);
   const onceSays = await openNotices(a);
   await closeNotices(a);
-  same('after Sync once the band still says sync is off, its notice is in the header’s card, and no row moved', [/^Automatic sync is off\./.test(await a.text('.band-sync-off .band-text') ?? ''), /Synced once: standup was edited/.test(onceSays), await firstRowTop()], [true, true, topBeforeOnce]);
+  same('after Sync once the band still says sync is off, its notice is in the header’s card, and no row moved below #header', [/^Automatic sync is off\./.test(await a.text('.band-sync-off .band-text') ?? ''), /Synced once: standup was edited/.test(onceSays), await firstRowTop()], [true, true, topBeforeOnce]);
   await a.click('#sync-switch');
   same('Sync turns back on', await a.run(`document.querySelector('#sync-switch').getAttribute('aria-checked')`), 'true');
   // A deletion in the background spreads, and History brings it back.
@@ -11745,10 +11750,10 @@ esac
     [['plugin marketplace add ' + market, 'plugin install issue-tracker@ck-test-market --scope user'], true, [true, true], ['installed', 'items'], 'true']);
   // With his pattern in Pi's list, Row 1 carries what the switch did (no reload sentence), Row 2 carries Claude Code's /reload-plugins and Pi's /reload chips at 48px.
   const pluginRow1 = await a.text('#plugins-result .toolbar-result-text') ?? '';
-  check('the result says what the switch did on Row 1 without reload text, Claude Code /reload-plugins and Pi /reload chips on Row 2, Undo and header 48px',
+  check('the result says what the switch did on Row 1 without reload text, Claude Code /reload-plugins and Pi /reload chips on Row 2, Undo and .header-bar 48px',
     /issue-tracker: installed in Claude Code; its items put in Pi; \+skills\/triage\/SKILL\.md added to Pi’s skills list \(settings\.json\), where a pattern keeps skills out\./.test(pluginRow1)
     && !/In Pi, type \/reload\.|\/reload-plugins/.test(pluginRow1) && await a.exists('#plugins-undo')
-    && await a.run(`(() => { const c = document.querySelector('#outcome-copy-claude-cli'), b = document.querySelector('#outcome-copy-pi-cli'); return !!c && c.textContent?.trim() === 'Claude Code: /reload-plugins' && c.dataset.copy === '/reload-plugins' && c.title === 'Type this in your Claude Code session.' && !!b && b.textContent?.trim() === 'Pi: /reload' && b.dataset.copy === '/reload' && b.title === 'Type this in your Pi session.' && document.querySelector('#header').offsetHeight === 48; })()`),
+    && await a.run(`(() => { const c = document.querySelector('#outcome-copy-claude-cli'), b = document.querySelector('#outcome-copy-pi-cli'); return !!c && c.textContent?.trim() === 'Claude Code: /reload-plugins' && c.dataset.copy === '/reload-plugins' && c.title === 'Type this in your Claude Code session.' && !!b && b.textContent?.trim() === 'Pi: /reload' && b.dataset.copy === '/reload' && b.title === 'Type this in your Pi session.' && document.querySelector('#header > .header-bar').offsetHeight === 48 && (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0; })()`),
     await a.text('#header'));
   await a.run(`(() => { window.__copied = []; Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => { window.__copied.push(text); return Promise.resolve(); } }); })()`);
   await a.click('#outcome-copy-claude-cli');
@@ -11756,8 +11761,20 @@ esac
   same('the home records it On, kept out of nothing', [entry()?.on, entry()?.except], [true, []]);
   await sizeTo(a, 860, 560);
   if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
-  same('Plugin marketplaces keeps the 900px title threshold on the 860 rail with a header result',
-    await a.run(`[document.querySelector('.page-title')?.textContent, document.querySelector('.page-title')?.offsetWidth === 0]`), ['Plugin marketplaces', true]);
+  same('Plugin marketplaces keeps .page-title visible on the 860 rail with a Row-2 header result',
+    await a.run(`[document.querySelector('.page-title')?.textContent, (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0]`), ['Plugin marketplaces', true]);
+  // In-flow Show all on Plugin marketplaces keeps the marketplace pane unobstructed at both 860×560 and 1316×822 without collapsing Row 2.
+  const marketClear = () => a.run(`(() => { const h = document.getElementById('header'), pane = [...document.querySelectorAll('.plugins-toolbar, #plugins-scroll')].find(el => el.offsetHeight > 0); if (!h || !pane) return null; return { headerH: h.offsetHeight, clear: pane.getBoundingClientRect().top >= h.getBoundingClientRect().bottom - 1 }; })()`);
+  await a.click('#problems-show-all');
+  const marketWhole860 = await marketClear();
+  same('Plugin marketplaces Show all at 860×560 expands in flow (> 105px) above the marketplace pane',
+    [(marketWhole860?.headerH ?? 0) > 105, marketWhole860?.clear], [true, true]);
+  await sizeTo(a, 1316, 822);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  const marketWhole1316 = await marketClear();
+  same('Plugin marketplaces Show all at 1316×822 expands in flow (> 105px) above the marketplace pane',
+    [(marketWhole1316?.headerH ?? 0) > 105, marketWhole1316?.clear], [true, true]);
+  await a.click('#problems-show-all');
   await fullSize(a);
   if (shots) {
     const pShots = async (name, size, railMode) => {
@@ -12068,8 +12085,8 @@ esac
   for (const look of ['light', 'dark']) {
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }] });
     await themeSettled();
-    const fit = await a.run(`(() => { const h = document.querySelector('#header'), more = document.querySelector('#problems-show-all'), bar = document.querySelector('#announcement'); return [h?.offsetHeight ?? 0, document.querySelector('#header .result-reloads #outcome-copy-claude-cli')?.dataset.copy ?? '', !more?.hidden ? more?.textContent?.trim() ?? '' : '', !!bar?.classList.contains('visually-hidden')]; })()`);
-    same(`consequential Undo keeps 48px header with reload chip, Show all, and quiet status bar at 860 (${look})`, fit, [48, '/reload-plugins', 'Show all', true]);
+    const fit = await a.run(`(() => { const b = document.querySelector('#header > .header-bar'), more = document.querySelector('#problems-show-all'), bar = document.querySelector('#announcement'), crumb = document.querySelector('#header .crumb-word'); return [b?.offsetHeight ?? 0, (crumb?.offsetWidth ?? 0) > 0, document.querySelector('#header .result-reloads #outcome-copy-claude-cli')?.dataset.copy ?? '', !more?.hidden ? more?.textContent?.trim() ?? '' : '', !!bar?.classList.contains('visually-hidden')]; })()`);
+    same(`consequential Undo keeps 48px .header-bar, visible Harnesses / crumb, reload chip, Show all, and quiet status bar at 860 (${look})`, fit, [48, true, '/reload-plugins', 'Show all', true]);
   }
   await a.click('#problems-show-all');
   same('Show all opens the whole sentence and Claude Code’s reload row without covering the tool switcher or tabs',
@@ -12523,9 +12540,9 @@ echo "$@" >> "$HOME/copilot.calls"
     [await a.exists('#plugins-result'), await a.exists('#plugins-undo')], [false, false]);
   await pickHarness(a, 'claude-cli');
   for (let tries = 0; tries < 50 && !(await a.exists('#plugins-result')); tries++) await wait(100);
-  same('returning to Claude Code’s Plugins tab shows the irreversible completion in the header without Undo and says Can’t be undone',
-    [(await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', await a.exists('#plugins-undo'), await a.run(`document.getElementById('header')?.offsetHeight ?? 0`)],
-    ['solo-kit: uninstalled from Claude Code. Can’t be undone.', false, 48]);
+  same('returning to Claude Code’s Plugins tab shows the irreversible completion in the header without Undo and says Can’t be undone, keeping 48px .header-bar and Harnesses / visible',
+    [(await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', await a.exists('#plugins-undo'), await a.run(`document.querySelector('#header > .header-bar')?.offsetHeight ?? 0`), await a.run(`(document.querySelector('#header .crumb-word')?.offsetWidth ?? 0) > 0`)],
+    ['solo-kit: uninstalled from Claude Code. Can’t be undone.', false, 48, true]);
 
   // 8. Check both 860 themes fit without overflow or clipping.
   for (const look of ['light', 'dark']) {
@@ -12942,25 +12959,37 @@ fs.writeFileSync(record, JSON.stringify(now));
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
   await a.click('#harness-tab-agents');
-  const tabPoints = [], agentFiles = () => agents.map(agent => existsSync(join(home, '.claude/agents', `${agent}.md`)));
-  for (const agent of agents.slice(0, 4)) tabPoints.push(await middleOf(`#${rowPart('switch', 'agents', agent)}`));
+  const bannerHeight = () => a.run(`Math.round(document.querySelector('#header .header-result')?.getBoundingClientRect().height ?? 0)`);
+  const agentFiles = () => agents.map(agent => existsSync(join(home, '.claude/agents', `${agent}.md`)));
+  // Click 1 opens the Row-2 result banner cleanly (keeping .header-bar 48px and Harnesses / visible); clicks 2–4 land rapidly at pre-recorded fixed points while the banner is already open with zero row shift.
+  await clickAt(await middleOf(`#${rowPart('switch', 'agents', agents[0])}`));
+  await done();
+  const tabPoints = [];
+  for (const agent of agents.slice(1, 4)) tabPoints.push(await middleOf(`#${rowPart('switch', 'agents', agent)}`));
   for (const point of tabPoints) { await clickAt(point); await wait(150); }
   await done();
-  same('on Claude Code’s Agents tab, four clicks 150 ms apart are one run, said once and naming Claude Code',
-    [agentFiles(), await headerSays()], [[false, false, false, false, true, true], '4 agents are off in Claude Code: ag-1, ag-2, ag-3 and ag-4.']);
+  same('on Claude Code’s Agents tab, four clicks are one run, said once and naming Claude Code, keeping 48px .header-bar and Harnesses / visible',
+    [agentFiles(), await headerSays(), await a.run(`document.querySelector('#header > .header-bar').offsetHeight`), await a.run(`(document.querySelector('#header .crumb-word')?.offsetWidth ?? 0) > 0`)],
+    [[false, false, false, false, true, true], '4 agents are off in Claude Code: ag-1, ag-2, ag-3 and ag-4.', 48, true]);
   await a.click('#outcome-undo');
   await done();
   same('and its one Undo puts the four back', agentFiles(), [true, true, true, true, true, true]);
   await openKind(a, 'agents');
-  const sixBefore = await placesNow('table-library-agents', 'data-key'), sixStates = await states('.ov-row[data-key]'), sixPoints = [];
-  for (const agent of agents.slice(0, 4)) sixPoints.push(await middleOf(`#${rowPart('switch', 'agents', agent)}`));
+  const sixBefore = await placesNow('table-library-agents', 'data-key'), sixStates = await states('.ov-row[data-key]');
+  await clickAt(await middleOf(`#${rowPart('switch', 'agents', agents[0])}`));
+  await done();
+  const sixShift = await bannerHeight(), sixAfterFirst = await placesNow('table-library-agents', 'data-key'), sixPoints = [];
+  for (const agent of agents.slice(1, 4)) sixPoints.push(await middleOf(`#${rowPart('switch', 'agents', agent)}`));
   for (const point of sixPoints) { await clickAt(point); await wait(150); }
   await done();
   const sixAfter = await placesNow('table-library-agents', 'data-key');
   await a.shot('rows-agents-short');
-  same('on a list of six, four clicks 150 ms apart change exactly the four rows aimed at, Off in every tool, no row moves, and the header says the four once',
-    [changed(sixStates, await states('.ov-row[data-key]')), agents.map(agent => existsSync(join(home, '.claude/agents', `${agent}.md`))), agents.map(agent => sixAfter.at[rowPart('', 'agents', agent)]), await headerSays()],
-    [agents.slice(0, 4).map(agent => rowPart('', 'agents', agent)), [false, false, false, false, true, true], agents.map(agent => sixBefore.at[rowPart('', 'agents', agent)]), '4 agents are off: ag-1, ag-2, ag-3 and ag-4.']);
+  same('on a list of six, click 1 opens Row 2 by its exact height and clicks 2–4 at fixed points 150 ms apart move 0px, changing exactly the four rows aimed at',
+    [changed(sixStates, await states('.ov-row[data-key]')), agents.map(agent => existsSync(join(home, '.claude/agents', `${agent}.md`))),
+      sixAfterFirst.top - sixBefore.top, agents.map(agent => sixAfterFirst.at[rowPart('', 'agents', agent)] - sixBefore.at[rowPart('', 'agents', agent)]),
+      agents.map(agent => sixAfter.at[rowPart('', 'agents', agent)]), await headerSays()],
+    [agents.slice(0, 4).map(agent => rowPart('', 'agents', agent)), [false, false, false, false, true, true],
+      sixShift, agents.map(() => sixShift), agents.map(agent => sixAfterFirst.at[rowPart('', 'agents', agent)]), '4 agents are off: ag-1, ag-2, ag-3 and ag-4.']);
   // The last agent deleted from Central Knot: the page is empty, and the result is said once, in the header.
   for (const agent of agents) for (const id of [`#${rowPart('open', 'agents', agent)}`, `#${rowPart('delete', 'agents', agent)}`, `#${rowPart('delete-confirm', 'agents', agent)}`]) await a.click(id);
   same('the last agent deleted: the page is empty, and its result is said once, in the header', [await a.exists('.ov-row[data-key]'), await a.run(`document.querySelectorAll('[data-outcome]').length`), await a.exists('#header [data-outcome]')], [false, 1, true]);
@@ -12976,11 +13005,9 @@ fs.writeFileSync(record, JSON.stringify(now));
   await a.run(`document.getElementById('${table}').scrollTop = 0`);
   await a.click('#header-refresh');
   same('Refresh puts them under On', await sectionsNow(a, 'mcp'), [['on', servers], ['found', found]]);
-  // Four rows at the top of a long list, the page's first clicks, 150 ms apart, each clicked where it was before the first: each
-  // is drawn Off at once, they are the four that change, Off in every tool, no row moves, the scroll stays, and the header, which
-  // keeps its height, says the four once.
-  const atTop = ['srv-03', 'srv-04', 'srv-05', 'srv-06'], topPoints = [], topBefore = await placesNow(table, 'data-key'), topStates = await states('.ov-row[data-key]');
-  for (const key of atTop) topPoints.push(await middleOf(`#${rowPart('switch', 'mcp', key)}`));
+  // Four rows at the top of a long list: click 1 opens Row 2 cleanly; clicks 2–4 at fixed points 150 ms apart while the banner is
+  // open move 0px, each drawn Off at once, scroll stays 0, and after the 8s fade the list returns to its exact quiet top.
+  const atTop = ['srv-03', 'srv-04', 'srv-05', 'srv-06'], topBefore = await placesNow(table, 'data-key'), topStates = await states('.ov-row[data-key]');
   const resultIn = () => a.run(`document.querySelector('#header [data-outcome]') ? 'header' : document.querySelector('[data-outcome]') ? 'elsewhere' : 'none'`), drawnAtOnce = [];
   // Sample in the renderer, from the idle draw of the fourth click. Screenshots and CDP round trips can take
   // part of the result's eight seconds before the driver even gets to its assertion.
@@ -12994,31 +13021,38 @@ fs.writeFileSync(record, JSON.stringify(now));
     });
     ended.observe(document.body, { attributes: true, attributeFilter: ['data-busy'] });
   })()`);
+  await clickAt(await middleOf(`#${rowPart('switch', 'mcp', atTop[0])}`));
+  drawnAtOnce.push(await a.run(`document.activeElement?.getAttribute('aria-checked')`));
+  await done();
+  const topBannerH = await bannerHeight(), topWithBanner = await placesNow(table, 'data-key'), topPoints = [];
+  for (const key of atTop.slice(1)) topPoints.push(await middleOf(`#${rowPart('switch', 'mcp', key)}`));
   for (const point of topPoints) { await clickAt(point); drawnAtOnce.push(await a.run(`document.activeElement?.getAttribute('aria-checked')`)); await wait(150); }
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
   await done();
   await a.shot('rows-mcp-top');
   const topAfter = await placesNow(table, 'data-key'), inClaude = () => Object.keys(JSON.parse(readFileSync(claudeJson, 'utf8')).mcpServers ?? {});
-  same('at the top of a long list, four rows clicked 150 ms apart are drawn Off at once and are the four that change, Off in every tool; no row moves, the scroll stays, and the header says the four once',
-    [drawnAtOnce, changed(topStates, await states('.ov-row[data-key]')), atTop.filter(key => inClaude().includes(key)), ['srv-03', 'srv-08'].map(key => topAfter.at[rowPart('', 'mcp', key)]), topAfter.scroll, await resultIn(), await headerSays()],
-    [atTop.map(() => 'false'), atTop.map(key => rowPart('', 'mcp', key)), [], ['srv-03', 'srv-08'].map(key => topBefore.at[rowPart('', 'mcp', key)]), topBefore.scroll, 'header', fourOff]);
-  // A result with no problem goes by itself 8 seconds after the run's last click, and no row moves when it goes.
+  same('at the top of a long list, click 1 opens Row 2 and clicks 2–4 at fixed points 150 ms apart move 0px, drawn Off at once; scroll stays 0 and the header says the four once',
+    [drawnAtOnce, changed(topStates, await states('.ov-row[data-key]')), atTop.filter(key => inClaude().includes(key)),
+      topWithBanner.top - topBefore.top, ['srv-03', 'srv-08'].map(key => topAfter.at[rowPart('', 'mcp', key)]), topAfter.scroll, await resultIn(), await headerSays()],
+    [atTop.map(() => 'false'), atTop.map(key => rowPart('', 'mcp', key)), [],
+      topBannerH, ['srv-03', 'srv-08'].map(key => topWithBanner.at[rowPart('', 'mcp', key)]), topBefore.scroll, 'header', fourOff]);
+  // A result with no problem goes by itself 8 seconds after the run's last click, and every row returns to its exact quiet place.
   const headerResult = '#header .header-result', deadline = performance.now() + 30000;
   while (await a.exists(headerResult) && performance.now() < deadline) await wait(100);
   same('the result is still in the header seven seconds after the last click ends', await a.run('window.ckResultAtSevenSeconds'), fourOff);
-  same('a result with no problem goes by itself, and every row is where it was, to the pixel',
-    [await a.exists(headerResult), await placesNow(table, 'data-key')], [false, topAfter]);
+  same('a result with no problem goes by itself, and every row returns to its quiet place, to the pixel',
+    [await a.exists(headerResult), await placesNow(table, 'data-key')], [false, topBefore]);
   await a.click('#nav-overview'); await openKind(a, 'mcp');
-  // A switch in the middle of the list, the page's first click: its result comes in the header, and the list and its rows stay.
+  // A switch in the middle of the list, the page's first click: Row 2 opens cleanly, shifting list and rows by exact banner height while scroll stays.
   await putAt(table, row('srv-20'), 300);
   const before = await placesNow(table, 'data-key');
   await a.shot('rows-mcp-before');
   await clickAt(await middleOf(`#${rowPart('switch', 'mcp', 'srv-20')}`)); await a.settle();
-  const after = await placesNow(table, 'data-key');
+  const after = await placesNow(table, 'data-key'), midShift = await bannerHeight();
   await a.shot('rows-mcp-after');
-  same('a switch clicked in the middle moves nothing: the list, its scroll and the next row’s place on screen are as they were, the row drawn Off under On, the focus on its switch, the result in the header',
-    [after.top, after.scroll, after.at[rowPart('', 'mcp', 'srv-21')], after.at[rowPart('', 'mcp', 'srv-20')], await switchOn(a, 'mcp', 'srv-20'), (await sectionsNow(a, 'mcp'))[0][1].includes('srv-20'), await focused(), await resultIn()],
-    [before.top, before.scroll, before.at[rowPart('', 'mcp', 'srv-21')], before.at[rowPart('', 'mcp', 'srv-20')], false, true, rowPart('switch', 'mcp', 'srv-20'), 'header']);
+  same('a switch clicked in the middle opens Row 2 by its exact height with scroll unchanged, the row drawn Off under On, the focus on its switch, the result in the header',
+    [after.top - before.top, after.scroll, after.at[rowPart('', 'mcp', 'srv-21')] - before.at[rowPart('', 'mcp', 'srv-21')], after.at[rowPart('', 'mcp', 'srv-20')] - before.at[rowPart('', 'mcp', 'srv-20')], await switchOn(a, 'mcp', 'srv-20'), (await sectionsNow(a, 'mcp'))[0][1].includes('srv-20'), await focused(), await resultIn()],
+    [midShift, before.scroll, midShift, midShift, false, true, rowPart('switch', 'mcp', 'srv-20'), 'header']);
   // He scrolls on, past it; a background refresh (a server added to Claude Code's file) draws the page again: his scroll stays,
   // the focus goes back on srv-20's switch without scrolling to it, and the new server goes where the order puts it.
   await a.run(`document.getElementById('${table}').scrollTop += 600`);
@@ -13026,16 +13060,16 @@ fs.writeFileSync(record, JSON.stringify(now));
   addServers('new-server');
   for (let tries = 0; tries < 80 && !(await a.exists(row('new-server'))); tries++) await wait(100);
   same('a background refresh after he scrolls on leaves his scroll alone, the focus on that switch, and the new server under Found', [(await placesNow(table, 'data-key')).scroll, await focused(), (await sectionsNow(a, 'mcp')).find(([role]) => role === 'found')?.[1]], [scrolled, rowPart('switch', 'mcp', 'srv-20'), [...found, 'new-server']]);
-  // Five rows, one after another, each clicked where it was on screen before the first click.
+  // Five rows, one after another: click 1 ensures Row 2 is open, then the next four clicked at pre-recorded fixed points change exactly those rows.
   await putAt(table, row('srv-22'), 200);
-  const five = ['srv-22', 'srv-23', 'srv-24', 'srv-25', 'srv-26'], points = [];
-  for (const key of five) points.push(await middleOf(`#${rowPart('switch', 'mcp', key)}`));
-  const statesBefore = await states('.ov-row[data-key]');
+  const five = ['srv-22', 'srv-23', 'srv-24', 'srv-25', 'srv-26'], statesBefore = await states('.ov-row[data-key]');
+  await clickAt(await middleOf(`#${rowPart('switch', 'mcp', five[0])}`)); await a.settle();
+  const points = [];
+  for (const key of five.slice(1)) points.push(await middleOf(`#${rowPart('switch', 'mcp', key)}`));
   for (const point of points) { await clickAt(point); await a.settle(); }
   await a.shot('rows-mcp-five');
-  same('five rows clicked one after another, each where it was before the first click, are the five that change', changed(statesBefore, await states('.ov-row[data-key]')), five.map(key => rowPart('', 'mcp', key)));
-  // Sorted by Last updated, Add on a found server in the middle of Found: Add gives it a time, and it keeps its place all the same.
-  // In the smallest window, where the Found heading's note takes two lines: hidden over a row now On, it keeps its room.
+  same('five rows clicked one after another, each where it was before its run’s fixed clicks, are the five that change', changed(statesBefore, await states('.ov-row[data-key]')), five.map(key => rowPart('', 'mcp', key)));
+  // Sorted by Last updated, Add on a found server in the middle of Found: Add gives it a time, and it keeps its place among its neighbours.
   const sortBy = async value => { await a.run(`(() => { const select = document.querySelector('#item-order'); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change')); })()`); await a.settle(); };
   await sortBy('updated');
   await sizeTo(a, ...SMALLEST);
@@ -13043,14 +13077,14 @@ fs.writeFileSync(record, JSON.stringify(now));
   const foundBefore = await placesNow(table, 'data-key');
   await clickAt(await middleOf(`#${rowPart('add', 'mcp', 'fnd-b')}`)); await a.settle();
   const foundAfter = await placesNow(table, 'data-key');
-  same('sorted by Last updated, a found server taken in by its Add keeps its place among its neighbours', [await switchOn(a, 'mcp', 'fnd-b'), [...found, 'new-server'].map(key => foundAfter.at[rowPart('', 'mcp', key)])],
-    [true, [...found, 'new-server'].map(key => foundBefore.at[rowPart('', 'mcp', key)])]);
+  same('sorted by Last updated, a found server taken in by its Add keeps its place among its neighbours', [await switchOn(a, 'mcp', 'fnd-b'), [...found, 'new-server'].map(key => foundAfter.at[rowPart('', 'mcp', key)] - foundAfter.top)],
+    [true, [...found, 'new-server'].map(key => foundBefore.at[rowPart('', 'mcp', key)] - foundBefore.top)]);
   // So does a server with a time of its own, turned Off.
   await putAt(table, row('srv-10'), 150);
   const timedBefore = await placesNow(table, 'data-key');
   await clickAt(await middleOf(`#${rowPart('switch', 'mcp', 'srv-10')}`)); await a.settle();
   const timedAfter = await placesNow(table, 'data-key');
-  same('…and so does a server with a time, turned Off', [await switchOn(a, 'mcp', 'srv-10'), ['srv-10', 'srv-11'].map(key => timedAfter.at[rowPart('', 'mcp', key)])], [false, ['srv-10', 'srv-11'].map(key => timedBefore.at[rowPart('', 'mcp', key)])]);
+  same('…and so does a server with a time, turned Off', [await switchOn(a, 'mcp', 'srv-10'), ['srv-10', 'srv-11'].map(key => timedAfter.at[rowPart('', 'mcp', key)] - timedAfter.top)], [false, ['srv-10', 'srv-11'].map(key => timedBefore.at[rowPart('', 'mcp', key)] - timedBefore.top)]);
   await sizeTo(a, 1280, 800);
   await sortBy('name');
   // The next visit, then Refresh, put every row under its own heading.
@@ -13197,10 +13231,8 @@ fs.writeFileSync(record, JSON.stringify(now));
   await putAt(table, row('srv-02'), 200);
   await clickAt(await middleOf(`#${rowPart('switch', 'mcp', 'srv-02')}`)); await done();
   const lineCut = () => a.run(`[...document.querySelectorAll('#header .problem-text, #header .problem-text > *')].some(text => text.scrollWidth > text.clientWidth)`);
-  const expanded = () => a.run(`document.querySelector('#problems-show-all')?.getAttribute('aria-expanded')`);
-  same('a click no tool took: the sentence says so first, with no reason; the reason once, cut to its line, with Show all', [await sentence(), await reasonsIn(), await lineCut(), await a.text('#problems-show-all'), await expanded()], ['Didn’t go through in every tool: srv-02 is not on in any tool yet.', 1, true, 'Show all', 'false']);
-  await press('#problems-show-all');
-  same('Show all: the reason whole, then Show less', [await lineCut(), await a.text('#problems-show-all'), await expanded()], [false, 'Show less', 'true']);
+  const showAllVisible = () => a.run(`(node => !!node && !node.hidden)(document.querySelector('#problems-show-all'))`);
+  same('a click no tool took: the sentence says so first, with no reason; the reason once, whole in full-width Row 2 without Show all', [await sentence(), await reasonsIn(), await lineCut(), await showAllVisible()], ['Didn’t go through in every tool: srv-02 is not on in any tool yet.', 1, false, false]);
   await press('#outcome-dismiss');
   } finally { stopHolding(); rmSync(lock, { recursive: true, force: true }); }
   await sizeTo(a, 1280, 800);
@@ -13298,15 +13330,18 @@ fs.writeFileSync(record, JSON.stringify(now));
   }
   same('through a list of clicks with one failure, every row keeps its height, at the four sizes', tall, [SMALLEST, [1280], [1728], [2560]].map(([width]) => [width, clicked(width).sort().map(name => `${name} ended`), [], [], []]));
   await sizeTo(a, 1280, 800);
-  // The list at its top: the last run's failure closed by its ×, it goes from the header and the rows stay where they are.
+  // The list at its top: closing the failure banner collapses Row 2 cleanly, and clicking plug-06 opens Row 2 cleanly with rows keeping their relative order and scroll 0.
   await a.run(`document.getElementById('${list}').scrollTop = 0`);
-  const atItsTop = await placesNow(list, 'data-plugin'), bandBefore = await a.exists('.plugin-problems');
+  const atItsTop = await placesNow(list, 'data-plugin'), failH = await bannerHeight(), bandBefore = await a.exists('.plugin-problems');
   await a.run(`document.querySelector('#header .band-dismiss')?.click()`); await a.settle();
   const afterClose = await placesNow(list, 'data-plugin');
   await clickAt(await middleOf('#pswitch-0-plug-06')); await done();
-  const stillAtTop = await placesNow(list, 'data-plugin');
-  same('at the top of the list, a failure that goes from the header moves no row, nor does the click after it', [bandBefore, await a.exists('.plugin-problems'), ['plug-06', 'plug-09'].map(name => afterClose.at[name]), ['plug-06', 'plug-09'].map(name => stillAtTop.at[name])],
-    [true, false, ['plug-06', 'plug-09'].map(name => atItsTop.at[name]), ['plug-06', 'plug-09'].map(name => atItsTop.at[name])]);
+  const stillAtTop = await placesNow(list, 'data-plugin'), okH = await bannerHeight();
+  same('at the top of the list, closing a failure banner and opening the next result shift list top by exact Row-2 height with relative row places and scroll 0 intact',
+    [bandBefore, await a.exists('.plugin-problems'), atItsTop.top - afterClose.top, stillAtTop.top - afterClose.top, afterClose.scroll, stillAtTop.scroll,
+      ['plug-06', 'plug-09'].map(name => afterClose.at[name] - afterClose.top), ['plug-06', 'plug-09'].map(name => stillAtTop.at[name] - stillAtTop.top)],
+    [true, false, failH, okH, 0, 0,
+      ['plug-06', 'plug-09'].map(name => atItsTop.at[name] - atItsTop.top), ['plug-06', 'plug-09'].map(name => atItsTop.at[name] - atItsTop.top)]);
   // Three failing plugins (plug-04, -05, -17) and one that installs (plug-10), in one list (each takes a second): one ×, the first
   // reason and Show all 3 reasons; shown, each reason whole; × closes it all. (Not plug-08: Central Knot can't read its copy, empty,
   // so its Off above left that copy where it is, and its On now finds it there: pluginstatus.ts cantUninstall.)
@@ -13396,6 +13431,17 @@ fs.writeFileSync(record, JSON.stringify(now));
   await resultShots('plugins');
   await press('#problems-show-all');
   same('shown, each reason whole', await plugReasons(), ['whole', 'whole', 'whole']);
+  // Wide multi-line Show all on Plugin marketplaces stays in-flow (> 105px) and keeps #plugin-find 100% hit-testable (left, center, right) at both 860×560 and 1316×822.
+  await a.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
+  const pluginFindHits = () => a.run(`(() => { const h = document.getElementById('header'), f = document.getElementById('plugin-find'); if (!h || !f) return null; const r = f.getBoundingClientRect(); return { headerH: h.offsetHeight, hits: [0.1, 0.5, 0.9].map(fx => { const el = document.elementFromPoint(Math.round(r.left + r.width * fx), Math.round(r.top + r.height / 2)); return !!el && f.contains(el); }) }; })()`);
+  for (const [w, h] of [[860, 560], [1316, 822]]) {
+    await sizeTo(a, w, h);
+    await a.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
+    const hit = await pluginFindHits();
+    same(`Plugin marketplaces multi-line Show all at ${w}×${h} expands in flow (> 105px) and keeps #plugin-find left/center/right hit-testable`,
+      [(hit?.headerH ?? 0) > 105, hit?.hits], [true, [true, true, true]]);
+  }
+  await sizeTo(a, 1280, 800);
   await resultShots('plugins-whole');
   // Escape with the card open folds it and does nothing else: the marketplace's search keeps its words.
   const pluginFind = value => a.run(`(find => { find.value = ${JSON.stringify(value)}; find.dispatchEvent(new Event('input', { bubbles: true })); find.focus(); })(document.querySelector('#plugin-find'))`);
@@ -13486,14 +13532,20 @@ fs.writeFileSync(record, JSON.stringify(now));
     await a.run(`document.getElementById('${table}').scrollTop = 0`);
     still('at the top of a long list: five notices arrive at once, and no row moves', await across(table, editServers(...inFile.slice(0, 5)), inFile.slice(0, 5)));
     still('…nor when a sixth arrives after them, the five still on show', await across(table, editServers(inFile[5]), [inFile[5]], 5));
-    // A click's completion brings one: an edit lands while a click waits behind one that runs (holdRun).
+    // A click's completion brings a notice with its Row-2 result: .header-bar stays 48px and the notice itself adds 0px beyond Row 2.
     await letNoticesGo(a);
     await holdRun();
     const beforeClick = await placesNow(table, 'data-key');
     editServers(inFile[6])();
     await clickAt(await middleOf(`#${rowPart('switch', 'mcp', servers[1])}`));
     await letRunGo();
-    still('a click’s completion brings a notice with its result, and no row moves', { arrived: await until(() => told([inFile[6]])), before: beforeClick, after: await placesNow(table, 'data-key'), header: await headerTall() });
+    const afterWithResult = await placesNow(table, 'data-key'), resultH = await bannerHeight();
+    same('a click’s completion brings a notice with its result: .header-bar stays 48px and only Row 2 shifts the list',
+      [await until(() => told([inFile[6]])), afterWithResult.top - beforeClick.top, afterWithResult.scroll,
+        Object.fromEntries(Object.entries(afterWithResult.at).map(([k, v]) => [k, v - resultH])),
+        await a.run(`document.querySelector('#header > .header-bar').offsetHeight`)],
+      [true, resultH, beforeClick.scroll, beforeClick.at, 48]);
+    await a.run(`document.querySelector('#outcome-dismiss')?.click()`); await a.settle();
     await putAt(table, row(servers[24]), 300);
     still('scrolled deep: a notice arrives, and no row moves', await across(table, editServers(inFile[8]), [inFile[8]]));
     // Held across an arrival: a switch in the middle, then the lowest one wholly in view, each pressed, a notice let arrive, then let go.
@@ -13892,8 +13944,8 @@ esac
   await a.run(`(window.ckPublished = 0, window.centralKnot.onSearchPublished(() => window.ckPublished++), true)`);
   const done = async () => { for (let tries = 0; tries < 300 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const findText = async typed => { await a.run(`(() => { const i = document.querySelector('#find'); i.value = ${JSON.stringify(typed)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle(); };
-  /** The group's rows as drawn: each one's name and its plugin and marketplace. */
-  const group = () => a.all('.ov-catalog-row', `[e.querySelector('.ov-name-text').textContent, e.querySelector('.row-tag').textContent]`);
+  /** The group's rows as drawn: each one's name, marketplace badge, and Install button label. */
+  const group = () => a.all('.ov-catalog-row', `[e.querySelector('.ov-name-text').textContent, e.querySelector('.row-tag').textContent, e.querySelector('[id^="catalog-install-"]')?.textContent?.trim() ?? '']`);
   const groupCount = async () => (await a.text('[data-section="catalog"] .ov-section-count'))?.replace(/ match(es)?$/, '') ?? null;
   /** The group's heading line as it reads. */
   const heading = () => a.text('[data-section="catalog"]');
@@ -13937,15 +13989,25 @@ esac
   await findText('zzqx');
   check('nothing found anywhere: Nothing matches, and under it the line on the reading', (await a.text('.empty-title')) === 'Nothing matches' && (await coverage()) === '4 of 5 plugins read: more may show', [await a.text('.empty-title'), await coverage()]);
   await pictures('nothing-matches', [[860, 600], [1316, 819, false]]);
-  // A long item's name in a plugin with a long name: both inline Install button (CUT_OFF) and plugin badge stay visible at 860×560.
+  // A long item's name in a plugin with a long name: bounded Install <plugin> button, visible marketplace badge, and usable item link stay hitable with no overflow at 860×560.
   await findText('quarterly-release-readiness');
   await withSidebarOpen(a, 860, 560, async () => {
     const longFit = await a.run(`(() => {
       const row = document.querySelector('.ov-catalog-row');
-      const r = row?.getBoundingClientRect(), tag = row?.querySelector('.row-tag.row-part')?.getBoundingClientRect(), btn = row?.querySelector('[id^="catalog-install-"]')?.getBoundingClientRect();
-      return { tagVisible: !!tag && !!r && tag.width > 40 && tag.top >= r.top - 1 && tag.bottom <= r.bottom + 1, btnVisible: !!btn && !!r && btn.width > 30 && btn.top >= r.top - 1 && btn.bottom <= r.bottom + 1 && btn.right <= r.right + 1 };
+      const r = row?.getBoundingClientRect(), nameBtn = row?.querySelector('.ov-name-text'), tag = row?.querySelector('.row-tag.row-part'), btn = row?.querySelector('[id^="catalog-install-"]'), lbl = btn?.querySelector('.btn-label');
+      const tr = tag?.getBoundingClientRect(), br = btn?.getBoundingClientRect(), nr = nameBtn?.getBoundingClientRect();
+      const hit = br && document.elementFromPoint(Math.round(br.left + br.width / 2), Math.round(br.top + br.height / 2));
+      return {
+        tagVisible: !!tr && !!r && tr.width > 40 && tr.top >= r.top - 1 && tr.bottom <= r.bottom + 1,
+        linkUsable: !!nr && nr.width > 60,
+        btnVisible: !!br && !!r && br.width > 80 && br.top >= r.top - 1 && br.bottom <= r.bottom + 1 && br.right <= r.right + 1,
+        btnHitable: !!btn && !!hit && btn.contains(hit),
+        labelEllipsis: !!lbl && getComputedStyle(lbl).textOverflow === 'ellipsis',
+        fullNamePreserved: btn?.textContent?.trim() === 'Install ${toolkit}' && btn?.getAttribute('aria-label') === 'Install ${toolkit} from catalog-fork' && (btn?.title ?? '').includes('${toolkit}'),
+        noRowOverflow: !!row && row.scrollWidth <= row.clientWidth + 1,
+      };
     })()`);
-    same('long catalog name + long badge + inline Install stay visible with nothing cut off at 860×560', [longFit, await a.run(CUT_OFF)], [{ tagVisible: true, btnVisible: true }, []]);
+    same('long catalog name + marketplace badge + bounded Install <plugin> stay visible, hitable and overflow-free at 860×560', [longFit, await a.run(CUT_OFF)], [{ tagVisible: true, linkUsable: true, btnVisible: true, btnHitable: true, labelEllipsis: true, fullNamePreserved: true, noRowOverflow: true }, []]);
   });
   await pictures('long-names', [[860, 600]]);
   await findText('ledger');
@@ -13962,12 +14024,12 @@ esac
   // The manager's case: a skill she remembers, in a plugin whose name says nothing of it.
   await findText('changelog-writer');
   same('by its exact name: no row of the Library’s, and one row in the group from each marketplace offering devkit, catalog-market once though both tools list it',
-    [await own(), await groupCount(), (await group()).sort()], [[], '2', [['changelog-writer', 'devkit · catalog-fork'], ['changelog-writer', 'devkit · catalog-market']]]);
+    [await own(), await groupCount(), (await group()).sort()], [[], '2', [['changelog-writer', 'catalog-fork', 'Install devkit'], ['changelog-writer', 'catalog-market', 'Install devkit']]]);
   for (const typed of ['changelog-writer', 'changelo', 'chnagelog writer']) for (const at of [0, 1]) {
     await findText(typed);
     const rows = await group(), [name, from] = rows[at] ?? [];
     await follow(at);
-    same(`"${typed}": its rows are changelog-writer’s two, and the link of each opens devkit’s page in its own marketplace`, [rows.map(([each]) => each), await opened()], [['changelog-writer', 'changelog-writer'], [from?.split(' · ')[1], 'devkit']]);
+    same(`"${typed}": its rows are changelog-writer’s two, and the link of each opens devkit’s page in its own marketplace`, [rows.map(([each]) => each), await opened()], [['changelog-writer', 'changelog-writer'], [from, 'devkit']]);
     if (shots && typed === 'changelo' && at === 0) { await sizeTo(a, 1316, 819); await wait(300); await a.shot('catalog-plugin-page-opened-1316-light'); }
     await mouseBack();
     if (shots && typed === 'changelo' && at === 0) { await wait(300); await a.shot('catalog-after-back-1316-light'); await fullSize(a); }
@@ -14151,7 +14213,7 @@ esac
   check('a pin moved: the old text still found, the line counting parcels as not read', await until(async () => (await coverage()) === 'still reading plugins, 3 of 5: more may show' && (await groupCount()) === '28'), [await coverage(), await groupCount()]);
   await findText('changelog-writer');
   // devkit installed from catalog-market's page while reading goes on (parcels at its new pin), then Back: each of its items once, as a Library row.
-  await follow((await group()).findIndex(([, from]) => from === 'devkit · catalog-market'));
+  await follow((await group()).findIndex(([, from]) => from === 'catalog-market'));
   same('catalog-market’s devkit opened', await opened(), ['catalog-market', 'devkit']);
   const devkitSwitch = await a.run(`[...document.querySelectorAll('[id^="pswitch-page-"]')].find(e => e.id.endsWith('-devkit'))?.id`);
   await a.click(`#${devkitSwitch}`);
@@ -14159,9 +14221,9 @@ esac
   check('devkit is installed in Claude Code', await until(() => !!jsonOrNothing(join(H.home, '.claude/plugins/installed_plugins.json'))?.plugins?.['devkit@catalog-market']), readNow(join(H.home, 'claude-calls.txt')));
   await mouseBack();
   const installedRow = rowPart('', 'skills', 'devkit@catalog-market/changelog-writer');
-  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'devkit · catalog-fork']]])), [await own(), await group()]);
+  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'catalog-fork', 'Install devkit']]])), [await own(), await group()]);
   await findText('triager');
-  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'devkit · catalog-fork']], 'still reading plugins, 3 of 5: more may show', true]);
+  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'catalog-fork', 'Install devkit']], 'still reading plugins, 3 of 5: more may show', true]);
 
   // Reading switched off: what was read is still found, and the line says it is off.
   await a.click('#catalog-settings');
@@ -19060,8 +19122,9 @@ async function libraryFlow() {
     for (const id of ids) document.getElementById('switch-' + id).click();
     return [was, ids.map(top)];
   })()`);
-  const tops = () => a.run(`${JSON.stringify(ids)}.map(id => Math.round(document.querySelector('.ov-row[data-key="' + id + '"]').getBoundingClientRect().top))`);
-  if (main) { check('the skill’s write lands first, and the page shows it: its row flashes', await until(async () => (await a.run('window.flashedRows')).includes(ids[0]))); same('once the first write has landed, the three rows are where they were', await tops(), was); }
+  const tops = () => a.run(`${JSON.stringify(ids)}.map(id => Math.round(document.querySelector('.ov-row[data-key="' + id + '"]').getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom))`);
+  const wasRel = await a.run(`${JSON.stringify(ids)}.map(id => Math.round(document.querySelector('.ov-row[data-key="' + id + '"]').getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom))`);
+  if (main) { check('the skill’s write lands first, and the page shows it: its row flashes', await until(async () => (await a.run('window.flashedRows')).includes(ids[0]))); same('once the first write has landed, the three rows keep their places below the header', await tops(), wasRel); }
   await a.run(`document.getElementById('library-kind-skills').click()`);
   await done(a);
   // The result goes by itself 8 s after it lands unless the pointer or the focus is in it (app.ts heldInHeader): the focus waits
@@ -19456,7 +19519,7 @@ async function libraryFlow() {
   await openKind(tb, 'all');
   // Yes's background pass writes skills.json before its sync:changed refresh updates the page from Add to switch; wait for the switch.
   await until(() => tb.exists(`#${rowPart('switch', 'skills', 'beta')}`));
-  const placeOf = () => tb.run(`[Math.round(document.querySelector('[id^="table-library-"]').getBoundingClientRect().top), Math.round(document.querySelector('${row('skills', 'beta')}').getBoundingClientRect().top)]`);
+  const placeOf = () => tb.run(`(() => { const h = document.querySelector('#header').getBoundingClientRect().bottom; return [Math.round(document.querySelector('[id^="table-library-"]').getBoundingClientRect().top - h), Math.round(document.querySelector('${row('skills', 'beta')}').getBoundingClientRect().top - h)]; })()`);
   const clickMovesNothing = async (where, refused) => {
     const before = await placeOf();
     if (refused) chmodSync(T.claude, 0o555);
@@ -19465,7 +19528,7 @@ async function libraryFlow() {
     const withResult = await placeOf();
     await tb.run(`document.querySelector('#outcome-dismiss')?.click()`);
     await tb.settle();
-    same(`${where}, a switch’s click${refused ? ' a tool refuses' : ''} moves neither the list’s top nor its row, with its result and without`, [withResult, await placeOf()], [before, before]);
+    same(`${where}, a switch’s click${refused ? ' a tool refuses' : ''} keeps the toolbar height and relative row position unchanged, with its Row-2 result and without`, [withResult, await placeOf()], [before, before]);
     chmodSync(T.claude, 0o755);
     await tb.click(`#${rowPart('switch', 'skills', 'beta')}`);
     await done(tb);
@@ -19725,7 +19788,9 @@ async function libraryFlow() {
   check('an edit meanwhile: Notices counts it, marked, the result keeping the lines', await until(async () => JSON.stringify(await control()) === '["1",true]', 30000), await control());
   edit('delta');
   check('a second folds the first into History: Notices names delta', await until(() => tb.run(`/delta/.test(document.querySelector('#notices')?.title ?? '')`), 30000), await tb.run(`document.querySelector('#notices')?.title`));
-  same('…counting one, marked, the result and its problem line keeping the lines, the header 48px', [await control(), await tb.exists('#header [data-outcome]'), await tb.exists('#header .problem-line'), await noticeInLines(tb), await header48()], [['1', true], true, true, null, 48]);
+  same('…counting one, marked, the result and its problem line in Row 2, .header-bar 48px and .page-title visible',
+    [await control(), await tb.exists('#header [data-outcome]'), await tb.exists('#header .problem-line'), await noticeInLines(tb), await tb.run(`document.querySelector('#header > .header-bar').offsetHeight`), await tb.run(`(document.querySelector('#header .page-title')?.offsetWidth ?? 0) > 0`)],
+    [['1', true], true, true, null, 48, true]);
   /** Notices against Refresh: whether its fill differs, and its words' colour. */
   const filled = () => tb.run(`(([control, refresh]) => control && [getComputedStyle(control).backgroundColor !== getComputedStyle(refresh).backgroundColor, getComputedStyle(control).color])(['#notices', '#header-refresh'].map(id => document.querySelector(id)))`);
   same('…Notices filled with the colour of what the app does by itself while its notice is unseen, its words white', await filled(), [true, 'rgb(255, 255, 255)']);
@@ -19976,7 +20041,7 @@ async function libraryFlow() {
   const moreLabel = n => (n > 0 ? `+${n} more ${n === 1 ? 'step' : 'steps'}` : null);
   const visibleTools = () => r.run(`new Set([...document.querySelectorAll('#header .result-reloads .result-copies > *')].filter(e => !e.hidden).map(e => e.dataset.reloadTool)).size`);
   const wholeLines = () => r.run(`[...document.querySelectorAll('#result-whole .reload-row')].map(row => [...row.querySelectorAll('button, .reload-row-text, .reload-row-note')].map(el => el.tagName === 'BUTTON' ? [el.textContent?.trim(), el.dataset.copy] : el.textContent?.trim()))`);
-  const headerHeight = () => r.run(`document.querySelector('#header').offsetHeight`);
+  const headerHeight = () => r.run(`document.querySelector('#header > .header-bar').offsetHeight`);
   const row1Text = () => r.text('#header [data-outcome] .band-text');
   const rShots = async (name, size, railMode) => {
     if (!shots) return;
@@ -20229,8 +20294,8 @@ async function libraryFlow() {
   await done(oc);
   await oc.click(`#${rowPart('switch', 'skills', 'oc-only')}`);
   await done(oc);
-  same('Worked example 3: OpenCode skill advises restart with opencode --continue chip at 48px', [
-    await oc.run(`document.querySelector('#header').offsetHeight`),
+  same('Worked example 3: OpenCode skill advises restart with opencode --continue chip and 48px .header-bar', [
+    await oc.run(`document.querySelector('#header > .header-bar').offsetHeight`),
     await oc.run(`[...document.querySelectorAll('#header .result-reloads .result-copies > *')].map(e => ({ text: e.textContent?.trim(), title: e.title, copy: e.dataset.copy ?? null }))`),
   ], [48, [{ text: 'OpenCode: opencode --continue', title: 'Quit OpenCode, then run this in a terminal: it keeps the chat.', copy: 'opencode --continue' }]]);
   await oc.run(`(() => { window.__copied = []; Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => { window.__copied.push(text); return Promise.resolve(); } }); })()`);
@@ -20259,7 +20324,7 @@ async function libraryFlow() {
     const aChips = () => a.run(`[...document.querySelectorAll('#header .result-reloads .result-copies > *')].map(e => ({ text: e.textContent?.trim(), title: e.title, copy: e.dataset.copy ?? null }))`);
     const aMore = () => a.run(`(m => m && !m.hidden ? m.textContent?.trim() : null)(document.querySelector('#outcome-reload-more'))`);
     const aWhole = () => a.run(`[...document.querySelectorAll('#result-whole .reload-row')].map(row => ({ text: row.querySelector('.reload-row-text, .reload-row-note')?.textContent?.trim() ?? null, buttons: [...row.querySelectorAll('button[data-copy]')].map(b => [b.textContent?.trim(), b.dataset.copy]) }))`);
-    const aHeight = () => a.run(`document.querySelector('#header').offsetHeight`);
+    const aHeight = () => a.run(`document.querySelector('#header > .header-bar').offsetHeight`);
     await a.click('#nav-overview');
     await a.click('#setup-no');
     await openKind(a, 'mcp');
@@ -20337,7 +20402,7 @@ async function libraryFlow() {
     const cChips = () => c.run(`[...document.querySelectorAll('#header .result-reloads .result-copies > *')].map(e => ({ text: e.textContent?.trim(), title: e.title, copy: e.dataset.copy ?? null }))`);
     const cMore = () => c.run(`(m => m && !m.hidden ? m.textContent?.trim() : null)(document.querySelector('#outcome-reload-more'))`);
     const cWhole = () => c.run(`[...document.querySelectorAll('#result-whole .reload-row')].map(row => ({ text: row.querySelector('.reload-row-text, .reload-row-note')?.textContent?.trim() ?? null, buttons: [...row.querySelectorAll('button[data-copy]')].map(b => [b.textContent?.trim(), b.dataset.copy]) }))`);
-    const cHeight = () => c.run(`document.querySelector('#header').offsetHeight`);
+    const cHeight = () => c.run(`document.querySelector('#header > .header-bar').offsetHeight`);
     await c.click('#nav-overview');
     await c.click('#setup-no');
     await openKind(c, 'all');
@@ -23733,8 +23798,8 @@ async function headerResultFlow() {
   const key = async (key, code) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code }); await a.settle(); };
   /** Whether a press at the middle of `selector` reaches it: in the window, and nothing lying over it. */
   const inView = selector => a.run(`(node => { if (!node) return false; const box = node.getBoundingClientRect(), at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return box.top >= 0 && box.bottom <= innerHeight && !!at && node.contains(at); })(document.querySelector(${JSON.stringify(selector)}))`);
-  /** What a result must never move: the second row's top, the list's top and the header's height. */
-  const places = () => a.run(`({ row: Math.round(document.querySelector(${JSON.stringify(row(names[1]))}).getBoundingClientRect().top), list: Math.round(document.querySelector('[id^="table-library-"]').getBoundingClientRect().top), header: document.querySelector('#header').offsetHeight })`);
+  /** Relative geometry below `#header`, plus `.header-bar` fixed height (48px) and visible `.page-title`. */
+  const places = () => a.run(`(() => { const h = document.querySelector('#header'), hb = h.getBoundingClientRect().bottom; return { row: Math.round(document.querySelector(${JSON.stringify(row(names[1]))}).getBoundingClientRect().top - hb), list: Math.round(document.querySelector('[id^="table-library-"]').getBoundingClientRect().top - hb), bar: h.querySelector('.header-bar').offsetHeight, titleVisible: (h.querySelector('.page-title')?.offsetWidth ?? 0) > 0 }; })()`);
   /** Show all (or Show less) as shown, and whether the result is shown whole; null where there is none on show. */
   const toggle = () => a.run(`(toggle => toggle && !toggle.hidden ? [toggle.textContent, toggle.getAttribute('aria-expanded')] : null)(document.querySelector('#problems-show-all'))`);
   const lines = async () => (await a.all('#header .problem-text')).length;
@@ -23771,28 +23836,29 @@ async function headerResultFlow() {
 
   // One card at a time, at 860×600: what Yes took in is counted in the header's Notices, beside a long result. With the result's
   // card open, Notices opens the notices' card in its place; Escape closes that and nothing else, the focus back on Notices.
+  const longRun = names.slice(0, 5);
   await sizeTo(a, 860, 600);
-  await clickRun(names.slice(0, 3));
+  await clickRun(longRun);
   await pressOn('#problems-show-all');
   await pressOn('#notices');
   same('with the result’s card open, Notices opens the notices’ card in its place: one card', [await a.exists('#result-whole'), await a.exists('#notices-card'), await a.run(`document.querySelectorAll('#header .result-whole').length`)], [false, true, 1]);
   await key('Escape', 27);
   same('Escape closes it and nothing else: no card, the result folded in its lines, the focus on Notices', [await a.exists('#header .result-whole'), await toggle(), await a.run(`document.activeElement?.id`)], [false, ['Show all', 'false'], 'notices']);
-  await clickRun(names.slice(0, 3));
+  await clickRun(longRun);
   await dismiss();
   // What Yes took in let go, so the header's lines and room are the results' alone.
   for (let tries = 0; tries < 10 && await a.exists('[id^="notice-dismiss-"], #notices-dismiss'); tries++) await a.click('#notices-dismiss, [id^="notice-dismiss-"]');
 
-  // A long success at 860×600: three long names run past the header's two lines; Show all opens the sentence whole.
+  // A long success at 860×600: five long names run past Row 2's two lines; Show all opens the sentence whole.
   const quiet = await places(), before = files(), sentence = '#header [data-outcome] .band-text';
   const linesOf = selector => a.run(`(text => Math.round(text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight)))(document.querySelector(${JSON.stringify(selector)}))`);
-  await clickRun(names.slice(0, 3));
-  same('a long success at 860×600: its sentence in two lines, then Show all, in the header’s 48px; the toolbar whole, nothing moved',
-    [await linesOf(sentence), await toggle(), await a.run(`document.querySelector('#header .header-result').getBoundingClientRect().bottom <= 48`), await toolbarInView(), await places()],
+  await clickRun(longRun);
+  same('a long success at 860×600: its sentence in two lines in Row 2, then Show all, .header-bar 48px and .page-title visible; the toolbar whole below it',
+    [await linesOf(sentence), await toggle(), await a.run(`(() => { const r = document.querySelector('#header .header-result').getBoundingClientRect(), b = document.querySelector('#header > .header-bar').getBoundingClientRect(); return r.top >= b.bottom - 1 && r.width >= b.width - 1; })()`), await toolbarInView(), await places()],
     [2, ['Show all', 'false'], true, [true, true, true, true], quiet]);
   await pictures('long-success', [860, 600]);
   await pressOn('#problems-show-all');
-  same('Show all: the sentence whole, as a card over the page, Show less at its end, nothing of it hidden, and nothing under it moved',
+  same('Show all: the sentence whole, as a card below .header-bar, Show less at its end, nothing of it hidden, .header-bar 48px and .page-title visible',
     [await linesOf(sentence) > 2, await toggle(), await toggleAtEnd(), await hidden(), await places()], [true, ['Show less', 'true'], true, [], quiet]);
   await pictures('long-success-whole', [860, 600]);
   // Opened, it stays whatever the pointer and the focus do, past the 8 seconds in which a folded success goes.
@@ -23806,7 +23872,27 @@ async function headerResultFlow() {
   same('with the card open, a press on Find where it shows folds the card, and Find has the focus', [!!findAt, await toggle(), await a.run(`document.activeElement?.id`)], [true, ['Show all', 'false'], 'find']);
   await openCard();
   await undo();
-  asBefore('its Undo, from the card, puts the three back in both tools', before);
+  asBefore('its Undo, from the card, puts the five back in both tools', before);
+
+  // While a folded result is already showing, transitioning from a 1-line Undo result -> 2-line wrapped sentence -> reload-advice result
+  // holds Row 2 at a steady height (0 px shift) so a fixed-point click on a switch below #header still lands on that exact switch.
+  const targetSw = switchOf(names[6]);
+  await a.run(`document.querySelector(${JSON.stringify(row(names[6]))}).scrollIntoView({ block: 'center' })`);
+  const steadySnap = () => a.run(`(() => { const res = document.querySelector('#header .header-result'), sw = document.querySelector(${JSON.stringify(targetSw)}); const r = sw?.getBoundingClientRect(); return { h: res?.offsetHeight ?? 0, y: r ? Math.round(r.top + r.height / 2) : null, x: r ? Math.round(r.left + r.width / 2) : null, hasReload: !!document.querySelector('#header .result-reloads') }; })()`);
+  const atUndo = await steadySnap();
+  await clickRun(names.slice(0, 3));
+  const atWrapped = await steadySnap();
+  await clickRun(names.slice(0, 1));
+  const atReload = await steadySnap();
+  await mouse(a, 'mouseMoved', { x: atUndo.x, y: atUndo.y }, 0);
+  await mouse(a, 'mousePressed', { x: atUndo.x, y: atUndo.y }, 1);
+  await mouse(a, 'mouseReleased', { x: atUndo.x, y: atUndo.y }, 0);
+  await done();
+  same('folded Row 2 holds steady height from 1-line Undo -> 2-line wrapped -> reload advice so a fixed-point switch click stays on target',
+    [atUndo.h, atWrapped.h, atReload.h, atWrapped.y === atUndo.y, atReload.y === atUndo.y, atReload.hasReload, await a.run(`document.querySelector(${JSON.stringify(targetSw)}).getAttribute('aria-checked')`)],
+    [57, 57, 57, true, true, true, 'false']);
+  await clickRun([names[1], names[2], names[6]]);
+  asBefore('fixed-point stability cleanup restores all copies', before);
 
   // A run of four Offs, two of them skills both tools still read another way (Claude Code through its link, Copilot CLI in the
   // shared folder): after what went through, one sentence names the two and the tools that still read them, with no warning.
@@ -23983,6 +24069,13 @@ async function headerResultFlow() {
     same(`${at}, Show all: every reason whole as a card inside the window, each led by its name, Show less at the end, Undo and × in view, and nothing moved`,
       [await lines(), await toggle(), await reasonsApart(), await toggleAtEnd(), await hidden(), await inView('#outcome-undo'), await inView('#outcome-dismiss'), await a.run(`document.querySelector('#header .header-result').getBoundingClientRect().bottom <= innerHeight`), await places()],
       [3, ['Show less', 'true'], true, true, [], true, true, true, was]);
+    if (size[0] === 860 || size[0] === 1316) {
+      if (size[0] === 860) await sizeTo(a, 860, 560);
+      const findClear = await a.run(`(() => { const h = document.getElementById('header'), f = document.getElementById('find'); if (!h || !f) return null; const r = f.getBoundingClientRect(); return { headerH: h.offsetHeight, hits: [0.1, 0.5, 0.9].map(fx => { const el = document.elementFromPoint(Math.round(r.left + r.width * fx), Math.round(r.top + r.height / 2)); return !!el && f.contains(el); }) }; })()`);
+      same(`${size[0] === 860 ? 'at 860×560' : at}, in-flow Show all keeps Row 2 expanded (> 105px) and #find 100% hit-testable across left, center and right`,
+        [(findClear?.headerH ?? 0) > 105, findClear?.hits], [true, [true, true, true]]);
+      if (size[0] === 860) await sizeTo(a, ...size);
+    }
     if (size[0] === 1316) { same('in dark, the opened card lies raised over the page', await raised(), true); await pictures('three-problems-whole', size); }
     await key('Escape', 27);
     same(`${at}, Escape folds it into the header’s two lines, the result still there, and nothing moved`, [await toggle(), await places()], [['Show all 3 reasons', 'false'], was]);
@@ -24098,13 +24191,13 @@ async function headerResultFlow() {
   await a.click(switchOf(names[0]));
   await done();
   same('on Claude Code’s Skills tab, a refused removal: its line in the header, then Show all', [await lines(), (await toggle())?.[0]], [1, 'Show all']);
-  // The way back stays beside it (style.css: the breadcrumb is compacted, not hidden, under 900px), folded and shown whole.
-  const backInSight = () => a.run(`(() => { const title = document.querySelector('#header .page-title')?.getBoundingClientRect(), back = document.getElementById('harness-back')?.getBoundingClientRect(), name = document.querySelector('#header .title-harness, #header #harness-picker')?.getBoundingClientRect();
-    return [!!back && back.width > 0 && back.right <= title.right + 1, !!name && name.width > 0 && name.right <= title.right + 1]; })()`);
-  same('beside it at 860×600, ← Harnesses and Claude Code stay in the header and nothing is cut off', [await backInSight(), await a.run(CUT_OFF)], [[true, true], []]);
+  // The full breadcrumb (`← Harnesses / Claude Code`) stays intact beside a Row-2 result at 860, folded and shown whole.
+  const backInSight = () => a.run(`(() => { const title = document.querySelector('#header .page-title')?.getBoundingClientRect(), back = document.getElementById('harness-back')?.getBoundingClientRect(), word = document.querySelector('#header .crumb-word')?.getBoundingClientRect(), name = document.querySelector('#header .title-harness, #header #harness-picker')?.getBoundingClientRect();
+    return [!!back && back.width > 0 && back.right <= title.right + 1, !!word && word.width > 0 && word.right <= title.right + 1, !!name && name.width > 0 && name.right <= title.right + 1]; })()`);
+  same('beside a Row-2 result at 860×600, ← Harnesses / Claude Code stays whole in .header-bar and nothing is cut off', [await backInSight(), await a.run(CUT_OFF)], [[true, true, true], []]);
   await pictures('tool-tab', [860, 600]);
   await pressOn('#problems-show-all');
-  same('shown whole, ← stays in the header and nothing is cut off', [(await backInSight())[0], await a.run(CUT_OFF)], [true, []]);
+  same('shown whole, ← Harnesses / Claude Code stays intact in .header-bar and nothing is cut off', [await backInSight(), await a.run(CUT_OFF)], [[true, true, true], []]);
   await pictures('tool-tab-whole', [860, 600]);
   await undo();
   chmodSync(claude, 0o755);
@@ -26277,8 +26370,8 @@ async function sameNamePluginFlow() {
         await sizeTo(a, width, height);
         if (width === 1316 && await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
         await a.shot(`three-said-5-${theme}-${width}`);
-        const headerBox = await a.run(`(() => { const h = document.querySelector('#header'); const r = h.getBoundingClientRect(); return { h: Math.round(r.height), overflow: h.scrollWidth > h.clientWidth + 1 }; })()`);
-        check(`shared-name header result fits inside 48px at ${width}×${height} (${theme})`, headerBox.h === 48 && !headerBox.overflow, headerBox);
+        const headerBox = await a.run(`(() => { const h = document.querySelector('#header'), b = h.querySelector('.header-bar'), t = h.querySelector('.page-title'); return { h: Math.round(b.getBoundingClientRect().height), titleVisible: (t?.offsetWidth ?? 0) > 0, overflow: h.scrollWidth > h.clientWidth + 1 }; })()`);
+        check(`shared-name header result keeps 48px .header-bar, visible title, and zero overflow at ${width}×${height} (${theme})`, headerBox.h === 48 && headerBox.titleVisible && !headerBox.overflow, headerBox);
       }
     }
     await a.run(`window.centralKnot.setAppearance('system')`);
@@ -30194,11 +30287,11 @@ async function libraryToolbarFlow() {
     await sizeTo(a, boundW, 819);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     await a.click(`#${rowPart('open', 'skills', 'api-docs')}`);
-    const beforeResolve = await a.run(`({ rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1, barH: Math.round(document.querySelector('.ov-page .toolbar').getBoundingClientRect().height), listTop: Math.round(document.querySelector('.scroll.matrix').getBoundingClientRect().top) })`);
+    const beforeResolve = await a.run(`({ rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1, barH: Math.round(document.querySelector('.ov-page .toolbar').getBoundingClientRect().height), listTop: Math.round(document.querySelector('.scroll.matrix').getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom) })`);
     await a.click(`#${rowPart('use', 'skills', 'api-docs', 'claude-cli')}`);
     await done(a);
-    const afterResolve = await a.run(`({ chip: !!document.getElementById('chip-attention'), room: !!document.querySelector('.chip-room.band-unshown'), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1, barH: Math.round(document.querySelector('.ov-page .toolbar').getBoundingClientRect().height), listTop: Math.round(document.querySelector('.scroll.matrix').getBoundingClientRect().top) })`);
-    same(`at boundary width ${boundW}px, resolving the last difference hides Copies differ, keeps its empty room on row 2, and moves the list 0px`,
+    const afterResolve = await a.run(`({ chip: !!document.getElementById('chip-attention'), room: !!document.querySelector('.chip-room.band-unshown'), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1, barH: Math.round(document.querySelector('.ov-page .toolbar').getBoundingClientRect().height), listTop: Math.round(document.querySelector('.scroll.matrix').getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom) })`);
+    same(`at boundary width ${boundW}px, resolving the last difference hides Copies differ, keeps its empty room on row 2, and moves the list 0px below the header`,
       [beforeResolve.rows, afterResolve], [2, { chip: false, room: true, rows: 2, barH: beforeResolve.barH, listTop: beforeResolve.listTop }]);
     if (await a.exists(`#${rowPart('open', 'skills', 'api-docs')}`)) await a.click(`#${rowPart('open', 'skills', 'api-docs')}`);
   });
@@ -30275,7 +30368,7 @@ async function libraryToolbarFlow() {
       await sizeTo(a, waitBoundW, 819);
       if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
       const rowSel = `.ov-row[data-key="${rowPart('', 'skills', 'workflow-02')}"]`;
-      const beforeWait = await a.run(`({ waiting: !!document.querySelector('.apply-waiting'), slotW: Math.round(document.querySelector('.order-slot').getBoundingClientRect().width), top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1 })`);
+      const beforeWait = await a.run(`({ waiting: !!document.querySelector('.apply-waiting'), slotW: Math.round(document.querySelector('.order-slot').getBoundingClientRect().width), top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1 })`);
       await a.click(`#${rowPart('switch', 'skills', 'workflow-02')}`);
       await done(a);
       await until(() => a.exists('.apply-waiting'));
@@ -30285,7 +30378,7 @@ async function libraryToolbarFlow() {
           waiting: document.querySelector('.apply-waiting')?.innerText?.trim() ?? null,
           waitingTitle: document.querySelector('.apply-waiting')?.getAttribute('title') ?? null,
           slotW: Math.round(document.querySelector('.order-slot').getBoundingClientRect().width),
-          top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top),
+          top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom),
           rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1,
           putText: b?.innerText?.trim() ?? null,
           putUnderline: !!b && getComputedStyle(b).textDecorationLine.includes('underline'),
@@ -30322,11 +30415,11 @@ async function libraryToolbarFlow() {
           l2: l2.textContent,
           noRepeatPrefix: !l2.textContent.includes('workflow-02 (Claude Code):'),
           l2Ellipsis: getComputedStyle(l2).textOverflow === 'ellipsis',
-          titleHidden: document.querySelector('.page-title')?.offsetWidth === 0,
+          titleVisible: (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0,
         };
       })()`);
-      same('failed switch at 860 keeps concise line 1, single warning, clean reason on line 2 without repeated prefix, and hides title with sidebar open',
-        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', noRepeatPrefix: true, l2Ellipsis: true, titleHidden: true });
+      same('failed switch at 860 keeps concise line 1, single warning, clean reason on line 2 without repeated prefix, and keeps title visible with sidebar open',
+        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', noRepeatPrefix: true, l2Ellipsis: true, titleVisible: true });
       if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
         await a.click('#problems-show-all');
         const wholeProblem = await a.run(`(() => {
@@ -30361,8 +30454,8 @@ async function libraryToolbarFlow() {
       same('clicking Put in order clears Put in order, keeps Sort visible, and preserves identical order-slot width',
         [afterPut.sortCaption, afterPut.putText, afterPut.orderSlotWidth], ['Sort', null, slotHeld]);
     });
-    // A tool's page under Harnesses at 860×560 beside a header notice or result: its breadcrumb is compacted, not hidden (style.css under
-    // 900px): ← and the tool's mark stay, its name too on the rail; nothing cut off, the sidebar a rail and open.
+    // A tool's page under Harnesses at 860×560 beside a Row-2 result keeps the full breadcrumb (`← Harnesses / Claude Code`),
+    // while beside a Row-1 header notice (below, once writable) it compacts to `← [mark] Claude Code` (style.css under 900px).
     await sizeTo(a, 860, 560);
     if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
     await a.click('#nav-harnesses');
@@ -30371,19 +30464,90 @@ async function libraryToolbarFlow() {
     const crumb = () => a.run(`(() => {
       const shown = node => !!node && node.getBoundingClientRect().width > 0, title = document.querySelector('#header .page-title').getBoundingClientRect();
       const back = document.getElementById('harness-back'), name = document.querySelector('#header .title-harness, #header #harness-picker');
-      return { beside: !!document.querySelector('#header .header-notice, #header .header-result'), back: shown(back) && back.getBoundingClientRect().right <= title.right + 1,
+      return { notice: !!document.querySelector('#header .header-notice'), result: !!document.querySelector('#header .header-result'),
+        back: shown(back) && back.getBoundingClientRect().right <= title.right + 1,
         mark: shown(document.querySelector('#header .page-title .brand-mark')), name: shown(name), word: shown(document.querySelector('#header .crumb-word')) };
     })()`);
-    same('Harnesses at 860×560 as a rail, beside a header notice: ← , the mark and Claude Code stay, Harnesses / folds away, nothing cut off',
-      [await crumb(), await a.run(CUT_OFF)], [{ beside: true, back: true, mark: true, name: true, word: false }, []]);
+    same('Harnesses at 860×560 as a rail, beside a Row-2 header result: full ← Harnesses / Claude Code stays visible, nothing cut off',
+      [await crumb(), await a.run(CUT_OFF)], [{ notice: false, result: true, back: true, mark: true, name: true, word: true }, []]);
     await a.click('#sidebar-toggle');
-    same('and with the sidebar open: ← and the mark stay, nothing cut off',
-      [await a.run(`!!document.getElementById('harness-back')?.getBoundingClientRect().width`), await a.run(CUT_OFF)], [true, []]);
+    same('and with the sidebar open beside a Row-2 result: ← Harnesses / Claude Code stays intact, nothing cut off',
+      [await crumb(), await a.run(CUT_OFF)], [{ notice: false, result: true, back: true, mark: true, name: true, word: true }, []]);
     await a.click('#sidebar-toggle');
     await openKind(a, 'all');
   } finally {
     chmodSync(H.claude, 0o755);
   }
+  // 6a. Notice-only crumb compacting on Harnesses at 860×560: dismiss any result and trigger a sync notice in Row 1 -> Harnesses / compacts cleanly.
+  await a.click('#nav-harnesses');
+  await a.click('#harness-claude-cli');
+  await a.click('#harness-tab-skills');
+  await a.run(`document.querySelector('#header .band-dismiss')?.click()`);
+  await a.settle();
+  writeFileSync(join(H.claude, 'workflow-01/SKILL.md'), md('workflow-01', `Edited for notice ${Date.now()}.`));
+  await a.click('#header-refresh');
+  await until(() => a.exists('#header .header-notice'), 15000);
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  const noticeCrumb = () => a.run(`(() => {
+    const shown = node => !!node && node.getBoundingClientRect().width > 0, title = document.querySelector('#header .page-title').getBoundingClientRect();
+    const back = document.getElementById('harness-back'), name = document.querySelector('#header .title-harness, #header #harness-picker');
+    return { beside: !!document.querySelector('#header .header-notice'), headerH: document.querySelector('#header').offsetHeight,
+      back: shown(back) && back.getBoundingClientRect().right <= title.right + 1,
+      mark: shown(document.querySelector('#header .page-title .brand-mark')), name: shown(name), word: shown(document.querySelector('#header .crumb-word')) };
+  })()`);
+  same('Harnesses at 860×560 as a rail, beside a header notice: header stays 48px, ←, the mark and Claude Code stay, Harnesses / folds away, nothing cut off',
+    [await noticeCrumb(), await a.run(CUT_OFF)], [{ beside: true, headerH: 48, back: true, mark: true, name: true, word: false }, []]);
+  await a.click('#sidebar-toggle');
+  same('and with the sidebar open beside a header notice: ← and the mark stay, nothing cut off',
+    [await a.run(`!!document.getElementById('harness-back')?.getBoundingClientRect().width`), await a.run(CUT_OFF)], [true, []]);
+  await a.click('#sidebar-toggle');
+  await letNoticesGo(a);
+  // 6b. Tool-tab Row-2 result keeps full `← Harnesses / Claude Code` breadcrumb intact at 860×560 (rail and sidebar open) and shows inline `· 1 turned off · Put in order` at unchanged heading height.
+  await withSidebarOpen(a, 860, 560, async () => {
+    const onHeadH = await a.run(`Math.round(document.querySelector('.ov-section[data-section="on"]').getBoundingClientRect().height)`);
+    await a.click(`#${rowPart('switch', 'skills', 'workflow-01')}`);
+    await done(a);
+    const tabPin = await a.run(`(() => {
+      const head = document.querySelector('.ov-section[data-section="on"]'), put = document.getElementById('put-in-order-on');
+      const bar = document.querySelector('#header > .header-bar'), word = document.querySelector('#header .crumb-word'), name = document.querySelector('#header .title-harness, #header #harness-picker');
+      return {
+        barH: bar?.offsetHeight ?? 0,
+        crumbWord: (word?.offsetWidth ?? 0) > 0,
+        crumbName: (name?.offsetWidth ?? 0) > 0,
+        headH: Math.round(head?.getBoundingClientRect().height ?? 0),
+        headText: head?.textContent?.replace(/\\s+/g, ' ').trim() ?? '',
+        putId: put?.id ?? null,
+        putSameLine: !!head && !!put && Math.abs(put.getBoundingClientRect().top - head.querySelector('.ov-section-title').getBoundingClientRect().top) <= 4,
+        focused: document.activeElement?.id ?? null,
+      };
+    })()`);
+    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, full Harnesses / Claude Code crumb, single-line heading note at unchanged height, and switch focus',
+      [tabPin.barH, tabPin.crumbWord, tabPin.crumbName, tabPin.headH, tabPin.headText.includes('·1 turned off·Put in order'), tabPin.putId, tabPin.putSameLine, tabPin.focused, await a.run(CUT_OFF)],
+      [48, true, true, onHeadH, true, 'put-in-order-on', true, rowPart('switch', 'skills', 'workflow-01'), []]);
+    await a.run(`document.getElementById('put-in-order-on').focus()`);
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await done(a);
+    const afterPut = await a.run(`(() => {
+      const el = document.activeElement, box = el?.closest?.('.scroll');
+      const r = el?.getBoundingClientRect?.(), v = box?.getBoundingClientRect?.();
+      return {
+        putGone: !document.getElementById('put-in-order-on'),
+        inAway: [...document.querySelectorAll('.ov-section[data-section="away"] ~ .ov-row[data-key], [data-section="away"]')].some(n => n.dataset.key === ${JSON.stringify(rowPart('', 'skills', 'workflow-01'))}),
+        focused: el?.id ?? null,
+        visible: !!r && !!v && r.top >= v.top && r.bottom <= v.bottom && r.height > 0,
+      };
+    })()`);
+    same('keyboard Put in order regroups workflow-01 into Not in Claude Code, clears the note, and keeps visible focus inside the scroll viewport',
+      [afterPut.putGone, afterPut.inAway, afterPut.focused, afterPut.visible],
+      [true, true, rowPart('switch', 'skills', 'workflow-01'), true]);
+    await a.click('#outcome-undo');
+    await done(a);
+    same('Undo restores workflow-01 under On with no pinned heading note',
+      [await a.exists('#put-in-order-on'), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'workflow-01')}')?.getAttribute('aria-checked')`)],
+      [false, 'true']);
+  });
+  await openKind(a, 'all');
   // 7. Long source name never pushes From anywhere out of sight at 860 or 1316: label elides with full hover title, clear stays whole (both standalone and combined empty band).
   const longPlugin = 'organization-platform-engineering-observability-runbooks-diagnostics-automation-deployment-telemetry-verification-compliance-governance-architecture-workflows-plugin-suite';
   const longFiles = { 'skills/deep-trace/SKILL.md': md('deep-trace', 'Trace distributed calls.') };

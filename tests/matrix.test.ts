@@ -778,6 +778,65 @@ test('settleDescriptions hides only the long-name row’s description when docke
   assert.deepEqual(runSettle(true), { tableNoAbout: false, longNameCut: false, longCellNoAbout: true, shortCellNoAbout: false });
 });
 
+test('settleDescriptions drops only a cramped tagged row’s own description while keeping short fitting tagged and untagged neighbors visible', () => {
+  const tableClasses = new Set<string>();
+  const makeRow = ({ tagged, mainWidth, aboutWidth, wrapped = false }: { tagged: boolean; mainWidth: number; aboutWidth: number; wrapped?: boolean }) => {
+    const classes = new Set<string>();
+    const cell = {
+      clientWidth: 420,
+      classList: {
+        add: (...names: string[]) => names.forEach(n => classes.add(n)),
+        remove: (...names: string[]) => names.forEach(n => classes.delete(n)),
+        contains: (name: string) => classes.has(name),
+      },
+      querySelector: (sel: string) => {
+        if (sel === '.ov-name-main') return { offsetWidth: mainWidth };
+        if (sel === ':scope > .row-tag') return tagged ? {} : null;
+        return null;
+      },
+    };
+    const about = {
+      offsetTop: wrapped ? 40 : 0,
+      offsetHeight: 40,
+      clientWidth: aboutWidth,
+      parentElement: cell,
+    };
+    return { classes, cell, about };
+  };
+  const crampedTag = makeRow({ tagged: true, mainWidth: 120, aboutWidth: 40, wrapped: true });
+  const fittingTag = makeRow({ tagged: true, mainWidth: 110, aboutWidth: 180 });
+  const untaggedNeighbor = makeRow({ tagged: false, mainWidth: 130, aboutWidth: 260 });
+  const rows = [crampedTag, fittingTag, untaggedNeighbor];
+  const table = {
+    classList: {
+      remove: (...names: string[]) => names.forEach(n => tableClasses.delete(n)),
+      toggle: (name: string, on: boolean) => { if (on) tableClasses.add(name); else tableClasses.delete(name); },
+      contains: (name: string) => tableClasses.has(name),
+    },
+    closest: () => null,
+    querySelectorAll: (sel: string) => {
+      if (sel === '.ov-name-about') return rows.map(r => r.about);
+      if (sel === '.name-cut') return rows.filter(r => r.classes.has('name-cut')).map(r => r.cell);
+      if (sel === '.name-cut, .no-about') return rows.filter(r => r.classes.has('name-cut') || r.classes.has('no-about')).map(r => r.cell);
+      return [];
+    },
+  };
+  const prevAll = document.querySelectorAll;
+  (document as unknown as { querySelectorAll: (sel: string) => unknown[] }).querySelectorAll = (sel: string) => (sel === '.ov' ? [table] : []);
+  try { runAfterLayout(); } finally { (document as unknown as { querySelectorAll: typeof prevAll }).querySelectorAll = prevAll; }
+  assert.deepEqual({
+    tableNoAbout: tableClasses.has('no-about'),
+    crampedNoAbout: crampedTag.classes.has('no-about'),
+    fittingNoAbout: fittingTag.classes.has('no-about'),
+    untaggedNoAbout: untaggedNeighbor.classes.has('no-about'),
+  }, {
+    tableNoAbout: false,
+    crampedNoAbout: true,
+    fittingNoAbout: false,
+    untaggedNoAbout: false,
+  });
+});
+
 const emptyKind = (tools: HarnessId[]) => ({ tools, items: [], library: {}, notices: [], gate: { state: 'open' }, unread: [], problems: [], access: { allowed: true } });
 
 function makeHome(homePath: string, skills: Record<string, unknown>[], library: Record<string, unknown> = {}, notices: ItemNotice[] = []): HomeView {
@@ -2081,12 +2140,15 @@ test('catalogGroup removes go-elsewhere note, warms marketplace view, renders in
 
     const row = findAll(tree, el => el.classList.contains('ov-catalog-row'))[0]!;
     const nameFit = findNode(row, el => el.classList.contains('ov-name-fit'))!;
+    const badge = findNode(row, el => el.classList.contains('row-part'))!;
     const installBtn = findNode(row, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
     assert.ok(installBtn, 'catalogRow renders inline #catalog-install-* button');
-    assert.equal(textOf(installBtn), 'Install');
+    assert.equal(textOf(installBtn), 'Install devkit');
+    assert.equal(installBtn.attrs['aria-label'], 'Install devkit from team');
+    assert.equal(textOf(badge), 'team');
     assert.equal(findNode(nameFit, el => el === installBtn), undefined, 'Install button sits outside .ov-name-fit 40px wrapping box');
     assert.equal('disabled' in installBtn.attrs, false);
-    assert.equal(installBtn.attrs.title, 'Install devkit in Claude Code and Codex. Undo reverses it.');
+    assert.equal(installBtn.attrs.title, 'Installs devkit in Claude Code and Codex. Undo reverses it.');
 
     // Click Install -> runs turnPlugin('on'), refreshes, shows Library header Undo, and focuses #outcome-undo!
     installBtn.click();
@@ -2109,6 +2171,80 @@ test('catalogGroup removes go-elsewhere note, warms marketplace view, renders in
     nextTurnPlugin = undefined;
     nextUndoPluginTurn = undefined;
     nextRefresh = undefined;
+    drawnTree = undefined;
+  }
+});
+
+test('Disabled long-slug catalog Install button preserves full plugin name in title and aria-description on both !plan.canRun and busy/acting paths', async () => {
+  const longSlug = 'platform-engineering-release-automation-toolkit';
+  const homePath = '/home-catalog-disabled-tooltip';
+  app.home = makeHome(homePath, [{ key: 'existing', name: 'existing', description: 'Existing skill.', copies: {}, on: true, except: [], cannot: {}, edited: [] }], { existing: { ...newItem('existing', 'existing'), on: true } });
+  const home = app.home!;
+  (home as { readId?: number }).readId = 101;
+  Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 74, outcome: undefined, busy: undefined });
+  openKind('all');
+
+  const hit = {
+    id: `catalog:["/market","${longSlug}","skill","skills/release-check/SKILL.md"]`,
+    kind: 'skill' as const,
+    item: { kind: 'skill' as const, name: 'release-check', description: 'Checks release gates.', plugin: longSlug, marketName: 'team', source: '/market' },
+  };
+  nextSearch = async () => ({ ready: true, home: homePath, rows: [hit] });
+  nextPlugins = async () => ({
+    home: homePath,
+    tools: ['claude-cli'] as HarnessId[],
+    clis: { 'claude-cli': true },
+    canWrite: false,
+    whyReadOnly: 'This home is preview only.',
+    desktopOnly: {},
+    via: {},
+    versions: {},
+    suggested: [],
+    marketplaces: [{
+      source: '/market', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: longSlug, description: 'Long toolkit.' }],
+      states: { [longSlug]: {} },
+      switches: { [longSlug]: { tools: { 'claude-cli': { wanted: false, has: 'none', takes: true } } } },
+    }],
+  });
+  const drawAll = () => {
+    const host = makeElement('div');
+    host.children.push(libraryTable() as unknown as FakeNode);
+    drawnTree = host;
+    return host;
+  };
+  setRenderer(() => { drawAll(); });
+
+  try {
+    const initial = drawAll();
+    const findEl = findById(initial, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'release';
+    findEl.oninput?.({ target: findEl });
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    // 1. !plan.canRun disabled path (read-only home / loading marketplace):
+    const disabledRow = findAll(drawAll(), el => el.classList.contains('ov-catalog-row'))[0]!;
+    const disabledBtn = findNode(disabledRow, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
+    assert.ok(disabledBtn, 'renders disabled long-slug catalog Install button');
+    assert.equal('disabled' in disabledBtn.attrs, true);
+    assert.equal(textOf(disabledBtn), `Install ${longSlug}`);
+    assert.ok(disabledBtn.attrs.title?.includes(longSlug), `disabled title names full slug: ${disabledBtn.attrs.title}`);
+    assert.ok(disabledBtn.attrs.title?.includes('preview only') || disabledBtn.attrs.title?.includes(': '), `disabled title includes disabled reason: ${disabledBtn.attrs.title}`);
+    assert.equal(disabledBtn.attrs['aria-description'], disabledBtn.attrs.title);
+
+    // 2. Busy / acting() disabled path:
+    app.busy = 'Applying the last change…';
+    const busyRow = findAll(drawAll(), el => el.classList.contains('ov-catalog-row'))[0]!;
+    const busyBtn = findNode(busyRow, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
+    assert.equal('disabled' in busyBtn.attrs, true);
+    assert.ok(busyBtn.attrs.title?.includes(longSlug), `busy title names full slug: ${busyBtn.attrs.title}`);
+    assert.ok(busyBtn.attrs.title?.includes(': '), `busy title includes busy reason: ${busyBtn.attrs.title}`);
+    assert.equal(busyBtn.attrs['aria-description'], busyBtn.attrs.title);
+  } finally {
+    app.busy = undefined;
+    setRenderer(() => {});
+    nextSearch = undefined;
+    nextPlugins = undefined;
     drawnTree = undefined;
   }
 });
