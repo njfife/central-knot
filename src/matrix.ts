@@ -2539,7 +2539,8 @@ function pluginRowSwitch(t: Table, row: PluginRow) {
   const label = [`${row.name}: ${on ? `on in ${toolsPhrase(onTools, tools())}` : 'off'}. Click to turn it ${on ? 'off' : 'on'} in ${where}.`, wholeWords(items, !on)].filter(Boolean).join(' ');
   const wanted = wantedOn(kind, row.key, t.tool);
   // Its clicks turn the plugin's switches in each tool, no kind's record: the home's gate.
-  return toggle({ on: wanted ?? on, partial: wanted === undefined && on && onTools.length < items.length, label: wanted === undefined ? label : turningLabel(row.name, wanted), disabled: queueOff(homeStops()), id: elId('switch', row), onchange: next => {
+  const pending = wanted !== undefined && (t.tool ? turningLabel(row.name, wanted, names[t.tool], wholeWords(items, wanted)) : turningLabel(row.name, wanted));
+  return toggle({ on: wanted ?? on, partial: wanted === undefined && on && onTools.length < items.length, label: pending || label, disabled: queueOff(homeStops()), id: elId('switch', row), onchange: next => {
     if (searching(t)) holdFound(t);
     if (takeBack(kind, row.key, t.tool)) { rerender(); return; }
     // Drawn as a click on it asks, it is clicked from that state, and worked out in its turn; else from what each tool has now.
@@ -2561,8 +2562,12 @@ function pluginRowSwitch(t: Table, row: PluginRow) {
   } });
 }
 
-/** A switch's label while a click on its row is unfinished: what it is being turned to. */
-const turningLabel = (name: string, on: boolean) => `${name}: being turned ${on ? 'on' : 'off'}.`;
+/**
+ * A switch's label while a click on its row is unfinished: what it is being turned to, and on a tool's tab in which tool (`where`)
+ * and what else the click turns or reaches there (`more`: the whole plugin, the tools reading its folder), as before the click.
+ */
+const turningLabel = (name: string, on: boolean, where?: string, more = '') =>
+  [`${name}${where ? ` in ${where}` : ''}: being turned ${on ? 'on' : 'off'}.`, more].filter(Boolean).join(' ');
 
 /** Pins a clicked row (or every found row while Find has text) so turning it on or off doesn't jump it out of view. */
 function pinRow(t: Table, skill: ItemRow) {
@@ -2637,8 +2642,8 @@ function tabSwitch(t: Table, tool: Tool, skill: ItemRow, id: string) {
     const why = at === 'cannot' ? skill.cannot?.[tool] : at === 'another-way' ? skill.anotherWay?.[tool] : libraryPages[skill.kind].say.harnessLine(skill, item, tool, names[tool]);
     return h('span.tab-state', { title: why }, TOOL_STATE_WORDS[at]);
   }
-  const { kind, key } = skill, wanted = wantedOn(kind, key, tool), { label } = toolSwitchWords(libraryPages[kind], skill, item, tool);
-  return toggle({ on: wanted ?? wantedIn(item, tool as HarnessId), label: wanted === undefined ? label : turningLabel(nameOf(skill), wanted), disabled: queueOff(kindStops(kind)), id,
+  const { kind, key } = skill, wanted = wantedOn(kind, key, tool), { label, readers } = toolSwitchWords(libraryPages[kind], skill, item, tool);
+  return toggle({ on: wanted ?? wantedIn(item, tool as HarnessId), label: wanted === undefined ? label : turningLabel(nameOf(skill), wanted, names[tool], readers), disabled: queueOff(kindStops(kind)), id,
     attrs: wanted === undefined ? endsOnHover(label, () => tabClicks(skill, item, tool)) : {}, onchange: next => tabFlip(t, tool, skill, next) });
 }
 
@@ -2650,24 +2655,33 @@ const tabClicks = (skill: ItemRow, item: LibraryItem, tool: Tool): Pick<Click, '
   (!throughPluginHere(skill, tool) && tabToolSwitch(skill, item, tool) === 'switch'
     ? [{ kind: skill.kind, changes: [toolChange(skill, item, tool, !wantedIn(item, tool as HarnessId))] }] : []);
 
+/** Why a tool's switch on its tab is refused in its turn: its row no longer stands as the click found it (tabFlip, tabPluginSwitch). */
+const changedSince = (name: string, tool: Tool) => `${name} changed in ${names[tool]} since the page was read. Nothing was changed.`;
+
 /**
  * A tool's switch's click on its tab (tabSwitch), toward `on`: it joins the page's list as that tool's (app.ts queueClick, its row's
- * `tool`) and is worked out in its turn from the row as the clicks before it left it, so a second click that turns back a first still
- * running sends a change built on what the first left. Nothing left to change where the tool is already as asked; refused where its
- * switch no longer stands (libraryrow.ts tabToolSwitch). Its result says what the tools that read this tool's folder have now (readersNow).
+ * `tool`) and is worked out in its turn from the row as the clicks before it left it. Nothing left to change where the tool is
+ * already as asked. Refused (changedSince) where its switch no longer stands (libraryrow.ts tabToolSwitch), or the row is not as the
+ * click found it: a click on the switch as the view drew it, where the item's On or this tool's mark or keep-out (libraryrow.ts
+ * switchDrawn) has changed since; one turning back this tool's click still running, unless the item is On, as that click leaves it.
+ * Its change is built on the item as it is then, so another tool's keep-out stays. Its result says what the tools that read this
+ * tool's folder have now (readersNow), which no other sentence of it says.
  */
 function tabFlip(t: Table, tool: Tool, skill: ItemRow, on: boolean) {
   const { kind, key } = skill, name = nameOf(skill), lib = libraryPages[kind], where = tool as HarnessId;
   pinRow(t, skill);
   if (takeBack(kind, key, tool)) { rerender(); return; }
+  // Still out after takeBack, this tool's click on the row is running: this one turns it back.
+  const turnsBack = wantedOn(kind, key, tool) !== undefined, found = inLibrary(itemOf(skill)), seen = switchDrawn(skill, found, tool);
   const rowNow = () => rowByKey(kind, key), itemNow = (row = rowNow()) => (row ? inLibrary(itemOf(row)) : undefined);
   queueClick({ kind, key, on, tool }, name, () => {
     const row = rowNow(), item = itemNow(row);
     if (!row || !item || wantedIn(item, where) === on) return undefined;
-    if (throughPluginHere(row, tool) || tabToolSwitch(row, item, tool) !== 'switch') return `${name} changed in ${names[tool]} since the page was read. Nothing was changed.`;
+    const now = switchDrawn(row, item, tool), asFound = turnsBack ? item.on : item.on === !!found?.on && now.is === seen.is && now.out === seen.out;
+    if (!asFound || throughPluginHere(row, tool) || tabToolSwitch(row, item, tool) !== 'switch') return changedSince(name, tool);
     const readers = row.readBy?.[where] ?? [];
     const said = (notIn: HarnessId[]) => (item.on ? lib.say.said.inHarness(name, tool, !on, notIn.includes(where))
-      : lib.say.said.onOnly(name, tool, notIn.includes(where), rowNow(), toolsFor(t, kind), itemNow(), leftOutTools()));
+      : lib.say.said.onOnly(name, tool, notIn.includes(where), rowNow(), toolsFor(t, kind), itemNow(), { leftOut: leftOutTools(), told: readers }));
     return { kind, items: [name], rows: [rowKey(row)], changes: [toolChange(row, item, tool, on)], said, focus: focusOn(t, row),
       ...(readers.length ? { beside: () => readersNow(rowNow(), tool, readers) } : {}) };
   }, () => { const item = itemNow(); return item && wantedIn(item, where); });
@@ -2676,19 +2690,25 @@ function tabFlip(t: Table, tool: Tool, skill: ItemRow, on: boolean) {
 /**
  * On a tool's tab, the switch of the item that tool has through a plugin (pluginrows.ts itemThrough), in its line's words in an
  * opened row (pluginItemLabel), its click that tool's in the page's list (app.ts queueClick): worked out in its turn from that item
- * as the clicks before it left it (pluginswitch.ts turnEvery: the whole plugin where the tool has no switch for one item).
+ * as the clicks before it left it (pluginswitch.ts turnEvery: the whole plugin where the tool has no switch for one item). Nothing
+ * left to change where it is as asked already; refused where the tool no longer has it through a plugin (changedSince), or where
+ * its switch there can't be written now, saying why (pluginswitch.ts cantSwitch).
  */
 function tabPluginSwitch(t: Table, skill: ItemRow, through: PluginItemAt, id: string) {
   const { kind, key } = skill, tool = through.tool, name = nameOf(skill), wanted = wantedOn(kind, key, tool);
   const itemNow = () => { const row = rowByKey(kind, key); return row && itemThrough(state.home, kind, row, tool); };
   // Its clicks turn a plugin's switch, no kind's record: the home's gate, as a plugin's row's (pluginRowSwitch).
-  const label = wanted === undefined ? pluginItemLabel(through) : turningLabel(name, wanted);
+  const label = wanted === undefined ? pluginItemLabel(through) : turningLabel(name, wanted, names[tool], wholeWords([through], wanted));
   return toggle({ on: wanted ?? itemOn(through), label, disabled: cantSwitch(through) ?? queueOff(homeStops()), id, onchange: next => {
     pinRow(t, skill);
     if (takeBack(kind, key, tool)) { rerender(); return; }
     queueClick({ kind, key, on: next, tool }, name, () => {
-      const row = rowByKey(kind, key), item = itemNow(), plugins = item && turnEvery([item], next);
-      return row && plugins?.ops.length ? mainClick(t, row, next, [], plugins, () => `${name} is ${next ? 'on' : 'off'} in ${names[tool]}.`, plugins.left) : undefined;
+      const row = rowByKey(kind, key), item = itemNow();
+      if (!row || !item) return changedSince(name, tool);
+      if (itemOn(item) === next) return undefined;
+      const plugins = turnEvery([item], next);
+      if (!plugins.ops.length) return [`${name}: nothing changed.`, ...plugins.left ?? []].join(' ');
+      return mainClick(t, row, next, [], plugins, () => `${name} is ${next ? 'on' : 'off'} in ${names[tool]}.`, plugins.left);
     }, () => { const item = itemNow(); return item && itemOn(item); });
   } });
 }
@@ -3381,7 +3401,7 @@ function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: 
   if (!item.on) {
     const said = (notIn: HarnessId[]) => {
       const now = rowByKey(skill.kind, skill.key);
-      return lib.say.said.onOnly(name, tool, notIn.includes(tool as HarnessId), now, toolsFor(t, skill.kind), now && itemOf(now), leftOutTools());
+      return lib.say.said.onOnly(name, tool, notIn.includes(tool as HarnessId), now, toolsFor(t, skill.kind), now && itemOf(now), { leftOut: leftOutTools() });
     };
     const onHere: Click = { kind: skill.kind, items: [name], rows: [rowKey(skill)], changes: [rowClicks.onOnly(skill, item, tool)], said };
     const turnHere = () => {
@@ -3403,19 +3423,20 @@ function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: 
 
 /**
  * A tool's own switch for a library item, in words (THE TOOL SWITCH's `switch`): the word beside it and its label, its state there and
- * what a click does, and the tools that read the copy it writes or removes there (`readBy`); an opened row's line
+ * what a click does, and the tools that read the copy it writes or removes there (`readBy`; `readers`, that sentence alone, which a
+ * tab's switch keeps while its click is out); an opened row's line
  * (libraryHarnessSwitch) and a tool's tab (tabSwitch) say the same. Kept out, yet loading a copy Central Knot doesn't write there (a
  * take leaves his so: library.ts TAKE), its own or another tool's: said beside the switch, never as Off.
  */
 function toolSwitchWords(lib: LibraryPage, skill: ItemRow, item: LibraryItem, tool: Tool) {
-  const name = nameOf(skill), where = names[tool], readers = skill.readBy?.[tool as HarnessId] ?? [];
-  const also = readers.length ? `${readsIt(readers)} from there too` : '';
-  if (!item.on) return { word: 'Off', label: `${name} in ${where}: off. Click to turn it on in ${also ? `${where}; ${also}` : `${where} only`}.` };
+  const name = nameOf(skill), where = names[tool], reading = skill.readBy?.[tool as HarnessId] ?? [];
+  const also = reading.length ? `${readsIt(reading)} from there too` : '', readers = also && `${also}.`;
+  if (!item.on) return { word: 'Off', readers, label: `${name} in ${where}: off. Click to turn it on in ${also ? `${where}; ${also}` : `${where} only`}.` };
   const out = item.except.includes(tool as HarnessId), loads = loadingIn(skill, item, [tool]);
   const runs = loads.own.length ? 'its own copy' : loads.another.length ? 'another way' : undefined;
   const now = out ? `kept out${runs ? `, running ${runs}` : ''}` : 'on';
-  const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy), also && `${also}.`].filter(Boolean).join(' ');
-  return { word: runs ? sentence(runs) : out ? 'Off' : 'On', label };
+  const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy), readers].filter(Boolean).join(' ');
+  return { word: runs ? sentence(runs) : out ? 'Off' : 'On', readers, label };
 }
 
 /**

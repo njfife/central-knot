@@ -912,7 +912,8 @@ function runOutcome(turns: ItemTurn[]): Outcome {
   const namedAs = (group: ItemTurn[], on: boolean, where: string) => `${plural(group.length, nouns.one, nouns.many)} ${group.length === 1 ? 'is' : 'are'} ${on ? 'on' : 'off'}${where}: ${fewNames(rowNames(group.map(named), among))}`;
   const said = byState(through.length ? through : rows).map(({ on, group, where }) => (through.length ? namedAs(group, on, where) : `${countedAs(group.length, once(each).length, on ? 'on' : 'off')}${where}`)).join('; ');
   const along = did.flatMap(turn => (turn.done!.along ? [`${rowNames([named(turn)], among)[0]}: ${turn.done!.along.replace(/^./, first => first.toLowerCase())}`] : []));
-  const beside = did.flatMap(turn => (turn.done!.beside ? [`${rowNames([named(turn)], among)[0]}: ${turn.done!.beside}`] : []));
+  // Each row's latest note beside its state: an earlier click's, turned back by a later one, is no longer so (the run walked from its end).
+  const beside = once([...did].reverse()).reverse().flatMap(turn => (turn.done!.beside ? [`${rowNames([named(turn)], among)[0]}: ${turn.done!.beside}`] : []));
   const undos = did.flatMap(turn => (turn.done!.undo ? [turn.done!.undo] : [])).reverse();
   const undo = did.length && undos.length === did.length ? () => void undoClick({ rows: did.map(named) }, undos) : undefined;
   const lead = left.length ? notAllThrough(rowNames(once(left).map(named), among), once(each).length) : '';
