@@ -490,11 +490,14 @@ function pullButton(view: ConnectedRepoView, { pull: pullable, retry: retryable 
 /** Push: shown when something here can go, or the branch is gone from the repo (Push puts it back with nothing else to send). */
 function pushButton(view: ConnectedRepoView, pushable: number, moving: boolean) {
   if (!pushable && !view.branchGone) return null;
+  const pushTitle = !pushable && view.branchGone
+    ? `Put this computer’s saved commit back as ${view.branch}.`
+    : `Commit this computer’s ready Library and base changes to ${view.branch} and push it.`;
   return button({
     variant: view.pushBlocked || view.problem ? 'outline' : 'primary', size: 'small', icon: 'arrow-up-from-line', id: 'repo-push', disabled: moving || !!view.pushBlocked,
     label: pushable ? `Push ${pushable}` : 'Push',
     // Waiting on Pull, its hover says why (the words beside it say "after Pull").
-    attrs: view.problem ? { 'aria-describedby': WAITING_ID } : { title: view.pushBlocked ?? `Commit this computer’s ready Library and base changes to ${view.branch} and push it.` },
+    attrs: view.problem ? { 'aria-describedby': WAITING_ID } : { title: view.pushBlocked ?? pushTitle },
     onclick: (event: MouseEvent) => push(event.detail === 0),
   });
 }
@@ -560,7 +563,7 @@ function connectedPage(view: ConnectedRepoView) {
         : h('div.repo-sides', {},
           // When Pull moves none of the rows, the note under it explains the list, so no count beside it.
           changeList({ id: 'repo-incoming', title: 'From the repo', changes: view.incoming, side: 'in', action: pullControl, fileOf,
-            empty: view.latest ? 'Nothing new in the repo.' : 'The repo is empty. Push to put your Library items and base instructions in it.', stuck: pullMovesNone ? '' : words.stuckIn,
+            empty: view.latest ? 'Nothing new in the repo.' : pushControl ? 'The repo is empty. Push to put your Library items and base instructions in it.' : 'The repo is empty.', stuck: pullMovesNone ? '' : words.stuckIn,
             note: pullMovesNone && !view.problem ? { id: PULL_NOTE_ID, text: movesNoneText, warns: false, act: turnSyncOn } : undefined }),
           changeList({ id: 'repo-outgoing', title: 'From this computer', changes: view.outgoing, side: 'out', action: pushControl, fileOf,
             waits: view.pushBlocked && !view.problem ? 'after Pull' : undefined, empty: 'Nothing here that the repo doesn’t have.', stuck: words.stuckOut })),

@@ -9,7 +9,7 @@ let rendered: FakeNode | undefined;
 const shownFiles: string[] = [];
 installDom({ showFile: (path: string) => { shownFiles.push(path); } }, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
-const { state: app } = await import('../src/app.ts');
+const { keepingFocus, state: app } = await import('../src/app.ts');
 const { baseCard } = await import('../src/basecard.ts');
 const { scrollIntoBox } = await import('../src/dom.ts');
 const { instructionsPage } = await import('../src/instructionspage.ts');
@@ -329,26 +329,48 @@ test('Instructions top jump strip scrolls to tool heads and focuses their headin
   ]);
   assert.equal(textOf(findById(aboutLine, 'ins-go-base')), 'Base instructions ↓');
 
-  // Clicking #ins-jump-codex-cli scrolls #ins-head-codex-cli via scrollIntoBox and focuses its heading (tabindex="-1").
+  // Clicking #ins-jump-codex-cli scrolls #ins-head-codex-cli via scrollIntoBox and focuses its heading (id + tabindex="-1").
   scroll.rect = { top: 50, bottom: 550, height: 500 };
   scroll.scrollTop = 0;
   const codexHead = findById(rendered, 'ins-head-codex-cli')!;
+  assert.equal('tabindex' in codexHead.attrs, false, 'outer header carries no unused tabindex');
   codexHead.rect = { top: 420, bottom: 460, height: 40 };
   findById(rendered, 'ins-jump-codex-cli')!.click();
   assert.equal(scroll.scrollTop, 358, 'scrollIntoBox aligns #ins-head-codex-cli 12px inside scroll box top');
-  const codexHeading = findNode(codexHead, el => el.tag === 'h2')!;
+  const codexHeading = findById(rendered, 'ins-title-codex-cli')!;
+  assert.equal(codexHeading.tag, 'h2');
   assert.equal(codexHeading.attrs.tabindex, '-1');
   assert.equal(document.activeElement as unknown as FakeNode, codexHeading, 'jump focuses tool heading even when Edit is disabled');
 
-  // Show in folder appears grouped with Show/Hide strictly when 'text' in part (never on missing, huge, relative/glob, or URL).
+  // A window-focus redraw through keepingFocus preserves focus on the newly rendered heading by its stable id.
+  keepingFocus(() => {
+    (document as unknown as { activeElement: unknown }).activeElement = document.body;
+    rendered = instructionsPage() as unknown as FakeNode;
+  });
+  const redrawnHeading = findById(rendered, 'ins-title-codex-cli')!;
+  assert.notEqual(redrawnHeading, codexHeading, 'redraw builds a new heading element');
+  assert.equal(document.activeElement as unknown as FakeNode, redrawnHeading, 'keepingFocus restores focus to the redrawn tool heading');
+
+  // Show in folder appears grouped with Show/Hide strictly when 'text' in part (never on missing, huge, relative/glob, or URL),
+  // and keeps a stable id so returning from the file manager preserves focus across a redraw.
   const partAt = (path: string) => findNode(rendered, el => el.classList.contains('ins-part') && el.attrs['data-path'] === path)!;
   const readablePart = partAt('/home/.claude/notes/style.md');
   const actions = findNode(readablePart, el => el.classList.contains('ins-part-actions'));
   assert.ok(actions, 'Show/Hide and Show in folder stay grouped in .ins-part-actions');
-  const showFolderBtn = findNode(actions, el => el.classList.contains('details-path-show'));
+  const showFolderBtn = findNode(actions, el => el.classList.contains('details-path-show'))!;
   assert.equal(textOf(showFolderBtn), 'Show in folder');
-  showFolderBtn!.click();
+  assert.match(showFolderBtn.id, /^ins-part-claude-cli-\d+-folder$/, 'Show in folder gets a stable part-based id');
+  showFolderBtn.focus();
+  showFolderBtn.click();
   assert.deepEqual(shownFiles, ['/home/.claude/notes/style.md']);
+  const folderId = showFolderBtn.id;
+  keepingFocus(() => {
+    (document as unknown as { activeElement: unknown }).activeElement = document.body;
+    rendered = instructionsPage() as unknown as FakeNode;
+  });
+  const redrawnFolderBtn = findById(rendered, folderId)!;
+  assert.notEqual(redrawnFolderBtn, showFolderBtn);
+  assert.equal(document.activeElement as unknown as FakeNode, redrawnFolderBtn, 'keepingFocus restores focus to Show in folder after a redraw');
 
   for (const blocked of ['/home/.claude/notes/gone.md', '/home/.claude/notes/huge.md', 'docs/*.md', 'https://example.com/rules.md']) {
     assert.equal(findNode(partAt(blocked), el => el.classList.contains('details-path-show')), undefined, `no Show in folder for ${blocked}`);

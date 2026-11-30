@@ -102,6 +102,33 @@ test('connected page appends folded What goes where inside #repo-scroll and uses
     const pushBtn = findById(drawn, 'repo-push');
     if (pushBtn?.attrs.title) assert.doesNotMatch(pushBtn.attrs.title, /Managed set/, 'Push tooltip must not say Managed set');
   }
+
+  // Empty repo with only held outgoing items draws no Push button, so its empty-repo text does not tell the user to Push.
+  forgetRepoPrompts(true);
+  repo.view = connected({ latest: undefined, base: undefined, outgoing: [change({ held: 'Contains a symlink.' })] });
+  renderRepo();
+  assert.equal(findById(rendered, 'repo-push'), undefined);
+  assert.equal(textOf(side('repo-incoming')?.querySelector('.repo-empty-side')), 'The repo is empty.');
+
+  // Empty repo with a ready outgoing item offers Push and explains what Push puts in it.
+  forgetRepoPrompts(true);
+  repo.view = connected({ latest: undefined, base: undefined, outgoing: [change()] });
+  renderRepo();
+  assert.equal(textOf(side('repo-incoming')?.querySelector('.repo-empty-side')), 'The repo is empty. Push to put your Library items and base instructions in it.');
+  assert.equal(findById(rendered, 'repo-push')?.attrs.title, 'Commit this computer’s ready Library and base changes to main and push it.');
+
+  // Zero-change branch-restore Push tooltip describes putting the saved commit back, not committing changes.
+  forgetRepoPrompts(true);
+  repo.view = connected({ outgoing: [], branchGone: true });
+  renderRepo();
+  assert.equal(findById(rendered, 'repo-push')?.attrs.title, 'Put this computer’s saved commit back as main.');
+
+  // Branch-gone with a ready outgoing change commits and pushes that change.
+  forgetRepoPrompts(true);
+  repo.view = connected({ outgoing: [change()], branchGone: true });
+  renderRepo();
+  assert.equal(findById(rendered, 'repo-push')?.attrs.title, 'Commit this computer’s ready Library and base changes to main and push it.');
+
   forgetRepoPrompts(true);
 });
 

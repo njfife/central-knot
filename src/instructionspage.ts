@@ -187,10 +187,15 @@ function partView(tool: HarnessId, part: InstructionPart): HTMLElement {
   const shown = 'text' in part ? (part.text ? plural(lineCount(part.text), 'line') : 'empty') : 'notShown' in part ? part.notShown : part.problem;
   const says = [part.from, part.only && `for ${part.only}`, part.ownedBy && `${toolNames[part.ownedBy]}’s own file: edited on its card`, shown];
   const saysText = says.filter(Boolean).join(' · ');
+  const folder = (path: string) => {
+    const control = showInFolder(path);
+    control.setAttribute('id', `${id}-folder`);
+    return control;
+  };
   const view = h('div.ins-part', { 'data-path': part.path },
     h('div.ins-part-line', {}, pathText(shownPath(part.path), part.path),
       h(`span.ins-part-says${'problem' in part ? '.tone-warning' : ''}`, {}, ...('problem' in part ? [icon('triangle-alert', 12), h('span', {}, saysText)] : [saysText])),
-      'text' in part ? h('span.ins-part-actions', {}, press(id), showInFolder(part.path)) : null),
+      'text' in part ? h('span.ins-part-actions', {}, press(id), folder(part.path)) : null),
     'text' in part && open ? h('pre.content.mono', { id: `${id}-text`, tabindex: '0', 'aria-label': `${fileName(part.path)} contents` }, part.text.replace(/\n$/, '')) : null,
     'text' in part && open && lineCount(part.text) > LONG_PART ? h('div.ins-part-end', {}, press(`${id}-end`)) : null);
   return view;
@@ -224,8 +229,8 @@ export function instructionCard(file: InstructionFile, { titled = true, goToOthe
   // Esc anywhere in the card while its editor is open (the text, a button in its head) is Cancel.
   const escape = editing && state.instructionEdit!.stage === 'edit' ? escapeTo(`ins-cancel-${file.tool}`, `ins-keep-${file.tool}`) : undefined;
   return h('article.card.ins-card', { 'aria-label': `${toolNames[file.tool]} instructions`, onkeydown: escape },
-    h('header.ins-head', { id: `ins-head-${file.tool}`, tabindex: '-1' },
-      h('div.ins-title', {}, titled ? [brandMark(file.tool, 18), h('h2.tool-title', { tabindex: '-1' }, toolNames[file.tool])] : null, pathText(shownPath(file.path), file.path),
+    h('header.ins-head', { id: `ins-head-${file.tool}` },
+      h('div.ins-title', {}, titled ? [brandMark(file.tool, 18), h('h2.tool-title', { id: `ins-title-${file.tool}`, tabindex: '-1' }, toolNames[file.tool])] : null, pathText(shownPath(file.path), file.path),
         file.exists || editing ? null : h('span.ins-missing', {}, 'No file yet'),
         savedHere(file) ? h('span.ins-saved-group', { 'data-outcome': '' }, h('span.ins-missing.ins-saved', {}, 'Saved'),
           state.outcome!.act ? button({ variant: 'link', size: 'micro', label: 'Undo save', id: state.outcome!.act.id, attrs: { title: 'Put back the text this save replaced' }, onclick: () => state.outcome!.act!.run() }) : null) : null,
@@ -394,9 +399,8 @@ export function instructionsPage() {
     ...files.map(file => button({
       variant: 'link', size: 'micro', label: toolNames[file.tool], id: `ins-jump-${file.tool}`,
       onclick: () => {
-        const head = document.getElementById(`ins-head-${file.tool}`);
-        scrollIntoBox(head);
-        (head?.querySelector<HTMLElement>('.tool-title') ?? head)?.focus({ preventScroll: true });
+        scrollIntoBox(document.getElementById(`ins-head-${file.tool}`));
+        document.getElementById(`ins-title-${file.tool}`)?.focus({ preventScroll: true });
       },
     }))) : null;
   return h('div.page', {}, instructionBands(),

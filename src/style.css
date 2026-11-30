@@ -2589,8 +2589,8 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .ins-about-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; }
 .ins-about-line > .btn { height: 26px; margin-left: auto; }
 .ins-jump-strip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; min-height: 26px; font-size: 12px; }
-.ins-jump-strip > .btn.link { height: auto; padding: 2px 0; color: var(--ink-soft); font-weight: 500; }
-.ins-jump-strip > .btn.link:hover, .ins-jump-strip > .btn.link:focus-visible { color: var(--accent-ink); }
+.ins-jump-strip > .btn.link { height: auto; padding: 2px 0; color: var(--ink-soft); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in oklab, currentColor 45%, transparent); }
+.ins-jump-strip > .btn.link:hover, .ins-jump-strip > .btn.link:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
 .ins-jump-strip > .btn.link:focus-visible { outline-offset: 2px; border-radius: 3px; }
 .ins-head .tool-title:focus-visible { outline-offset: 2px; border-radius: 3px; }
 .ins-go-base:hover:not(:disabled) { text-decoration: none; }
