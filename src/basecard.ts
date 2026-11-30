@@ -99,7 +99,7 @@ function editView(files: InstructionFile[], edit: BaseEdit): Stage {
   // Read as the person types: the editor isn't redrawn on each key.
   const empty = () => !edit.text.trim();
   const reviewable = () => baseSaveDoesSomething(edit);
-  const hint = () => (reviewable() ? keys : empty() ? 'Write the base instructions to review them.' : 'Make a change to review it.');
+  const hint = () => (reviewable() ? keys() : empty() ? 'Write the base instructions to review them.' : 'Make a change to review it.');
   const area = h('textarea.ins-text', { id: 'base-text', spellcheck: 'false', 'aria-label': 'Edit the base instructions',
     placeholder: 'Write what every tool should know, in Markdown. For example:\n# How I like to work\n- Explain changes before making them',
     oninput: (event: Event) => {

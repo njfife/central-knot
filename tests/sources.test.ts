@@ -1,19 +1,23 @@
 // Sources, on real folders and made-up Git repositories standing in for links (tests/sourcerepo.ts: nothing reaches the
 // network): the owner's example first, then each row of the source's table (library.ts A SOURCE) and each way it goes wrong,
 // one worked example each. The table itself, row by row, is in tests/library.test.ts.
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pruneHistory, readHistory } from '../src/history.ts';
 import { doneWords, libraryAction, librarySentence } from '../src/historyactions.ts';
 import { asItIs, fromSourceWords, libraryWords } from '../src/libraryrow.ts';
+import { applyAgents } from '../src/agents.ts';
+import { lineDiff } from '../src/diff.ts';
 import { DAY_MS } from '../src/model.ts';
-import { addSource, checkDue, checkSource, lookItemFile, previewSource, removeSource, rowClick, SOURCE_CHECK_EVERY_MS, sourcesView } from '../src/sources.ts';
+import { applyServers } from '../src/servers.ts';
+import { addSource, checkDue, checkSource, compareItem, lookItemFile, previewSource, removeSource, rowClick, SOURCE_CHECK_EVERY_MS, sourcesView } from '../src/sources.ts';
 import { lookOf } from '../src/sourcestore.ts';
 import { chooseTools } from '../src/toolchoice.ts';
-import type { SourcePreview } from '../src/types.ts';
+import type { SourceCompare, SourcePreview } from '../src/types.ts';
 import { bytes, everywhere, folderOf, historyActions, itemOf, put, sandbox, seen, skillText, type Box } from './skillclicks.ts';
 import { applySkills, restoreSkill } from '../src/skills.ts';
 import { deslopFiles, repository, skillMd, standInHosts } from './sourcerepo.ts';
@@ -1584,4 +1588,110 @@ test('lookItemFile refuses bad tokens/kinds, out-of-stage symlinks, malformed si
     assert.equal(await lookItemFile(box.context, look4.token, 'skill', 'safe'), undefined);
     assert.equal(await lookItemFile(box.context, look4.token, 'mcp', 'ping'), undefined);
   } finally { await rm(outside, { recursive: true, force: true }); await box.cleanup(); }
+});
+
+// ---------- Compare on a line whose version waits (compareItem) ----------
+
+/** Compare as the page asks it (main.ts sources:compare, with the page's home). */
+const compare = (box: Box, id: string, kind: string, key: string, file?: string) => compareItem(box.context, box.tools, box.home, id, kind, key, file);
+/** What Compare shows of one file: its name and both texts, or its note, or why nothing is shown. */
+const shownOf = (read: SourceCompare) => ('unavailable' in read ? read : { file: read.file, ...('note' in read ? { note: read.note } : { mine: read.mine, theirs: read.theirs }) });
+/** The lines a line view marks, yours (−) then the source's (+), as Compare draws them (diff.ts lineDiff). */
+const marked = (read: SourceCompare) => ('mine' in read
+  ? lineDiff(read.mine, read.theirs).filter(line => line.kind !== 'same').map(line => `${line.kind === 'added' ? '+' : '−'} ${line.text}`) : read);
+
+test('Compare on a skill whose version waits: every file of yours and of the source’s, SKILL.md first, each added, removed, changed or the same; the first that differs shown line by line, another on asking; one not text, over 1 MB, too long, or changed only in its line endings or run bit says so', async () => {
+  const box = await sandbox();
+  try {
+    const repo = await repository(hosts, 'https://github.com/team/compared');
+    const long = Array.from({ length: 1001 }, (_, line) => `Line ${line + 1}.`).join('\n');
+    await repo.commit({ 'SKILL.md': skillMd('compared', 'First.'), 'same.md': 'The same.\n', 'endings.md': 'one\ntwo\n', 'logo.bin': 'GIF\0one', 'big.txt': 'small\n',
+      'gone.md': 'Only yours now.\n', 'long.md': `${long}\n`, 'wide.md': 'Short.\n', 'run.sh': 'echo hi\n' }, '2026-11-01T10:00:00Z');
+    await add(box, 'https://github.com/team/compared');
+    const id = await sourceId(box);
+    await applySkills(box.context, box.tools, [{ key: 'compared', on: true, except: [], seenOn: false }]);
+    await editHere(box, 'compared', 'Mine.');
+    await writeFile(join(repo.dir, 'latin.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+    if (!posixModeSkip) await chmod(join(repo.dir, 'run.sh'), 0o755);
+    await repo.commit({ 'SKILL.md': skillMd('compared', 'Theirs.'), 'endings.md': 'one\r\ntwo\r\n', 'logo.bin': 'GIF\0two', 'big.txt': 'x'.repeat(1024 * 1024 + 1),
+      'gone.md': null, 'new.md': 'New at the source.\n', 'long.md': `${long.replace('Line 500.', 'Line five hundred.')}\n`, 'wide.md': `${'word '.repeat(501)}\n` }, '2026-11-04T10:00:00Z');
+    assert.deepEqual(answered(await check(box, id)), [{ name: 'compared', answer: 'wait' }]);
+
+    const first = await compare(box, id, 'skill', 'compared');
+    assert.ok(!('unavailable' in first), JSON.stringify(first));
+    assert.deepEqual(first.files, [
+      { name: 'SKILL.md', state: 'changed' }, { name: 'big.txt', state: 'changed' }, { name: 'endings.md', state: 'changed' }, { name: 'gone.md', state: 'removed' },
+      { name: 'latin.txt', state: 'added' }, { name: 'logo.bin', state: 'changed' }, { name: 'long.md', state: 'changed' }, { name: 'new.md', state: 'added' },
+      { name: 'run.sh', state: posixModeSkip ? 'same' : 'changed' }, { name: 'same.md', state: 'same' }, { name: 'wide.md', state: 'changed' },
+    ], 'SKILL.md first, then by path; read yours to the source’s');
+    assert.deepEqual(marked(first), ['− Mine.', '+ Theirs.'], 'SKILL.md, the first that differs, is shown at once, in the same form on both sides');
+    const shown = async (file: string) => shownOf(await compare(box, id, 'skill', 'compared', file));
+    assert.deepEqual(await shown('new.md'), { file: 'new.md', mine: '', theirs: 'New at the source.\n' }, 'a file only the source has is empty on your side');
+    assert.deepEqual(await shown('gone.md'), { file: 'gone.md', mine: 'Only yours now.\n', theirs: '' });
+    assert.deepEqual(await shown('same.md'), { file: 'same.md', mine: 'The same.\n', theirs: 'The same.\n' });
+    assert.deepEqual(await shown('logo.bin'), { file: 'logo.bin', note: 'Yours: Not a text file. Source’s: Not a text file.' });
+    assert.deepEqual(await shown('latin.txt'), { file: 'latin.txt', note: 'Source’s: Not a text file.' }, 'bytes that aren’t UTF-8 are no text, though they hold no zero byte');
+    assert.deepEqual(await shown('big.txt'), { file: 'big.txt', note: 'Source’s: Over 1 MB, so not shown here.' });
+    assert.deepEqual([await shown('long.md'), await shown('wide.md')], [{ file: 'long.md', note: 'Too long to compare line by line here.' }, { file: 'wide.md', note: 'Too long to compare line by line here.' }],
+      'too many lines, or a line of too many words, to compare here');
+    assert.deepEqual(await shown('endings.md'), { file: 'endings.md', note: 'Only its line endings differ.' });
+    if (!posixModeSkip) assert.deepEqual(await shown('run.sh'), { file: 'run.sh', note: 'Only whether it can run as a program differs.' });
+    assert.equal((await shown('../../outside.md') as { file: string }).file, 'SKILL.md', 'a file in neither version is never read: the first that differs is shown');
+  } finally { await box.cleanup(); }
+});
+
+test('Compare on an agent shows both in Claude Code’s form, whatever form each was read in, and on an MCP server both as one JSON with keys in order, so a reordered env shows nothing', async () => {
+  const box = await sandbox();
+  try {
+    const repo = await repository(hosts, 'https://github.com/team/compared-kit');
+    const servers = (relay: Record<string, unknown>) => `${JSON.stringify({ mcpServers: { relay } }, null, 2)}\n`;
+    await repo.commit({ '.codex/agents/reviewer.toml': 'name = "reviewer"\ndescription = "Reviews code."\ndeveloper_instructions = """\nYou review code.\n"""\n',
+      '.mcp.json': servers({ command: 'relay-mcp', env: { B: '2', A: '1' } }) }, '2026-11-01T10:00:00Z');
+    await add(box, 'https://github.com/team/compared-kit');
+    const id = await sourceId(box);
+    await applyAgents(box.context, box.tools, [{ key: 'reviewer', on: true, except: [], seenOn: false }]);
+    await applyServers(box.context, box.tools, [{ key: 'relay', on: true, except: [], seenOn: false }]);
+    // Changed here in Claude Code: the agent's prompt, and the server's env in another order with one value changed.
+    const agentFile = join(box.home, '.claude/agents/reviewer.md');
+    await writeFile(agentFile, (await readFile(agentFile, 'utf8')).replace('You review code.', 'You review code, my way.'));
+    const claudeJson = join(box.home, '.claude.json'), settings = JSON.parse(await readFile(claudeJson, 'utf8'));
+    settings.mcpServers.relay = { env: { A: '1', B: '3' }, command: 'relay-mcp' };
+    await writeFile(claudeJson, JSON.stringify(settings, null, 2));
+    await applyAgents(box.context, box.tools, []);
+    await applyServers(box.context, box.tools, []);
+    await repo.commit({ '.codex/agents/reviewer.toml': 'name = "reviewer"\ndescription = "Reviews code, closely."\ndeveloper_instructions = """\nYou review code.\n"""\n',
+      '.mcp.json': servers({ env: { C: '4', B: '2', A: '1' }, command: 'relay-mcp' }) }, '2026-11-04T10:00:00Z');
+    const states = (await sourcesView(box.context, box.tools)).sources[0].names;
+    assert.deepEqual((await check(box, id)).sourced?.map(({ kind, name, answer }) => `${kind} ${name}: ${answer}`), ['agent reviewer: wait', 'mcp relay: wait'], JSON.stringify(states));
+
+    const agent = await compare(box, id, 'agent', 'reviewer');
+    assert.deepEqual([shownOf(agent), marked(agent)], [
+      { file: '', mine: '---\nname: reviewer\ndescription: Reviews code.\n---\n\nYou review code, my way.\n', theirs: '---\nname: reviewer\ndescription: Reviews code, closely.\n---\n\nYou review code.\n' },
+      ['− description: Reviews code.', '+ description: Reviews code, closely.', '− You review code, my way.', '+ You review code.'],
+    ], 'the source’s Codex file is shown as Claude Code would have it, beside yours');
+    const server = await compare(box, id, 'mcp', 'relay');
+    assert.ok('mine' in server, JSON.stringify(server));
+    assert.deepEqual([Object.keys(JSON.parse(server.mine).env), Object.keys(JSON.parse(server.theirs).env)], [['A', 'B'], ['A', 'B', 'C']], 'every object’s keys in order, on both sides');
+    assert.deepEqual(marked(server), ['−     "B": "3"', '+     "B": "2",', '+     "C": "4"'], 'only what differs is marked: B’s value, and C the source added');
+  } finally { await box.cleanup(); }
+});
+
+test('Compare reads nothing and says why where a line has nothing to compare: another home, a kind no source brings, a source no longer recorded, its last read gone, and a line whose update no longer waits', async () => {
+  const box = await sandbox();
+  try {
+    const { repo, id } = await oneSkill(box, 'notes', { on: true });
+    await editHere(box, 'notes', 'Mine.');
+    await repo.commit({ 'SKILL.md': skillMd('notes', 'Theirs.') }, '2026-11-04T10:00:00Z');
+    await check(box, id);
+    assert.ok('mine' in await compare(box, id, 'skill', 'notes'), 'it waits: Compare shows it');
+    const gone = { unavailable: 'This line is no longer on the page.' };
+    assert.deepEqual([await compareItem(box.context, box.tools, join(box.base, 'another-home'), id, 'skill', 'notes'), await compare(box, id, 'plugin', 'notes')], [gone, gone]);
+    assert.deepEqual(await compare(box, randomUUID(), 'skill', 'notes'), { unavailable: 'That source is no longer recorded.' });
+    const kept = join(box.home, '.central-knot/sources', id), aside = `${kept}.aside`;
+    await rename(kept, aside);
+    assert.deepEqual(await compare(box, id, 'skill', 'notes'), { unavailable: 'The saved source couldn’t be read. Sync this source to try again.' });
+    await rename(aside, kept);
+    await rowClick(box.context, box.tools, id, 'skill', 'notes', 'keep');
+    assert.deepEqual(await compare(box, id, 'skill', 'notes'), { unavailable: 'Its update no longer waits.' }, 'Keep mine ended the wait: the table says so, not two hashes');
+  } finally { await box.cleanup(); }
 });

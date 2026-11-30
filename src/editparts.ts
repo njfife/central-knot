@@ -1,6 +1,7 @@
 // The editing pieces the Instructions page's tool cards and its Base instructions card share: a card's stage (Stage), diffs with
 // a legend, change counts, previews (a click on one opens its editor), the open editor's box fitted under its card's head
 // (fitEditors), earlier-version lists, the discard question, the keyboard hint, and the info box that holds what explains the page.
+// The diff with its legend is also Compare's on a source's waiting line (sourcespage.ts comparePanel).
 import { announce, machine, rerender } from './app.ts';
 import { lineDiff, folded } from './diff.ts';
 import { afterLayout, button, h, icon, offsetIn, pressWasDrag } from './dom.ts';
@@ -27,8 +28,8 @@ const ago = (at: string, now = Date.now()) => {
 /** A card's stage (at rest, editing, reviewing): its one actions row, which goes in the card's head, and what goes under the head. */
 export interface Stage { actions: HTMLElement; body: (Node | null)[] }
 
-/** The editors' keyboard hint, once there is something to review. */
-export const keys = `Esc to cancel · ${machine.modifierKey}+Enter to review`;
+/** The editors' keyboard hint, once there is something to review: made when drawn, as app.ts may still be loading when this module is (sourcespage.ts brings it in). */
+export const keys = () => `Esc to cancel · ${machine.modifierKey}+Enter to review`;
 
 /** Esc inside an editor clicks its Cancel button (`cancelId`) wherever focus is in it; while the discard question is open (no
  *  Cancel shown), it answers Keep editing (`keepId`). */

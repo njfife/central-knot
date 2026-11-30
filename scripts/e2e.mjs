@@ -1132,6 +1132,8 @@ async function harnessFlow() {
         same('at 1728×1117 six cards sit three and three', rows, [3, 3]);
       }
     }
+    await shotAt(s, 'harnesses-860-light', [860, 560], 'light');
+    await shotAt(s, 'harnesses-1316-dark', [1316, 822], 'dark');
     await sizeTo(s, ...SMALLEST);
     await s.run(`document.getElementById('harness-antigravity-cli-agents-reason').scrollIntoView({ block: 'center' })`);
     await checkCard(s, 'harness-antigravity-cli-agents-reason', 'Central Knot doesn’t handle agents for Antigravity.', 'Antigravity Agents capability dash card at 860×528');
@@ -2645,10 +2647,11 @@ async function fullSize(a) {
   await a.run(`window.dispatchEvent(new Event('resize'))`);
   await a.settle();
 }
-/** With --shots, a picture of the page at width × height in `theme` ('light' or 'dark'); the window's size and appearance are put back after. */
-async function shotAt(page, name, [width, height], theme) {
+/** With --shots, a picture of the page at width × height in `theme` ('light' or 'dark'), after `ready` (run at that size); the window's size and appearance are put back after. */
+async function shotAt(page, name, [width, height], theme, ready = async () => {}) {
   if (!shots) return;
   await sizeTo(page, width, height);
+  await ready();
   await page.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
   await wait(80);
   await page.shot(name);
@@ -2758,6 +2761,28 @@ function pointAt(a, selector, words) {
     if (line.top < view.top || line.bottom > view.bottom) page.scrollTop += line.top - view.top - view.height / 2;
     const box = range.getBoundingClientRect();
     return { x: box.left + 1, y: box.top + box.height / 2 };
+  })()`);
+}
+/**
+ * Where the middle of `words` is in the text box `selector`, as a point in the window: measured on a copy of its text laid out as
+ * the box lays it out (its font, padding, width and wrapping), less its scroll; none unless that point is on the box itself.
+ */
+function pointInArea(a, selector, words) {
+  return a.run(`(() => {
+    const area = document.querySelector(${JSON.stringify(selector)}), at = area?.value.indexOf(${JSON.stringify(words)}) ?? -1;
+    if (!(area instanceof HTMLTextAreaElement) || at < 0) return null;
+    const style = getComputedStyle(area), box = area.getBoundingClientRect(), mirror = document.createElement('div');
+    for (const name of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+      'borderStyle', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'tabSize', 'textTransform', 'wordSpacing', 'overflowWrap', 'wordBreak']) mirror.style[name] = style[name];
+    Object.assign(mirror.style, { position: 'fixed', left: box.left + 'px', top: box.top + 'px', visibility: 'hidden', whiteSpace: 'pre-wrap' });
+    mirror.textContent = area.value.slice(0, at);
+    const mark = mirror.appendChild(document.createElement('span'));
+    mark.textContent = ${JSON.stringify(words)};
+    document.body.append(mirror);
+    const glyphs = mark.getBoundingClientRect();
+    mirror.remove();
+    const x = glyphs.left + glyphs.width / 2 - area.scrollLeft, y = glyphs.top + glyphs.height / 2 - area.scrollTop;
+    return document.elementFromPoint(x, y) === area ? { x, y } : null;
   })()`);
 }
 /**
@@ -7226,6 +7251,7 @@ async function sourcesFlow() {
   check('deslop’s wand icon vertical centre aligns within 2 px of its name on a marked row', iconOffset !== null && iconOffset <= 2, iconOffset);
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
   await shotAt(a, 's5-rows-1316-dark', [1316, 820], 'dark');
+  await shotAt(a, 's5-rows-860-light', [860, 560], 'light');
   await sizeTo(a, 860, 560);
   await a.click(deslopMark);
   check('deslop’s mark opens its SKILL.md inside its own line with all 8 file tabs and no standing inventory above, at 860×560',
@@ -7313,6 +7339,25 @@ async function sourcesFlow() {
   }
   await fullSize(a);
   await a.shot('sources-waiting');
+  // Compare, first on the waiting line: yours beside the source's under it, only the changed line marked, nothing cut off with
+  // the sidebar open; Escape closes it and gives the focus back to Compare (sourcespage.ts toggleCompare).
+  const compare = `#source-compare-${id}-skill-deslop`, compared = `#source-diff-${id}-skill-deslop`;
+  const inView = selector => async () => { await a.run(`document.querySelector('${selector}')?.scrollIntoView({ block: 'nearest' })`); };
+  await shotAt(a, 's5-waiting-1316-dark', [1316, 822], 'dark', inView(`${deslopLine}`));
+  await shotAt(a, 's5-waiting-860-light', [860, 560], 'light', inView(`${deslopLine}`));
+  await a.click(compare);
+  await until(() => a.exists(`${compared} .ins-diff`));
+  same('Compare opens yours beside the source’s under deslop’s line, − my way and + firmly marked, its toggle expanded',
+    await a.run(`(() => { const d = document.querySelector('${compared}'), t = kind => [...d.querySelectorAll('.ins-' + kind + ' .ins-code')].map(e => e.textContent.trim());
+      return [document.querySelector('${compare}').getAttribute('aria-expanded'), d.parentElement.matches('${deslopLine}'), d.querySelector('.base-legend').textContent, t('removed'), t('added')]; })()`),
+    ['true', true, '− Yours+ Source’s', ['Remove slop, my way.'], ['Remove slop, firmly.']]);
+  for (const [w, h] of [[860, 560], [1316, 819]]) {
+    await withSidebarOpen(a, w, h, async () => { same(`Compare open has nothing cut off at ${w}×${h}`, await a.run(CUT_OFF), []); });
+  }
+  await shotAt(a, 's5-compare-1316-dark', [1316, 822], 'dark', inView(compared));
+  await shotAt(a, 's5-compare-860-light', [860, 560], 'light', inView(compared));
+  await a.press('Escape');
+  same('Escape closes Compare and gives the focus back to it', [await a.exists(compared), await a.run(`document.activeElement?.id`)], [false, compare.slice(1)]);
   await openKind(a, 'skills');
   const waitingRow = await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'deslop')}"]`) ?? '';
   if (!(await a.exists('.details'))) await a.click(`#${rowPart('open', 'skills', 'deslop')}`);
@@ -11273,9 +11318,15 @@ async function draftFlow() {
   await a.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   let selected;
   try {
-    for (const clickCount of [1, 2]) for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await a.send('Input.dispatchMouseEvent', { type, x: word.x + 12, y: word.y, button: 'left', buttons, clickCount });
+    // The first click opens the editor, which may move as it opens (app.ts focusEditor scrolls its card's head into view, as in a
+    // real window shorter than this one): the second is aimed at the word where the editor has it once it has the focus.
+    const press = async (at, clickCount) => { for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await a.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', buttons, clickCount }); };
+    await press({ x: word.x + 12, y: word.y }, 1);
+    await until(() => a.run(`document.activeElement?.id === 'ins-text-codex-cli'`));
+    const inEditor = await pointInArea(a, '#ins-text-codex-cli', 'last');
+    if (inEditor) await press(inEditor, 2);
     await a.settle();
-    selected = await a.run(`(() => { const area = document.activeElement; return [area.id, area.value.slice(area.selectionStart, area.selectionEnd)]; })()`);
+    selected = await a.run(`(() => { const area = document.activeElement; return area instanceof HTMLTextAreaElement ? [area.id, area.value.slice(area.selectionStart, area.selectionEnd)] : [area?.id ?? null, null]; })()`);
   } finally {
     await a.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   }
@@ -11811,8 +11862,12 @@ esac
   await a.click('#nav-plugins');
   if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-issue-tracker');
   await a.click('#header-refresh');
-  for (let tries = 0; tries < 50 && !(await a.exists('#pupdate-0-issue-tracker')); tries++) await wait(100);
-  check('its page says an update is ready for issues, and that triage is his own', /An update is ready/.test(await a.text('.plugin-parts [data-key="mcp:issues"] .plugin-part-note') ?? '') && /Not brought in: you keep your own/.test(await a.text('.plugin-parts [data-key="skill:triage"] .plugin-part-note') ?? ''), [await a.text('.plugin-parts [data-key="mcp:issues"]'), await a.text('.plugin-parts [data-key="skill:triage"]')]);
+  // Update lands with the plugins' view, each part's note only once the plugin's detail is read again after it (pluginstate.ts
+  // forgetDetails), later on a slower machine: all three are waited for, 15 s at most.
+  const updateSaid = async () => await a.exists('#pupdate-0-issue-tracker') && /An update is ready/.test(await a.text('.plugin-parts [data-key="mcp:issues"] .plugin-part-note') ?? '')
+    && /Not brought in: you keep your own/.test(await a.text('.plugin-parts [data-key="skill:triage"] .plugin-part-note') ?? '');
+  for (let tries = 0; tries < 150 && !(await updateSaid()); tries++) await wait(100);
+  check('its page says an update is ready for issues, and that triage is his own', await updateSaid(), [await a.text('.plugin-parts [data-key="mcp:issues"]'), await a.text('.plugin-parts [data-key="skill:triage"]')]);
   await pictures('plugin-items-page');
   await a.click('#pupdate-0-issue-tracker');
   await done();
@@ -16772,6 +16827,19 @@ async function usageFlow() {
       && (await figures()).standup === 'no use seen' && /^No use seen · records from [A-Z][a-z]{2} \d+\./.test((await titles()).standup ?? ''),
       [await a.text(byId(piId)), (await figures()).standup, (await titles()).standup]);
     await a.click(byId(rowPart('open', 'skills', 'standup')));
+    // The Overview with this reading: Antigravity, whose history isn't read, has a dash whose (?) says so (overview.ts sessionsCell).
+    await a.click('#nav-overview');
+    const agySessions = '#overview-antigravity-cli-sessions-reason';
+    for (let tries = 0; tries < 50 && !(await a.exists(agySessions)); tries++) await wait(100);
+    same('Antigravity’s Sessions, 30 days cell is a dash whose (?) says its history isn’t read',
+      [await a.text(agySessions), await a.run(`document.querySelector('${agySessions}')?.getAttribute('aria-label')`), (await a.text(`${agySessions}-card`))?.trim()],
+      ['—', 'About Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.']);
+    await shotAt(a, 'overview-antigravity-sessions-1316-dark', [1316, 822], 'dark', async () => {
+      await a.run(`document.querySelector('${agySessions}').scrollIntoView({ block: 'center' })`);
+      await a.click(agySessions);
+    });
+    if (await a.run(`!!document.querySelector('${agySessions}-card')?.matches(':popover-open')`)) await a.press('Escape');
+    await openKind(a, 'skills');
   } finally {
     chmodSync(codexSessions, 0o755);
     rmSync(agyDir, { recursive: true, force: true });
