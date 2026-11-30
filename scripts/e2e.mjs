@@ -27289,11 +27289,6 @@ async function libraryLinesFlow() {
 }
 
 /**
- * Step 15a: one-click Open file on closed skill rows (Library list and a tool's Skills tab), with every file of the skill's
- * folder as wrapping tabs, text/binary/cap states, real path footer (or Stored in Central Knot when Off), Escape/close mark,
- * and tasks 3 and 7 one click from the closed row without opening the row's details.
- */
-/**
  * Put only <item> here in a tool that takes plugins, where the plugin isn't installed (library.ts A PLUGIN, PLACED ALONE), on a home
  * with no Pi, OpenCode or Antigravity: release-helper (two skills, an agent, a command and hooks) installed in Claude Code alone.
  * release-notes' opened row: Copilot CLI's line puts it there alone first, Install release-helper beside it as a quiet second act;
@@ -27407,6 +27402,11 @@ async function pluginAloneFlow() {
   await a.quit();
 }
 
+/**
+ * Step 15a: one-click Open file on closed skill rows (Library list and a tool's Skills tab), with every file of the skill's
+ * folder as wrapping tabs, text/binary/cap states, real path footer (or Stored in Central Knot when Off), Escape/close mark,
+ * and tasks 3 and 7 one click from the closed row without opening the row's details.
+ */
 async function skillFileFlow() {
   const until = async (test, tries = 80) => { for (let count = 0; count < tries && !(await test()); count++) await wait(100); return test(); };
   const home = join(scratch, 'skill-file-home'), data = join(scratch, 'skill-file-data'), real = join(scratch, 'skill-file-real');

@@ -748,8 +748,10 @@ export function catalogInstallPlan(view: PluginsView, entry: MarketplaceView, pl
  * A tool's box on the plugin's page (pluginparts.ts toolBox; what a click records: pluginrecord.ts A TOOL'S BOX), from its mark
  * (toolMark): ticked or not; off where it can't act, with why (`off`): its mark held, a copy that can't be changed here
  * (cantUninstall: ticked or off), or a home that can't change; and its line where that says more than the mark (`line`): why it is off, short.
+ * `installOnly`: off only because the tool can't install the plugin here (blocked: no command-line tool, or it refused this
+ * marketplace), so an item of it can still be put there alone (pluginline.ts install).
  */
-export function boxOf(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId, { mark, words }: { mark: ToolMark; words: string }): { ticked: boolean; held?: true; off?: string; line?: string } {
+export function boxOf(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId, { mark, words }: { mark: ToolMark; words: string }): { ticked: boolean; held?: true; off?: string; line?: string; installOnly?: true } {
   const name = names[tool], ticked = TICKED.includes(mark), held = HELD.includes(mark), recorded = entry.switches?.[plugin];
   const kept = !!recorded?.entry?.on && recorded.entry.except.includes(tool);
   const stuck = (ticked || mark === 'kept-off') && takesPlugins(tool) && view.canWrite ? cantUninstall(view, entry, plugin, tool) : undefined;
@@ -757,7 +759,8 @@ export function boxOf(view: PluginsView, entry: MarketplaceView, plugin: string,
   const line = !held && !stuck ? undefined
     : takesPlugins(tool) && !view.clis[tool] ? `No ${name} command-line tool here` : entry.refusedBy?.[tool] ? `${name} refused this marketplace`
     : stuck ? (ticked ? 'Can’t be turned off here' : `${MARK_WORDS['kept-off']} · can’t be changed here`) : mark === 'cannot' ? recorded?.tools[tool]?.held ?? unavailable(view, entry, plugin, tool) : undefined;
-  return { ticked, ...(held ? { held: true as const } : {}), ...(off ? { off } : {}), ...(line ? { line } : {}) };
+  const installOnly = mark === 'cannot' && takesPlugins(tool) && !viewStopped(view) && !!blocked(view, entry, tool) && unavailable(view, entry, plugin, tool) === blocked(view, entry, tool);
+  return { ticked, ...(held ? { held: true as const } : {}), ...(off ? { off } : {}), ...(line ? { line } : {}), ...(installOnly ? { installOnly: true as const } : {}) };
 }
 
 /**

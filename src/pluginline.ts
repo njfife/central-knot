@@ -33,8 +33,11 @@ export type LineControl = { control: 'switch'; sentence: string }
   | { control: 'button'; act: LineAct; label: string; sentence: string; title: string; only?: Pick<YourName, 'kind' | 'key'>; alt?: LineAlt }
   | { control: 'none'; sentence: string };
 export type LineAlt = { label: string; title: string; act?: LineAct };
-/** A tool's box on the plugin's page, as pluginstatus.ts boxOf answers it: ticked, and off with why, and why in short where it has it (`line`). */
-export type LineBox = { ticked: boolean; off?: string; line?: string };
+/**
+ * A tool's box on the plugin's page, as pluginstatus.ts boxOf answers it: ticked, and off with why, and why in short where it has it
+ * (`line`); `installOnly`: off only because the tool can't install the plugin here, so an item can still be put there alone.
+ */
+export type LineBox = { ticked: boolean; off?: string; line?: string; installOnly?: true };
 
 /** What a tool's line is drawn from: the home's view (`through`, `installed`) and the Plugins page's (`box`, `parts`). */
 export interface LineFacts {
@@ -57,7 +60,7 @@ export interface LineFacts {
   parts?: Components;
   /** The item whose line it is, by its name and its key in the Library (library.ts itemKey), where the caller knows it: Put only <item> here names it. */
   item?: { name: string; key: string };
-  /** The tools that read a copy of it placed in this tool (types.ts LibraryFacts readBy: OpenCode, Claude Code's skills): Put only says so. */
+  /** The tools that read a skill placed in this tool, from its folder (types.ts LibraryView readsFrom: OpenCode, Claude Code's): Put only says so. */
   readers?: HarnessId[];
 }
 
@@ -109,11 +112,13 @@ function hasIt(item: PluginItemAt, { box, marketName }: LineFacts): LineControl 
 function install(facts: LineFacts): LineControl {
   const { tool, kind, plugin, marketName, box, parts, yours = [], item } = facts;
   const where = names[tool];
-  // Installing the plugin there wouldn't give this item (Codex loads no plugin's agents): only put alone, where its box can act.
-  if (!loadsKind(tool, kind)) return (typeof box === 'object' && !box.off && !box.ticked && putOnly(facts)) || none(`${where} doesn’t load a plugin’s ${partWords[kind][1]}.`);
+  // Installing the plugin there wouldn't give this item (Codex loads no plugin's agents): only put alone, where its box can act, or
+  // is off only for installing (installOnly).
+  const placeable = typeof box === 'object' && !box.ticked && (!box.off || !!box.installOnly);
+  if (!loadsKind(tool, kind)) return (placeable && putOnly(facts)) || none(`${where} doesn’t load a plugin’s ${partWords[kind][1]}.`);
   if (box === 'unlisted') return none(`Not installed in ${where}. ${marketName === DIRECTORY ? 'It comes from the Anthropic Directory, which only Claude Code installs from.' : `${capital(unlisted(marketName))}, so it can’t be installed from here.`}`);
   if (box === 'ambiguous') return none(`Not installed in ${where}. ${twoNamed(marketName, plugin)}, so which one to install it from can’t be told here.`);
-  if (box?.off) return none(box.off);
+  if (box?.off) return (placeable && putOnly(facts)) || none(box.off);
   if (!box || box.ticked) return none(`Not installed in ${where}.`);
   const mine = yours.length ? yoursStay(yours) : '';
   // What comes with this item, before Install, where its marketplace says what it holds: one sentence for the three tools.

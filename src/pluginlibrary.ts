@@ -46,9 +46,10 @@ export const itemTools = (tools: readonly HarnessId[]) => tools.filter(tool => !
 
 /**
  * One item a plugin's switch put back by its Undo: as before the click (one it made: Off, placed in no tool: `unplaced`, library.ts
- * LibraryItem); one it took (library.ts TAKE) by its History `entry`'s own Undo.
+ * LibraryItem); one it took (library.ts TAKE) by its History `entry`'s own Undo. `placedIn`: Put only's tool that takes plugins,
+ * where the click placed it alone: its Undo takes that copy out whatever its flags were (itemsBack), then sets them back (placedBack).
  */
-export interface ItemState { kind: ItemKind; key: string; on: boolean; except: HarnessId[]; unplaced?: true; entry?: string }
+export interface ItemState { kind: ItemKind; key: string; on: boolean; except: HarnessId[]; unplaced?: true; entry?: string; placedIn?: HarnessId }
 
 // ---------- The read ----------
 
@@ -199,12 +200,14 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const after = await linkedItems(ctx, entry.id);
   const sourced = results.flatMap(({ kind, result }) => (result.sourced ?? []).map(said => ({ kind, said }))), made = new Set(sourced.filter(({ said }) => said.answer === 'make').map(({ kind, said }) => `${kind}:${said.name}`));
   const took = new Map(sourced.flatMap(({ kind, said }) => (said.answer === 'take' && said.history ? [[`${kind}:${itemKey(said.name)}`, said.history] as const] : [])));
+  // Put only in a tool that takes plugins: its item is recorded even where its flags didn't change (On, and wanted there but held).
+  const into = only && 'into' in ask ? ask.into[0] : undefined, placedIn = into && takesPlugins(into) ? into : undefined;
   const undo = after.flatMap(({ kind, item }): ItemState[] => {
     const history = took.get(`${kind}:${item.key}`);
     if (history) return [{ kind, key: item.key, on: item.on, except: item.except, entry: history }];
-    const was = existed.find(each => each.kind === kind && each.item.key === item.key)?.item;
-    if (was && was.on === item.on && was.except.join() === item.except.join() && was.unplaced === item.unplaced) return [];
-    return [{ kind, key: item.key, on: !!was?.on, except: was?.except ?? item.except, ...(!was || was.unplaced ? { unplaced: true as const } : {}) }];
+    const was = existed.find(each => each.kind === kind && each.item.key === item.key)?.item, placed = placedIn && isOnly(only!, { kind, item }) ? { placedIn } : {};
+    if (was && was.on === item.on && was.except.join() === item.except.join() && was.unplaced === item.unplaced && !placed.placedIn) return [];
+    return [{ kind, key: item.key, on: !!was?.on, except: was?.except ?? item.except, ...(!was || was.unplaced ? { unplaced: true as const } : {}), ...placed }];
   });
   // Why none is on in a tool, from what this run knows (no other look): its names not brought in (an unreadable one in the read,
   // his own or another source's by the pass's answer), and an item made now and kept out had a copy of its kind and name there.
@@ -382,25 +385,29 @@ const reloadsIn = (results: Passed[], tool: HarnessId) => results.flatMap(({ res
  * still linked to the plugin; one the run made goes Off, linked, with its versions, placed in no tool (library.ts LibraryItem
  * unplaced: the plugin's next On places it); one
  * it took over his (`entry`) by its take's own Undo, as History's (library.ts TAKE): his own again, never Off and still linked.
- * `writeIn`: a Put only's, written in its one tool alone (PassOptions writeIn). A tool where a write or removal failed reports
- * `failed`, so the step is still there for Undo the rest; one held back, `held`.
+ * `writeIn`: a Put only's, written in its one tool alone (PassOptions writeIn), each item's copy there taken out (its `placedIn`
+ * kept out until placedBack) and read again after (leftIn). A tool where a write or removal failed, or a copy of Central Knot's
+ * stayed, reports `failed`, so the step is still there for Undo the rest; one held back, or changed there since and his now, `held`.
  */
 export async function itemsBack(context: ShareContext, tools: HarnessId[], id: string, states: ItemState[], op: Op, named: HarnessId[], writeIn?: HarnessId): Promise<Ran> {
   const before = await linkedItems(context, id), results: Passed[] = [];
   for (const kind of sourceKinds()) {
     const mine = states.filter(state => state.kind === kind.kind.kind), taken = mine.flatMap(state => (state.entry ? [state.entry] : []));
     if (taken.length) results.push({ kind: kind.kind.kind, result: await restoreAll(kind.kind, context, tools, taken) });
+    const except = (state: ItemState) => (state.placedIn ? [...new Set([...state.except, state.placedIn])] : state.except);
     const clicks = mine.filter(state => !state.entry)
-      .map((state): Change => ({ key: state.key, on: state.on, except: state.except, forPlugin: id, ...(state.unplaced ? { unplaced: true as const } : {}) }));
+      .map((state): Change => ({ key: state.key, on: state.on, except: except(state), forPlugin: id, ...(state.unplaced ? { unplaced: true as const } : {}) }));
     if (clicks.length) results.push({ kind: kind.kind.kind, result: await kind.apply(context, tools, clicks, { only: new Set(), writeIn }) });
   }
-  const after = await linkedItems(context, id), alone = context.extraPlugin?.alone;
+  const after = await linkedItems(context, id), alone = context.extraPlugin?.alone, left = writeIn ? await leftIn(context, tools, id, states, writeIn) : undefined;
   const done = named.map((tool): PluginDone => {
     const has = onIn(after, tool, alone) > 0, changed = has !== onIn(before, tool, alone) > 0 || wroteIn(results, tool), reloads = reloadsIn(results, tool);
     // A write or removal there that failed leaves its step for Undo the rest (`failed`); one held back is said as held.
     const said = (outcome: 'held' | 'failed') => results.flatMap(({ result }) => result.results)
       .filter(each => each.harness === tool && each.outcome === outcome).map(each => `${each.item}: ${each.message}`);
-    const failed = said('failed'), kept = said('held'), outcome = failed.length ? 'failed' : kept.length ? 'held' : has ? 'installed' : 'uninstalled';
+    const mine = tool === writeIn ? left : undefined, failedHere = said('failed');
+    const failed = failedHere.length ? failedHere : mine?.stuck ?? [], kept = [...said('held'), ...(mine?.kept ?? [])];
+    const outcome = failed.length ? 'failed' : kept.length ? 'held' : has ? 'installed' : 'uninstalled';
     const message = [...failed, ...kept].join(' ') || `Its items are as they were in ${toolNames[tool]}.`;
     return { ...op, tool, report: { tool, outcome, message, runs: [], changed, ...(reloads.length ? { reloads } : {}) } };
   });
@@ -408,20 +415,66 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
 }
 
 /**
+ * What a Put only's Undo left of its items in its one tool (`tool`), read again: one let go since, changed there (librarypass.ts
+ * letGo), whose copy stays, his now (`kept`); one still the plugin's, out of that tool now, whose copy of Central Knot's is still
+ * there (`stuck`).
+ */
+async function leftIn(context: ShareContext, tools: HarnessId[], id: string, states: ItemState[], tool: HarnessId) {
+  const kept: string[] = [], stuck: string[] = [];
+  for (const kind of sourceKinds()) {
+    const mine = states.filter(state => state.kind === kind.kind.kind && !state.entry);
+    if (!mine.length) continue;
+    const { look } = await lookFor(kind.kind, context, tools);
+    for (const state of mine) {
+      const item = look.library.items[state.key];
+      if (!item || item.deleted || !look.disk.byKey.get(state.key)?.[tool]) continue;
+      if (item.source !== id) kept.push(`${item.name}: changed in ${toolNames[tool]} since it was put there, so it stays there, yours now.`);
+      else if (!wantedIn(item, tool) && item.applied[tool] !== undefined) stuck.push(`${item.name}: Central Knot’s copy couldn’t be taken out of ${toolNames[tool]}.`);
+    }
+  }
+  return { kept, stuck };
+}
+
+/**
+ * Once a Put only's Undo has put its entry back (marketplaces.ts undoTurn): each item it had placed alone in `tool` (ItemState
+ * `placedIn`) and kept out of it only for the Undo's removal, still linked, given back its keep-outs as they were, in its record
+ * alone, as bringForward (pluginrecord.ts) changes one: the plugin holds it there again (plugins.ts pluginHolds), so no tool's
+ * copy changes and nothing more is History's than the Undo's removal.
+ */
+export async function placedBack(context: ShareContext, id: string, states: ItemState[], tool: HarnessId) {
+  for (const kind of sourceKinds()) {
+    const mine = states.filter(state => state.kind === kind.kind.kind && state.placedIn === tool && !state.entry && !state.except.includes(tool));
+    if (!mine.length) continue;
+    const { library, problem } = await kind.kind.open(context, true);
+    if (problem) continue;
+    const back = mine.filter(state => { const item = library.items[state.key]; return !!item && !item.deleted && item.source === id && item.except.includes(tool); });
+    for (const state of back) library.items[state.key]!.except = [...state.except];
+    if (back.length) await kind.kind.save(context.home, library);
+  }
+}
+
+/**
  * The items of a plugin placed alone in `tool` (PluginEntry `alone`, by `entry`), brought into line there by one pass of those
  * items alone that writes in `tool` alone (PassOptions writeIn), whatever Automatic sync is: once the plugin's own install there
- * went in, Central Knot's copies go (plugins.ts pluginHolds: installed wins), and once that install's Undo took it out, they come
- * back (marketplaces.ts turn, undoTurn). A report for `tool` only where a copy there failed to be written or removed, so both
- * copies are never left loading unsaid.
+ * went in (`goes` out), Central Knot's copies go (plugins.ts pluginHolds: installed wins); once that install's Undo took it out
+ * (`goes` in), they come back (marketplaces.ts promote, undoTurn). Each is read again after: why one isn't as asked (its pass
+ * stopped, a write or removal there failed, or Central Knot's copy is still there, or still missing), if one isn't.
  */
-export async function settleAlone(context: ShareContext, tools: HarnessId[], entry: PluginEntry, tool: HarnessId, op: Op): Promise<PluginDone[]> {
-  const results: Passed[] = [];
+export async function settleAlone(context: ShareContext, tools: HarnessId[], entry: PluginEntry, tool: HarnessId, goes: 'in' | 'out'): Promise<string | undefined> {
+  const why: string[] = [];
   for (const kind of sourceKinds()) {
     const keys = (entry.alone?.[tool] ?? []).flatMap(id => (id.startsWith(`${kind.kind.kind}:`) ? [id.slice(kind.kind.kind.length + 1)] : []));
-    if (keys.length) results.push({ kind: kind.kind.kind, result: await kind.apply(context, tools, [], { only: new Set(keys), writeIn: tool }) });
+    if (!keys.length) continue;
+    const result = await kind.apply(context, tools, [], { only: new Set(keys), writeIn: tool });
+    if (result.stopped) return `${andList(keys)}: ${result.stopped}`;
+    why.push(...result.results.filter(each => each.harness === tool && each.outcome === 'failed').map(each => `${each.item}: ${each.message}`));
+    const { look } = await lookFor(kind.kind, context, tools);
+    for (const item of keys.map(key => look.library.items[key]).filter(item => !!item && !item.deleted && item.source === entry.id)) {
+      const left = goes === 'out' ? item!.applied[tool] !== undefined : wantedIn(item!, tool) && copiesOf(look, item!)[tool]?.is !== 'present';
+      if (left && !why.some(line => line.startsWith(`${item!.name}:`))) why.push(`${item!.name}: ${goes === 'out' ? 'Central Knot’s copy is still there' : 'its copy isn’t back there yet'}.`);
+    }
   }
-  const failed = results.flatMap(({ result }) => result.results).filter(each => each.harness === tool && each.outcome === 'failed').map(each => `${each.item}: ${each.message}`);
-  return failed.length ? [{ ...op, tool, report: { tool, outcome: 'failed', message: failed.join(' '), runs: [], changed: wroteIn(results, tool) } }] : [];
+  return why.length ? why.join(' ') : undefined;
 }
 
 // ---------- The page ----------

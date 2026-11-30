@@ -2663,3 +2663,189 @@ test('notes put alone in Pi and in Copilot CLI, a profile for Copilot CLI alone 
     assert.deepEqual([await exists(standalone), (await box.library()).skill.notes!.except.includes('copilot-cli')], [true, false]);
   } finally { await box.cleanup(); }
 });
+
+// ---------- Placed alone: Undo, a changed copy, an install that isn't whole, promotion's checks, profiles (the review's list) ----------
+
+/** The plugins record's file, read as written. */
+const recordText = (box: Awaited<ReturnType<typeof kitHome>>) => readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
+
+test('notes put alone in Pi, then in Copilot CLI, where it is On and wanted but was held: the click has an Undo, which takes out Copilot CLI’s copy alone; Pi’s copy and notes as Pi’s Put only left them', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.only('notes');
+    const notes = (await box.library()).skill.notes!, pi = await files(box.pi(''));
+    const put1 = await box.only('notes', 'skill', 'copilot-cli');
+    assert.deepEqual([await exists(join(box.home, '.copilot/skills/notes/SKILL.md')), put1.back?.length], [true, 1], 'there, with a step for its Undo');
+    await box.undo(put1);
+    const now = (await box.library()).skill.notes!;
+    assert.deepEqual([await exists(join(box.home, '.copilot/skills/notes/SKILL.md')), await files(box.pi('')), [now.on, now.except], (await kitEntry(box))?.alone],
+      [false, pi, [notes.on, notes.except], undefined]);
+  } finally { await box.cleanup(); }
+});
+
+test('notes put alone in Copilot CLI, then in Codex: the Undo takes out Codex’s copy alone, Copilot CLI’s staying, its mark too', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'codex-cli'] });
+  try {
+    for (const folder of ['.copilot', '.codex']) await mkdir(join(box.home, folder), { recursive: true });
+    await box.only('notes', 'skill', 'copilot-cli');
+    const notes = (await box.library()).skill.notes!, copilot = await files(join(box.home, '.copilot'));
+    const put1 = await box.only('notes', 'skill', 'codex-cli');
+    assert.equal(await exists(join(box.home, '.codex/skills/notes/SKILL.md')), true);
+    await box.undo(put1);
+    const now = (await box.library()).skill.notes!;
+    assert.deepEqual([await exists(join(box.home, '.codex/skills/notes/SKILL.md')), await files(join(box.home, '.copilot')), [now.on, now.except], (await kitEntry(box))?.alone],
+      [false, copilot, [notes.on, notes.except], { 'copilot-cli': ['skill:notes'] }]);
+  } finally { await box.cleanup(); }
+});
+
+for (const [how, before] of [['no entry before it', async () => {}], ['an entry before it (kit installed in Claude Code)', (box: Awaited<ReturnType<typeof kitHome>>) => box.turn('let-in', 'claude-cli')]] as const) {
+  test(`Put only notes in Copilot CLI with ${how}, then his edit to its copy there: the Undo keeps his copy, says so, and lets notes go`, async () => {
+    const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+    try {
+      await mkdir(join(box.home, '.copilot'), { recursive: true });
+      await before(box);
+      const put1 = await box.only('notes', 'skill', 'copilot-cli'), copy = join(box.home, '.copilot/skills/notes/SKILL.md');
+      await writeFile(copy, skill('notes', 'his edit'));
+      const undone = await box.undo(put1), step = undone.done.find(each => each.tool === 'copilot-cli');
+      assert.deepEqual([await readFile(copy, 'utf8'), step?.report.outcome, (await box.library()).skill.notes?.source], [skill('notes', 'his edit'), 'held', undefined]);
+      assert.match(step?.report.message ?? '', /notes: .*changed .*Copilot CLI/);
+    } finally { await box.cleanup(); }
+  });
+}
+
+test('notes put alone in Copilot CLI, then an install of kit there that half happened (listed, its files not there): a pass keeps Central Knot’s copy; a new Put only there is refused, saying it can’t be confirmed', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.only('notes', 'skill', 'copilot-cli');
+    await put(join(box.home, '.copilot/config.json'), JSON.stringify({ installedPlugins: [{ name: 'kit', marketplace: 'team', version: '1.0.0', cache_path: join(box.home, '.copilot/installed-plugins/team/kit'), enabled: true }] }));
+    await applySkills(box.share, box.tools, []);
+    assert.equal(await readFile(join(box.home, '.copilot/skills/notes/SKILL.md'), 'utf8'), skill('notes'), 'the only working copy stays');
+    const refused = await box.only('review', 'skill', 'copilot-cli');
+    assert.equal(refused.done.length, 0);
+    assert.doesNotMatch(refused.stopped ?? '', /has kit installed/);
+    assert.match(refused.stopped ?? '', /Copilot CLI/);
+  } finally { await box.cleanup(); }
+});
+
+test('kit installed in Copilot CLI while the skills record can’t be read: notes’ mark stays, both copies said; the next pass takes Central Knot’s out once the record is back', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.only('notes', 'skill', 'copilot-cli');
+    const record = join(box.home, '.central-knot/skills.json'), text = await readFile(record, 'utf8');
+    await writeFile(record, '{ not json');
+    const whole = await box.turn('let-in', 'copilot-cli');
+    const step = whole.done.find(each => each.tool === 'copilot-cli' && each.action === 'install');
+    assert.deepEqual([step?.report.outcome, (await kitEntry(box))?.alone, await exists(join(box.home, '.copilot/skills/notes/SKILL.md'))], ['installed', { 'copilot-cli': ['skill:notes'] }, true]);
+    assert.match(step?.report.notes?.join(' ') ?? '', /notes/);
+    await writeFile(record, text);
+    await applySkills(box.share, box.tools, []);
+    assert.equal(await exists(join(box.home, '.copilot/skills/notes/SKILL.md')), false);
+  } finally { await box.cleanup(); }
+});
+
+test('An install of kit in Copilot CLI by the plugins’ own install (the automatic updates, the page): notes’ mark goes, and Central Knot’s copy with it', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.only('notes', 'skill', 'copilot-cli');
+    const ran = await box.markets.install(box.root, 'team', 'kit', ['copilot-cli'], box.home);
+    assert.deepEqual([ran.reports.map(report => report.outcome), (await kitEntry(box))?.alone, await exists(join(box.home, '.copilot/skills/notes/SKILL.md'))], [['installed'], undefined, false]);
+  } finally { await box.cleanup(); }
+});
+
+test('The install’s Undo while Copilot CLI’s skills folder can’t be written: uninstalled, but notes not back is said, and its step stays; Undo the rest puts it back', { skip: lockSkip }, async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.only('notes', 'skill', 'copilot-cli');
+    const whole = await box.turn('let-in', 'copilot-cli');
+    const undone = await withLock(join(box.home, '.copilot/skills'), 'dir-readonly', () => box.undo(whole));
+    const step = undone.done.find(each => each.tool === 'copilot-cli' && each.action === 'remove');
+    assert.deepEqual([step?.report.outcome, await exists(join(box.home, '.copilot/skills/notes/SKILL.md')), notUndone(whole.back!, undone.done).length], ['failed', false, 1]);
+    await box.markets.undoTurn(box.root, 'kit', whole.before!, notUndone(whole.back!, undone.done), box.home);
+    assert.equal(await exists(join(box.home, '.copilot/skills/notes/SKILL.md')), true);
+  } finally { await box.cleanup(); }
+});
+
+test('kit placed in Pi alone, notes put alone in Copilot CLI: unticking Pi, its last tool, turns kit Off, notes out of Copilot CLI too, named in the result; its Undo puts both back', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+  try {
+    const standalone = join(box.home, '.copilot/skills/notes/SKILL.md');
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.turn('let-in', 'pi-cli');
+    await box.only('notes', 'skill', 'copilot-cli');
+    const out = await box.turn('keep-out', 'pi-cli');
+    assert.deepEqual([(await kitEntry(box))?.on, await exists(standalone), await exists(box.pi('skills/notes/SKILL.md')), out.done.map(step => step.tool).sort()], [false, false, false, ['copilot-cli', 'pi-cli']]);
+    await box.undo(out);
+    assert.deepEqual([await exists(standalone), await exists(box.pi('skills/notes/SKILL.md'))], [true, true]);
+  } finally { await box.cleanup(); }
+});
+
+test('notes put alone in Pi and in Copilot CLI, then Off: a profile for Copilot CLI alone that ticks it turns it on in Copilot CLI alone, never Pi; its Undo leaves it in neither', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+  try {
+    const standalone = join(box.home, '.copilot/skills/notes/SKILL.md');
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.only('notes');
+    await box.only('notes', 'skill', 'copilot-cli');
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: false, except: [] }]);
+    const side = { live: async () => pluginLive({ pluginItems: [], profiles: await readProfiles(box.home), skills: await skillsView(box.share, box.tools), mcp: await serversView(box.share, box.tools), agents: await agentsView(box.share, box.tools) } as unknown as HomeView), run: async () => [] };
+    const copilotOnly = (await saveProfile(box.share, { name: 'Copilot CLI', items: ['plugin:skill:kit@team/notes'], switchesPluginItems: true, tools: ['copilot-cli'] })).id!;
+    const switched = await switchProfile(box.share, box.tools, copilotOnly, side);
+    assert.deepEqual([await exists(standalone), await exists(box.pi('skills/notes/SKILL.md'))], [true, false]);
+    const { undoSwitch } = await import('../src/profiles.ts');
+    await undoSwitch(box.share, box.tools, switched.event!, side);
+    assert.deepEqual([await exists(standalone), await exists(box.pi('skills/notes/SKILL.md'))], [false, false]);
+  } finally { await box.cleanup(); }
+});
+
+test('notes put alone in Copilot CLI, then kit installed there by hand: a profile sees one copy of notes in Copilot CLI, the plugin’s, never Central Knot’s beside it', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.only('notes', 'skill', 'copilot-cli');
+    const installed = { tool: 'copilot-cli', plugin: 'kit', marketName: 'team', source: box.root, version: '1.0.0', listed: true, items: [{ kind: 'skill', name: 'notes', description: '' }] };
+    const live = pluginLive({ pluginItems: [installed], profiles: await readProfiles(box.home), skills: await skillsView(box.share, box.tools), mcp: await serversView(box.share, box.tools), agents: await agentsView(box.share, box.tools) } as unknown as HomeView);
+    assert.deepEqual(live.find(item => item.name === 'notes')?.copies.map(copy => [copy.tool, 'libraryKey' in copy.target]), [['copilot-cli', false]]);
+  } finally { await box.cleanup(); }
+});
+
+test('Put only in Copilot CLI with kit On and Copilot CLI kept out already: the entry’s keep-outs stay as written, in their order', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.turn('let-in', 'claude-cli');
+    const path = join(box.home, '.central-knot/plugins.json'), now = JSON.parse(await recordText(box));
+    const except: HarnessId[] = ['opencode-cli', 'copilot-cli', 'pi-cli', 'codex-cli', 'antigravity-cli'];
+    await writeFile(path, `${JSON.stringify({ ...now, plugins: now.plugins.map((entry: { plugin: string }) => ({ ...entry, except })) }, null, 2)}\n`);
+    await box.only('notes', 'skill', 'copilot-cli');
+    assert.deepEqual((await kitEntry(box))?.except, except);
+  } finally { await box.cleanup(); }
+});
+
+test('The page’s Undo of a turn, checked slot by slot: a hole in its steps, items or keep-outs, a Put only’s step naming no tools, an entry whose marks aren’t a plain record or hold a hole or a blank key: malformed, nothing runs', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, box.host);
+    const put1 = await box.only('notes', 'skill', 'copilot-cli'), step = put1.back![0]!, entry = { ...(await kitEntry(box))!, id: 'kit-id', source: box.root, marketName: 'team' };
+    const undo = (before: unknown, back: unknown) => handlers.get('plugins:undo-turn')!(box.root, 'kit', before, back, box.home) as Promise<{ stopped?: string }>;
+    // eslint-disable-next-line no-sparse-arrays
+    const holed = <T>(first: T): T[] => [first, , ] as T[];
+    for (const [why, before, back] of [
+      ['a hole in its steps', null, holed(step)],
+      ['a hole in its items', null, [{ ...step, items: holed(step.items![0]!) }]],
+      ['a hole in an item’s keep-outs', null, [{ ...step, items: [{ ...step.items![0]!, except: holed('pi-cli') }] }]],
+      ['a Put only’s step naming no tools', null, [{ ...step, tools: undefined }]],
+      ['marks that aren’t a plain record', { ...entry, alone: new Date() }, [step]],
+      ['a hole in a tool’s marks', { ...entry, alone: { 'copilot-cli': holed('skill:notes') } }, [step]],
+      ['a blank key', { ...entry, alone: { 'copilot-cli': ['skill:  '] } }, [step]],
+      ['a hole in the entry’s keep-outs', { ...entry, except: holed('pi-cli') }, [step]],
+    ] as const) assert.equal((await undo(before, back)).stopped, 'That request was malformed, so nothing ran.', why);
+  } finally { await box.cleanup(); }
+});

@@ -64,7 +64,7 @@ import { errorCode, libraryGate, storeDirectory, writeDurably, type ShareContext
 import { NOTHING_CHANGED } from './words.ts';
 import type { Kind, Seen } from './librarypass.ts';
 import type { HarnessId, PluginTurn } from './types.ts';
-import { onlyAllowed, record as asRecord } from './values.ts';
+import { everySlot, onlyAllowed, plainRecord } from './values.ts';
 // "Wanted" means what it means for a library item (On, and not kept out of the tool): one rule, library.ts's.
 import { aloneId, aloneIn, itemKey, wantedIn, type ItemKind } from './library.ts';
 import { takesPlugins } from './presence.ts';
@@ -183,18 +183,24 @@ export function withoutAloneTool<Entry extends Pick<PluginEntry, 'except' | 'alo
   return (Object.keys(rest).length ? { ...plain, alone: rest } : plain) as Entry;
 }
 /**
- * Whether a value is an entry's `alone` as recorded (absent, or by a tool that takes plugins, each item once as `kind:key` with a
- * kind the library holds and a key as the Library keys it: split at the first colon, so a key with a colon in it stays whole).
- * The record's read and an Undo sent back by the page (marketplaces.ts) both ask it.
+ * Whether a value is an entry's `alone` as recorded (absent, or a plain record by tools that take plugins, each slot of a tool's
+ * list an item once as `kind:key`, a kind the library holds and a key as the Library keys it and the page sends it: nonblank,
+ * split at the first colon, so a key with a colon in it stays whole). The record's read and an Undo sent back by the page
+ * (marketplaces.ts) both ask it; the read then drops a tool whose list is empty (aloneRead).
  */
 export function isAlone(value: unknown): value is PluginEntry['alone'] {
   if (value === undefined) return true;
-  const byTool = asRecord(value);
-  return !!byTool && Object.entries(byTool).every(([tool, ids]) => takesPlugins(tool) && Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(id => {
-    const at = typeof id === 'string' ? id.indexOf(':') : -1, kind = at > 0 ? id.slice(0, at) : '', key = at > 0 ? id.slice(at + 1) : '';
-    return ['skill', 'agent', 'mcp'].includes(kind) && !!key && key.length <= 300 && itemKey(key) === key;
+  const byTool = plainRecord(value);
+  return !!byTool && Object.entries(byTool).every(([tool, ids]) => takesPlugins(tool) && new Set(ids as unknown[]).size === (ids as unknown[]).length && everySlot(ids, id => {
+    const at = typeof id === 'string' ? id.indexOf(':') : -1, kind = at > 0 ? (id as string).slice(0, at) : '', key = at > 0 ? (id as string).slice(at + 1) : '';
+    return ['skill', 'agent', 'mcp'].includes(kind) && !!key.trim() && key.length <= 300 && itemKey(key) === key;
   }));
 }
+/** An entry's marks as read: a tool whose list is empty dropped, and the field with it where none is left. */
+const aloneRead = (entry: PluginEntry): PluginEntry => {
+  const kept = Object.entries(entry.alone ?? {}).filter(([, ids]) => ids?.length), { alone: _read, ...plain } = entry;
+  return kept.length ? { ...plain, alone: Object.fromEntries(kept) } : plain;
+};
 
 /** The record with one plugin's entry put in place (or taken out, `entry` undefined). */
 export function withEntry(record: PluginRecord, source: string, plugin: string, entry: PluginEntry | undefined): PluginRecord {
@@ -275,7 +281,7 @@ const recordPath = (home: string) => join(storeDirectory(home), 'plugins.json');
 const isEntry = (value: unknown): value is PluginEntry => {
   const entry = value as Partial<PluginEntry> | null;
   return !!entry && ['id', 'source', 'marketName', 'plugin'].every(field => typeof entry[field as keyof PluginEntry] === 'string')
-    && typeof entry.on === 'boolean' && Array.isArray(entry.except) && onlyAllowed(entry.except, harnessIds).length === entry.except.length && isAlone(entry.alone);
+    && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone);
 };
 
 /**
@@ -292,7 +298,7 @@ export async function readPluginRecord(home: string): Promise<{ record?: PluginR
     if ((read?.formatVersion ?? 0) > FORMAT_VERSION) return { problem: `The plugins record was written by a newer Central Knot. ${held}` };
     const tools = onlyAllowed(read?.tools, harnessIds), knows = read?.knows === undefined ? KNEW_FIVE : onlyAllowed(read.knows, harnessIds);
     if (read?.formatVersion === FORMAT_VERSION && Array.isArray(read.tools) && tools.length === read.tools.length && Array.isArray(read.plugins) && read.plugins.every(isEntry)) {
-      return { record: { tools, knows, plugins: read.plugins.map(entry => ({ ...entry, except: keptOutOfNew(entry.except, knows) })) } };
+      return { record: { tools, knows, plugins: read.plugins.map(entry => aloneRead({ ...entry, except: keptOutOfNew(entry.except, knows) })) } };
     }
   } catch { /* said below */ }
   return { problem: `The plugins record is damaged. ${held}` };

@@ -164,8 +164,9 @@ type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
  * page's list (turnFromLine).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string) {
-  const readers = 'readBy' in row ? row.readBy?.[facts.tool] : undefined;
-  const name = nameOf(row), control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers?.length ? { readers } : {}) });
+  // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
+  const readsFrom = facts.kind === 'skill' ? state.home?.skills.readsFrom ?? {} : {}, readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === facts.tool);
+  const name = nameOf(row), control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}) });
   const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool);
   const text = [busy ?? control.sentence, result ? '' : reload].filter(Boolean).join(' ');
   const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
@@ -3450,9 +3451,9 @@ const switchStatus = (t: Table, skill: ItemRow) => statusLine(skill, itemOf(skil
 
 /**
  * A library row's line in one tool that is a plugin's (pluginline.ts): the tool has the item through a plugin, or the item is from a
- * plugin (library.ts A PLUGIN) that this tool gets only with the plugin (pluginrows.ts withPluginOnly) or cannot load as a plugin's
- * kind (pluginrows.ts pluginKindNotLoaded), or, Off, that this tool, which takes no plugins, has none of placed. An item On and kept out
- * of a tool keeps the library's own switch there, which lets it in.
+ * plugin (library.ts A PLUGIN) that this tool gets only with the plugin or by Put only (pluginrows.ts withPluginOnly) or cannot load
+ * as a plugin's kind (pluginrows.ts pluginKindNotLoaded), or, Off, that this tool, which takes no plugins, has none of placed. A tool
+ * that takes plugins where the item is placed alone (ItemRow aloneIn) keeps the library's own switch.
  */
 function rowPluginFacts(skill: ItemRow, tool: Tool) {
   const through = itemThrough(state.home, skill.kind, skill, tool), kind = partOfPage[skill.kind];

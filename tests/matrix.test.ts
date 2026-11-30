@@ -1880,6 +1880,30 @@ test('Put only on Pi’s line of a plugin’s skill sends the item by its key in
   pluginsView = null;
 });
 
+test('Put only on Claude Code’s line of a plugin’s skill installed in Copilot CLI alone says OpenCode reads it too, where OpenCode reads Claude Code’s skills folder', async () => {
+  const pluginItems: HomeView['pluginItems'] = [{ tool: 'copilot-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '2.0.0', off: false, listed: true,
+    items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage', keyName: 'triage' }] }];
+  const home = { ...makeFiveToolHome([], {}, pluginItems), readId: 43 } as HomeView;
+  state.home = { ...home, skills: { ...home.skills, readsFrom: { 'opencode-cli': 'claude-cli' } } } as HomeView;
+  pluginsView = {
+    home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [{ source: '/market', name: 'team', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder', plugins: [{ name: 'kit', description: '' }],
+      states: { kit: { 'copilot-cli': { state: 'installed', version: '2.0.0' } } },
+      switches: { kit: { entry: { id: 'kit-id', source: '/market', marketName: 'team', plugin: 'kit', on: true, except: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] },
+        tools: { 'claude-cli': { wanted: false, has: 'none', takes: true } } } } }],
+  } as unknown as PluginsView;
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 53, outcome: undefined });
+  openKind('skills');
+  const rowId = 'skills-kit@team/triage';
+  findById(libraryTable() as unknown as FakeNode, `open-${rowId}`)!.click();
+  await new Promise(done => setImmediate(done));
+  const put = findById(libraryTable() as unknown as FakeNode, `line-${rowId}-claude-cli`);
+  assert.deepEqual([textOf(put), put?.attrs.title], ['Put only triage here', 'Puts only triage into Claude Code, following kit. OpenCode reads it too.']);
+  pluginsView = null;
+});
+
 test('libraryMark preserves proper-noun capitalization for OpenCode and other tools in hover tooltips', () => {
   installFiveToolFixture();
   Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 71 });

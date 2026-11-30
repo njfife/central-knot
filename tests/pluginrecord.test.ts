@@ -150,3 +150,19 @@ test('An entry’s items placed alone (`alone`): each a kind and a key as the Li
     }
   } finally { await rm(home, { recursive: true, force: true }); }
 });
+
+test('An entry’s marks with a tool whose list is empty read back without it, and none left, without the field; a blank key is damaged', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'ck-pluginrecord-'));
+  try {
+    const entry: PluginEntry = { id: 'kit-id', source: '/markets/team', marketName: 'team', plugin: 'kit', on: false, except: [...harnessIds] };
+    const write = (alone: unknown) => mkdir(join(home, '.central-knot'), { recursive: true }).then(() => writeFile(join(home, '.central-knot/plugins.json'), JSON.stringify({ formatVersion: 1, tools: [], knows: harnessIds, plugins: [{ ...entry, alone }] })));
+    await write({ 'copilot-cli': [], 'codex-cli': ['skill:notes'] });
+    assert.deepEqual((await readPluginRecord(home)).record?.plugins[0]?.alone, { 'codex-cli': ['skill:notes'] });
+    await write({ 'copilot-cli': [] });
+    assert.equal('alone' in (await readPluginRecord(home)).record!.plugins[0]!, false);
+    for (const alone of [{ 'copilot-cli': ['skill: '] }, { 'copilot-cli': ['skill:notes', 'skill:notes'] }]) {
+      await write(alone);
+      assert.match((await readPluginRecord(home)).problem ?? '', /damaged/, JSON.stringify(alone));
+    }
+  } finally { await rm(home, { recursive: true, force: true }); }
+});

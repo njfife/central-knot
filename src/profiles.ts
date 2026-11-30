@@ -241,7 +241,8 @@ const placedKey = ({ item, copy }: CopyTurn) => ('libraryKey' in copy.target ? `
  * taken only while it is still the plugin's (Change `forPlugin`: the same pass may let go of a copy edited since). Turned off
  * in some of the tools it is in now and not others (an Undo, after it was let into another tool), it stays On and is kept out
  * of those it is turned off in; else it is turned On or Off, kept out where it is (`libraries`, as read now) but in the tools it is
- * turned on in (a tool it is placed alone in may be kept out now: profileplan.ts pluginLive lists it there, the item On elsewhere).
+ * turned on in (a tool it is placed alone in may be kept out now: profileplan.ts pluginLive lists it there, the item On elsewhere);
+ * turned On from Off, it is kept out of every tool but those (a profile for some tools never brings it into another).
  */
 function placedClicks(kind: ItemKind, copies: CopyTurn[], libraries: Libraries): Change[] {
   return [...groupBy(copies.filter(turn => turn.item.kind === kind && placedKey(turn)), turn => placedKey(turn)!).values()].flatMap(turns => {
@@ -249,8 +250,10 @@ function placedClicks(kind: ItemKind, copies: CopyTurn[], libraries: Libraries):
     if (!record?.source) return [];
     const turned = turns.map(turn => turn.copy.tool);
     const stays = !on && item.copies.some(other => 'libraryKey' in other.target && other.on && !other.gone && !turned.includes(other.tool));
+    // Turned On from Off, it goes only where this switch turns it: every other tool stays as it was, without it.
+    const except = !on ? [...record.except] : record.on ? record.except.filter(tool => !turned.includes(tool)) : harnessIds.filter(tool => !turned.includes(tool));
     return [stays ? { key: record.key, on: true, except: [...new Set([...record.except, ...turned])], seenOn: true, forPlugin: record.source }
-      : { key: record.key, on, except: on ? record.except.filter(tool => !turned.includes(tool)) : [...record.except], seenOn: on ? record.on : true, forPlugin: record.source }];
+      : { key: record.key, on, except, seenOn: on ? record.on : true, forPlugin: record.source }];
   });
 }
 

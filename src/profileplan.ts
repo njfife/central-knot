@@ -260,8 +260,9 @@ function keyedAsBefore(home: PluginHome, kind: ItemKind, item: LibraryItem, entr
  * Every plugin's item a tool has now, one per pluginItemKey whichever way each tool has it: installed whole, then placed in Pi,
  * OpenCode or Antigravity, a library item linked to a plugin the home records, in each of those managed tools it isn't kept out
  * of (Off too: its On brings it back there; `plugin-off` while the plugin is Off on Plugins, whose Off turned the item Off:
- * pluginlibrary.ts runItems), and in each managed tool that takes plugins where it is placed alone, kept out or not (its switch
- * there, whatever the plugin's On: library.ts A PLUGIN, PLACED ALONE), but one placed in no tool (library.ts LibraryItem unplaced). A tool whose copy of a plugin couldn't be read has an `unread` copy of each of that plugin's items
+ * pluginlibrary.ts runItems), and in each managed tool that takes plugins where it is placed alone and the plugin isn't installed,
+ * kept out or not (its switch there, whatever the plugin's On: library.ts A PLUGIN, PLACED ALONE), but one placed in no tool
+ * (library.ts LibraryItem unplaced). A tool whose copy of a plugin couldn't be read has an `unread` copy of each of that plugin's items
  * another tool has, of the kinds it loads (pluginstatus.ts loadsKind); an item only that copy has isn't known, so isn't listed.
  */
 export function pluginLive(home: PluginHome): PluginLive[] {
@@ -282,7 +283,10 @@ export function pluginLive(home: PluginHome): PluginLive[] {
       if (!entry) continue;
       const name = keyedAsBefore(home, kind, item, entry) ? entry.plugin : item.name;
       const key = pluginItemKey(entry, { kind, name }), row = home[pageOfPart[kind]].items.find(each => each.key === item.key);
-      const alone = aloneIn(entry.alone, kind, item.key);
+      // Placed alone in a tool that has the plugin installed whole now (by hand, or an install's Undo that kept it, off): the plugin's
+      // copy there is the one listed above, never Central Knot's beside it.
+      const whole = (tool: HarnessId) => !!home.pluginItems?.some(install => install.tool === tool && install.plugin === entry.plugin && install.marketName === entry.marketName);
+      const alone = aloneIn(entry.alone, kind, item.key).filter(tool => !whole(tool));
       for (const tool of tools.filter(each => (takesPlugins(each) ? alone.includes(each) : !item.except.includes(each)))) {
         const way = entry.on || alone.includes(tool) ? { way: 'switch' as const } : { way: 'plugin-off' as const, why: pluginOff(entry.plugin, tool) };
         const gone = item.on && !!item.applied[tool] && !row?.copies[tool] ? { gone: true as const } : {};

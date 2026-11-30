@@ -391,3 +391,12 @@ test('An outdated plugin’s mark words say “An update is offered.” without 
   assert.equal(outdatedMark.mark, 'outdated');
   assert.equal(outdatedMark.words, 'Claude Code: installed. An update is offered.');
 });
+
+test('A box off only because the tool can’t install here (no command-line tool, or it refused the marketplace) says so (`installOnly`): an item can still be put there alone; one off for another marketplace of that name, or a home that can’t change, doesn’t', () => {
+  const on = (except: HarnessId[] = []): MarketplaceView => ({ ...entry, switches: { p: { entry: { on: true, except }, tools: {} } } });
+  const box = (at: MarketplaceView, tool: HarnessId, shown = view) => boxOf(shown, at, 'p', tool, toolMark(shown, at, 'p', tool, owedTo({ on: true, except: at.switches!.p!.entry!.except }, tool, toolNow(shown, at, 'p', tool, undefined, false), shown.tools)));
+  assert.equal(box(on(), 'copilot-cli', { ...view, clis: {} }).installOnly, true, 'no command-line tool');
+  assert.equal(box({ ...on(), refusedBy: { 'copilot-cli': 'Copilot CLI refused this marketplace.' } }, 'copilot-cli').installOnly, true, 'refused the marketplace');
+  assert.equal(box(on(), 'codex-cli').installOnly, undefined, 'Codex holds another marketplace of this name');
+  assert.equal(box(on(), 'copilot-cli', { ...view, clis: {}, canWrite: false }).installOnly, undefined, 'a home that can’t change');
+});

@@ -1182,6 +1182,8 @@ export interface LibraryView {
   unread: HarnessId[];
   /** What a pass did on its own since the page last read. */
   notices: SyncNotice[];
+  /** Skills: each managed tool that reads another managed tool's skills folder, by the tool it reads (skills.ts SkillDisk readsFrom). */
+  readsFrom?: Partial<Record<HarnessId, HarnessId>>;
 }
 
 /** One row of a library kind in the Library: what each managed harness holds of the item and, for one in the library, what the next pass does. */
