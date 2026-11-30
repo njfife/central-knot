@@ -2029,6 +2029,19 @@ test('Put only notes in Pi where review is in Pi already by its own switch, Pi�
   } finally { await box.cleanup(); }
 });
 
+test('Put only notes in Pi after he deleted notes: the click brings it back and puts it in Pi alone; the Undo leaves it deleted again', async () => {
+  const box = await kitHome();
+  try {
+    await box.turn('on');
+    await box.turn('keep-out', 'pi-cli');
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: false, except: [], deleted: true }]);
+    const put1 = await box.only('notes');
+    assert.deepEqual([put1.done.find(step => step.tool === 'pi-cli')?.report.outcome, (await box.library()).skill.notes!.deleted, await exists(box.pi('skills/notes/SKILL.md'))], ['installed', undefined, true]);
+    await box.undo(put1);
+    assert.deepEqual([await exists(box.pi('skills/notes')), (await box.library()).skill.notes!.on], [false, false]);
+  } finally { await box.cleanup(); }
+});
+
 test('Put only is refused before anything is written: another act, a tool that takes plugins, a kind the tool holds no item of, a name the plugin’s files don’t hold readable', async () => {
   const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'antigravity-cli'] });
   try {

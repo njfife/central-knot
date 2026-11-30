@@ -5078,6 +5078,15 @@ test('Uninstall… whose turn gives nothing to put back (the plugin can’t be i
   await settled();
   await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: { ...alphaEntry, except: ['copilot-cli'] }, back: [] });
   assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' })?.undo, undefined, 'no record-only Undo for an uninstall');
+  // Nothing ran, though the record reads changed since: still no Undo (a line's record-only Undo is a turn's, never an uninstall's).
+  const switches = entry.switches;
+  entry.switches = { alpha: { entry: { ...alphaEntry, except: ['claude-cli'] } } } as unknown as typeof entry.switches;
+  t.after(() => { entry.switches = switches; });
+  turnFromLine(aim);
+  await settled();
+  await main.answer({ done: [], before: alphaEntry, back: [] });
+  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' })?.undo, undefined, 'nothing ran: still no Undo');
+  entry.switches = switches;
   // Claude Code’s copy was the only one: its row goes, so the result and its Undo are the Library header’s.
   onScreen.mock.mockImplementation(() => null);
   turnFromLine(aim);
