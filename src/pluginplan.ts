@@ -360,8 +360,6 @@ export interface PluginTurnUndo {
   plugin: string;
   before: PluginEntry | null;
   back: PluginOp[];
-  /** Set when the plugin's record changed even with no tool operations, so Undo still restores `before`. */
-  recordOnly?: true;
 }
 
 /** The Plugins page's last run (a click, a plugin's switch, a bulk turn or an Undo): each tool's report, whether it was an Undo, in which home, and for an Undo the reversals that didn't succeed. */

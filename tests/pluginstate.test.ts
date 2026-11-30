@@ -8,15 +8,20 @@ import type { ActionReport, HarnessId, MarketplaceView, PluginTurn, PluginTurnRe
 import type { PluginEntry } from '../src/pluginrecord.ts';
 import type { PluginOp } from '../src/pluginplan.ts';
 
+let renderedRoot: FakeNode | null = null;
 const api: Record<string, (...args: unknown[]) => unknown> = {};
-installDom(new Proxy(api, { get: (target, name) => target[name as string] }), { userAgent: 'Linux' });
+installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
+  userAgent: 'Linux',
+  byId: id => (renderedRoot ? findById(renderedRoot, id) : undefined),
+});
 
 const { setRenderer, state } = await import('../src/app.ts');
-const { market, resetMarket, retire, turnPluginsBulk, undoLabel, undoLast, canUndo, lastLines } = await import('../src/pluginstate.ts');
-const { pluginsResult } = await import('../src/pluginspage.ts');
+const { activeSelect, market, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
 const { bulkPluginCheck, ONLY_INSTRUCTIONS, toolNow } = await import('../src/pluginstatus.ts');
 const { owedTo } = await import('../src/pluginrecord.ts');
 const { putPageData } = await import('../src/pagedata.ts');
+const { makeElement } = await import('./domstub.ts');
 
 const baseHome = (tools: HarnessId[]) => ({
   home: '/tmp/h',
@@ -345,6 +350,229 @@ test('Bulk run handles home-wide stop and thrown exception: keeps earlier revers
     assert.ok(lastLines().some(line => line.plugin === 'second' && !line.ok), 'exception on second counted as failure');
   } finally {
     delete api.turnPlugin;
+    delete api.refresh;
+    delete api.plugins;
+  }
+});
+
+test('Bulk Off retains record reversal when externally installed plugin (before: null) fails tool disable and writes a new Off record', async () => {
+  const tools: HarnessId[] = ['claude-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'ext-kit', description: 'Externally installed, no prior record.' }],
+    states: { 'ext-kit': { 'claude-cli': { state: 'installed', path: '/tmp/ext' } } },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, {});
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+
+  const undoCalls: unknown[][] = [];
+  api.turnPlugin = async (source: unknown): Promise<PluginTurnResult> => ({
+    done: [{ source: source as string, marketName: 'team', plugin: 'ext-kit', tool: 'claude-cli', action: 'plugin-off', report: failReport('claude-cli', 'CLI refused.') }],
+    before: null,
+    back: [],
+  });
+  api.undoPluginTurn = async (...args: unknown[]) => {
+    undoCalls.push(args);
+    return { done: [] };
+  };
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+
+  try {
+    await turnPluginsBulk(entry, entry.plugins, false);
+    assert.equal(canUndo(), true, 'new Off record (before: null, back: []) still keeps Undo available');
+    assert.equal(lastLines().some(line => line.plugin === 'ext-kit' && line.ok), false, 'failed disable is not reported as a record-only success');
+
+    undoLast();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(undoCalls, [['/markets/team', 'ext-kit', null, [], '/tmp/h']]);
+    assert.equal(canUndo(), false);
+  } finally {
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    delete api.refresh;
+    delete api.plugins;
+  }
+});
+
+test('Bulk Turn on rechecks onlyInstructionsNow before each member so a detail read finishing mid-batch skips the newly classified plugin', async () => {
+  const tools: HarnessId[] = ['claude-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'first', description: 'Normal plugin.' },
+      { name: 'late-notes', description: 'Remote plugin read during first.' },
+    ],
+    states: { first: {}, 'late-notes': {} },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, {});
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+
+  const dispatched: string[] = [];
+  api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => {
+    dispatched.push(plugin as string);
+    // Simulate a background pluginDetail completing for late-notes while first runs.
+    market.details.set('/markets/team\u0000late-notes', {
+      reading: false,
+      value: {
+        skills: [], commands: [], agents: [],
+        instructions: [{ name: 'CLAUDE.md', description: '', text: 'Notes.', path: 'CLAUDE.md' }],
+        onlyInstructions: true, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      },
+    });
+    return {
+      done: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'claude-cli', action: 'install', report: okReport('claude-cli', 'installed', true) }],
+      before: null,
+      back: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'claude-cli', action: 'remove' }],
+    };
+  };
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+
+  try {
+    await turnPluginsBulk(entry, entry.plugins, true);
+    assert.deepEqual(dispatched, ['first'], 'late-notes was skipped before IPC dispatch');
+    const header = pluginsResult() as unknown as FakeNode[];
+    assert.match(textOf(findById(header[0], 'plugins-result')), /first: installed in Claude Code\. 1 not turned on\./);
+    assert.match(textOf(header[1]), /late-notes: No tool reads these files by itself/);
+  } finally {
+    delete api.turnPlugin;
+    delete api.refresh;
+    delete api.plugins;
+  }
+});
+
+test('Per-member retire preserves unreached Harnesses Undo on home-wide stop, and retire() prunes only the retired member from a batch Undo', async () => {
+  const tools: HarnessId[] = ['claude-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'alpha', description: 'Alpha.' },
+      { name: 'beta', description: 'Beta.' },
+    ],
+    states: { alpha: {}, beta: {} },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, {});
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+
+  const undoCalls: string[] = [];
+  api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => {
+    if (plugin === 'alpha' && state.page === 'plugins' && canUndo('claude-cli')) {
+      return { stopped: 'Writing isn’t allowed here.', done: [] };
+    }
+    return {
+      done: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'claude-cli', action: 'install', report: okReport('claude-cli', 'installed', true) }],
+      before: null,
+      back: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'claude-cli', action: 'remove' }],
+    };
+  };
+  api.undoPluginTurn = async (_source: unknown, plugin: unknown, _before: unknown, back: unknown) => {
+    undoCalls.push(plugin as string);
+    return { done: (back as PluginOp[]).map(op => ({ ...op, report: okReport(op.tool, 'uninstalled', true) })) };
+  };
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+
+  try {
+    // 1. Seed a Harnesses tab Undo for beta, then run bulk Turn on [alpha, beta] that hits a home-wide stop on alpha.
+    state.page = 'harnesses';
+    state.harness = 'claude-cli';
+    state.harnessTab = 'plugins';
+    turnPlugin(entry, 'beta', 'let-in', 'claude-cli');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(canUndo('claude-cli'), true, 'Harnesses tab holds beta Undo');
+
+    state.page = 'plugins';
+    await turnPluginsBulk(entry, entry.plugins, true);
+    assert.equal(canUndo('claude-cli'), true, 'unreached beta kept its Harnesses tab Undo after home-wide stop on alpha');
+
+    // 2. Run a clean 2-member batch [alpha, beta], then retire('alpha'): beta stays undoable and Undo runs ONLY for beta!
+    retire('beta'); // clear Harnesses seed
+    assert.equal(canUndo('claude-cli'), false);
+    await turnPluginsBulk(entry, entry.plugins, true);
+    assert.equal(canUndo('plugins'), true);
+    assert.deepEqual(undoOps('plugins').map(op => op.plugin), ['alpha', 'beta']);
+
+    retire('alpha');
+    assert.equal(canUndo('plugins'), true, 'untouched beta keeps batch Undo after alpha is retired');
+    assert.deepEqual(undoOps('plugins').map(op => op.plugin), ['beta']);
+
+    undoLast();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(undoCalls, ['beta'], 'Undo runs only for untouched batch member beta');
+    assert.equal(canUndo('plugins'), false);
+  } finally {
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    delete api.refresh;
+    delete api.plugins;
+  }
+});
+
+test('Bulk Turn restores keyboard focus to #plugins-undo (or #plugins-select when no Undo renders), and Undo clears active Select mode', async () => {
+  const tools: HarnessId[] = ['claude-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'alpha', description: 'Alpha.' }],
+    states: { alpha: {} },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, {});
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+
+  const draw = () => {
+    const host = makeElement('div');
+    host.append(...pluginsResult(), pluginsPage());
+    renderedRoot = host;
+  };
+  setRenderer(draw);
+  draw();
+
+  let failTurn = false;
+  api.turnPlugin = async (source: unknown): Promise<PluginTurnResult> => {
+    if (failTurn) return { stopped: 'Writing isn’t allowed here.', done: [] };
+    return {
+      done: [{ source: source as string, marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install', report: okReport('claude-cli', 'installed', true) }],
+      before: null,
+      back: [{ source: source as string, marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove' }],
+    };
+  };
+  api.undoPluginTurn = async (_s: unknown, _p: unknown, _b: unknown, back: unknown) => ({
+    done: (back as PluginOp[]).map(op => ({ ...op, report: okReport(op.tool, 'uninstalled', true) })),
+  });
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+
+  try {
+    // 1. Successful bulk Turn on: focus lands on #plugins-undo.
+    startPluginSelect(entry.source);
+    draw();
+    await turnPluginsBulk(entry, entry.plugins, true);
+    assert.ok(findById(renderedRoot!, 'plugins-undo')!.focused > 0, 'focus restored to #plugins-undo after bulk Turn');
+
+    // 2. Re-enter Select mode, then click Undo of the previous result: Select mode exits cleanly!
+    startPluginSelect(entry.source);
+    assert.ok(activeSelect(entry), 'Select mode open before Undo');
+    undoLast();
+    assert.equal(activeSelect(entry), undefined, 'starting Undo clears Select mode immediately');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(findById(renderedRoot!, 'plugins-select')!.focused > 0, 'focus restored to #plugins-select after bulk Undo');
+
+    // 3. Failed bulk Turn on (no Undo button rendered): focus falls back to #plugins-select!
+    failTurn = true;
+    startPluginSelect(entry.source);
+    draw();
+    await turnPluginsBulk(entry, entry.plugins, true);
+    assert.equal(findById(renderedRoot!, 'plugins-undo'), undefined, 'no Undo button rendered on failed turn');
+    assert.ok(findById(renderedRoot!, 'plugins-select')!.focused > 0, 'focus falls back to #plugins-select when no Undo button exists');
+  } finally {
+    setRenderer(() => {});
+    renderedRoot = null;
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
     delete api.refresh;
     delete api.plugins;
   }

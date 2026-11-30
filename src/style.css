@@ -1660,7 +1660,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* The marketplace's find box and category chips, on the tab row at its right; chips wrap rather than scroll sideways. */
 .market-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 6px auto; min-width: 0; }
 .market-filter .market-find { flex: none; width: 220px; height: 26px; }
-.plugins-select-bar { flex: none; padding: 6px var(--market-gutter); }
+.plugins-select-bar { margin: -10px 0 8px; padding: 6px 8px; }
 .plugins-select-bar > .select-line { flex-wrap: wrap; }
 .market-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .plugins-toolbar.bar-wrap { padding-top: 6px; padding-bottom: 6px; }
@@ -1972,6 +1972,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   /* Less height around the table, and two-line rows (the name, then what it holds and what it does), so several show. */
   .market-page, .plugin-page { padding-top: 12px; }
   .market-tabs { margin: 8px 0 6px; }
+  .plugins-select-bar { margin-top: -6px; }
   .market-tab { padding: 5px 10px; }
   .plugin-row-name { padding: 7px 12px 7px 0; }
   /* The strip above names the marketplace: the toolbar keeps only a result or the way back, and isn't drawn without one. */
@@ -2555,6 +2556,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .plugin-uninstall:disabled { opacity: 0.5; text-decoration: none; }
 .plugin-tool-text > .btn { align-self: flex-start; }
 .plugin-tool-text > .plugin-uninstall { align-self: flex-start; padding: 0; border-radius: 3px; }
+.plugin-uninstall-slot { visibility: hidden; pointer-events: none; }
 .uninstall-ask { flex-direction: column; align-items: flex-start; border: 1px solid var(--cell-line); border-radius: 8px; padding: 6px 10px; }
 .uninstall-ask-actions { display: flex; gap: 6px; }
 .uninstall-ask .btn { height: 24px; padding: 0 10px; }

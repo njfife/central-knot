@@ -66,18 +66,20 @@ export function markOf(view: PluginsView, entry: MarketplaceView, plugin: Plugin
     { outdated: outdated(entry, plugin.name, tool, offered, detail) && !cantUninstall(view, entry, plugin.name, tool), stale: copyStale(entry, plugin.name, tool, offered, detail), auto: updatesRun() });
 }
 
+const stopClick = (event: Event) => event.stopPropagation();
+
 /** A tool's cell while a command runs there for the plugin, or undefined. */
 function workingCell(entry: MarketplaceView, plugin: PluginView, tool: HarnessId, id: string) {
   const working = market.working;
   if (working?.source !== entry.source || working.plugin !== plugin.name || !working.tools.includes(tool)) return undefined;
   return h('div.ov-cell', { role: 'cell' },
-    h('span.cell-button.cell-working', { id, 'aria-label': `${names[tool]}: working…`, title: 'Running that tool’s own command…' }, icon('refresh-cw', 14, 'spin')));
+    h('span.cell-button.cell-working', { id, 'aria-label': `${names[tool]}: working…`, title: 'Running that tool’s own command…', onclick: stopClick }, icon('refresh-cw', 14, 'spin')));
 }
 /** A tool's box while its click waits its turn in the page's list: the list's clock mark (pluginparts.ts clickNote), or undefined. */
 function waitingCell(entry: MarketplaceView, plugin: PluginView, tool: HarnessId, id: string) {
   const click = clickOn(entry.source, plugin.name);
   if (click?.state !== 'waiting' || (click.tool && click.tool !== tool)) return undefined;
-  return h('div.ov-cell', { role: 'cell' }, h('span.cell-button.cell-box.cell-waiting', { id, 'data-click': 'waiting', 'aria-label': `${names[tool]}: ${click.said.waiting}`, title: click.said.waiting }, icon('clock', 14)));
+  return h('div.ov-cell', { role: 'cell' }, h('span.cell-button.cell-box.cell-waiting', { id, 'data-click': 'waiting', 'aria-label': `${names[tool]}: ${click.said.waiting}`, title: click.said.waiting, onclick: stopClick }, icon('clock', 14)));
 }
 
 /**

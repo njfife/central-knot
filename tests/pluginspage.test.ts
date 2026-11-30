@@ -483,6 +483,10 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
         components: { skills: 2, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
       },
       {
+        name: 'second-kit', version: '1.0.0', description: 'Second kit.', folder: 'plugins/second-kit',
+        components: { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
+      },
+      {
         name: 'only-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/only-notes', onlyInstructions: true,
         components: { skills: 0, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
       },
@@ -493,6 +497,7 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
         'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/g', off: true },
         'codex-cli': { state: 'not-installed' },
       },
+      'second-kit': {},
       'only-notes': {},
     },
     items: {
@@ -519,8 +524,11 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
         entry: swEntry,
         tools: Object.fromEntries(tools.map(tool => [tool, owedTo(swEntry, tool, toolNow(base, entry, 'kit', tool, entry.plugins[0]!.components, false), seen)])),
       },
+      'second-kit': {
+        tools: Object.fromEntries(tools.map(tool => [tool, owedTo(undefined, tool, toolNow(base, entry, 'second-kit', tool, entry.plugins[1]!.components, false), seen)])),
+      },
       'only-notes': {
-        tools: Object.fromEntries(tools.map(tool => [tool, owedTo(undefined, tool, toolNow(base, entry, 'only-notes', tool, entry.plugins[1]!.components, false), seen)])),
+        tools: Object.fromEntries(tools.map(tool => [tool, owedTo(undefined, tool, toolNow(base, entry, 'only-notes', tool, entry.plugins[2]!.components, false), seen)])),
       },
     },
   };
@@ -584,6 +592,33 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
     assert.match(textOf(findById(page(), 'plugin-switch-info-card')), /Click a tool’s box for one tool\./);
     assert.doesNotMatch(textOf(findById(page(), 'plugin-switch-info-card')), /Open a row for one tool/);
     assert.match(textOf(findNode(page(), el => el.className.includes('plugin-legend'))), /click its box to add it/);
+
+    // Fast double-click on a working or waiting cell stops propagation and never opens the plugin detail page.
+    let workingStopped = false;
+    market.working = { source: '/markets/team', plugin: 'kit', tools: ['claude-cli'] };
+    renderedRoot = pluginsPage() as unknown as FakeNode;
+    const workingSpan = findById(page(), 'pcell-0-kit-claude-cli')!;
+    assert.ok(workingSpan.className.includes('cell-working'), 'working cell rendered');
+    workingSpan.onclick!({ stopPropagation() { workingStopped = true; } });
+    assert.equal(workingStopped, true, 'working cell stops click propagation');
+    assert.equal(market.nav.plugin, undefined, 'clicking working cell does not open detail');
+    market.working = undefined;
+    renderedRoot = pluginsPage() as unknown as FakeNode;
+
+    // Waiting cell: queue a second plugin's cell click behind an unresolved first click so it renders as waiting.
+    let resolveFirst!: (val: unknown) => void;
+    let calls = 0;
+    api.turnPlugin = () => (++calls === 1 ? new Promise(resolve => { resolveFirst = resolve; }) : Promise.resolve({ done: [], before: null, back: [] }));
+    findById(page(), 'pcell-0-kit-claude-cli')!.onclick!({ stopPropagation() {} });
+    findById(page(), 'pcell-0-second-kit-claude-cli')!.onclick!({ stopPropagation() {} });
+    const waitingSpan = findById(page(), 'pcell-0-second-kit-claude-cli')!;
+    assert.equal(waitingSpan.attrs['data-click'], 'waiting', 'waiting cell rendered');
+    let waitingStopped = false;
+    waitingSpan.onclick!({ stopPropagation() { waitingStopped = true; } });
+    assert.equal(waitingStopped, true, 'waiting cell stops click propagation');
+    assert.equal(market.nav.plugin, undefined, 'clicking waiting cell does not open detail');
+    resolveFirst({ done: [], before: null, back: [] });
+    await flush();
   } finally {
     setRenderer(() => {});
     delete api.turnPlugin;
@@ -629,13 +664,24 @@ test('Marketplaces Select mode places #plugins-select in tab controls, supports 
 
     // Toggle Select on.
     findById(page(), 'plugins-select')!.click();
-    assert.ok(findById(page(), 'plugins-select-bar'), '#plugins-select-bar appears');
+    const marketSection = findNode(page(), el => el.className.split(/\s+/).includes('market-page'))!;
+    const selectBarNode = findById(marketSection, 'plugins-select-bar')!;
+    assert.ok(selectBarNode, '#plugins-select-bar appears inside .market-page');
+    const tabsIdx = marketSection.children.indexOf(findNode(marketSection, el => el.className.split(/\s+/).includes('market-tabs'))!);
+    const barIdx = marketSection.children.indexOf(selectBarNode);
+    assert.equal(barIdx, tabsIdx + 1, '#plugins-select-bar sits immediately below .market-tabs');
+    assert.equal(textOf(findNode(selectBarNode, el => el.className.includes('select-count'))), '', 'selectedWords leaves 0 selected blank');
     const head = findNode(page(), el => el.className.split(/\s+/).includes('ov-head'))!;
     assert.ok(findById(head, 'plugins-tick-all'), '#plugins-tick-all sits in sticky header');
+    assert.equal(findById(head, 'plugin-columns-info'), undefined, 'no stray (?) button beside Plugin in Select mode');
     assert.equal(findById(page(), 'plugins-select-on')!.hasAttribute('disabled'), true, 'Turn on disabled with 0 selected');
     assert.equal(findById(page(), 'plugins-select-off')!.hasAttribute('disabled'), true, 'Turn off disabled with 0 selected');
     assert.equal(findById(page(), 'pcell-0-beta-claude-cli')!.hasAttribute('disabled'), true, 'per-tool #pcell-* disabled while selecting');
     assert.equal(findById(page(), 'ptick-0-only-notes')!.hasAttribute('disabled'), true, 'ineligible instructions-only row disabled in Select mode');
+    // Legend omits "click its box to add it" while Select mode disables tool boxes.
+    const selectLegend = textOf(findNode(page(), el => el.className.includes('plugin-legend')));
+    assert.match(selectLegend, /Not in that tool, though on/);
+    assert.doesNotMatch(selectLegend, /click its box to add it/);
 
     // Click alpha, then Shift-click gamma -> selects alpha, beta, gamma (skipping ineligible only-notes).
     findById(page(), 'ptick-0-alpha')!.onclick!({ stopPropagation() {}, shiftKey: false });

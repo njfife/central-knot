@@ -444,6 +444,10 @@ test('Uninstall confirmation sits as a full-width sibling after .plugin-tool-row
     const askIdx = panel.children.indexOf(ask);
     assert.equal(askIdx, rowsIdx + 1, '.uninstall-ask sits immediately after .plugin-tool-rows');
     assert.equal(rows.children.filter(ch => (ch as FakeNode)?.className?.split(/\s+/).includes('plugin-tool')).length, 6, 'all 6 tool cells stay intact in .plugin-tool-rows');
+    const claudeTool = findNode(rows, el => el.attrs['data-tool'] === 'claude-cli')!;
+    const slot = findNode(claudeTool, el => el.className.split(/\s+/).includes('plugin-uninstall-slot'))!;
+    assert.ok(slot, 'visually hidden .plugin-uninstall-slot reserves Uninstall… height so row 2 does not shift');
+    assert.equal(slot.attrs['aria-hidden'], 'true');
     assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-cancel'), 'Cancel keeps exact ID');
     assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-confirm'), 'Confirm keeps exact ID');
     assert.ok(findById(ask, 'puninstall-0-deploy-kit-claude-cli-cancel')!.focused > 0, 'Cancel gets focus after opening');
@@ -538,5 +542,6 @@ test('CSS hides .market-list on plugin detail at all widths while keeping narrow
   assert.match(narrowPart, /\.market-layout\.market-plugin-open\s*\{\s*grid-template-rows:\s*minmax\(0,\s*1fr\);/, 'narrow grid-template-rows preserved');
   assert.match(css, /\.harness-plugin\s*>\s*\.uninstall-ask\s*\{\s*flex-basis:\s*100%;/, 'harness uninstall rule preserved');
   assert.match(css, /\.plugin-panel\s*>\s*\.uninstall-ask\s*\{\s*margin-top:\s*10px;/, 'plugin panel uninstall margin added');
+  assert.match(css, /\.plugin-uninstall-slot\s*\{\s*visibility:\s*hidden;\s*pointer-events:\s*none;/, 'uninstall trigger height slot styled');
   assert.doesNotMatch(css, /:is\(\.harness-plugin,\s*\.plugin-tool-rows\)\s*>\s*\.uninstall-ask/, 'old .plugin-tool-rows uninstall rule removed');
 });

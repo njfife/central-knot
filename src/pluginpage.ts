@@ -155,15 +155,17 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
       : box.held && (yours.length || clashes.length) ? null
         : !box.held && box.line && box.off ? h('span.plugin-tool-state-row', {}, stateSpan, infoMark(`pwhy-${marketIndex}-${plugin.name}-${tool}`, `${names[tool]}: ${box.line}`, box.off))
           : stateSpan;
-    // Uninstall… under the box uses the original boxOf result; its single open confirmation renders below the full tool grid.
+    // Uninstall… under the box uses the original boxOf result; its single open confirmation renders below the full tool grid
+    // while a visually hidden slot keeps the trigger's height reserved so row 2 never shifts upward.
     const [uninstall, question] = uninstallControl(entry, plugin, tool, `puninstall-${marketIndex}-${plugin.name}-${tool}`, box);
     if (question) ask = question;
+    const uninstallSlot = uninstall ?? (question ? h('span.plugin-uninstall.plugin-uninstall-slot', { 'aria-hidden': 'true' }, 'Uninstall…') : null);
     return h('div.plugin-tool', { 'data-tool': tool }, toolBox(view, entry, plugin, tool, marketIndex, compareTo),
       h('span.plugin-tool-text', {}, h('span.plugin-tool-name', {}, brandMark(tool, 14), names[tool]),
         state, clashLines(plugin, tool, clashes), yourLines(view, entry, plugin, tool, yours, marketIndex),
         // With no CLI, its plugin commands run through the copy its desktop app carries: said so, never as the CLI.
         view.via?.[tool] ? h('span.plugin-tool-state.plugin-tool-via', { title: `${names[tool]}’s command-line tool wasn’t found, so its plugin commands run through ${view.via[tool]}.` }, `Through ${view.via[tool]}`) : null,
-        uninstall));
+        uninstallSlot));
   });
   return h('section.plugin-panel', { 'aria-label': 'Your tools', 'data-info-block': true },
     h('div.plugin-panel-head', {},

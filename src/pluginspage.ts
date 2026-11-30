@@ -5,7 +5,8 @@
 // panel row (`partsRow`) directly beneath it using shared part rendering (`pluginfiles.ts`) and a bubble-phase Escape listener
 // that closes an open part file first, then the fold, restoring focus. A switch's click waits its turn in the page's list
 // (pluginstate.ts turnPlugin), its row saying how it stands; Update, Update all and the switches under a plugin's Skills act at
-// once (pluginstate.ts applyPluginOps). Each tool's mark only says what it has.
+// once (pluginstate.ts applyPluginOps). Actionable tool boxes toggle that tool directly (held or disabled marks stay plain),
+// and Select mode turns several plugins on or off in one batch with one Undo.
 import { acting, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
 import { noToolsState } from './pages.ts';
 import { button, closeButton, emptyState, h, icon, infoCardId, infoMark, rereadBand, scrollIntoBox, whyOff, withToolCount } from './dom.ts';
@@ -16,8 +17,8 @@ import { pluginPage } from './pluginpage.ts';
 import { clickNote, dotted, libraryLink, markOf, pluginSwitch, pluginTitle, readme, markCell, updateButton, updateOps, versionNote } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
-import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, lastLines, market, onlyInstructionsNow, openLink, overRun, pickMarketplaceFolder, pluginHeadingState, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, tickAllPlugins, tickPlugin, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
-import { turnLabel } from './selection.ts';
+import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, lastLines, market, onlyInstructionsNow, openLink, overRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
+import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { listResult, problemLines, profileSpan, reloadChips, reloadLines, wholeToggle } from './matrix.ts';
 import { hookEventLabel } from './pluginoutcomes.ts';
@@ -264,7 +265,7 @@ function pluginRow(
   const ticked = !!select && select.state.selectable && select.sel.ticked.has(plugin.name);
   const pick = (event: MouseEvent) => {
     if (!select?.state.selectable) return;
-    tickPlugin(plugin.name, select.eligible, event.shiftKey);
+    tickRow(plugin.name, select.eligible, event.shiftKey, select.sel);
     rerender();
   };
   const library = libraryLink(entry, plugin, `plibrary-${marketIndex}-${plugin.name}`, 'row');
@@ -392,22 +393,18 @@ function selectControl(view: PluginsView, entry: MarketplaceView) {
   return go;
 }
 
-/** Compact selection bar pinned above `#plugins-scroll` while Select mode is active: visible count, Turn on and Turn off. */
-function selectBar(view: PluginsView, entry: MarketplaceView): HTMLElement | null {
-  const sel = activeSelect(entry);
-  if (!sel) return null;
-  const shown = shownPlugins(entry);
-  const visibleEligible = shown.map(plugin => ({ plugin, state: bulkState(view, entry, plugin) })).filter(each => each.state.selectable);
-  const selected = visibleEligible.filter(each => sel.ticked.has(each.plugin.name));
-  const onTakes = selected.filter(each => each.state.on.takes).length;
-  const offTakes = selected.filter(each => each.state.off.takes).length;
+/** Compact selection bar directly below the Plugins tab row while Select mode is active: visible count, Turn on and Turn off. */
+function selectBar(entry: MarketplaceView, shown: PluginView[], states: Map<string, ReturnType<typeof bulkState>>, sel: PluginSelect): HTMLElement {
+  const selected = shown.filter(plugin => states.get(plugin.name)!.selectable && sel.ticked.has(plugin.name));
+  const onTakes = selected.filter(plugin => states.get(plugin.name)!.on.takes).length;
+  const offTakes = selected.filter(plugin => states.get(plugin.name)!.off.takes).length;
   const run = (on: boolean) => {
     if (acting() || !(on ? onTakes : offTakes)) return;
-    void turnPluginsBulk(entry, selected.map(each => each.plugin), on);
+    void turnPluginsBulk(entry, selected, on);
   };
   return h('div.selection-bar.plugins-select-bar', { id: 'plugins-select-bar', role: 'group', 'aria-label': 'Selected plugins' },
     h('span.select-line', {},
-      h('span.select-text.select-count', {}, `${selected.length} selected`),
+      h('span.select-text.select-count', {}, selectedWords(selected.length)),
       button({ variant: 'outline', size: 'small', label: turnLabel(true, onTakes, selected.length), id: 'plugins-select-on', disabled: acting() ?? !onTakes, onclick: () => run(true) }),
       button({ variant: 'outline', size: 'small', label: turnLabel(false, offTakes, selected.length), id: 'plugins-select-off', disabled: acting() ?? !offTakes, onclick: () => run(false) })));
 }
@@ -439,7 +436,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const someCan = view.canWrite && (pluginColumns.some(tool => !blocked(view, entry, tool)) || view.tools.length > pluginColumns.length);
   // Every tool (?) heads the switch and name columns when a switch can act; while selecting, the sticky header carries Select all (#plugins-tick-all).
   const colsText = columnsInfo(view.tools);
-  const allState = sel ? pluginHeadingState(eligible) : 'false';
+  const allState = sel ? headingState(eligible, sel) : 'false';
   const head = h('div.ov-row.ov-head', { role: 'row' },
     sel
       ? [
@@ -449,10 +446,9 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
             'aria-label': 'Select all visible plugins',
             title: allState === 'true' ? 'Clear visible selection' : 'Select all visible plugins',
             disabled: !eligible.length,
-            onclick: () => { tickAllPlugins(eligible); rerender(); },
+            onclick: () => { tickHeading(eligible, sel); rerender(); },
           }, icon(allState === 'true' ? 'square-check' : allState === 'mixed' ? 'square-minus' : 'square', 16))),
-        h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
-          'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', colsText))),
+        h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin' }, 'Plugin'),
       ]
       : someCan
         ? h('div.ov-name.plugin-head-every', { role: 'columnheader', 'aria-colspan': '2', 'aria-label': 'Every tool', 'data-info-block': true },
@@ -469,6 +465,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     button({ variant: 'link', size: 'micro', id: `market-update-all-${marketIndex}`, label: 'Update all', disabled: acting() || !!sel, attrs: { title: updateAllTitle(view, entry, behind, shown) },
       onclick: () => void applyPluginOps(behind.flatMap(plugin => updateOps(view, entry, plugin))) }))) : null;
   return [
+    sel ? selectBar(entry, shown, states!, sel) : null,
     reasons.length && someCan ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, `${reasons.join(' ')} `,
       button({ variant: 'link', size: 'micro', label: 'See Harnesses', id: `market-tools-${marketIndex}`, onclick: () => showPage('harnesses') }))) : null,
     view.switchProblem ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, view.switchProblem)) : null,
@@ -476,7 +473,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     shown.length
       ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, sel ? { sel, eligible, state: states!.get(plugin.name)! } : undefined))), view.tools.length)
       : h('p.market-empty', {}, entry.plugins.length ? 'No plugin matches.' : entry.problem ? '' : 'This marketplace lists no plugins.'),
-    shown.length ? legend(view, entry) : null,
+    shown.length ? legend(view, entry, !!sel) : null,
   ];
 }
 
@@ -610,13 +607,13 @@ function marketPage(view: PluginsView, entry: MarketplaceView, marketIndex: numb
  * What the marks mean, only for marks on screen that need saying: a check, nothing and a striped switch explain themselves
  * with their tooltips, and an out-of-date row already carries Update in <tool>, so the key names the rest.
  */
-function legend(view: PluginsView, entry: MarketplaceView) {
+function legend(view: PluginsView, entry: MarketplaceView, selecting = false) {
   const marks = new Set<ToolMark>(entry.plugins.flatMap(plugin => view.tools.map(tool => markOf(view, entry, plugin, tool, versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name)))).mark)));
   const keyed: [ToolMark[], string, string, Parameters<typeof icon>[0]][] = [
     [['waits'], 'Goes in at the next automatic check', 'cell-waiting', 'clock'],
     [['parts-waiting'], 'Waits to be moved: parts from an earlier version', 'cell-waiting', 'clock'],
     [['not-brought'], 'Not brought by itself: off in a tool’s own settings', 'cell-not-brought', 'circle-off'],
-    [['missing'], 'Not in that tool, though on: click its box to add it', 'cell-differs', 'circle-alert'],
+    [['missing'], selecting ? 'Not in that tool, though on' : 'Not in that tool, though on: click its box to add it', 'cell-differs', 'circle-alert'],
     [['kept-off'], 'Off there, kept installed', 'cell-not-brought', 'unplug'],
     [['stays'], 'Still there, though off or kept out', 'cell-differs.cell-on', 'circle-alert'],
     [['unknown', 'not-known'], 'Unknown: its record can’t be read', 'cell-differs', 'circle-question-mark'],
@@ -793,6 +790,6 @@ export function pluginsPage() {
     // heads a marketplace's list, not a plugin's own page.
     shown
       ? h(`div.market-layout${open ? '.market-plugin-open' : ''}`, {}, marketList(view, shown.entry),
-        h('div.market-pane', {}, toolbar(shown), !open && market.nav.tab === 'plugins' ? selectBar(view, shown.entry) : null, h('div.scroll.market-main', { id: 'plugins-scroll' }, open ? null : pluginUpdateNotes(), marketPage(view, shown.entry, shown.index))))
+        h('div.market-pane', {}, toolbar(shown), h('div.scroll.market-main', { id: 'plugins-scroll' }, open ? null : pluginUpdateNotes(), marketPage(view, shown.entry, shown.index))))
       : h('div.scroll.market-main', { id: 'plugins-scroll' }, pluginUpdateNotes(), empty));
 }
