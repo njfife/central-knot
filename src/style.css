@@ -2564,7 +2564,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-more:hover { background: var(--hover); color: var(--ink); }
 .pf-menu-more:focus-visible { background: var(--hover); outline: 2px solid var(--focus); outline-offset: -2px; }
 .pf-menu-changes { grid-column: 1 / -1; box-sizing: border-box; min-width: 0; min-height: 0; overflow: hidden; margin: 2px 4px 4px 26px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--line); border-radius: 0 6px 6px 0; background: var(--chrome); font-size: 12px; line-height: 16px; }
-.pf-menu-changes-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: 6px; }
+.pf-menu-changes-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; display: flex; flex-direction: column; gap: 6px; }
 .pf-menu-changes-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pf-menu-changes-head { font-size: 11px; line-height: 15px; font-weight: 600; color: var(--ink-soft); }
 .pf-menu-changes-count { font-weight: 400; color: var(--ink-faint); font-variant-numeric: tabular-nums; }

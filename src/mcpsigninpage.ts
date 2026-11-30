@@ -10,16 +10,17 @@
 // and sign-in said lives in app.ts state.mcpSignin for the home it was made in, with compact per-copy outcomes persisted in
 // userData/app-settings.json (skipped for Practice; never under `.central-knot/`). The rows keep the places they had when he came to the page (inPlace). The rows, the
 // columns, which cells a check holds for, the cells' words, which cells a row has (cellTools), which rows are local or have a
-// sign-in in hand, the count, a column's own time, the line, the cards and the commands are mcpsignin.ts's; what the page shows
-// of its rows (rowsShown), the controls', `MCP server`, a head's `In a session`, Local under a name, `Local servers`, `Showing needed`, the marks' labels,
-// a check's refusal and the empty state are this file's. The sidebar's count is the page's (mcpsignin.ts neededInHome).
+// sign-in in hand, the count, each column's tooltip time and the page summary's time (columnCheckedAt, summaryCheckedAt), the
+// line, the cards and the commands are mcpsignin.ts's; what the page shows of its rows (rowsShown), the controls', `MCP server`,
+// a head's `In a session`, Local under a name, `Local servers`, `Showing needed`, the marks' labels, a check's refusal band and
+// the empty state are this file's. The sidebar's count is the page's (mcpsignin.ts neededInHome).
 import { pinnedRows, rerender, state } from './app.ts';
 import { brandMark } from './brand.ts';
 import { afterLayout, button, emptyState, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { pin } from './itemrow.ts';
 import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, grouped, IN_SESSION, isLocalRow, LOCAL_CARD, offersSignin,
-  rowNeedsSignin, SAID, savedSummaryAt, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, syncSaved, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
+  rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { outcomeBand, pluginTag } from './matrix.ts';
 import { timeOrDay } from './model.ts';
@@ -43,8 +44,8 @@ const persistSignin = (checks: SigninChecks) => {
  * the checks of the home it was asked in, for the cells it was asked about that are unchanged when it comes (mcpsignin.ts
  * followView), so one that comes back after another home was opened is shown nowhere, and the rest of a Check all is not run.
  * While a sign-in is active, Copilot CLI's turn is skipped without error so other tools still run and the partial batch is not
- * stamped whole. A check that couldn't be run says why in its column's head. `whole`: Check all, whose end, every column answered
- * or said why it couldn't run, is the time beside it (SigninChecks all).
+ * stamped whole. A check that couldn't be run says why in an alert band above the table (`#signin-failed-<tool>`). `whole`:
+ * Check all, whose end, every column answered or said why it couldn't run, is the time beside it (SigninChecks all).
  */
 async function checkColumns(tools: HarnessId[], whole = false) {
   const checks = state.mcpSignin, platform = pagePlatform(navigator.userAgent);
@@ -246,9 +247,9 @@ function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['a
 }
 
 /** A cell, its id and its buttons' by its row's id, so none follows a place in the list. */
-function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, checkable: boolean) {
+function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, checkable: boolean, summaryAt?: string) {
   if (!cellTools(state.mcpSignin, row).includes(tool)) return h('td.signin-cell', {});
-  const says = cellNow(state.mcpSignin, tool, row, offers, checkable);
+  const says = cellNow(state.mcpSignin, tool, row, offers, checkable, summaryAt);
   // Under the words, with the cell's whole width: an unread line, or the command to copy where no sign-in's button holds it.
   const shown = says.line ?? (says.act ? undefined : says.command);
   const id = `${tool}-${row.id}`;
@@ -295,9 +296,9 @@ export function mcpSigninPage() {
   if (!rows.length) return h('div.page', {}, bands, emptyState('plug', 'No MCP servers in your tools.', undefined));
   const mark = marksOnce(checked), localCard = groups.local ? mark('local') : null;
   const openCode = home.snapshots.find(snapshot => snapshot.harness === 'opencode-cli')?.probe.version, line = checkLine(rows, runs, openCode);
-  const all = state.mcpSignin.all, savedAt = all ? undefined : savedSummaryAt(state.mcpSignin, checked);
-  const checkedLabel = all ? `Checked ${timeOrDay(all)}` : savedAt ? `Last checked ${timeOrDay(savedAt)}` : undefined;
   const needed = signinsNeeded(rows, state.mcpSignin, runs, checked);
+  const summary = summaryCheckedAt(state.mcpSignin, checked, needed?.savedAt);
+  const checkedLabel = summary ? `${summary.kind === 'all' ? 'Checked' : 'Last checked'} ${timeOrDay(summary.at)}` : undefined;
   const failedBands = tools.flatMap(tool => (state.mcpSignin.failed?.[tool]
     ? [h('div.band.band-danger', { id: `signin-failed-${tool}`, role: 'alert' }, icon('circle-alert', 14), h('span.band-text', {}, `Couldn’t run ${toolNames[tool]}’s check: ${state.mcpSignin.failed[tool]}`))] : []));
   const pageBands = band || failedBands.length ? h('div.bands', {}, band, ...failedBands) : null;
@@ -307,7 +308,7 @@ export function mcpSigninPage() {
   const drawRows = (list: SigninRow[]) => list.flatMap(row => {
     const at = visible.indexOf(row), panel = file && file.mark === marks[at] ? file.panel : null;
     return [
-      h(`tr${panel ? '.file-anchored' : ''}`, { 'data-row': row.id }, nameCell(row, mark, marks[at]), ...tools.map(tool => cellView(tool, row, mark, offers[tool]!, checked.includes(tool)))),
+      h(`tr${panel ? '.file-anchored' : ''}`, { 'data-row': row.id }, nameCell(row, mark, marks[at]), ...tools.map(tool => cellView(tool, row, mark, offers[tool]!, checked.includes(tool), summary?.at))),
       panel ? h('tr.signin-file', {}, h('td', { colspan: tools.length + 1 }, panel)) : null,
     ];
   });

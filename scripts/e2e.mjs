@@ -15477,7 +15477,7 @@ process.stdin.on('data', chunk => {
     await sizeTo(a, width, height); await shape(false);
     await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
     const beforeGeom = await headRowGeometry();
-    writeFileSync(join(said, 'pi.wait'), '2');
+    writeFileSync(join(said, 'pi.wait'), width === 1316 ? '3' : '2');
     await a.click('#signin-check-pi-cli');
     const duringGeom = await headRowGeometry();
     same(`at ${width}×${height} a delayed single-tool check causes 0 px header, button or row movement`, duringGeom, beforeGeom);
@@ -15485,6 +15485,7 @@ process.stdin.on('data', chunk => {
       same('while Pi is checked its button says Checking… and every Check waits', [await head('pi-cli'), await a.run(`[...document.querySelectorAll('[id^="signin-check-"]')].every(button => button.disabled)`)], ['Pi\nChecking…', true]);
       const during = started().length;
       await a.run(`document.querySelector('#signin-check-all').click()`);
+      await owners('checking');
       await a.click('#nav-library');
       check('another page opens while it runs', await a.text('.page-title') === 'Library');
       await a.click('#nav-mcpsignin');
@@ -15496,7 +15497,6 @@ process.stdin.on('data', chunk => {
     rmSync(join(said, 'pi.wait'));
   }
   await fullSize(a);
-  await owners('checking');
   // The local servers' words are read below: Local servers open from here on (until another home).
   await foldLocal(true);
   const piWords = await column('pi-cli');
@@ -15664,18 +15664,19 @@ process.stdin.on('data', chunk => {
   }
   rmSync(join(said, 'claude.wait'));
   const reopenCalls = started().length;
-  // Mutate Pi's `oauth` URL and turn Claude's `issues` off before reopening to test persisted-then-pruned hydration.
-  write('.pi/agent/mcp.json', piFile({ oauth: { url: P(47298) } }));
+  // Mutate Pi's `oauth` URL and switch Pi's `calendar` off before reopening to test persisted-then-pruned hydration.
+  write('.pi/agent/mcp.json', piFile({ oauth: { url: P(47298) }, calendar: { url: P(47206), enabled: false } }));
   await a.click('#home-actual');
   await a.click('#nav-mcpsignin');
   await wait(300);
-  same('this home opened again hydrates unchanged saved results with 0 spawns, prunes changed URLs, shows Last checked, and leaves .central-knot/ untouched',
-    [(await column('claude-cli')).oauth, (await column('pi-cli')).plain, (await column('pi-cli')).oauth, (await a.text('#signin-checked'))?.startsWith('Last checked '), started().length - reopenCalls, tree(join(home, '.central-knot'))],
-    ['Needs sign-in', 'Connected', 'Not checked', true, 0, kept]);
-  // Restoring Pi's original URL does NOT revive the pruned saved answer.
+  same('this home opened again hydrates unchanged saved results with 0 spawns, prunes changed URLs and switched-off servers, shows Last checked, and leaves .central-knot/ untouched',
+    [(await column('claude-cli')).oauth, (await column('pi-cli')).plain, (await column('pi-cli')).oauth, (await column('pi-cli')).calendar, (await a.text('#signin-checked'))?.startsWith('Last checked '), started().length - reopenCalls, tree(join(home, '.central-knot'))],
+    ['Needs sign-in', 'Connected', 'Not checked', 'Off in Pi', true, 0, kept]);
+  // Restoring Pi's original URL and turning `calendar` back On does NOT revive either pruned saved answer.
   write('.pi/agent/mcp.json', piFile());
   await a.click('#header-refresh');
-  same('reverting a changed server URL after pruning never revives the old saved answer', (await column('pi-cli')).oauth, 'Not checked');
+  same('reverting a changed server URL or turning a switched-off server back on after pruning never revives the old saved answer',
+    [(await column('pi-cli')).oauth, (await column('pi-cli')).calendar], ['Not checked', 'Not checked']);
   // Clear persisted results for this home so the fresh-state count/order assertions below start unchecked.
   const resetSignin = async () => {
     await a.click('#home-actual');
@@ -25621,7 +25622,9 @@ async function profilePluginsFlow() {
   await b.click('#header-refresh');
   await b.run(`window.centralKnot.applySkills(${JSON.stringify(manySkills.map(key => ({ key, on: true, except: [] })))}, false, ${JSON.stringify(oldHome)})`);
   await b.run(`window.centralKnot.saveProfile({ name: 'ManyOff', items: ['skill:notes'], switchesPluginItems: true }, ${JSON.stringify(oldHome)})`);
-  await b.run(`window.centralKnot.saveProfile({ name: 'TailProfile', items: ['skill:standup'], switchesPluginItems: true }, ${JSON.stringify(oldHome)})`);
+  for (let i = 1; i <= 6; i++) {
+    await b.run(`window.centralKnot.saveProfile({ name: ${JSON.stringify(`TailProfile ${i}`)}, items: ['skill:standup'], switchesPluginItems: true }, ${JSON.stringify(oldHome)})`);
+  }
   await b.click('#header-refresh');
   await b.click('#nav-overview');
   for (const [width, height] of [SMALLEST, [1316, 822]]) {
@@ -25629,22 +25632,46 @@ async function profilePluginsFlow() {
     await b.click('#status-profile');
     const manyMoreId = await b.run(`[...document.querySelectorAll('.pf-menu-row')].find(r => r.textContent.includes('ManyOff'))?.querySelector('.pf-menu-more')?.id ?? null`);
     await b.click(byId(manyMoreId));
-    const fit = await b.run(`(() => {
-      const m = document.querySelector('.pf-menu').getBoundingClientRect();
+    const measureMenu = () => b.run(`(() => {
+      const menu = document.querySelector('.pf-menu'), m = menu.getBoundingClientRect();
       const row = document.querySelector('.pf-menu-row:has(> .pf-menu-changes)');
       const item = row.querySelector('.pf-menu-item').getBoundingClientRect();
       const actions = row.querySelector('.pf-menu-changes-actions').getBoundingClientRect();
-      const list = row.querySelector('.pf-menu-changes-scroll');
+      const list = row.querySelector('.pf-menu-changes-scroll'), lr = list.getBoundingClientRect();
       const sw = row.querySelector('[id^="status-profile-changes-switch-"]').getBoundingClientRect();
+      const open = row.querySelector('[id^="status-profile-changes-open-"]').getBoundingClientRect();
       const inView = box => box.top >= m.top - 1 && box.bottom <= m.bottom + 1 && box.top >= 0 && box.bottom <= window.innerHeight;
-      const beforeScroll = { menuFits: m.top >= 0 && m.bottom <= window.innerHeight && m.left >= 0 && m.right <= window.innerWidth, headerVisible: inView(item), footerVisible: inView(actions) && inView(sw), innerScrolls: !!list && list.scrollHeight > list.clientHeight, items: row.querySelectorAll('.pf-menu-change-item').length };
-      if (list) list.scrollTop = list.scrollHeight;
-      const itemAfter = row.querySelector('.pf-menu-item').getBoundingClientRect(), actionsAfter = row.querySelector('.pf-menu-changes-actions').getBoundingClientRect();
-      return { ...beforeScroll, pinnedAfterScroll: inView(itemAfter) && inView(actionsAfter) };
+      return {
+        menuFits: m.top >= 0 && m.bottom <= window.innerHeight && m.left >= 0 && m.right <= window.innerWidth,
+        menuScrollable: menu.scrollHeight > menu.clientHeight + 20,
+        menuScrollTop: Math.round(menu.scrollTop),
+        headerVisible: inView(item),
+        footerVisible: inView(actions) && inView(sw) && inView(open),
+        innerScrolls: list.scrollHeight > list.clientHeight,
+        listScrollTop: Math.round(list.scrollTop),
+        overscrollY: getComputedStyle(list).overscrollBehaviorY,
+        items: row.querySelectorAll('.pf-menu-change-item').length,
+        wheelAt: { x: Math.round(lr.left + lr.width / 2), y: Math.round(lr.top + lr.height / 2) },
+      };
     })()`);
-    same(`at ${width}×${height} expanded status-bar menu with 22 changes keeps header & Switch footer simultaneously visible while inner list scrolls`,
-      [fit.menuFits, fit.headerVisible, fit.footerVisible, fit.innerScrolls, fit.items >= 22, fit.pinnedAfterScroll],
-      [true, true, true, true, true, true]);
+    const beforeWheel = await measureMenu();
+    for (let i = 0; i < 8; i++) {
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: beforeWheel.wheelAt.x, y: beforeWheel.wheelAt.y, deltaX: 0, deltaY: 200 });
+      await wait(40);
+    }
+    await b.settle();
+    const afterDown = await measureMenu();
+    for (let i = 0; i < 8; i++) {
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: afterDown.wheelAt.x, y: afterDown.wheelAt.y, deltaX: 0, deltaY: -200 });
+      await wait(40);
+    }
+    await b.settle();
+    const afterUp = await measureMenu();
+    same(`at ${width}×${height} expanded status-bar menu with 22 changes keeps header & both footer buttons visible and contains wheel overscroll without chaining to outer menu`,
+      [beforeWheel.menuFits, beforeWheel.menuScrollable, beforeWheel.headerVisible, beforeWheel.footerVisible, beforeWheel.innerScrolls, beforeWheel.overscrollY, beforeWheel.items >= 22,
+        afterDown.listScrollTop > 0, afterDown.menuScrollTop === beforeWheel.menuScrollTop, afterDown.headerVisible, afterDown.footerVisible,
+        afterUp.listScrollTop === 0, afterUp.menuScrollTop === beforeWheel.menuScrollTop, afterUp.headerVisible, afterUp.footerVisible],
+      [true, true, true, true, true, 'contain', true, true, true, true, true, true, true, true, true]);
     // Keyboard navigation from expanded row across sibling profiles and collapse via ArrowLeft.
     const ownerId = await b.run(`document.querySelector('.pf-menu-row:has(> .pf-menu-changes) .pf-menu-item')?.id`);
     await b.press('ArrowDown');

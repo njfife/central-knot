@@ -4,8 +4,9 @@
 // (signinRows), the tools a row has a cell in (cellTools), the page's columns (signinColumns), those that need him first (grouped),
 // which rows have a sign-in in hand (rowNeedsSignin) and which run on this computer alone (isLocalRow), how many cells need a sign-in
 // now (signinsNeeded, from each cell's need: cellNow; the sidebar's, for a whole home: neededInHome), which cells a check holds for as
-// views come (askedNow, followView, answerFor), a cell's words (cellSays), a column's or saved batch's timestamp (columnCheckedAt,
-// savedSummaryAt), the line saying what a check does on this computer (checkLine, for the tools whose check can run
+// views come (askedNow, followView, answerFor), compact per-home persisted check outcomes (readSavedSignin, readSavedSigninMap,
+// mergeSavedSignin, syncSaved, createSigninKeeper), a cell's words (cellSays), a column's or summary's timestamp (columnCheckedAt,
+// summaryCheckedAt), the line saying what a check does on this computer (checkLine, for the tools whose check can run
 // here: cannotRun), a session-only tool's card and hover (IN_SESSION), the marks' cards (connectedCard, LOCAL_CARD), each tool's
 // own sign-in command, run and copied (signInArgs, signInCommand; as one line for a shell: shellLine),
 // the tools whose sign-in Central Knot offers to start on a click (offersSignin), the port OpenCode's listens on (hasOwnPort, callbackPort),
@@ -161,8 +162,8 @@ export function readAnswer(tool: HarnessId, stdout: string, output: string, name
 
 // ---------- The page's rows ----------
 
-/** One tool's cell: the tool's own name for the server there (none: its list doesn't name it), what the copy is (the hashes of its shared content and of that tool's own part, or its plugin's version), whether that tool has it switched off, and that copy's own transport/remote metadata. */
-export interface SigninCell { name?: string; copy?: string; off: boolean; transport?: LibraryFacts['transport']; remoteUrl?: boolean }
+/** One tool's cell: the tool's own name for the server there (none: its list doesn't name it), what the copy is (the hashes of its shared content and of that tool's own part, or its plugin's version and entry digest), whether that tool has it switched off, that copy's own transport/remote metadata, and `unhashed` when a plugin entry lacks a content digest (skipping durable persistence while keeping live checks). */
+export interface SigninCell { name?: string; copy?: string; off: boolean; transport?: LibraryFacts['transport']; remoteUrl?: boolean; unhashed?: true }
 /**
  * One server: a Library row of the person's own (its key) or of a plugin (the plugin's row key, and the plugin), how it runs where
  * that is known (stdio: on this computer; LibraryFacts and PluginItem transport), with a cell for each managed tool that has it.
@@ -188,10 +189,11 @@ export function cellCheckable(tool: HarnessId, row: SigninRow, cell: SigninCell 
   return !!cell.name && cell.name !== COPILOT_BUILTIN && (cell.transport === 'http' || cell.transport === 'sse') && cell.remoteUrl === true;
 }
 
-/** A plugin's server in a tool: Claude Code's list names it `plugin:<plugin>:<server>`; Codex's and Copilot's don't name a plugin's server. `copy` includes the entry digest when available so same-version edits invalidate saved checks. */
+/** A plugin's server in a tool: Claude Code's list names it `plugin:<plugin>:<server>`; Codex's and Copilot's don't name a plugin's server. `copy` includes the entry digest when available; without one, `unhashed` keeps live checks working while skipping durable persistence. */
 const pluginCell = (tool: HarnessId, plugin: string, server: string, off: boolean, version: string | undefined, hash: string | undefined): SigninCell => {
   const copy = hash ? `${version ?? ''} ${hash}` : version;
-  return tool === 'claude-cli' ? { name: claudeServerName(plugin, server), copy, off } : { copy, off };
+  const unhashed = hash ? {} : { unhashed: true as const };
+  return tool === 'claude-cli' ? { name: claudeServerName(plugin, server), copy, off, ...unhashed } : { copy, off, ...unhashed };
 };
 
 /** A row of the person's own in one tool: its own copy there by the copy's name, or the plugin it has it through there. */
@@ -336,19 +338,37 @@ export interface SigninChecks { home: string; columns: Partial<Record<HarnessId,
 /** A cell as one copy: its row, the tool's name for the server, and what the copy is. Main checks a sign-in's against it (mcpsigninrun.ts signinRefusal). */
 export const cellKey = (row: SigninRow, cell: SigninCell) => JSON.stringify([row.id, cell.name ?? null, cell.copy ?? null]);
 const SAVED_OUTCOMES = new Set<SavedSigninOutcome>(['no-sign-in', 'signed-in', 'connected', 'needs-sign-in', 'expired', 'not-known', 'unreachable', 'unread', 'not-reported']);
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 const SAVED_HOME_BYTES = 65_536, SAVED_MAX_HOMES = 16, utf8 = new TextEncoder();
-/** Whether `value` is a harness ID that supports Check (excludes session-only Antigravity). */
-export const isCheckableTool = (value: unknown): value is HarnessId => typeof value === 'string' && (value in listCommand || value === 'copilot-cli');
+const defaultAbsolute = (value: string) => value.length > 0 && !value.includes('\0') && (/^\//.test(value) || /^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]/.test(value));
+const isValidHomeKey = (key: string, validHome: (home: string) => boolean) => !['__proto__', 'constructor', 'prototype'].includes(key) && validHome(key);
+function validIsoTime(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const m = ISO_TIME.exec(value);
+  if (!m) return false;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+  const oh = m[8] ? Number(m[8]) : 0, om = m[9] ? Number(m[9]) : 0;
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59 || oh > 23 || om > 59) return false;
+  const cal = new Date(Date.UTC(y, mo - 1, d));
+  return cal.getUTCFullYear() === y && cal.getUTCMonth() === mo - 1 && cal.getUTCDate() === d && Number.isFinite(Date.parse(value));
+}
+/** Whether `value` is a harness ID that supports Check (excludes session-only Antigravity and inherited Object keys). */
+export const isCheckableTool = (value: unknown): value is HarnessId => typeof value === 'string' && (Object.hasOwn(listCommand, value) || value === 'copilot-cli');
 /** Persisted key for a copy in `tool`: Copilot CLI qualifies `copyKey` with its observed CLI version so upgrades invalidate cleanly. */
-export const savedCellKey = (tool: HarnessId, copyKey: string, copilotVersion?: string): string | undefined =>
-  (tool === 'copilot-cli' ? (copilotVersion && SEMVER.test(copilotVersion) ? JSON.stringify([copilotVersion, copyKey]) : undefined) : copyKey);
+export const savedCellKey = (tool: HarnessId, copyKey: string, copilotVersion?: string): string | undefined => {
+  if (tool !== 'copilot-cli') return copyKey;
+  if (!copilotVersion || !SEMVER.test(copilotVersion)) return undefined;
+  const parts = json(copyKey);
+  return Array.isArray(parts) && parts.length === 3 ? JSON.stringify([copilotVersion, ...parts]) : undefined;
+};
 function validSavedKey(tool: HarnessId, key: unknown): key is string {
-  if (typeof key !== 'string' || !key || key.length > 512) return false;
-  const raw = tool === 'copilot-cli' ? json(key) : key;
-  const inner = tool === 'copilot-cli' ? (Array.isArray(raw) && raw.length === 2 && typeof raw[0] === 'string' && SEMVER.test(raw[0]) ? raw[1] : undefined) : raw;
-  const parts = typeof inner === 'string' && inner.length <= 512 ? json(inner) : undefined;
-  return Array.isArray(parts) && parts.length === 3 && typeof parts[0] === 'string' && parts[0].length > 0
+  if (typeof key !== 'string' || !key || utf8.encode(key).length > SAVED_HOME_BYTES) return false;
+  const parsed = json(key);
+  if (!Array.isArray(parsed)) return false;
+  const parts = tool === 'copilot-cli'
+    ? (parsed.length === 4 && typeof parsed[0] === 'string' && SEMVER.test(parsed[0]) ? parsed.slice(1) : undefined)
+    : parsed;
+  return !!parts && parts.length === 3 && typeof parts[0] === 'string' && parts[0].length > 0
     && (parts[1] === null || typeof parts[1] === 'string') && (parts[2] === null || typeof parts[2] === 'string');
 }
 /** Validates, strips extra fields, deduplicates (keeping newest) and caps saved records for one home to 64 KiB, sorted newest-first. */
@@ -358,7 +378,7 @@ export function readSavedSignin(raw: unknown): SavedSigninRecord[] {
   for (const item of raw) {
     const entry = record(item);
     if (!entry || !isCheckableTool(entry.tool) || !validSavedKey(entry.tool, entry.serverKey)) continue;
-    if (typeof entry.outcome !== 'string' || !SAVED_OUTCOMES.has(entry.outcome as SavedSigninOutcome) || typeof entry.checkedAt !== 'string' || !ISO_TIME.test(entry.checkedAt) || !Number.isFinite(Date.parse(entry.checkedAt))) continue;
+    if (typeof entry.outcome !== 'string' || !SAVED_OUTCOMES.has(entry.outcome as SavedSigninOutcome) || !validIsoTime(entry.checkedAt)) continue;
     const rec: SavedSigninRecord = { serverKey: entry.serverKey, tool: entry.tool, outcome: entry.outcome as SavedSigninOutcome, checkedAt: entry.checkedAt };
     const id = `${rec.tool}\0${rec.serverKey}`, prev = byKey.get(id);
     if (!prev || Date.parse(rec.checkedAt) >= Date.parse(prev.checkedAt)) byKey.set(id, rec);
@@ -372,19 +392,54 @@ export function readSavedSignin(raw: unknown): SavedSigninRecord[] {
   }
   return out;
 }
-/** Merges one canonical home's validated records into the per-home map, dropping empty homes and capping at 16 newest homes. */
-export function mergeSavedSignin(rawMap: unknown, home: string, records: SavedSigninRecord[]): Record<string, SavedSigninRecord[]> {
-  const homes = new Map<string, SavedSigninRecord[]>(Object.entries(record(rawMap) ?? {}).flatMap(([key, value]) => {
-    const cleaned = key && !['__proto__', 'constructor', 'prototype'].includes(key) ? readSavedSignin(value) : [];
+/** Validates and normalizes the per-home saved MCP sign-in map on read: keeps only absolute home keys with valid records, capped at 16 newest homes. */
+export function readSavedSigninMap(rawMap: unknown, validHome: (home: string) => boolean = defaultAbsolute): Record<string, SavedSigninRecord[]> {
+  const entries = Object.entries(record(rawMap) ?? {}).flatMap(([key, value]) => {
+    const cleaned = isValidHomeKey(key, validHome) ? readSavedSignin(value) : [];
     return cleaned.length ? [[key, cleaned] as [string, SavedSigninRecord[]]] : [];
-  }));
-  const next = readSavedSignin(records);
-  if (next.length) homes.set(home, next); else homes.delete(home);
+  });
+  const newest = (list: SavedSigninRecord[]) => Date.parse(list[0]?.checkedAt ?? '') || 0;
+  return Object.fromEntries(entries.sort(([, a], [, b]) => newest(b) - newest(a)).slice(0, SAVED_MAX_HOMES));
+}
+/** Merges one canonical home's validated records into the per-home map, rejecting relative keys, dropping empty homes and capping at 16 newest homes. */
+export function mergeSavedSignin(rawMap: unknown, home: string, records: SavedSigninRecord[], validHome: (home: string) => boolean = defaultAbsolute): Record<string, SavedSigninRecord[]> {
+  const homes = new Map<string, SavedSigninRecord[]>(Object.entries(readSavedSigninMap(rawMap, validHome)));
+  if (isValidHomeKey(home, validHome)) {
+    const next = readSavedSignin(records);
+    if (next.length) homes.set(home, next); else homes.delete(home);
+  }
   const newest = (list: SavedSigninRecord[]) => Date.parse(list[0]?.checkedAt ?? '') || 0;
   return Object.fromEntries([...homes.entries()].sort(([ka, a], [kb, b]) => newest(b) - newest(a) || (kb === home ? 1 : ka === home ? -1 : 0)).slice(0, SAVED_MAX_HOMES));
 }
+/** Serialized per-home MCP sign-in persistence coordinator: enqueues saves synchronously in arrival order and lets reopen/Quit await pending writes. */
+export function createSigninKeeper(
+  read: () => unknown,
+  save: (change: (stored: unknown) => { signinKept: Record<string, SavedSigninRecord[]> | undefined } | undefined) => Promise<void>,
+  waitPending: () => Promise<unknown>,
+  validHome: (home: string) => boolean = defaultAbsolute,
+) {
+  return {
+    keep(home: string | undefined, records: unknown): Promise<void> {
+      if (!home || !isValidHomeKey(home, validHome)) return Promise.resolve();
+      const next = readSavedSignin(records);
+      return save(stored => {
+        const proposed = mergeSavedSignin(stored, home, next, validHome), empty = !Object.keys(proposed).length;
+        const storedObj = record(stored);
+        if (empty && (stored === undefined || (storedObj && !Object.keys(storedObj).length))) return undefined;
+        if (!empty && JSON.stringify(proposed) === JSON.stringify(stored)) return undefined;
+        return { signinKept: empty ? undefined : proposed };
+      });
+    },
+    async load(home: string | undefined): Promise<SavedSigninRecord[]> {
+      await waitPending();
+      return home && isValidHomeKey(home, validHome) ? readSavedSigninMap(read(), validHome)[home] ?? [] : [];
+    },
+  };
+}
 const savedFor = (checks: SigninChecks, tool: HarnessId, row: SigninRow): SavedSigninRecord | undefined => {
-  const cell = row.cells[tool], key = cell && savedCellKey(tool, cellKey(row, cell), checks.copilotVersion ?? checks.columns['copilot-cli']?.version);
+  const cell = row.cells[tool];
+  if (!cell || cell.unhashed) return undefined;
+  const key = savedCellKey(tool, cellKey(row, cell), checks.copilotVersion ?? checks.columns['copilot-cli']?.version);
   return key ? checks.saved?.find(rec => rec.tool === tool && rec.serverKey === key) : undefined;
 };
 const savedAsAnswer = (cell: SigninCell, rec: SavedSigninRecord): SigninAnswer => {
@@ -399,13 +454,13 @@ function activeRun(checks: SigninChecks, tool: HarnessId, row: SigninRow, began 
   const cell = row.cells[tool], run = checks.signins?.[signinKey(tool, row.id)];
   return cell && run?.end && run.stale !== 'version' && !('fallback' in run.end) && !run.gone && run.copy === cellKey(row, cell) && !(began && began > run.at!) ? run : undefined;
 }
-/** Rebuilds `tool`'s durable saved records from its accepted live column answer, live `signed-in` runs (`activeRun`), and surviving saved entries (preserving other tools and `began` supersession). Returns true when saved records changed. */
+/** Rebuilds `tool`'s durable saved records from its accepted live column answer, live `signed-in` runs (`activeRun`), and surviving saved entries (preserving other tools and `began` supersession, skipping plugin cells without a content digest). Returns true when saved records changed. */
 export function syncSaved(checks: SigninChecks, home: HomeView, tool: HarnessId): boolean {
   const before = JSON.stringify(checks.saved ?? []), others = (checks.saved ?? []).filter(rec => rec.tool !== tool), added: SavedSigninRecord[] = [];
   const col = checks.columns[tool], servers = col && 'servers' in col.answer ? col.answer.servers : undefined;
   for (const row of signinRows(home)) {
     const cell = row.cells[tool];
-    if (!cell || cell.off || !cellCheckable(tool, row, cell)) continue;
+    if (!cell || cell.off || cell.unhashed || !cellCheckable(tool, row, cell)) continue;
     const copy = cellKey(row, cell), run = activeRun(checks, tool, row);
     const serverKey = savedCellKey(tool, copy, checks.copilotVersion ?? col?.version ?? run?.version);
     if (!serverKey) continue;
@@ -417,14 +472,21 @@ export function syncSaved(checks: SigninChecks, home: HomeView, tool: HarnessId)
   checks.saved = readSavedSignin([...others, ...added]);
   return JSON.stringify(checks.saved) !== before;
 }
-/** Latest check timestamp for `tool` (live column check, else newest persisted record for `tool`), for the Check button's tooltip. */
+/** Latest check timestamp for `tool` (live non-fallback column check, else newest persisted record for `tool`), for the Check button's tooltip. */
 export function columnCheckedAt(checks: SigninChecks, tool: HarnessId): string | undefined {
   const col = checks.columns[tool];
-  return col && !('fallback' in col.answer) ? col.at : checks.saved?.find(rec => rec.tool === tool)?.checkedAt;
+  if (col && !('fallback' in col.answer)) return col.at;
+  return (checks.saved ?? []).filter(rec => rec.tool === tool).sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt))[0]?.checkedAt;
 }
-/** Summary date/time for saved results still shown from an earlier launch (tools in `tools` with surviving `saved` records and no live column check yet). */
-export const savedSummaryAt = (checks: SigninChecks, tools: readonly HarnessId[]): string | undefined =>
-  checks.saved?.findLast(rec => tools.includes(rec.tool) && !checks.columns[rec.tool])?.checkedAt;
+/** Summary timestamp for `#signin-checked`: Check all's live time, else the contributing saved sign-ins' age (`neededSavedAt`), else the newest surviving saved check without a live column. */
+export function summaryCheckedAt(checks: SigninChecks, tools: readonly HarnessId[], neededSavedAt?: string): { at: string; kind: 'all' | 'saved' } | undefined {
+  if (checks.all) return { at: checks.all, kind: 'all' };
+  if (neededSavedAt) return { at: neededSavedAt, kind: 'saved' };
+  const at = (checks.saved ?? [])
+    .filter(rec => tools.includes(rec.tool) && !checks.columns[rec.tool])
+    .sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt))[0]?.checkedAt;
+  return at ? { at, kind: 'saved' } : undefined;
+}
 /** The server names a check of `tool` asks about: Copilot CLI asks only eligible, enabled own remote copies. */
 export const checkedNames = (home: HomeView, tool: HarnessId) =>
   signinRows(home).flatMap(row => {
@@ -465,11 +527,16 @@ export function followView(checks: SigninChecks, home: HomeView, { refresh = fal
       else if (refresh && !run.stale) run.stale = 'refresh';
     } else if (versionChanged || (run.version !== undefined && run.version !== copilotNow)) delete checks.signins![key];
   }
-  // Prune compact saved records in place against askedNow so an observed Off/removal/edit never revives later.
+  // Prune compact saved records in place against persistable cells so an observed Off/removal/edit or unhashed plugin entry never revives later.
   const beforeSaved = checks.saved?.length ?? 0;
   if (beforeSaved) {
-    const valid = new Map<HarnessId, Set<string>>();
-    const allow = (tool: HarnessId) => valid.get(tool) ?? valid.set(tool, new Set(askedNow(home, tool).map(k => savedCellKey(tool, k, copilotNow)).filter((k): k is string => !!k))).get(tool)!;
+    const valid = new Map<HarnessId, Set<string>>(), rows = signinRows(home);
+    const allow = (tool: HarnessId) => valid.get(tool) ?? valid.set(tool, new Set(rows.flatMap(row => {
+      const cell = row.cells[tool];
+      if (!cell || cell.off || cell.unhashed || !cellCheckable(tool, row, cell)) return [];
+      const key = savedCellKey(tool, cellKey(row, cell), copilotNow);
+      return key ? [key] : [];
+    }))).get(tool)!;
     checks.saved = checks.saved!.filter(rec => allow(rec.tool).has(rec.serverKey));
   }
   return (checks.saved?.length ?? 0) !== beforeSaved;
@@ -515,8 +582,9 @@ export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (serve
 /**
  * What a row's cell in `tool` says: its tool's switch first (never matched against an answer); for a session-only column, a mark
  * (its head's card says what • means) whose hover says where its sign-in shows or that the server is a local one; in a column
- * that checks, a copy its check can't ask about (an ineligible Copilot copy: cellCheckable) in words, Local or In a session, with
- * the same hover; else its column's answer of this server.
+ * that checks, a copy its check can't ask about (an ineligible Copilot copy: cellCheckable) says Not checked for a local server
+ * before the column has a usable answer (`columnChecked`) and Local with its hover afterward, or In a session with its hover for
+ * non-local copies; else its column's answer of this server.
  */
 export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer | undefined, checkable: boolean, columnChecked = false): CellSays {
   const name = toolNames[tool], cell = row.cells[tool]!;
@@ -693,11 +761,11 @@ function endWords(tool: HarnessId, end: FailedSigninEnd): string {
 }
 /**
  * A cell as the page shows it, and whether it needs him: a sign-in under way there (Stop); else the newest that ended and still
- * shows there (SigninRun says which: Signed in, with its time when not already shown in the head; else what happened, Try again
- * where offered and either the terminal command to copy or Copilot's in-session help); else its column's answer (cellSays),
- * whose need of a sign-in offers Sign in where `offers`.
+ * shows there (SigninRun says which: Signed in, with its time when not already shown in the visible page summary `summaryAt`;
+ * else what happened, Try again where offered and either the terminal command to copy or Copilot's in-session help); else its
+ * column's answer (cellSays), whose need of a sign-in offers Sign in where `offers`.
  */
-export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean): CellSays {
+export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean, summaryAt?: string): CellSays {
   const colAnswer = checks.columns[tool]?.answer;
   const colChecked = (!!colAnswer && 'servers' in colAnswer) || (!colAnswer && !!checks.saved?.some(rec => rec.tool === tool));
   if (signinWaits(checks, tool, row)) {
@@ -716,7 +784,8 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
   }
   if ('signedIn' in run.end!) {
     const when = timeOrDay(run.at!), hidden = checks.checking?.tool === tool || !!checks.failed?.[tool];
-    const head = hidden ? undefined : checks.all ? timeOrDay(checks.all) : undefined;
+    const headAt = summaryAt ?? checks.all;
+    const head = hidden || !headAt ? undefined : timeOrDay(headAt);
     return { words: SAID['signed-in'], ...(when === head ? {} : { when }), need: false };
   }
   // The port's cell has nothing to copy: its command run in a terminal meets the same port; Copilot's shows its in-session command and gates Try again on `offers`.

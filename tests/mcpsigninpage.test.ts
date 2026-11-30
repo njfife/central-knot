@@ -835,3 +835,37 @@ test('W10: persisted MCP sign-in answers hydrate on home open without spawning t
   assert.equal((need as { savedAt?: string } | undefined)?.savedAt, checkedAt, 'sidebar badge age comes from surviving contributing entry');
   assert.equal(keptWrites.length, 1, 'pruned compact record list persisted back once');
 });
+
+test('W10 fix: mixed saved tool dates align #signin-checked with sidebar badge, and live Sign in in same minute as visible Last checked omits .signin-when', async () => {
+  const prevHome = makeHome();
+  const [oauth, plain] = [signinRows(prevHome).find(r => r.id === 'oauth')!, signinRows(prevHome).find(r => r.id === 'plain')!];
+  const nov20 = '2026-11-20T09:00:00Z', nov29 = '2026-11-29T09:00:00Z';
+  const mixed = makeHome();
+  (mixed as unknown as Record<string, unknown>).signinKept = [
+    { serverKey: cellKey(plain, plain.cells['claude-cli']!), tool: 'claude-cli', outcome: 'connected', checkedAt: nov20 },
+    { serverKey: cellKey(oauth, oauth.cells['codex-cli']!), tool: 'codex-cli', outcome: 'needs-sign-in', checkedAt: nov29 },
+  ];
+  nextHomeView = mixed;
+  await loadHome('custom');
+  let page = draw();
+  const need = neededInHome(state.home!, state.mcpSignin, 'linux');
+  assert.equal(need?.savedAt, nov29);
+  assert.equal(textOf(findById(page, 'signin-checked')), `Last checked ${timeOrDay(nov29)}`, 'page summary matches contributing badge date Nov 29 instead of older connected Nov 20');
+
+  // Live Sign in completing in the same minute as the visible Last checked summary omits duplicate .signin-when on the cell.
+  const nowIso = new Date().toISOString();
+  state.home = { ...makeHome(), mode: 'actual' } as unknown as HomeView;
+  state.mcpSignin = {
+    home: state.home.home, columns: {},
+    saved: [{ serverKey: cellKey(oauth, oauth.cells['codex-cli']!), tool: 'codex-cli', outcome: 'needs-sign-in', checkedAt: nowIso }],
+  };
+  startHandler = async () => ({ signedIn: true });
+  page = draw();
+  findById(page, 'signin-act-codex-cli-oauth')!.click();
+  await new Promise(done => setImmediate(done));
+  page = rendered!;
+  const cell = findById(page, 'signin-cell-codex-cli-oauth')!;
+  assert.equal(textOf(findNode(cell, el => el.classList.contains('signin-words'))), 'Signed in');
+  assert.equal(findNode(cell, el => el.classList.contains('signin-when')), undefined, 'live Signed in in same minute as visible Last checked omits duplicate cell timestamp');
+  assert.equal(textOf(findById(page, 'signin-checked')), `Last checked ${timeOrDay(state.mcpSignin.signins![`codex-cli oauth`]!.at!)}`);
+});
