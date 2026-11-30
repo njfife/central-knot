@@ -18,7 +18,8 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
 const { setRenderer, state } = await import('../src/app.ts');
 const { activeSelect, catalogInstallState, installCatalogPlugin, loadPlugins, market, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
-const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, toolNow } = await import('../src/pluginstatus.ts');
+const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
+const { catalogDocs } = await import('../src/searchdocs.ts');
 const { owedTo } = await import('../src/pluginrecord.ts');
 const { putPageData } = await import('../src/pagedata.ts');
 const { makeElement } = await import('./domstub.ts');
@@ -745,13 +746,96 @@ test('installCatalogPlugin gates on viewCurrent and exact source, reports partia
     assert.equal(state.outcome?.warn, true);
     assert.equal(state.outcome?.act, undefined, 'no Undo on preflight refusal');
 
-    // 4. Confirmed no-op (back: [], before.on === true) -> NO Undo!
-    api.turnPlugin = async (): Promise<PluginTurnResult> => ({ done: [], before: makeEntry('devkit', true), back: [] });
+    // 4. Confirmed no-op (back: [], before.on === true) -> NO Undo, and when refreshed state/search drops the catalog row focus moves to #find!
+    const findEl = makeElement('input');
+    findEl.attrs.id = 'find';
+    const staleBtn = makeElement('button');
+    staleBtn.attrs.id = 'catalog-install-stale';
+    let showStale = true;
+    const drawCatalog = () => {
+      const host = makeElement('div');
+      host.children.push(findEl);
+      if (showStale) host.children.push(staleBtn);
+      renderedRoot = host;
+    };
+    setRenderer(drawCatalog);
+    drawCatalog();
+    staleBtn.focus();
+    api.turnPlugin = async (): Promise<PluginTurnResult> => {
+      showStale = false;
+      return { done: [], before: makeEntry('devkit', true), back: [] };
+    };
     await installCatalogPlugin('/markets/team', 'devkit');
     assert.equal(state.outcome?.warn, false);
     assert.equal(state.outcome?.act, undefined, 'no Undo on confirmed no-op');
     assert.match(state.outcome?.text ?? '', /Nothing changed for devkit\./);
+    assert.ok(findEl.focused > 0, 'no-op that drops the stale catalog row returns focus to #find');
+    setRenderer(() => {});
+    renderedRoot = null;
+
+    // 5. Partial install with an unknown/unreadable tool record must NOT claim "not in <Tool>" in the headline.
+    await loadPlugins(false, state.home!.readId);
+    api.turnPlugin = async (): Promise<PluginTurnResult> => ({
+      done: [
+        { source: '/markets/team', marketName: 'team', plugin: 'devkit', tool: 'claude-cli', action: 'install', report: okReport('claude-cli', 'installed', true) },
+        { source: '/markets/team', marketName: 'team', plugin: 'devkit', tool: 'codex-cli', action: 'install', report: { tool: 'codex-cli', outcome: 'held', message: recordUnread('codex-cli'), runs: [] } },
+      ],
+      before: null,
+      back: [{ source: '/markets/team', marketName: 'team', plugin: 'devkit', tool: 'claude-cli', action: 'remove' }],
+    });
+    await installCatalogPlugin('/markets/team', 'devkit');
+    const partialUnknown = state.outcome;
+    assert.equal(partialUnknown?.warn, true);
+    assert.equal(partialUnknown?.text.includes('not in Codex'), false, 'never claims "not in Codex" when Codex’s record is unread/unknown');
+    assert.match(partialUnknown?.text ?? '', /devkit: installed in Claude Code, couldn’t check Codex\./);
+    assert.deepEqual(partialUnknown?.reasons, [recordUnread('codex-cli')]);
+    assert.equal(partialUnknown?.act?.label, 'Undo');
+
+    // 6. All-unknown (outcome: 'not-known') also avoids "not installed in <Tool>".
+    api.turnPlugin = async (): Promise<PluginTurnResult> => ({
+      done: [
+        { source: '/markets/team', marketName: 'team', plugin: 'devkit', tool: 'codex-cli', action: 'install', report: { tool: 'codex-cli', outcome: 'not-known', message: 'Codex status unknown.', runs: [] } },
+      ],
+      before: makeEntry('devkit', true),
+      back: [],
+    });
+    await installCatalogPlugin('/markets/team', 'devkit');
+    assert.equal(state.outcome?.text.includes('not installed in Codex'), false);
+    assert.match(state.outcome?.text ?? '', /devkit: couldn’t check Codex\./);
+
+    // 7. Equivalent marketplace URL spelling (cached https://github.com/Acme/Tools.git vs listed acme/tools) enables Install,
+    // while a different source offering the same plugin name is refused.
+    const aliasBase: MarketplaceView = {
+      source: 'acme/tools', origins: ['central-knot'], name: 'tools', kind: 'git', sourceLabel: 'acme/tools',
+      plugins: [{ name: 'devkit', description: 'Dev kit.' }],
+      states: { devkit: {} },
+    };
+    const aliasView = setupWorld(aliasBase, tools);
+    const aliasEntry = attachSwitches(aliasView, aliasBase, {});
+    api.plugins = async () => ({ ...aliasView, marketplaces: [aliasEntry] });
+    await loadPlugins(false, state.home!.readId);
+    const homeStub = {
+      skills: { items: [], library: {}, tools: [] },
+      agents: { items: [], library: {}, tools: [] },
+      mcp: { items: [], library: {}, tools: [] },
+      pluginItems: [],
+      pluginRecordsUnread: [],
+    } as unknown as Parameters<typeof catalogDocs>[0];
+    const [doc] = catalogDocs(homeStub, [{
+      source: 'https://github.com/Acme/Tools.git',
+      marketName: 'tools',
+      plugin: 'devkit',
+      from: '["https://github.com/Acme/Tools.git","","","abc"]',
+      commit: 'abc',
+      readAt: '2026-11-30T00:00:00Z',
+      items: [{ kind: 'skill', name: 'changelog-writer', path: 'skills/changelog-writer', description: 'Writes changelogs.', start: 'Body.' }],
+    }], ['acme/tools']);
+    assert.equal(doc?.catalog?.source, 'acme/tools', 'catalogDocs normalizes equivalent URL spelling to the active listing source');
+    assert.equal(catalogInstallState(doc!.catalog!.source, doc!.catalog!.plugin).canRun, true, 'equivalent URL hit enables inline Install');
+    assert.deepEqual(catalogInstallState('other/tools', 'devkit'), { canRun: false, reason: 'It is no longer listed here.' }, 'different source with same plugin name is refused');
   } finally {
+    setRenderer(() => {});
+    renderedRoot = null;
     delete api.turnPlugin;
     delete api.undoPluginTurn;
     delete api.refresh;

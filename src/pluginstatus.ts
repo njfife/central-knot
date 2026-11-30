@@ -644,6 +644,20 @@ export function pluginOnlyInstructions(plugin: PluginView, currentDetail?: Plugi
   return !!(previousDetail?.offered && !previousDetail.problem && previousDetail.onlyInstructions);
 }
 
+/** Per-tool eligibility for a proposed On or Add of `plugin`: whether `tool` would install/turn on, already holds it, or why it cannot act. */
+function toolTurnIn(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId, what: 'on' | 'add'): { act?: 'install' | 'on'; already?: true; takes?: boolean; why?: string } {
+  const owed = entry.switches?.[plugin]?.tools[tool];
+  if (!owed || owed.has === 'unknown') return { why: recordUnread(tool) };
+  if (copyOff(entry, plugin, tool)) {
+    if (what === 'add') return {};
+    const stuck = cantUninstall(view, entry, plugin, tool);
+    return stuck ? { why: stuck } : { act: 'on' };
+  }
+  if (owed.has !== 'none') return { already: true, takes: owed.takes };
+  if (owed.takes) return { act: 'install' };
+  return { why: owed.held ?? unavailable(view, entry, plugin, tool) };
+}
+
 /**
  * Per-direction eligibility of one plugin for Marketplaces bulk Turn on / Turn off:
  * skips true no-ops (`already`), explains why a plugin cannot move in `on`'s direction (`cant`),
@@ -661,15 +675,9 @@ export function bulkPluginCheck(view: PluginsView, entry: MarketplaceView, plugi
     if (foundIn(view, entry, plugin.name).length) return { takes: true };
     const wanted = view.tools.filter(tool => !recorded?.except.includes(tool));
     if (!wanted.length) return { takes: false, cant: 'Kept out of every tool here.' };
-    const canIn = wanted.some(tool => {
-      const owed = sw.tools[tool];
-      if (!owed || owed.has === 'unknown') return false;
-      return copyOff(entry, plugin.name, tool) ? !cantUninstall(view, entry, plugin.name, tool) : owed.takes;
-    });
-    if (canIn) return { takes: true };
-    const why = whyNotCarried(entry, plugin.name)
-      ?? wanted.map(tool => (sw.tools[tool]?.has === 'unknown' ? recordUnread(tool) : copyOff(entry, plugin.name, tool) ? cantUninstall(view, entry, plugin.name, tool) : sw.tools[tool]?.held ?? unavailable(view, entry, plugin.name, tool))).find(Boolean)
-      ?? 'No tool here can take this plugin.';
+    const checks = wanted.map(tool => toolTurnIn(view, entry, plugin.name, tool, 'on'));
+    if (checks.some(check => check.act || (check.already && check.takes))) return { takes: true };
+    const why = whyNotCarried(entry, plugin.name) ?? checks.map(check => check.why).find(Boolean) ?? 'No tool here can take this plugin.';
     return { takes: false, cant: why };
   }
   if (recorded?.on) return { takes: true };
@@ -707,25 +715,13 @@ export function catalogInstallPlan(view: PluginsView, entry: MarketplaceView, pl
   const what: 'on' | 'add' = found.length ? 'add' : 'on';
   const wanted = what === 'add' ? view.tools : view.tools.filter(tool => !recorded?.except.includes(tool));
   if (!wanted.length) return { canRun: false, reason: 'Kept out of every tool here.' };
-  const targets: HarnessId[] = [];
-  const reasons: string[] = [];
-  let installs = false;
+  const targets: HarnessId[] = [], reasons: string[] = [];
+  let installs = false, already = 0;
   for (const tool of wanted) {
-    const owed = sw.tools[tool];
-    if (!owed || owed.has === 'unknown') { reasons.push(recordUnread(tool)); continue; }
-    if (copyOff(entry, plugin.name, tool)) {
-      if (what === 'add') continue;
-      const stuck = cantUninstall(view, entry, plugin.name, tool);
-      if (stuck) reasons.push(stuck);
-      else targets.push(tool);
-      continue;
-    }
-    if (owed.has !== 'none') continue;
-    if (owed.takes) { targets.push(tool); installs = true; }
-    else {
-      const why = owed.held ?? unavailable(view, entry, plugin.name, tool);
-      if (why) reasons.push(why);
-    }
+    const check = toolTurnIn(view, entry, plugin.name, tool, what);
+    if (check.act) { targets.push(tool); if (check.act === 'install') installs = true; }
+    else if (check.already) already++;
+    else if (check.why) reasons.push(check.why);
   }
   if (targets.length) {
     const where = andList(targets.map(tool => names[tool]));
@@ -734,11 +730,7 @@ export function catalogInstallPlan(view: PluginsView, entry: MarketplaceView, pl
   if (what === 'add') {
     return { canRun: true, what, targets: [], tip: `Add ${plugin.name} to Central Knot (already in ${andList(found.map(tool => names[tool]))}). Undo reverses it.` };
   }
-  const alreadyEverywhere = wanted.every(tool => {
-    const owed = sw.tools[tool];
-    return !!owed && owed.has !== 'none' && owed.has !== 'unknown' && !copyOff(entry, plugin.name, tool);
-  });
-  if (alreadyEverywhere) return { canRun: false, reason: 'Already installed in every tool here.' };
+  if (already === wanted.length) return { canRun: false, reason: 'Already installed in every tool here.' };
   return { canRun: false, reason: whyNotCarried(entry, plugin.name) ?? reasons[0] ?? 'No tool here can take this plugin.' };
 }
 

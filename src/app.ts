@@ -2167,8 +2167,8 @@ let refreshOwed = false;
 let setAside: HomeView | undefined;
 /** A menu-bar profile switch that arrived while the page acted or refreshed, applied once that ends (drainOwedRefresh). */
 let pendingSwitch: ProfileSwitchResult | undefined;
-/** An in-flight readHomeOnce call, shared by callers that await the same read (clicklist.ts, matrix.ts showRow). */
-let homeRead: Promise<void> | undefined;
+/** An in-flight readHomeOnce call, shared by callers that await the same read (clicklist.ts, matrix.ts showRow); resolves whether a view returned. */
+let homeRead: Promise<boolean> | undefined;
 /** Whether the home waits to be read (or is being read) for a run of clicks or a plugin's click (oweHomeRead, readHomeOnce). */
 export const homeReadOwed = () => refreshOwed || !!homeRead;
 /** A plugin's click changed what the item lists show: the home is read once at the run's end (clicklist.ts), not after each click. */
@@ -2176,14 +2176,15 @@ export const oweHomeRead = () => { refreshOwed = true; };
 /**
  * The home read again by a Plugins action before it ends (pluginstate.ts readAgain), at a run of clicks' end (clicklist.ts),
  * or by a link to a row not in this read yet (matrix.ts showRow): stands for a background refresh owed meanwhile, and shares
- * an in-flight read so two callers run one IPC.
+ * an in-flight read so two callers run one IPC. Resolves true when a fresh view returned.
  */
-export function readHomeOnce(): Promise<void> {
+export function readHomeOnce(): Promise<boolean> {
   if (homeRead) return homeRead;
   refreshOwed = false;
   const reading = api().refresh().catch(() => null).then(view => {
     if (homeRead === reading) homeRead = undefined;
     setHome(view);
+    return !!view;
   });
   return (homeRead = reading);
 }

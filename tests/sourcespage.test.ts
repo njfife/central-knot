@@ -47,10 +47,13 @@ async function readBoxHome(box: Box): Promise<HomeView> {
   } as unknown as HomeView;
 }
 
+let refreshHook: (() => Promise<HomeView | null>) | undefined;
+let applyCount = 0;
+
 const api = {
   sources: async () => (boxNow ? sourcesView(boxNow.context, boxNow.tools) : sourcesNow ?? null),
-  refresh: async () => (boxNow ? readBoxHome(boxNow) : state.home),
-  applySkills: async (changes: Change[]) => applySkills(boxNow!.context, boxNow!.tools, changes),
+  refresh: async () => (refreshHook ? refreshHook() : boxNow ? readBoxHome(boxNow) : state.home),
+  applySkills: async (changes: Change[]) => { applyCount++; return applySkills(boxNow!.context, boxNow!.tools, changes); },
   skillVersionFile: async (key: string, hash: string, file: string) => skillVersionFile(boxNow!.context, key, hash, file),
   agentVersion: async (key: string, hash: string) => agentVersion(boxNow!.context, key, hash),
   agentFile: async (home: string, key: string, tool: HarnessId) => agentToolFile(boxNow!.context, boxNow!.tools, home, key, tool),
@@ -956,5 +959,29 @@ test('Library sources renders inline role="switch" on synced On and Off rows, tu
     await flush();
     assert.match(textOf(findNode(rendered, el => el.className.includes('band-text'))), /deslop is already off\./);
     assert.equal(state.outcome?.warn, false);
-  } finally { await box.cleanup(); }
+
+    // Refresh returning null never falls back to cached home/owner and submits zero apply calls.
+    applyCount = 0;
+    refreshHook = async () => null;
+    findById(rendered, swId)!.click();
+    await flush();
+    assert.equal(applyCount, 0, 'zero apply calls when refresh returns null');
+    assert.equal(state.outcome?.warn, true);
+    assert.match(state.outcome?.text ?? '', /Could not read this home\./);
+
+    // Refresh returning a newly read-only kind gate submits zero apply calls and reports why.
+    refreshHook = async () => {
+      const fresh = await readBoxHome(box);
+      fresh.skills.gate = { state: 'stopped', reason: 'Skills record is now read-only.' };
+      return fresh;
+    };
+    findById(rendered, swId)!.click();
+    await flush();
+    assert.equal(applyCount, 0, 'zero apply calls when refreshed kind write gate is closed');
+    assert.equal(state.outcome?.warn, true);
+    assert.ok(state.outcome?.reasons?.some(r => String(r).includes('Skills record is now read-only.')), 'reports refreshed read-only kind gate');
+  } finally {
+    refreshHook = undefined;
+    await box.cleanup();
+  }
 });

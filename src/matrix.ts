@@ -1849,9 +1849,11 @@ function noticeDismiss(notice: Told, whole: boolean, label: string, nextDismiss?
     const next = nextDismiss?.(id);
     state.dismissed.add(notice.history);
     rerender();
-    for (const candidate of [next, 'notices-close', 'header-refresh']) {
+    for (const candidate of [next, 'notices-close', 'header-refresh', 'find', 'nav-library']) {
       const target = candidate ? document.getElementById(candidate) : null;
-      if (target) { target.focus({ preventScroll: true }); break; }
+      if (!target || target.hasAttribute('disabled') || (target as HTMLButtonElement).disabled) continue;
+      target.focus({ preventScroll: true });
+      if (document.activeElement === target) break;
     }
   });
   link.setAttribute('aria-label', label);
@@ -1893,11 +1895,13 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome, n
   const off = !!state.home && !state.home.syncOn;
   const history = !off ? smallAction('History', `notice-history-${notice.history}`, () => showPage('history')) : null;
   const dismiss = noticeDismiss(notice, whole, `Dismiss this notice about ${notice.item}`, nextDismiss);
+  const body = h('span.notice-text', {}, !refused && offNow && notice.kind !== 'deleted-by-hand' ? 'Synced once: ' : '', ...said.map(part => typeof part === 'string' && !/\.\s/.test(part) ? part.replace(/\.$/, '') : part), '', h('span.notice-age', {}, ` · ${age(notice.history)}`));
+  const actions = whole ? h('span.notice-actions', {},
+    notice.kind === 'edit' || notice.kind === 'conflict' ? seeChangeLink(notice.history, notice.of) : null,
+    action, history, off ? smallAction('Turn sync on', `notice-sync-on-${notice.history}`, () => void setSync(true)) : null, dismiss) : null;
   return h(`p.sync-notice${fileOpen ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, glyph, tone), noticeKind(t, notice),
-    h('span.notice-text', {}, !refused && offNow && notice.kind !== 'deleted-by-hand' ? 'Synced once: ' : '', ...said.map(part => typeof part === 'string' && !/\.\s/.test(part) ? part.replace(/\.$/, '') : part), '', h('span.notice-age', {}, ` · ${age(notice.history)}`)),
-    whole ? h('span.notice-actions', {},
-      notice.kind === 'edit' || notice.kind === 'conflict' ? seeChangeLink(notice.history, notice.of) : null,
-      action, history, off ? smallAction('Turn sync on', `notice-sync-on-${notice.history}`, () => void setSync(true)) : null, dismiss) : opensCard(),
+    whole ? h('span.notice-body', {}, body, actions) : body,
+    whole ? null : opensCard(),
     whole ? null : dismiss,
     whole && notice.history ? changePanel(notice.history) : null,
     fileOpen ? filePanel(noticeFiles, told!, noticeFiles.view.openFile!, true) : null);
@@ -1919,9 +1923,11 @@ function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, r
     id: `notice-undo-${notice.history}`, disabled: !!acting(), attrs: { title: offer.title }, onclick: (event: Event) => actOn(event, notice, () => undoAdded(notice.of, offer.takes)) }) : null;
   const text = offer ? namesMarked(say.takenInParts(offer.words), at => rows[at] && fileButton(noticeFiles, rows[at], occ), 'span.band-name-mark') : say.takenInWords(notice, { lead: false, names: false });
   const dismiss = noticeDismiss(notice, whole, 'Dismiss this notice of what Synchronize everything took in', nextDismiss);
+  const body = h('span.notice-text', {}, once ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`));
+  const actions = whole ? h('span.notice-actions', {}, undo, smallAction('History', `notice-history-${notice.history}`, () => showPage('history')), dismiss) : null;
   return h(`p.sync-notice${opened ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
-    h('span.notice-text', {}, once ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`)),
-    whole ? h('span.notice-actions', {}, undo, smallAction('History', `notice-history-${notice.history}`, () => showPage('history')), dismiss) : opensCard(),
+    whole ? h('span.notice-body', {}, body, actions) : body,
+    whole ? null : opensCard(),
     whole ? null : dismiss,
     refused ? h('div.notice-done', {}, outcomeBand(refused)) : null,
     opened ? filePanel(noticeFiles, opened, open!, true) : null);
@@ -2067,7 +2073,15 @@ async function askFind(text: string): Promise<'dropped' | 'same' | 'new'> {
 /** The Library's Find asked again while it has text, wherever the person is (or for more of the group's rows); the Library is drawn again only for another answer. */
 function askAgain() {
   const text = views.library.find;
-  if (text.trim()) void askFind(text).then(came => { if (came === 'new' && state.page === 'library') rerender(); });
+  if (!text.trim()) return;
+  void askFind(text).then(came => {
+    if (came !== 'new' || state.page !== 'library') return;
+    const was = document.activeElement?.id;
+    rerender();
+    const active = document.activeElement;
+    const lost = !active || active === document.body || (!!active.id && document.getElementById(active.id) !== active);
+    if (was?.startsWith('catalog-install-') && lost) document.getElementById('find')?.focus({ preventScroll: true });
+  });
 }
 // At each index main publishes (search.ts searchFollower, at every view), so the answer in hand is the newest on return.
 window.centralKnot.onSearchPublished(askAgain);
@@ -2316,7 +2330,7 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   const bar = tool
     ? h('div.toolbar.fit-bar', {}, findBox, filterBar(t), fromChoice(t), h('div.toolbar-end', {}, toolbarState(t), legend?.toggle ?? null))
     : h('div.toolbar.library-toolbar.fit-bar', {}, h('div.toolbar-lead', {}, kindSwitch(t), findBox),
-      h('div.toolbar-group.toolbar-end', {}, toolbarState(t), filterBar(t), filterControl(t), orderChoice(t), selectControl(t)));
+      h('div.toolbar-group.toolbar-end', {}, toolbarState(t), orderPutSlot(t), filterBar(t), filterControl(t), orderChoice(t), selectControl(t)));
   const unused = view.filter === 'unused' ? unusedBand(t, unusedShown) : null;
   const foot = !tool ? h('div.legend-foot', {}, legend?.body ?? null, legend?.toggle ?? null, h('div.foot-usage', {}, usageControls(t))) : null;
   const table = [
@@ -3248,7 +3262,16 @@ export function holdOrder() {
 }
 /** Whether each row says when it was last updated: while the rows go by it (not while the Library's Find has text: they go by best match). */
 const dated = (t: Table) => chosenOrder(t) === 'updated' && !searching(t);
-/** The choice of order on the Library: Sort stays visible before the select, while Put in order occupies its own fixed-width slot after it. */
+/** Held-width slot for "Put in order" at the leading left edge of the Library's right toolbar group so its resting reserve blends into open whitespace with 0 px shift. */
+function orderPutSlot(t: Table) {
+  if (t.tool) return null;
+  const put = rowsHeld(t)
+    ? h('button.inline-link.order-put', { type: 'button', id: 'put-in-order', onclick: () => { unpin(); rerender(); } }, 'Put in order')
+    : null;
+  const room = h('span.order-put-room.band-unshown', { 'aria-hidden': 'true' }, 'Put in order');
+  return h('span.order-slot.band-stack', {}, put, room);
+}
+/** The choice of order on the Library: Sort stays always visible immediately before the select. */
 function orderChoice(t: Table) {
   if (t.tool) return null;
   const choose = (event: Event) => {
@@ -3261,15 +3284,9 @@ function orderChoice(t: Table) {
   // While the Library's Find has text: Best match, greyed, its tooltip saying why.
   const best = searching(t), options = best ? [h('option', { value: 'best', selected: true }, 'Best match')]
     : [option('name', 'Name'), option('updated', 'Last updated'), option('used', 'Last used'), option('most-used', 'Most used')];
-  const held = rowsHeld(t);
-  const put = held
-    ? h('button.inline-link.order-word.order-put', { type: 'button', id: 'put-in-order', onclick: () => { unpin(); rerender(); } }, 'Put in order')
-    : null;
-  const room = h('span.order-word.band-unshown', { 'aria-hidden': 'true' }, 'Put in order');
   return h('span.order', { title: best ? 'Best match while Find has text; the Sort you chose comes back when Find is cleared' : 'The order of the rows under each heading' },
     h('label.order-word', { for: 'item-order' }, 'Sort'),
-    h('span.select.select-bar', {}, h('select', { id: 'item-order', 'aria-label': 'Sort by', title: best ? undefined : 'Sort by', disabled: best, onchange: choose }, options), best ? null : icon('chevrons-up-down', 14)),
-    h('span.order-slot.band-stack', {}, put, room));
+    h('span.select.select-bar', {}, h('select', { id: 'item-order', 'aria-label': 'Sort by', title: best ? undefined : 'Sort by', disabled: best, onchange: choose }, options), best ? null : icon('chevrons-up-down', 14)));
 }
 /**
  * The ids of a table's rows as drawn, heading by heading, given the rows pinned on it (none: each row under its own heading,

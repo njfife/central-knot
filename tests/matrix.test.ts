@@ -33,14 +33,17 @@ const { dispatch } = installDom({
     const results = changes.map(change => ({ item: change.key, harness: 'claude-cli', outcome: change.except.includes('claude-cli') ? 'removed' : 'written', message: '' }));
     return { results, writes: results.length, reloads: [] };
   },
-  turnPlugin: async (_source: string, plugin: string, what: string, tool: string) => { sentToMain.plugins.push(`${plugin} ${what} ${tool}`); return { done: [] }; },
+  turnPlugin: async (source: string, plugin: string, what: string, tool?: string, home?: unknown) => {
+    if (nextTurnPlugin) return nextTurnPlugin(source, plugin, what, tool, home);
+    sentToMain.plugins.push(`${plugin} ${what} ${tool}`);
+    return { done: [] };
+  },
   setPluginSkill: async (_source: string, _market: string, plugin: string, skill: string, tool: HarnessId, on: boolean) => {
     sentToMain.plugins.push(`${plugin}/${skill} ${on ? 'on' : 'off'} ${tool}`);
     return { reports: [{ tool, outcome: on ? 'skill-on' : 'skill-off', changed: true, message: 'Done.', runs: [] }] };
   },
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
   plugins: (fresh?: boolean, readId?: number) => (nextPlugins ? nextPlugins(fresh, readId) : Promise.resolve(null)),
-  turnPlugin: (...args: unknown[]) => (nextTurnPlugin ? nextTurnPlugin(...args) : Promise.resolve({ done: [] })),
   undoPluginTurn: (...args: unknown[]) => (nextUndoPluginTurn ? nextUndoPluginTurn(...args) : Promise.resolve({ done: [] })),
   history: async () => ({ events: historyEvents }),
   // Every entry sent is taken back, as main's undoAdded does when none changed since; History then says each undone.
@@ -1067,24 +1070,26 @@ test('Library toolbar groups controls, keeps Put in order in words at held width
   assert.equal(mcpSeg.className.split(/\s+/).includes('kind-seg-empty'), true);
   assert.equal(textOf(mcpSeg), 'MCP servers');
   assert.equal(textOf(findById(libTree, 'library-kind-agents')!), 'Agents0?');
-  // Always-visible Sort label before <select>, with Put in order in its own zero-shift .order-slot.band-stack after <select>.
+  // Zero-shift .order-slot.band-stack sits at the leading left edge of .toolbar-group before Filter/Sort, while Sort stays always visible before <select>.
+  const rightGroup = findAll(bar, el => el.className.split(/\s+/).includes('toolbar-group'))[0]!;
+  const groupClasses = rightGroup.children.map(c => (c as FakeNode).className.split(/\s+/)[0]);
+  assert.ok(groupClasses.indexOf('order-slot') < groupClasses.indexOf('order'), '.order-slot sits before Sort in .toolbar-group');
   const idleOrder = findAll(bar, el => el.className.split(/\s+/).includes('order'))[0]!;
   assert.deepEqual(idleOrder.children.map(c => [(c as FakeNode).tag, (c as FakeNode).className.split(/\s+/)[0]]), [
     ['label', 'order-word'],
     ['span', 'select'],
-    ['span', 'order-slot'],
   ]);
   assert.equal(textOf(idleOrder.children[0]), 'Sort');
-  const idleSlot = idleOrder.children[2] as FakeNode;
+  const idleSlot = findAll(bar, el => el.className.split(/\s+/).includes('order-slot'))[0]!;
   assert.ok(idleSlot.className.split(/\s+/).includes('band-stack'), 'order-slot uses .band-stack to hold Put in order width');
   assert.deepEqual(idleSlot.children.map(c => [(c as FakeNode).tag, (c as FakeNode).className, textOf(c)]), [
-    ['span', 'order-word band-unshown', 'Put in order'],
+    ['span', 'order-put-room band-unshown', 'Put in order'],
   ]);
   pin(pinnedRows(app.pinned.list), 'skills-off-one', 'on');
   const heldTree = libraryTable() as unknown as FakeNode;
   const heldOrder = findAll(heldTree, el => el.className.split(/\s+/).includes('order'))[0]!;
   assert.equal(textOf(heldOrder.children[0]), 'Sort', 'Sort label stays visible while Put in order shows');
-  const heldSlot = heldOrder.children[2] as FakeNode;
+  const heldSlot = findAll(heldTree, el => el.className.split(/\s+/).includes('order-slot'))[0]!;
   const putBtn = findById(heldTree, 'put-in-order')!;
   assert.equal(putBtn.tag, 'button');
   assert.equal(textOf(putBtn), 'Put in order');
@@ -1870,6 +1875,34 @@ test('Notices popover uses quiet Dismiss text links inside .notice-actions for b
   assert.equal(findById(drawnTree, 'notices-card'), undefined);
   assert.equal(findById(drawnTree, 'notices'), undefined);
   assert.ok(refreshBtn.focused > 0, 'final dismissal moves focus to #header-refresh');
+
+  // When #header-refresh is disabled on final dismissal, focus falls back to surviving #find (never drops to document.body).
+  state.dismissed.clear();
+  state.shownWhole = undefined;
+  home.skills.notices = [
+    { kind: 'edit', key: 'alpha', item: 'alpha', history: 'ev-d4', winner: 'copilot-cli', losers: [], orderProved: true },
+  ];
+  refreshBtn.attrs.disabled = '';
+  const findInput = makeElement('input');
+  findInput.attrs.id = 'find';
+  const navLib = makeElement('button');
+  navLib.attrs.id = 'nav-library';
+  const drawDisabledCard = () => {
+    const host = makeElement('div');
+    host.children.push(refreshBtn, findInput, navLib);
+    const h = headerNotices(false);
+    if (h?.lines) host.children.push(h.lines as unknown as FakeNode);
+    if (h?.control) host.children.push(h.control as unknown as FakeNode);
+    drawnTree = host;
+    return h;
+  };
+  setRenderer(() => { drawDisabledCard(); });
+  const foldedDisabled = drawDisabledCard()!;
+  findById(foldedDisabled.control, 'notices')!.click();
+  drawDisabledCard();
+  findById(drawnTree, 'notice-dismiss-ev-d4')!.click();
+  assert.equal(findById(drawnTree, 'notices-card'), undefined);
+  assert.ok(findInput.focused > 0, 'falls back to #find when #header-refresh is disabled');
   setRenderer(() => {});
   drawnTree = undefined;
 });

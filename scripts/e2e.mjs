@@ -1106,7 +1106,7 @@ async function harnessFlow() {
         const ocS = row('opencode-cli', 'Skills');
         return [codexP?.textContent ?? null, codexP?.getAttribute('aria-description') ?? null, [...(ocS?.querySelectorAll('.harness-count-part') ?? [])].map(e => e.textContent)];
       })()`),
-      ['0', '0 installed plugins', ['2 synced', '1 not synced', '1 via Claude Code']]);
+      ['0', '0 installed plugins', ['3 not synced', '1 via Claude Code']]);
     // Check 860×528, 1316×822 (all six Manage switches above fold), and wide window (1728×1117 in 3 × 2), plus copilot-instructions.md on one line.
     for (const [w, h] of [SMALLEST, [1316, 822], [1728, 1117]]) {
       await sizeTo(s, w, h);
@@ -19652,13 +19652,12 @@ async function libraryFlow() {
   /** `name`'s notice in the card: its top, its words, whether it warns, and whether it offers Turn it on and History. */
   const noticeOf = name => tb.run(`(notice => notice && [Math.round(notice.getBoundingClientRect().top), notice.textContent, ...['.tone-warning', '[id^="notice-restore-"]', '[id^="notice-history-"]'].map(part => !!notice.querySelector(part))])([...document.querySelectorAll('#notices-card .sync-notice')].find(notice => notice.querySelector('.item-name')?.textContent === ${JSON.stringify(name)}))`);
   const [refusedTop, refusedSays, ...refusedOffers] = await noticeOf(refusedName) ?? [];
-  const refusedNextTop = await topIn(refusedPlace?.next);
-  same('Turn it on refused: in its notice’s place, why, by name, with its own Turn it on for another try and History; the next notice never jumps up',
-    [refusedTop, refusedSays?.startsWith(`${refusedName}: The skills record could not be read.`), refusedOffers, refusedNextTop >= (refusedPlace?.nextTop ?? Infinity)], [refusedPlace?.top, true, [true, true, true], true]);
+  same('Turn it on refused: in its notice’s place, why, by name, with its own Turn it on for another try and History; the next notice where it was',
+    [refusedTop, refusedSays?.startsWith(`${refusedName}: The skills record could not be read.`), refusedOffers, await topIn(refusedPlace?.next)], [refusedPlace?.top, true, [true, true, true], refusedPlace?.nextTop]);
   await cardPictures('refused-in-card');
   await pressIf(`#notices-card [id^="notice-restore-"]`);
   const [retriedTop, retriedSays] = await doneLine() ?? [];
-  same('…tried again in the same card, it goes through and says so in that place', [retriedTop, retriedSays?.startsWith(`${refusedName}: turned on`), await topIn(refusedPlace?.next)], [refusedPlace?.top, true, refusedNextTop]);
+  same('…tried again in the same card, it goes through and says so in that place', [retriedTop, retriedSays?.startsWith(`${refusedName}: turned on`), await topIn(refusedPlace?.next)], [refusedPlace?.top, true, refusedPlace?.nextTop]);
   await refusedTurnOn(`#notices-card .sync-notice [id^="notice-restore-"]`);
   await closeNotices(tb);
   same('…a refusal’s result in the header offers History, not an Undo in it', await tb.text('#header [data-outcome] #outcome-history'), 'History');
@@ -29566,7 +29565,7 @@ async function libraryToolbarFlow() {
       return { cls: g.className, left: Math.round(r.left - br.left), right: Math.round(r.right - br.left), top: Math.round(r.top - br.top), width: Math.round(r.width) };
     });
     const rows = groups.map(g => g.top).filter((t, i, arr) => !i || Math.abs(t - arr[i - 1]) > 8).length;
-    const ctrls = [...bar.querySelectorAll('.kind-seg, .find, .chip, #library-filter, .order-word:not(.band-unshown), #item-order, #library-select, .apply-waiting')]
+    const ctrls = [...bar.querySelectorAll('.kind-seg, .find, .chip, #library-filter, #put-in-order, .order-word:not(.band-unshown), #item-order, #library-select, .apply-waiting')]
       .filter(el => !el.closest('#library-filter-panel') && el.offsetWidth > 0)
       .map(el => { const r = el.getBoundingClientRect(); return { id: el.id || el.className, left: r.left, right: r.right, top: r.top, bottom: r.bottom, text: (el.innerText || el.value || '').trim() }; });
     let overlaps = [];

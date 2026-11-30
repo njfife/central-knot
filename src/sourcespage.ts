@@ -166,11 +166,13 @@ const turnOnTitle = (name: string) => `Turn ${name} on in every tool it isn’t 
 const turnOffTitle = (name: string) => `Turn ${name} off in every tool, keeping it in Central Knot, as its switch in the Library does. Undo turns it on again.`;
 /** Why a Sources inline switch for `kind` cannot act right now: page acting, or home/kind write stop reason. */
 const switchStop = (kind: ItemKind): string | boolean => acting() ?? (!state.home ? true : whyKindReadOnly(state.home, pageOfPart[kind]) ?? false);
-/** Builds Library Turn-on or Turn-off clicks for live items still owned by `owner`, passing observed `seenOn` and separating already-in-state and gone/reassigned items. */
+/** Builds Library Turn-on or Turn-off clicks for live items still owned by `owner` on a writable home/kind, passing observed `seenOn` and separating already-in-state and gone/reassigned/read-only items. */
 function liveTurnClicks(items: readonly TurnTarget[], on: boolean, owner?: TurnOwner, focus?: () => string) {
   const built: Click[] = [], already: TurnTarget[] = [], skipped: { item: TurnTarget; why: string }[] = [];
   for (const item of items) {
-    const page = pageOfPart[item.kind], view = state.home?.[page], record = view?.library[item.key];
+    const page = pageOfPart[item.kind], stop = state.home ? whyKindReadOnly(state.home, page) : 'Could not read this home.';
+    if (stop) { skipped.push({ item, why: stop }); continue; }
+    const view = state.home?.[page], record = view?.library[item.key];
     if (!record || record.deleted) { skipped.push({ item, why: 'no longer in Central Knot.' }); continue; }
     if (owner && 'id' in owner && record.source !== owner.id) { skipped.push({ item, why: record.source ? 'now from another source.' : 'no longer from this source.' }); continue; }
     if (owner && 'removedFrom' in owner && record.source) { skipped.push({ item, why: 'now from another source.' }); continue; }
@@ -186,15 +188,20 @@ function liveTurnClicks(items: readonly TurnTarget[], on: boolean, owner?: TurnO
   return { built, already, skipped };
 }
 const previewClicks = (items: readonly TurnTarget[], on: boolean, owner?: TurnOwner) => liveTurnClicks(items, on, owner).built;
-/** Turn on or off for one or more items from a row switch, removed row, or band: refreshes live state under busy, rechecks owner, then sends the Library's own click(s). */
+/** Turn on or off for one or more items from a row switch, removed row, or band: requires a fresh writable home under busy, rechecks owner, then sends the Library's own click(s). */
 function turnItems(items: readonly TurnTarget[], on: boolean, owner?: TurnOwner, focus?: () => string) {
   const refreshLive = async () => {
-    const fresh = await api().refresh();
-    if (fresh) setHome(fresh, { reload: false });
+    const fresh = await api().refresh().catch(() => null);
+    if (!fresh) return undefined;
+    setHome(fresh, { reload: false });
     return liveTurnClicks(items, on, owner, focus);
   };
-  const noneOutcome = async (already: TurnTarget[], skipped: { item: TurnTarget; why: string }[]) => {
+  const noneOutcome = async (live?: ReturnType<typeof liveTurnClicks>) => {
     await loadSources();
+    if (!live) {
+      return { page: 'sources' as const, band: true, warn: true, text: 'Could not read this home. Nothing was changed. Try again.' };
+    }
+    const { already, skipped } = live;
     if (!skipped.length) {
       const called = already.map(item => item.name);
       return { page: 'sources' as const, band: true, warn: false, text: `${fewNames(called)} ${called.length === 1 ? 'is' : 'are'} already ${on ? 'on' : 'off'}.` };
@@ -207,14 +214,15 @@ function turnItems(items: readonly TurnTarget[], on: boolean, owner?: TurnOwner,
   };
   if (items.length === 1) {
     return applyClick(async () => {
-      const { built, already, skipped } = await refreshLive();
-      return built.length === 1 ? built[0]! : noneOutcome(already, skipped);
+      const live = await refreshLive();
+      return live && live.built.length === 1 ? live.built[0]! : noneOutcome(live);
     });
   }
   const homeTools = state.home?.sync.managed ?? [];
   return applyByKind(async () => {
-    const { built, already, skipped } = await refreshLive();
-    if (!built.length) return noneOutcome(already, skipped);
+    const live = await refreshLive();
+    if (!live || !live.built.length) return noneOutcome(live);
+    const { built, already, skipped } = live;
     const clicks: Click[] = [...groupBy(built, click => click.kind)].map(([page, list]) => {
       const ops = list.flatMap(click => click.plugins?.ops ?? []);
       const pluginSaid = list.map(click => click.plugins?.said).filter(Boolean).join(' ') || undefined;
