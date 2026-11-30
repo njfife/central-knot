@@ -7,7 +7,7 @@ import type { ItemKind } from './library.ts';
 import type { ItemState } from './pluginlibrary.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import type { ActionReport, HarnessId, PartRef, PluginActionResult } from './types.ts';
-import { andList, byToolOrder, toolNames as names } from './words.ts';
+import { andList, byToolOrder, leftOutSentence, toolNames as names } from './words.ts';
 
 /**
  * Install, update or uninstall a plugin, turn one of its skills (ENB-06: skill-off, skill-on) or one of its MCP servers or
@@ -423,12 +423,16 @@ export interface PlanApi {
   items?(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string, bring?: boolean): Promise<PluginActionResult>;
 }
 
+/** Tool attributed to a tool-specific guard stop (`leftOutSentence`), or undefined for home-wide stops. */
+export const stoppedTool = (stopped: string | undefined, tools: readonly HarnessId[]): HarnessId | undefined =>
+  stopped ? tools.find(tool => stopped === leftOutSentence(tool)) : undefined;
+
 /**
  * Runs the ops in batches() order and returns what each tool did. A step whose call throws fails for its tools and the run
  * goes on. A refusal for the whole home (it changed, or writing isn't allowed) stops the run; that step and the rest don't
- * run and aren't recorded.
+ * run and aren't recorded. `stoppedStep` preserves the step stopped by guard(home, tools) so attributable stops keep their tool.
  */
-export async function runPlan(ops: PluginOp[], api: PlanApi, home: string, onStep: (step: Step) => void = () => {}): Promise<{ done: PluginDone[]; stopped?: string }> {
+export async function runPlan(ops: PluginOp[], api: PlanApi, home: string, onStep: (step: Step) => void = () => {}): Promise<{ done: PluginDone[]; stopped?: string; stoppedStep?: Step }> {
   const done: PluginDone[] = [];
   for (const step of batches(ops)) {
     onStep(step);
@@ -443,7 +447,7 @@ export async function runPlan(ops: PluginOp[], api: PlanApi, home: string, onSte
         : step.skill ? await api.setSkill(step.source, step.marketName, step.plugin, step.skill, step.tools[0]!, step.action === 'skill-on', home)
         : { reports: failedFor(step.tools, 'That choice named no skill, so nothing ran.') };
     } catch { result = { reports: failedFor(step.tools, 'It stopped unexpectedly. Refresh to see where it stands.') }; }
-    if (result.stopped) return { done, stopped: result.stopped };
+    if (result.stopped) return { done, stopped: result.stopped, stoppedStep: step };
     for (const report of result.reports) done.push({ source: step.source, marketName: step.marketName, plugin: step.plugin, tool: report.tool, action: step.action, ...(step.skill ? { skill: step.skill } : {}), ...(step.part ? { part: step.part } : {}), report });
   }
   return { done };

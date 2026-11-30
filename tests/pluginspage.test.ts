@@ -913,6 +913,7 @@ test('Pre-open Parts count derives exact total from local parseCatalog (instruct
         { name: 'audit-kit', source: './plugins/audit-kit', version: '1.0.0', description: 'Audit.' },
         { name: 'style-notes', source: './plugins/style-notes', version: '1.0.0', description: 'Style.' },
         { name: 'broken-hooks', source: './plugins/broken-hooks', version: '1.0.0', description: 'Broken.' },
+        { name: 'partial-unread', source: './plugins/partial-unread', version: '1.0.0', description: 'Skill plus broken hooks.' },
         { name: 'truly-empty', source: './plugins/truly-empty', version: '1.0.0', description: 'Empty.' },
         { name: 'remote-kit', source: { source: 'github', repo: 'example/remote-kit' }, description: 'Remote.' },
       ],
@@ -922,15 +923,21 @@ test('Pre-open Parts count derives exact total from local parseCatalog (instruct
     await put('plugins/audit-kit/.lsp.json', JSON.stringify({ lspServers: { ts: { command: 'ts-ls' } } }));
     await put('plugins/style-notes/CLAUDE.md', '# Style\n');
     await put('plugins/broken-hooks/hooks/hooks.json', '{not valid json');
+    await put('plugins/partial-unread/skills/lint/SKILL.md', '---\nname: lint\ndescription: Lint.\n---\nLint\n');
+    await put('plugins/partial-unread/hooks/hooks.json', '{not valid json');
     await mkdir(join(root, 'plugins/truly-empty'), { recursive: true });
 
     const catalog = await parseCatalog(root, root, 'folder');
     const byName = (name: string) => catalog.plugins.find(p => p.name === name)!;
-    assert.equal((byName('audit-kit') as { partCount?: number }).partCount, 4, 'audit-kit counts 1 skill + 2 hooks + 1 LSP = 4');
-    assert.equal((byName('style-notes') as { partCount?: number }).partCount, 1, 'style-notes counts 1 instruction file');
-    assert.equal((byName('broken-hooks') as { partCount?: number }).partCount, undefined, 'broken-hooks omits count when hooksUnread');
-    assert.equal((byName('truly-empty') as { partCount?: number }).partCount, undefined, 'truly-empty omits zero count pre-open');
-    assert.equal((byName('remote-kit') as { partCount?: number }).partCount, undefined, 'remote-kit omits count pre-open');
+    assert.equal(byName('audit-kit').partCount, 4, 'audit-kit counts 1 skill + 2 hooks + 1 LSP = 4');
+    assert.equal(byName('audit-kit').partsIncomplete, undefined);
+    assert.equal(byName('style-notes').partCount, 1, 'style-notes counts 1 instruction file');
+    assert.equal(byName('broken-hooks').partCount, undefined, 'broken-hooks omits count when hooksUnread');
+    assert.equal(byName('broken-hooks').partsIncomplete, true);
+    assert.equal(byName('partial-unread').partCount, undefined, 'readable skill + unreadable hooks omits count');
+    assert.equal(byName('partial-unread').partsIncomplete, true, 'readable skill + unreadable hooks marks partsIncomplete');
+    assert.equal(byName('truly-empty').partCount, undefined, 'truly-empty omits zero count pre-open');
+    assert.equal(byName('remote-kit').partCount, undefined, 'remote-kit omits count pre-open');
 
     const entry: MarketplaceView = {
       source: root, origins: ['central-knot'], name: catalog.name, kind: 'folder', sourceLabel: 'Folder: local-team',
@@ -943,6 +950,7 @@ test('Pre-open Parts count derives exact total from local parseCatalog (instruct
     assert.equal(textOf(findById(page(), 'pparts-0-style-notes')), '1 part');
     assert.equal(findById(page(), 'pparts-0-style-notes')?.attrs.title, 'Show 1 part');
     assert.equal(textOf(findById(page(), 'pparts-0-broken-hooks')), 'Parts');
+    assert.equal(textOf(findById(page(), 'pparts-0-partial-unread')), 'Parts', 'readable skill + unreadable hooks stays unnumbered Parts, never 1 part');
     assert.equal(textOf(findById(page(), 'pparts-0-remote-kit')), 'Parts');
   } finally {
     setRenderer(() => {});
@@ -1010,8 +1018,43 @@ test('Plugins header refusal lead names exact failed tool(s) for a single plugin
       undo: false, home: '/tmp/h', place: 'plugins',
     };
     assert.match(resultText().text, /^1 of 2 didn’t go through in every tool: audit-kit \(beta\)\. /);
+
+    // 5. Inline Update & Undo stopped by guard(home, tools) for an unmanaged tool name that tool; home-wide stops stay generic and multi-plugin batches stay counted.
+    const { applyPluginOps, undoLast } = await import('../src/pluginstate.ts');
+    const { leftOutSentence } = await import('../src/words.ts');
+    setup(viewA);
+    api.plugins = async () => viewA;
+    api.refresh = async () => state.home;
+    api.updatePlugin = async () => ({ stopped: leftOutSentence('claude-cli'), reports: [] });
+    await applyPluginOps([{ source: '/markets/a', marketName: 'alpha', plugin: 'audit-kit', tool: 'claude-cli', action: 'update' }]);
+    assert.equal(resultText().text, 'audit-kit didn’t go through in Claude Code. ');
+
+    // Home-wide stop on single-plugin inline Update keeps generic wording.
+    api.updatePlugin = async () => ({ stopped: 'Writing isn’t allowed in this home, so nothing was changed.', reports: [] });
+    await applyPluginOps([{ source: '/markets/a', marketName: 'alpha', plugin: 'audit-kit', tool: 'claude-cli', action: 'update' }]);
+    assert.equal(resultText().text, '1 of 1 didn’t go through in every tool: audit-kit. ');
+
+    // Multi-plugin batch Update stopped by unmanaged tool keeps counted batch wording.
+    api.updatePlugin = async () => ({ stopped: leftOutSentence('claude-cli'), reports: [] });
+    await applyPluginOps([
+      { source: '/markets/a', marketName: 'alpha', plugin: 'audit-kit', tool: 'claude-cli', action: 'update' },
+      { source: '/markets/a', marketName: 'alpha', plugin: 'other-kit', tool: 'claude-cli', action: 'update' },
+    ]);
+    assert.equal(resultText().text, '2 of 2 didn’t go through in every tool: audit-kit and other-kit. ');
+
+    // Single-turn Undo stopped by guard(home, ['claude-cli']) names Claude Code cleanly.
+    setup(viewA);
+    api.undoPluginTurn = async () => ({ stopped: leftOutSentence('claude-cli'), done: [] });
+    market.lastRun = {
+      done: [{ source: '/markets/a', marketName: 'alpha', plugin: 'audit-kit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true } }],
+      undo: false, home: '/tmp/h', place: 'plugins',
+      turn: { source: '/markets/a', plugin: 'audit-kit', before: null, back: [{ source: '/markets/a', marketName: 'alpha', plugin: 'audit-kit', tool: 'claude-cli', action: 'remove' }] },
+    };
+    undoLast();
+    for (let i = 0; i < 40 && !market.lastRun?.undo; i++) await flush();
+    assert.equal(resultText().text, 'audit-kit didn’t go through in Claude Code. ');
   } finally {
     setRenderer(() => {});
-    delete api.turnPlugin; delete api.plugins; delete api.refresh;
+    delete api.turnPlugin; delete api.plugins; delete api.refresh; delete api.updatePlugin; delete api.undoPluginTurn;
   }
 });

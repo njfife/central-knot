@@ -137,6 +137,7 @@ function partsDisclosure(
   }
   const c = plugin.components;
   const known = c ? c.skills + c.commands + c.agents + c.mcp + (c.bin ? 1 : 0) : 0;
+  if (plugin.partsIncomplete) return { label: 'Parts', title: (c && summaryOf(c)) || 'Show parts' };
   if (plugin.partCount && plugin.partCount > 0) {
     const completeSummary = c && !c.hooks && known === plugin.partCount ? summaryOf(c) : '';
     return { label: plural(plugin.partCount, 'part'), title: completeSummary || `Show ${plural(plugin.partCount, 'part')}` };

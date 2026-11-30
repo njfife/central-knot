@@ -796,6 +796,8 @@ export interface CatalogPlugin {
   components?: Components;
   /** Total offered parts counted when local catalog contents were read (skills, commands, agents, instructions, hooks, MCP, LSP, bin), omitted if hooks were unreadable or contents weren't read. */
   partCount?: number;
+  /** True when local catalog contents were only partly readable (e.g. unreadable hooks), so pre-open Parts stays unnumbered. */
+  partsIncomplete?: true;
   /** True when local catalog files hold instruction files alone (catalogdetail.ts holdsOnlyInstructions), so installing writes nothing any tool reads. */
   onlyInstructions?: boolean;
   displayName?: string;

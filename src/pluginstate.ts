@@ -35,7 +35,7 @@ import { pin, placeIn } from './itemrow.ts';
 import type { ItemKind } from './library.ts';
 import { failPageData, pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
 import { plural } from './model.ts';
-import { consequentialRun, noUndoNote, notUndone, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, succeeded, undoTitle, unreachedOps, type LastRun, type OnlyRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
+import { consequentialRun, noUndoNote, notUndone, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, stoppedTool, succeeded, undoTitle, unreachedOps, type LastRun, type OnlyRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, ONLY_INSTRUCTIONS, boxOf, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, letInTargets, marketTitle, matches, pageOfPart, pluginOnlyInstructions, pluginPlace, recordUnread, samePart, toolMark, type CatalogInstallPlan } from './pluginstatus.ts';
 import { turnTail, whyLines, type Listed, type TickState } from './selection.ts';
 import { counted, wholeAlso } from './pluginswitch.ts';
@@ -423,13 +423,13 @@ export function browse(patch: Partial<typeof market.nav>): void {
  * and `readId` (the home's view, just read) lets the main process use that read rather than reading the home again.
  * The page says it is reading meanwhile, and anything else can go on: an action keeps its own activity and result.
  */
-export async function loadPlugins(fresh = false, readId?: number): Promise<void> {
+export async function readPlugins(fresh = false, readId?: number): Promise<'ready' | 'failed' | 'dropped'> {
   const forRead = readId ?? app.home?.readId;
   if (forRead !== undefined) viewFor = forRead;
   const reading = readPageData(market.read, () => api().plugins(fresh, readId));
   rerender();
   const result = await reading;
-  if (result === 'dropped') return;
+  if (result === 'dropped') return result;
   if (result === 'ready') {
     viewFor = forRead;
     // Refresh all reads every README and every plugin's files again, and tries again those that couldn't be read (see
@@ -442,7 +442,9 @@ export async function loadPlugins(fresh = false, readId?: number): Promise<void>
     if (fresh) markReread();
   }
   rerender();
+  return result;
 }
+export async function loadPlugins(fresh = false, readId?: number): Promise<void> { await readPlugins(fresh, readId); }
 
 /** The person had the tools read again (Refresh): each place's last run is only named from now on (its Undo stays), never restated over a page that may differ. */
 const markReread = () => { for (const [place, run] of runs) runs.set(place, { ...run, reread: true, profileLine: undefined }); };
@@ -553,14 +555,23 @@ export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace) =
     result = await runPlan(ops, planApi, home, step => { market.working = { source: step.source, plugin: step.plugin, tools: step.tools }; rerender(); });
   } finally {
     market.working = undefined;
+    // Preserve attributable tool-specific guard stops as failed ResultLines so single-plugin stops name the tool, while home-wide stops stay generic.
+    const stopTool = result.stoppedStep ? stoppedTool(result.stopped, result.stoppedStep.tools) : undefined;
+    const stop: ResultLine | undefined = result.stopped && result.stoppedStep && stopTool
+      ? { source: result.stoppedStep.source, plugin: result.stoppedStep.plugin, tool: stopTool, ok: false, text: result.stopped, short: result.stopped }
+      : undefined;
     // A run that stopped after some steps names the plugins it didn't reach; the header says what did run, and counts them first.
-    const unreached = result.stopped ? unreachedOps(ops, result.done) : [];
-    setRun({ done: result.done, undo, home, place, unreached, ...(undo ? { rest: notUndone(ops, result.done) } : {}) }, place);
+    const unreached = result.stopped
+      ? unreachedOps(ops, result.done).filter(op => !stop || op.source !== stop.source || op.plugin !== stop.plugin || op.tool !== stop.tool)
+      : [];
+    setRun({ done: result.done, undo, home, place, unreached, ...(stop ? { stop } : {}), ...(undo ? { rest: notUndone(ops, result.done) } : {}) }, place);
     const unrun = [...new Map(unreached.map(op => [pluginKey(op.source, op.plugin), pluginLabel(op.source, op.plugin, unreached)])).values()];
-    setProblem(result.stopped && result.done.length && unrun.length ? `Stopped before ${andList(unrun)}: ${result.stopped}` : result.stopped, place);
+    const otherUnrun = stop ? unrun.filter(name => name !== pluginLabel(stop.source, stop.plugin, unreached)) : unrun;
+    setProblem(stop ? (otherUnrun.length ? `Stopped before ${andList(otherUnrun)}: ${result.stopped}` : undefined)
+      : result.stopped && result.done.length && unrun.length ? `Stopped before ${andList(unrun)}: ${result.stopped}` : result.stopped, place);
     await readAgain();
   }
-  return problems.get(place) ?? (resultSentence(resultLines(result.done, undo), undo, pluginLabeler(result.done)) || 'Nothing changed.');
+  return problems.get(place) ?? (resultSentence(resultLines(result.done, undo), undo, pluginLabeler(result.done)) || result.stopped || 'Nothing changed.');
 });
 
 /**
@@ -975,6 +986,7 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
   const unreached: { source: string; plugin: string }[] = [];
   const waiting = new Set<string>();
   let homeStop: string | undefined;
+  let singleStop: ResultLine | undefined;
   try {
     for (let i = 0; i < entries.length; i++) {
       const item = entries[i]!;
@@ -1007,8 +1019,13 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
         if (left.length) { remaining.push({ ...item, back: left }); waiting.add(pluginKey(item.source, item.plugin)); }
         if (result.stopped) {
           remaining.push(...entries.slice(i + 1));
-          if (!single && !result.done.some(step => !succeeded(step.report))) {
-            stops.push({ source: item.source, plugin: item.plugin, ok: false, text: result.stopped, short: result.stopped });
+          const stopTool = stoppedTool(result.stopped, [...new Set(item.back.flatMap(op => op.tools ?? [op.tool]))]);
+          if (single) {
+            if (stopTool && !result.done.some(step => !succeeded(step.report))) {
+              singleStop = { source: item.source, plugin: item.plugin, tool: stopTool, ok: false, text: result.stopped, short: result.stopped };
+            }
+          } else if (!result.done.some(step => !succeeded(step.report))) {
+            stops.push({ source: item.source, plugin: item.plugin, ...(stopTool ? { tool: stopTool } : {}), ok: false, text: result.stopped, short: result.stopped });
           }
           unreached.push(...entries.slice(i + 1).map(each => ({ source: each.source, plugin: each.plugin })));
           homeStop = result.stopped;
@@ -1019,8 +1036,10 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
   } finally {
     market.working = undefined;
     if (single && last.turn) {
-      setRun({ done, undo: true, home, place, rest: remaining[0]?.back ?? [], turn: last.turn }, place);
-      setProblem(homeStop, place);
+      const rest = remaining[0]?.back ?? [];
+      const otherLeft = singleStop && rest.some(op => op.tool !== singleStop!.tool) ? [{ source: singleStop.source, plugin: singleStop.plugin }] : [];
+      setRun({ done, undo: true, home, place, rest, turn: last.turn, ...(singleStop ? { stop: singleStop } : {}), ...(otherLeft.length ? { unreached: otherLeft } : {}) }, place);
+      setProblem(singleStop ? undefined : homeStop, place);
     } else {
       setRun({
         done, undo: true, home, place,
@@ -1058,7 +1077,7 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
     focusWhenDone(canUndo(place) ? 'plugins-undo' : 'plugins-select');
   }
   const lines = lastLines(place);
-  return problems.get(place) ?? (resultSentence(lines, true, pluginLabeler([...lines, ...done])) || 'Nothing changed.');
+  return problems.get(place) ?? (resultSentence(lines, true, pluginLabeler([...lines, ...done])) || homeStop || 'Nothing changed.');
 });
 
 /** Whether another listed marketplace (or another entry in `extra`) shares this plugin's title or name. */

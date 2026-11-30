@@ -5209,16 +5209,18 @@ async function practiceFlow() {
   // A description cut at two lines offers Show more; a width change with the page open, and no redraw, measures it again.
   // Narrower than any window here, with the sidebar open, so the description is held to its two lines; then wide enough
   // for it, still below the sidebar's and the dock's breakpoints, so nothing redraws the page.
-  const pdfCut = () => a.run(`(() => { const li = [...document.querySelectorAll('.plugin-parts li')].find(li => li.textContent.includes('pdf-reader')); const what = li?.querySelector('.plugin-part-what'); return [li?.classList.contains('clamped') ?? null, what?.clientWidth]; })()`);
-  // The description is measured again once it is laid out at the new width: waited for, each way.
-  await sizeTo(a, 720, 560); await a.click('#sidebar-toggle');
+  const pdfCut = () => a.run(`(() => { const li = [...document.querySelectorAll('.plugin-parts li')].find(li => li.textContent.includes('pdf-reader')); const what = li?.querySelector('.plugin-part-what'); return [li?.classList.contains('clamped') ?? null, what?.clientWidth, !!li?.__samePdf]; })()`);
+  // Narrower than any window here (540 px < 968 px RAIL_BELOW), with the sidebar open, so pdf-reader clamps even with stacked switches;
+  // then 960 px (still below RAIL_BELOW and DOCK_FROM, so the same <li> stays in place with no redraw), where it fits un-clamped.
+  await sizeTo(a, 540, 560); await a.click('#sidebar-toggle');
+  await a.run(`(() => { const li = [...document.querySelectorAll('.plugin-parts li')].find(li => li.textContent.includes('pdf-reader')); if (li) li.__samePdf = true; })()`);
   for (let tries = 0; tries < 30 && (await pdfCut())[0] !== true; tries++) await wait(100);
   const narrow = await pdfCut();
   await sizeTo(a, 960, 560);
   for (let tries = 0; tries < 30 && (await pdfCut())[0] !== false; tries++) await wait(100);
   const wide = await pdfCut();
-  same('Show more follows the description’s width with the same plugin open', [narrow[0], wide[0]], [true, false]);
-  if (narrow[0] !== true || wide[0] !== false) console.error('description widths', narrow[1], wide[1]);
+  same('Show more follows the description’s width with the same plugin open and no redraw', [narrow[0], wide[0], wide[2]], [true, false, true]);
+  if (narrow[0] !== true || wide[0] !== false || !wide[2]) console.error('description widths', narrow, wide);
   await a.click('#sidebar-toggle'); await fullSize(a);
   // The plugin's switch acts at once: On asks each tool's own installer (stand-ins here whose own add fails, saying nothing of the
   // marketplace: no refusal to keep). Each tool's box is then empty, and a tick tries again.
@@ -30177,8 +30179,10 @@ async function pluginItemSwitchesFlow() {
   await openB('release-helper');
   await fullSize(b);
   await setRail(false);
-  // 1-click Copilot CLI release-notes placement -> Undo -> re-place -> live Off (globally Off) -> globally-Off onOnly On again!
+  // 1-click Copilot CLI release-notes placement -> Undo -> re-place -> live keep-out -> real globally Off (on === false) -> rowClicks.onOnly -> Undo!
   const copNotes = swB('release-helper', 'copilot-cli', 'skill', 'release-notes'), copFile = join(home6, '.copilot/skills/release-notes/SKILL.md');
+  const unrelatedFile = join(home6, '.copilot/skills/unrelated-note/SKILL.md'), unrelatedText = md('unrelated-note', 'My unrelated Copilot CLI skill.');
+  put(unrelatedFile, unrelatedText);
   await b.click(copNotes);
   await doneB();
   await untilB(() => b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked') === 'true'`));
@@ -30195,18 +30199,28 @@ async function pluginItemSwitchesFlow() {
   await b.click(copNotes);
   await doneB();
   await untilB(() => b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked') === 'true'`));
-  // Live Library route Off (last tool -> globally Off), then re-enable via globally-Off rowClicks.onOnly route!
-  await b.click(copNotes);
+  // Turn release-notes truly globally Off in the Library (on === false), then re-enable via the Plugin page switch (rowClicks.onOnly) and Undo!
+  const libState = () => b.run(`window.centralKnot.look().then(h => { const it = h.skills.library['release-notes']; return it ? { on: it.on, copOut: it.except.includes('copilot-cli'), claudeOut: it.except.includes('claude-cli') } : null; })`);
+  await b.run(`(async () => { const { home } = await window.centralKnot.refresh(); await window.centralKnot.applySkills([{ key: 'release-notes', on: false, except: [], seenOn: true }], false, home); })()`);
+  await b.click('#header-refresh');
   await doneB();
   await untilB(() => b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked') === 'false'`));
-  same('turning off the lone standalone Copilot CLI skill turns it globally Off while keeping its literal pitem-* switch',
-    [existsSync(copFile), await b.exists(copNotes), await b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked')`)], [false, true, 'false']);
+  same('globally-Off owned Copilot CLI skill has on === false in Library, keeps unrelated skill untouched, and keeps literal pitem-* Off switch',
+    [await libState(), existsSync(copFile), readNow(unrelatedFile), await b.exists(copNotes), await b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked')`)],
+    [{ on: false, copOut: false, claudeOut: false }, false, unrelatedText, true, 'false']);
   await b.click(copNotes);
   await doneB();
   await untilB(() => b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked') === 'true'`));
-  same('clicking the globally-Off owned Copilot CLI switch re-enables it via rowClicks.onOnly in Copilot CLI only and restores focus',
-    [existsSync(copFile), existsSync(join(home6, '.claude/skills/release-notes/SKILL.md')), await b.exists('#outcome-undo'),
-      await b.run(`document.activeElement?.id ?? null`)], [true, false, true, 'pitem-0-release-helper-copilot-cli-skill-release-notes']);
+  same('clicking the globally-Off owned Copilot CLI switch re-enables it via rowClicks.onOnly in Copilot CLI only, leaves unrelated skill untouched, and restores focus',
+    [await libState(), existsSync(copFile), existsSync(join(home6, '.claude/skills/release-notes/SKILL.md')), readNow(unrelatedFile), await b.exists('#outcome-undo'),
+      await b.run(`document.activeElement?.id ?? null`)],
+    [{ on: true, copOut: false, claudeOut: true }, true, false, unrelatedText, true, 'pitem-0-release-helper-copilot-cli-skill-release-notes']);
+  await b.click('#outcome-undo');
+  await doneB();
+  await untilB(() => b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked') === 'false'`));
+  same('Undo of globally-Off onOnly restores release-notes to globally Off (on === false), removes copy, and leaves unrelated skill untouched',
+    [await libState(), existsSync(copFile), readNow(unrelatedFile), await b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked')`)],
+    [{ on: false, copOut: false, claudeOut: false }, false, unrelatedText, 'false']);
   // Codex standalone agent placement + Undo.
   const codexAgent = swB('release-helper', 'codex-cli', 'agent', 'release-reviewer'), codexAgentFile = join(home6, '.codex/agents/release-reviewer.toml');
   await b.click(codexAgent);

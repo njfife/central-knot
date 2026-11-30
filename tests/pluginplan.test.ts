@@ -62,6 +62,12 @@ test('A run goes on past a step that throws, and a refusal stops it there: the r
   assert.deepEqual(seen, ['pdf', 'docx', 'xlsx']);
   assert.deepEqual(result.done.map(entry => [entry.plugin, entry.report.outcome]), [['pdf', 'failed'], ['docx', 'installed']]);
   assert.equal(result.stopped, 'Writing isn’t allowed here.');
+  assert.equal(result.stoppedStep?.plugin, 'xlsx');
+  assert.deepEqual(result.stoppedStep?.tools, ['claude-cli']);
+  const { stoppedTool } = await import('../src/pluginplan.ts');
+  const { leftOutSentence } = await import('../src/words.ts');
+  assert.equal(stoppedTool(leftOutSentence('claude-cli'), ['claude-cli', 'codex-cli']), 'claude-cli');
+  assert.equal(stoppedTool('Writing isn’t allowed here.', ['claude-cli']), undefined);
 });
 
 test('An uninstall’s Undo says it installs the marketplace’s copy again, and where the uninstall deleted settings, that it comes back without them', () => {
