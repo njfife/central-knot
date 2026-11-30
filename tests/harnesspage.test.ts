@@ -826,14 +826,19 @@ test('Harnesses shows Plugins 0 when known-zero (preserving ? when unread) and r
   const ocUniform = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
   assert.equal(textOf(findNode(ocUniform, el => el.classList.contains('harness-count-note'))), '2 via Claude Code');
 
-  // Mixed or unknown loads.in -> generic "read from other tools".
+  // Mixed distinct other tools -> generic "read from other tools".
   app.home = makeHome({ managed: ['claude-cli', 'codex-cli', 'opencode-cli'], skills: [viaClaude('s1'), viaCodex('s2')] });
   rendered = harnessesPage() as unknown as FakeNode;
   const ocMixed = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
   assert.equal(textOf(findNode(ocMixed, el => el.classList.contains('harness-count-note'))), '2 read from other tools');
 
-  app.home = makeHome({ managed: ['claude-cli', 'opencode-cli'], skills: [viaUnknown('s1')] });
+  // Symlink / ~/.agents/skills (no loads.in) or self-tool loads.in stay in "not synced", never "read from other tools".
+  const viaSelf = {
+    key: 'self-link', name: 'self-link', description: '', copies: {}, on: false, except: [], cannot: {}, edited: [],
+    loads: { 'opencode-cli': { folder: 'self-link', name: 'self-link', skillFile: '/home/.config/opencode/skills/self-link/SKILL.md', in: 'opencode-cli' as const, switchedOff: false } },
+  };
+  app.home = makeHome({ managed: ['claude-cli', 'opencode-cli'], skills: [viaUnknown('s1'), viaSelf] });
   rendered = harnessesPage() as unknown as FakeNode;
-  const ocUnknown = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
-  assert.equal(textOf(findNode(ocUnknown, el => el.classList.contains('harness-count-note'))), '1 read from other tools');
+  const ocLocalLinks = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
+  assert.equal(textOf(findNode(ocLocalLinks, el => el.classList.contains('harness-count-note'))), '2 not synced');
 });

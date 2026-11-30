@@ -50,10 +50,13 @@ export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
   const plugins = pluginItemCount(home, kind, tool);
   const on = here.filter(item => item.on && (kind !== 'skills' ||
     (item.copies[tool] && !item.except.includes(tool) && source.library[item.key]?.applied[tool] !== undefined))).length;
-  const viaItems = kind === 'skills' ? here.filter(item => !item.copies[tool] && !item.plugin?.[tool] && !!item.loads?.[tool]) : [];
+  const viaItems = kind === 'skills' ? here.filter(item => {
+    const from = item.loads?.[tool]?.in;
+    return !item.copies[tool] && !item.plugin?.[tool] && !!from && from !== tool;
+  }) : [];
   const via = viaItems.length;
-  const viaIn = viaItems.map(item => item.loads?.[tool]?.in);
-  const viaFrom = via > 0 && viaIn.every(from => from && from !== tool && from === viaIn[0]) ? viaIn[0] : undefined;
+  const viaIn = viaItems.map(item => item.loads![tool]!.in!);
+  const viaFrom = via > 0 && viaIn.every(from => from === viaIn[0]) ? viaIn[0] : undefined;
   return { kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on, via, viaFrom, differing: differingIn(source, tool) };
 }
 
