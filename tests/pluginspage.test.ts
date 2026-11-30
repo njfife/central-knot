@@ -758,3 +758,34 @@ test('Marketplaces Select mode places #plugins-select in tab controls, supports 
     delete api.pluginDetail;
   }
 });
+
+test('A tool’s box clicked on the list: its result sits after the row’s parts in the strip under the description, which stays readable and clickable', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'kit', version: '1.0.0', description: 'Main kit.', folder: 'plugins/kit',
+      components: { skills: 2, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } }],
+    states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+  };
+  const view = makeView([entry], tools);
+  api.turnPlugin = async () => ({ done: [{ source: '/markets/team', marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', message: '2 of its 2 items are on in Pi.', runs: [], changed: true } }], before: null, back: [] });
+  api.plugins = async () => view;
+  api.refresh = async () => state.home;
+  try {
+    const page = setup(view);
+    findById(page(), 'pcell-0-kit-pi-cli')!.onclick!({ stopPropagation() {} });
+    for (let tries = 0; tries < 50 && !/Turned on/.test(textOf(findNode(page(), el => el.className.includes('plugin-click')))); tries++) await flush();
+    const row = findNode(page(), el => el.attrs['data-plugin'] === 'kit')!;
+    const meta = findNode(row, el => el.className.includes('plugin-row-meta'))!;
+    const line = findNode(row, el => el.className.includes('plugin-row-line'))!;
+    assert.match(textOf(findNode(meta, el => el.className.includes('plugin-click'))), /Turned on in Pi/, 'the result, in the strip');
+    assert.ok(findById(meta, 'pparts-0-kit'), 'beside the parts button');
+    assert.deepEqual([textOf(findNode(line, el => el.className.includes('plugin-row-about'))), line.attrs.inert, line.attrs['aria-hidden'], findAll(row, el => el.className.includes('plugin-row-slot')).length],
+      ['Main kit.', undefined, undefined, 0], 'the description stays, nothing hidden or inert');
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin;
+    delete api.plugins;
+    delete api.refresh;
+  }
+});

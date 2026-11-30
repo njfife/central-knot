@@ -47,6 +47,8 @@ export interface PluginOp {
   items?: ItemState[];
   /** For items-back: a Put only's (pluginlibrary.ts onlyRun), whose Undo writes in its `tool` alone (itemsBack `writeIn`). */
   alone?: true;
+  /** For items-back: the tools its turn reported on (marketplaces.ts turn), which its Undo reports on; none: every tool with no installer. */
+  tools?: HarnessId[];
 }
 /** One line of a run's result: a plugin and what happened to it ("installed in Codex"), or one tool's failure. */
 export interface ResultLine {
@@ -191,8 +193,8 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     const items = (outcome: ActionReport['outcome'], changed: boolean) => itemRuns(outcome, changed).map(entry => names[entry.tool]);
     // What putting its items in or taking them out also changed in a tool's own settings (pluginlibrary.ts reportIn's notes) follows.
     const noted = (outcome: ActionReport['outcome']) => itemRuns(outcome, true).flatMap(entry => entry.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
-    const itemGroups: Group[] = [[items('installed', true), undo ? 'its items as they were in' : 'its items put in', noted('installed')], [items('uninstalled', true), undo ? 'its items as they were, out of' : 'its items taken out of', noted('uninstalled')],
-      [items('updated', true), 'its items updated in', noted('updated')], [items('installed', false), 'its items already in'], [items('uninstalled', false), 'its items already out of'], [items('updated', false), 'its items already up to date in']];
+    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} as they were in` : `${ITEMS} put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} as they were, out of` : `${ITEMS} taken out of`, noted('uninstalled')],
+      [items('updated', true), `${ITEMS} updated in`, noted('updated')], [items('installed', false), `${ITEMS} already in`], [items('uninstalled', false), `${ITEMS} already out of`], [items('updated', false), `${ITEMS} already up to date in`]];
     const turnedOff = mine.filter(entry => entry.action === 'remove' && entry.report.outcome === 'plugin-off' && !!entry.report.changed)
       .sort((first, second) => byToolOrder(first.tool, second.tool)).map(entry => names[entry.tool]);
     const offAgain = tools('plugin-off', true).filter(tool => !turnedOff.includes(tool));
@@ -226,6 +228,8 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
 
 /** A result group: its tools, the words before them, and any after. */
 type Group = [string[], string, string?];
+/** How every group of a plugin's items in Pi, OpenCode and Antigravity starts: after the plugin's name it takes a colon (resultParts). */
+const ITEMS = 'its items';
 /**
  * The tools an update changed, by the version each records now ("updated to 2.0.0 in Claude Code and Codex"), and apart
  * from those, the copies that differed at the same version, by how each was brought up to date ("updated to the
@@ -269,13 +273,14 @@ export function resultParts(lines: ResultLine[], undo: boolean, { short = false,
     // Only a line that starts the sentence takes a capital, and never a skill's name.
     const opens = !at && !undo && !first.skill && !first.part;
     if (group.length === 1 && here?.plugin === first.plugin && here.source === first.source) parts.push(opens ? capitalized(text) : text);
-    // "Undone: document-tools removed from Codex" reads on; a skill's line starts with the skill, so the plugin takes a colon.
+    // "Undone: document-tools removed from Codex" reads on; a skill's line starts with the skill, and one of its items' groups with
+    // "its items", so the plugin takes a colon.
     else {
       group.forEach((line, index) => {
         if (index) parts.push(index === group.length - 1 ? ' and ' : ', ');
         parts.push({ plugin: line.plugin, source: line.source });
       });
-      parts.push(`${undo && !first.skill && !first.part ? ' ' : ': '}${text}`);
+      parts.push(`${undo && !first.skill && !first.part && !text.startsWith(ITEMS) ? ' ' : ': '}${text}`);
     }
   });
   return [...parts, '.'];
@@ -340,9 +345,14 @@ export function undoTitle(back: PluginOp[], { plugin, updated = false }: { plugi
 /**
  * What an Undo did not get to: ops it was given that did not succeed (it stopped before them, or they failed). One that
  * found nothing left to do ("wasn't installed"), or a held `items-back` (already undone, its tool keeping the copy it has),
- * is settled so "Undo the rest" never offers it again.
+ * is settled so "Undo the rest" never offers it again. An `items-back` naming several tools (`tools`) is settled in each it
+ * names; what is left of it names only those it isn't settled in yet.
  */
-export const notUndone = (ops: PluginOp[], done: PluginDone[]): PluginOp[] => ops.filter(op => !done.some(entry => (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey(op)));
+export const notUndone = (ops: PluginOp[], done: PluginDone[]): PluginOp[] => ops.flatMap(op => {
+  const settled = (tool: HarnessId) => done.some(entry => (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey({ ...op, tool }));
+  const left = (op.tools ?? [op.tool]).filter(tool => !settled(tool));
+  return !left.length ? [] : op.tools ? [{ ...op, tool: left[0]!, tools: left }] : [op];
+});
 
 /** Whether a plugin run is an uninstall or an uninstall's Undo: shown in the header even without Undo, its sentence allowed to wrap while reload details stay behind its disclosure. */
 export const consequentialRun = (last: LastRun | undefined): boolean => !!last && last.done.some(step =>

@@ -44,7 +44,7 @@ import { pageData, putPageData, readPageData, resetPageData } from './pagedata.t
 import { changeWords, endedProfiles, filledWords, leftLoadingAfter, profileNowIn, stillLoadAfter, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
 import { hasReloadAdvice, pluginReloads, reloadAdvice, reloadsFor, settleReloads, waysFrom, type ReloadChange } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Run, type Turn } from './clicklist.ts';
-import { followView, type SigninChecks } from './mcpsignin.ts';
+import { followView, readSavedSignin, type SigninChecks } from './mcpsignin.ts';
 import { keeperNews, loadSessions, windowBack, type SessionsDay } from './sessionspage.ts';
 import type { DayRows, PeriodRows } from './sessionrow.ts';
 import { DIFFERS_REASON, selecting, stopSelecting } from './selection.ts';
@@ -180,7 +180,7 @@ export const state = {
   sidebar: undefined as 'open' | 'rail' | undefined,
   /** The rows a click pins where they were, on the list on screen (pinnedRows). */
   pinned: noPins(),
-  /** MCP sign-in: what each column's last Check said in the open home (mcpsigninpage.ts), made again when a home opens; never stored. */
+  /** MCP sign-in: what each column's last Check said in the open home (mcpsigninpage.ts), hydrated from app-settings.json on home open. */
   mcpSignin: { home: '', columns: {} } as SigninChecks,
   /** The Sessions page's period (sessionspage.ts): read when the page opens, on Refresh and on a choice of period (loadSessions); never stored. */
   sessions: pageData<DayRows | PeriodRows>(),
@@ -384,7 +384,9 @@ export function setHome(view: HomeView | null | undefined, { reload = true, say,
   for (const [, notices] of noticesByKind(view)) for (const notice of notices) noticeArrived(notice.history);
   state.home = keepUnshown(state.home, view);
   // A cell an MCP sign-in check was asked about that this view shows gone, switched off or as another copy is held for no more.
-  followView(state.mcpSignin, view, { refresh });
+  if (followView(state.mcpSignin, view, { refresh }) && view.mode !== 'fixture') {
+    void api()?.keepSignin?.(state.mcpSignin.home, state.mcpSignin.saved ?? []).catch(() => undefined);
+  }
   if (news && !acting() && sayNews) sayBackgroundNews();
   // A closed background problem stays closed while it still stands, and is forgotten once it doesn't (matrix.ts standingBackgroundProblems).
   const standing = new Set(standingBackgroundProblems().map(({ problem }) => problemKey(problem)));
@@ -500,8 +502,9 @@ function accept(view: HomeView): HomeView {
   resetPageData(state.sessions);
   state.keepProblem = undefined;
   state.usageBand = false;
-  // What the MCP sign-in checks said is the last home's; one still running there is dropped when it answers.
-  state.mcpSignin = { home: view.home, columns: {} };
+  // Hydrate compact saved MCP sign-in outcomes for this home (never Practice); setHome's followView prunes stale entries immediately.
+  const saved = view.mode === 'fixture' ? [] : readSavedSignin(view.signinKept);
+  state.mcpSignin = { home: view.home, columns: {}, ...(saved.length ? { saved } : {}) };
   drop(turn => turn.state === 'waiting');
   endRun();
   resetMarket();

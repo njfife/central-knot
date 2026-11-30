@@ -2781,7 +2781,7 @@ function tabFlip(t: Table, tool: Tool, skill: ItemRow, on: boolean) {
     const asFound = turnsBack ? item.on && now.is === (on ? 'kept-out' : 'current') : item.on === !!found?.on && now.is === seen.is && now.out === seen.out;
     if (!asFound || throughPluginHere(row, tool) || tabToolSwitch(row, item, tool) !== 'switch') return changedSince(name, tool);
     const readers = row.readBy?.[where] ?? [];
-    const said = (notIn: HarnessId[]) => (item.on ? lib.say.said.inHarness(name, tool, !on, notIn.includes(where))
+    const said = (notIn: HarnessId[]) => (item.on ? lib.say.said.inHarness(name, tool, !on, notIn.includes(where), !!pluginOf(row.fromSource?.link ?? ''))
       : lib.say.said.onOnly(name, tool, notIn.includes(where), rowNow(), toolsFor(t, kind), itemNow(), { leftOut: leftOutTools(), told: readers }));
     return { kind, items: [name], rows: [rowKey(row)], changes: [toolChange(row, item, tool, on)], said, focus: focusOn(t, row),
       ...(readers.length ? { beside: () => readersNow(rowNow(), tool, readers) } : {}) };
@@ -3500,7 +3500,7 @@ export function flipInHarness(kind: PageKind, key: string, name: string, tool: s
     const stands = !!item?.on && !!state.home?.[kind].tools.includes(tool as HarnessId) && now?.at === drawn.at && now.is === drawn.is && now.out === drawn.out && still;
     if (!row || !item || !stands) return { page: state.page, item: name, warn: true, band: true, refused: true, text: `${name} changed since the page was read. Nothing was changed.` };
     return { kind, items: [name], rows: [{ kind, key }], changes: [rowClicks.inHarness(row, item, tool, out)], ...(more.said ? { undoSentence: true } : {}),
-      said: more.said ?? ((notIn: HarnessId[]) => libraryPages[kind].say.said.inHarness(name, tool, out, notIn.includes(tool as HarnessId))) };
+      said: more.said ?? ((notIn: HarnessId[]) => libraryPages[kind].say.said.inHarness(name, tool, out, notIn.includes(tool as HarnessId), !!pluginOf(row.fromSource?.link ?? ''))) };
   });
 }
 
@@ -3554,8 +3554,8 @@ function toolSwitchWords(lib: LibraryPage, skill: ItemRow, item: LibraryItem, to
   if (!item.on) return { word: 'Off', readers, label: `${name} in ${where}: off. Click to turn it on in ${also ? `${where}; ${also}` : `${where} only`}.` };
   const out = item.except.includes(tool as HarnessId), loads = loadingIn(skill, item, [tool]);
   const runs = loads.own.length ? 'its own copy' : loads.another.length ? 'another way' : undefined;
-  const now = out ? `kept out${runs ? `, running ${runs}` : ''}` : 'on';
-  const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy), readers].filter(Boolean).join(' ');
+  const plugin = !!pluginOf(skill.fromSource?.link ?? ''), now = out ? (plugin ? (runs ? `running ${runs}` : 'off') : `kept out${runs ? `, running ${runs}` : ''}`) : 'on';
+  const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy, plugin), readers].filter(Boolean).join(' ');
   return { word: runs ? sentence(runs) : out ? 'Off' : 'On', readers, label };
 }
 
