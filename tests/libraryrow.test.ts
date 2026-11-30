@@ -2,7 +2,7 @@
 // stands, what each harness's mark says, when its switch asks which copy, and the click each control sends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDED_VERSIONS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
+import { FOLDED_VERSIONS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
 import { readAgainst, wordDiff } from '../src/diff.ts';
 import { newItem, plan, takeInAnswer, type Copies, type FoundKey, type LibraryItem } from '../src/library.ts';
 import { anyOn, kindSource } from '../src/itemrow.ts';
@@ -254,6 +254,23 @@ test('The switch counts the tools an item is on in as its tag does: a tool that 
   const kept = item({ except: ['pi-cli'], applied: { 'opencode-cli': 'b' } });
   assert.equal(placeTag(triage, kept, five)?.text, 'in 1 of 5 tools · kept out of Pi');
   assert.equal(switchLabel(triage, kept, five), 'triage: on in 1 of 5 tools. Click to take it out of every tool; Central Knot keeps it.');
+});
+
+test('A plugin’s item says only what its keep-outs prove (a placement keeps it out of each tool it never put it in): not in a tool, and on there once let in, never “again”', () => {
+  const two = ['pi-cli', 'opencode-cli'], plugin = { link: 'plugin:issue-tracker@team' };
+  const triage: LibraryRow = { key: 'triage', name: 'triage', hashes: { 'opencode-cli': 'b' }, fromSource: plugin };
+  const kept = item({ except: ['pi-cli'], applied: { 'opencode-cli': 'b' } });
+  assert.deepEqual(placeTag(triage, kept, two), { text: 'in 1 of 2 tools · not in Pi', title: 'Not in Pi. Its switch there, in the opened row, puts it in.' });
+  assert.deepEqual([said.inHarness('triage', 'pi-cli', false, false, true), said.inHarness('triage', 'pi-cli', true, false, true)],
+    ['triage is on in Pi.', 'triage is kept out of Pi. Central Knot keeps its file for when you turn it on there.'], 'a take-out he clicks is still said as one');
+  assert.deepEqual([inHarnessDoes('Pi', true, 'file', true), inHarnessDoes('Pi', false, 'file', true)], ['Click to put it in Pi.', 'Click to keep it out of Pi: its copy there goes, and Central Knot keeps it.']);
+  // A tool kept out that runs a copy of its own is said as running it, not as not having it.
+  const running: LibraryRow = { ...triage, hashes: { 'opencode-cli': 'b', 'pi-cli': 'x' } };
+  assert.deepEqual(placeTag(running, kept, two), { text: 'in 2 of 2 tools · 1 runs its own copy', title: 'Pi runs its own copy. Its switch there, in the opened row, puts it in.' });
+  // His own item: kept out is his choice, so it is said as one.
+  const his = { ...triage, fromSource: undefined };
+  assert.deepEqual([placeTag(his, kept, two)?.text, said.inHarness('triage', 'pi-cli', false, false), inHarnessDoes('Pi', true, 'file')],
+    ['in 1 of 2 tools · kept out of Pi', 'triage is on in Pi again.', 'Click to put it in Pi again, its file as it was.']);
 });
 
 test('Whether a tool loads an item, and from which copy, is one answer: Central Knot’s, one it doesn’t write (which an Off leaves), a plugin’s, unknown or none', () => {

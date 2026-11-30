@@ -11,7 +11,8 @@
 // for a held profile's plugin off in a tool (profilespage.ts wayPast); which of a library row's lines are a plugin's (matrix.ts
 // rowPluginFacts: in a tool that takes plugins and lacks it, and in Pi, OpenCode and Antigravity while the item is Off, where
 // Put its <kinds> here puts them there again after its Undo); and the others, the library's own (libraryrow.ts detailLine).
-import { DIRECTORY, FROM_DIRECTORY, loadsKind, partWords, samePart } from './pluginstatus.ts';
+import { limitsIn } from './pluginoutcomes.ts';
+import { DIRECTORY, FROM_DIRECTORY, limitNote, loadsKind, partWords, samePart } from './pluginstatus.ts';
 import { cantSwitch, wholeAlso, wholeTurn, type PluginItemAt } from './pluginswitch.ts';
 import { holds, takesPlugins } from './presence.ts';
 import { andList, toolNames as names } from './words.ts';
@@ -100,7 +101,7 @@ function hasIt(item: PluginItemAt, { box, marketName }: LineFacts): LineControl 
   return button('keep-out', 'Turn the plugin off', also ? `With ${also}` : 'Whole plugin', `Turns ${whole}.`);
 }
 
-function install({ tool, kind, plugin, marketName, box, parts, yours = [] }: LineFacts): LineControl {
+function install({ tool, kind, plugin, marketName, box, parts, yours = [], item }: LineFacts): LineControl {
   const where = names[tool];
   // Installing the plugin there wouldn't give this item: Codex loads no plugin's agents.
   if (!loadsKind(tool, kind)) return none(`${where} doesn’t load a plugin’s ${partWords[kind][1]}.`);
@@ -109,20 +110,34 @@ function install({ tool, kind, plugin, marketName, box, parts, yours = [] }: Lin
   if (box?.off) return none(box.off);
   if (!box || box.ticked) return none(`Not installed in ${where}.`);
   const mine = yours.length ? yoursStay(yours) : '';
-  // Copilot CLI installs a plugin whole and can then switch only its skills and MCP servers one by one: before Install, its line
-  // names what stays on whatever is switched there. Its skills are read by a rule of its own (a skills folder the entry names), so
-  // they are not counted here.
-  if (tool === 'copilot-cli' && parts) {
-    const along = [counted(parts.agents, 'agent'), counted(parts.commands, 'command'), parts.hooksIn.includes(tool) ? 'its hooks' : ''].filter(Boolean);
-    const sentence = along.length ? `Comes whole, with ${andList(along)}${mine ? `. ${mine}` : ''}` : ['Installs the whole plugin.', mine].filter(Boolean).join(' ');
-    return button('install', `Install ${plugin}`, sentence, [`Installs ${plugin} in ${where}. Its skills and MCP servers can then be switched off one by one.`, mine].filter(Boolean).join(' '));
-  }
-  // Claude Code loads each part its marketplace entry lists, as the catalog counts them. Codex reads its own manifest, which the
-  // count doesn't follow: not counted.
+  // What comes with this item, before Install, where its marketplace says what it holds: one sentence for the three tools.
+  const sentence = [parts ? comesWhole(parts, tool, kind, item) : '', mine].filter(Boolean).join('. ');
+  // Copilot CLI can then switch only its skills and MCP servers one by one.
+  const switches = parts ? ' Its skills and MCP servers can then be switched off one by one.' : '';
+  if (tool === 'copilot-cli') return button('install', `Install ${plugin}`, sentence, [`Installs ${plugin} in ${where}.${switches}`, mine].filter(Boolean).join(' '));
   const counts = parts && tool === 'claude-cli' ? countOf(parts) : '';
-  const sentence = counts ? `With ${counts}${yours.length ? `. ${mine}` : ''}` : mine;
-  const title = `Installs ${plugin} in ${where}${counts ? `, with its ${counts} on` : ''}.${yours.length ? ` ${mine}` : ''}`;
+  // Codex's line names its first limit; the hover names each, as "In each tool" says them.
+  const limits = parts && tool === 'codex-cli' ? limitsIn(tool, parts).map(limit => `${limit.component} ${limit.text}`) : [];
+  const title = `Installs ${plugin} in ${where}${counts ? `, with its ${counts} on` : ''}.${limits.length ? ` In ${where}: ${limits.join('; ')}.` : ''}${yours.length ? ` ${mine}` : ''}`;
   return button('install', `Install ${plugin}`, sentence, title);
+}
+
+/**
+ * What installing the plugin in a tool that takes plugins brings beside this item (`kind`, `item`), as its marketplace counts
+ * it: "Comes whole, with 1 other skill, 1 MCP server and its hooks". Claude Code: each part it loads, this one not counted
+ * (where the listing has it: a skill by its name, where those are known), commands, and its hooks where it runs them. Copilot
+ * CLI: its agents, commands and hooks (its skills are read by a rule of its own, a skills folder the entry names). Codex reads
+ * its own manifest, which the counts don't follow: its first limit instead (pluginstatus.ts limitNote), as its box says it.
+ */
+function comesWhole(parts: Components, tool: HarnessId, kind: PartKind, item?: { name: string }): string {
+  if (tool === 'codex-cli') return ['Comes whole', limitNote(limitsIn(tool, parts))].filter(Boolean).join('. ');
+  const self = kind === 'skill' && item && parts.skillNames && !parts.skillNames.includes(item.name) ? 0 : 1;
+  const kinds = (tool === 'claude-cli' ? ['skill', 'mcp', 'agent'] as const : ['agent'] as const).flatMap(each => {
+    const n = listed(parts, each) - (each === kind ? Math.min(self, listed(parts, each)) : 0);
+    return n ? [`${n} ${each === kind ? 'other ' : ''}${partWords[each][n === 1 ? 0 : 1]}`] : [];
+  });
+  const along = [...kinds, counted(parts.commands, 'command'), parts.hooksIn.includes(tool) ? 'its hooks' : ''].filter(Boolean);
+  return along.length ? `Comes whole, with ${andList(along)}` : 'Comes whole';
 }
 
 function place({ tool, kind, plugin, marketName, box, parts, yours = [], item }: LineFacts): LineControl {

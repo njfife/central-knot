@@ -384,7 +384,7 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
   const marks = new Map(visible.map(item => [item.id, itemFile(profilesFiles, pageOfPart[item.kind], rowKey(item), profile.id)]));
   const file = placePanel(profilesFiles, [...marks.values()]);
   const forItem = (id: string) => ({ mark: marks.get(id)?.mark, panel: file && file.mark === marks.get(id) ? file.panel : null });
-  const hasState = !plan.isInUse && visible.some(item => !!cellWords(plan.changes.byId.get(item.id)?.said ?? '', !!pinned));
+  const hasState = !pinned && !plan.isInUse && visible.some(item => !!cellWords(plan.changes.byId.get(item.id)?.said ?? '', false));
   const head = h('div.pf-row.pf-head', { role: 'row' },
     h('span.pf-name', { role: 'columnheader', 'data-info-block': true }, 'In profile', infoMark('profile-save-info', 'Saving ticks', SAVE_NOTE_CARD)),
     h('span.pf-state', { role: 'columnheader' }, hasState ? 'Switching' : ''));
@@ -622,7 +622,7 @@ const menuChoices = (menu: ParentNode | null): HTMLElement[] =>
 const expandedRowEl = (menu: ParentNode | null, key: string) =>
   menu ? [...menu.querySelectorAll<HTMLElement>('.pf-menu-row')].find(el => el.dataset.expandKey === key) ?? null : null;
 
-/** Keeps an expanded menu row and its focused control completely inside the 60vh menu viewport. */
+/** Keeps an expanded menu row and its focused control completely inside the menu viewport. */
 function keepMenuRowVisible(menu: HTMLElement | null, row: HTMLElement | null, focusEl: HTMLElement | null) {
   if (!menu || !row) return;
   const m = menu.getBoundingClientRect(), r = row.getBoundingClientRect(), f = (focusEl ?? row).getBoundingClientRect();
@@ -705,13 +705,14 @@ function menuChanges(profile: Profile, changes: ReturnType<typeof listedChanges>
   const hidden = allChanging.length - (MENU_CHANGES_CAP - remaining);
   const switchLabel = isSwitchBack ? 'Switch back' : `Switch to ${profile.name}`;
   return h('div.pf-menu-changes', { id: `status-profile-changes-${profile.id}` },
-    shownGroups.map(({ label, items: list, total }) => h('div.pf-menu-changes-group', {},
-      h('div.pf-menu-changes-head', {}, label, ' ', h('span.pf-menu-changes-count', {}, String(total))),
-      h('ul.pf-menu-changes-list', {}, list.map(item => h('li.pf-menu-change-item', {
-        title: 'copies' in item ? `${item.name} (${item.plugin})` : item.name,
-      }, item.name, dupNames.has(item.name) ? h('span.tone-muted', {}, ` · ${kindWords[item.kind].one}`) : null))))),
-    hidden > 0 ? h('div.pf-menu-changes-more', {}, `and ${hidden} more · `,
-      h('button.inline-link', { type: 'button', id: `status-profile-changes-more-${profile.id}`, onclick: () => seeChanges(profile, changes) }, 'See changes…')) : null,
+    h(`div.pf-menu-changes-scroll${allChanging.length >= 6 ? '.pf-menu-changes-tall' : ''}`, { id: `status-profile-changes-list-${profile.id}` },
+      shownGroups.map(({ label, items: list, total }) => h('div.pf-menu-changes-group', {},
+        h('div.pf-menu-changes-head', {}, label, ' ', h('span.pf-menu-changes-count', {}, String(total))),
+        h('ul.pf-menu-changes-list', {}, list.map(item => h('li.pf-menu-change-item', {
+          title: 'copies' in item ? `${item.name} (${item.plugin})` : item.name,
+        }, item.name, dupNames.has(item.name) ? h('span.tone-muted', {}, ` · ${kindWords[item.kind].one}`) : null))))),
+      hidden > 0 ? h('div.pf-menu-changes-more', {}, `and ${hidden} more · `,
+        h('button.inline-link', { type: 'button', id: `status-profile-changes-more-${profile.id}`, onclick: () => seeChanges(profile, changes) }, 'See changes…')) : null),
     h('div.pf-menu-changes-actions', {},
       button({ variant: 'primary', size: 'micro', label: switchLabel, id: `status-profile-changes-switch-${profile.id}`,
         disabled: !canEditProfiles(), onclick: (event: MouseEvent) => switchFromBar(event, profile.id) }),

@@ -7,7 +7,9 @@
 // forecasting an ended profile before the press (`matrix.ts endsOnHover` / `endsMark`). Each source has a row: its link, what it brought (On or Off),
 // when it was last read, why it couldn't be read if so, Sync this source (with its own `(?)` card) and Remove; an item there
 // the library holds deleted has its own Add, and one whose version waits (library.ts changedHere) its own Merge, Replace mine
-// and Keep mine; Open in the Library, on a source with rows there (origins.ts sourcesHere), opens it with From set to that
+// and Keep mine, with Compare before them (toggleCompare: yours beside the source's version, sources.ts compareItem, drawn under
+// the line by comparePanel in the place its file mark's panel takes, so either closes the other); Open in the Library, on a
+// source with rows there (origins.ts sourcesHere), opens it with From set to that
 // source (matrix.ts openKind, origins.ts sourceFrom); an item the source removed
 // (library.ts REMOVED AT ITS SOURCE, which its kind's view says: types.ts LibraryFacts fromSource) has a line with Turn it on,
 // the same switch as in the Library. Every line and click carries its item's kind (types.ts SourceName `kind`; ids
@@ -25,6 +27,8 @@
 import { acting, announce, applyByKind, applyClick, busy, rerender, setHome, showPage, state, tellWritten, whyKindReadOnly, type Click, type PageKind } from './app.ts';
 import { button, closeButton, fold, h, icon, infoCardId, infoMark, toggle } from './dom.ts';
 import { itemKey, type ItemKind } from './library.ts';
+import { lineDiff, type Line } from './diff.ts';
+import { diffView, legend } from './editparts.ts';
 import { bandMark, itemFile, keptFile, lookFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import { dayAndTime, groupBy, plural } from './model.ts';
 import { turnedWords, turnTail } from './selection.ts';
@@ -35,7 +39,8 @@ import { sourceFrom, sourcesHere } from './origins.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { addMarketplace, market } from './pluginstate.ts';
 import type { IconName } from './icons.ts';
-import type { HarnessId, LibraryFacts, MergeDone, NotComing, SourcedItem, SourceFound, SourceName, SourceNameState, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView, ToPlugins } from './types.ts';
+import type { CompareFile, HarnessId, LibraryFacts, MergeDone, NotComing, SourceCompare, SourcedItem, SourceFound, SourceName, SourceNameState, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView,
+  ToPlugins } from './types.ts';
 
 const api = () => window.centralKnot;
 /** A kind's words on this page ("skill", "Skills"), from its page's (words.ts kindNouns). */
@@ -61,23 +66,39 @@ export const sources = {
   openWhere: new Set<string>(),
   /** Lines with no file mark and more than one file, whose file list fold is open on this visit. */
   openFileLists: new Set<string>(),
+  /** The one Compare open on a waiting line, on this visit (compareLine). */
+  compare: undefined as Comparing | undefined,
 };
+/**
+ * A Compare open on a line whose version waits (compareLine): the line (its source's id, its kind and key), the read of its
+ * source it was opened on (`readAt`), the file asked for, main's answer (sources.ts compareItem: undefined while it is read,
+ * null when none came) with its lines, whether they are shown whole (`full`), and whether a skill's files the same in both
+ * are shown as tabs too (`sameShown`).
+ */
+interface Comparing { id: string; readAt?: string; kind: ItemKind; key: string; file?: string; read?: SourceCompare | null; lines?: Line[]; full?: boolean; sameShown?: boolean }
 
-/** Leaving the page or the home: its questions, open folds, and (another home) its view and look, belong to it alone. */
+/** Leaving the page or the home: its questions, open folds, and (another home) its view and look, belong to it alone; a reading asked before is not drawn. */
 export function forgetSourcePrompts(homeChanged = false): void {
+  loads += 1;
   sources.problem = undefined;
   sources.confirmRemove = undefined;
   sources.openWhere.clear();
   sources.openFileLists.clear();
+  sources.compare = undefined;
   closeLookFile();
   if (homeChanged) { sources.view = undefined; sources.preview = undefined; sources.draft = ''; }
 }
 const clearLookFileLists = () => { for (const key of sources.openFileLists) if (key.startsWith('look-')) sources.openFileLists.delete(key); };
 
-/** Reads the sources (no network: each one's last read), and redraws. */
+/** Each reading of the sources asked for (loadSources), counted, and each leaving of the page or the home (forgetSourcePrompts). */
+let loads = 0;
+/** Reads the sources (no network: each one's last read), and redraws; a reading that lands once another was asked, or the page or the home was left, is dropped. */
 export async function loadSources(): Promise<void> {
-  try { sources.view = (await api().sources()) ?? undefined; }
-  catch (error) { sources.problem = `Couldn’t read the sources: ${String(error instanceof Error ? error.message : error)}`; }
+  const asked = ++loads;
+  const view = await api().sources().catch((error: unknown) => new Error(String(error instanceof Error ? error.message : error)));
+  if (asked !== loads) return;
+  if (view instanceof Error) sources.problem = `Couldn’t read the sources: ${view.message}`; else sources.view = view ?? undefined;
+  keepCompare();
   rerender();
 }
 
@@ -90,6 +111,7 @@ export async function loadSources(): Promise<void> {
  */
 async function settle(result: SourceResult, said: Said | undefined, sourceId?: string, added?: string) {
   if (result.view) sources.view = result.view;
+  keepCompare();
   sources.problem = result.stopped;
   sources.confirmRemove = undefined;
   setHome(await api().refresh(), { reload: false });
@@ -153,11 +175,107 @@ const checkNow = (source: SourceView) => busy(`Syncing ${linkLabel(source.link)}
 const running: Record<SourceRowClick, (called: string) => string> = {
   bringBack: called => `Bringing ${called} back…`, replace: called => `Replacing ${called}…`, merge: called => `Merging ${called}…`, keep: called => `Keeping ${called} as it is…`,
 };
-/** A click on one name's line (sources.ts rowClick), in its kind. A Replace mine's band says that name has the source's version. */
-const onLine = (source: SourceView, name: SourceName, click: SourceRowClick) => busy(running[click](name.name ?? name.key), async () => {
-  const result = await api().rowClick(source.id, name.kind, name.key, click, state.home!.home);
-  await settle(result, whatItDid(result, linkLabel(source.link), click === 'replace' ? { kind: name.kind, name: name.name ?? name.key } : undefined), source.id);
+/** A click on one name's line (sources.ts rowClick), in its kind, closing Compare as it starts. A Replace mine's band says that name has the source's version. */
+function onLine(source: SourceView, name: SourceName, click: SourceRowClick) {
+  sources.compare = undefined;
+  return busy(running[click](name.name ?? name.key), async () => {
+    const result = await api().rowClick(source.id, name.kind, name.key, click, state.home!.home);
+    await settle(result, whatItDid(result, linkLabel(source.link), click === 'replace' ? { kind: name.kind, name: name.name ?? name.key } : undefined), source.id);
+  });
+}
+
+// ---------- Compare ----------
+
+/** The id of one part of a source's line (`source-merge-<id>-skill-<key>`): its clicks, its Compare toggle and what that opens. */
+const lineId = (part: string, id: string, name: Pick<SourceName, 'kind' | 'key'>) => `source-${part}-${id}-${name.kind}-${name.key}`;
+const comparing = (id: string, name: Pick<SourceName, 'kind' | 'key'>) => sources.compare?.id === id && sources.compare.kind === name.kind && sources.compare.key === name.key;
+
+/**
+ * Asks main for a Compare (sources.ts compareItem). Its answer is kept on that ask alone, so one that lands once another ask is
+ * open, or none is, is never drawn.
+ */
+function askCompare(asking: Comparing) {
+  sources.compare = asking;
+  void api().compareSourceItem(state.home!.home, asking.id, asking.kind, asking.key, asking.file).catch(() => null).then(read => {
+    if (sources.compare !== asking) return; // nothing to draw
+    // A skill's file shown is the one its next ask names; an agent's or a server's answer names none, so none is asked for.
+    Object.assign(asking, { read, lines: read && 'mine' in read ? lineDiff(read.mine, read.theirs) : undefined, ...(read && 'files' in read && read.files.length ? { file: read.file } : {}) });
+    rerender();
+  });
+}
+/**
+ * Compare's toggle on a waiting line. Opened, it takes the line's one inline place: a file open on the page closes (and a file
+ * opening closes Compare: sourceFiles `opening`).
+ */
+function toggleCompare(source: SourceView, name: SourceName) {
+  if (comparing(source.id, name)) sources.compare = undefined;
+  else { closeFile(); askCompare({ id: source.id, readAt: source.readAt, kind: name.kind, key: name.key }); }
+  rerender();
+}
+/** Refresh closes Compare at once, and drops any answer still to come (app.ts readAgain): it is read again when opened again. */
+export function closeCompare() { sources.compare = undefined; }
+/** Compare stays open while its line still waits at the read of its source it was opened on, and is asked again (yours may have changed); a Sync, the daily check or Remove closes it. */
+function keepCompare() {
+  const open = sources.compare, source = sources.view?.sources.find(each => each.id === open?.id);
+  if (!open) return;
+  if (source && source.readAt === open.readAt && source.names.some(name => name.state === 'wait' && name.kind === open.kind && name.key === open.key)) askCompare({ ...open });
+  else sources.compare = undefined;
+}
+// Escape closes Compare, once no info card took it first (renderer.ts hears Escape before this), the focus back on its toggle.
+window.addEventListener('keydown', event => {
+  const open = sources.compare;
+  if (event.key !== 'Escape' || event.defaultPrevented || state.page !== 'sources' || !open) return;
+  sources.compare = undefined;
+  rerender();
+  document.getElementById(lineId('compare', open.id, open))?.focus();
 });
+
+/** How a file's tab on Compare says how it differs: a mark before its name, and its hover. */
+const FILE_STATES: Record<CompareFile['state'], { mark: string; title: string }> = {
+  added: { mark: '+ ', title: 'Only in the source’s version' }, removed: { mark: '− ', title: 'Only in yours' },
+  changed: { mark: '', title: 'Changed' }, same: { mark: '', title: 'The same in both' },
+};
+/** One file's tab on Compare (`id`: the panel's), active for the file asked for: pressed, its file is asked for. */
+const compareTab = (open: Comparing, file: CompareFile, id: string) => h(`button.file-tab${file.name === open.file ? '.is-active' : ''}`, {
+  type: 'button', role: 'tab', id: `${id}-file-${file.name}`, 'aria-selected': String(file.name === open.file), title: FILE_STATES[file.state].title,
+  onclick: () => { if (file.name !== open.file) { askCompare({ ...open, file: file.name, full: false }); rerender(); } },
+}, `${FILE_STATES[file.state].mark}${file.name}`);
+/**
+ * A skill's files on Compare (`called`: its name): a tab for each that differs, none for one alone; those the same in both behind
+ * a quiet toggle, which shows them as tabs too. Hidden again while one of them is shown or asked for, the first that differs is
+ * asked for in its place. Nothing for an agent or a server, which have no files.
+ */
+function compareFiles(open: Comparing, files: CompareFile[], id: string, called: string) {
+  const differ = files.filter(file => file.state !== 'same'), same = files.length - differ.length, tabs = open.sameShown ? files : differ.length > 1 ? differ : [];
+  const hidesShown = () => open.sameShown && differ[0] && files.some(file => file.name === open.file && file.state === 'same');
+  const toggle = same ? h('button.source-compare-same', { type: 'button', id: `${id}-same`, 'aria-expanded': String(!!open.sameShown),
+    onclick: () => {
+      if (hidesShown()) askCompare({ ...open, sameShown: false, file: differ[0]!.name, full: false });
+      else open.sameShown = !open.sameShown;
+      rerender();
+    } }, `${plural(same, 'file')} the same`) : null;
+  return tabs.length || toggle ? h('div.source-compare-files', {},
+    tabs.length ? h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${called}` }, tabs.map(file => compareTab(open, file, id))) : null, toggle) : null;
+}
+/**
+ * Compare's panel under a waiting line (`called`: its name): yours against the source's as the Instructions page's Base
+ * instructions diff draws them (editparts.ts legend, diffView), under a skill's files (compareFiles); or why no lines are
+ * shown, or why nothing can be compared.
+ */
+function comparePanel(open: Comparing, called: string) {
+  const read = open.read, id = lineId('diff', open.id, open), reading = h('p.source-note', {}, 'Reading…');
+  const body = read === undefined ? [reading] : !read || 'unavailable' in read ? [sayLine('circle-alert', 'tone-warning', read?.unavailable ?? 'Couldn’t compare it just now.')] : [
+    compareFiles(open, read.files, id, called),
+    legend('Yours', 'Source’s'),
+    open.file !== undefined && open.file !== read.file ? reading : 'note' in read ? sayLine('info', 'tone-muted', read.note)
+      : diffView(`${id}-lines`, open.lines ?? [], !!open.full, () => { open.full = true; rerender(); }, `${called}: yours compared with the source’s`)];
+  return h('div.source-compare', { id, role: 'region', 'aria-label': `Compare ${called}` }, ...body);
+}
+/** A source's line, with its Compare's panel under its words where one is open on it. */
+function compareLine(source: SourceView, name: SourceName, line: HTMLElement) {
+  if (name.state === 'wait' && sources.compare && comparing(source.id, name)) line.append(comparePanel(sources.compare, name.name ?? name.key));
+  return line;
+}
 
 type TurnTarget = { kind: ItemKind; key: string; name: string };
 type TurnOwner = { id: string } | { removedFrom: string };
@@ -401,10 +519,14 @@ const whereAt = ({ folder, folderName }: NonNullable<SourceName['there']>) => (f
 const sourceFiles = pagePlace('sources', { storedOnly: true });
 /** The marks drawn in this draw of the page, for its one placePanel (sourcesPage). */
 let marksDrawn: FileMark[] = [];
+// A file opening on the page takes the place a Compare open on a line has (toggleCompare closes a file in turn).
+sourceFiles.opening = () => { sources.compare = undefined; };
 /** True while Add or a replacement Look is running, suppressing outgoing Look marks until the run ends. */
 let lookBusy = false;
+/** Closes the file open on the page, if any, without a redraw. */
+const closeFile = () => { setFile(sourceFiles, undefined, undefined, false, undefined, false); sourceFiles.occurrenceId = undefined; };
 /** Closes only an open Look file panel, leaving saved source rows' and band panels untouched. */
-const closeLookFile = () => { if (sourceFiles.occurrenceId === 'look') { setFile(sourceFiles, undefined, undefined, false, undefined, false); sourceFiles.occurrenceId = undefined; } };
+const closeLookFile = () => { if (sourceFiles.occurrenceId === 'look') closeFile(); };
 /** Lines with no text in Central Knot that is the source's: one coming in, a different one, another source's, one that can't be read. */
 const NO_TEXT: readonly SourceNameState[] = ['make', 'differs', 'another', 'unreadable'];
 /**
@@ -548,10 +670,13 @@ function sourceRow(source: SourceView) {
     state.home && sourcesHere(state.home).has(source.link) ? button({ variant: 'ghost', size: 'small', label: 'Open in the Library', id: `source-library-${source.id}`, onclick: () => openKind('all', { from: sourceFrom(source.link) }) }) : null,
     button({ variant: 'ghost', size: 'small', label: 'Remove…', id: `source-remove-${source.id}`, disabled: locked, onclick: () => { sources.confirmRemove = source.id; rerender(); document.getElementById(`source-remove-cancel-${source.id}`)?.focus(); } }));
   const called = (name: SourceName) => name.name ?? name.key;
-  const idOf = (click: string, name: SourceName) => `source-${click}-${source.id}-${name.kind}-${name.key}`;
+  const idOf = (click: string, name: SourceName) => lineId(click, source.id, name);
   const nameButton = (name: SourceName) => (name.state === 'deleted' ? button({ variant: 'link', size: 'micro', label: 'Add', id: idOf('bring', name), disabled: locked,
     attrs: { title: `Bring ${called(name)} back into Central Knot, Off, at this source’s version; its earlier versions come back with it` }, onclick: () => void onLine(source, name, 'bringBack') })
     : name.state === 'wait' ? h('span.source-name-actions', {},
+      button({ variant: 'link', size: 'micro', label: 'Compare', id: idOf('compare', name),
+        attrs: { 'aria-expanded': String(comparing(source.id, name)), 'aria-controls': idOf('diff', name), title: `Show yours beside this source’s version of ${called(name)}, line by line` },
+        onclick: () => toggleCompare(source, name) }),
       button({ variant: 'link', size: 'micro', label: 'Merge', id: idOf('merge', name), disabled: locked,
         attrs: { title: `Put this source’s changes to ${called(name)} into yours, in every tool it is on in; if they clash with yours, nothing changes and what clashes is named. Yours is kept as a version, and Undo puts it back` }, onclick: () => void onLine(source, name, 'merge') }),
       button({ variant: 'link', size: 'micro', label: 'Replace mine', id: idOf('replace', name), disabled: locked,
@@ -581,7 +706,7 @@ function sourceRow(source: SourceView) {
       ? `${source.unread} This source turns nothing off. Remove this source, then look at its link again, above, to see how it can go on ${pageNames.plugins}.`
       : `${source.unread} Until it can be read, this source turns nothing off.`) : null,
     notComingLine(source.notComing, `source-not-coming-info-${source.id}`),
-    source.names.length || removed.length ? h('ul.source-names', {}, source.names.map(name => nameRow(name, false, source.id, nameButton(name), idOf('wait-info', name))),
+    source.names.length || removed.length ? h('ul.source-names', {}, source.names.map(name => compareLine(source, name, nameRow(name, false, source.id, nameButton(name), idOf('wait-info', name)))),
       removed.map(({ fact, kind }) => removedRow(fact, kind, locked, source.link, source.id))) : null);
 }
 

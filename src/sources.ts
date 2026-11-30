@@ -15,7 +15,8 @@
 //   of it, is atlink.ts's (holdsAt, readOf: whether it was read whole is decided there);
 // - the clicks: Look (previewSource: what Add would do, name by name, before anything is kept, recording a sidecar `previews`
 //   manifest read before Add by lookItemFile), Add, Check now, a click on one name's line in its kind (rowClick: Add on one
-//   the library holds deleted; Replace, Merge and Keep mine on one whose version waits) and Remove; and whether Look hands a
+//   the library holds deleted; Replace, Merge and Keep mine on one whose version waits) and Remove; Compare on a line whose
+//   version waits (compareItem: yours beside the source's, in one form, each kind's SourceKind `compare`); and whether Look hands a
 //   marketplace to the Plugins page (handOff: its button, words.ts toPluginsLabel, is the Plugins page's own add, marketplaces.ts add, which the page calls; no source is made, and nothing is kept here);
 // - the check once a day (checkDue: the rhythm is here, main.ts only calls it on its schedule's turn, with Automatic sync on);
 // - what the table says, as the pages show it: the Sources page's view (sourcesView) and each linked or removed item's row in
@@ -27,7 +28,7 @@
 // Each click's own refusals come first; then, where it writes, it enters the gate for library writes (share.ts libraryGate):
 // Add and Check now before they write the record and run the pass (which enters it too), Remove for Central Knot's own file
 // alone (`ownFile`); Look, which writes only its own folder, asks it for that; Add, Replace, Merge and Keep mine on a line write
-// nothing themselves (their passes enter).
+// nothing themselves (their passes enter); Compare writes nothing at all.
 //
 // A fetch can take a while, so it runs outside the queue main.ts keeps for every change: Look writes only its own folder
 // (sources/.look-<token>); Check now fetches into a stage of its own and only in its turn (`turn`) swaps it in for the source's
@@ -36,22 +37,24 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentsAt, holdsAt, itemsOf, nothingToAddWhy, readOf, serversAt, skillsAt, unreadWhy, wasRead, type Holds, type ReaderAt, type RowClick } from './atlink.ts';
-import type { SharedAgent } from './agentfiles.ts';
-import { agentKind, applyAgents } from './agents.ts';
+import { agentText, type SharedAgent } from './agentfiles.ts';
+import { agentKind, agentVersion, applyAgents } from './agents.ts';
 import { inside } from './catalogdetail.ts';
 import { connectedRepoAddress } from './gitrepo.ts';
 import { changedHere, itemKey, linkedSource, removedBy, sourceAnswers, type Copies, type ItemKind, type LibraryItem } from './library.ts';
 import { copiesOf, lookFor, type Kind, type PassOptions, type Seen } from './librarypass.ts';
-import type { NeutralServer } from './mcp.ts';
+import { canonical, type NeutralServer } from './mcp.ts';
 import { copySource, gitFailure, runGit, sameSource } from './plugins.ts';
 import { itemId } from './profileplan.ts';
-import { exists, libraryGate, removeTree, shownText, writeAccess, writeDurably, type ShareContext } from './share.ts';
+import { exists, libraryGate, overShown, readTree, removeTree, shownText, writeAccess, writeDurably, type ShareContext, type Tree } from './share.ts';
 import { applyServers, serverKind } from './servers.ts';
 import { applySkills, readSkillFile, skillKind } from './skills.ts';
-import type { SkillContent } from './skillstore.ts';
+import { readVersion as storedSkill, type SkillContent } from './skillstore.ts';
+import { readVersion as storedServer } from './serverstore.ts';
 import { copyOf, lookOf, readSources, recordedIds, saveSources, sourcesFolder, stageOf, type Recorded, type SourceRecord } from './sourcestore.ts';
 import { linkLabel, readLink, splitRef } from './sourcelink.ts';
-import type { Change, DestinationResult, FileRead, HarnessId, LibraryFacts, PassResult, SourceFound, SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView, ToPlugins } from './types.ts';
+import type { Change, CompareFile, DestinationResult, FileRead, HarnessId, LibraryFacts, PassResult, SourceCompare, SourceFound,
+  SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView, ToPlugins } from './types.ts';
 import { githubRepo, record } from './values.ts';
 import { pageNames } from './words.ts';
 
@@ -66,13 +69,16 @@ const twinOf = (sources: SourceRecord[], where: Resolved) =>
 /**
  * One kind a source brings, as the table holds it: its Kind (librarypass.ts Kind, with its Merge); its pass (`apply`, the one
  * its page's clicks run), given one read of the source or the items a Merge asks for first; its reader at a link (atlink.ts
- * ReaderAt); and what a read with none of it says it found there (`noneThere`, after "No skill, agent or MCP server at its root:").
+ * ReaderAt); what a read with none of it says it found there (`noneThere`, after "No skill, agent or MCP server at its root:");
+ * and its two versions on Compare (`compare`: yours, by its key and hash, beside the source's content, in one form; none
+ * when yours is no longer kept).
  */
 export interface SourceKind<Content = unknown> {
   kind: Kind<Content, Seen>;
   apply(context: ShareContext, tools: HarnessId[], changes: Change[], options: Pick<PassOptions<Content>, 'source' | 'only' | 'writeIn'>): Promise<PassResult>;
   at: ReaderAt<Content>;
   noneThere: string;
+  compare(context: ShareContext, key: string, hash: string, theirs: Content, file?: string): Promise<SourceCompare | undefined>;
 }
 /**
  * Every kind a source brings, in the order a source's lines list them and its readers read (each reader is given what the
@@ -81,11 +87,15 @@ export interface SourceKind<Content = unknown> {
  */
 export const sourceKinds = (): readonly SourceKind[] => [skillSource(), agentSource(), serverSource()];
 const skillSource = (): SourceKind<SkillContent> =>
-  ({ kind: skillKind, apply: applySkills, at: skillsAt, noneThere: 'no SKILL.md there, in a folder inside it, or in skills/' });
+  ({ kind: skillKind, apply: applySkills, at: skillsAt, compare: compareSkill, noneThere: 'no SKILL.md there, in a folder inside it, or in skills/' });
+// An agent on Compare: both in Claude Code's form, whatever form each was read in.
 const agentSource = (): SourceKind<SharedAgent> =>
-  ({ kind: agentKind, apply: applyAgents, at: agentsAt, noneThere: 'no agent loose there or one level inside an agents folder (.md files; *.agent.md in .github/agents, *.toml in .codex/agents), and a folder inside an agents folder is read only from a link to it' });
+  ({ kind: agentKind, apply: applyAgents, at: agentsAt, noneThere: 'no agent loose there or one level inside an agents folder (.md files; *.agent.md in .github/agents, *.toml in .codex/agents), and a folder inside an agents folder is read only from a link to it',
+    compare: oneText(agentVersion, agent => agentText('claude-cli', agent)) });
+// A server on Compare: both as one JSON, every object's keys in order (mcp.ts canonical, as its hash reads it), a list's kept as it is.
 const serverSource = (): SourceKind<NeutralServer> =>
-  ({ kind: serverKind, apply: applyServers, at: serversAt, noneThere: 'no .mcp.json there' });
+  ({ kind: serverKind, apply: applyServers, at: serversAt, noneThere: 'no .mcp.json there',
+    compare: oneText(storedServer, server => `${JSON.stringify(canonical(server), null, 2)}\n`) });
 
 /**
  * A source's last read as kept here, what is at its link (none kept reads as nothing at the link's folder: sourcestore.ts):
@@ -104,11 +114,12 @@ function lastFound(context: ShareContext, source: SourceRecord): Promise<Holds> 
 
 /**
  * One kind's library as the table reads it on the page: each item, and what each managed tool holds of it now, from the look
- * a pass makes (librarypass.ts lookFor, copiesOf), so a page says what the pass will answer.
+ * a pass makes (librarypass.ts lookFor, copiesOf), so a page says what the pass will answer; and why its record couldn't be
+ * read, where it couldn't (its items then none).
  */
 async function libraryNow(context: ShareContext, entry: SourceKind, tools: readonly HarnessId[]) {
-  const { look } = await lookFor(entry.kind, context, tools);
-  return { items: look.library.items, copies: (item: LibraryItem) => copiesOf(look, item) };
+  const { look, problem } = await lookFor(entry.kind, context, tools);
+  return { items: look.library.items, copies: (item: LibraryItem) => copiesOf(look, item), ...(problem ? { problem } : {}) };
 }
 /** Every kind's library as the page reads it (libraryNow), in the table's order. */
 const librariesNow = (context: ShareContext, tools: readonly HarnessId[]) =>
@@ -444,6 +455,120 @@ export async function removeSource(context: ShareContext, tools: HarnessId[], id
   await saveSources(context.home, sources.filter(source => source.id !== id));
   await removeTree(copyOf(context.home, id));
   return answer(context, tools, { reloads: [] }); // Forgets source; no tool files change.
+}
+
+// ---------- Compare ----------
+
+/** Why Compare shows nothing of a source: its last read is gone, couldn't be read, or doesn't hold the line readably (holdsAt and share.ts readTree can't say which). */
+const UNREAD_SOURCE = 'The saved source couldn’t be read. Sync this source to try again.';
+/** Why Compare shows nothing of a line the page no longer has: another home open, a kind or source id no source has, a key with no line. */
+const GONE = 'This line is no longer on the page.';
+/** Why Compare shows nothing of a file asked for that neither version has (an agent or a server has none to ask for). */
+const NO_FILE = 'That file is in neither version.';
+
+/**
+ * Compare, on a line whose version waits (sourcespage.ts compareLine): your current version beside the source's waiting one,
+ * in one form (SourceKind `compare`). Only for the home open (`home`, as the page names it), a source it records (its id a UUID,
+ * as sourcestore.ts names its folder), a kind of the table and a line the table says waits now, with the tools managed (namesOf
+ * on libraryNow: never two hashes alone); else why not (SourceCompare `unavailable`), "no longer waits" only for a line read
+ * there, or one absent from its kind's read whole (atlink.ts readOf). Its reads, the tools managed (`toolsNow`: none once the
+ * home is no longer open) among them, take one turn in main's queue (`turn`), where Check now swaps a saved read and a tool's
+ * management changes, so what waits, the files and the bytes shown are of one read. Nothing is written, no git runs.
+ */
+export async function compareItem(context: ShareContext, toolsNow: () => Promise<HarnessId[] | undefined>, home: unknown, id: string, kind: string, key: string,
+  file?: string, turn: <T>(work: () => Promise<T>) => Promise<T> = work => work()): Promise<SourceCompare> {
+  const entry = sourceKinds().find(each => each.kind.kind === kind);
+  if (home !== context.home || !entry || !UUID.test(id)) return { unavailable: GONE };
+  return turn(async (): Promise<SourceCompare> => {
+    const tools = await toolsNow();
+    if (!tools) return { unavailable: GONE };
+    const { sources, problem } = await readSources(context.home), source = sources.find(each => each.id === id);
+    if (problem || !source) return { unavailable: problem ?? 'That source is no longer recorded.' };
+    try {
+      if (!(await exists(copyOf(context.home, id)))) return { unavailable: UNREAD_SOURCE };
+      const found = await lastFound(context, source), library = await libraryNow(context, entry, tools);
+      if (library.problem) return { unavailable: library.problem };
+      const recorded = await recordedIds(context.home), line = namesOf(source, found, entry, library, recorded).find(name => name.key === key);
+      const there = itemsOf(found, entry).find(each => each.key === key), item = Object.hasOwn(library.items, key) ? library.items[key] : undefined;
+      if (line?.state === 'wait' && there && !('unreadable' in there) && item) {
+        return await entry.compare(context, key, item.hash, there.content, file) ?? { unavailable: 'Your version is no longer kept in Central Knot.' };
+      }
+      // Answered otherwise only for a line read in the link's folder, or one absent from its kind's read there, read whole.
+      const read = there ? (found.holds === 'items' || found.holds === 'plugin') && !('unreadable' in there) : readOf(source, found, entry, recorded.ids).whole;
+      if (!read) return { unavailable: UNREAD_SOURCE };
+      return { unavailable: line ? 'Its update no longer waits.' : GONE };
+    } catch { return { unavailable: UNREAD_SOURCE }; }
+  });
+}
+
+/** One side of a file on Compare: its text, or why it isn't shown. */
+type Side = { text: string } | { note: string };
+/**
+ * Compare's bounds on a line view, past which it says the texts are too long to compare there: each side's lines (diff.ts
+ * lineDiff works in their product, and the view draws a row for each), and every line's words and spaces counted and squared,
+ * both sides together (no less than what the changed lines' word diffs cost, editparts.ts diffView: a line is in one pair at most).
+ */
+const COMPARE_LINES = 1_000, COMPARE_WORD_WORK = 2_000_000;
+
+/**
+ * A skill's two versions on Compare (SkillContent: a folder each): every file either has, SKILL.md first, each added at the
+ * source, removed there, changed (its bytes, or whether it runs) or the same, by share.ts readTree; the file asked for (none
+ * asked: the first that differs) alone has its text read, and one in neither version is refused. Where every file is the same,
+ * only empty folders differ (a version's identity holds its folders too), and it says so.
+ */
+async function compareSkill(context: ShareContext, key: string, hash: string, theirs: SkillContent, asked?: string): Promise<SourceCompare | undefined> {
+  const mine = await storedSkill(context, key, hash);
+  if (!mine) return undefined;
+  const [ours, at] = await Promise.all([readTree(mine.directory), readTree(theirs.directory)]);
+  const names = [...new Set([...ours.files.keys(), ...at.files.keys()])].sort(), runs = (file?: { mode: number }) => !!file && (file.mode & 0o111) !== 0;
+  const files = [...names.filter(name => name === 'SKILL.md'), ...names.filter(name => name !== 'SKILL.md')].map((name): CompareFile => {
+    const a = ours.files.get(name), b = at.files.get(name);
+    return { name, state: !a ? 'added' : !b ? 'removed' : a.sha256 !== b.sha256 || runs(a) !== runs(b) ? 'changed' : 'same' };
+  });
+  // Every version of a skill holds its SKILL.md, so there is a first file.
+  const file = asked === undefined ? files.find(each => each.state !== 'same') ?? files[0]! : files.find(each => each.name === asked);
+  if (!file) return { unavailable: NO_FILE };
+  if (files.every(each => each.state === 'same')) return { files, file: file.name, note: 'Its files are the same: only its empty folders differ.' };
+  const onlyRuns = file.state === 'changed' && ours.files.get(file.name)?.sha256 === at.files.get(file.name)?.sha256;
+  return { files, file: file.name, ...lineView(await sideOf(mine.directory, ours, file.name), await sideOf(theirs.directory, at, file.name), onlyRuns) };
+}
+
+/** A file's side on Compare: empty where that version lacks it (its tab says so); else its text, or why not (share.ts overShown; no UTF-8 text). */
+async function sideOf(directory: string, tree: Tree, name: string): Promise<Side> {
+  if (!tree.files.has(name)) return { text: '' };
+  try {
+    const path = join(directory, name), info = await lstat(path), over = info.isFile() ? overShown(info.size) : { note: 'Couldn’t be read.' };
+    if (over) return over;
+    const bytes = await readFile(path), text = bytes.toString('utf8');
+    return bytes.includes(0) || !Buffer.from(text, 'utf8').equals(bytes) ? { note: 'Not a text file.' } : { text };
+  } catch { return { note: 'Couldn’t be read.' }; }
+}
+
+/**
+ * Two sides as Compare's line view (SourceCompare `mine` and `theirs`), or why it shows none: only the run bit changed
+ * (`onlyRuns`), a side isn't text, the texts are too long to compare here (COMPARE_LINES, COMPARE_WORD_WORK), or only line
+ * endings changed (a carriage return or a last line break, which diff.ts lineDiff marks on no line or on lines that look the same).
+ */
+function lineView(mine: Side, theirs: Side, onlyRuns = false): { mine: string; theirs: string } | { note: string } {
+  const noted = (who: string, side: Side) => ('note' in side ? [`${who}: ${side.note}`] : []);
+  if (onlyRuns) return { note: 'Only whether it can run as a program differs.' };
+  if ('note' in mine || 'note' in theirs) return { note: [...noted('Yours', mine), ...noted('Source’s', theirs)].join(' ') };
+  const a = mine.text.split('\n'), b = theirs.text.split('\n'), plain = (text: string) => text.replace(/\r/g, '').replace(/\n$/, '');
+  const wordWork = [...a, ...b].reduce((sum, line) => sum + line.split(/(\s+)/).length ** 2, 0);
+  if (Math.max(a.length, b.length) > COMPARE_LINES || wordWork > COMPARE_WORD_WORK) return { note: 'Too long to compare line by line here.' };
+  if (mine.text !== theirs.text && plain(mine.text) === plain(theirs.text)) return { note: 'Only its line endings differ.' };
+  return { mine: mine.text, theirs: theirs.text };
+}
+/**
+ * A kind of one text on Compare (SourceKind `compare`: an agent, a server): yours read from Central Knot's store (`stored`), and
+ * both shown by `text`, in one form. It has no files, so a file asked for is refused.
+ */
+function oneText<Content>(stored: (context: ShareContext, key: string, hash: string) => Promise<Content | undefined>, text: (content: Content) => string): SourceKind<Content>['compare'] {
+  return async (context, key, hash, theirs, file) => {
+    if (file !== undefined) return { unavailable: NO_FILE };
+    const mine = await stored(context, key, hash);
+    return mine && { files: [], file: '', ...lineView({ text: text(mine) }, { text: text(theirs) }) };
+  };
 }
 
 // ---------- Once a day ----------

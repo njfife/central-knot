@@ -25,7 +25,7 @@ import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type Fil
 import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHooksAbout } from './pluginoutcomes.ts';
 import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun, versionNote } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
-import { pluginKey } from './pluginplan.ts';
+import { pluginKey, type PluginOp } from './pluginplan.ts';
 import { DIRECTORY, ONLY_INSTRUCTIONS, boxOf, cantSwitchSkill, copyOff, itemsAllIn, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, NO_SKILL_SWITCH, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, skillOff, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { applyPluginOps, loadPlugins, market, onlyInstructionsNow, openLink, pluginBusy, shownDetail, toggleOpened, turnPlugin, usePlugins } from './pluginstate.ts';
@@ -106,9 +106,9 @@ function installedLine(version: string | undefined, offered: string | undefined,
  * tool: its box (pluginparts.ts toolBox: ticked while the plugin is there; a click turns it off, kept installed where the tool can, or puts it in) and what it
  * has (always there; a tool on another version than the marketplace offers adds "Marketplace has …"), then Uninstall… where
  * offered (pluginparts.ts uninstallControl), its question across the rows. `compareTo`: the
- * version an installed copy is compared with (see versionToCompare).
+ * version an installed copy is compared with (see versionToCompare); `updates`: what its Update runs (PageCtx).
  */
-function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginView, marketIndex: number, compareTo: string | undefined, pageKey: string, components?: Components) {
+function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginView, marketIndex: number, compareTo: string | undefined, pageKey: string, updates: PluginOp[], components?: Components) {
   const status = (tool: HarnessId, mark: ToolMark) => {
     const stale = copyStale(entry, plugin.name, tool, compareTo, shownDetail(pluginKey(entry.source, plugin.name)));
     const state = stateOf(entry, plugin.name, tool);
@@ -132,7 +132,6 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
     }
     return markWords(mark, tool);
   };
-  const updates = view.canWrite ? updateOps(view, entry, plugin) : [];
   const notIncluded = whyNotCarried(entry, plugin.name);
   // Parts of it from before the library wait to be moved: why, and what ends it, said once on the page, not only on hover.
   const waiting = waitsToMove(entry, plugin.name) ? view.tools.filter(tool => !takesPlugins(tool)) : [];
@@ -228,7 +227,7 @@ const historySaid = (kind: 'skills' | 'agents' | 'mcp', key: string, name: strin
   const same = recorded?.filter(each => { const hit = libraryEntry(each); return hit?.kind === kind && hit.key === key; }) ?? [];
   const recordedEvent = same.find(each => each.kind === 'on') ?? same[0], failed = notIn.includes(tool);
   const sentence = !failed && recordedEvent && librarySentence(recordedEvent, libraryWords[kind], app.home?.[kind].tools ?? [], ownItem(app.home?.[kind].library, key))?.text;
-  return sentence ? `${name}: ${sentence.replace(/^./, first => first.toLowerCase())}` : libraryPages[kind].say.said.inHarness(name, tool, false, failed);
+  return sentence ? `${name}: ${sentence.replace(/^./, first => first.toLowerCase())}` : libraryPages[kind].say.said.inHarness(name, tool, false, failed, true);
 };
 
 const cantChange = (view: PluginsView, kind: 'skills' | 'agents' | 'mcp') =>
@@ -260,18 +259,25 @@ const isLinkedLine = (line: PluginItemLine) => line.state !== 'new' && line.stat
 const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, line: PluginItemLine) =>
   !!entry.items?.[plugin]?.clashes?.some(clash => clash.clash === 'own' && clash.tool === tool && clash.kind === line.kind && clash.key === line.key);
 
-/** State sentence for one PluginItemLine (used in both unified rows and the compact fallback Its items section). */
-function itemLineState(line: PluginItemLine, cells: (ToolSwitch | 'kind')[] | undefined, tools: HarnessId[]): string {
+/**
+ * State sentence for one PluginItemLine (used in both unified rows and the compact fallback Its items section). A line waiting
+ * for the plugin's Update says what Update does, but where the page's own Update stands beside it (`updateBeside`: groupColumns).
+ */
+function itemLineState(line: PluginItemLine, cells: (ToolSwitch | 'kind')[] | undefined, tools: HarnessId[], updateBeside = false): string {
   const out = cells ? [] : tools.filter(tool => holds(tool, line.kind) && line.except?.includes(tool)).map(tool => names[tool]);
-  const where = line.on === false ? 'Off' : out.length ? `Kept out of ${andList(out)}` : '';
+  // A plugin's item is kept out of each tool a placement never put it in too (library.ts LibraryItem except): not in it.
+  const where = line.on === false ? 'Off' : out.length ? `Not in ${andList(out)}` : '';
   const said = {
-    linked: where, update: 'An update is ready: Update brings it in', going: 'No longer in the plugin: Update turns it off',
-    new: 'New in the plugin: Update brings it in', removed: 'Removed by the plugin’s update, so it is off. Turning it on keeps it as yours',
+    linked: where, update: 'An update is ready', going: 'No longer in the plugin',
+    new: 'New in the plugin', removed: 'Removed by the plugin’s update, so it is off. Turning it on keeps it as yours',
     deleted: 'Deleted here: tick to bring it back', 'not-brought': `Not brought in: ${line.why ?? ''}`,
     alike: 'Yours, the same as the plugin’s: its switch leaves yours as it is',
   }[line.state];
-  return [said, line.state === 'update' ? where : ''].filter(Boolean).join(' · ');
+  const does = updateBeside ? undefined : (UPDATE_DOES as Partial<Record<PluginItemLine['state'], string>>)[line.state];
+  return [does ? `${said}: ${does}` : said, line.state === 'update' ? where : ''].filter(Boolean).join(' · ');
 }
+/** What the plugin's Update does to a line waiting for it (itemLineState), which the page's own Update beside it can carry out. */
+const UPDATE_DOES = { update: 'Update brings it in', new: 'Update brings it in', going: 'Update turns it off' };
 
 /** Library file mark for a linked or deleted item, labelled distinctly from the plugin's own file preview on unified rows. */
 function libraryMark(line: PluginItemLine, unified: boolean): FileMark | undefined {
@@ -299,6 +305,8 @@ interface PageCtx {
   detail?: PluginDetail;
   marketIndex: number;
   compareTo?: string;
+  /** What Update runs (pluginparts.ts updateOps; none where the home can't be written): Your tools' head and each waiting item's row. */
+  updates: PluginOp[];
 }
 
 interface MatchedPart { part: FilePart; offered?: OfferedPart; key?: string; isOffered: boolean; line?: PluginItemLine; file?: FileMark }
@@ -372,7 +380,7 @@ function itemSwitch(view: PluginsView, entry: MarketplaceView, plugin: string, l
   const where = names[tool], kind = pageOfPart[line.kind], now = linkedOn(entry, plugin, line), drawn = now && switchDrawn(now.row, now.item, tool);
   const on = drawn ? !drawn.out : !line.except?.includes(tool);
   const more = now && drawn && !['current', 'kept-out', 'none'].includes(drawn.is) ? libraryPages[kind].say.harnessLine(now.row, now.item, tool, where) : '';
-  const label = `${line.name} in ${where}: ${on ? 'on' : 'kept out'}. ${more ? `${more} ` : ''}${inHarnessDoes(where, !on, libraryPages[kind].words.copy)}`;
+  const label = `${line.name} in ${where}: ${on ? 'on' : 'off'}. ${more ? `${more} ` : ''}${inHarnessDoes(where, !on, libraryPages[kind].words.copy, true)}`;
   const id = `pitem-${marketIndex}-${plugin}-${tool}-${line.kind}-${line.key}`;
   const flipHere = now && drawn && !cantChange(view, kind) ? { kind, changes: [rowClicks.inHarness(now.row, now.item, tool, !drawn.out)] } : undefined;
   return h('span.skill-switch', { 'data-state': on ? 'on' : 'off', 'data-tool': tool, 'data-tool-label': where, title: more || undefined },
@@ -509,6 +517,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
     return reasons[0] && reasons.every(reason => reason === reasons[0]) ? reasons[0] : undefined;
   };
   const columnWide = new Set(switchable.map(sharedReason).filter((reason): reason is string => !!reason));
+  const updateBeside = (line: PluginItemLine) => line.state in UPDATE_DOES && ctx.updates.length > 0;
   const line = (text: string) => h('p.plugin-group-note', {}, ...inlineMarkdown(text, openLink));
   const noKindNote = noKindTools.length && (hasLinked || canOffer)
     ? `${andList(noKindTools.map(tool => names[tool]))} ${noKindTools.length > 1 ? 'take' : 'takes'} no ${partWords[kind][1]}.` : undefined;
@@ -526,7 +535,9 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
     actions: part => {
       const row = matched.get(part);
       if (!row?.line) return null;
+      // An item waiting for the plugin's Update has the page's own Update beside its words, as Your tools' head has it.
       return [
+        updateBeside(row.line) ? updateButton(ctx.updates, `pupdate-item-${marketIndex}-${plugin.name}-${row.line.kind}-${row.line.key}`, { row: true }) : null,
         isLinkedLine(row.line) ? h('button.inline-link.plugin-part-link', {
           type: 'button', title: `Open ${row.line.name} in the Library`, 'aria-label': `Open ${row.line.name} in the Library`,
           onclick: () => openKind(pageOfPart[row.line!.kind], { key: row.line!.key }),
@@ -541,7 +552,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
     note: part => {
       const row = matched.get(part);
       const nativeNote = switchable.length ? [...new Set(switchable.map(tool => why(tool, part.name)).filter((reason): reason is string => !!reason && !columnWide.has(reason)))].join(' ') : '';
-      const lineNote = row?.line ? itemLineState(row.line, itemCols.length ? itemCells(entry, plugin.name, row.line, itemCols) : undefined, allItemTools) : '';
+      const lineNote = row?.line ? itemLineState(row.line, itemCols.length ? itemCells(entry, plugin.name, row.line, itemCols) : undefined, allItemTools, updateBeside(row.line)) : '';
       return [lineNote, nativeNote].filter(Boolean).join(' · ') || undefined;
     },
   };
@@ -596,7 +607,8 @@ function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: Plu
   });
   const marketText = detail.hooks.filter(addsTextSomewhere);
   const unknown = view.tools.some(tool => stateOf(entry, plugin.name, tool).state === 'not-known' || (installed(entry, plugin.name, tool) && !installs.some(item => item.tool === tool)));
-  const inAnyTool = installs.length > 0 || view.tools.some(tool => itemsIn(entry, plugin.name, tool));
+  // Only an installed copy runs hooks: its items in Pi, OpenCode or Antigravity run none.
+  const inAnyTool = installs.length > 0;
   const cantRun = unknown ? undefined : hookCantRunReason({ inAnyTool, installs, fingerprints: marketText.map(hookFingerprint) });
   if (!eligible.length) return hookGroup(`${owner}\u0000session`, 'hook-source-session', entry.name, plugin.name, 'Hooks that can add text',
     marketText, cantRun ?? sessionHooksAbout(componentsOf(entry, plugin) ?? componentsFrom(detail), nativeTools(view, entry, plugin.name), marketText), !!cantRun);
@@ -742,7 +754,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   const unifiedMarks = (['skill', 'agent', 'mcp'] as const).flatMap(kind => [...matched[kind].values()].map(row => row.file));
   // Reconcile the Library file panel once per render across both unified rows and residual fallback rows.
   const openFile = placePanel(pluginFiles, [...unifiedMarks, ...residual.map(row => row.file)]);
-  const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo };
+  const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo, updates: view.canWrite ? updateOps(view, entry, plugin) : [] };
   return h('article.plugin-page', { 'aria-label': title },
     h('header.plugin-head', {},
       h('h2', {}, title, noLongerOffered(entry, plugin) ? h('span.plugin-chip.plugin-chip-gone', {}, 'No longer offered') : null),
@@ -750,7 +762,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
       plugin.description ? h('p.plugin-about', {}, plugin.description) : null,
       facts.length ? h('p.plugin-meta', {}, dotted(facts)) : null,
       library ? h('p.plugin-meta', {}, library) : null),
-    installPanel(view, entry, plugin, marketIndex, compareTo, pageKey, components),
+    installPanel(view, entry, plugin, marketIndex, compareTo, pageKey, ctx.updates, components),
     itemsSection(ctx, residual, openFile, consumed.size > 0),
     // Parts and In each tool, beside the README fold on a wide page (style.css), one above the other otherwise.
     h('div.plugin-columns', {},

@@ -9,11 +9,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { agentToolFile, agentVersion, applyAgents, agentsView, restoreAgent } from '../src/agents.ts';
 import { readHistory } from '../src/history.ts';
+import type { ItemKind } from '../src/library.ts';
 import { libraryEntry } from '../src/historyactions.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { applySkills, restoreSkill, skillsView, skillVersionFile } from '../src/skills.ts';
-import { addSource, checkSource, lookItemFile, previewSource, rowClick, sourcesView } from '../src/sources.ts';
-import type { Change, FileRead, HarnessId, HomeView, InstalledPlugin, Profile, SourceName, SourcePreview, SourceResult, SourcesView, SourceView } from '../src/types.ts';
+import { addSource, checkSource, compareItem, lookItemFile, previewSource, rowClick, sourcesView } from '../src/sources.ts';
+import type { Change, FileRead, HarnessId, HomeView, InstalledPlugin, Profile, SourceCompare, SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import { everywhere, folderOf, put, sandbox, skillText, type Box } from './skillclicks.ts';
 import { repository, standInHosts } from './sourcerepo.ts';
@@ -30,6 +31,8 @@ let sourcesNow: SourcesView | undefined;
 let lookFileHook: ((home: string, token: string, kind: string, key: string, file?: string) => Promise<FileRead | null>) | undefined;
 let addSourceHook: ((token: string) => Promise<SourceResult>) | undefined;
 let previewSourceHook: ((link: string) => Promise<SourcePreview>) | undefined;
+let compareHook: ((file?: string) => Promise<SourceCompare | null>) | undefined;
+let sourcesHook: (() => Promise<SourcesView | null>) | undefined;
 
 async function readBoxHome(box: Box): Promise<HomeView> {
   const [rawSkills, agents, mcp] = await Promise.all([
@@ -51,7 +54,7 @@ let refreshHook: (() => Promise<HomeView | null>) | undefined;
 let applyCount = 0;
 
 const api = {
-  sources: async () => (boxNow ? sourcesView(boxNow.context, boxNow.tools) : sourcesNow ?? null),
+  sources: async () => (sourcesHook ? sourcesHook() : boxNow ? sourcesView(boxNow.context, boxNow.tools) : sourcesNow ?? null),
   refresh: async () => (refreshHook ? refreshHook() : boxNow ? readBoxHome(boxNow) : state.home),
   applySkills: async (changes: Change[]) => { applyCount++; return applySkills(boxNow!.context, boxNow!.tools, changes); },
   skillVersionFile: async (key: string, hash: string, file: string) => skillVersionFile(boxNow!.context, key, hash, file),
@@ -67,6 +70,9 @@ const api = {
   lookItemFile: async (home: string, token: string, kind: string, key: string, file?: string) => (lookFileHook ? lookFileHook(home, token, kind, key, file) : (await lookItemFile(boxNow!.context, token, kind, key, file)) ?? null),
   addSource: async (token: string) => (addSourceHook ? addSourceHook(token) : addSource(boxNow!.context, boxNow!.tools, token)),
   checkSource: async (id: string) => checkSource(boxNow!.context, async () => boxNow!.tools, id, work => work()),
+  rowClick: async (id: string, kind: ItemKind, key: string, click: SourceRowClick) => rowClick(boxNow!.context, boxNow!.tools, id, kind, key, click),
+  compareSourceItem: async (home: string, id: string, kind: ItemKind, key: string, file?: string) =>
+    (compareHook ? compareHook(file) : compareItem(boxNow!.context, async () => boxNow!.tools, home, id, kind, key, file)),
   history: async () => ({ events: boxNow ? await readHistory(boxNow.context) : [], days: 30 }),
   restore: async (id: string) => {
     const events = await readHistory(boxNow!.context);
@@ -88,12 +94,12 @@ const api = {
   onPluginUpdatesChanged() {},
 };
 
-installDom(api, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
+const { dispatch } = installDom(api, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 
-const { setRenderer, state } = await import('../src/app.ts');
+const { readAgain, setRenderer, state } = await import('../src/app.ts');
 const { clickList, drop, endRun } = await import('../src/clicklist.ts');
 const { libraryTable } = await import('../src/matrix.ts');
-const { forgetSourcePrompts, sources, sourcesPage, whatItDid } = await import('../src/sourcespage.ts');
+const { forgetSourcePrompts, loadSources, sources, sourcesPage, whatItDid } = await import('../src/sourcespage.ts');
 
 const draw = () => { rendered = (state.page === 'library' ? libraryTable() : sourcesPage()) as unknown as FakeNode; };
 setRenderer(draw);
@@ -119,6 +125,8 @@ async function openOnBox(box: Box, extra: Partial<HomeView> = {}, onSkills?: (sk
   lookFileHook = undefined;
   addSourceHook = undefined;
   previewSourceHook = undefined;
+  compareHook = undefined;
+  sourcesHook = undefined;
   drop(() => true);
   endRun();
   state.page = 'sources';
@@ -984,4 +992,226 @@ test('Library sources renders inline role="switch" on synced On and Off rows, tu
     refreshHook = undefined;
     await box.cleanup();
   }
+});
+
+/** A home whose skill notes, edited here in Claude Code, waits for the source’s change; its source’s id. */
+async function waitingNotes(box: Box, slug: string) {
+  const repo = await repository(hosts, `https://github.com/team/${slug}`);
+  await repo.commit({ 'SKILL.md': skillText('Take notes.', 'notes') }, '2026-11-01T10:00:00Z');
+  const look = await previewSource(box.context, box.tools, `https://github.com/team/${slug}`);
+  assert.ok('token' in look);
+  await addSource(box.context, box.tools, look.token);
+  await applySkills(box.context, box.tools, [{ key: 'notes', on: true, except: [] }]);
+  await put(box, 'claude-cli', { 'SKILL.md': skillText('My notes.', 'notes') }, [], 'notes');
+  await applySkills(box.context, box.tools, []);
+  await repo.commit({ 'SKILL.md': skillText('Their notes.', 'notes') }, '2026-11-02T10:00:00Z');
+  const id = (await sourcesView(box.context, box.tools)).sources[0]!.id;
+  await checkSource(box.context, async () => box.tools, id, work => work());
+  return id;
+}
+const escape = (taken = false) => dispatch('keydown', { key: 'Escape', defaultPrevented: taken, preventDefault() {} });
+const focusedId = () => ((globalThis as unknown as { document: { activeElement?: FakeNode | null } }).document.activeElement)?.attrs.id;
+
+test('Compare on an Update waiting line: first beside Merge, it opens yours against the source’s under the line, in the one place its file mark opens too; the toggle, Escape (after an info card’s), Keep mine and leaving the page close it, the focus back on Compare', async () => {
+  const box = await sandbox();
+  try {
+    const id = await waitingNotes(box, 'compare-page');
+    await openOnBox(box);
+    const toggleId = `source-compare-${id}-skill-notes`, panelId = `source-diff-${id}-skill-notes`;
+    const line = () => findNode(rendered, el => el.tag === 'li' && el.dataset.key === 'notes')!;
+    const toggle = () => findById(rendered, toggleId)!;
+    const open = () => [!!findById(line(), panelId), toggle()?.attrs['aria-expanded']];
+    assert.deepEqual(allNodes(findNode(line(), el => el.className.includes('source-name-actions')), el => el.tag === 'button').map(textOf), ['Compare', 'Merge', 'Replace mine', 'Keep mine']);
+    assert.deepEqual([toggle().attrs['aria-expanded'], toggle().attrs['aria-controls']], ['false', panelId]);
+
+    toggle().click();
+    // Main's answer is no click the page waits on (flush): it is waited for until the panel no longer says Reading….
+    for (let tries = 0; tries < 200 && /Reading…/.test(textOf(findById(rendered, panelId))); tries++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual(open(), [true, 'true']);
+    const panel = findById(line(), panelId)!;
+    assert.match(textOf(panel), /^− Yours\+ Source’s/, 'the legend names each side');
+    const marked = (kind: string) => allNodes(panel, el => el.className.includes(`ins-${kind}`)).map(el => textOf(el).trim());
+    assert.deepEqual([marked('removed'), marked('added')], [['−My notes.'], ['+Their notes.']], 'only the changed line is marked; the rest folds');
+    assert.equal(findNode(line(), el => el.className.includes('source-name-main'))?.parent, panel.parent, 'drawn under the line, beside its words');
+
+    findNode(line(), el => el.className.split(/\s+/).includes('row-file-btn'))!.click();
+    await flush();
+    assert.deepEqual([!!findById(line(), 'file-panel-sources'), ...open()], [true, false, 'false'], 'the file mark opens Central Knot’s version there, and Compare closes');
+    toggle().click();
+    await flush();
+    assert.deepEqual([!!findById(line(), 'file-panel-sources'), ...open()], [false, true, 'true'], 'Compare closes the file in turn');
+
+    toggle().click();
+    assert.deepEqual(open(), [false, 'false'], 'the toggle closes it');
+    toggle().click();
+    await flush();
+    escape(true);
+    assert.deepEqual(open(), [true, 'true'], 'an Escape an info card took first leaves it open');
+    escape();
+    assert.deepEqual([...open(), focusedId()], [false, 'false', toggleId], 'Escape closes it, the focus back on Compare');
+
+    toggle().click();
+    await flush();
+    forgetSourcePrompts();
+    draw();
+    assert.deepEqual(open(), [false, 'false'], 'leaving the page closes it');
+
+    toggle().click();
+    await flush();
+    findById(rendered, `source-keep-${id}-skill-notes`)!.click();
+    assert.equal(findById(rendered, panelId), undefined, 'Keep mine closes it as it starts');
+    await flush();
+    assert.deepEqual([findById(rendered, toggleId), line().dataset.state], [undefined, 'nothing'], 'nothing waits: no Compare');
+  } finally { await box.cleanup(); }
+});
+
+test('Compare draws only the answer to what is asked now: one that lands after it closed or after another file was asked is dropped; a skill’s files that differ are tabs, marked by how each differs, with those the same behind a toggle, and one alone has none', async () => {
+  const box = await sandbox();
+  try {
+    const id = await waitingNotes(box, 'compare-late');
+    await openOnBox(box);
+    const panelId = `source-diff-${id}-skill-notes`, toggle = () => findById(rendered, `source-compare-${id}-skill-notes`)!;
+    const asked: { file?: string; answer: (read: SourceCompare | null) => void }[] = [];
+    compareHook = file => new Promise(answer => { asked.push({ file, answer }); });
+    const files = [{ name: 'SKILL.md', state: 'changed' }, { name: 'more.md', state: 'same' }, { name: 'notes.md', state: 'added' }, { name: 'same.md', state: 'same' }] as const;
+    const two = (file: string, mine: string, theirs: string): SourceCompare => ({ files: [...files], file, mine, theirs });
+
+    toggle().click();
+    assert.match(textOf(findById(rendered, panelId)), /Reading…/);
+    toggle().click();
+    asked.shift()!.answer(two('SKILL.md', 'Mine.\n', 'Theirs.\n'));
+    await flush();
+    assert.equal(findById(rendered, panelId), undefined, 'closed before it landed: not drawn');
+
+    toggle().click();
+    asked.shift()!.answer(two('SKILL.md', 'Mine.\n', 'Theirs.\n'));
+    await flush();
+    const tabs = () => allNodes(findById(rendered, panelId), el => el.attrs.role === 'tab').map(tab => [tab.attrs.id, textOf(tab), tab.attrs['aria-selected'], tab.attrs.title]);
+    const same = () => findById(rendered, `${panelId}-same`)!;
+    assert.deepEqual([tabs(), textOf(same()), same().attrs['aria-expanded']], [[
+      [`${panelId}-file-SKILL.md`, 'SKILL.md', 'true', 'Changed'], [`${panelId}-file-notes.md`, '+ notes.md', 'false', 'Only in the source’s version'],
+    ], '2 files the same', 'false'], 'the files that differ are tabs; the 2 the same are behind their toggle');
+    same().click();
+    assert.deepEqual(tabs().map(tab => tab[1]), ['SKILL.md', 'more.md', '+ notes.md', 'same.md'], 'the toggle shows them as tabs too, in their order');
+    findById(rendered, `${panelId}-file-notes.md`)!.click();
+    findById(rendered, `${panelId}-file-SKILL.md`)!.click();
+    assert.deepEqual(asked.map(each => each.file), ['notes.md', 'SKILL.md']);
+    asked.shift()!.answer(two('notes.md', '', 'Only theirs.\n'));
+    await flush();
+    assert.doesNotMatch(textOf(findById(rendered, panelId)), /Only theirs/, 'the answer for a file no longer asked is dropped');
+    asked.shift()!.answer({ files: [{ name: 'SKILL.md', state: 'changed' }, { name: 'a.md', state: 'same' }], file: 'SKILL.md', mine: 'Mine.\n', theirs: 'Theirs.\n' });
+    await flush();
+    assert.deepEqual(tabs().map(tab => tab[1]), ['SKILL.md', 'a.md'], 'the files the same stay shown while their toggle is open');
+    same().click();
+    assert.deepEqual([tabs(), textOf(same()), same().attrs['aria-expanded']], [[], '1 file the same', 'false'], 'one file alone that differs has no tab; the one the same is behind its toggle');
+
+    toggle().click();
+    toggle().click();
+    asked.shift()!.answer({ unavailable: 'Its update no longer waits.' });
+    await flush();
+    assert.match(textOf(findById(rendered, panelId)), /Its update no longer waits\./, 'why nothing can be compared, in its place');
+  } finally { await box.cleanup(); }
+});
+
+test('The sources read twice draw only the reading asked last, and none asked before the home changed; Refresh closes Compare at once and drops its answer still to come', async () => {
+  const box = await sandbox();
+  try {
+    const id = await waitingNotes(box, 'compare-refresh');
+    await openOnBox(box);
+    const before = sources.view!, lands: ((view: SourcesView | null) => void)[] = [];
+    sourcesHook = () => new Promise(resolve => { lands.push(resolve); });
+    const older = loadSources(), newer = loadSources();
+    lands[1]!({ ...before, sources: [] });
+    await newer;
+    lands[0]!(before);
+    await older;
+    assert.deepEqual(sources.view?.sources, [], 'the older reading, landing last, doesn’t put back the newer one’s rows');
+    const stale = loadSources();
+    forgetSourcePrompts(true);
+    lands[2]!(before);
+    await stale;
+    assert.equal(sources.view, undefined, 'a reading asked before the home changed is not that home’s');
+
+    sourcesHook = undefined;
+    await loadSources();
+    let answer: (read: SourceCompare | null) => void = () => {};
+    compareHook = () => new Promise(resolve => { answer = resolve; });
+    findById(rendered, `source-compare-${id}-skill-notes`)!.click();
+    const refreshing = readAgain();
+    assert.equal(findById(rendered, `source-diff-${id}-skill-notes`), undefined, 'Refresh closes Compare as it starts');
+    answer({ files: [], file: '', mine: 'Mine.\n', theirs: 'Theirs.\n' });
+    await refreshing;
+    await flush();
+    assert.deepEqual([findById(rendered, `source-diff-${id}-skill-notes`), findById(rendered, `source-compare-${id}-skill-notes`)?.attrs['aria-expanded']], [undefined, 'false'],
+      'its answer, landing after, is dropped');
+  } finally { await box.cleanup(); }
+});
+
+test('Hiding the files the same while one of them is shown, or still asked for, asks for the first that differs in its place: no file the same is left without its tab', async () => {
+  const box = await sandbox();
+  try {
+    const id = await waitingNotes(box, 'compare-hide');
+    await openOnBox(box);
+    const panelId = `source-diff-${id}-skill-notes`, panel = () => textOf(findById(rendered, panelId));
+    const asked: { file?: string; answer: (read: SourceCompare | null) => void }[] = [];
+    compareHook = file => new Promise(answer => { asked.push({ file, answer }); });
+    const files = [{ name: 'SKILL.md', state: 'changed' }, { name: 'a.md', state: 'same' }, { name: 'b.md', state: 'same' }] as const;
+    const read = (file: string, text: string): SourceCompare => ({ files: [...files], file, mine: `${text} mine.\n`, theirs: `${text} theirs.\n` });
+    const press = (end: string) => findById(rendered, `${panelId}-${end}`)!.click();
+    const tabs = () => allNodes(findById(rendered, panelId), el => el.attrs.role === 'tab').map(textOf);
+    findById(rendered, `source-compare-${id}-skill-notes`)!.click();
+    asked.shift()!.answer(read('SKILL.md', 'Skill'));
+    await flush();
+
+    press('same');
+    press('file-a.md');
+    asked.shift()!.answer(read('a.md', 'Same'));
+    await flush();
+    assert.match(panel(), /Same mine\./);
+    press('same');
+    assert.deepEqual([asked.map(each => each.file), tabs()], [['SKILL.md'], []], 'a file the same shown when they are hidden: the one that differs is asked for');
+    asked.shift()!.answer(read('SKILL.md', 'Skill'));
+    await flush();
+    assert.match(panel(), /Skill mine\./);
+
+    press('same');
+    press('file-b.md');
+    press('same');
+    assert.deepEqual(asked.map(each => each.file), ['b.md', 'SKILL.md'], 'one still asked for when they are hidden: the one that differs is asked for instead');
+    asked.shift()!.answer(read('b.md', 'Late'));
+    asked.shift()!.answer(read('SKILL.md', 'Skill again'));
+    await flush();
+    assert.deepEqual([/Late/.test(panel()), /Skill again mine\./.test(panel()), tabs()], [false, true, []]);
+  } finally { await box.cleanup(); }
+});
+
+test('Compare on an agent asks for no file, then or when the sources are read again, so it stays open on its two texts', async () => {
+  const repo = await repository(hosts, 'https://github.com/team/compare-agent');
+  await repo.commit({ 'agents/reviewer.md': kitFiles['agents/reviewer.md'] }, '2026-11-01T10:00:00Z');
+  const box = await sandbox();
+  try {
+    const look = await previewSource(box.context, box.tools, 'https://github.com/team/compare-agent');
+    assert.ok('token' in look);
+    await addSource(box.context, box.tools, look.token);
+    await applyAgents(box.context, box.tools, [{ key: 'reviewer', on: true, except: [] }]);
+    const inClaude = join(box.home, '.claude/agents/reviewer.md');
+    await writeFile(inClaude, (await readFile(inClaude, 'utf8')).replace('You review code.', 'You review code, my way.'));
+    await applyAgents(box.context, box.tools, []);
+    await repo.commit({ 'agents/reviewer.md': kitFiles['agents/reviewer.md'].replace('Reviews code.', 'Reviews code closely.') }, '2026-11-02T10:00:00Z');
+    const id = (await sourcesView(box.context, box.tools)).sources[0]!.id;
+    await checkSource(box.context, async () => box.tools, id, work => work());
+    await openOnBox(box);
+    const asks: (string | undefined)[] = [], panelId = `source-diff-${id}-agent-reviewer`;
+    let landed = 0;
+    compareHook = file => { asks.push(file); return compareItem(box.context, async () => box.tools, box.home, id, 'agent', 'reviewer', file).then(read => { landed += 1; return read; }); };
+    const answered = async (count: number) => {
+      for (let tries = 0; tries < 200 && landed < count; tries++) await new Promise(resolve => setTimeout(resolve, 10));
+      await flush();
+    };
+    findById(rendered, `source-compare-${id}-agent-reviewer`)!.click();
+    await answered(1);
+    await loadSources();
+    await answered(2);
+    assert.deepEqual([asks, /my way/.test(textOf(findById(rendered, panelId))), /neither version/.test(textOf(findById(rendered, panelId)))], [[undefined, undefined], true, false]);
+  } finally { await box.cleanup(); }
 });

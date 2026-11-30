@@ -1,23 +1,24 @@
 // The editing pieces the Instructions page's tool cards and its Base instructions card share: a card's stage (Stage), diffs with
 // a legend, change counts, previews (a click on one opens its editor), the open editor's box fitted under its card's head
 // (fitEditors), earlier-version lists, the discard question, the keyboard hint, and the info box that holds what explains the page.
+// The diff with its legend is also Compare's on a source's waiting line (sourcespage.ts comparePanel).
 import { announce, machine, rerender } from './app.ts';
-import { lineDiff, folded } from './diff.ts';
+import { lineDiff, folded, type Line } from './diff.ts';
 import { afterLayout, button, h, icon, offsetIn, pressWasDrag } from './dom.ts';
 import { DAY_MS, plural, timeAgo } from './model.ts';
 import { linesOf } from './words.ts';
 import type { InstructionFile } from './types.ts';
 
-/** In a changed line (a removed line next to an added one), the words that differ get a stronger tint. */
-function words(line: { kind: string; text: string }, diff: { kind: string; text: string }[]): (string | Node)[] {
+/**
+ * In a changed line (a removed line next to an added one: the pair starting at diff[`start`]), the words that differ get a
+ * stronger tint; the pair's word diff is worked out once for both its lines (`pairs`, by `start`).
+ */
+function words(line: Line, index: number, diff: readonly Line[], pairs: Map<number, Line[]>): (string | Node)[] {
   if (line.kind === 'same') return [line.text];
-  const index = diff.indexOf(line as never);
-  const partner = line.kind === 'removed' ? diff[index + 1] : diff[index - 1];
-  if (!partner || partner.kind === line.kind || partner.kind === 'same') return [line.text];
-  const mine = line.text.split(/(\s+)/), theirs = partner.text.split(/(\s+)/);
-  const parts = line.kind === 'removed' ? lineDiff(mine.join('\n'), theirs.join('\n')) : lineDiff(theirs.join('\n'), mine.join('\n'));
-  const keep = line.kind === 'removed' ? 'removed' : 'added';
-  return parts.filter(part => part.kind === 'same' || part.kind === keep).map(part => part.kind === 'same' ? part.text : h('span.ins-word', {}, part.text));
+  const start = line.kind === 'removed' ? index : index - 1, removed = diff[start], added = diff[start + 1];
+  if (removed?.kind !== 'removed' || added?.kind !== 'added') return [line.text];
+  if (!pairs.has(start)) pairs.set(start, lineDiff(removed.text.split(/(\s+)/).join('\n'), added.text.split(/(\s+)/).join('\n')));
+  return pairs.get(start)!.filter(part => part.kind === 'same' || part.kind === line.kind).map(part => part.kind === 'same' ? part.text : h('span.ins-word', {}, part.text));
 }
 const ago = (at: string, now = Date.now()) => {
   const elapsed = now - Date.parse(at);
@@ -27,8 +28,8 @@ const ago = (at: string, now = Date.now()) => {
 /** A card's stage (at rest, editing, reviewing): its one actions row, which goes in the card's head, and what goes under the head. */
 export interface Stage { actions: HTMLElement; body: (Node | null)[] }
 
-/** The editors' keyboard hint, once there is something to review. */
-export const keys = `Esc to cancel · ${machine.modifierKey}+Enter to review`;
+/** The editors' keyboard hint, once there is something to review: made when drawn, as app.ts may still be loading when this module is (sourcespage.ts brings it in). */
+export const keys = () => `Esc to cancel · ${machine.modifierKey}+Enter to review`;
 
 /** Esc inside an editor clicks its Cancel button (`cancelId`) wherever focus is in it; while the discard question is open (no
  *  Cancel shown), it answers Keep editing (`keepId`). */
@@ -60,12 +61,13 @@ export function versionsList(versions: InstructionFile['versions'], restore: { i
 export const legend = (removed: string | undefined, added: string) => h('p.base-legend', {}, removed ? h('span.base-legend-removed', {}, `− ${removed}`) : null, h('span.base-legend-added', {}, `+ ${added}`));
 
 /** A line diff with changed words tinted, long unchanged runs folded until `showAll`; `id` keeps its scroll through a redraw. */
-export function diffView(id: string, diff: { kind: 'same' | 'added' | 'removed'; text: string }[], full: boolean, showAll: () => void, label = 'Changes') {
+export function diffView(id: string, diff: Line[], full: boolean, showAll: () => void, label = 'Changes') {
+  const at = new Map(diff.map((line, index) => [line, index] as const)), pairs = new Map<number, Line[]>();
   return h('pre.ins-diff', { id, tabindex: '0', 'aria-label': label }, folded(diff, full).map(line => line.kind === 'fold'
     ? h('button.ins-fold', { type: 'button', onclick: showAll }, `… ${plural(line.count, 'unchanged line')} · show`)
     : h(`span.ins-line.ins-${line.kind}`, {},
       h('span.ins-mark', { 'aria-hidden': 'true' }, line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : ''),
-      h('span.ins-code', {}, ...words(line, diff), '\n'))));
+      h('span.ins-code', {}, ...words(line, at.get(line)!, diff, pairs), '\n'))));
 }
 
 /** "N lines changed, M added, K removed": a removed line followed by an added one is a changed line, as the person sees their edit. */

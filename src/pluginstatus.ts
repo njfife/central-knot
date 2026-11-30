@@ -554,6 +554,16 @@ const offHere = (view: PluginsView, entry: MarketplaceView, plugin: string) => {
 /** Whether a plugin's switch shows partial: On, and off in some tool here (offHere). */
 export const switchPartial = (view: PluginsView, entry: MarketplaceView, plugin: string) => offHere(view, entry, plugin).length > 0;
 
+/**
+ * The tools Select's Turn on lets an On plugin into, one tool's tick each (pluginstate.ts turnPluginsBulk): each it is off in
+ * (offHere) whose box would let it in there, as its cell's click would (boxOf: not ticked, held or off; nothing to let in for a
+ * plugin of instructions alone).
+ */
+export const letInTargets = (view: PluginsView, entry: MarketplaceView, plugin: string, onlyIns: boolean) => (onlyIns ? [] : offHere(view, entry, plugin).filter(tool => {
+  const box = boxOf(view, entry, plugin, tool, toolMark(view, entry, plugin, tool, entry.switches?.[plugin]?.tools[tool]));
+  return !box.ticked && !box.held && !box.off;
+}));
+
 /** The tools a plugin with no entry is installed in whole and on: it is found there, and its row offers Add. */
 export const foundIn = (view: PluginsView, entry: MarketplaceView, plugin: string) => {
   const sw = entry.switches?.[plugin];
@@ -661,7 +671,7 @@ function toolTurnIn(view: PluginsView, entry: MarketplaceView, plugin: string, t
 /**
  * Per-direction eligibility of one plugin for Marketplaces bulk Turn on / Turn off:
  * skips true no-ops (`already`), explains why a plugin cannot move in `on`'s direction (`cant`),
- * and keeps `Off` eligible for an On record even with no active copies.
+ * keeps `Off` eligible for an On record even with no active copies, and `on` for an On one off where a box lets it in (letInTargets).
  */
 export function bulkPluginCheck(view: PluginsView, entry: MarketplaceView, plugin: PluginView, on: boolean, onlyIns: boolean): { takes: boolean; already?: true; cant?: string } {
   const stopped = viewStopped(view);
@@ -670,7 +680,7 @@ export function bulkPluginCheck(view: PluginsView, entry: MarketplaceView, plugi
   if (!sw) return { takes: false, cant: `Can’t be turned ${on ? 'on' : 'off'} now.` };
   const recorded = sw.entry;
   if (on) {
-    if (recorded?.on) return { takes: false, already: true };
+    if (recorded?.on) return letInTargets(view, entry, plugin.name, onlyIns).length ? { takes: true } : { takes: false, already: true };
     if (onlyIns) return { takes: false, cant: ONLY_INSTRUCTIONS };
     if (foundIn(view, entry, plugin.name).length) return { takes: true };
     const wanted = view.tools.filter(tool => !recorded?.except.includes(tool));

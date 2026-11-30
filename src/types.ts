@@ -106,7 +106,7 @@ export type SyncGate =
 
 export interface DestinationResult { item: string; harness?: HarnessId; /** `switched`: disabled or enabled there with the tool's own switch. */ outcome: 'written' | 'kept' | 'held' | 'removed' | 'switched' | 'stayed' | 'failed'; message: string; /** A held or failed removal. */ removal?: boolean; replaced?: true; chooseAgain?: true; /** A refusal made before anything was changed, the record included: the click did nothing. */ unchanged?: true; /** `switched`: which way. */ disabled?: boolean; /** `held`: its copies differ, so it waits for a choice of copy (not a failure). */ differs?: true; /** `written`, but the tool's own settings keep it out there (librarypass.ts Kind.follow). */ switchedOff?: true; /** What the write or removal also changed in the tool's own settings, in words (Kind.follow). */ settingsChanged?: string; /** The kind of the item, where a pass of the whole home tells it (homepass.ts passTells), so two kinds' items of one name stay apart. */ of?: 'skills' | 'mcp' | 'agents'; }
 
-export interface HomeView { mode: HomeMode; label: string; home: string; snapshots: Snapshot[]; /** The home as a whole: its tools, access, its record's gate and what the background did. */ sync: SyncView; /** Skills: those in Central Knot's library (library.ts) and those found in a tool. */ skills: LibraryView; /** MCP servers: those in Central Knot's library (library.ts) and those found in a tool. */ mcp: LibraryView; /** Agents: those in Central Knot's library (library.ts) and those found in a harness. */ agents: LibraryView; /** The Sync switch (SYN-03): off stops background writes; explicit actions still run. */ syncOn: boolean; /** The plugins installed whole in this home's tools, with what each brings. */ pluginItems?: InstalledPlugin[]; /** The tools whose own record of their plugins can't be read (plugins.ts recordReadable): what they have installed isn't known. */ pluginRecordsUnread?: HarnessId[]; /** This computer's home only: apps found here that run the tools or read their files (T3 Code, VS Code). */ otherApps?: OtherApp[]; /** Other builds of Central Knot on this Mac (otherbuilds.ts): while one is found this build is held (model.ts holdingBuild) and the window shows only the held screen. Unset where they aren't looked for (main.ts buildsContext: only an installed app on a Mac, or a test with its stand-ins) and where an Applications folder can't be read. */ otherBuilds?: OtherBuild[]; /** Where this copy of the app runs from, when that is not the top of an Applications folder (otherbuilds.ts runsOutside): it replaces no build from there. */ runsOutside?: string; /** What this build said on taking the home's record over at this view's look, where it carried the other build's choices (main.ts lookForOthers, takeOverHome): the page says it once. */ tookOver?: string; /** Central Knot's own settings file couldn't be read at this launch (main.ts loadAppSettings): the Overview and Settings say so this launch, until closed on Settings (settingspage.ts keptNote). `keptAs`: where it is kept aside; absent, it is still in place. */ settingsUnread?: { keptAs?: string }; /** Whether this build offers the Practice copy (dev builds and tests only). */ practice: boolean; /** The read this view was built from, to pass back for a request made right after (DesktopApi.plugins). */ readId: number; /** Profiles: named sets of library items to have On (profileplan.ts). */ profiles: ProfilesView; /** Whether session costs are kept for this home and whether a sweep runs (sessionkeep.ts). */ sessionCosts?: SessionCostsView }
+export interface HomeView { mode: HomeMode; label: string; home: string; snapshots: Snapshot[]; /** The home as a whole: its tools, access, its record's gate and what the background did. */ sync: SyncView; /** Skills: those in Central Knot's library (library.ts) and those found in a tool. */ skills: LibraryView; /** MCP servers: those in Central Knot's library (library.ts) and those found in a tool. */ mcp: LibraryView; /** Agents: those in Central Knot's library (library.ts) and those found in a harness. */ agents: LibraryView; /** The Sync switch (SYN-03): off stops background writes; explicit actions still run. */ syncOn: boolean; /** The plugins installed whole in this home's tools, with what each brings. */ pluginItems?: InstalledPlugin[]; /** The tools whose own record of their plugins can't be read (plugins.ts recordReadable): what they have installed isn't known. */ pluginRecordsUnread?: HarnessId[]; /** This computer's home only: apps found here that run the tools or read their files (T3 Code, VS Code). */ otherApps?: OtherApp[]; /** Other builds of Central Knot on this Mac (otherbuilds.ts): while one is found this build is held (model.ts holdingBuild) and the window shows only the held screen. Unset where they aren't looked for (main.ts buildsContext: only an installed app on a Mac, or a test with its stand-ins) and where an Applications folder can't be read. */ otherBuilds?: OtherBuild[]; /** Where this copy of the app runs from, when that is not the top of an Applications folder (otherbuilds.ts runsOutside): it replaces no build from there. */ runsOutside?: string; /** What this build said on taking the home's record over at this view's look, where it carried the other build's choices (main.ts lookForOthers, takeOverHome): the page says it once. */ tookOver?: string; /** Central Knot's own settings file couldn't be read at this launch (main.ts loadAppSettings): the Overview and Settings say so this launch, until closed on Settings (settingspage.ts keptNote). `keptAs`: where it is kept aside; absent, it is still in place. */ settingsUnread?: { keptAs?: string }; /** Whether this build offers the Practice copy (dev builds and tests only). */ practice: boolean; /** The read this view was built from, to pass back for a request made right after (DesktopApi.plugins). */ readId: number; /** Profiles: named sets of library items to have On (profileplan.ts). */ profiles: ProfilesView; /** Whether session costs are kept for this home and whether a sweep runs (sessionkeep.ts). */ sessionCosts?: SessionCostsView; /** Saved MCP sign-in check outcomes for this home from app-settings.json (mcpsignin.ts); absent for Practice. */ signinKept?: SavedSigninRecord[] }
 
 /** Session-cost keeping state for the open home (sessionkeep.ts). */
 export interface SessionCostsView { home: string; on: boolean; collecting: boolean; refused?: string; /** Monotonic counter raised by `sessionkeep.ts` whenever published state changes; an older `seq` never replaces a newer one for the same home (`app.ts keepUnshown`, `applySessionCosts`). */ seq?: number }
@@ -263,6 +263,8 @@ export interface DesktopApi {
   startSignin(tool: HarnessId, home: string, row: string, copy: string): Promise<SigninEnd>;
   /** Stops the sign-in under way, if the open home is `home` (mcpsigninrun.ts stopSignin). */
   stopSignin(home: string): Promise<void>;
+  /** Saves the open home's compact MCP sign-in check records in app-settings.json (skipped for Practice; never writes under `.central-knot/`). */
+  keepSignin(home: string, records: SavedSigninRecord[]): Promise<void>;
   /**
    * Word search over what the Library holds and the items of listed plugins installed in no managed tool (search.ts), answered
    * beside main's queue from the index last published; `shown`: how many of those plugins' items the page draws (search.ts drawnAtOnce).
@@ -334,6 +336,8 @@ export interface DesktopApi {
   previewSource(link: string, home: string): Promise<SourcePreview>;
   /** One file or MCP entry of a looked-at link before Add (`token`, `kind`, `key`, optional tab `file`: sources.ts lookItemFile). */
   lookItemFile(home: string, token: string, kind: ItemKind, key: string, file?: string): Promise<FileRead | null>;
+  /** Compare on a line whose version waits: yours beside the source's, a skill's `file` asked for or its first that differs (sources.ts compareItem). */
+  compareSourceItem(home: string, id: string, kind: ItemKind, key: string, file?: string): Promise<SourceCompare | null>;
   /** Adds the source a preview read (`token`): what it holds comes into Central Knot, Off (sources.ts addSource). */
   addSource(token: string, home: string): Promise<SourceResult>;
   /** Reads a source again and carries out its table (sources.ts checkSource). */
@@ -378,8 +382,11 @@ export interface PluginActionResult { stopped?: string; reports: ActionReport[] 
  * installed there), or Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command).
  */
 export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall';
-/** What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), and its Undo (`back`). */
-export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[] }
+/**
+ * What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), its Undo (`back`), and
+ * whether it wrote the entry changed (`recorded`: its `except` alone counts, which a Undo with no steps puts back).
+ */
+export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[]; recorded?: true }
 
 // ---------- Managing skills across tools ----------
 
@@ -428,7 +435,7 @@ export interface ToolCopy {
 }
 
 /** The plugin a tool has an item through: its name, the marketplace as that tool added it, and the installed copy's version. `off`: turned off there. */
-export interface ThroughPlugin { plugin: string; marketplace: string; source?: string; version?: string; off?: true; /** The item's own name in the plugin (a skill's SKILL.md name), which the tool's switch goes by. */ name?: string }
+export interface ThroughPlugin { plugin: string; marketplace: string; source?: string; version?: string; off?: true; /** The item's own name in the plugin (a skill's SKILL.md name), which the tool's switch goes by. */ name?: string; /** MCP servers: sha256 digest of the installed entry JSON (plugins.ts partsHolding). */ hash?: string }
 
 /** Why a tool's skill switch can't be used: its settings file, and what is wrong with it ("isn’t valid JSON."). */
 export interface SwitchProblem { file: string; reason: string }
@@ -530,6 +537,8 @@ export interface Change {
    * plugin (library.ts A PLUGIN). Made in main alone, never sent by the page.
    */
   forPlugin?: string;
+  /** With `forPlugin`, its Undo's: the item goes back to placed in no tool (library.ts LibraryItem unplaced). Made in main alone. */
+  unplaced?: true;
   /**
    * With `version`, `on` and `except`, the Undo of a take (HistoryEvent cause `plugin-taken`; library.ts TAKE): the item made his
    * own again, unlinked, at his version, On or Off and kept out as before the take; each tool the take let go, with the copy it
@@ -876,6 +885,7 @@ export interface PartRef { kind: PartKind; name: string }
  */
 export interface PluginItem { kind: PartKind; name: string; description: string; /** MCP servers: what it runs or connects to. */ runs?: string;
   /** MCP servers: how it runs, where its entry says (PluginContents mcpServers). */ transport?: NeutralServer['transport'];
+  /** MCP servers: sha256 digest of the installed entry JSON (pluginitems.ts). */ hash?: string;
   /**
    * Skills and agents: the name its plan key is made of (profileplan.ts pluginItemKey): a skill's folder's and an agent's file's
    * without .md (values.ts nameOfFile), as Pi, OpenCode and Antigravity name its placed copy; for the skill of a plugin that is one skill,
@@ -1122,6 +1132,10 @@ export interface ToolUsage {
 }
 /** What a tool's own MCP sign-in check said of one server (mcpsignin.ts readAnswer, mcpsigninrun.ts). `connected`: it answered, which Claude Code, Copilot CLI, Pi and OpenCode say without telling a sign-in from none needed. `expired`: sign-in needs refreshing (Copilot CLI probe `refresh`). `unread`: its line, in a state the reader doesn't know. */
 export type SigninSaid = { is: 'no-sign-in' | 'signed-in' | 'connected' | 'needs-sign-in' | 'expired' | 'not-known' } | { is: 'unreachable'; why: string } | { is: 'unread'; line: string };
+/** Closed outcome enum saved per copy and tool in app-settings.json (no raw output, URL or config body). */
+export type SavedSigninOutcome = SigninSaid['is'] | 'not-reported';
+/** One compact persisted MCP sign-in answer for a copy in one checkable tool (mcpsignin.ts readSavedSignin). */
+export interface SavedSigninRecord { serverKey: string; tool: HarnessId; outcome: SavedSigninOutcome; checkedAt: string }
 /** One tool's MCP sign-in check: what it said of each server, by its own name for it; or that it couldn't be run or didn't end in time; or the first line of an answer in a shape not known; or a manual fallback when Copilot CLI's version, protocol or plugin scope is unsupported. */
 export type SigninAnswer = { servers: Record<string, SigninSaid> } | { failed: 'missing' | 'timeout' } | { unreadable: string } | { fallback: true; reason: string; version?: string };
 /**
@@ -1545,6 +1559,15 @@ export type SourcePreview = (SourceFound & { token: string; refused?: string; to
 export interface ToPlugins { address: string; name: string; plugins: number }
 /** A click on one name's line at a source (sources.ts rowClick): Add on one held deleted, Replace, Merge or Keep mine on one whose version waits. */
 export type SourceRowClick = 'bringBack' | 'replace' | 'merge' | 'keep';
+/** One file of a skill on Compare (SourceCompare), read as the diff reads, yours to the source's: `added` only at the source, `removed` only in yours. */
+export interface CompareFile { name: string; state: 'added' | 'removed' | 'changed' | 'same' }
+/**
+ * Compare on a line whose version waits (sources.ts compareItem): `files`, a skill's every file of either version, SKILL.md
+ * first (none for an agent or a server, whose one text is shown); `file`, the one shown; then yours and the source's text in one
+ * form (`mine`, `theirs`; a file one of them lacks is empty there), or why no line view is shown (`note`: a side not text or
+ * over 1 MB, too long to compare here, or a change no line shows). Or why nothing can be compared (`unavailable`).
+ */
+export type SourceCompare = ({ files: CompareFile[]; file: string } & ({ mine: string; theirs: string } | { note: string })) | { unavailable: string };
 /**
  * One item a source's click did something to: its pass's answer (PassResult sourced), its kind, and the tools it was written to
  * and taken out of (`written`, `removed`), from that pass's results for it.

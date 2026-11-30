@@ -1257,7 +1257,7 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   assert.match(dom.textOf(claudePage), /Runs Claude Code’s installed copy \(0\.4\.0\)\. The marketplace has 0\.5\.0\./);
   assert.doesNotMatch(dom.textOf(claudePage), /\/hooks command/);
 
-  // Not installed, off covering all hooks, and single missing CLI each explain why; off-without-text, unreadable, Pi-items, and mixed causes omit the reason line.
+  // Not installed (its items in Pi alone too: Pi runs no plugin's hooks), off covering all hooks, and single missing CLI each explain why; off-without-text, unreadable, and mixed causes omit the reason line.
   const marketOnlyPage = pluginPage(view, makeEntry({ helper: {} }), 0, entry.plugins[0]);
   assert.equal(dom.findAll(marketOnlyPage, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
   assert.equal(dom.findAll(marketOnlyPage, n => n.className === 'session-run-warn').length, 0);
@@ -1266,8 +1266,8 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
 
   const piOnlyEntry = makeEntry({ helper: {} }, 'helper', { items: { helper: { on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, lines: [] } } });
   const piOnlyPage = pluginPage(view, piOnlyEntry, 0, piOnlyEntry.plugins[0]);
-  assert.doesNotMatch(dom.textOf(piOnlyPage), /Not installed, so these can’t be run here\./);
-  assert.match(dom.textOf(piOnlyPage), /known only when they run/);
+  assert.match(dom.textOf(piOnlyPage), /Not installed, so these can’t be run here\./, 'its items in Pi run none of its hooks');
+  assert.doesNotMatch(dom.textOf(piOnlyPage), /known only when they run/);
 
   const brokenEntry = makeEntry({ 'broken-one': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/gone' } } }, 'broken-one');
   const brokenPage = pluginPage(view, brokenEntry, 0, brokenEntry.plugins[0]);

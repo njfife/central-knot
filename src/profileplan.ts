@@ -258,9 +258,9 @@ function keyedAsBefore(home: PluginHome, kind: ItemKind, item: LibraryItem, entr
 
 /**
  * Every plugin's item a tool has now, one per pluginItemKey whichever way each tool has it: installed whole, then placed in Pi,
- * OpenCode or Antigravity, a library item linked to a plugin the home records, in each of those managed tools it isn't kept out of (Off too:
- * its On brings it back there; `plugin-off` while the plugin is Off on Plugins, whose Off turned the item Off:
- * pluginlibrary.ts runItems). A tool whose copy of a plugin couldn't be read has an `unread` copy of each of that plugin's items
+ * OpenCode or Antigravity, a library item linked to a plugin the home records, in each of those managed tools it isn't kept out
+ * of (Off too: its On brings it back there; `plugin-off` while the plugin is Off on Plugins, whose Off turned the item Off:
+ * pluginlibrary.ts runItems), but one placed in no tool (library.ts LibraryItem unplaced). A tool whose copy of a plugin couldn't be read has an `unread` copy of each of that plugin's items
  * another tool has, of the kinds it loads (pluginstatus.ts loadsKind); an item only that copy has isn't known, so isn't listed.
  */
 export function pluginLive(home: PluginHome): PluginLive[] {
@@ -277,7 +277,7 @@ export function pluginLive(home: PluginHome): PluginLive[] {
   for (const kind of KINDS) {
     const { tools, library } = home[pageOfPart[kind]];
     for (const item of Object.values(library)) {
-      const entry = !item.deleted && home.profiles.plugins?.find(each => each.id === item.source);
+      const entry = !item.deleted && !item.unplaced && home.profiles.plugins?.find(each => each.id === item.source);
       if (!entry) continue;
       const name = keyedAsBefore(home, kind, item, entry) ? entry.plugin : item.name;
       const key = pluginItemKey(entry, { kind, name }), row = home[pageOfPart[kind]].items.find(each => each.key === item.key);

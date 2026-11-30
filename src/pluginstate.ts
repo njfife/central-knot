@@ -36,7 +36,7 @@ import type { ItemKind } from './library.ts';
 import { failPageData, pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
 import { plural } from './model.ts';
 import { consequentialRun, noUndoNote, notUndone, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, succeeded, undoTitle, unreachedOps, type LastRun, type OnlyRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, ONLY_INSTRUCTIONS, boxOf, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, marketTitle, matches, pageOfPart, pluginOnlyInstructions, pluginPlace, recordUnread, samePart, toolMark, type CatalogInstallPlan } from './pluginstatus.ts';
+import { FIND_FROM, ONLY_INSTRUCTIONS, boxOf, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, letInTargets, marketTitle, matches, pageOfPart, pluginOnlyInstructions, pluginPlace, recordUnread, samePart, toolMark, type CatalogInstallPlan } from './pluginstatus.ts';
 import { turnTail, whyLines, type Listed, type TickState } from './selection.ts';
 import { counted, wholeAlso } from './pluginswitch.ts';
 import { yoursStay } from './pluginline.ts';
@@ -618,39 +618,44 @@ export async function turnPluginsBulk(entry: MarketplaceView, plugins: PluginVie
           continue;
         }
         retire(plugin.name);
-        const what: PluginTurn = on ? (foundIn(view, entry, plugin.name).length ? 'add' : 'on') : 'off';
+        // An On plugin off in some tools (striped) is let into each by that tool's box (letInTargets), one turn each, in order.
+        const into = on && entry.switches?.[plugin.name]?.entry?.on ? letInTargets(view, entry, plugin.name, false) : [undefined];
+        const what: PluginTurn = !on ? 'off' : into[0] ? 'let-in' : foundIn(view, entry, plugin.name).length ? 'add' : 'on';
         market.working = { source: entry.source, plugin: plugin.name, tools: view.tools };
         rerender();
-        let result: PluginTurnResult;
-        try {
-          result = await api().turnPlugin(entry.source, plugin.name, what, undefined, home);
-        } catch {
-          const msg = 'That could not finish. Click Refresh to see where things stand.';
-          stops.push({ source: entry.source, plugin: plugin.name, ok: false, text: msg, short: msg });
-          unreached.push(...takes.slice(i + 1).map(each => ({ source: entry.source, plugin: each.name })));
-          homeStop = msg;
-          break;
-        }
-        done.push(...result.done);
-        if (result.back !== undefined) {
-          const before = result.before ?? null;
-          const recordChanged = before?.on !== (what !== 'off');
-          if (result.back.length > 0 || recordChanged) {
-            turns.push({ source: entry.source, plugin: plugin.name, before, back: result.back });
-            if (result.back.length === 0 && !result.stopped && result.done.length === 0) {
-              const verb = what === 'off' ? 'turned off' : what === 'add' ? 'added' : 'turned on';
-              recordLines.push({ source: entry.source, plugin: plugin.name, ok: true, text: verb, short: verb });
+        for (const tool of into) {
+          let result: PluginTurnResult;
+          try {
+            result = await api().turnPlugin(entry.source, plugin.name, what, tool, home);
+          } catch {
+            const msg = 'That could not finish. Click Refresh to see where things stand.';
+            stops.push({ source: entry.source, plugin: plugin.name, ok: false, text: msg, short: msg });
+            unreached.push(...takes.slice(i + 1).map(each => ({ source: entry.source, plugin: each.name })));
+            homeStop = msg;
+            break;
+          }
+          done.push(...result.done);
+          if (result.back !== undefined) {
+            const before = result.before ?? null;
+            // A turn that wrote the entry changed (main's `recorded`) is undone even with no step to reverse: its except alone, say.
+            if (result.back.length > 0 || result.recorded) {
+              turns.push({ source: entry.source, plugin: plugin.name, before, back: result.back });
+              if (result.back.length === 0 && !result.stopped && result.done.length === 0) {
+                const verb = what === 'off' ? 'turned off' : what === 'add' ? 'added' : 'turned on';
+                recordLines.push({ source: entry.source, plugin: plugin.name, ok: true, text: verb, short: verb });
+              }
             }
           }
-        }
-        if (result.stopped) {
-          stops.push({ source: entry.source, plugin: plugin.name, ok: false, text: result.stopped, short: result.stopped });
-          if (!isPerPluginRefusal(result.stopped) || result.back !== undefined) {
-            unreached.push(...takes.slice(i + 1).map(each => ({ source: entry.source, plugin: each.name })));
-            homeStop = result.stopped;
+          if (result.stopped) {
+            stops.push({ source: entry.source, plugin: plugin.name, ok: false, text: result.stopped, short: result.stopped });
+            if (!isPerPluginRefusal(result.stopped) || result.back !== undefined) {
+              unreached.push(...takes.slice(i + 1).map(each => ({ source: entry.source, plugin: each.name })));
+              homeStop = result.stopped;
+            }
             break;
           }
         }
+        if (homeStop) break;
       }
     } finally {
       market.working = undefined;
@@ -955,7 +960,8 @@ export function runTouches(place: RunPlace = placeNow()): { source: string; plug
 /**
  * The Undo of a plugin's switch or bulk selection (or "Undo the rest" after it):
  * reverses plugins in reverse execution order using each plugin's own `before` and `back`, keeping only unfinished
- * entries/operations (including a stopped record-only restore) for "Undo the rest".
+ * entries/operations (including a stopped record-only restore) for "Undo the rest". Where a plugin's later turn is left
+ * unfinished, its earlier turns wait with it, in order, so an earlier `before` is never put back ahead of a later one.
  */
 const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = false) => act('undoing', async () => {
   stopPluginSelect();
@@ -967,10 +973,12 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
   const stops: ResultLine[] = [];
   const remaining: PluginTurnUndo[] = [];
   const unreached: { source: string; plugin: string }[] = [];
+  const waiting = new Set<string>();
   let homeStop: string | undefined;
   try {
     for (let i = 0; i < entries.length; i++) {
       const item = entries[i]!;
+      if (waiting.has(pluginKey(item.source, item.plugin))) { remaining.push(item); continue; }
       market.working = { source: item.source, plugin: item.plugin, tools: [...new Set(item.back.map(op => op.tool))] };
       rerender();
       let result: { stopped?: string; done: PluginDone[] };
@@ -996,7 +1004,7 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
         recordLines.push({ source: item.source, plugin: item.plugin, ok: true, text: 'back as it was', short: 'back as it was' });
       } else {
         const left = notUndone(item.back, result.done);
-        if (left.length) remaining.push({ ...item, back: left });
+        if (left.length) { remaining.push({ ...item, back: left }); waiting.add(pluginKey(item.source, item.plugin)); }
         if (result.stopped) {
           remaining.push(...entries.slice(i + 1));
           if (!single && !result.done.some(step => !succeeded(step.report))) {
