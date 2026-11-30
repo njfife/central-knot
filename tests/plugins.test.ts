@@ -80,6 +80,28 @@ test('A catalog lists its plugins and what each holds, and reads nothing outside
   } finally { await box.cleanup(); }
 });
 
+test('parseCatalog copies onlyInstructions onto local CatalogPlugin entries alongside components', async () => {
+  const box = await sandbox();
+  try {
+    const root = join(box.base, 'market');
+    await put(join(root, '.claude-plugin/marketplace.json'), JSON.stringify({
+      name: 'notes-market',
+      plugins: [
+        { name: 'only-notes', source: './plugins/only-notes', description: 'Just CLAUDE.md' },
+        { name: 'with-skill', source: './plugins/with-skill', description: 'Skill plus CLAUDE.md' },
+      ],
+    }));
+    await put(join(root, 'plugins/only-notes/CLAUDE.md'), '# Team notes\n');
+    await put(join(root, 'plugins/with-skill/CLAUDE.md'), '# Team notes\n');
+    await put(join(root, 'plugins/with-skill/skills/check/SKILL.md'), '---\nname: check\ndescription: Checks.\n---\nBody\n');
+    const catalog = await parseCatalog(root, root, 'folder');
+    assert.equal(catalog.plugins.find(plugin => plugin.name === 'only-notes')!.onlyInstructions, true);
+    assert.equal(catalog.plugins.find(plugin => plugin.name === 'with-skill')!.onlyInstructions, undefined);
+    const noCounts = await parseCatalog(root, root, 'folder', { counts: false });
+    assert.equal(noCounts.plugins.find(plugin => plugin.name === 'only-notes')!.onlyInstructions, undefined);
+  } finally { await box.cleanup(); }
+});
+
 test('A bare plugin source is looked up under metadata.pluginRoot; a ./ path starts at the marketplace root', async () => {
   const box = await sandbox();
   try {

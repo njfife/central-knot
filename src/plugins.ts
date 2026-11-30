@@ -425,7 +425,10 @@ async function catalogEntry(item: Record<string, unknown>, root: string, pluginR
       // A Codex marketplace's plugin is read as Codex reads it, by its .codex-plugin manifest.
       const codexOwn = codex ? await codexManifest(folder) : undefined;
       const contents = counts ? await pluginContents(folder, item, root, { atMarketplaceRoot: !!plugin.isMarketplaceRoot, codex: codexOwn }) : undefined;
-      if (contents) plugin.components = componentsFrom(contents);
+      if (contents) {
+        plugin.components = componentsFrom(contents);
+        if (contents.onlyInstructions) plugin.onlyInstructions = true;
+      }
       if (contents && keepContents) plugin.contents = contents;
       // Its plugin.json's version wins over the entry's, as Claude Code reads them (the counts' read already applied that).
       const fromFiles = contents ? contents.version : text((codexOwn ?? await pluginManifest(folder, root))?.version);

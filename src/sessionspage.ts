@@ -299,15 +299,21 @@ function readingView(rows: DayRows | PeriodRows, home: HomeView) {
   ];
 }
 
-/** Turns keeping session costs on or off for the home on screen; ignores repeat clicks while saving and shows any refusal verbatim inline. */
+/** Turns keeping session costs on or off for the home on screen; ignores repeat clicks while saving, shows any refusal verbatim inline, and switches to 7 days on enable. */
 async function changeKeeping(on: boolean): Promise<void> {
   const home = state.home?.home;
+  const visit = state.visit;
   if (!home || keepingBusy()) return;
   state.keepProblem = undefined;
   const problem = await switchSessionCosts(on).catch(error => saveFailure(String(error), ''));
   if (state.home?.home !== home) return;
   state.keepProblem = problem;
   if (problem) announce(problem);
+  if (on && !problem && state.home?.sessionCosts?.on && state.page === 'sessions' && state.visit === visit) {
+    state.sessionsDay = 'week';
+    void loadSessions(undefined, false);
+    return;
+  }
   rerender();
 }
 

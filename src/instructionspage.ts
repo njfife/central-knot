@@ -14,7 +14,7 @@ import { changeCounts, diffView, discardConfirm, escapeTo, infoBox, keys, legend
 import { fileName, lineCount, toolNames } from './words.ts';
 import { button, h, icon, infoMark, lockAttrs, pathText, rereadBand, scrollIntoBox } from './dom.ts';
 import { noToolsState } from './pages.ts';
-import { brandMark, outcomeBand } from './matrix.ts';
+import { brandMark, outcomeBand, showInFolder } from './matrix.ts';
 import { plural } from './model.ts';
 import { canRun, hookCantRunReason, hookRow, stripCantRunReason } from './hooksourceview.ts';
 import { hookRunWarn, hookStripCard, sessionStrip, type SessionGroup, type SessionStrip } from './sessionhooks.ts';
@@ -187,10 +187,15 @@ function partView(tool: HarnessId, part: InstructionPart): HTMLElement {
   const shown = 'text' in part ? (part.text ? plural(lineCount(part.text), 'line') : 'empty') : 'notShown' in part ? part.notShown : part.problem;
   const says = [part.from, part.only && `for ${part.only}`, part.ownedBy && `${toolNames[part.ownedBy]}’s own file: edited on its card`, shown];
   const saysText = says.filter(Boolean).join(' · ');
+  const folder = (path: string) => {
+    const control = showInFolder(path);
+    control.setAttribute('id', `${id}-folder`);
+    return control;
+  };
   const view = h('div.ins-part', { 'data-path': part.path },
     h('div.ins-part-line', {}, pathText(shownPath(part.path), part.path),
       h(`span.ins-part-says${'problem' in part ? '.tone-warning' : ''}`, {}, ...('problem' in part ? [icon('triangle-alert', 12), h('span', {}, saysText)] : [saysText])),
-      'text' in part ? press(id) : null),
+      'text' in part ? h('span.ins-part-actions', {}, press(id), folder(part.path)) : null),
     'text' in part && open ? h('pre.content.mono', { id: `${id}-text`, tabindex: '0', 'aria-label': `${fileName(part.path)} contents` }, part.text.replace(/\n$/, '')) : null,
     'text' in part && open && lineCount(part.text) > LONG_PART ? h('div.ins-part-end', {}, press(`${id}-end`)) : null);
   return view;
@@ -225,7 +230,7 @@ export function instructionCard(file: InstructionFile, { titled = true, goToOthe
   const escape = editing && state.instructionEdit!.stage === 'edit' ? escapeTo(`ins-cancel-${file.tool}`, `ins-keep-${file.tool}`) : undefined;
   return h('article.card.ins-card', { 'aria-label': `${toolNames[file.tool]} instructions`, onkeydown: escape },
     h('header.ins-head', { id: `ins-head-${file.tool}` },
-      h('div.ins-title', {}, titled ? [brandMark(file.tool, 18), h('h2.tool-title', {}, toolNames[file.tool])] : null, pathText(shownPath(file.path), file.path),
+      h('div.ins-title', {}, titled ? [brandMark(file.tool, 18), h('h2.tool-title', { id: `ins-title-${file.tool}`, tabindex: '-1' }, toolNames[file.tool])] : null, pathText(shownPath(file.path), file.path),
         file.exists || editing ? null : h('span.ins-missing', {}, 'No file yet'),
         savedHere(file) ? h('span.ins-saved-group', { 'data-outcome': '' }, h('span.ins-missing.ins-saved', {}, 'Saved'),
           state.outcome!.act ? button({ variant: 'link', size: 'micro', label: 'Undo save', id: state.outcome!.act.id, attrs: { title: 'Put back the text this save replaced' }, onclick: () => state.outcome!.act!.run() }) : null) : null,
@@ -291,7 +296,7 @@ function sessionStripView(file: InstructionFile, hookInfo?: HookStripPage) {
   if (first && hookInfo) hookInfo.marked = true;
   const cantRun = !isHooks ? undefined : stripCantRunReason(strip.groups.flatMap(group => group.hooks.map(hook => hook.source)))
     ?? (!hasRunnable && strip.groups.some(group => group.hooks.length) ? hookCantRunReason(file.tool) : undefined);
-  const card = isHooks ? hookStripCard(file.tool, strip, { first, anyRunnable: hookInfo ? hookInfo.anyRunnable : hasRunnable, cantRun }) : undefined;
+  const card = isHooks ? hookStripCard(file.tool, strip, { first, anyRunnable: hookInfo ? hookInfo.anyRunnable : hasRunnable, runnable: hasRunnable, cantRun }) : undefined;
   const mark = card ? infoMark(first ? 'session-hooks-info' : `session-hooks-info-${file.tool}`, `${toolNames[file.tool]}: ${strip.heading}`, card,
     cantRun ? { face: ['Can’t be run here', icon('circle-question-mark', 14)], look: 'session-cant-cue' } : {}) : null;
   const controlOf = ({ plugin, settings }: SessionGroup): { head: Node | null; why?: string; detail?: string; whyId?: string; warn?: true } => {
@@ -393,9 +398,17 @@ export function instructionsPage() {
       ?? card;
     target?.focus({ preventScroll: true });
   } }, waiting ? [h('span.ins-go-label', {}, 'Base instructions'), ' ', h('span.ins-go-wait.base-pill-warn', {}, waiting), ' ', h('span.ins-go-arrow', {}, '↓')] : h('span.ins-go-label', {}, 'Base instructions ↓')) : null;
+  const jumpStrip = files.length > 1 ? h('nav.ins-jump-strip', { 'aria-label': 'Jump to tool instructions' },
+    ...files.map(file => button({
+      variant: 'link', size: 'micro', label: toolNames[file.tool], id: `ins-jump-${file.tool}`,
+      onclick: () => {
+        scrollIntoBox(document.getElementById(`ins-head-${file.tool}`));
+        document.getElementById(`ins-title-${file.tool}`)?.focus({ preventScroll: true });
+      },
+    }))) : null;
   return h('div.page', {}, instructionBands(),
     h('div.scroll.cards-scroll', { id: 'instructions-scroll' },
-      h('div.ins-about-line', {}, aboutInstructions(files, !!state.base), goBase),
+      h('div.ins-about-line', {}, aboutInstructions(files, !!state.base), jumpStrip, goBase),
       h('div.ins-tool-cards', {}, files.map(file => instructionCard(file, { hookInfo }))),
       baseCard(files)));
 }

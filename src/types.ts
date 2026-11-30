@@ -780,6 +780,8 @@ export interface CatalogPlugin {
   /** Its folder is the marketplace's own root ("source": "./"), whose entry may list the plugin's skills. */
   isMarketplaceRoot?: boolean;
   components?: Components;
+  /** True when local catalog files hold instruction files alone (catalogdetail.ts holdsOnlyInstructions), so installing writes nothing any tool reads. */
+  onlyInstructions?: boolean;
   displayName?: string;
   category?: string;
   author?: string;

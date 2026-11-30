@@ -6,9 +6,10 @@ import type { HarnessId, InstructionFile } from '../src/types.ts';
 import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
-installDom({}, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
+const shownFiles: string[] = [];
+installDom({ showFile: (path: string) => { shownFiles.push(path); } }, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
-const { state: app } = await import('../src/app.ts');
+const { keepingFocus, state: app } = await import('../src/app.ts');
 const { baseCard } = await import('../src/basecard.ts');
 const { scrollIntoBox } = await import('../src/dom.ts');
 const { instructionsPage } = await import('../src/instructionspage.ts');
@@ -292,4 +293,86 @@ test('scrollIntoBox scrolls only its enclosing .scroll box for start, center, an
   target.rect = { top: 520, bottom: 560, height: 40 };
   scrollIntoBox(target as unknown as Element, 'nearest');
   assert.equal(box.scrollTop, 272, 'nearest scrolls down just enough when below view');
+});
+
+test('Instructions top jump strip scrolls to tool heads and focuses their heading, and Show in folder gates on readable parts', () => {
+  shownFiles.length = 0;
+  const files = [
+    makeFile('claude-cli', 'same', {
+      parts: [
+        { path: '/home/.claude/notes/style.md', from: 'imported by CLAUDE.md, line 1', text: 'Be brief.\n' },
+        { path: '/home/.claude/notes/gone.md', from: 'imported by CLAUDE.md, line 2', problem: 'missing' },
+        { path: '/home/.claude/notes/huge.md', from: 'imported by CLAUDE.md, line 3', notShown: '300 KB, so not shown here' },
+      ],
+    }),
+    makeFile('codex-cli', 'same'),
+    makeFile('opencode-cli', 'same', {
+      parts: [
+        { path: 'docs/*.md', from: 'named in opencode.json', notShown: 'a relative path' },
+        { path: 'https://example.com/rules.md', from: 'named in opencode.json', notShown: 'a web address' },
+      ],
+    }),
+  ];
+  setupBase(files);
+  // Read-only home: Edit buttons are disabled, so jump must still focus the tool heading.
+  app.home = { home: '/home', mode: 'actual', sync: { access: { allowed: false, reason: 'Preview only' }, gate: { state: 'ready' } } } as never;
+  rendered = instructionsPage() as unknown as FakeNode;
+  const scroll = findById(rendered, 'instructions-scroll')!;
+  const aboutLine = (scroll.children as FakeNode[])[0]!;
+  assert.equal((aboutLine.children[0] as FakeNode).attrs.id, 'ins-about', '#ins-about remains first child of .ins-about-line');
+  const jumpStrip = findNode(aboutLine, el => el.classList.contains('ins-jump-strip'));
+  assert.ok(jumpStrip, 'compact .ins-jump-strip sits inside .ins-about-line');
+  assert.deepEqual(findAll(jumpStrip, el => el.tag === 'button').map(el => [el.attrs.id, textOf(el)]), [
+    ['ins-jump-claude-cli', 'Claude Code'],
+    ['ins-jump-codex-cli', 'Codex'],
+    ['ins-jump-opencode-cli', 'OpenCode'],
+  ]);
+  assert.equal(textOf(findById(aboutLine, 'ins-go-base')), 'Base instructions ↓');
+
+  // Clicking #ins-jump-codex-cli scrolls #ins-head-codex-cli via scrollIntoBox and focuses its heading (id + tabindex="-1").
+  scroll.rect = { top: 50, bottom: 550, height: 500 };
+  scroll.scrollTop = 0;
+  const codexHead = findById(rendered, 'ins-head-codex-cli')!;
+  assert.equal('tabindex' in codexHead.attrs, false, 'outer header carries no unused tabindex');
+  codexHead.rect = { top: 420, bottom: 460, height: 40 };
+  findById(rendered, 'ins-jump-codex-cli')!.click();
+  assert.equal(scroll.scrollTop, 358, 'scrollIntoBox aligns #ins-head-codex-cli 12px inside scroll box top');
+  const codexHeading = findById(rendered, 'ins-title-codex-cli')!;
+  assert.equal(codexHeading.tag, 'h2');
+  assert.equal(codexHeading.attrs.tabindex, '-1');
+  assert.equal(document.activeElement as unknown as FakeNode, codexHeading, 'jump focuses tool heading even when Edit is disabled');
+
+  // A window-focus redraw through keepingFocus preserves focus on the newly rendered heading by its stable id.
+  keepingFocus(() => {
+    (document as unknown as { activeElement: unknown }).activeElement = document.body;
+    rendered = instructionsPage() as unknown as FakeNode;
+  });
+  const redrawnHeading = findById(rendered, 'ins-title-codex-cli')!;
+  assert.notEqual(redrawnHeading, codexHeading, 'redraw builds a new heading element');
+  assert.equal(document.activeElement as unknown as FakeNode, redrawnHeading, 'keepingFocus restores focus to the redrawn tool heading');
+
+  // Show in folder appears grouped with Show/Hide strictly when 'text' in part (never on missing, huge, relative/glob, or URL),
+  // and keeps a stable id so returning from the file manager preserves focus across a redraw.
+  const partAt = (path: string) => findNode(rendered, el => el.classList.contains('ins-part') && el.attrs['data-path'] === path)!;
+  const readablePart = partAt('/home/.claude/notes/style.md');
+  const actions = findNode(readablePart, el => el.classList.contains('ins-part-actions'));
+  assert.ok(actions, 'Show/Hide and Show in folder stay grouped in .ins-part-actions');
+  const showFolderBtn = findNode(actions, el => el.classList.contains('details-path-show'))!;
+  assert.equal(textOf(showFolderBtn), 'Show in folder');
+  assert.match(showFolderBtn.id, /^ins-part-claude-cli-\d+-folder$/, 'Show in folder gets a stable part-based id');
+  showFolderBtn.focus();
+  showFolderBtn.click();
+  assert.deepEqual(shownFiles, ['/home/.claude/notes/style.md']);
+  const folderId = showFolderBtn.id;
+  keepingFocus(() => {
+    (document as unknown as { activeElement: unknown }).activeElement = document.body;
+    rendered = instructionsPage() as unknown as FakeNode;
+  });
+  const redrawnFolderBtn = findById(rendered, folderId)!;
+  assert.notEqual(redrawnFolderBtn, showFolderBtn);
+  assert.equal(document.activeElement as unknown as FakeNode, redrawnFolderBtn, 'keepingFocus restores focus to Show in folder after a redraw');
+
+  for (const blocked of ['/home/.claude/notes/gone.md', '/home/.claude/notes/huge.md', 'docs/*.md', 'https://example.com/rules.md']) {
+    assert.equal(findNode(partAt(blocked), el => el.classList.contains('details-path-show')), undefined, `no Show in folder for ${blocked}`);
+  }
 });
