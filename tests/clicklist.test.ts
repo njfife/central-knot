@@ -75,7 +75,7 @@ const element = (): any => {
     setAttribute(k: string, v: string) { this.attrs[k] = v; }, addEventListener() {},
     replaceChildren(...kids: unknown[]) { this.children = kids; for (const kid of kids) if (kid && typeof kid === 'object') (kid as any).parent = this; },
     append(...kids: unknown[]) { for (const kid of kids) { this.children.push(kid); if (kid && typeof kid === 'object') (kid as any).parent = this; } },
-    appendChild() {}, focus() {},
+    appendChild() {}, focus() {}, querySelectorAll() { return []; },
     querySelector(sel: string) {
       if (sel.startsWith('.')) {
         const cls = sel.slice(1);
@@ -2395,6 +2395,52 @@ function differingPluginHome(t: TestContext) {
   };
 }
 
+/** A second differing found skill, `notes`, with no dates to go by: Use the latest for the rest is offered (two are left), and skips it. */
+const undatedSecond = () => app.home!.skills.items.push({
+  key: 'notes', name: 'notes', description: '', on: false, except: [], cannot: {}, edited: [], copies: { 'claude-cli': { hash: 'n1' }, 'copilot-cli': { hash: 'n2' } },
+  takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } },
+} as unknown as NonNullable<typeof app.home>['skills']['items'][number]);
+/** Every node under `node` with the class `cls`, in the order drawn. */
+const classed = (node: any, cls: string, out: any[] = []): any[] => {
+  if (!node || typeof node === 'string') return out;
+  if (String(node.className ?? '').split(/\s+/).includes(cls)) out.push(node);
+  for (const child of node.children ?? []) classed(child, cls, out);
+  return out;
+};
+/** The copy question of differingPluginHome's `draft`, as a row asks it. */
+const draftQuestion = () => copyQuestion({ kinds: ['skills'], view: { filter: 'all', order: 'name', from: 'anywhere', find: '' } } as any, 'skills', 'draft', () => {});
+
+test('The copy question says once what any choice does, naming only the tools it writes to: not Codex, which has the skill through its plugin; a card says no more unless another tool keeps reading a copy of its own from elsewhere', async t => {
+  onLibrary();
+  differingPluginHome(t);
+  const effects = (question: ReturnType<typeof draftQuestion>) => classed(question, 'version').map(card => textOf(classed(card, 'version-effect')[0]));
+  const note = (question: ReturnType<typeof draftQuestion>) => textOf(classed(question, 'compare-note')[0]);
+  let question = draftQuestion();
+  assert.equal(note(question), 'Applies at once and keeps any replaced copies as versions.');
+  assert.deepEqual(effects(question), ['', '']);
+  // Its plugin alone says so, as on an agent's or a server's row, which has no other way in words: Codex is still not named.
+  app.home = structuredClone(app.home!);
+  delete app.home.skills.items[0]!.anotherWay;
+  assert.equal(note(draftQuestion()), 'Applies at once and keeps any replaced copies as versions.');
+  // Pi has no copy and nothing another way: the choice adds it there. Codex now holds a copy of its own in a folder it reads that Central Knot doesn't write.
+  // A new view, as main sends one: the page reads its rows once per view.
+  app.home = structuredClone(app.home!);
+  const draft = app.home.skills.items[0]!;
+  Object.assign(app.home.skills, { tools: [...app.home.skills.tools, 'pi-cli'] });
+  Object.assign(draft, { plugin: {}, anotherWay: { 'codex-cli': 'Codex reads it from ~/.agents/skills.' }, copies: { ...draft.copies, 'codex-cli': { hash: 'h3', directory: '/home/.agents/skills/draft', rootLabel: '~/.agents/skills', lines: 3, summary: 'Shared.', writable: true, folder: 'draft' } } });
+  question = draftQuestion();
+  assert.equal(note(question), 'Applies at once: adds it to Pi, and keeps any replaced copies as versions.');
+  assert.deepEqual(effects(question), ['Codex keeps reading its copy from elsewhere, which Central Knot doesn’t write.', 'Codex keeps reading its copy from elsewhere, which Central Knot doesn’t write.', '']);
+  // Pi's folder can't be read for sure: nothing is written there until it can, so the note names no tool.
+  app.home = structuredClone(app.home);
+  Object.assign(app.home.skills.items[0]!, { unseen: { 'pi-cli': 'Pi’s skills folder couldn’t be read.' } });
+  assert.equal(note(draftQuestion()), 'Applies at once and keeps any replaced copies as versions.');
+  // Pi reads the skill from a folder Central Knot doesn't write, with no copy of its own: nothing is written there either.
+  app.home = structuredClone(app.home);
+  Object.assign(app.home.skills.items[0]!, { unseen: {}, anotherWay: { 'codex-cli': 'Codex reads it from ~/.agents/skills.', 'pi-cli': 'Pi reads it from ~/.agents/skills.' } });
+  assert.equal(note(draftQuestion()), 'Applies at once and keeps any replaced copies as versions.');
+});
+
 test('Choosing a copy on a row runs the plugin switch for another tool holding that skill off through a plugin', async t => {
   onLibrary();
   const { switched, takeIn } = differingPluginHome(t);
@@ -2412,6 +2458,9 @@ test('Choosing a copy on a row runs the plugin switch for another tool holding t
 test('Use the latest for the rest runs the plugin switch for chosen items held off through a plugin', async t => {
   onLibrary();
   const { switched, takeIn } = differingPluginHome(t);
+  openWalkthrough();
+  assert.equal(findById(walkthroughBand(['skills'], () => null), 'walk-use-latest'), undefined, 'one item left: its own latest copy is the main button, so no rest');
+  undatedSecond();
   openWalkthrough();
   const band = walkthroughBand(['skills'], () => null);
   const button = findById(band, 'walk-use-latest');
@@ -2431,6 +2480,7 @@ test('Use the latest for the rest carries reloads from both its chosen library w
   const chosenReload = { tool: 'pi-cli' as const, kind: 'skill' as const, key: 'draft', on: true };
   const bystanderReload = { tool: 'opencode-cli' as const, kind: 'skill' as const, key: 'unrelated', on: true };
   t.mock.method(api, 'setPluginSkill', async () => ({ reports: [{ ...report('skill-off', 'Turned on.'), tool: 'codex-cli' as const, reloads: [pluginReload] }] }));
+  undatedSecond();
   openWalkthrough();
   const band = walkthroughBand(['skills'], () => null);
   findById(band, 'walk-use-latest').onclick();
@@ -3528,11 +3578,14 @@ test('First setup’s Yes is Settings’ switch, answering: on the Overview, wha
   const set = t.mock.method(api, 'setSyncEverything', async () => ({ view: after, reloads: [], event: switchedOn.id }));
   t.mock.method(api, 'history', async () => ({ events: [switchedOn, ruleAdded], days: 30 }));
 
+  // The walk Yes opens is the window's: left after, so no later test finds it open.
+  t.after(() => findById(walkthroughBand(['skills'], () => null), 'walk-leave')?.onclick());
+
   findById(setupLead(app.home!)!, 'setup-yes').onclick();
   await settled();
   assert.deepEqual(set.mock.calls.map(call => call.arguments), [[true, '/home', true]]);
-  // clash waits for a choice of copy: the Overview's line leads into it (copiesLine), so Yes opens nothing.
-  assert.deepEqual([app.page, app.outcome?.page], ['overview', 'overview']);
+  // clash waits for a choice of copy, and Automatic sync is on: Yes opens the walkthrough at it, on the Overview.
+  assert.deepEqual([app.page, app.outcome?.page, walkingAt()?.key], ['overview', 'overview', 'clash']);
   assert.equal(app.outcome?.text, 'Synchronize everything is on: it added 1 item. Everyday stopped being the profile in use.');
   assert.equal(app.outcome?.profileLine, 'Everyday stopped being the profile in use.');
   assert.deepEqual([app.outcome?.act?.label, app.outcome?.act?.title], ['Undo', undoSays]);
@@ -3555,6 +3608,28 @@ test('First setup’s question counts as found only what is found in his tools: 
   // One item: the tools that can take it.
   home.skills.items.pop();
   assert.equal(textOf(findById(setupLead(home)!, 'setup-question-title')), 'Add the 1 item found in your tools to every tool that can take it, and new ones as they turn up?');
+});
+
+test('First setup’s question says under it what of the found items Yes doesn’t add now: from plugins, differing, on hold and left as is, each only where there are some', async t => {
+  const { viewWith } = profileActWorld(t, { beforeOn: { notes: false, standup: false }, profiles: [] });
+  const home = viewWith({ notes: false, standup: false });
+  Object.assign(home.sync, { syncEverything: undefined, present: home.sync.managed });
+  // One found item per answer of the take-in table's rule column (library.ts takeInAnswer).
+  const found = (key: string, rule: object) => ({ key, name: key, description: '', on: false, copies: { 'claude-cli': { hash: key } }, except: [], cannot: {}, edited: [], takeInAnswers: { click: rule, rule } });
+  home.skills.items.push(found('alpha', { take: { harness: 'claude-cli', hash: 'alpha' } }) as never, found('clash', { wait: 'copies-differ' }) as never, found('gone', { leave: 'deleted' }) as never);
+  home.pluginItems = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'yankee' }, { kind: 'skill', name: 'zulu' }] }] as HomeView['pluginItems'];
+  const said = (view: HomeView) => [textOf(findById(setupLead(view)!, 'setup-question-title')), textOf(classed(setupLead(view)!, 'setup-breakdown')[0])];
+  assert.deepEqual(said(home), ['Add 1 of the 5 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing · 1 left as is']);
+  // A kind whose record stops it: its found items are on hold, and the line under the breakdown says why.
+  const stopped = structuredClone(home);
+  stopped.agents = { ...stopped.agents, gate: { state: 'stopped', reason: 'The agents record is damaged.' }, items: [found('scout', { take: { harness: 'claude-cli', hash: 'scout' } }) as never] } as HomeView['agents'];
+  assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])],
+    ['Add 1 of the 6 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing · 1 on hold · 1 left as is', 'Found agents wait until their record can be used.']);
+  // Every found item ready to add (a new view, as main sends one: the page reads a plugin's rows once per view): no breakdown.
+  const ready = structuredClone(home);
+  ready.skills.items = ready.skills.items.filter(item => item.key !== 'clash' && item.key !== 'gone');
+  ready.pluginItems = [];
+  assert.deepEqual(said(ready), ['Add the 1 item found in your tools to every tool that can take it, and new ones as they turn up?', '']);
 });
 
 test('First setup’s No: its hover says what is on stays on only where something is; its band names the setting, and its Turn on is the same switch as Yes, with the same result', async t => {

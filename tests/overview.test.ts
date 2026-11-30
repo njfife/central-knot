@@ -12,8 +12,9 @@ import type { HarnessId, HomeView } from '../src/types.ts';
 import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
-/** The home main answers with once the question is answered (setSyncEverything). */
+/** The home main answers with once the question is answered (setSyncEverything), once `yesHeld` lets it go. */
 let answered: HomeView | undefined;
+let yesHeld: Promise<void> | undefined;
 /**
  * A copy's choice in the temp home at `base` (applySkills): Codex's copy put in Claude Code, once `held` lets it go, answered with
  * made entries where `making`; main then reads the home again (refresh: `reread`).
@@ -21,7 +22,7 @@ let answered: HomeView | undefined;
 let choosing: { base: string; making?: boolean; held?: Promise<void> } | undefined;
 let reread: (() => Promise<HomeView>) | undefined;
 const api = {
-  setSyncEverything: async () => ({ view: answered }), onSyncChanged() {}, onSaid() {}, onNavigate() {},
+  setSyncEverything: async () => { await yesHeld; return { view: answered, reloads: [] }; }, onSyncChanged() {}, onSaid() {}, onNavigate() {},
   applySkills: async (changes: { key: string }[]) => {
     await choosing?.held;
     for (const { key } of changes) if (choosing) await writeFile(skillFile(choosing.base, '.claude/skills', key), await readFile(skillFile(choosing.base, '.codex/skills', key), 'utf8'));
@@ -243,3 +244,78 @@ test('An open walk ends when a read leaves no tool managed: with the tools back,
   draw();
   assert.deepEqual([band(), textOf(findById(rendered, 'setup-choosing'))], [undefined, '2 found items have copies that differ and stay as they are until you choose. Choose copies']);
 }));
+
+/** The view main reads once Yes is stored: the same files, Synchronize everything on, Automatic sync as `syncOn` says. */
+const answeredView = async (base: string, syncOn: boolean) => ({ ...await homeView(base, true), syncOn });
+
+test('Synchronize everything with copies that differ and Automatic sync on: the walkthrough opens in the line’s place at the first, the focus on its latest copy, under the switch-on’s result; Use the latest for the rest is offered only while more than one is left', () => onCopies(async base => {
+  answered = await answeredView(base, true);
+  try {
+    press('setup-yes');
+    await idle();
+    await settle();
+    assert.deepEqual([state.page, walkAt(), findById(rendered, 'setup-choosing'), !!findById(band(), 'walk-use-latest'), focused(), state.outcome?.text],
+      ['overview', ' · 1 of 2', undefined, true, 'walk-use-skills-review-codex-cli', 'Synchronize everything is on.']);
+    // The last one left: its own latest copy is the main button, so there is no rest to use the latest for.
+    press('walk-skip');
+    assert.deepEqual([walkAt(), findById(band(), 'walk-use-latest'), !!findById(band(), 'walk-skip')], [' · 2 of 2', undefined, true]);
+    press('walk-leave');
+  } finally {
+    answered = undefined;
+  }
+}));
+
+test('Synchronize everything with copies that differ and Automatic sync off: nothing is added until Sync once, so the line stays with its Choose copies and the walkthrough does not open', () => onCopies(async base => {
+  answered = await answeredView(base, false);
+  try {
+    press('setup-yes');
+    await idle();
+    await settle();
+    assert.deepEqual([band(), textOf(findById(rendered, 'setup-choosing')), state.outcome?.act?.id],
+      [undefined, '2 found items have copies that differ and wait for your choice. Choose copies', 'outcome-sync-once']);
+  } finally {
+    answered = undefined;
+  }
+}));
+
+test('Synchronize everything answered while the person went to another page and came back: the walkthrough opens, but the focus is not taken from where the person is', () => onCopies(async base => {
+  answered = await answeredView(base, true);
+  let release = () => {};
+  yesHeld = new Promise<void>(resolve => { release = resolve; });
+  try {
+    press('setup-yes');
+    await settle();
+    // Another page opened and the Overview again: a new visit (app.ts showPage).
+    state.visit += 1;
+    release();
+    await idle();
+    await settle();
+    assert.equal(walkAt(), ' · 1 of 2');
+    assert.notEqual(focused(), 'walk-use-skills-review-codex-cli');
+    press('walk-leave');
+  } finally {
+    yesHeld = undefined;
+    answered = undefined;
+  }
+}));
+
+test('Your tools: a kind a tool doesn’t take is a dash whose (?) says so, with no key under the table; a count that couldn’t all be read keeps its key', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-dash-');
+  try {
+    state.page = 'overview';
+    const home = await homeWithNotes(base, true);
+    // Codex takes no agents here: its Agents cell is the dash.
+    state.home = { ...home, agents: { ...home.agents, tools: ['claude-cli'] } } as HomeView;
+    draw();
+    const dash = findById(rendered, 'overview-codex-cli-agents-reason')!;
+    assert.deepEqual([textOf(dash), dash.attrs['aria-label'], textOf(findById(rendered, 'overview-codex-cli-agents-reason-card'))],
+      ['—', 'About Codex Agents', 'Central Knot doesn’t handle agents for Codex.']);
+    assert.equal(findById(rendered, 'overview-tools-key'), undefined);
+    // Codex's skills couldn't all be read: "?" in its cell, and the key says what the mark means.
+    state.home = { ...state.home, skills: { ...state.home.skills, unread: ['codex-cli'] } } as HomeView;
+    draw();
+    assert.match(textOf(findById(rendered, 'overview-tools-key')), /^\?: not known, as what that tool keeps there couldn’t all be read\./);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

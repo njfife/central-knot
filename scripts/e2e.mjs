@@ -2874,8 +2874,8 @@ const copyQuestionMisfits = shape => `(() => {
 
 /**
  * The open copy question's rows as the page words them (matrix.ts compareChoices, copywords.ts), one per row: its quote, the
- * words tinted in it (those only this copy has), the line under its name, and what choosing it does or why it can't be chosen.
- * `timed` false leaves the line under the name out, where it goes by when the files happened to be written.
+ * words tinted in it (those only this copy has), the line under its name, and what choosing it leaves as it is (empty where it
+ * leaves nothing: what every choice does is the question's note) or why it can't be chosen. `timed` false leaves the line under the name out, where it goes by when the files happened to be written.
  */
 const copyQuestionWords = async (a, timed = true) => (await a.run(`[...document.querySelectorAll('.details-differs .version')].map(row => {
   const said = part => row.querySelector(part)?.textContent ?? '';
@@ -2924,7 +2924,7 @@ async function openedRowLook(a, kind, key) {
  * still open.
  */
 async function copyQuestionFits(a, kind, key, words) {
-  same('each row quotes its copy’s first line, in quotation marks, and says what choosing it does', await copyQuestionWords(a, false), words);
+  same('each row quotes its copy’s first line, in quotation marks', await copyQuestionWords(a, false), words);
   for (const [width, height, shape] of [[...SMALLEST, 'under'], [1280, 800, 'under'], [1728, 1117, 'beside'], [2560, 1440, 'beside']]) {
     await sizeTo(a, width, height);
     same(`at ${width}×${height} the copy question’s list is ${shape} the question, as wide as its box, clear of the close button, nothing cut off`, [...await a.run(copyQuestionMisfits(shape)), ...await a.run(CUT_OFF)], []);
@@ -3026,10 +3026,11 @@ async function agentCopiesUnderTheList(a, practice) {
   await a.click('#header-refresh');
   await a.click(`#${rowPart('add', 'agents', 'changelog')}`);
   same('an agent’s rows quote one stretch of a long line, each copy’s own words tinted, with when it was edited under its name (all are 3 lines, so no size)', await copyQuestionWords(a), [
-    { quote: '“…change what someone sees. One line each.”', tinted: [], does: 'Replaces Copilot CLI’s copy and Codex’s copy.', under: 'edited 9 days ago' },
-    { quote: '“…change what someone sees. One line each. Say who asked.”', tinted: ['Say who asked.'], does: 'Replaces Claude Code’s copy and Codex’s copy.', under: 'edited 5 days ago' },
-    { quote: '“…change what someone sees. One line each. Link the pull request.”', tinted: ['Link the pull request.'], does: 'Replaces Claude Code’s copy and Copilot CLI’s copy.', under: 'edited 2 days ago · Newest' },
+    { quote: '“…change what someone sees. One line each.”', tinted: [], does: '', under: 'edited 9 days ago' },
+    { quote: '“…change what someone sees. One line each. Say who asked.”', tinted: ['Say who asked.'], does: '', under: 'edited 5 days ago' },
+    { quote: '“…change what someone sees. One line each. Link the pull request.”', tinted: ['Link the pull request.'], does: '', under: 'edited 2 days ago · Newest' },
   ]);
+  same('what any choice does is said once, above the rows: every tool has a copy, so none is added to', await a.text('.details-differs .compare-note'), 'Applies at once and keeps any replaced copies as versions.');
   same('an agent’s copy question has no parallel Read every copy link and gives each card its own file mark',
     [await a.exists(`#${rowPart('diff', 'agents', 'changelog')}`), await a.all('.details-differs .compare-choice > .row-file-btn', 'e.id')],
     [false, [rowPart('file', 'agents', 'changelog', 'card-claude-cli'), rowPart('file', 'agents', 'changelog', 'card-copilot-cli'), rowPart('file', 'agents', 'changelog', 'card-codex-cli')]]);
@@ -3072,8 +3073,8 @@ async function blockedCopyKeepsItsRow(a, practice) {
     [[rowPart('use', 'skills', 'loose', 'claude-cli'), true, false], [rowPart('use', 'skills', 'loose', 'copilot-cli'), false, true], [rowPart('use', 'skills', 'loose', 'codex-cli'), false, true]]);
   same('its row says why it can’t be used, once; a first line too long for its row is cut after a word and says so', await copyQuestionWords(a, false), [
     { quote: '', tinted: [], does: 'Can’t be used: Copilot CLI will not load a skill with no YAML frontmatter.' },
-    { quote: '“Copilot CLI’s loose notes.”', tinted: [], does: 'Replaces Claude Code’s copy and Codex’s copy.' },
-    { quote: '“Codex’s loose notes run on well past what a row has room to quote: every open question, each decision and who made it, and what is still to…”', tinted: [], does: 'Replaces Claude Code’s copy and Copilot CLI’s copy.' },
+    { quote: '“Copilot CLI’s loose notes.”', tinted: [], does: '' },
+    { quote: '“Codex’s loose notes run on well past what a row has room to quote: every open question, each decision and who made it, and what is still to…”', tinted: [], does: '' },
   ]);
   for (const [width, height, shape] of [[...SMALLEST, 'under'], [1728, 1117, 'beside']]) {
     await sizeTo(a, width, height);
@@ -3234,9 +3235,11 @@ async function practiceFlow() {
   check('Add on a differing row opens the choice instead of taking it in', await a.exists(`#${rowPart('use', 'skills', 'review', 'copilot-cli')}`) && !(await switchOn(a, 'skills', 'review')) && readFileSync(join(practice, '.claude/skills/review/SKILL.md'), 'utf8') === reviewClaude);
   await a.shot('practice-compare');
   await fitsAtMinimum(a, 'a copy choice open');
+  same('the question says once what any choice does: it adds the skill to Codex, which has no copy, and keeps the replaced copy as a version',
+    await a.text('.details-differs .compare-note'), 'Applies at once: adds it to Codex, and keeps any replaced copies as versions.');
   await copyQuestionFits(a, 'skills', 'review', [
-    { quote: '“Read the supplied changes. Explain what changed, what to check, and what is still unknown.”', tinted: [], does: 'Replaces Copilot CLI’s copy; adds it to Codex.' },
-    { quote: '“Read the pull request. List defects first, then missing tests. Ignore style unless it hides a bug.”', tinted: [], does: 'Replaces Claude Code’s copy; adds it to Codex.' },
+    { quote: '“Read the supplied changes. Explain what changed, what to check, and what is still unknown.”', tinted: [], does: '' },
+    { quote: '“Read the pull request. List defects first, then missing tests. Ignore style unless it hides a bug.”', tinted: [], does: '' },
   ]);
   same('a row with its copy question open and the question are one block, its bar the warning colour, the row too under the pointer and with the focus in it', await openedRowLook(a, 'skills', 'review'),
     ['pointer on the row', 'picked, warning 3px 0px 0px 0px inset', 'picked, warning 3px 0px 0px 0px inset', 'keyboard focus in the row', 'picked, warning 3px 0px 0px 0px inset']);
@@ -8034,7 +8037,8 @@ async function antigravityFlow() {
   await a.click('#nav-overview');
   same('the Overview lists Antigravity, last of the six, with its one skill', [await a.all('.tools-table tr[data-tool]', 'e.dataset.tool'), (await a.all('.tools-table tr[data-tool="antigravity-cli"] td', 'e.textContent.trim()'))[1]],
     [['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], '1']);
-  check('the Overview’s key says what its dash means', (await a.text('#overview-tools-key') ?? '').startsWith('—: that kind isn’t handled for that tool'), await a.text('#overview-tools-key'));
+  same('the Overview’s dash for Antigravity’s agents says why on its (?), and no key stands under the table',
+    [await a.text('#overview-antigravity-cli-agents-reason-card'), await a.exists('#overview-tools-key')], ['Central Knot doesn’t handle agents for Antigravity.', false]);
   await pictures('antigravity-overview');
   await a.click('#nav-harnesses');
   const card = await a.text('.harness-card:has(#harness-antigravity-cli)');
@@ -8726,8 +8730,10 @@ async function dockedListFlow() {
   const a = await launch(join(scratch, 'docked-data'), flag('--electron') ? ['--as-released'] : [], home, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
   await a.click('#nav-overview');
   await a.click('#setup-yes');
-  for (let tries = 0; tries < 100 && !(await a.exists('#setup-choosing')); tries++) await wait(100);
-  if (!(await a.exists('#setup-choosing'))) throw new Error('Yes did not finish: the Overview has no line into the copies that differ.');
+  for (let tries = 0; tries < 100 && !(await a.exists('#walkthrough')); tries++) await wait(100);
+  if (!(await a.exists('#walkthrough'))) throw new Error('Yes did not finish: the Overview has not opened the walkthrough of the copies that differ.');
+  // Left, so its band (the window's) doesn't stand over the docked list.
+  await a.click('#walk-leave');
   const sidebarOpen = async open => { if (await a.run(`document.body.classList.contains('rail')`) === open) await a.click('#sidebar-toggle'); };
   // The docked list's content width, its toolbar's lines (its parts' middles a line apart), how many of the names it shows and
   // which of them are cut, and how many of the kind switch's words show whole.
@@ -10473,9 +10479,9 @@ async function firstSetupFlow() {
   const record = () => JSON.parse(readNow(join(home, '.central-knot/sync.json')) || '{}');
   const a = await launch(data, [], real);
   await a.click('#nav-overview');
-  same('a home never asked: the question is one line, saying it adds 2 of the 4 items the cards count (2 wait for a choice), with You can undo this. beside its buttons; its (?) says where they go and what the Undo covers; no lead above it',
-    [await a.text('#setup-question-title'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
-    ['Add 2 of the 4 items found in your tools to every tool that can take them, and new ones as they turn up?', 'You can undo this.',
+  same('a home never asked: the question is one line, saying it adds 2 of the 4 items the cards count, the 2 others differing as the quiet line under it says, with You can undo this. beside its buttons; its (?) says where they go and what the Undo covers; no lead above it',
+    [await a.text('#setup-question-title'), await a.text('#setup-breakdown'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
+    ['Add 2 of the 4 items found in your tools to every tool that can take them, and new ones as they turn up?', '2 differing', 'You can undo this.',
       'Each item goes to the tools that lack it and can take it. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
   same('under it, one line says the found items whose copies differ stay as they are until a copy is chosen, with Choose copies',
     await a.text('#setup-choosing'), '2 found items have copies that differ and stay as they are until you choose. Choose copies');
@@ -10507,22 +10513,22 @@ async function firstSetupFlow() {
   await shotAt(a, '01-card-860-light', SMALLEST, 'light');
   await shotAt(a, '02-card-1316-dark', [1316, 819], 'dark');
   await a.click('#setup-yes');
-  for (let tries = 0; tries < 40 && !(await a.exists('#setup-choosing')); tries++) await wait(100);
-  same('Yes stores the rule on, adds what it may (notes is in Codex now) and stays on the Overview: its band says what it added, with the switch-on’s own Undo, and the line under it leads into the 2 that wait',
-    [record().syncEverything, readNow(join(codex, 'notes/SKILL.md')), await a.text('.page-title'), await a.exists('#walkthrough'), await a.text('[data-outcome] .band-text'), await a.all('[data-outcome] .band-actions button'), await a.text('#setup-choosing')],
-    [true, text('notes', 'Take notes.'), 'Overview', false, 'Synchronize everything is on: it added 2 items.', ['Undo'], '2 found items have copies that differ and wait for your choice. Choose copies']);
+  for (let tries = 0; tries < 40 && !(await a.exists('#walkthrough')); tries++) await wait(100);
+  same('Yes stores the rule on, adds what it may (notes is in Codex now) and stays on the Overview: its band says what it added, with the switch-on’s own Undo, and under it the walkthrough opens in the line’s place at review, 1 of 2, the focus on its latest copy (Codex’s)',
+    [record().syncEverything, readNow(join(codex, 'notes/SKILL.md')), await a.text('.page-title'), await a.text('[data-outcome] .band-text'), await a.all('[data-outcome] .band-actions button'), await a.exists('#setup-choosing'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
+    [true, text('notes', 'Take notes.'), 'Overview', 'Synchronize everything is on: it added 2 items.', ['Undo'], false, ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
   same('its Undo’s hover says what it does, with no count a later pass would make untrue', await a.run(`document.querySelector('#outcome-undo').title`), 'Switches Synchronize everything off. It takes back the items it added, but for any changed since.');
   await fitsAtMinimum(a, 'the Overview after Yes');
   await shotAt(a, '03-after-yes-860-light', SMALLEST, 'light');
-  await a.click('#setup-choose');
-  for (let tries = 0; tries < 40 && !(await a.exists('#walkthrough')); tries++) await wait(100);
-  same('its Choose copies opens the walkthrough on the Overview at 1 of 2, review, its latest copy (Codex’s) the main button',
+  same('the walkthrough is on the Overview at 1 of 2, review, its latest copy (Codex’s) the main button',
     [await a.text('.page-title'), await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')} .version-cta-main`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')}`), await a.exists(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')} .version-cta-main`)],
     ['Overview', ' · 1 of 2', true, true, false]);
   same('review’s folders tie, so each copy says when its files were edited, only Codex’s, edited 2 h ago, is marked Newer, and Use the latest for the rest can be used',
     [await a.text(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')} .version-meta`), await a.text(`#${rowPart('walk-use', 'skills', 'review', 'claude-cli')} .version-meta`), await a.all('#walkthrough .version-latest'), await a.run(`document.querySelector('#walk-use-latest').disabled`)],
     ['edited 2 h ago · Newer', 'edited 2 days ago', ['edited 2 h ago · Newer'], false]);
   same('beside Skip, the walkthrough says it changes no copy', await a.text('#walk-note'), 'Skip changes no copy.');
+  same('the question says once what any choice does (both tools have a copy: none to add it to), and no choice says it again',
+    [await a.text('#walkthrough .compare-note'), await a.all('#walkthrough .version-effect')], ['Applies at once and keeps any replaced copies as versions.', []]);
   await fitsAtMinimum(a, 'the walkthrough at its first item');
   await a.shot('setup-walkthrough');
   await shotAt(a, '07-choose-inline-860-light', SMALLEST, 'light');
@@ -10546,8 +10552,8 @@ async function firstSetupFlow() {
   await a.click(`#${rowPart('walk-use', 'skills', 'review', 'codex-cli')}`);
   same('a choice is the row’s own click: review is taken in with Codex’s copy, and the walkthrough goes on to docs, still on the Overview, the focus on its first copy',
     [readNow(join(claude, 'review/SKILL.md')), await a.text('.page-title'), await a.run('document.activeElement?.id')], [text('review', 'Review hard.'), 'Overview', rowPart('walk-use', 'mcp', 'docs', 'claude-cli')]);
-  same('at docs, 2 of 2: its entries have no dates to go by, nothing is preselected, and Use the latest for the rest can’t be used',
-    [await a.text('#walkthrough .walk-place'), await a.text('#walk-note'), await a.exists('#walkthrough .version-cta-main'), await a.run(`document.querySelector('#walk-use-latest').disabled`)], [' · 2 of 2', 'No dates to go by: choose one, or skip it. Skip changes no copy.', false, true]);
+  same('at docs, 2 of 2: its entries have no dates to go by, nothing is preselected, and Use the latest for the rest isn’t offered for the last one left',
+    [await a.text('#walkthrough .walk-place'), await a.text('#walk-note'), await a.exists('#walkthrough .version-cta-main'), await a.exists('#walk-use-latest'), await a.exists('#walk-skip')], [' · 2 of 2', 'No dates to go by: choose one, or skip it. Skip changes no copy.', false, false, true]);
   await fitsAtMinimum(a, 'the walkthrough at an item with no dates');
   await a.click(`#${rowPart('file', 'mcp', 'docs', 'walk-codex-cli')}`);
   for (let tries = 0; tries < 40 && !(await a.text('#walkthrough .file-open-box pre.content') ?? '').includes('docs.example.test/mcp/v2'); tries++) await wait(100);
@@ -10837,8 +10843,7 @@ async function firstSetupFlow() {
   try {
     for (let tries = 0; tries < 40 && !(await p.exists('#setup-yes')); tries++) await wait(100);
     await p.click('#setup-yes');
-    for (let tries = 0; tries < 40 && !(await p.exists('#setup-choose')); tries++) await wait(100);
-    await p.click('#setup-choose');
+    for (let tries = 0; tries < 40 && !(await p.exists('#walkthrough')); tries++) await wait(100);
     // The walk is the window's: on the Library, where the rows' cells are, the same band stands.
     await p.click('#nav-library');
     for (let tries = 0; tries < 40 && !(await p.exists('#walk-use-latest')); tries++) await wait(100);
@@ -18666,9 +18671,7 @@ async function libraryFlow() {
   await find(b, 'gently');
   await b.click('#nav-overview');
   await b.click('#setup-yes');
-  check('Yes stays on the Overview, whose Choose copies leads in', await until(() => b.exists('#setup-choose')));
-  await b.click('#setup-choose');
-  check('Choose copies opens the walkthrough', await until(() => b.exists('#walkthrough')));
+  check('Yes stays on the Overview and opens the walkthrough there', await until(() => b.exists('#walkthrough')));
   same('the walkthrough asks on the Overview, of the skill review', [await b.text('.page-title'), await b.text('#walkthrough .walk-place'), await b.text('#walkthrough .compare-title')],
     ['Overview', ' · 1 of 2', 'Which copy of the skill review should both tools use?']);
   // The walk is the window's: the sidebar's Library shows the same band over the list as Find left it, and opens no row by itself.
@@ -20900,8 +20903,10 @@ async function selectFlow() {
   const a = await launch(join(scratch, 'select-data'), flag('--electron') ? ['--as-released'] : [], home, { CK_TEST_HOME_ONLY: 'claude,copilot,codex' });
   await a.click('#nav-overview');
   await a.click('#setup-yes');
-  for (let tries = 0; tries < 100 && !(await a.exists('#setup-choosing')); tries++) await wait(100);
-  if (!(await a.exists('#setup-choosing'))) throw new Error('Yes did not finish: the Overview has no line into the copies that differ.');
+  for (let tries = 0; tries < 100 && !(await a.exists('#walkthrough')); tries++) await wait(100);
+  if (!(await a.exists('#walkthrough'))) throw new Error('Yes did not finish: the Overview has not opened the walkthrough of the copies that differ.');
+  // Left, so its band (the window's) doesn't stand over the Library's list.
+  await a.click('#walk-leave');
   // The agents' record damaged: its kind stops writes, and scout can't be deleted.
   writeFileSync(join(home, '.central-knot/agents.json'), '{');
   await a.click('#header-refresh');
@@ -21937,11 +21942,13 @@ esac
       await a.run(`[...document.querySelectorAll('.plugin-outcome-row')].map(row => [row.querySelector('.plugin-outcome-tools strong').textContent, [...row.querySelectorAll('.plugin-outcome-item')].map(item => item.textContent)])`)],
     [false, 'In each tool · limits in Copilot CLI and Codex', [['Copilot CLI', ['Hooks may not run: not confirmed in Copilot CLI']], ['Codex', ['Hooks may not run: not confirmed in Codex']], ['Claude Code', ['Hooks run; a hook that fails does not stop the install']]]]);
   if (shots) { await a.click('#plugin-outcomes-toggle'); await pictures('stop-hooks-each-tool', '.plugin-outcome-list', atTwo, true); }
-  // The Overview's "—" for Pi's and OpenCode's plugins says what their plugin pages do there: their items go in, not the plugin.
+  // The Overview's "—" for Pi's and OpenCode's plugins says on its (?) what their plugin pages do there: their items go in, not the plugin.
   await a.click('#nav-overview');
-  for (let tries = 0; tries < 100 && !(await a.exists('#overview-tools-key')); tries++) await wait(100);
-  check('the Overview’s key says Pi and OpenCode take a plugin’s items, not the plugin', /that tool takes a plugin’s items, not the plugin\./.test(await a.text('#overview-tools-key') ?? ''), await a.text('#overview-tools-key'));
-  await pictures('overview-tools-key', '#overview-tools-key', atTwo, true);
+  for (let tries = 0; tries < 100 && !(await a.exists('#overview-pi-cli-plugins-reason')); tries++) await wait(100);
+  same('the Overview’s dash for Pi’s and OpenCode’s plugins says on its (?) that they take a plugin’s items, not the plugin, with no key under the table',
+    [await a.text('#overview-pi-cli-plugins-reason-card'), await a.text('#overview-opencode-cli-plugins-reason-card'), await a.exists('#overview-tools-key')],
+    ['Pi takes a plugin’s items, not the plugin', 'OpenCode takes a plugin’s items, not the plugin', false]);
+  await pictures('overview-tools-dash', '.tools-table', atTwo, true);
   if (shots) { await a.click('#nav-harnesses'); await pictures('harness-pi-card', '.harness-card:has(#harness-pi-cli)', atTwo); await a.click('#harness-pi-cli'); await a.click('#harness-tab-plugins'); await pictures('harness-pi-plugins', '#harness-body', atTwo); }
   // A marketplace only Codex reads: the reason Claude Code and Copilot CLI share is said once over its plugins.
   const codexOnly = join(scratch, 'market-codex-only');

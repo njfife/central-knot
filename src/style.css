@@ -350,7 +350,7 @@ ul { list-style: none; }
 .header-notice > .sync-notice { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
 .header-notice .notice-text { max-width: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .sync-notice .notice-text:has(.row-file-btn) { line-height: 19px; }
-.sync-notice .row-file-btn { width: 18px; height: 18px; margin: 0 1px 0 4px; vertical-align: -4px; }
+.sync-notice .row-file-btn { width: 18px; height: 18px; margin: 0 0 0 4px; vertical-align: -4px; }
 /* An item's file under its notice, set in from the notice's mark as See change is (.change-panel). */
 .sync-notice > .details-file-only { flex: 1 0 calc(100% - 22px); min-width: 0; max-width: calc(100% - 22px); margin: 6px 0 2px 22px; }
 .notice-source { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-weight: 500; }
@@ -595,7 +595,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* A single item's file mark after its bold name in a result band (matrix.ts outcomeBand): kept with its name and punctuation, no taller than the band's buttons. */
 .band-name-mark { white-space: nowrap; }
 .band-name-mark > .item-name { white-space: normal; overflow-wrap: anywhere; }
-.band-done .row-file-btn { width: 20px; height: 20px; margin: 0 1px 0 4px; vertical-align: -5px; }
+.band-done .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 4px; vertical-align: -5px; }
 .band-actions { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .band-actions:empty { display: none; }
 /* A result with two buttons in a narrow window: the buttons take their own line under the words, which keep the width. */
@@ -1032,6 +1032,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* Balanced, so a question that wraps never leaves its (?) alone on the last line. */
 .setup-title { max-width: var(--measure); font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
 .setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
+/* What of the found items Yes doesn't add, under the question: a quiet line, close under the title it explains. */
+.setup-breakdown { margin-top: -6px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
@@ -1237,6 +1239,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-table thead th.num { white-space: normal; }
 .tools-table td.num { color: var(--ink); font-weight: 600; }
 .tools-table td.num.tone-faint { color: var(--ink-soft); font-weight: 400; }
+/* A "—" with its (?) (overview.ts countCell): inside the narrowest count column (64px, 40px inside its padding), the mark's
+   box taking no more height than the figure's line, so a row with one is as tall as one without. */
+.tools-table .tools-dash { gap: 3px; width: auto; height: 20px; margin: -2px -3px -2px 0; padding: 0 3px 0 4px; font: inherit; }
 .tools-table .tools-sessions { width: 190px; padding-left: 20px; white-space: nowrap; }
 @container content (width >= 1200px) { .tools-table .num { width: 11%; } .tools-table .tools-sessions { width: 21%; } }
 .tools-count { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -1417,7 +1422,7 @@ span.ins-confirm { margin-top: 0; }
 .manage-question-named { cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); text-underline-offset: 2px; }
 .manage-question-named:hover { color: var(--accent-ink); text-decoration-color: var(--accent-ink); }
 .manage-question-named:hover .row-file-btn:not([aria-pressed="true"]) { background: color-mix(in oklab, var(--accent) 18%, var(--surface)); border-color: var(--accent); }
-.manage-question .row-file-btn { width: 20px; height: 20px; margin: 0 1px 0 4px; vertical-align: -2px; text-decoration: none; }
+.manage-question .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 4px; vertical-align: -2px; text-decoration: none; }
 .manage-question-changed { display: block; }
 /* The buttons keep to the box: one that doesn't fit beside the other goes whole to the next line. */
 .manage-question-actions { flex: 0 1 auto; min-width: 0; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
@@ -2025,7 +2030,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-added > .setting-message:has(.row-file-btn) > .icon { margin-top: 5px; }
 .setting-added > .setting-message.file-anchored { color: var(--ink); }
 .setting-added-name { white-space: nowrap; }
-.setting-added .row-file-btn, .setting-fold-row .row-file-btn { width: 20px; height: 20px; margin: 0 1px 0 4px; vertical-align: -5px; }
+.setting-added .row-file-btn, .setting-fold-row .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 4px; vertical-align: -5px; }
 /* Marked lines use line-height 24px (20px marks) while a following (i) notice uses 16px, so keep the same gap as between lines. */
 .setting-added:has(> .setting-message:last-child .row-file-btn) + .setting-message { margin-top: -4px; }
 .setting-added > .details-file-only { min-width: 0; margin: -6px 0 8px; }
