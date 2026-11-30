@@ -21,7 +21,7 @@ import { pin } from './itemrow.ts';
 import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, connectedCard, grouped, IN_SESSION, isLocalRow, LOCAL_CARD, offersSignin, ownTime,
   rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
-import { pluginTag } from './matrix.ts';
+import { outcomeBand, pluginTag } from './matrix.ts';
 import { timeOrDay } from './model.ts';
 import { copyButton, noToolsState, notRead } from './pages.ts';
 import { toolNames } from './words.ts';
@@ -270,10 +270,10 @@ const localFold = (count: number, columns: number, card: HTMLElement | null) => 
       controls: 'signin-local-rows', onToggle: open => { rowsShownNow().localOpen = open; rerender(); } }), card))));
 
 export function mcpSigninPage() {
-  const home = state.home;
+  const home = state.home, band = outcomeBand(), bands = band ? h('div.bands', {}, band) : null;
   if (!home || !home.sync.managed.length) {
     placePanel(signinFiles, []);
-    return home ? h('div.page', {}, noToolsState('mcpsignin')) : notRead();
+    return home ? h('div.page', {}, bands, noToolsState('mcpsignin')) : notRead();
   }
   const rawRows = signinRows(home), platform = pagePlatform(navigator.userAgent);
   // The columns and the count are of every row, whichever the page shows.
@@ -283,7 +283,7 @@ export function mcpSigninPage() {
   // A file panel opens only under a row drawn: a row folded away or filtered out lets its open entry go (filepanel.ts placePanel).
   const marks = visible.map(row => itemFile(signinFiles, 'mcp', row.id));
   const file = placePanel(signinFiles, marks);
-  if (!rows.length) return h('div.page', {}, emptyState('plug', 'No MCP servers in your tools.', undefined));
+  if (!rows.length) return h('div.page', {}, bands, emptyState('plug', 'No MCP servers in your tools.', undefined));
   const mark = marksOnce(checked), localCard = groups.local ? mark('local') : null;
   const openCode = home.snapshots.find(snapshot => snapshot.harness === 'opencode-cli')?.probe.version, line = checkLine(rows, runs, openCode);
   const all = state.mcpSignin.all, needed = signinsNeeded(rows, state.mcpSignin, runs, checked);
@@ -297,7 +297,7 @@ export function mcpSigninPage() {
       panel ? h('tr.signin-file', {}, h('td', { colspan: tools.length + 1 }, panel)) : null,
     ];
   });
-  return h('div.page', {}, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
+  return h('div.page', {}, bands, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
     // The count shows whenever a cell needs a sign-in, as the sidebar's does, though no column can be checked now (a sign-in under way in a column that just lost its Check).
     checked.length || now.neededOnly || needed ? h('div.signin-top', {},
       checked.length ? h('span.signin-check-all', {},

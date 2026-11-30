@@ -3396,17 +3396,19 @@ async function practiceFlow() {
   await newProfile(a, 'Focus');
   await a.click('#pf-skill\\:review');
   await a.click('#pf-skill\\:standup');
-  same('Changes N counts the 3 changing rows (2 on, 1 off) beside Find, with no redundant header (?)',
-    [await a.text('.profile-header p'), await a.exists('#profile-preview-info'), await stateShown('release-notes'), await stateShown('standup'), await stateShown('notes'), await a.text('#profile-changes')],
-    ['Switching turns 2 on, 1 off', false, '', 'Turns on', 'Turns off', 'Changes 3']);
+  same('Changes N and All M sit beside the header summary (not Find) and count the 3 changing rows (2 on, 1 off) out of 4, with no redundant header (?)',
+    [await a.text('.profile-header p'), await a.exists('#profile-preview-info'), await a.exists('.profile-subtitle #profile-changes'), await a.exists('.profile-subtitle #profile-all-items'),
+      await stateShown('release-notes'), await stateShown('standup'), await stateShown('notes'), await a.text('#profile-changes'), await a.text('#profile-all-items')],
+    ['Switching turns 2 on, 1 off', false, true, true, '', 'Turns on', 'Turns off', 'Changes 3', 'All 4']);
   if (await a.exists('#profile-changes')) {
     await a.click('#profile-changes');
     same('pressing Changes shows only the changing rows under Turns on then Turns off without repeating headings or Switching head over blank cells, with kind titles',
       [await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`),
+        await a.run(`document.querySelector('#profile-all-items')?.getAttribute('aria-pressed')`),
         await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item]', 'e.dataset.item'),
         await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('.pf-head .pf-state'),
         await a.all('.pf-row[data-item] .kind-mark', 'e.title')],
-      ['true', ['Turns on', 'Turns off'], ['skill:standup', 'skill:review', 'skill:notes'], ['', '', ''], '', ['skill', 'skill', 'skill']]);
+      ['true', 'false', ['Turns on', 'Turns off'], ['skill:standup', 'skill:review', 'skill:notes'], ['', '', ''], '', ['skill', 'skill', 'skill']]);
     await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'stand'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
     same('Find works inside Changes', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:standup']);
     await a.click('#profile-find-clear'); await a.settle();
@@ -3414,16 +3416,26 @@ async function practiceFlow() {
     same('ticking a row while Changes is open moves no row and keeps chip and headings counting the pinned rows',
       [await a.all('.pf-row[data-item]', 'e.dataset.item'), await stateShown('notes'), await a.text('#profile-changes'), await a.all('.pf-section-count', 'e.textContent')],
       [['skill:standup', 'skill:review', 'skill:notes'], '', 'Changes 3', ['2', '1']]);
+    // Clicking already-selected Changes is idempotent; clicking All M returns to live count and shows every row under its kind.
     await a.click('#profile-changes');
-    same('closing Changes returns to live count and shows every row under its kind',
-      [await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`), await a.text('#profile-changes'), (await a.all('.pf-row[data-item]', 'e.dataset.item')).length], ['false', 'Changes 2', 4]);
+    same('re-clicking already-active Changes keeps the pinned view', [await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`), await a.text('#profile-changes')], ['true', 'Changes 3']);
+    await a.click('#profile-all-items');
+    same('clicking All returns to live count and shows every row under its kind',
+      [await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`), await a.run(`document.querySelector('#profile-all-items')?.getAttribute('aria-pressed')`),
+        await a.text('#profile-changes'), await a.text('#profile-all-items'), (await a.all('.pf-row[data-item]', 'e.dataset.item')).length], ['false', 'true', 'Changes 2', 'All 4', 4]);
     await a.click('#pf-skill\\:notes');
     await a.click('#profile-changes');
     await a.click('#profile-switch');
     same('switching clears Changes', await a.exists('#profile-changes'), false);
     await a.click('#outcome-undo');
+    // Re-clicking already-selected Focus leaves All alone; opening Incident then Focus defaults not-in-use Focus straight to Changes.
     await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Focus')).click()`); await a.settle();
-    await a.click('#profile-changes');
+    same('re-clicking already-selected Focus keeps All', await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`), 'false');
+    await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Incident')).click()`); await a.settle();
+    await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Focus')).click()`); await a.settle();
+    same('opening not-in-use Focus defaults straight to Changes with All M beside it',
+      [await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`), await a.text('#profile-changes'), await a.text('#profile-all-items')],
+      ['true', 'Changes 3', 'All 4']);
   } else check('Changes N button exists while previewing', false);
   const pfMark = id => `.pf-row[data-item="${id}"] .pf-title .row-file-btn`;
   const pfFile = () => a.run(`(() => { const box = document.querySelector('.file-open-box'), row = box?.closest('.pf-row'); return { item: row?.dataset.item ?? null, anchored: !!row?.classList.contains('file-anchored'), text: box?.querySelector('pre.content')?.textContent ?? '', boxes: document.querySelectorAll('.file-open-box').length }; })()`);
@@ -3885,10 +3897,29 @@ async function practiceFlow() {
     [['Incident · changed'], ['Switch back to Incident', 'See changes…', 'Edit profiles…'], 'Switching turns 1 item off', false]);
   const keyIds = [await a.run('document.activeElement?.id')];
   for (const key of ['ArrowDown', 'End', 'Home', 'ArrowUp']) { await a.press(key); keyIds.push(await a.run('document.activeElement?.id')); }
+  // ArrowRight expands the focused Switch back row in place; ArrowDown/ArrowUp from inside .pf-menu-changes stay anchored to Switch back; ArrowLeft collapses cleanly.
+  await a.press('Home');
+  await a.press('ArrowRight');
+  const expandedMenu = [
+    await a.all('.pf-menu-changes-head', 'e.textContent'),
+    await a.all('.pf-menu-change-item', 'e.textContent'),
+    await a.all('.pf-menu-changes-actions button', 'e.textContent'),
+  ];
+  await a.run(`document.querySelector('.pf-menu-changes-actions button')?.focus()`);
+  await a.press('ArrowDown');
+  const afterPanelDown = await a.run('document.activeElement?.id');
+  await a.run(`document.querySelector('.pf-menu-changes-actions button')?.focus()`);
+  await a.press('ArrowUp');
+  const afterPanelUp = await a.run('document.activeElement?.id');
+  await a.run(`document.querySelector('.pf-menu-changes-actions button')?.focus()`);
+  await a.press('ArrowLeft');
+  const afterCollapse = [await a.exists('.pf-menu-changes'), await a.run('document.activeElement?.id')];
   await a.press('Escape');
-  same('menu keys start on Switch back, step over the heading on Home and ArrowUp, and Escape returns focus to the status bar',
-    [keyIds, await a.exists('.pf-menu'), await a.run('document.activeElement?.id')],
-    [['status-profile-switch-back', 'status-profile-see-changes', 'status-profile-edit', 'status-profile-switch-back', 'status-profile-edit'], false, 'status-profile']);
+  same('menu keys start on Switch back, step over the heading on Home and ArrowUp, expand/collapse via ArrowRight/ArrowLeft with item names & actions, and Escape returns focus to the status bar',
+    [keyIds, expandedMenu, afterPanelDown, afterPanelUp, afterCollapse, await a.exists('.pf-menu'), await a.run('document.activeElement?.id')],
+    [['status-profile-switch-back', 'status-profile-see-changes', 'status-profile-edit', 'status-profile-switch-back', 'status-profile-edit'],
+      [['Turns off 1'], ['standup'], ['Switch back', 'Open in Profiles…']],
+      'status-profile-see-changes', 'status-profile-edit', [false, 'status-profile-switch-back'], false, 'status-profile']);
   await shotOpen('pc2-menu-860-light', SMALLEST, 'light', () => a.click('#status-profile'));
   if (shots) await a.press('Escape');
   await shotOpen('pc2-menu-1316-dark', [1316, 819], 'dark', () => a.click('#status-profile'));
@@ -4022,7 +4053,7 @@ async function practiceFlow() {
   await a.click('#profile-changes');
   same('Changes puts notes under Changes tools, saying where', [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
     [['Turns off', 'Changes tools'], ['', '', '', 'Out of Copilot CLI'], 'Changes 4']);
-  await a.click('#profile-changes');
+  await a.click('#profile-all-items');
   await a.click('#profile-switch');
   same('the switch takes notes out of Copilot CLI alone, and the three others out of every tool', [folders('notes'), folders('standup')], [[toolsBefore.notes[0], null, toolsBefore.notes[2]], gone]);
   check('the result names the tool it left', /^Switched to Incident: 3 items turned off\. 1 item now out of Copilot CLI\./.test(await a.text('.band-done') ?? ''), await a.text('.bands'));
@@ -24665,19 +24696,34 @@ async function profilePluginsFlow() {
     await a.run(`window.centralKnot.setAppearance('system')`); await fullSize(a);
   };
   await heldShot('held-button-860-light', SMALLEST); await heldShot('held-button-1316-dark', [1316, 819], 'dark');
-  // Chosen from the status bar's menu, it is refused in the same words.
-  await a.click('#status-profile');
-  await a.run(`[...document.querySelectorAll('.pf-menu-item')].find(item => item.textContent.includes('Work')).click()`);
-  await done();
-  same('chosen from the status bar, Work is refused, and the status bar says why', await a.run(`document.querySelector('#announcement').dataset.text`), `${cause}. Nothing was switched.`);
-  // Pressed: one plugin step, in Codex alone (a native run there, none elsewhere); its result and Undo in this page's band, the header
-  // worked out from the same read; its Undo puts Codex and the plugins record back, and the press with it once the view is read again.
+  // Status-bar menu recovery (`way-past`): on Overview and on Plugins, Work · changed offers Turn on issue-tracker in Codex right inside the menu,
+  // shows the result with visible Undo on the current page, recomputes the menu to Switch back while triage's rule still differs, and Undo restores Codex byte for byte.
   const runsDir = join(data, 'plugins/native'), runs = () => (existsSync(runsDir) ? readdirSync(runsDir) : []);
   const newRuns = before => runs().filter(run => !before.includes(run)).map(run => run.split('-').slice(-3, -1).join('-'));
   const recordPath = join(home, '.central-knot/plugins.json'), held = () => ({ ...files(), record: JSON.parse(readNow(recordPath)).plugins.find(each => each.plugin === 'issue-tracker') });
   const heldFiles = held(), bandSaid = async () => (await a.text('.profiles-page .band-done .band-text'))?.split('.')[0];
+  for (const [nav, label, undoSel] of [['#nav-overview', 'Overview', '.band-done #outcome-undo'], ['#nav-plugins', 'Plugins', '#header .band-done #outcome-undo']]) {
+    await a.click(nav);
+    await a.click('#status-profile');
+    await waitEnabled('[id^="status-profile-turn-on-"]');
+    same(`status-bar menu on ${label} shows Work · changed heading and Turn on issue-tracker in Codex`,
+      [await a.all('.pf-menu-head', 'e.textContent'), await a.text('[id^="status-profile-turn-on-"] .pf-menu-name')],
+      [['Work · changed'], press]);
+    await a.click('[id^="status-profile-turn-on-"]'); await done();
+    same(`menu recovery on ${label} turns issue-tracker on in Codex with visible Undo on ${label}`,
+      [held(), await a.exists(undoSel), (await a.text('.band-done .band-text'))?.startsWith('Turned on issue-tracker in Codex')],
+      [{ ...heldFiles, codex: ruleOff }, true, true]);
+    await a.click('#status-profile');
+    same(`after menu recovery on ${label}, menu recomputes to Switch back to Work`,
+      [await a.exists('#status-profile-switch-back'), await a.exists('[id^="status-profile-turn-on-"]')], [true, false]);
+    await a.press('Escape');
+    await a.click(undoSel); await done();
+    same(`visible Undo on ${label} puts Codex and the plugins record back byte for byte`, held(), heldFiles);
+  }
+  await a.click('#nav-profiles'); await openWork();
+  // Pressed on Profiles header: one plugin step, in Codex alone (a native run there, none elsewhere); its result and Undo in this page's band, the header
+  // worked out from the same read; its Undo puts Codex and the plugins record back, and the press with it once the view is read again.
   let ran = runs();
-  // Refusing Work still returned a fresh HomeView (new readId), so Profiles re-reads the plugins view before restoring the press.
   await waitEnabled('#profile-turn-on');
   await a.click('#profile-turn-on'); await done();
   same('pressed: one step, in Codex; its result and Undo in Profiles’ band; the header offers Switch', [held(), newRuns(ran), await bandSaid(), await a.exists('.profiles-page .band-done #outcome-undo'),
@@ -24741,6 +24787,7 @@ async function profilePluginsFlow() {
   await a.click('#header-refresh'); await done();
   // A row the profile leaves out (triage in Quiet) keeps the way to the plugin's page: the press is only where its copy holds the switch.
   await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Quiet')).click()`); await a.settle();
+  if (await a.exists('#profile-all-items')) await a.click('#profile-all-items');
   for (let tries = 0; tries < 50 && !(await a.exists(byId(`pf-plugin-${triageId}-codex-cli`))); tries++) await wait(100);
   await a.click(byId(`pf-plugin-${triageId}-codex-cli`));
   for (let tries = 0; tries < 50 && !(await a.exists('#plugin-back')); tries++) await wait(100);
@@ -24760,6 +24807,7 @@ async function profilePluginsFlow() {
   same('his own notes taken in', (await a.run(`window.centralKnot.applySkills([{ key: 'notes', on: true, except: [] }], false, ${JSON.stringify(home)}).then(result => result.stopped ?? 'ok')`)), 'ok');
   await a.click('#header-refresh');
   await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Work')).click()`); await a.settle();
+  if (await a.exists('#profile-all-items')) await a.click('#profile-all-items');
   for (const id of ['skill:notes', `plugin:skill:issue-tracker@ck-test-market/${long}`]) { await a.click(byId(`pf-${id}`)); await done(); }
   same('his own notes and the plugin’s skills are rows of Skills together, and Work, with them ticked, is in use', [await a.all('.pf-row[data-item^="skill:"], .pf-row[data-item^="plugin:skill:"]', 'e.dataset.item'), (await a.text('.profile-header p'))?.startsWith('In use · 4 on'), await a.exists('#profile-preview-info')],
     [['skill:notes', `plugin:skill:issue-tracker@ck-test-market/${long}`, triageId], true, false]);
@@ -24767,6 +24815,7 @@ async function profilePluginsFlow() {
   await picture('profile-plugin-in-use', 1316, 819);
   await picture('profile-plugin-long-name', ...SMALLEST);
   await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Quiet')).click()`); await a.settle();
+  if (await a.exists('#profile-all-items')) await a.click('#profile-all-items');
   await sizeTo(a, 1316, 819);
   // Lines an element's text takes on screen: the tops of its text's boxes.
   const lines = 'element => { const range = document.createRange(); range.selectNodeContents(element); return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size; }';
@@ -25076,6 +25125,7 @@ async function profilePluginsFlow() {
   await b.run(`window.centralKnot.saveProfile({ name: 'Quiet', items: ['skill:notes', ${JSON.stringify(triageId)}] }, ${JSON.stringify(oldHome)})`);
   await b.click('#header-refresh');
   await b.run(`[...document.querySelectorAll('.profile-row')].find(r => r.textContent.includes('Mine')).click()`); await b.settle();
+  await b.click('#profile-all-items');
   const sharedRowNote = 'Stays on in Copilot CLI · same name';
   const sharedRowCard = 'Copilot CLI runs the plugin’s “issues” instead of yours (same name). To use yours there, rename one of the two or turn the plugin off in Copilot CLI.';
   const sharedMarkId = `pf-same-${issuesId}-copilot-cli`;
@@ -25104,7 +25154,7 @@ async function profilePluginsFlow() {
     [await b.all('.pf-section strong', 'e.textContent'), await b.all('.pf-section-count', 'e.textContent'), await b.text('.pf-head .pf-state'),
       await b.all('.pf-row[data-item]', 'e.dataset.item'), await b.all('.pf-row[data-item] .pf-state', 'e.textContent')],
     [['Turns on'], ['1'], 'Switching', [issuesId], ['Turns on in Copilot CLI; turns off in Claude Code and Codex']]);
-  await b.click('#profile-changes');
+  await b.click('#profile-all-items');
   check('the header (?) card says the plugin’s issues is on in Copilot CLI, as the row says it turns on there: not that it stays on', /; 1 is on in Copilot CLI, through its plugin/.test(await b.text('#profile-preview-info-card') ?? ''), await b.text('#profile-preview-info-card'));
   if (shots) {
     await b.run(`window.centralKnot.setAppearance('light')`);
@@ -25175,7 +25225,7 @@ async function profilePluginsFlow() {
   same('example 5: Changes lists only the 1 listed row under Turns on',
     [await b.all('.pf-section strong', 'e.textContent'), await b.all('.pf-section-count', 'e.textContent'), await b.all('.pf-row[data-item]', 'e.dataset.item')],
     [['Turns on'], ['1'], ['mcp:issues']]);
-  await b.click('#profile-changes');
+  await b.click('#profile-all-items');
   if (shots) {
     await b.run(`window.centralKnot.setAppearance('light')`);
     await sizeTo(b, 1316, 819);
@@ -25494,7 +25544,7 @@ async function claudeWholeFlow() {
   same('Writing Changes view lists all 3 turning-on rows under Turns on 3',
     [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-section-count', 'e.textContent'), await a.all('.pf-row[data-item]', 'e.dataset.item')],
     [['Turns on'], ['3'], [id('brainstorm'), id('outline'), id('write')]]);
-  await a.click('#profile-changes');
+  await a.click('#profile-all-items');
   same('a brought row’s box says what a switch does to it in Claude Code, off elsewhere, and its live state now', await a.run(`document.querySelector('${row('brainstorm')} label').title`),
     'Not in Writing: switching to it turns brainstorm off in each tool that can switch it, except Claude Code, where it comes on with its plugin. Click to put it in. brainstorm is off now.');
   // Find showing write alone: its own row still names what it brings.
@@ -25824,7 +25874,7 @@ async function sameNamePluginFlow() {
   same('Changes names the kind after rows sharing a name (and hides Switching over blank cells)',
     [await a.all('.pf-row[data-item] .pf-name-text', 'e.textContent'), await a.text('.pf-head .pf-state')],
     [['issues · MCP server', 'issues · skill'], '']);
-  await a.click('#profile-changes');
+  await a.click('#profile-all-items');
   await a.click('#profile-switch'); await done();
   same('switching to Server only turns the plugin’s skill issues off in Codex and Copilot CLI, and its server issues back on', offIn(), skillOff);
   await a.click('#outcome-undo'); await done();

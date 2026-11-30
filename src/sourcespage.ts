@@ -569,7 +569,10 @@ const problemBand = () => (sources.problem ? h('div.band.band-danger', { role: '
 
 export function sourcesPage(): HTMLElement {
   const view = sources.view;
-  if (!view) return h('div.page', {}, h('div.scroll', {}, h('p.empty', {}, 'Reading…')));
+  if (!view) {
+    const shown = outcomeBand();
+    return h('div.page', {}, shown ? h('div.bands', {}, shown) : null, h('div.scroll', {}, h('p.empty', {}, 'Reading…')));
+  }
   const allowed = view.access.allowed;
   marksDrawn = [];
   const form = addForm(allowed), rows = view.sources.map(sourceRow);

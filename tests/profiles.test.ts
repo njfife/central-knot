@@ -126,10 +126,22 @@ test('Switch back and See changes in the status bar menu follow switchOffer and 
     partHeld: { offered: true, enabled: true },
   });
   const changed = profileNow({ profiles: [first, last, other], last: 'Last' }, live, []);
+  const heldOtherCopy: PluginCopy = { tool: 'codex-cli', on: false, way: 'held', why: 'unreadable', target: { libraryKey: 'q' } };
+  const heldOtherPlugin: PluginLive = { id: 'plugin:skill:b@m/q', kind: 'skill', name: 'q', plugin: 'b', marketName: 'm', copies: [heldOtherCopy] };
+  const heldOtherProf = { ...profile('HeldOther', [heldOtherPlugin.id]), switchesPluginItems: true };
   assert.deepEqual(kinds(statusMenuRows([first, last, other], changed, live, [], true)), ['profile:First', 'changed-heading:Last', 'switch-back:Last', 'see-changes:Last', 'profile:Other']);
   assert.deepEqual(kinds(statusMenuRows([first, last], changed, live, [], false)), ['profile:First', 'changed-heading:Last', 'see-changes:Last'], 'read-only hides Switch back, keeps heading and See changes');
+  assert.deepEqual(kinds(statusMenuRows([partHeldProf], profileNow({ profiles: [partHeldProf], last: 'PartHeld' }, live, [heldPlugin]), live, [heldPlugin], false)),
+    ['changed-heading:PartHeld', 'see-changes:PartHeld'], 'read-only partly held profile is still offered, so no way-past row');
   assert.deepEqual(kinds(statusMenuRows([first, { ...last, items: [] }], profileNow({ profiles: [first, { ...last, items: [] }], last: 'Last' }, live, []), live, [], true)), ['profile:First', 'profile:Last'], 'empty offers neither');
-  assert.deepEqual(kinds(statusMenuRows([heldProf], profileNow({ profiles: [heldProf], last: 'Held' }, [], [heldPlugin]), [], [heldPlugin], true)), ['profile:Held'], 'wholly held keeps clickable profile row');
+  assert.deepEqual(kinds(statusMenuRows([heldProf], profileNow({ profiles: [heldProf], last: 'Held' }, [], [heldPlugin]), [], [heldPlugin], true)),
+    ['changed-heading:Held', 'way-past:Held'], 'wholly held changed profile with off plugin emits heading and way-past');
+  assert.deepEqual(kinds(statusMenuRows([heldProf], profileNow({ profiles: [heldProf], last: 'Held' }, [], [heldPlugin]), [], [heldPlugin], false)),
+    ['changed-heading:Held', 'way-past:Held'], 'wholly held changed profile with off plugin emits way-past even when read-only (renders Open)');
+  assert.deepEqual(kinds(statusMenuRows([heldProf], profileNow({ profiles: [heldProf] }, [], [heldPlugin]), [], [heldPlugin], true)),
+    ['profile:Held'], 'non-changed wholly held profile stays a plain profile row');
+  assert.deepEqual(kinds(statusMenuRows([heldOtherProf], profileNow({ profiles: [heldOtherProf], last: 'HeldOther' }, [], [heldOtherPlugin]), [], [heldOtherPlugin], true)),
+    ['profile:HeldOther'], 'wholly held changed profile without off plugin stays a plain profile row');
   assert.deepEqual(kinds(statusMenuRows([both], profileNow({ profiles: [both], last: 'Both' }, live, []), live, [], true)), ['profile:Both'], 'in use offers neither');
 });
 

@@ -14,7 +14,6 @@ export interface FakeNode {
   scrollTop: number;
   tabIndex?: number;
   rect: { top: number; bottom: number; height: number };
-  id: string;
   childElementCount: number;
   textContent: string;
   setAttribute: (key: string, value: string) => void;
@@ -24,6 +23,7 @@ export interface FakeNode {
   append: (...kids: unknown[]) => void;
   after: (...kids: unknown[]) => void;
   focus: (opts?: { preventScroll?: boolean }) => void;
+  blur: () => void;
   scrollTo: () => void;
   scrollIntoView: (opts?: unknown) => void;
   closest: (selector: string) => FakeNode | null;
@@ -39,9 +39,13 @@ const canFocus = (el: FakeNode) => !isDisabled(el) && (['button', 'input', 'text
 
 const matchesSimple = (el: FakeNode, raw: string): boolean => {
   const nots = [...raw.matchAll(/:not\(([^)]*)\)/g)].map(match => match[1]!);
-  const sel = raw.replace(/:not\([^)]*\)/g, '');
+  let sel = raw.replace(/:not\([^)]*\)/g, '');
   if (nots.some(not => (not === ':disabled' ? isDisabled(el) : matchesSimple(el, not)))) return false;
-  if (sel === '[tabindex="0"]') return el.attrs.tabindex === '0';
+  for (const [, attr, val] of sel.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/g)) {
+    if (val === undefined ? !(attr! in el.attrs) : el.attrs[attr!] !== val) return false;
+  }
+  sel = sel.replace(/\[[^\]]*\]/g, '');
+  if (!sel) return true;
   if (sel.startsWith('#')) return el.attrs.id === sel.slice(1);
   if (sel.startsWith('.')) return el.className.split(/\s+/).includes(sel.slice(1));
   return el.tag === sel;
@@ -62,7 +66,7 @@ const queryAllIn = (root: FakeNode, selector: string): FakeNode[] => {
 
 const queryIn = (root: FakeNode, selector: string): FakeNode | null => {
   const parts = selector.split(',').map(part => part.trim()).filter(Boolean);
-  if (parts.length > 1 || parts[0]?.includes(':not(') || parts[0]?.startsWith('[') || /^[a-z]+$/i.test(parts[0] ?? '')) {
+  if (parts.length > 1 || parts[0]?.includes(':not(') || parts[0]?.includes('[') || /^[a-z]+$/i.test(parts[0] ?? '')) {
     return findNode(root, el => el !== root && parts.some(part => matchesSimple(el, part))) ?? null;
   }
   let scope: FakeNode | undefined = root;
@@ -88,12 +92,6 @@ export const makeElement = (tag = 'div'): FakeNode => {
     focused: 0,
     scrollTop: 0,
     rect: { top: 0, bottom: 0, height: 0 },
-    get id() {
-      return node.attrs.id ?? '';
-    },
-    set id(value: string) {
-      node.attrs.id = value;
-    },
     get childElementCount() {
       return node.children.filter(child => typeof child === 'object' && child !== null).length;
     },
@@ -125,6 +123,10 @@ export const makeElement = (tag = 'div'): FakeNode => {
       this.focused++;
       const doc = (globalThis as { document?: { activeElement?: FakeNode | null } }).document;
       if (doc) doc.activeElement = this;
+    },
+    blur() {
+      const doc = (globalThis as { document?: { activeElement?: FakeNode | null } }).document;
+      if (doc && doc.activeElement === this) doc.activeElement = null;
     },
     scrollTo() {},
     scrollIntoView() {},
