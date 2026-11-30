@@ -47,7 +47,7 @@ import { cantSwitch, hasOwnSwitch, itemOffNow, itemSaid, onNow, ownSwitch, type 
 import { holds, takesPlugins } from './presence.ts';
 import { groupBy } from './model.ts';
 import { andList, byToolOrder, changedName, harnessIds, keptOutWords, kindNouns, orList, sameTools, toolNames } from './words.ts';
-import type { ExceptSwitched, HarnessId, HistoryEvent, HomeView, InstalledPlugin, LibraryFacts, PluginItem, PluginSwitched, Profile, ProfilesView, Change } from './types.ts';
+import type { ExceptSwitched, HarnessId, HistoryEvent, HomeView, InstalledPlugin, LibraryFacts, PluginItem, PluginSwitched, Profile, ProfileEdit, ProfilesView, Change } from './types.ts';
 
 /** What every screen calls the state where no profile is in use and none was last switched to, or that one is gone (profileNow). */
 export const NO_PROFILE = 'No profile';
@@ -197,6 +197,20 @@ export function itemTools(profile: Pick<Profile, 'tools' | 'out'>, item: Pick<Li
 export function outWithTool(profile: Pick<Profile, 'items' | 'out'>, live: LiveItem[], id: string, tool: HarnessId, on: boolean): Record<string, HarnessId[]> {
   const base = profile.out ?? outNow(profile, live), was = base[id] ?? [];
   return { ...base, [id]: on ? was.filter(each => each !== tool) : [...new Set([...was, tool])] };
+}
+/**
+ * The profile fields to save when `tool` is ticked (`on`) or unticked on the Applies in strip: `tools` (withTool), and when
+ * unticking leaves any checked personal item with zero eligible tools left in scope (`itemTools(...).ticked` empty, evaluated
+ * against `profile.out ?? outNow(profile, live)` so an older profile's Library keep-outs count too), `items` without those rows
+ * (and `out` seeded when the profile had none yet, retaining their keep-outs for a tick back).
+ */
+export function toolsEdit(profile: Pick<Profile, 'items' | 'tools' | 'out'>, live: LiveItem[], tool: HarnessId, on: boolean): Pick<ProfileEdit, 'tools' | 'items' | 'out'> {
+  const tools = withTool(profile, tool, on);
+  if (on) return { tools };
+  const out = profile.out ?? outNow(profile, live), next = { tools, out };
+  const dropped = new Set(live.filter(item => profile.items.includes(item.id) && !itemTools(next, item).ticked.length).map(item => item.id));
+  if (!dropped.size) return { tools };
+  return { tools, items: profile.items.filter(id => !dropped.has(id)), ...(!profile.out ? { out } : {}) };
 }
 
 // ---------- A plugin's items ----------
@@ -614,16 +628,26 @@ export interface ProfilesSeen { view: Pick<ProfilesView, 'profiles' | 'last' | '
  * none is, `before`'s, unless it is gone, or its own definition changed since in a way that ends its match with what was on
  * before (an edit, not a change in the tools; a fill of the same keep-outs keeps it).
  */
+const sameSet = (first: readonly string[], second: readonly string[]) => {
+  const left = new Set(first), right = new Set(second);
+  return left.size === right.size && [...left].every(entry => right.has(entry));
+};
+const sameOut = (first: Profile['out'], second: Profile['out']) => (first === undefined && second === undefined)
+  || (!!first && !!second && sameSet(Object.keys(first), Object.keys(second)) && Object.keys(first).every(key => sameSet(first[key]!, second[key]!)));
+const sameSwitching = (first: Profile, second: Profile) => first.switchesPluginItems === second.switchesPluginItems
+  && sameSet(first.items, second.items)
+  && ((first.tools === undefined && second.tools === undefined) || (!!first.tools && !!second.tools && sameSet(first.tools, second.tools)))
+  && sameOut(first.out, second.out);
 export function inferredNow(before: ProfilesSeen | undefined, now: ProfilesSeen): string | undefined {
   if (now.view.last && now.view.profiles.some(profile => profile.id === now.view.last)) return undefined;
   const matching = inUse(now.view.profiles, now.live, now.plugins);
   if (matching.length) return matching.length === 1 ? matching[0]!.id : undefined;
   const id = before?.view.inferred, was = before?.view.profiles.find(profile => profile.id === id), is = now.view.profiles.find(profile => profile.id === id);
   if (!was || !is) return undefined;
-  const base = (profile: Profile) => JSON.stringify([profile.items, profile.switchesPluginItems, profile.tools]);
-  const sameOut = JSON.stringify(was.out) === JSON.stringify(is.out)
-    || (!was.tools && !was.out && (JSON.stringify(is.out) === JSON.stringify(outNow(was, before!.live)) || JSON.stringify(is.out) === JSON.stringify(outNow(was, now.live))));
-  return (base(was) === base(is) && sameOut) || inUse([is], before!.live, before!.plugins).length ? id : undefined;
+  if (sameSwitching(was, is)) return id;
+  const legacyFill = !was.tools && !was.out && !is.tools && !!is.out && was.switchesPluginItems === is.switchesPluginItems
+    && sameSet(was.items, is.items) && sameOut(is.out, outNow(was, before!.live));
+  return legacyFill && inUse([was], before!.live, before!.plugins).length ? id : undefined;
 }
 
 /**

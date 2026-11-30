@@ -27,7 +27,7 @@ import { pluginRowKey } from './pluginrows.ts';
 import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './pluginstate.ts';
 import { button, checkbox, emptyState, findInput, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel } from './filepanel.ts';
-import { claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOut, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, statusMenuRows, switchable, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsOf, withTool, wholeTurns, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
+import { claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOut, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, statusMenuRows, switchable, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsEdit, toolsOf, wholeTurns, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
 import { DIRECTORY, noSingleSwitch, pageOfPart, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, toolList, toolNames } from './words.ts';
@@ -181,7 +181,7 @@ function listColumn(open: Profile | undefined) {
 function tick(profile: Profile, box: { id: string; checked: boolean; mixed?: boolean; label: string; help: string; itemsAfterClick: string[] }) {
   return checkbox({ id: box.id, checked: box.checked, mixed: box.mixed, name: box.label, help: box.help, look: 'pf-tick', disabled: !canEditProfiles(),
     onchange: () => {
-      if (toolsOpen?.startsWith(`${state.home!.home}\u0000${profile.id}\u0000`) && !box.itemsAfterClick.some(id => toolsOpen === toolsKey(profile, id))) toolsOpen = undefined;
+      closeDroppedTools(profile, box.itemsAfterClick);
       void saveProfileDef({ id: profile.id, items: box.itemsAfterClick });
     } });
 }
@@ -209,16 +209,19 @@ function nameTitle(label: string, title: string, mark?: HTMLElement, kindWord?: 
 /** The ticked row whose own tools are open (ownTools), one at a time, by home, profile and item. */
 let toolsOpen: string | undefined;
 const toolsKey = (profile: Profile, id: string) => [state.home!.home, profile.id, id].join('\u0000');
+const closeDroppedTools = (profile: Profile, kept: readonly string[]) => {
+  if (toolsOpen?.startsWith(`${state.home!.home}\u0000${profile.id}\u0000`) && !kept.some(id => toolsOpen === toolsKey(profile, id))) toolsOpen = undefined;
+};
 
 /**
- * On a ticked row with more than one tool to choose (profileplan.ts itemTools), its own tools behind a button that says where it
- * isn't when that is not every one ("Not in Codex", "2 of 3 tools"; shown on hover or focus alone otherwise): open, a box a tool,
- * saving at once (outWithTool; the profile only, tools change on Switch). Unticking the last leaves the item out, its keep-outs kept
- * for a tick back, with focus on its box.
+ * On a ticked row with at least one tool to choose (profileplan.ts itemTools), its own tools behind a button that says where it
+ * isn't when that is not every one ("Not in Codex", "2 of 3 tools"; else a quiet "Tools" button at the end of the row): open, a box
+ * a tool, saving at once (outWithTool; the profile only, tools change on Switch). Unticking the last leaves the item out, its
+ * keep-outs kept for a tick back, with focus on its box.
  */
 function ownTools(profile: Profile, item: LiveItem): { toggle: HTMLElement | null; list: HTMLElement | null } {
   const { shown, ticked } = itemTools(profile, item), missing = shown.filter(tool => !ticked.includes(tool));
-  if (shown.length < 2 && !missing.length) return { toggle: null, list: null };
+  if (!shown.length) return { toggle: null, list: null };
   const key = toolsKey(profile, item.id), open = toolsOpen === key;
   const said = !missing.length ? '' : missing.length === 1 ? `Not in ${toolNames[missing[0]!]}` : `${ticked.length} of ${shown.length} tools`;
   const toggle = h(`button.pf-tools-toggle${said ? '.pf-tools-partial' : ''}`, { type: 'button', id: `pf-tools-${item.id}`, 'aria-expanded': String(open),
@@ -465,7 +468,11 @@ function toolsStrip(profile: Profile) {
       const help = on ? `Switching to ${profile.name} puts your items in ${name}. Click to leave ${name} out.`
         : `Switching to ${profile.name} keeps your items out of ${name}. Click to put ${name} in.`;
       return checkbox({ id: `pf-tool-${tool}`, checked: on, name: `${name} in ${profile.name}`, help, disabled: !canEditProfiles(),
-        onchange: () => void saveProfileDef({ id: profile.id, tools: withTool(profile, tool, !on) }) }, brandMark(tool, 14), name);
+        onchange: () => {
+          const edit = toolsEdit(profile, items(), tool, !on);
+          if (edit.items) closeDroppedTools(profile, edit.items);
+          void saveProfileDef({ id: profile.id, ...edit });
+        } }, brandMark(tool, 14), name);
     }));
 }
 
@@ -614,10 +621,10 @@ function profileDetail(profile: Profile) {
   const showChanges = !!pinned || (!plan.isInUse && switchable(profile, all, plugged) && changeCount > 0);
   const viewToggle = showChanges ? h('span.pf-view-switch', { role: 'group', 'aria-label': 'Rows shown' },
     h(`button.pf-view-seg${pinned ? '.pf-view-on' : ''}`, { type: 'button', id: 'profile-changes', 'aria-pressed': String(!!pinned),
-      onclick: () => { if (!pinned) { profileState.changes = pinChanges(profile, plan.changes); rerender(); } } },
+      onclick: () => { if (!pinned) { profileState.open = profile.id; profileState.changes = pinChanges(profile, plan.changes); rerender(); } } },
       'Changes ', h('span.chip-count', {}, String(pinned ? totalCount : changeCount))),
     h(`button.pf-view-seg${!pinned ? '.pf-view-on' : ''}`, { type: 'button', id: 'profile-all-items', 'aria-pressed': String(!pinned),
-      onclick: () => { if (pinned) { profileState.changes = undefined; rerender(); } } },
+      onclick: () => { if (pinned) { profileState.open = profile.id; profileState.changes = undefined; rerender(); } } },
       'All ', h('span.chip-count', {}, String(allCount)))) : null;
   if (!shownCount) placePanel(profilesFiles, []);
   return h(`div.detail-column${pinned ? '.pf-changes-view' : ''}`, {},

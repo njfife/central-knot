@@ -2503,14 +2503,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
    adds a line; left out in a narrow table, whole on the name's hover. */
 .pf-desc { flex: 1 1 0; min-width: 0; margin-left: -8px; text-indent: 8px; font-size: 12px; line-height: 22px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container (width < 560px) { .pf-desc { display: none; } }
-/* A ticked row's own tools (profilespage.ts ownTools): a pill beside the name where it isn't in every tool, else "Tools" on hover
-   or focus at the end of the row (taking no width at rest so descriptions line up with unticked rows); open, a box a tool under the name */
-.pf-tools-toggle { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 4px 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-soft); font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+/* A ticked row's own tools (profilespage.ts ownTools): a pill beside the name where it isn't in every tool, else a quiet "Tools"
+   button at the end of the row with a fixed footprint (no width or height jump on hover, focus or open); open, a box a tool under the name */
+.pf-tools-toggle { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 4px 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-soft); opacity: 0.75; font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
 .pf-tools-toggle:not(.pf-tools-partial) { order: 1; }
-.pf-tools-toggle.pf-tools-partial { background: var(--chrome); box-shadow: inset 0 0 0 1px var(--control-line); }
-.pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { background: var(--press); color: var(--ink); }
+.pf-tools-toggle.pf-tools-partial { opacity: 1; background: var(--chrome); box-shadow: inset 0 0 0 1px var(--control-line); }
+.pf-row:hover .pf-tools-toggle, .pf-row:focus-within .pf-tools-toggle { opacity: 1; }
+.pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { opacity: 1; background: var(--press); color: var(--ink); }
 .pf-tools-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.pf-row:not(:hover):not(:focus-within) .pf-tools-toggle:not(.pf-tools-partial):not([aria-expanded="true"]) { width: 0; padding: 0; margin-left: -8px; overflow: hidden; opacity: 0; }
 .pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 2px 0 4px 28px; font-size: 12.5px; }
 /* A skill that comes on in Claude Code with the ticked row above it, its plugin being whole there (profilespage.ts withBrought). */
 .pf-row.pf-beneath .pf-name { padding-left: 40px; }

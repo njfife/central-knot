@@ -272,20 +272,23 @@ export function profilesBefore(): ProfilesBefore | undefined {
 }
 /**
  * When every profile in `before` (defaults to busy's `actBefore` when omitted/undefined) stopped being in use in `after` (same
- * home): `Everyday · changed` where `after` names the one last switched to so (profileplan.ts profileNow), else profileLeftUse;
- * undefined when none ended.
+ * home): `Everyday · changed` where `after` names the one last switched to or in use earlier (carrying whether it was inferred),
+ * else profileLeftUse; undefined when none ended.
  */
-export function profileEndedLine(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): string | undefined {
+function profileEnded(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): { line: string; inferred?: boolean } | undefined {
   if (!before || !after || after.home !== before.home) return undefined;
   const now = profileNowIn(after), ended = endedProfiles(before.profiles, now.inUse);
   if (!ended.length) return undefined;
-  return now.changed ? changedName(now.changed.name) : profileLeftUse(ended.map(profile => profile.name));
+  return now.changed ? { line: changedName(now.changed.name), inferred: !!now.inferred } : { line: profileLeftUse(ended.map(profile => profile.name)) };
+}
+export function profileEndedLine(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): string | undefined {
+  return profileEnded(before, after)?.line;
 }
 /** Appends profileEndedLine's words when an act in the same home ended every profile that was in use before it. */
 function withProfileEnded(outcome: Outcome, { checkProfile = true, before = actBefore }: { checkProfile?: boolean; before?: ProfilesBefore } = {}): Outcome {
   if (!checkProfile || outcome.refused || outcome.profileLine) return outcome;
-  const profileLine = profileEndedLine(before);
-  return profileLine ? { ...outcome, text: [outcome.text, profileLine].filter(Boolean).join(' '), profileLine } : outcome;
+  const ended = profileEnded(before);
+  return ended ? { ...outcome, text: [outcome.text, ended.line].filter(Boolean).join(' '), profileLine: ended.line, ...(ended.inferred !== undefined ? { profileInferred: ended.inferred } : {}) } : outcome;
 }
 
 /**
@@ -1661,6 +1664,8 @@ export interface Outcome {
   historyBand?: boolean;
   /** Appended profileEndedLine words (`Everyday · changed`, or profileLeftUse's sentence) when an act ended every profile in use; keeps the result in a band (saidInStatusBar) and whole on Row 2 (matrix.ts listResult, profileSpan). */
   profileLine?: string;
+  /** Whether `profileLine`'s ` · changed` came from an inferred match rather than History's `last` (kept truthful across refreshes: matrix.ts profileSpan). */
+  profileInferred?: boolean;
   /** The band goes after a few seconds: an Undo's confirmation. */
   fade?: boolean;
   /** It stays in the header until closed or replaced, problems or none: a Delete of many's, whose Undo is many History Restores (fadeNow). */
@@ -2412,7 +2417,7 @@ export const saveProfileDef = (profile: ProfileEdit, said?: string, band = false
   const result = await api().saveProfile(profile, state.home!.home);
   if (result.profiles) state.home = { ...state.home!, profiles: result.profiles };
   if (result.problem) { announce(result.problem); return; }
-  if (result.id && (!profile.id || profile.restore)) profileState.open = result.id;
+  if (result.id && (!profile.id || profile.restore || !profileState.open || !state.home!.profiles.profiles.some(each => each.id === profileState.open))) profileState.open = result.id;
   if (result.id && !profile.id) profileState.renaming = result.id;
   // The save that moved the file to profiles that hold their tools (profiles.ts saveProfile): which others it filled in, once.
   if (result.filled) tell({ page, band: true, text: filledWords(result.filled) }, '', { checkProfile: false });

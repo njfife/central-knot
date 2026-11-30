@@ -1239,7 +1239,7 @@ async function selectHome(mode: HomeMode, remembered?: string): Promise<HomeView
     next = { mode, home, label: 'Practice copy', canonical: await canonicalHome(home) };
   }
   // A switch that fails changes nothing: the home on screen stays the home open here, with its hand-off and watchers.
-  const previous = { current, handoff, lastPresent, lastSeen, lastProfiles, lastItems, lastPlugins, lastHome };
+  const previous = { current, handoff, lastPresent, lastSeen, lastProfiles, lastItems, lastPlugins, lastHome, homeWritable, lastManagedCount };
   current = next;
   // A sign-in or Copilot check started in the home before is stopped (mcpsigninrun.ts startSignin, checkSignin).
   stopSignin();
@@ -1257,7 +1257,7 @@ async function selectHome(mode: HomeMode, remembered?: string): Promise<HomeView
     void startWatching();
     lookAgainSoon(passes[passes.length - 1]);
     return shown;
-  } catch (error) { ({ current, handoff, lastPresent, lastSeen, lastProfiles, lastItems, lastPlugins, lastHome } = previous); refreshTray(); throw error; }
+  } catch (error) { ({ current, handoff, lastPresent, lastSeen, lastProfiles, lastItems, lastPlugins, lastHome, homeWritable, lastManagedCount } = previous); refreshTray(); throw error; }
 }
 
 /**

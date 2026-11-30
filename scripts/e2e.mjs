@@ -4161,6 +4161,41 @@ async function practiceFlow() {
   await a.click('#pf-tool-skill\\:notes-copilot-cli');
   await a.click('#pf-tool-skill\\:notes-codex-cli');
   await a.click('#pf-tools-skill\\:notes');
+  // Resting Tools cue is visible with a fixed footprint: hovering or focusing a long-named ticked row does not shift the next row.
+  {
+    const longKey = 'a-long-workspace-deployment-review-checklist', afterKey = 'after-long-check';
+    skill(claudeSkills, longKey, text(longKey, 'Long skill for fixed-footprint check.'));
+    skill(claudeSkills, afterKey, text(afterKey, 'Row below long skill.'));
+    await a.click('#header-refresh');
+    await a.run(`window.centralKnot.applySkills([{ key: ${JSON.stringify(longKey)}, on: true, except: [] }, { key: ${JSON.stringify(afterKey)}, on: true, except: [] }], false, ${JSON.stringify(practice)})`);
+    await a.click('#header-refresh');
+    await a.click(`#pf-skill\\:${longKey}`);
+    await withSidebarOpen(a, ...SMALLEST, async () => {
+      await a.run(`document.querySelector('.pf-row[data-item="skill:${longKey}"]')?.scrollIntoView({ block: 'center' })`);
+      await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+      await wait(80);
+      const probe = () => a.run(`(() => {
+        const row = document.querySelector('.pf-row[data-item="skill:${longKey}"]'), next = row?.nextElementSibling, btn = document.getElementById('pf-tools-skill:${longKey}');
+        const r = row.getBoundingClientRect(), b = btn.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), height: Math.round(r.height), nextTop: Math.round(next.getBoundingClientRect().top), btnWidth: Math.round(b.width), opacity: Number(getComputedStyle(btn).opacity) };
+      })()`);
+      const rest = await probe();
+      await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rest.x, y: rest.y });
+      await wait(80);
+      const hovered = await probe();
+      await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+      await a.run(`document.getElementById('pf-tools-skill:${longKey}')?.focus()`);
+      await wait(80);
+      const focused = await probe();
+      same('resting Tools button is visible at rest and hovering or focusing a long-named row does not shift the next row',
+        [rest.btnWidth > 0, rest.opacity > 0, hovered.height, hovered.nextTop, focused.height, focused.nextTop],
+        [true, true, rest.height, rest.nextTop, rest.height, rest.nextTop]);
+    });
+    await fullSize(a);
+    await a.click(`#pf-skill\\:${longKey}`);
+    await a.run(`window.centralKnot.applySkills([{ key: ${JSON.stringify(longKey)}, on: false, except: [], deleted: true }, { key: ${JSON.stringify(afterKey)}, on: false, except: [], deleted: true }], false, ${JSON.stringify(practice)})`);
+    await a.click('#header-refresh');
+  }
   await openKind(a, 'skills');
   // An armed Delete from Central Knot stays on the visit it was clicked on.
   const standupOpen = () => openRow('standup', `#${rowPart('delete', 'skills', 'standup')}, #${rowPart('delete-confirm', 'skills', 'standup')}`);
@@ -4365,6 +4400,43 @@ async function practiceFlow() {
     let stillWatched = false;
     for (let tries = 0; tries < 32 && !stillWatched; tries++) { await wait(250); stillWatched = readNow(standupPath('copilot')).includes('switch that failed'); }
     same('a home switch whose settings can’t be saved stays on this home, still watched', [/could not finish\. Still on Practice copy/.test(said ?? ''), await a.text('#home-label'), stillWatched], [true, 'Practice copy', true]);
+    // A failed switch to a preview-only custom folder (one reaching realHome) restores homeWritable and lastManagedCount before refreshTray().
+    if (a.main) {
+      const main = await a.main();
+      const targetHome = join(scratch, 'home');
+      let roResult = '';
+      try {
+        await main.run(`(() => {
+          globalThis.__origOpenDialog = electron.dialog.showOpenDialog;
+          globalThis.__origBuildMenu = electron.Menu.buildFromTemplate;
+          globalThis.__builtMenus = [];
+          electron.Menu.buildFromTemplate = tpl => { globalThis.__builtMenus.push(tpl); return globalThis.__origBuildMenu(tpl); };
+          electron.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [${JSON.stringify(targetHome)}] });
+        })()`);
+        chmodSync(settingsFile, 0o444);
+        roResult = await a.run(`window.centralKnot.selectHome('custom').then(() => 'opened', () => 'failed')`);
+      } finally {
+        chmodSync(settingsFile, 0o644);
+        await main.run(`(() => {
+          if (globalThis.__origOpenDialog) { electron.dialog.showOpenDialog = globalThis.__origOpenDialog; delete globalThis.__origOpenDialog; }
+          if (globalThis.__origBuildMenu) { electron.Menu.buildFromTemplate = globalThis.__origBuildMenu; delete globalThis.__origBuildMenu; }
+        })()`);
+      }
+      const menus = await main.run(`(() => {
+        const flat = tpl => (tpl ?? []).flatMap(i => [i, ...(Array.isArray(i.submenu) ? flat(i.submenu) : [])]);
+        const pick = tpl => {
+          const items = flat(tpl), sync = items.find(i => i.label?.startsWith('Automatic sync')), quit = items.find(i => i.label?.startsWith('Quit Central Knot'));
+          return { sync: sync ? { label: sync.label, enabled: sync.enabled !== false } : null, quit: quit?.label ?? null };
+        };
+        const out = (globalThis.__builtMenus ?? []).map(pick);
+        delete globalThis.__builtMenus;
+        return { sawPreviewOnly: out.some(m => m.sync?.label === 'Automatic sync (paused: preview only)' && !m.sync.enabled), last: out.at(-1) ?? null };
+      })()`);
+      same('failed open of a preview-only custom folder rejects, keeps Practice copy open, and restores native menu write gate and managed count',
+        [roResult, await a.text('#home-label'), menus.sawPreviewOnly, menus.last],
+        ['failed', 'Practice copy', true, { sync: { label: 'Automatic sync', enabled: true }, quit: 'Quit Central Knot (stops syncing)' }]);
+      main.close();
+    }
   }
   // standup turned Off while Copilot CLI's copy can't be removed: once he is on another page and back, the background pass's
   // problem stands alone in the header, and its × closes it.
