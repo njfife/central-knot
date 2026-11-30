@@ -2830,12 +2830,12 @@ test('An inferred Everyday · changed result card keeps inferred provenance afte
   };
   assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
   // A background refresh brings the home back to matching Everyday: `now.changed` is gone, so the switch promise drops,
-  // and the card stays truthful (inferred) instead of claiming Everyday was "the profile you last switched to".
+  // and the card uses past tense (inferred) instead of claiming what is on now still differs or that it was "the profile you last switched to".
   app.home = exactBefore;
-  assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it.');
-  // Even without stored `profileInferred` (e.g. plugin result card), profileSpan never claims "the profile you last switched to" when `profiles.last` does not name it.
+  assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
+  // Even without stored `profileInferred` (e.g. plugin result card), profileSpan stays in past tense and never claims "the profile you last switched to" when `profiles.last` does not name it.
   app.outcome = { ...app.outcome!, profileInferred: undefined };
-  assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it.');
+  assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
 });
 
 test('History Undo that ends Everyday, the one last switched to, while Focus comes into use says it stopped being in use, as before', async t => {

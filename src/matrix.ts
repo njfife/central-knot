@@ -1506,7 +1506,7 @@ export function profileSpan(line: string | undefined, id = 'profile-changed-info
   const now = changed && state.home ? profileNowIn(state.home) : undefined;
   const same = now?.changed?.name === name;
   const wasInferred = inferred ?? (same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name)));
-  const card = changed ? infoMark(id, 'the profile', changedCard(name, same && !!now.canSwitchBack, wasInferred)) : null;
+  const card = changed ? infoMark(id, 'the profile', changedCard(name, same && !!now.canSwitchBack, wasInferred, same)) : null;
   // The span's own title names the line where its name is cut; the (?) says the rest.
   card?.setAttribute('title', '');
   return h('span.band-profile', { title: line }, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, line.slice(at)), card);
