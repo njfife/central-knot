@@ -79,7 +79,7 @@ function pluginDescription(item: PluginLive) {
 const descLine = (text: string) => { const body = text.trim(); return body ? h('span.pf-desc', { title: body }, body) : null; };
 /** Whether profiles can be changed now: nothing busy, the home writable, and its profiles file readable. */
 const canEditProfiles = () => !acting() && !whyReadOnly(state.home!) && !profiles().problem;
-const withClass = (element: HTMLElement, name: string) => { element.classList.add(name); return element; };
+const withClass = (element: HTMLElement, name: string) => { if (!element.classList.contains(name)) element.className = `${element.className} ${name}`.trim(); return element; };
 const danger = (control: HTMLElement) => withClass(control, 'text-danger');
 
 /** The profiles now (profileplan.ts profileNow): those in use, else the one last switched to, changed, and the name every place says. */
@@ -243,13 +243,14 @@ function ownTools(profile: Profile, item: LiveItem): { toggle: HTMLElement | nul
   return { toggle, list };
 }
 
-/** A row's state-cell words and optional full-list (?) card, shared by itemRow, pluginRow and All's empty-track check. */
+/** A row's state-cell words, optional full-list (?) card, and empty-cell marker (`!said && !full`), shared by itemRow, pluginRow and All's empty-track check. */
 function rowStateCell(profile: Profile, item: LiveItem | PluginLive, plan: Plan, inChanges: boolean) {
   const change = plan.changes.byId.get(item.id);
   const said = 'copies' in item
     ? (change ? cellWords(change.said, inChanges) : plan.isInUse ? pluginRowState(profile, item) : '')
     : cellWords(change?.said ?? '', inChanges);
-  return { change, said, full: 'copies' in item ? undefined : change?.full };
+  const full = 'copies' in item ? undefined : change?.full;
+  return { change, said, full, empty: !said && !full };
 }
 
 /**
@@ -259,7 +260,7 @@ function rowStateCell(profile: Profile, item: LiveItem | PluginLive, plan: Plan,
  */
 function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null }, inChanges = false, showKindWord = false) {
   const included = profile.items.includes(item.id), description = descriptionOf(item), tools = included ? ownTools(profile, item) : { toggle: null, list: null };
-  const { said, full } = rowStateCell(profile, item, plan, inChanges);
+  const { said, full, empty } = rowStateCell(profile, item, plan, inChanges);
   const kept = included ? { tools: [] } : keptOn(item, plan.plugs), many = kept.tools.length > 1;
   const help = `${included ? `In ${profile.name}: switching to it turns ${item.name} on. Click to leave it out.` : `Not in ${profile.name}: switching to it turns ${item.name} off. Click to put it in.`} ${item.name} is ${itemRowState(item)} now.`;
   return h(`div.pf-row${included ? '.pf-included' : ''}${file.panel ? '.file-anchored' : ''}`, { role: 'row', 'data-item': item.id },
@@ -271,7 +272,7 @@ function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HT
       tools.list,
       kept.tools.length ? h('span.pf-notes', {}, h('span.pf-note', {}, `${toolList(kept.tools)} still ${many ? 'load' : 'loads'} it ${loadWords([kept])}.`)) : null),
     // Words that count tools name each behind their (?), reached by click and keyboard.
-    h(`span.pf-state${said ? '.pf-state-moves' : ''}`, { role: 'cell', 'data-state': said }, said, full ? infoMark(`pf-full-${item.id}`, item.name, full) : null),
+    h(`span.pf-state${said ? '.pf-state-moves' : ''}${empty ? '.pf-state-empty' : ''}`, { role: 'cell', 'data-state': said }, said, full ? infoMark(`pf-full-${item.id}`, item.name, full) : null),
     file.panel);
 }
 
@@ -385,17 +386,17 @@ function wholeNote(profile: Profile, item: PluginLive): HTMLElement | null {
  * set in beneath the first such row of this list (`beneath`), as the owner pictured it; one whose ticked row isn't in the list
  * (another kind's, or hidden by Find) stays where it is.
  */
-function withBrought(profile: Profile, rows: PluginLive[]): { item: PluginLive; beneath: boolean }[] {
+function withBrought(profile: Profile, rows: PluginLive[]): { item: PluginLive; beneath: boolean }[][] {
   const ticked = (item: PluginLive) => profile.items.includes(item.id);
   const bringer = (item: PluginLive) => (comesWith(profile, item) ? rows.find(other => ticked(other) && claudeInstall(other) === claudeInstall(item)) : undefined);
   const under = new Map(rows.map(item => [item, bringer(item)]));
-  return rows.flatMap(item => (under.get(item) ? [] : [{ item, beneath: false }, ...rows.filter(other => under.get(other) === item).map(other => ({ item: other, beneath: true }))]));
+  return rows.flatMap(item => (under.get(item) ? [] : [[{ item, beneath: false }, ...rows.filter(other => under.get(other) === item).map(other => ({ item: other, beneath: true }))]]));
 }
 
 /** A plugin's item's row: its box (with live state on hover), its name and plugin (matrix.ts pluginTag), what a switch does to it (`profileplan.ts listedChanges`, or `pluginRowState` while in use), and under its name what comes on with it in Claude Code (wholeNote) and each tool whose copy it can't turn or keeps on by shared name (copyNote); set in beneath the row it comes on with (`beneath`: withBrought). */
 function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null }, beneath = false, inChanges = false, showKindWord = false) {
   const included = profile.items.includes(item.id), description = pluginDescription(item);
-  const { change, said } = rowStateCell(profile, item, plan, inChanges);
+  const { change, said, empty } = rowStateCell(profile, item, plan, inChanges);
   const moves = !!change && !!said;
   const holds = new Set(plan.plugs.find(turn => turn.id === item.id)?.held.map(each => each.tool)), off = plan.off;
   const inHeader = (copy: PluginCopy) => !!off && off.copy.tool === copy.tool && off.item.plugin === item.plugin && off.item.marketName === item.marketName;
@@ -413,7 +414,7 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
         nameTitle(item.name, description || item.name, file.mark, showKindWord ? kindWords[item.kind].one : undefined),
         pluginTag(item.plugin, `From the plugin ${item.plugin}, in the marketplace ${item.marketName}`), descLine(description)),
       notes.length ? h('span.pf-notes', {}, notes) : null),
-    h(`span.pf-state${moves ? '.pf-state-moves' : ''}`, { role: 'cell', 'data-state': said }, said),
+    h(`span.pf-state${moves ? '.pf-state-moves' : ''}${empty ? '.pf-state-empty' : ''}`, { role: 'cell', 'data-state': said }, said),
     file.panel);
 }
 
@@ -431,18 +432,21 @@ const planOf = (profile: Profile, all: LiveItem[], plugged: PluginLive[]): Plan 
   return { plugs, changes: listedChanges(profile, all, plugged, turns, plugs), whole, said, off: held?.off, offs: held?.offs ?? [], isInUse: inUse([profile], all, plugged).length > 0 };
 };
 
-/** A kind's rows under a heading with a tick box for all of them: the library's items, then the plugins' (with Find in use, `list` and `plugged` are the rows shown). */
+/** A kind's rows under a heading with a tick box for all of them, sorted alphabetically by root display name while keeping brought children contiguous and section ticks in input ID order (with Find in use, `list` and `plugged` are the rows shown). */
 function tableSection(profile: Profile, kind: ItemKind, list: LiveItem[], plugged: PluginLive[], plan: Plan, forItem: (id: string) => { mark?: HTMLElement; panel: HTMLElement | null }) {
   if (!list.length && !plugged.length) return null;
   const ids = new Set([...list, ...plugged].map(item => item.id)), inside = [...ids].filter(id => profile.items.includes(id)).length, all = inside === ids.size;
   const title = kindWords[kind].title;
   const tickAll = tick(profile, { id: `pf-all-${kind}`, checked: all, mixed: inside > 0, label: `${title}: all in ${profile.name}`, help: `${all ? 'Leave every one' : 'Put every one'}${find ? ' shown' : ''} ${all ? 'out of' : 'in'} ${profile.name}`,
     itemsAfterClick: all ? profile.items.filter(entry => !ids.has(entry)) : [...new Set([...profile.items, ...ids])] });
+  const groups = [
+    ...list.map(item => ({ name: item.name, rows: [itemRow(profile, item, plan, forItem(item.id))] })),
+    ...withBrought(profile, plugged).map(group => ({ name: group[0]!.item.name, rows: group.map(({ item, beneath }) => pluginRow(profile, item, plan, forItem(item.id), beneath)) })),
+  ].sort((first, second) => first.name.toLowerCase().localeCompare(second.name.toLowerCase()));
   return [h('div.pf-section', { role: 'row', 'data-info-block': true },
     h('span.pf-section-label', { role: 'cell' }, tickAll, h('strong', {}, title),
       h('span.pf-section-count', {}, `${inside} of ${ids.size} ticked`), kindNote(kind, plugged))),
-    ...list.map(item => itemRow(profile, item, plan, forItem(item.id))),
-    ...withBrought(profile, plugged).map(({ item, beneath }) => pluginRow(profile, item, plan, forItem(item.id), beneath))];
+    ...groups.flatMap(group => group.rows)];
 }
 
 /**
@@ -458,7 +462,7 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
   const forItem = (id: string) => ({ mark: marks.get(id)?.mark, panel: file && file.mark === marks.get(id) ? file.panel : null });
   if (!pinned) {
     const hasState = !plan.isInUse && visible.some(item => !!cellWords(plan.changes.byId.get(item.id)?.said ?? '', false));
-    const rowsHaveState = visible.some(item => { const cell = rowStateCell(profile, item, plan, false); return !!cell.said || !!cell.full; });
+    const rowsHaveState = visible.some(item => !rowStateCell(profile, item, plan, false).empty);
     const head = h('div.pf-row.pf-head', { role: 'row' }, h('span.pf-name', { role: 'columnheader' }, 'In profile'),
       h('span.pf-state', { role: 'columnheader' }, hasState ? 'Switching' : ''));
     return h(`div.pf-table${rowsHaveState ? '' : '.pf-no-state'}`, { role: 'table', 'aria-label': `What ${profile.name} has on` }, head,
@@ -616,8 +620,8 @@ function headerActions(profile: Profile, primary: HTMLElement | null): (Node | n
   if (profileState.confirmDelete === profile.id) return deleteActions(profile);
   if (profileState.renaming === profile.id) return [h('span.profile-confirm.tone-muted', {}, 'Enter to save · Esc to cancel')];
   return [primary,
-    button({ variant: 'ghost', size: 'small', label: 'Rename', id: 'profile-rename', disabled: !canEditProfiles(), onclick: () => { profileState.renaming = profile.id; rerender(); focusName(); } }),
-    danger(button({ variant: 'ghost', size: 'small', label: 'Delete…', id: 'profile-delete', disabled: !canEditProfiles(), onclick: () => { profileState.confirmDelete = profile.id; rerender(); document.getElementById('profile-delete-confirm')?.focus(); } }))];
+    button({ variant: 'outline', size: 'small', label: 'Rename', id: 'profile-rename', disabled: !canEditProfiles(), onclick: () => { profileState.renaming = profile.id; rerender(); focusName(); } }),
+    button({ variant: 'ghost', size: 'small', label: 'Delete…', id: 'profile-delete', disabled: !canEditProfiles(), onclick: () => { profileState.confirmDelete = profile.id; rerender(); document.getElementById('profile-delete-confirm')?.focus(); } })];
 }
 
 /** After the title of the one last switched to while none is in use: ` · changed` and its (?) saying what that means (words.ts changedCard). */

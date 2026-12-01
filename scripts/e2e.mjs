@@ -4348,7 +4348,7 @@ async function practiceFlow() {
   await a.click('#pf-tool-copilot-cli');
   same('unticking Copilot CLI saves at once and changes no tool; the strip notes the exclusion on Switch, the header’s clause counts the change of tools, a row says where, the list says 2 tools',
     [await a.all('.pf-tools input', 'e.checked'), allFolders(), await a.text('.pf-tools-summary'), await a.text('.profile-header p'), await stateShown('notes'), await a.text('.profile-row.selected .list-fraction')],
-    [[true, false, true], toolsBefore, 'Leaves out Copilot CLI on Switch', 'Switching turns 3 off · 1 out of Copilot CLI', 'Out of Copilot CLI', '1 item · 2 tools']);
+    [[true, false, true], toolsBefore, 'Leaves out Copilot CLI on Switch', 'Switching turns 3 off · 1 left out of Copilot CLI', 'Out of Copilot CLI', '1 item · 2 tools']);
   await a.click('#profile-changes');
   same('Changes puts notes under Changes tools, saying where', [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
     [['Turns off', 'Changes tools'], ['', '', '', 'Out of Copilot CLI'], 'Changes 4']);
@@ -4372,7 +4372,7 @@ async function practiceFlow() {
   await a.click('#pf-tool-skill\\:notes-codex-cli');
   same('unticking Codex on notes alone saves without touching files, marks Not in Codex and Out of Codex',
     [allFolders(), (await a.text('#pf-tools-skill\\:notes'))?.trim(), await stateShown('notes'), await a.text('.profile-header p')],
-    [toolsBefore, 'Not in Codex', 'Out of Codex', 'Switching turns 3 off · 1 out of Codex']);
+    [toolsBefore, 'Not in Codex', 'Out of Codex', 'Switching turns 3 off · 1 left out of Codex']);
   await a.click('#profile-changes');
   same('Changes lists notes under Changes tools with Out of Codex and no .pf-head',
     [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item="skill:notes"] .pf-state', 'e.textContent'), await a.exists('.pf-head')],
@@ -25790,9 +25790,9 @@ async function profilePluginsFlow() {
   await newProfile(a, 'Quiet');
   await a.click(byId(`pf-${issuesId}`)); await done();
   const keptOnNote = 'Comes on in Claude Code too, with issues.';
-  same('before the click: Quiet turns triage off where it can, and its row says, under its name and not in a tooltip, that it is on in Claude Code with issues, and why; issues stays blank; the header’s (?) card counts triage as still loading there',
+  same('before the click: Quiet turns triage off where it can, and its row says, under its name and not in a tooltip, that it is on in Claude Code with issues, and why; issues stays blank; the header and its (?) card count triage as still loading there',
     [await a.text(`${row(triageId)} .pf-state`), await a.run(`document.querySelector('${row(triageId)} .pf-state').title`), await a.all(`${row(triageId)} .pf-note`, 'e.textContent'), await a.text(`${row(issuesId)} .pf-state`), await a.text('.profile-header p'), await a.text('#profile-preview-info-card'), await a.run(`document.querySelector('${row(triageId)} .pf-tick')?.title?.includes('triage is on now.')`)],
-    ['Turns off in Codex and Pi', '', [keptOnNote], '', 'Switching turns 1 off', 'Switching turns 1 item off; 1 stays on in Claude Code, through its plugin', true]);
+    ['Turns off in Codex and Pi', '', [keptOnNote], '', 'Switching turns 1 off · 1 loads via a plugin', 'Switching turns 1 item off; 1 stays on in Claude Code, through its plugin', true]);
   await pictures('profile-plugin-rows');
 
   // The switch: Codex's own rule for triage alone, Pi's copy out, Claude Code untouched; one History entry, with Undo.
@@ -25801,10 +25801,17 @@ async function profilePluginsFlow() {
   check('before the switch, Pi has its copy of triage', !!before.pi);
   same('Codex’s rule turns triage alone off, the plugin left on; Pi’s copy is out; Claude Code’s settings are as they were', files(),
     { codex: `${codexBefore}\n[[skills.config]]\nname = "issue-tracker:triage"\nenabled = false\n`, claude: before.claude, pi: undefined });
-  same('Quiet is in use, said with what it can switch; triage’s row still says it is on in Claude Code with issues and keeps the 2-track grid',
+  same('Quiet is in use, said with what it can switch; triage keeps 2 tracks for Off · on in Claude Code while blank issues collapses to 1 full-width track',
     [(await a.text('#status-profile'))?.trim(), await a.text('.profile-header p'), await a.text('#profile-preview-info-card'), await a.text(`${row(triageId)} .pf-state`), await a.all(`${row(triageId)} .pf-note`, 'e.textContent'),
-      await a.run(`(() => { const t = document.querySelector('.pf-table'), r = document.querySelector('${row(triageId)}'); return [!!t?.classList.contains('pf-no-state'), r ? getComputedStyle(r).gridTemplateColumns.trim().split(/\\s+/).length : 0]; })()`)],
-    ['Quiet', 'In use · 1 on, 1 with plugin', 'In use · 1 item on, 1 more on in Claude Code with its plugin', 'Off · on in Claude Code', [keptOnNote], [false, 2]]);
+      await a.run(`(() => {
+        const t = document.querySelector('.pf-table'), r = document.querySelector('${row(triageId)}'), e = document.querySelector('${row(issuesId)}');
+        const tracks = el => (el ? getComputedStyle(el).gridTemplateColumns.trim().split(/\\s+/).length : 0);
+        const er = e?.getBoundingClientRect(), en = e?.querySelector('.pf-name')?.getBoundingClientRect(), es = e?.querySelector('.pf-state');
+        return { noState: !!t?.classList.contains('pf-no-state'), triageTracks: tracks(r), issuesTracks: tracks(e),
+          issuesSpans: !!(er && en && en.width >= er.width - 2), issuesStateHidden: es ? getComputedStyle(es).display === 'none' : false };
+      })()`)],
+    ['Quiet', 'In use · 1 on, 1 with plugin', 'In use · 1 item on, 1 more on in Claude Code with its plugin', 'Off · on in Claude Code', [keptOnNote],
+      { noState: false, triageTracks: 2, issuesTracks: 1, issuesSpans: true, issuesStateHidden: true }]);
   check('the result says what it turned off and, read again, that Claude Code still loads it, with Undo switch', /^Switched to Quiet: 1 item turned off; 1 stays on in Claude Code, through its plugin\./.test(await a.text('.band-done') ?? '') && await a.exists('#outcome-undo'), await a.text('.bands'));
   if (a.inspect) {
     const menu = await mainHelpers(a.inspect);
@@ -26154,10 +26161,10 @@ async function profilePluginsFlow() {
   await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Quiet')).click()`); await a.settle();
   if (await a.exists('#profile-all-items')) await a.click('#profile-all-items');
   await sizeTo(a, 1316, 819);
-  // Lines an element's text takes on screen: the tops of its text's boxes.
+  // Lines an element's text takes on screen: the tops of its text's boxes (0 for hidden empty state cells).
   const lines = 'element => { const range = document.createRange(); range.selectNodeContents(element); return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size; }';
-  same('at his window, each row’s column is on one line; a plugin’s row the profile leaves out has its note, on one line, under its name', await a.run(`[...document.querySelectorAll('.pf-row[data-item]')].filter(row => row.dataset.item.includes('skill:')).map(row => [row.dataset.item.split('/').at(-1), (${lines})(row.querySelector('.pf-state')), [...row.querySelectorAll('.pf-note')].map(${lines})])`),
-    [['skill:notes', 1, []], [long, 1, [1]], ['triage', 1, [1]]]);
+  same('at his window, real state cells and notes stay on one line while hidden blank state cells report zero lines', await a.run(`[...document.querySelectorAll('.pf-row[data-item]')].map(row => [row.dataset.item.split('/').at(-1), (${lines})(row.querySelector('.pf-state')), [...row.querySelectorAll('.pf-note')].map(${lines})])`),
+    [['skill:notes', 1, []], [long, 1, [1]], ['triage', 1, [1]], ['issues', 0, [1]]]);
   await fullSize(a);
   await picture('profile-plugin-own-rows', 1316, 819);
   const copilotCopy = join(home, '.copilot/installed-plugins/ck-test-market/issue-tracker');
@@ -26628,7 +26635,7 @@ async function profilePluginsFlow() {
     [await b.all(`${row(issuesId)} .pf-note`, 'e.innerText'), await b.run(`document.querySelector('${row(issuesId)} .pf-state')?.dataset.state`),
       await b.text('.profile-header p'), await b.text('#profile-changes')],
     [['Turns on in Copilot CLI · same name'], 'Turns on in Copilot CLI; turns off in Claude Code and Codex',
-      'Switching turns 1 on', 'Changes 1']);
+      'Switching turns 1 on · 1 loads via a plugin', 'Changes 1']);
   await b.click('#profile-changes');
   same('Changes lists the both-ways row once under Turns on, keeping its per-tool cell words and omitting the head row',
     [await b.all('.pf-section strong', 'e.textContent'), await b.all('.pf-section-count', 'e.textContent'), await b.exists('.pf-head'),
@@ -27133,6 +27140,24 @@ async function claudeWholeFlow() {
   const undoSaid = await a.run(`document.querySelector('#announcement').dataset.text`), undoLine = (await a.all('li.history-row[data-kind="profile"] .history-about', 'e.textContent'))[0];
   check('its Undo turns tracker-kit back on, and its result and its History line say so', enabled()[2] === true && (undoSaid ?? '').startsWith('Undone: 1 plugin turned on in Claude Code.')
     && undoLine === 'Undid the switch to Mine: 1 plugin turned on in Claude Code.', [enabled(), undoSaid, undoLine]);
+  // Alphabetical All grouping: an interleaving personal root (`storm-note`) sorts between plugin root `single` and grouped plugin root `write`
+  // (keeping `brainstorm` and `outline` contiguous beneath `write`), while Find hiding `write` lets `brainstorm` sort as a root ahead of `storm-note`.
+  mkdirSync(join(home, '.claude/skills/storm-note'), { recursive: true });
+  writeFileSync(join(home, '.claude/skills/storm-note/SKILL.md'), md('storm-note', 'Tracks storm issues.'));
+  same('storm-note taken in', await a.run(`window.centralKnot.applySkills([{ key: 'storm-note', on: true, except: [] }], false, ${JSON.stringify(home)}).then(result => result.stopped ?? 'ok')`), 'ok');
+  await a.click('#nav-profiles');
+  await a.click('#header-refresh');
+  await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Writing')).click()`); await a.settle();
+  if (await a.exists('#profile-all-items')) await a.click('#profile-all-items');
+  const soloId = 'plugin:skill:solo@ck-test-market/single';
+  same('All interleaves personal and plugin roots alphabetically while keeping brought children contiguous beneath their parent',
+    [await a.all('.pf-row[data-item^="skill:"], .pf-row[data-item^="plugin:skill:"]', 'e.dataset.item'), await a.all('.pf-row.pf-beneath', 'e.dataset.item')],
+    [['skill:notes', soloId, 'skill:storm-note', id('write'), id('brainstorm'), id('outline')], [id('brainstorm'), id('outline')]]);
+  await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'storm'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
+  same('when Find hides parent write, visible child brainstorm sorts as a root ahead of storm-note without .pf-beneath',
+    [await a.all('.pf-row[data-item^="skill:"], .pf-row[data-item^="plugin:skill:"]', 'e.dataset.item'), await a.all('.pf-row.pf-beneath', 'e.dataset.item')],
+    [[id('brainstorm'), 'skill:storm-note'], []]);
+  await a.click('#profile-find-clear'); await a.settle();
   same('no page errors', a.pageErrors, []);
   await a.quit();
 }
@@ -27191,8 +27216,8 @@ async function stillLoadsFlow() {
   const header = 'Switching turns 10 items off; 4 still load from the shared skills folder, in Copilot CLI, Codex, Pi or OpenCode';
   const notes = async () => Object.fromEntries((await a.all('.pf-row[data-item^="skill:"]', `[e.dataset.item, e.querySelector('.pf-note')?.textContent ?? '']`)).sort());
   const sharedNote = 'Copilot CLI, Codex, Pi and OpenCode still load it from the shared skills folder.';
-  same('the header (?) card counts the ten it turns off and, apart, the four that still load from the shared folder; each of those four rows names the tools, the six others nothing',
-    [await a.text('.profile-header p'), await a.text('#profile-preview-info-card'), await notes()], ['Switching turns 10 off', header, Object.fromEntries(ours.map(name => [`skill:${name}`, shared.includes(name) ? sharedNote : '']).sort())]);
+  same('the header and its (?) card count the ten it turns off and, apart, the four that still load from the shared folder; each of those four rows names the tools, the six others nothing',
+    [await a.text('.profile-header p'), await a.text('#profile-preview-info-card'), await notes()], ['Switching turns 10 off · 4 still load elsewhere', header, Object.fromEntries(ours.map(name => [`skill:${name}`, shared.includes(name) ? sharedNote : '']).sort())]);
   await a.click('#status-profile');
   const barPreview = await a.run(`[...document.querySelectorAll('.pf-menu-item')].find(item => item.textContent.includes('Writing'))?.querySelector('.pf-menu-preview')?.textContent`);
   await a.click('#status-profile');
@@ -27324,8 +27349,8 @@ async function stillLoadsFlow() {
   check('triage reaches Profiles', await until(() => b.exists(byId('pf-skill:triage'))));
   for (const box of ['pf-skill:keep', 'pf-plugin:skill:issue-tracker@ck-test-market/triage']) { await b.click(byId(box)); await bDone(); }
   const kitHeader = 'Switching turns 1 item off; 1 still loads through a plugin, in Claude Code';
-  same('the header (?) card counts triage as still loading through a plugin, in Claude Code, and its row says so under its name',
-    [await b.text('.profile-header p'), await b.text('#profile-preview-info-card'), await b.text('.pf-row[data-item="skill:triage"] .pf-note')], ['Switching turns 1 off', kitHeader, 'Claude Code still loads it through a plugin.']);
+  same('the header and its (?) card count triage as still loading through a plugin, in Claude Code, and its row says so under its name',
+    [await b.text('.profile-header p'), await b.text('#profile-preview-info-card'), await b.text('.pf-row[data-item="skill:triage"] .pf-note')], ['Switching turns 1 off · 1 loads via a plugin', kitHeader, 'Claude Code still loads it through a plugin.']);
   await kitShot('plugin-still-loads-preview');
   const kitBefore = plugin();
   await b.click('#profile-switch');
@@ -27336,13 +27361,83 @@ async function stillLoadsFlow() {
   await kitShot('plugin-still-loads-result');
   await b.click('#outcome-undo');
   await bDone();
-  same('its Undo puts Codex’s folder back, and the header and its (?) card say what they said before the switch', [codexTriage(), await b.text('.profile-header p'), await b.text('#profile-preview-info-card')], [true, 'Switching turns 1 off', kitHeader]);
+  same('its Undo puts Codex’s folder back, and the header and its (?) card say what they said before the switch', [codexTriage(), await b.text('.profile-header p'), await b.text('#profile-preview-info-card')], [true, 'Switching turns 1 off · 1 loads via a plugin', kitHeader]);
+  // Combined headline (both load clause and "left out of" keep-out clause) in Changes at real minimum 860×528 (rail & sidebar open),
+  // verifying title/headline text bounds, grouped tabs/actions, button hierarchy (outline Rename, neutral Delete…), and help card opening.
+  await b.click('#pf-tool-codex-cli');
+  await bDone();
+  await b.click('#profile-changes');
+  const combinedLine = 'Switching turns 1 off · 1 loads via a plugin · 1 left out of Codex';
+  const combinedCard = `${kitHeader}. 1 item out of Codex`;
+  await fitsAtMinimum(b, 'Profiles Changes combined load + keep-out headline', async () => {
+    const geom = await b.run(`(() => {
+      const hdr = document.querySelector('.profile-header'), h2 = hdr?.querySelector('h2'), p = document.getElementById('profile-preview');
+      const sw = document.querySelector('.pf-view-switch'), acts = document.querySelector('.profile-actions');
+      const ren = document.getElementById('profile-rename'), del = document.getElementById('profile-delete');
+      if (!hdr || !h2 || !p || !sw || !acts || !ren || !del) return { ok: false };
+      const hr = hdr.getBoundingClientRect(), h2r = h2.getBoundingClientRect(), pr = p.getBoundingClientRect();
+      const swr = sw.getBoundingClientRect(), ar = acts.getBoundingClientRect();
+      const inside = r => r.width > 0 && r.height > 0 && r.left >= hr.left - 1 && r.right <= Math.min(hr.right, window.innerWidth) + 1 && r.top >= hr.top - 1 && r.bottom <= hr.bottom + 1;
+      const overlap = (x, y) => x.left < y.right - 0.5 && x.right > y.left + 0.5 && x.top < y.bottom - 0.5 && x.bottom > y.top + 0.5;
+      return { ok: true, text: p.textContent, h2Fits: inside(h2r) && h2.scrollWidth <= h2.clientWidth + 1,
+        pFits: inside(pr) && p.scrollWidth <= p.clientWidth + 1, swFits: inside(swr), actsFits: inside(ar),
+        noOverlap: !overlap(pr, ar) && !overlap(swr, ar),
+        renameOutline: ren.classList.contains('outline') && !ren.classList.contains('ghost'),
+        deleteCalm: del.classList.contains('ghost') && !del.classList.contains('text-danger') };
+    })()`);
+    same('combined Changes headline, tabs, and outline Rename / neutral Delete… fit without overlap at 860×528', geom,
+      { ok: true, text: combinedLine, h2Fits: true, pFits: true, swFits: true, actsFits: true, noOverlap: true, renameOutline: true, deleteCalm: true });
+    await checkCard(b, 'profile-preview-info', combinedCard, 'combined Changes headline (?) card opens cleanly at 860×528');
+  });
+  await b.click('#profile-all-items');
+  await b.click('#pf-tool-codex-cli');
+  await bDone();
   // Switched again, his row in the Library says where it still is (libraryrow.ts offWhere): on through the plugin, in Claude Code alone.
   await b.click('#profile-switch');
   await bDone();
   await openKind(b, 'skills');
   same('switched again, his triage’s row in the Library says it is on in Claude Code only, through its plugin',
     await b.all(`.ov-row[data-key="${rowPart('', 'skills', 'triage')}"] .row-tag`), ['on in Claude Code only, through its plugin']);
+  // 6-tool `Tools for code-review` disclosure on a state-free row in a mixed table (triage turns off): 1 line at 1316×822, clean wrap at 860×528.
+  for (const folder of ['.copilot', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(kit, folder), { recursive: true });
+  writeFileSync(join(kitTools, '.local/bin/copilot'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.107." && exit 0\nexit 9\n', { mode: 0o755 });
+  skill(join(kit, '.claude/skills'), 'code-review', '---\nname: code-review\ndescription: Structured code review focused on correctness and edge cases.\n---\n\nReview code.\n');
+  await b.click('#nav-profiles');
+  await b.click('#header-refresh');
+  await bDone();
+  same('code-review taken in for 6-tool check', await b.run(`window.centralKnot.applySkills([{ key: 'code-review', on: true, except: [] }, { key: 'triage', on: true, except: [] }], false, ${JSON.stringify(kit)}).then(result => result.stopped ?? 'ok')`), 'ok');
+  await b.click('#header-refresh');
+  await bDone();
+  await b.click(byId('pf-skill:code-review'));
+  await bDone();
+  await b.click(byId('pf-tools-skill:code-review'));
+  await withSidebarOpen(b, 1316, 822, async () => {
+    const wideTools = await b.run(`(() => {
+      const table = document.querySelector('.pf-table'), row = document.querySelector('.pf-row[data-item="skill:code-review"]');
+      const list = document.getElementById('pf-tools-list-skill:code-review');
+      if (!table || !row || !list) return { ok: false };
+      const items = [list.querySelector('.pf-item-tools-label'), ...list.querySelectorAll('.tick')];
+      const tops = items.map(el => Math.round(el.getBoundingClientRect().top));
+      const lr = list.getBoundingClientRect(), rr = row.getBoundingClientRect();
+      return { ok: true, tableHasState: !table.classList.contains('pf-no-state'),
+        rowTracks: getComputedStyle(row).gridTemplateColumns.trim().split(/\\s+/).length,
+        toolCount: list.querySelectorAll('.tick').length,
+        oneLine: Math.max(...tops) - Math.min(...tops) <= 6,
+        fitsRow: lr.right <= rr.right + 1 };
+    })()`);
+    same('at 1316×822 in a mixed table, state-free code-review collapses to 1 track and fits its 6-tool disclosure on one line', wideTools,
+      { ok: true, tableHasState: true, rowTracks: 1, toolCount: 6, oneLine: true, fitsRow: true });
+  });
+  await fitsAtMinimum(b, 'Profiles 6-tool Tools for code-review clean wrap', async () => {
+    const narrowTools = await b.run(`(() => {
+      const row = document.querySelector('.pf-row[data-item="skill:code-review"]'), list = document.getElementById('pf-tools-list-skill:code-review');
+      if (!row || !list) return { ok: false };
+      const rr = row.getBoundingClientRect(), ticks = [...list.querySelectorAll('.tick')];
+      const inside = ticks.every(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.left >= rr.left - 1 && r.right <= Math.min(rr.right, window.innerWidth) + 1; });
+      return { ok: true, toolCount: ticks.length, inside, noOverflow: list.scrollWidth <= list.clientWidth + 1 };
+    })()`);
+    same('at 860×528, 6-tool disclosure wraps cleanly inside bounds', narrowTools, { ok: true, toolCount: 6, inside: true, noOverflow: true });
+  });
   await b.quit();
 }
 

@@ -13,7 +13,7 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import { allTurns, changeWords, copilotKeptOnBy, effectiveOut, filledWords, inferredNow, itemTools, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOut, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
+import { allTurns, changeWords, copilotKeptOnBy, effectiveOut, filledWords, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOut, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolWords, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pluginOnIn } from '../src/pluginrows.ts';
@@ -254,7 +254,7 @@ test('A switch that changes where items are says so from one list: the header’
   assert.deepEqual([listed.on, listed.off, listed.retooled], [[{ id: 'skill:notes', said: 'Turns on, not in Codex' }], [{ id: 'skill:old', said: 'Turns off' }], [{ id: 'skill:dev', said: 'Out of Codex' }]],
     'pager is out of Codex already; notes turns on out of Codex, counted once, as on');
   const words = switchPreview(noCodex, live, []);
-  assert.deepEqual([words.line, words.card], ['Switching turns 1 on, 1 off · 1 out of Codex', 'Switching turns 1 item on and 1 off. 1 item out of Codex'], 'the rows’ own words');
+  assert.deepEqual([words.line, words.card], ['Switching turns 1 on, 1 off · 1 left out of Codex', 'Switching turns 1 item on and 1 off. 1 item out of Codex'], 'the rows’ own words');
   const four: Profile = { ...noCodex, tools: ['claude-cli'], out: { 'skill:pager': [] } };
   assert.deepEqual(listedChanges(four, live, []).retooled, [{ id: 'skill:dev', said: 'Out of 5 tools', full: 'Out of Copilot CLI, Codex, Pi, OpenCode and Antigravity' },
     { id: 'skill:pager', said: 'Out of 4 tools', full: 'Out of Copilot CLI, Pi, OpenCode and Antigravity' }]);
@@ -3184,13 +3184,111 @@ test('switchPreview returns a short header line, menu card, and tip only when th
   const standingLegacy = docsHome([docsIn('copilot-cli', { items: [issuesPart], serversOff: ['issues'] })], [], [['mcp', 'issues', true]], [copilotMine]);
   checkBoth(switchPreview(legacyProfile, homeItems(standingLegacy), pluginLive(standingLegacy)),
     'Switching turns 1 plugin item on', 'Switching turns 1 item on. Plugin items stay as they are, except the plugin’s “issues” turns on in Copilot CLI (same name as yours).', true);
-  // Edge case 3: one plugin row turning on in one tool and off in another counts once under Turns on.
+  // Edge case 3: one plugin row turning on in one tool and off in another counts once under Turns on, and inline preview surfaces the surviving load.
   const bothWays = docsHome([docsIn('copilot-cli', { items: [issuesPart], serversOff: ['issues'] }), docsIn('codex-cli', { items: [issuesPart] })], [], [['mcp', 'issues', true]], [copilotMine]);
   const bothProfile = profile('Mine', ['mcp:issues'], true);
   const bothListed = listedChanges(bothProfile, homeItems(bothWays), pluginLive(bothWays));
   assert.deepEqual([bothListed.on, bothListed.off], [[{ id: 'plugin:mcp:document-tools@team-tools/issues', said: 'Turns on in Copilot CLI; turns off in Codex' }], []]);
   checkBoth(switchPreview(bothProfile, homeItems(bothWays), pluginLive(bothWays)),
-    'Switching turns 1 on', 'Switching turns 1 item on and 1 off; 1 is on in Copilot CLI, through its plugin', true);
+    'Switching turns 1 on · 1 loads via a plugin', 'Switching turns 1 item on and 1 off; 1 is on in Copilot CLI, through its plugin', true);
+  // Edge case 3b: Claude Code `along` route (sibling turns off in Codex while coming on with its plugin in Claude Code).
+  const alongHome = docsHome([
+    kit('writing-kit', [skill('write'), skill('brainstorm')], true),
+    { tool: 'codex-cli', plugin: 'writing-kit', marketName: 'team-tools', listed: true, items: [skill('write'), skill('brainstorm')] },
+  ]);
+  const alongProfile = profile('Writing', ['plugin:skill:writing-kit@team-tools/write']);
+  const alongPlugs = pluginLive(alongHome), alongPlan = pluginPlan(alongProfile, alongPlugs);
+  const brainItem = alongPlugs.find(item => item.name === 'brainstorm')!;
+  assert.deepEqual(keptOn(brainItem, alongPlan), { tools: ['claude-cli'], turnsOn: true }, 'keptOn treats Claude Code along like on for surviving tools and turnsOn');
+  const alongListed = listedChanges(alongProfile, homeItems(alongHome), alongPlugs);
+  assert.deepEqual([alongListed.on.map(c => [c.id, c.said]), alongListed.off], [
+    [['plugin:skill:writing-kit@team-tools/brainstorm', 'Turns on in Claude Code; turns off in Codex'],
+      ['plugin:skill:writing-kit@team-tools/write', 'Turns on in Claude Code']], []]);
+  checkBoth(switchPreview(alongProfile, homeItems(alongHome), alongPlugs),
+    'Switching turns 2 on · 1 loads via a plugin', 'Switching turns 1 item on and 1 off; 1 is on in Claude Code, through its plugin. Turns 1 plugin on in Claude Code', true);
+});
+
+test('W14: switchPreview appends concise inline exception clauses (singular/plural plugin vs mixed/other, multi-tool counted once, same-name suppression & combined keep-out wording)', () => {
+  const mk = (id: string, name: string, on: boolean, extra: Partial<ReturnType<typeof liveItems>[number]> = {}) =>
+    ({ id, kind: 'skill' as const, key: name, name, on, except: [] as HarnessId[], ...extra });
+  const plugItem = (id: string, name: string, copies: PluginCopy[]): PluginLive =>
+    ({ id, kind: 'skill', name, plugin: 'kit', marketName: 'team', copies });
+  const copy = (tool: HarnessId, on: boolean, way: 'switch' | 'whole' = 'switch'): PluginCopy =>
+    ({ tool, on, way, target: { libraryKey: 'x' } });
+
+  // 1. Singular personal via plugin (even surviving in 2 tools: counted once).
+  const oneOwnPlugin = [
+    mk('skill:keep', 'keep', true),
+    mk('skill:triage', 'triage', true, { loadsElsewhere: [{ tool: 'claude-cli', way: 'plugin' }, { tool: 'copilot-cli', way: 'plugin' }] }),
+  ];
+  const p1 = switchPreview(profile('Quiet', ['skill:keep']), oneOwnPlugin, []);
+  assert.deepEqual([p1.line, p1.card, p1.tip], [
+    'Switching turns 1 off · 1 loads via a plugin',
+    'Switching turns 1 item off; 1 still loads through a plugin, in Claude Code or Copilot CLI',
+    'Switching turns 1 item off; 1 still loads through a plugin, in Claude Code or Copilot CLI',
+  ]);
+
+  // 2. Plural combined personal (how === 'plugin') + plugin surviving entry (Walk 13 Focused coding shape).
+  const walkOwn = [
+    mk('skill:keep', 'keep', true),
+    mk('skill:bench', 'bench', false),
+    mk('skill:notes', 'notes', true, { loadsElsewhere: [{ tool: 'copilot-cli', way: 'plugin' }] }),
+  ];
+  const kitInstall: InstalledPlugin = {
+    tool: 'claude-cli', plugin: 'kit', marketName: 'team', listed: true,
+    items: [{ kind: 'skill', name: 'triage', description: '' }, { kind: 'mcp', name: 'tracker', description: '' }],
+  };
+  const walkPlug: PluginLive[] = [
+    plugItem('plugin:skill:kit@team/triage', 'triage', [
+      { tool: 'claude-cli', on: true, way: 'whole', target: { kind: 'skill', name: 'triage', tool: 'claude-cli', install: kitInstall } },
+      copy('codex-cli', true, 'switch'),
+    ]),
+    { id: 'plugin:mcp:kit@team/tracker', kind: 'mcp', name: 'tracker', plugin: 'kit', marketName: 'team',
+      copies: [{ tool: 'claude-cli', on: true, way: 'switch', target: { kind: 'mcp', name: 'tracker', tool: 'claude-cli', install: kitInstall } }] },
+  ];
+  const p2 = switchPreview(profile('Focused', ['skill:keep', 'skill:bench', 'plugin:mcp:kit@team/tracker']), walkOwn, walkPlug);
+  assert.deepEqual([p2.line, p2.card, p2.tip], [
+    'Switching turns 1 on, 2 off · 2 load via plugins',
+    'Switching turns 1 item on and 2 off; 1 still loads through a plugin, in Copilot CLI; 1 stays on in Claude Code, through its plugin',
+    'Switching turns 1 item on and 2 off; 1 still loads through a plugin, in Copilot CLI; 1 stays on in Claude Code, through its plugin',
+  ]);
+
+  // 3. Singular and plural shared / mixed routes use "still loads/load elsewhere".
+  const oneShared = [
+    mk('skill:keep', 'keep', true),
+    mk('skill:s1', 's1', true, { loadsElsewhere: [{ tool: 'codex-cli', way: 'shared' }] }),
+  ];
+  assert.equal(switchPreview(profile('Quiet', ['skill:keep']), oneShared, []).line, 'Switching turns 1 off · 1 still loads elsewhere');
+
+  const mixedOne = [
+    mk('skill:keep', 'keep', true),
+    mk('skill:s1', 's1', true, { loadsElsewhere: [{ tool: 'claude-cli', way: 'plugin' }, { tool: 'codex-cli', way: 'shared' }] }),
+  ];
+  assert.equal(switchPreview(profile('Quiet', ['skill:keep']), mixedOne, []).line, 'Switching turns 1 off · 1 still loads elsewhere');
+
+  const mixedTwo = [
+    mk('skill:keep', 'keep', true),
+    mk('skill:s1', 's1', true, { loadsElsewhere: [{ tool: 'codex-cli', way: 'shared' }] }),
+  ];
+  assert.equal(switchPreview(profile('Quiet', ['skill:keep', 'plugin:mcp:kit@team/tracker']), mixedTwo, walkPlug).line, 'Switching turns 2 off · 2 still load elsewhere');
+
+  // 4. Personal same-name suppression stays intact: when the plugin item itself is turned, personal `through` is suppressed.
+  const suppressedOwn = [
+    mk('skill:keep', 'keep', true),
+    mk('skill:triage', 'triage', true, { loadsElsewhere: [{ tool: 'codex-cli', way: 'plugin', through: 'plugin:skill:kit@team/triage' }] }),
+  ];
+  const codexOnlyPlug = [plugItem('plugin:skill:kit@team/triage', 'triage', [copy('codex-cli', true, 'switch')])];
+  const pSup = switchPreview(profile('Quiet', ['skill:keep']), suppressedOwn, codexOnlyPlug);
+  assert.deepEqual([pSup.line, pSup.tip], ['Switching turns 2 off', undefined], 'suppressed personal plugin copy adds neither clause nor tip');
+
+  // 5. Combined headline: both load clause AND "left out of" keep-out clause, while card & did keep prior wording.
+  const combinedProfile: Profile = { ...profile('Focused', ['skill:keep']), tools: without('codex-cli'), out: {} };
+  const pComb = switchPreview(combinedProfile, oneOwnPlugin, []);
+  assert.deepEqual([pComb.line, pComb.card, retoolWords([{ wasExcept: [], nowExcept: ['codex-cli'] }], 'did')], [
+    'Switching turns 1 off · 1 loads via a plugin · 1 left out of Codex',
+    'Switching turns 1 item off; 1 still loads through a plugin, in Claude Code or Copilot CLI. 1 item out of Codex',
+    '1 item now out of Codex',
+  ]);
 });
 
 test('W12: inferred Everyday · changed stays retained on a held installed Off plugin with listed source, sets canSwitchBack from switchOffer, emits way-past + See changes, and keeps negative cases as No profile', () => {
