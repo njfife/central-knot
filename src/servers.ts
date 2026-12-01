@@ -27,7 +27,8 @@
 // formats, mcp.ts; where things are kept and the migration from the earlier record, serverstore.ts and servermigrate.ts; the
 // row and its words, libraryrow.ts with librarypages.ts; History's sentences and actions, historyactions.ts.
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
+import { sep } from 'node:path';
 import { appendHistory, readHistory, replaceHistory } from './history.ts';
 import { isClearedSwitch, libraryAction, libraryKey } from './historyactions.ts';
 import { listed, noteAgainst, pendingEdits, plan, wantedIn } from './library.ts';
@@ -43,7 +44,7 @@ import { copilotServerName } from './profileplan.ts';
 import { mcpTools } from './presence.ts';
 import { destinationReloads } from './reload.ts';
 import { keepDenies, keepOwn, keptDenies, keptOwn, openLibrary, readVersion, recordedServers, saveLibrary, storeVersion } from './serverstore.ts';
-import { errorCode, itemKey, libraryGate, plainError, sha256, syncGate, writeAccess, writeFileChecked, type ShareContext } from './share.ts';
+import { errorCode, itemKey, landingOf, libraryGate, plainError, sha256, syncGate, writeAccess, writeFileChecked, type ShareContext } from './share.ts';
 import type { SwitchFile } from './skillswitch.ts';
 import { sourceFacts } from './sources.ts';
 import type { Change, DestinationResult, HarnessId, HistoryEvent, InstalledPlugin, LibraryFacts, LibraryView, PassResult, SyncNotice, ToolCopy } from './types.ts';
@@ -228,6 +229,7 @@ async function releaseKeptDenies(context: ShareContext, tools: HarnessId[], done
 }
 
 const stopPass = (stopped: string): PassResult => ({ stopped, results: [], writes: 0, reloads: [] });
+const utf8Strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** Validates raw Copilot CLI settings.json text: non-blank JSON object whose `disabledMcpServers`, if present, is a list. */
 function copilotRuleList(text: string): string[] | undefined {
@@ -235,12 +237,42 @@ function copilotRuleList(text: string): string[] | undefined {
   try { return copilotDisabledServers(text); } catch { return undefined; }
 }
 
-/** Reads and validates raw Copilot CLI settings.json bytes directly from disk (missing, blank, invalid, or wrong-shaped files refuse). */
+/** Resolves Copilot CLI's settings.json destination and enforces the custom-home write boundary (same-home symlinks stay allowed). */
+async function copilotSettingsTarget(context: ShareContext, path: string): Promise<{ target: string } | { stopped: string }> {
+  let target: string;
+  try { target = await realpath(path); } catch (error) {
+    return { stopped: errorCode(error) === 'ENOENT' ? 'Copilot CLI’s settings.json is missing, so nothing was changed.' : `Copilot CLI’s settings.json couldn’t be read: ${plainError(error)}` };
+  }
+  if (context.mode !== 'actual') {
+    const roots = (await Promise.all([landingOf(context.home), ...(context.overrides?.['copilot-cli'] ? [landingOf(context.overrides['copilot-cli'])] : [])])).filter((root): root is string => !!root);
+    const folded = process.platform === 'linux' ? target : target.toLowerCase();
+    if (!roots.length || !roots.some(root => folded === root || folded.startsWith(root.endsWith(sep) ? root : root + sep))) {
+      return { stopped: 'Copilot CLI’s settings.json points outside this home, so it was left as it is.' };
+    }
+  }
+  return { target };
+}
+
+/** Reads raw bytes strictly as UTF-8 and validates Copilot CLI's settings.json (missing, invalid UTF-8, blank, invalid, or wrong-shaped files refuse). */
 async function readCopilotSettings(path: string): Promise<{ text: string; disabled: string[] } | { stopped: string }> {
-  const text = await readFile(path, 'utf8').catch(error => error as NodeJS.ErrnoException);
-  if (typeof text !== 'string') return { stopped: errorCode(text) === 'ENOENT' ? 'Copilot CLI’s settings.json is missing, so nothing was changed.' : `Copilot CLI’s settings.json couldn’t be read: ${plainError(text)}` };
+  const raw = await readFile(path).catch(error => error as NodeJS.ErrnoException);
+  if (!(raw instanceof Uint8Array)) return { stopped: errorCode(raw) === 'ENOENT' ? 'Copilot CLI’s settings.json is missing, so nothing was changed.' : `Copilot CLI’s settings.json couldn’t be read: ${plainError(raw)}` };
+  let text: string;
+  try { text = utf8Strict.decode(raw); } catch { return { stopped: 'Copilot CLI’s settings.json isn’t valid UTF-8, so it was left as it is.' }; }
   const disabled = copilotRuleList(text);
   return disabled ? { text, disabled } : { stopped: 'Copilot CLI’s settings.json isn’t a valid settings object with a disabledMcpServers list, so it was left as it is.' };
+}
+
+/** Finds the sole standalone Copilot CLI server entry matching `norm` (and optional exact `expectedName`). */
+async function copilotStandaloneEntry(context: ShareContext, norm: string, label: string, expectedName?: string): Promise<{ entry: McpEntry } | { stopped: string }> {
+  const read = await readTool(context, 'copilot-cli');
+  if (read.problem) return { stopped: read.problem };
+  const matches = read.entries.filter(entry => itemKey(entry.name) === norm);
+  const entry = matches.length === 1 && !(read.invalid ?? []).some(name => itemKey(name) === norm) ? matches[0] : undefined;
+  if (!entry || entry.hostBound || (expectedName !== undefined && entry.name !== expectedName)) {
+    return { stopped: entry?.hostBound ?? `Copilot CLI has no matching standalone entry for ${label} now. Nothing was changed.` };
+  }
+  return { entry };
 }
 
 /** Checked rule-only edit of Copilot CLI's `disabledMcpServers` for clear (`disabled: false`) and History Undo (`disabled: true`). */
@@ -249,14 +281,14 @@ async function editCopilotServerSwitch(
   opts: { resume?: boolean; expectedName?: string; past?: HistoryEvent; readPlugins?: () => Promise<InstalledPlugin[]> },
 ): Promise<PassResult> {
   if (!tools.includes('copilot-cli')) return stopPass(opts.past ? notManagedHere('copilot-cli') : 'Copilot CLI isn’t managed here now. Nothing was changed.');
-  const [{ library, problem }, read] = await Promise.all([openLibrary(context), readTool(context, 'copilot-cli')]);
-  if (problem || read.problem) return stopPass(problem ?? read.problem!);
   const norm = itemKey(key), label = opts.expectedName ?? opts.past?.item ?? key;
-  const matches = read.entries.filter(entry => itemKey(entry.name) === norm);
-  const entry = matches.length === 1 && !(read.invalid ?? []).some(name => itemKey(name) === norm) ? matches[0] : undefined;
-  if (!entry || entry.hostBound || (opts.expectedName !== undefined && entry.name !== opts.expectedName)) return stopPass(entry?.hostBound ?? `Copilot CLI has no matching standalone entry for ${label} now. Nothing was changed.`);
-  const exactName = entry.name, item = library.items[norm], itemName = opts.past?.item ?? (item && !item.deleted ? item.name : exactName);
-  const path = mcpSwitchPath(context, 'copilot-cli'), before = await readCopilotSettings(path);
+  const [{ library, problem }, found] = await Promise.all([openLibrary(context), copilotStandaloneEntry(context, norm, label, opts.expectedName)]);
+  if (problem) return stopPass(problem);
+  if ('stopped' in found) return stopPass(found.stopped);
+  const exactName = found.entry.name, item = library.items[norm], itemName = opts.past?.item ?? (item && !item.deleted ? item.name : exactName);
+  const path = mcpSwitchPath(context, 'copilot-cli'), resolved = await copilotSettingsTarget(context, path);
+  if ('stopped' in resolved) return stopPass(resolved.stopped);
+  const before = await readCopilotSettings(resolved.target);
   if ('stopped' in before) return stopPass(before.stopped);
   if (before.disabled.includes(exactName) === disabled) return stopPass(`Copilot CLI’s own switch ${disabled ? `has “${exactName}” off already` : `doesn’t turn “${exactName}” off any more`}. Nothing was changed.`);
   let next: string | undefined;
@@ -264,8 +296,12 @@ async function editCopilotServerSwitch(
   if (!next || copilotRuleList(next)?.includes(exactName) !== disabled) return stopPass('Could not prepare the update to Copilot CLI’s settings.json. Nothing was changed.');
   const gate = await libraryGate(context, { start: true, resume: opts.resume });
   if ('refused' in gate) return stopPass(gate.refused);
-  try { await writeFileChecked(path, next, before.text); } catch (error) { return stopPass(`Could not update Copilot CLI’s settings.json: ${errorCode(error) === 'CK_CHANGED' ? 'it changed while updating it, so it was left as it is. Try again.' : plainError(error)}`); }
-  const after = await readCopilotSettings(path);
+  const [liveEntry, liveTarget] = await Promise.all([copilotStandaloneEntry(context, norm, label, exactName), copilotSettingsTarget(context, path)]);
+  if ('stopped' in liveEntry) return stopPass(liveEntry.stopped);
+  if ('stopped' in liveTarget) return stopPass(liveTarget.stopped);
+  if (liveTarget.target !== resolved.target) return stopPass('Could not update Copilot CLI’s settings.json: it changed while updating it, so it was left as it is. Try again.');
+  try { await writeFileChecked(resolved.target, next, before.text); } catch (error) { return stopPass(`Could not update Copilot CLI’s settings.json: ${errorCode(error) === 'CK_CHANGED' ? 'it changed while updating it, so it was left as it is. Try again.' : plainError(error)}`); }
+  const after = await readCopilotSettings(resolved.target);
   if ('stopped' in after || after.disabled.includes(exactName) !== disabled) return stopPass('Copilot CLI’s settings.json did not take the change.');
   context.kept?.delete('mcp');
   const installs = await (opts.readPlugins ?? (() => readPluginItems({ home: context.home, dataDir: '', binaries: {}, overrides: context.overrides }, ['copilot-cli'])))().catch((): InstalledPlugin[] => []);
@@ -278,8 +314,19 @@ async function editCopilotServerSwitch(
     ...(opts.past ? { cause: 'switch' as const } : {}), switched: [{ tool: 'copilot-cli', disabled, serverName: exactName }], losers: [], orderProved: true,
     ...(sharedNote ? { settingsChanged: [sharedNote] } : {}),
   };
-  if (opts.past) await replaceHistory(context, [...(await readHistory(context)).map(each => (each.id === opts.past!.id ? { ...each, undoneBy: event.id } : each)), event]);
-  else await appendHistory(context, [event]);
+  try {
+    if (opts.past) await replaceHistory(context, [...(await readHistory(context)).map(each => (each.id === opts.past!.id ? { ...each, undoneBy: event.id } : each)), event]);
+    else await appendHistory(context, [event]);
+  } catch (error) {
+    try {
+      await writeFileChecked(resolved.target, before.text, next);
+      const back = await readCopilotSettings(resolved.target);
+      if ('stopped' in back || back.text !== before.text) throw new Error('the restored file did not match what was there before.');
+      return stopPass(`History couldn’t be updated (${plainError(error)}), so Copilot CLI’s settings.json was put back as it was.`);
+    } catch (rollbackError) {
+      return stopPass(`Copilot CLI’s settings.json was updated, but History couldn’t be recorded (${plainError(error)}) and putting settings.json back failed (${plainError(rollbackError)}). The rule change remains in Copilot CLI’s settings.json without a History entry.`);
+    }
+  }
   const message = [disabled ? 'Copilot CLI’s own switch has it off again.' : 'Copilot CLI loads it again.', sharedNote].filter(Boolean).join(' ');
   const result: DestinationResult = { item: itemName, harness: 'copilot-cli', outcome: 'switched', disabled, message, ...(sharedNote ? { settingsChanged: sharedNote } : {}) };
   return { results: [result], writes: 1, made: [event.id], reloads: destinationReloads([result], 'mcp') };

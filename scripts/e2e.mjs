@@ -5010,20 +5010,21 @@ async function practiceFlow() {
   same('its Codex switch keeps it out of Codex at once', [readNow(mcpFiles[2]).includes('[mcp_servers.docs]'), /docs is kept out of Codex/.test(await a.text('.band-done') ?? '')], [false, true]);
   await a.click('#outcome-undo');
   same('Undo puts it back in Codex, every table byte for byte', entriesSorted(readNow(mcpFiles[2])), entriesSorted(codexBefore));
-  // Inline Let Copilot CLI load it clears exact "docs" only (preserving "Docs", unrelated settings and server definitions), shows shared plugin notice and offers outcome Undo.
+  // Inline Let Copilot CLI load it clears exact "docs" only (preserving "Docs", unrelated settings and server definitions), hands keyboard focus to outcome Undo, and returns focus on Undo.
   const defsBeforeClear = mcpFiles.map(readNow);
-  await a.click(mcpClearBtn);
+  await a.run(`document.querySelector(${JSON.stringify(mcpClearBtn)})?.focus()`);
+  await a.press(' ', 'Space');
   const clearBand = (await a.text('.band-done')) ?? '';
-  same('inline Let Copilot CLI load it clears exact docs only, preserves Docs and unrelated settings, leaves server definitions untouched, and clears the off note',
-    [jsonOrNothing(copilotMcpSwitch)?.disabledMcpServers, jsonOrNothing(copilotMcpSwitch)?.keepNote, mcpFiles.map(readNow), await a.exists(mcpClearBtn), await a.exists(`#${mcpOffNote}`)],
-    [['Docs'], 'preserve-me', defsBeforeClear, false, false]);
+  same('inline Let Copilot CLI load it clears exact docs only, preserves Docs and unrelated settings, leaves server definitions untouched, clears the off note, and hands keyboard focus to outcome Undo',
+    [jsonOrNothing(copilotMcpSwitch)?.disabledMcpServers, jsonOrNothing(copilotMcpSwitch)?.keepNote, mcpFiles.map(readNow), await a.exists(mcpClearBtn), await a.exists(`#${mcpOffNote}`), await a.run('document.activeElement?.id ?? null')],
+    [['Docs'], 'preserve-me', defsBeforeClear, false, false, 'outcome-undo']);
   check('inline clear outcome band names affected enabled Copilot plugin and offers Undo',
     clearBand.includes('shared-docs') && !/case-docs|later-docs/.test(clearBand) && await a.exists('#outcome-undo'), clearBand);
-  await a.click('#outcome-undo');
+  await a.press(' ', 'Space');
   const undoBand = (await a.text('.band-done')) ?? '';
-  same('outcome Undo puts exact docs back in disabledMcpServers, leaves Docs, unrelated settings and server definitions untouched, and restores the inline action',
-    [jsonOrNothing(copilotMcpSwitch)?.disabledMcpServers, jsonOrNothing(copilotMcpSwitch)?.keepNote, mcpFiles.map(readNow), await a.exists(mcpClearBtn), await a.exists(`#${mcpOffNote}`)],
-    [['Docs', 'docs'], 'preserve-me', defsBeforeClear, true, true]);
+  same('outcome Undo puts exact docs back in disabledMcpServers, leaves Docs, unrelated settings and server definitions untouched, restores the inline action, and returns keyboard focus to it',
+    [jsonOrNothing(copilotMcpSwitch)?.disabledMcpServers, jsonOrNothing(copilotMcpSwitch)?.keepNote, mcpFiles.map(readNow), await a.exists(mcpClearBtn), await a.exists(`#${mcpOffNote}`), await a.run('document.activeElement?.id ?? null')],
+    [['Docs', 'docs'], 'preserve-me', defsBeforeClear, true, true, rowPart('clear-switch', 'mcp', 'docs', 'copilot-cli')]);
   check('outcome Undo surfaces fresh enabled shared plugin notice', undoBand.includes('shared-docs') && !/case-docs|later-docs/.test(undoBand), undoBand);
   // Separate clear followed by plugin change & unrelated settings edit, then History Undo proving fresh inventory and preserved unrelated edits.
   await a.click(mcpClearBtn);

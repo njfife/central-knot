@@ -21,7 +21,7 @@ import { loadSettings, openHistoryWindow, openSettings } from './settingspage.ts
 import { checkNow } from './updateview.ts';
 import { loadPluginUpdates } from './pluginupdateview.ts';
 import type { Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, BaseApply, BaseResult, BaseUndo, BaseView, Change, DesktopApi, DestinationResult, HarnessId, InstructionFile, HistoryEvent, HistoryDays, HomeMode, HomeView, PassResult, SessionCostsView, SyncNotice, TakenInNotice, UsageReading } from './types.ts';
-import { anyOn, kindSource, noPins, pinsOn, rowId, sameRow, type NamedRow, type Pinned, type RowKey } from './itemrow.ts';
+import { anyOn, kindSource, noPins, partId, pinsOn, rowId, sameRow, type NamedRow, type Pinned, type RowKey } from './itemrow.ts';
 import { itemKey, wantedIn } from './library.ts';
 import { caughtUpNames, groupBy, noticeNames, plural, withSetAside } from './model.ts';
 import { button, h, scrollIntoBox } from './dom.ts';
@@ -1594,6 +1594,9 @@ function sayLibraryAction(page: Page, past: HistoryEvent, result: ApplyResult, d
   const notDone = result.results.filter(keptBack).map(entry => entry.message);
   const mcpNotes = entry.kind === 'mcp' && past.kind === 'switched' ? result.results.flatMap(each => (each.settingsChanged ? [each.settingsChanged] : [])) : [];
   const text = [`${past.item}: ${body}`, ...mcpNotes, ...notDone].filter(Boolean).join(' ');
+  if (state.page === page && page !== 'history' && entry.kind === 'mcp' && past.kind === 'switched') {
+    focusAfterBusy = [partId('clear-switch', rowId('mcp', entry.key), past.only ?? 'copilot-cli'), partId('open', rowId('mcp', entry.key))];
+  }
   tellWritten({ page, item: past.item, rows, warn: notDone.length > 0, ...(notDone.length > 0 || mcpNotes.length > 0 ? { band: true } : {}), historyBand: (!!choice || mcpNotes.length > 0) && !!made, text,
     undo: back && made ? { id: made.id, label: back.label } : undefined }, result.reloads, did);
   flashRow(entry);
@@ -1632,6 +1635,7 @@ export const skillAction = (action: 'clear-switch' | 'take-over', key: string, t
     // Letting a tool load it again has an Undo (its History entry's: the switch set again); a take-over has none, and says so.
     const said = `${name}: ${result.results[0]?.message ?? 'done.'}${action === 'take-over' ? ' This has no Undo.' : ''}`;
     const entry = action === 'clear-switch' ? result.made?.[0] : undefined;
+    if (state.page === page && entry && kind === 'mcp') focusAfterBusy = 'outcome-undo';
     tellWritten({ page, item: name, rows: [row], band: true, text: said,
       act: entry ? { label: 'Undo', id: 'outcome-undo', title: `Turn ${expectedName ?? name} off again in ${toolName(tool)}’s own settings`, run: () => void restoreEvent(entry) } : undefined }, result.reloads);
     flashRow(row);

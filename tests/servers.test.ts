@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import { bandAfter, itemNotice } from './notices.ts';
 import assert from 'node:assert/strict';
-import fs, { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import fs, { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { lockSkip, withLock } from './fslock.ts';
 import { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
@@ -24,7 +24,7 @@ import { homePass, passTells, syncOnceReport } from '../src/homepass.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { applyServers, clearServerSwitch, restoreServer, serverEntry, serversView } from '../src/servers.ts';
 import { storedEntry } from '../src/serverstore.ts';
-import { libraryGate, sha256, type ShareContext } from '../src/share.ts';
+import { libraryGate, sha256, writeAccess, type ShareContext } from '../src/share.ts';
 import { readTomlTables } from '../src/textedit.ts';
 import type { Change, HarnessId, HomeView, LibraryFacts } from '../src/types.ts';
 
@@ -1204,7 +1204,7 @@ test('Copilot CLI MCP clear & Undo refuse missing, blank, invalid JSON, non-obje
   const origRead2 = fs.readFile; let readCount = 0;
   fs.readFile = (async (path: unknown, ...rest: unknown[]) => {
     const out = await (origRead2 as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
-    if (String(path) === settingsPath && ++readCount === 2) return '{"theme":"dark","disabledMcpServers":["Docs-API"]}\n';
+    if (String(path) === settingsPath && ++readCount === 2) return Buffer.from('{"theme":"dark","disabledMcpServers":["Docs-API"]}\n');
     return out;
   }) as typeof fs.readFile; syncBuiltinESMExports();
   let badReadback;
@@ -1285,4 +1285,229 @@ test('Found Copilot CLI MCP row clears and Undoes via History without taking the
   assert.deepEqual(changedOnUndo, ['.central-knot/history.json', '.copilot/settings.json']);
   assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), { theme: 'light', extra: 1, disabledMcpServers: ['Docs-API'] });
   assert.equal((await box.view()).library['docs-api'], undefined, 'still Found after Undo');
+}));
+
+test('Copilot CLI MCP clear & Undo enforce custom-home write boundary on symlinked settings.json while allowing same-home dotfiles symlinks', { skip: process.platform === 'win32' }, async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'ck-copilot-symlink-')));
+  try {
+    const homeA = join(base, 'homeA'), homeB = join(base, 'homeB'), realHome = join(base, 'real');
+    for (const dir of [join(homeA, '.copilot'), join(homeB, '.copilot'), join(realHome, '.copilot'), join(homeA, 'dotfiles')]) await mkdir(dir, { recursive: true });
+    const ctxA: ShareContext = { home: homeA, mode: 'custom', read: async () => [], build: 'test', settingsPath: join(base, 'settings.json'), realHome, settleMs: 0 };
+    const mcpA = join(homeA, '.copilot/mcp-config.json'), settingsA = join(homeA, '.copilot/settings.json'), settingsB = join(homeB, '.copilot/settings.json'), settingsReal = join(realHome, '.copilot/settings.json');
+    await writeFile(mcpA, JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }));
+
+    // Sibling disposable home symlink: Clear refuses, homeB untouched, zero History written.
+    const homeBInitial = '{"theme":"homeB","disabledMcpServers":["Docs-API"]}\n';
+    await writeFile(settingsB, homeBInitial);
+    await symlink(settingsB, settingsA);
+    const blockedClear = await clearServerSwitch(ctxA, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+    assert.ok(blockedClear.stopped, 'Clear refuses symlink into sibling home');
+    assert.equal(await readFile(settingsB, 'utf8'), homeBInitial, 'sibling home settings.json untouched on Clear');
+    assert.deepEqual(await readHistory(ctxA), [], 'zero History written on refused sibling Clear');
+
+    // Symlink into realHome is also refused by writeAccess itself.
+    await rm(settingsA);
+    await writeFile(settingsReal, '{"theme":"real","disabledMcpServers":["Docs-API"]}\n');
+    await symlink(settingsReal, settingsA);
+    assert.equal((await writeAccess(ctxA)).allowed, false, 'writeAccess refuses Copilot settings.json symlink into realHome');
+
+    // Legitimate clear on regular file, then swap settings.json to sibling homeB symlink before Undo: Undo refuses, homeB untouched, zero new History.
+    await rm(settingsA);
+    await writeFile(settingsA, '{"theme":"homeA","disabledMcpServers":["Docs-API"]}\n');
+    const legitClear = await clearServerSwitch(ctxA, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+    assert.equal(legitClear.stopped, undefined);
+    const historyBeforeUndo = await readHistory(ctxA);
+    await rm(settingsA);
+    const homeBUndoTarget = '{"theme":"homeB-undo"}\n';
+    await writeFile(settingsB, homeBUndoTarget);
+    await symlink(settingsB, settingsA);
+    const blockedUndo = await restoreServer(ctxA, all, legitClear.made![0]!);
+    assert.ok(blockedUndo.stopped, 'Undo refuses symlink into sibling home');
+    assert.equal(await readFile(settingsB, 'utf8'), homeBUndoTarget, 'sibling home settings.json untouched on Undo');
+    assert.deepEqual(await readHistory(ctxA), historyBeforeUndo, 'zero History written on refused sibling Undo');
+
+    // Same-home dotfiles symlink works for both Clear and Undo while keeping the symlink intact.
+    await rm(settingsA);
+    const dotfilesTarget = join(homeA, 'dotfiles/copilot-settings.json');
+    await writeFile(dotfilesTarget, '{"theme":"dot","disabledMcpServers":["Docs-API"]}\n');
+    await symlink(dotfilesTarget, settingsA);
+    assert.equal((await writeAccess(ctxA)).allowed, true, 'same-home dotfiles symlink stays writable');
+    const dotClear = await clearServerSwitch(ctxA, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+    assert.equal(dotClear.stopped, undefined);
+    assert.equal((await lstat(settingsA)).isSymbolicLink(), true, 'symlink preserved after Clear');
+    assert.deepEqual(JSON.parse(await readFile(dotfilesTarget, 'utf8')), { theme: 'dot' });
+    const dotUndo = await restoreServer(ctxA, all, dotClear.made![0]!);
+    assert.equal(dotUndo.stopped, undefined);
+    assert.equal((await lstat(settingsA)).isSymbolicLink(), true, 'symlink preserved after Undo');
+    assert.deepEqual(JSON.parse(await readFile(dotfilesTarget, 'utf8')), { theme: 'dot', disabledMcpServers: ['Docs-API'] });
+  } finally { await rm(base, { recursive: true, force: true }); }
+});
+
+test('Copilot CLI MCP clear & Undo recheck exact standalone entry after entering libraryGate before writing', () => inBox(async box => {
+  const settingsPath = mcpSwitchPath(box.context, 'copilot-cli');
+  const mcpPath = box.path('copilot-cli');
+  await writeFile(mcpPath, JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }));
+  const beforeClearText = '{"theme":"dark","disabledMcpServers":["Docs-API"]}\n';
+  await writeFile(settingsPath, beforeClearText);
+
+  // Clear race: standalone Docs-API is renamed/removed while inside libraryGate.
+  const origRead1 = fs.readFile; let mutatedClear = false;
+  fs.readFile = (async (path: unknown, ...rest: unknown[]) => {
+    if (String(path) === box.context.settingsPath && !mutatedClear) {
+      mutatedClear = true;
+      await fs.writeFile(mcpPath, JSON.stringify({ mcpServers: { 'docs-api': { type: 'local', command: 'docs-srv' } } }));
+    }
+    return (origRead1 as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fs.readFile; syncBuiltinESMExports();
+  let racedClear;
+  try { racedClear = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API'); }
+  finally { fs.readFile = origRead1; syncBuiltinESMExports(); }
+  assert.equal(mutatedClear, true);
+  assert.ok(racedClear.stopped, 'Clear refused when standalone entry changed before write');
+  assert.equal(await readFile(settingsPath, 'utf8'), beforeClearText, 'settings.json untouched on Clear race');
+  assert.deepEqual(await readHistory(box.context), [], 'History untouched on Clear race');
+
+  // Undo race: restore standalone Docs-API, perform valid clear, then inject a case-twin while inside libraryGate on Undo.
+  await writeFile(mcpPath, JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }));
+  const cleared = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.equal(cleared.stopped, undefined);
+  const afterClearText = await readFile(settingsPath, 'utf8');
+  const historyBeforeUndo = await readHistory(box.context);
+  const origRead2 = fs.readFile; let mutatedUndo = false;
+  fs.readFile = (async (path: unknown, ...rest: unknown[]) => {
+    if (String(path) === box.context.settingsPath && !mutatedUndo) {
+      mutatedUndo = true;
+      await fs.writeFile(mcpPath, JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' }, 'docs-api': { type: 'local', command: 'twin' } } }));
+    }
+    return (origRead2 as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fs.readFile; syncBuiltinESMExports();
+  let racedUndo;
+  try { racedUndo = await restoreServer(box.context, all, cleared.made![0]!); }
+  finally { fs.readFile = origRead2; syncBuiltinESMExports(); }
+  assert.equal(mutatedUndo, true);
+  assert.ok(racedUndo.stopped, 'Undo refused when case-twin appeared before write');
+  assert.equal(await readFile(settingsPath, 'utf8'), afterClearText, 'settings.json untouched on Undo race');
+  assert.deepEqual(await readHistory(box.context), historyBeforeUndo, 'History untouched on Undo race');
+}));
+
+test('Copilot CLI MCP clear & Undo strictly reject malformed UTF-8 in settings.json while preserving valid UTF-8 BOM', () => inBox(async box => {
+  const settingsPath = mcpSwitchPath(box.context, 'copilot-cli');
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }));
+
+  // Malformed UTF-8 (0xff inside an unrelated string) refused on Clear with zero byte or History changes.
+  const badClear = Buffer.concat([Buffer.from('{"note":"bad'), Buffer.from([0xff]), Buffer.from('","disabledMcpServers":["Docs-API"]}\n')]);
+  await writeFile(settingsPath, badClear);
+  const clearRefused = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.match(clearRefused.stopped ?? '', /UTF-8/i);
+  assert.equal(Buffer.compare(await readFile(settingsPath), badClear), 0, 'malformed bytes untouched on Clear');
+  assert.deepEqual(await readHistory(box.context), []);
+
+  // Valid UTF-8 with BOM works cleanly and preserves BOM across both Clear and Undo.
+  const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+  await writeFile(settingsPath, Buffer.concat([bom, Buffer.from('{"theme":"dark","disabledMcpServers":["Docs-API"]}\n')]));
+  const bomClear = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.equal(bomClear.stopped, undefined);
+  const afterBomClear = await readFile(settingsPath);
+  assert.equal(Buffer.compare(afterBomClear.subarray(0, 3), bom), 0, 'BOM preserved on Clear');
+
+  // Malformed UTF-8 introduced before Undo refuses with zero byte or History changes.
+  const historyBeforeBadUndo = await readHistory(box.context);
+  const badUndo = Buffer.concat([Buffer.from('{"note":"bad'), Buffer.from([0xff]), Buffer.from('"}\n')]);
+  await writeFile(settingsPath, badUndo);
+  const undoRefused = await restoreServer(box.context, all, bomClear.made![0]!);
+  assert.match(undoRefused.stopped ?? '', /UTF-8/i);
+  assert.equal(Buffer.compare(await readFile(settingsPath), badUndo), 0, 'malformed bytes untouched on Undo');
+  assert.deepEqual(await readHistory(box.context), historyBeforeBadUndo);
+
+  // Restore valid BOM file and confirm Undo succeeds keeping BOM.
+  await writeFile(settingsPath, afterBomClear);
+  const bomUndo = await restoreServer(box.context, all, bomClear.made![0]!);
+  assert.equal(bomUndo.stopped, undefined);
+  const afterBomUndo = await readFile(settingsPath);
+  assert.equal(Buffer.compare(afterBomUndo.subarray(0, 3), bom), 0, 'BOM preserved on Undo');
+}));
+
+test('Copilot CLI MCP clear & Undo preserve untouched non-string disabledMcpServers tokens losslessly (9007199254740993, 1e400)', () => inBox(async box => {
+  const settingsPath = mcpSwitchPath(box.context, 'copilot-cli');
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }));
+
+  // Single-line array with big integer and overflow float literal.
+  await writeFile(settingsPath, '{"theme":"dark","disabledMcpServers":["Docs-API", 9007199254740993, 1e400]}\n');
+  const cleared = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.equal(cleared.stopped, undefined);
+  const afterClear = await readFile(settingsPath, 'utf8');
+  assert.equal(afterClear, '{"theme":"dark","disabledMcpServers":[9007199254740993, 1e400]}\n');
+  const undone = await restoreServer(box.context, all, cleared.made![0]!);
+  assert.equal(undone.stopped, undefined);
+  const afterUndo = await readFile(settingsPath, 'utf8');
+  assert.equal(afterUndo, '{"theme":"dark","disabledMcpServers":[9007199254740993, 1e400, "Docs-API"]}\n');
+
+  // Multi-line array with nested object and overflow literals stays verbatim.
+  const multi = '{\n  "theme": "dark",\n  "disabledMcpServers": [\n    "Docs-API",\n    9007199254740993,\n    1e400,\n    {\n      "keep": 1e400\n    }\n  ]\n}\n';
+  await writeFile(settingsPath, multi);
+  const clearedMulti = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.equal(clearedMulti.stopped, undefined);
+  const afterClearMulti = await readFile(settingsPath, 'utf8');
+  assert.ok(afterClearMulti.includes('9007199254740993') && afterClearMulti.includes('1e400') && afterClearMulti.includes('"keep": 1e400') && !afterClearMulti.includes('"Docs-API"'), afterClearMulti);
+  const undoneMulti = await restoreServer(box.context, all, clearedMulti.made![0]!);
+  assert.equal(undoneMulti.stopped, undefined);
+  const afterUndoMulti = await readFile(settingsPath, 'utf8');
+  assert.ok(afterUndoMulti.includes('9007199254740993') && afterUndoMulti.includes('1e400') && afterUndoMulti.includes('"keep": 1e400') && afterUndoMulti.includes('"Docs-API"'), afterUndoMulti);
+}));
+
+test('Copilot CLI MCP clear & Undo handle History write failure after settings.json commit truthfully (rollback or report remaining rule)', () => inBox(async box => {
+  const settingsPath = mcpSwitchPath(box.context, 'copilot-cli');
+  const historyTmpPrefix = join(box.home, '.central-knot', 'history.json.');
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }));
+  const initialText = '{"theme":"dark","disabledMcpServers":["Docs-API"]}\n';
+  await writeFile(settingsPath, initialText);
+
+  // Case A (Clear): History write fails -> checked rollback puts settings.json back byte-for-byte.
+  const origOpen1 = fs.open;
+  fs.open = (async (path: unknown, ...rest: unknown[]) => {
+    if (String(path).startsWith(historyTmpPrefix)) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+    return (origOpen1 as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fs.open; syncBuiltinESMExports();
+  let failedClear;
+  try { failedClear = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API'); }
+  finally { fs.open = origOpen1; syncBuiltinESMExports(); }
+  assert.match(failedClear.stopped ?? '', /History couldn’t be updated.*put back/i);
+  assert.equal(failedClear.writes, 0);
+  assert.equal(await readFile(settingsPath, 'utf8'), initialText, 'rollback restored settings.json on Clear');
+  assert.deepEqual(await readHistory(box.context), [], 'no History entry recorded');
+
+  // Case B (Undo): valid clear succeeds, then History write fails on Undo -> checked rollback restores post-clear settings.json.
+  const cleared = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.equal(cleared.stopped, undefined);
+  const postClearText = await readFile(settingsPath, 'utf8');
+  const historyBeforeUndo = await readHistory(box.context);
+  const origOpen2 = fs.open;
+  fs.open = (async (path: unknown, ...rest: unknown[]) => {
+    if (String(path).startsWith(historyTmpPrefix)) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+    return (origOpen2 as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fs.open; syncBuiltinESMExports();
+  let failedUndo;
+  try { failedUndo = await restoreServer(box.context, all, cleared.made![0]!); }
+  finally { fs.open = origOpen2; syncBuiltinESMExports(); }
+  assert.match(failedUndo.stopped ?? '', /History couldn’t be updated.*put back/i);
+  assert.equal(failedUndo.writes, 0);
+  assert.equal(await readFile(settingsPath, 'utf8'), postClearText, 'rollback restored settings.json on Undo');
+  assert.deepEqual(await readHistory(box.context), historyBeforeUndo, 'clear event stayed un-undone');
+
+  // Case C (Rollback blocked by competing edit): competing bytes preserved intact and message truthfully reports change remains without History.
+  await writeFile(settingsPath, initialText);
+  const competing = '{"theme":"external-edit"}\n';
+  const origOpen3 = fs.open;
+  fs.open = (async (path: unknown, ...rest: unknown[]) => {
+    if (String(path).startsWith(historyTmpPrefix)) {
+      await fs.writeFile(settingsPath, competing);
+      throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+    }
+    return (origOpen3 as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fs.open; syncBuiltinESMExports();
+  let rollbackBlocked;
+  try { rollbackBlocked = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API'); }
+  finally { fs.open = origOpen3; syncBuiltinESMExports(); }
+  assert.match(rollbackBlocked.stopped ?? '', /History couldn’t be recorded.*putting settings\.json back failed.*remains/i);
+  assert.equal(await readFile(settingsPath, 'utf8'), competing, 'competing edit never clobbered by rollback');
 }));

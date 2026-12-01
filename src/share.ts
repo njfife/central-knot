@@ -720,7 +720,7 @@ export async function writeAccess(context: ShareContext): Promise<WriteAccess> {
   const real = async (path: string) => { try { return await realpath(path); } catch { return undefined; } };
   const realHome = (await real(context.realHome)) ?? context.realHome;
   const realContext = { ...context, home: realHome, overrides: undefined };
-  const reached = [join(realHome, '.agents'), ...harnessIds.flatMap(id => [join(realHome, harnesses[id].defaultConfig), mcpFile(realContext, id)])];
+  const reached = [join(realHome, '.agents'), ...harnessIds.flatMap(id => [join(realHome, harnesses[id].defaultConfig), mcpFile(realContext, id), ...(id === 'copilot-cli' ? [join(realHome, harnesses[id].defaultConfig, 'settings.json')] : [])])];
   const protectedRoots = await Promise.all(reached.map(async path => (await real(path)) ?? path));
   const inside = (path: string, root: string) => path === root || path.startsWith(root + sep);
   const home = (await real(context.home)) ?? context.home;
@@ -730,7 +730,7 @@ export async function writeAccess(context: ShareContext): Promise<WriteAccess> {
   const guarded = [...protectedRoots, join(realHome, '.central-knot')].map(fold);
   const writes = [storeDirectory(context.home), join(context.home, '.agents'), ...harnessIds.flatMap(id => {
     const root = configRoot(harnesses[id], context.home, context.overrides?.[id]);
-    return [root, writeRoot(harnesses[id], context.home, context.overrides?.[id]), join(root, 'agents'), mcpFile(context, id), ...instructionFiles[id].map(name => join(root, name))];
+    return [root, writeRoot(harnesses[id], context.home, context.overrides?.[id]), join(root, 'agents'), mcpFile(context, id), ...(id === 'copilot-cli' ? [join(root, 'settings.json')] : []), ...instructionFiles[id].map(name => join(root, name))];
   })];
   for (const path of writes) {
     const resolved = await landingOf(path);

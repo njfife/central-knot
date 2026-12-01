@@ -18,7 +18,7 @@ import { readFile } from 'node:fs/promises';
 import { mcpFile, openCodeServer, type OwnPart } from './mcp.ts';
 import { errorCode, type ShareContext } from './share.ts';
 import { switchPath, type SwitchFile } from './skillswitch.ts';
-import { readTomlTables, setJsonMember } from './textedit.ts';
+import { jsonElements, memberAt, readTomlTables, setJsonMember } from './textedit.ts';
 import { record, withoutBom } from './values.ts';
 import { toolName } from './words.ts';
 import type { HarnessId } from './types.ts';
@@ -95,6 +95,23 @@ export function mcpDisabled(tool: HarnessId, text: string, name: string): boolea
   }
 }
 
+/** Losslessly edits Copilot CLI's `disabledMcpServers` array, keeping untouched elements' raw JSON tokens verbatim. */
+function withCopilotSwitch(text: string, name: string, disabled: boolean): string {
+  const member = memberAt(text, ['disabledMcpServers']);
+  if (!member || text[member.value.start] !== '[') return setJsonMember(text, ['disabledMcpServers'], disabled ? [name] : undefined);
+  const spans = jsonElements(text, member.value.start);
+  const kept = spans.map(span => text.slice(span.start, span.end)).filter(raw => !(raw[0] === '"' && JSON.parse(raw) === name));
+  const items = disabled ? [...kept, JSON.stringify(name)] : kept;
+  if (!items.length) return setJsonMember(text, ['disabledMcpServers'], undefined);
+  const rawArray = text.slice(member.value.start, member.value.end);
+  if (!rawArray.includes('\n')) return `${text.slice(0, member.value.start)}[${items.join(', ')}]${text.slice(member.value.end)}`;
+  const lineStart = (at: number) => text.lastIndexOf('\n', at - 1) + 1;
+  const outer = /^[ \t]*/.exec(text.slice(lineStart(member.keySpan.start)))![0];
+  const firstIndent = spans.length ? text.slice(lineStart(spans[0]!.start), spans[0]!.start) : '';
+  const inner = /^[ \t]+$/.test(firstIndent) ? firstIndent : `${outer}  `;
+  return `${text.slice(0, member.value.start)}[\n${items.map(raw => `${inner}${raw}`).join(',\n')}\n${outer}]${text.slice(member.value.end)}`;
+}
+
 /**
  * The text with this server turned on or off in the tool. Only the switch changes; every other byte stays, except that an explicit
  * Codex `enabled` line (with any comment on it) is replaced by `enabled = false`, or removed to turn the server on: on is the default.
@@ -106,10 +123,7 @@ export function withMcpSwitch(tool: HarnessId, text: string, name: string, disab
       const others = list(jsonOf(text).deniedMcpServers).filter(entry => !deniesByName(entry, name));
       return setJsonMember(text, ['deniedMcpServers'], disabled ? [...others, { serverName: name }] : others.length ? others : undefined);
     }
-    case 'copilot-cli': {
-      const others = list(jsonOf(text).disabledMcpServers).filter(entry => entry !== name);
-      return setJsonMember(text, ['disabledMcpServers'], disabled ? [...others, name] : others.length ? others : undefined);
-    }
+    case 'copilot-cli': return withCopilotSwitch(text, name, disabled);
     case 'codex-cli': {
       const table = codexTable(text, name);
       if (!table) throw new Error(`Codex has no [mcp_servers.${name}] table to switch.`);
