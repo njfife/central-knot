@@ -226,11 +226,15 @@ export function instructionCard(file: InstructionFile, { titled = true, goToOthe
   const open = otherDirty && goToOther ? draftFile() : undefined;
   const goTo = open ? button({ variant: 'link', size: 'micro', label: `Go to ${toolNames[open.tool]}’s file`, id: `ins-go-${open.tool}`, disabled: !!state.busy, onclick: () => goToOther!(open.tool) }) : null;
   const stage = editing ? editor(file) : resting(file, lockedWhy, goTo);
+  const strip = sessionStrip(file.tool, state.home?.pluginItems ?? [], file);
+  const goHooks = titled && strip?.heading === 'Hooks that can add text' && strip.groups.some(group => group.hooks.length > 0)
+    ? button({ variant: 'link', size: 'micro', label: 'Hooks ↓', id: `ins-hooks-${file.tool}`, attrs: { title: `Jump to ${toolNames[file.tool]} hooks` },
+      onclick: () => { const section = document.getElementById(`session-${file.tool}`); scrollIntoBox(section); section?.focus({ preventScroll: true }); } }) : null;
   // Esc anywhere in the card while its editor is open (the text, a button in its head) is Cancel.
   const escape = editing && state.instructionEdit!.stage === 'edit' ? escapeTo(`ins-cancel-${file.tool}`, `ins-keep-${file.tool}`) : undefined;
   return h('article.card.ins-card', { 'aria-label': `${toolNames[file.tool]} instructions`, onkeydown: escape },
     h('header.ins-head', { id: `ins-head-${file.tool}` },
-      h('div.ins-title', {}, titled ? [brandMark(file.tool, 18), h('h2.tool-title', { id: `ins-title-${file.tool}`, tabindex: '-1' }, toolNames[file.tool])] : null, pathText(shownPath(file.path), file.path),
+      h('div.ins-title', {}, titled ? [brandMark(file.tool, 18), h('h2.tool-title', { id: `ins-title-${file.tool}`, tabindex: '-1' }, toolNames[file.tool]), goHooks] : null, pathText(shownPath(file.path), file.path),
         file.exists || editing ? null : h('span.ins-missing', {}, 'No file yet'),
         savedHere(file) ? h('span.ins-saved-group', { 'data-outcome': '' }, h('span.ins-missing.ins-saved', {}, 'Saved'),
           state.outcome!.act ? button({ variant: 'link', size: 'micro', label: 'Undo save', id: state.outcome!.act.id, attrs: { title: 'Put back the text this save replaced' }, onclick: () => state.outcome!.act!.run() }) : null) : null,
@@ -238,7 +242,7 @@ export function instructionCard(file: InstructionFile, { titled = true, goToOthe
       stage.actions),
     stage.body,
     otherFiles(file),
-    sessionStripView(file, hookInfo),
+    sessionStripView(file, strip, hookInfo),
     versionsList(file.versions, { id: version => `ins-load-${file.tool}-${version}`, disabled: !!acting() || readOnly || otherDirty || (editing && draftUnsaved()),
       why: editing ? 'Finish or cancel this edit first.' : lockedWhy, run: version => void loadInstructionVersion(file, version) }));
 }
@@ -286,8 +290,7 @@ export function pluginOffButton(plugin: InstalledPlugin, info: { current: boolea
  * the standing run warning when any row can run (hookRunWarn), then each origin by its mark and name
  * with where it is turned off, what couldn't be read, and each hook beneath it (hooksourceview.ts).
  */
-function sessionStripView(file: InstructionFile, hookInfo?: HookStripPage) {
-  const strip = sessionStrip(file.tool, state.home?.pluginItems ?? [], file);
+function sessionStripView(file: InstructionFile, strip: SessionStrip | undefined, hookInfo?: HookStripPage) {
   if (!strip) return null;
   if (strip.groups.some(group => group.plugin?.listed)) wantView(state.home?.readId);
   const isHooks = strip.heading === 'Hooks that can add text';
@@ -299,8 +302,15 @@ function sessionStripView(file: InstructionFile, hookInfo?: HookStripPage) {
   const card = isHooks ? hookStripCard(file.tool, strip, { first, anyRunnable: hookInfo ? hookInfo.anyRunnable : hasRunnable, runnable: hasRunnable, cantRun }) : undefined;
   const mark = card ? infoMark(first ? 'session-hooks-info' : `session-hooks-info-${file.tool}`, `${toolNames[file.tool]}: ${strip.heading}`, card,
     cantRun ? { face: ['Can’t be run here', icon('circle-question-mark', 14)], look: 'session-cant-cue' } : {}) : null;
-  const controlOf = ({ plugin, settings }: SessionGroup): { head: Node | null; why?: string; detail?: string; whyId?: string; warn?: true } => {
-    if (!plugin) return { head: settings ? h('span.session-in', {}, isHooks ? 'in ' : 'listed in ', pathText(shownPath(settings), settings)) : null };
+  const controlOf = ({ plugin, settings }: SessionGroup, at: number): { head: Node | Node[] | null; why?: string; detail?: string; whyId?: string; warn?: true } => {
+    if (!plugin) {
+      if (!settings) return { head: null };
+      const where = h('span.session-in', {}, isHooks ? 'in ' : 'listed in ', pathText(shownPath(settings), settings));
+      if (file.tool !== 'opencode-cli') return { head: where };
+      const reveal = showInFolder(settings);
+      reveal.setAttribute('id', `session-folder-${file.tool}-${at}`);
+      return { head: [where, reveal] };
+    }
     const { box, source, entry } = plugin.listed ? lineBox(plugin.plugin, plugin.marketName, plugin.source, file.tool) : { box: undefined, source: undefined, entry: undefined };
     const off = pluginOffButton(plugin, { current: viewCurrent(), readState: market.read.state, box, canWrite: savingOff() ? false : market.view?.canWrite, hasCli: market.view?.clis[file.tool], click: entry ? clickOn(entry.source, plugin.plugin) : undefined, hooksOff: !!file.ownHooksDisabled });
     const id = sessionOffId(file.tool, source ?? plugin.source ?? plugin.marketName, plugin.plugin);
@@ -315,12 +325,12 @@ function sessionStripView(file: InstructionFile, hookInfo?: HookStripPage) {
     ? h('p.session-why', { 'data-info-block': true }, h('span.session-why-text', {}, why), infoMark(whyId, `${label}: ${why}`, detail))
     : h('p.session-why', {}, why));
   const warnLine = hasRunnable ? h('p.session-run-warn', {}, hookRunWarn(file.tool)) : null;
-  return h('section.session-strip', { id: `session-${file.tool}`, 'aria-label': `${strip.heading}: ${toolNames[file.tool]}` },
+  return h('section.session-strip', { id: `session-${file.tool}`, tabindex: '-1', 'aria-label': `${strip.heading}: ${toolNames[file.tool]}` },
     h('div.session-strip-head', mark ? { 'data-info-block': true } : {},
       h('div.session-title-row', {}, h('h4.session-title', {}, strip.heading), mark),
       warnLine),
     strip.groups.length ? h('ul.session-groups', {}, strip.groups.map((group, at) => {
-      const { head, why, detail, whyId, warn } = controlOf(group);
+      const { head, why, detail, whyId, warn } = controlOf(group, at);
       return h('li.session-group', {},
         h('p.session-head', {}, h(`span.origin-mark.${group.mark}`, { 'aria-hidden': 'true' }), h('strong.session-name', {}, isHooks && group.settings ? `${group.name},` : group.name), head),
         why ? (warn ? warning(why) : whyLine(why, detail, whyId, group.name)) : null,
@@ -406,9 +416,10 @@ export function instructionsPage() {
         document.getElementById(`ins-title-${file.tool}`)?.focus({ preventScroll: true });
       },
     }))) : null;
-  return h('div.page', {}, instructionBands(),
+  const navBar = jumpStrip || goBase ? h('div.ins-nav-bar', {}, jumpStrip, goBase) : null;
+  return h('div.page', {}, instructionBands(), navBar,
     h('div.scroll.cards-scroll', { id: 'instructions-scroll' },
-      h('div.ins-about-line', {}, aboutInstructions(files, !!state.base), jumpStrip, goBase),
+      h('div.ins-about-line', {}, aboutInstructions(files, !!state.base)),
       h('div.ins-tool-cards', {}, files.map(file => instructionCard(file, { hookInfo }))),
       baseCard(files)));
 }

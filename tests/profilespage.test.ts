@@ -527,17 +527,18 @@ test('Status bar menu expands rows in place with disambiguated names capped at 3
     assert.deepEqual([textOf(swBtn), textOf(openBtn), swBtn.classList.contains('pf-menu-item'), openBtn.classList.contains('pf-menu-item')],
       ['Switch to Focus', 'Open in Profiles…', false, false]);
     assert.ok(findById(statusNode, 'status-profile-focus')?.classList.contains('pf-menu-item'));
+    assert.equal(findById(statusNode, 'status-profile-edit'), undefined, 'Edit profiles… footer hidden while candidate panel with Open in Profiles… is expanded');
     // Keyboard navigation: ArrowUp/ArrowDown from inside .pf-menu-changes resolves from owning .pf-menu-row's anchor, and ArrowLeft collapses and returns focus to it.
     openBtn.focus();
     assert.equal(sendKey('ArrowUp'), true);
     assert.equal(activeId(), 'status-profile-everyday', 'ArrowUp from inside expanded panel moves to previous choice, never jumps to end');
     openBtn.focus();
     assert.equal(sendKey('ArrowDown'), true);
-    assert.equal(activeId(), 'status-profile-edit', 'ArrowDown from inside expanded panel moves to next choice');
+    assert.equal(activeId(), 'status-profile-everyday', 'ArrowDown from inside expanded panel wraps cleanly without duplicate Edit profiles… footer');
     openBtn.focus();
     assert.equal(sendKey('ArrowLeft'), true);
-    assert.deepEqual([findById(statusNode, 'status-profile-changes-focus'), activeId()],
-      [undefined, 'status-profile-focus'], 'ArrowLeft collapses and restores focus to owning .pf-menu-item');
+    assert.deepEqual([findById(statusNode, 'status-profile-changes-focus'), activeId(), !!findById(statusNode, 'status-profile-edit')],
+      [undefined, 'status-profile-focus', true], 'ArrowLeft collapses, restores focus to owning .pf-menu-item, and restores Edit profiles… footer');
     // ArrowRight re-expands owning row, keeps focus on it, and clamps scrollTop so focused control stays inside the menu viewport.
     let expandedMenu: FakeNode | undefined;
     setRenderer(() => {
@@ -634,14 +635,15 @@ test('Read-only home status-bar menu opens on an enabled choice and gives expand
     assert.ok(findById(statusNode, 'status-profile-changes-focus'), 'ArrowRight from chevron expands changes panel in read-only home');
     assert.equal(activeId(), 'status-profile-more-focus', 'focus stays on chevron when primary is disabled');
     assert.equal(findById(statusNode, 'status-profile-changes-switch-focus')?.hasAttribute('disabled'), true, 'Switch action inside read-only panel is disabled');
+    assert.equal(findById(statusNode, 'status-profile-edit'), undefined, 'read-only expanded panel omits duplicate Edit profiles… footer');
     const openBtn = findById(statusNode, 'status-profile-changes-open-focus')!;
     openBtn.focus();
     assert.equal(sendKey('ArrowDown'), true);
-    assert.equal(activeId(), 'status-profile-edit', 'ArrowDown from inside read-only expanded panel advances to next choice');
+    assert.equal(activeId(), 'status-profile-more-focus', 'ArrowDown from inside read-only expanded panel stays on remaining choice');
     openBtn.focus();
     assert.equal(sendKey('ArrowLeft'), true);
-    assert.deepEqual([findById(statusNode, 'status-profile-changes-focus'), activeId()],
-      [undefined, 'status-profile-more-focus'], 'ArrowLeft from read-only panel collapses and restores focus to chevron');
+    assert.deepEqual([findById(statusNode, 'status-profile-changes-focus'), activeId(), !!findById(statusNode, 'status-profile-edit')],
+      [undefined, 'status-profile-more-focus', true], 'ArrowLeft from read-only panel collapses, restores focus to chevron, and restores Edit profiles…');
     findById(statusNode, 'status-profile')!.click();
   } finally {
     (document as unknown as { activeElement: unknown }).activeElement = null;
@@ -1558,6 +1560,138 @@ test('W14: per-row .pf-state-empty collapse (All + Changes + in-use plugin state
     profileState.changes = undefined;
     profileState.confirmDelete = undefined;
     profileState.renaming = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('W15: Profiles save-vs-apply hint, preview (?) attached to final word with external card, aligned trailing Tools slot, deduplicated menu footer, and All kind jumps', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+    const item = (key: string, name: string, on: boolean, desc = '') => ({ key, name, description: desc, on, hash: 'h', versions: [], except: [], applied: {}, own: {} });
+    const kind = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const makeHome = (profilePatch: Record<string, unknown> = {}, readOnly = false): HomeView => ({
+      home: '/home-w15-pf', label: 'Home', mode: 'custom',
+      sync: { access: readOnly ? { allowed: false, reason: 'Preview only.' } : { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kind({ notes: item('notes', 'notes', true, 'Short handoff notes'), bench: item('bench', 'bench', false, 'Benchmark runner') }),
+      mcp: kind({ docs: item('docs', 'docs', true, 'Docs MCP') }),
+      agents: kind({ reviewer: item('reviewer', 'reviewer', true, 'Code reviewer') }),
+      pluginItems: [],
+      profiles: {
+        profiles: [{ id: 'focus', name: 'Focused coding', items: ['skill:notes', 'skill:bench', 'mcp:docs', 'agent:reviewer'], switchesPluginItems: true, ...profilePatch }],
+        plugins: [],
+      },
+    } as unknown as HomeView);
+
+    // 1. Save-vs-apply hint in editable detail (both non-in-use and in-use All), outside #profile-preview, omitted when read-only.
+    // Give the profile an extra card clause (switchesPluginItems: false with a plugin item) so preview.tip renders (#profile-preview-info) ending in "... left out of Codex".
+    const withTip = makeHome({ tools: ['claude-cli', 'pi-cli'], switchesPluginItems: false });
+    withTip.pluginItems = [{ tool: 'claude-cli', plugin: 'alpha', marketName: 'team', source: '/market', listed: true, items: [{ kind: 'skill', name: 'triage', description: '' }] }];
+    app.home = withTip;
+    app.page = 'profiles';
+    profileState.open = 'focus';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    const hint = findNode(rendered, el => el.classList.contains('pf-edit-hint'));
+    const preview = findById(rendered, 'profile-preview')!;
+    assert.equal(textOf(hint), 'Edits save to this profile. Switch applies them to your tools.');
+    assert.equal(preview.contains(hint), false, 'save hint stays outside #profile-preview');
+
+    // Preview (?) mark lives inside #profile-preview .pf-mark-keep beside final word, while popover body sits outside #profile-preview inside .profile-subtitle[data-info-block].
+    const previewMark = findById(preview, 'profile-preview-info');
+    const previewCard = findById(rendered, 'profile-preview-info-card');
+    const markKeep = previewMark?.closest('.pf-mark-keep');
+    const subtitle = preview.closest('.profile-subtitle');
+    assert.ok(previewMark && markKeep && preview.contains(markKeep), '#profile-preview-info sits inside .pf-mark-keep inside #profile-preview');
+    assert.equal(textOf(markKeep), 'Codex', 'nowrap wrapper holds final word beside textless SVG mark');
+    assert.ok(previewCard && subtitle?.contains(previewCard) && !preview.contains(previewCard), 'popover card sits outside #profile-preview in .profile-subtitle');
+    assert.equal(textOf(preview), 'Switching turns 1 on · 3 left out of Codex', '#profile-preview textContent stays exact');
+    assert.ok(textOf(previewCard).includes('Codex'), 'popover card keeps full preview text');
+
+    // In-use All keeps save-vs-apply hint when editable, read-only omits it.
+    const inUse = makeHome({ items: ['skill:notes', 'mcp:docs', 'agent:reviewer'] });
+    app.home = inUse;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findNode(rendered, el => el.classList.contains('pf-edit-hint'))), 'Edits save to this profile. Switch applies them to your tools.');
+    app.home = makeHome({}, true);
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-edit-hint')), undefined, 'read-only detail omits save-vs-apply hint');
+
+    // 2. Stateful row with ordinary Tools v puts state + Tools in distinct trailing .pf-tail slots; partial pill stays in .pf-main; state-free row stays 1-track; opened tools.list is direct child of .pf-row.
+    app.home = makeHome({ out: { 'mcp:docs': ['codex-cli'] } });
+    rendered = profilesPage() as unknown as FakeNode;
+    const rowOf = (id: string) => findNode(rendered, el => el.dataset?.item === id)!;
+    const benchRow = rowOf('skill:bench');
+    const notesRow = rowOf('skill:notes');
+    const docsRow = rowOf('mcp:docs');
+    const benchTail = findNode(benchRow, el => el.classList.contains('pf-tail'));
+    assert.ok(benchTail, 'stateful row with ordinary Tools v renders trailing .pf-tail cluster');
+    assert.deepEqual([textOf(findNode(benchTail, el => el.classList.contains('pf-state'))), textOf(findById(benchTail, 'pf-tools-skill:bench'))],
+      ['Turns on', 'Tools'], '.pf-tail separates state words and ordinary Tools button');
+    assert.equal(findNode(notesRow, el => el.classList.contains('pf-tail')), undefined, 'state-free row keeps no .pf-tail');
+    assert.ok(findById(findNode(notesRow, el => el.classList.contains('pf-main')), 'pf-tools-skill:notes'), 'state-free ordinary Tools stays in .pf-main');
+    assert.equal(findNode(docsRow, el => el.classList.contains('pf-tail')), undefined, 'partial pill row keeps no .pf-tail');
+    assert.ok(findById(findNode(docsRow, el => el.classList.contains('pf-main')), 'pf-tools-mcp:docs'), 'partial pill stays beside name in .pf-main');
+    findById(rendered, 'pf-tools-skill:bench')!.click();
+    const benchList = findById(rendered, 'pf-tools-list-skill:bench')!;
+    assert.equal(benchList.parent, rowOf('skill:bench'), 'opened tools list is a direct child of .pf-row for full width');
+    findById(rendered, 'pf-tools-skill:bench')!.click();
+
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.pf-tools-toggle:not\(\.pf-tools-partial\)\s*\{[^}]*margin-left:\s*auto/, 'ordinary Tools absorbs spare space when description is hidden');
+    assert.match(css, /\.pf-row\s*>\s*\.pf-item-tools\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/, 'opened tool list spans full row width');
+
+    // 3. All kind jump links: derived from filtered rows when >= 2 kinds present, scroll normal-flow position on wide & narrow scrollers, focus heading, preserve Find.
+    const jumpNav = findNode(rendered, el => el.classList.contains('pf-kind-jump'));
+    assert.deepEqual(all(jumpNav, el => el.tag === 'button').map(el => [el.attrs.id, textOf(el)]),
+      [['pf-jump-skill', 'Skills'], ['pf-jump-mcp', 'MCP servers'], ['pf-jump-agent', 'Agents']]);
+    const scrollEl = findById(rendered, 'profile-scroll')!;
+    const headEl = findNode(scrollEl, el => el.classList.contains('pf-head')) as FakeNode & { offsetHeight?: number };
+    headEl.offsetHeight = 40;
+    scrollEl.rect = { top: 100, bottom: 500, height: 400 };
+    scrollEl.scrollTop = 300;
+    const skillSection = findById(rendered, 'pf-section-skill')!;
+    // Simulate a stuck sticky heading whose rect is at top (140) while sticky, and normal-flow (-160) once unstuck (position = 'static').
+    skillSection.getBoundingClientRect = () => (skillSection.style.position === 'static' ? { top: -160, bottom: -127, height: 33 } : { top: 140, bottom: 173, height: 33 });
+    findById(rendered, 'pf-jump-skill')!.click();
+    assert.equal(scrollEl.scrollTop, 0, 'jumping back to a stuck sticky heading scrolls to its normal-flow position');
+    assert.equal(skillSection.style.position, '', 'sticky position restored after measuring normal-flow top');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'pf-section-title-skill', 'focus lands on section heading, not bulk tick');
+
+    // Narrow layout uses #profiles-split when overflowY === 'auto'.
+    const splitEl = findById(rendered, 'profiles-split')!;
+    splitEl.rect = { top: 50, bottom: 450, height: 400 };
+    splitEl.scrollTop = 0;
+    const mcpSection = findById(rendered, 'pf-section-mcp')!;
+    mcpSection.rect = { top: 490, bottom: 523, height: 33 };
+    const prevGCS = (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+    (globalThis as { getComputedStyle?: unknown }).getComputedStyle = (el: unknown) => ({ overflowY: el === splitEl ? 'auto' : 'visible' });
+    try {
+      findById(rendered, 'pf-jump-mcp')!.click();
+      assert.equal(splitEl.scrollTop, 400, 'narrow jump scrolls #profiles-split offsetting sticky column head');
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'pf-section-title-mcp');
+    } finally {
+      (globalThis as { getComputedStyle?: unknown }).getComputedStyle = prevGCS;
+    }
+
+    // Find filtering down to 1 kind hides jump links; clearing restores them; Changes view hides jump links.
+    const findEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'docs';
+    findEl.oninput?.({ target: findEl });
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-kind-jump')), undefined, 'single matching kind hides kind jumps');
+    findEl.value = 'code';
+    findEl.oninput?.({ target: findEl });
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-kind-jump')), undefined);
+    findById(rendered, 'profile-find-clear')!.click();
+    assert.ok(findNode(rendered, el => el.classList.contains('pf-kind-jump')), 'clearing Find restores kind jumps');
+    findById(rendered, 'profile-changes')!.click();
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-kind-jump')), undefined, 'Changes view omits kind jumps');
+    findById(rendered, 'profile-all-items')!.click();
+  } finally {
+    profileState.open = undefined;
+    profileState.changes = undefined;
     setRenderer(() => {});
   }
 });

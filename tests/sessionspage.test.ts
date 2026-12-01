@@ -242,7 +242,7 @@ test('keep control updates its button and card opening between off and on, shari
   assert.equal(textOf(findById(off, 'sessions-keep-info-card')), `Adds a 7-day view here, keeping ${SESSION_COSTS_KEPT}`);
 
   const on = sessionsPage(fakeHome(true, 7)) as unknown as FakeNode;
-  assert.equal(textOf(findById(on, 'sessions-keep-stop')), 'Stop keeping');
+  assert.equal(textOf(findById(on, 'sessions-keep-stop')), 'Stop keeping costs');
   assert.equal(findById(on, 'sessions-keep-stop')!.attrs['aria-describedby'], 'sessions-keep-info-card');
   assert.ok(findById(on, 'sessions-keep-info'));
   assert.equal(textOf(findById(on, 'sessions-keep-info-card')), `Keeps ${SESSION_COSTS_KEPT}`);
@@ -347,4 +347,44 @@ test('alias help marks use unambiguous joints and never collide across hyphen bo
   assert.equal(marks.length, 8);
   assert.equal(new Set(marks.flatMap(el => [el.attrs.id!, `${el.attrs.id!}-card`])).size, 16, 'every alias mark id and -card id is pairwise distinct');
   for (const mark of marks) assert.match(textOf(findById(page, `${mark.attrs.id}-card`)), /^Priced as .+\.$/);
+});
+
+test('W15: priced-tool count renders as muted sibling beside estimate (including zero-dollar priced tools, singular, and absent when all-unpriced), leaving .sessions-estimate intact', () => {
+  const start = todayStart();
+  const zeroCost = makeCost({ dollars: 0 });
+  const unpricedCost = makeCost({ dollars: undefined, unpriced: 2, unpricedBy: { noRow: 2, speedOrTier: [], other: 0 } });
+  const twoPriced = renderDay(fakeHome(true, 12), {
+    period: { start, end: start + 86_400_000 }, ratesDates: ['2026-11-24'], rows: [],
+    total: { sessions: 2, tokens: blankTokens, cost: makeCost({ dollars: 0.88 }) },
+    byTool: [
+      { tool: 'claude-cli', sessions: 1, tokens: blankTokens, cost: makeCost({ dollars: 0.88 }), unread: false },
+      { tool: 'codex-cli', sessions: 1, tokens: blankTokens, cost: zeroCost, unread: false },
+    ],
+    byModel: [],
+  }, 'today', 8);
+  const head = findNode(twoPriced, el => hasClass(el, 'sessions-head'))!;
+  assert.equal(textOf(findNode(head, el => hasClass(el, 'sessions-estimate'))), '≈ $0.88 at API prices', '.sessions-estimate stays untouched');
+  const pricedTwo = findNode(head, el => hasClass(el, 'sessions-priced-tools'))!;
+  assert.equal(textOf(pricedTwo), '2 priced tools', 'counts zero-dollar priced tools');
+  assert.equal(hasClass(pricedTwo, 'tone-muted'), true);
+  assert.equal(pricedTwo.parent, head, 'priced-tool span is a direct sibling in .sessions-head');
+
+  const onePriced = renderDay(fakeHome(true, 12), {
+    period: { start, end: start + 86_400_000 }, ratesDates: ['2026-11-24'], rows: [],
+    total: { sessions: 2, tokens: blankTokens, cost: makeCost({ dollars: 0.42, unpriced: 2 }) },
+    byTool: [
+      { tool: 'claude-cli', sessions: 1, tokens: blankTokens, cost: makeCost({ dollars: 0.42 }), unread: false },
+      { tool: 'codex-cli', sessions: 1, tokens: blankTokens, cost: unpricedCost, unread: false },
+    ],
+    byModel: [],
+  }, 'today', 9);
+  assert.equal(textOf(findNode(onePriced, el => hasClass(el, 'sessions-priced-tools'))), '1 priced tool', 'singular for one priced tool');
+
+  const allUnpriced = renderDay(fakeHome(true, 12), {
+    period: { start, end: start + 86_400_000 }, ratesDates: ['2026-11-24'], rows: [],
+    total: { sessions: 1, tokens: blankTokens, cost: unpricedCost },
+    byTool: [{ tool: 'codex-cli', sessions: 1, tokens: blankTokens, cost: unpricedCost, unread: false }],
+    byModel: [],
+  }, 'today', 10);
+  assert.equal(findNode(allUnpriced, el => hasClass(el, 'sessions-priced-tools')), undefined, 'absent when aggregate estimate is absent (all-unpriced)');
 });
