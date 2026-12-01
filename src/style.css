@@ -1810,7 +1810,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-table .ov-tool-head:focus-visible::after { background: color-mix(in oklab, var(--surface) 84%, white); border-color: var(--cell-line); }
 }
 .plugin-tool-short { font-size: 10px; line-height: 12px; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
-.plugin-icons-only-note, .plugin-columns-only-icons { display: none; }
+.plugin-tool-compact, .plugin-icons-only-note, .plugin-columns-only-icons { display: none; }
 .market-hint > span { max-width: 110ch; }
 .plugin-row { cursor: pointer; }
 /* A plugin's one switch heads its row; actionable tool boxes act for that tool, while held or off marks stay plain with no box. */
@@ -1852,8 +1852,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A tool behind the marketplace: the note, then Update for every such tool, wrapping under it when the name column is narrow. */
 .plugin-row-update { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
 .plugin-row-update > .btn { padding-inline: 0; }
-.plugin-row-update-btn > .icon { color: var(--warning); }
-/* Icon-only tool columns only where names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
+.plugin-row-update-btn > .icon,
+.plugin-page .plugin-panel-head > button[id^="pupdate-"] > .icon { color: var(--warning); }
+/* Compact 40px tool columns where wide names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
 @container market (width < 480px) { .plugin-table { --icons-only: 1; } }
 @container market (width < 540px) { .plugin-table[data-tools="3"] { --icons-only: 1; } }
 @container market (width < 600px) { .plugin-table[data-tools="4"] { --icons-only: 1; } }
@@ -1862,7 +1863,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container style(--icons-only: 1) {
   .plugin-table .ov-row { --tool-width: 40px; }
   .plugin-table .ov-head { min-height: 40px; }
-  .plugin-tool-short { display: none; }
+  .plugin-tool-wide { display: none; }
+  .plugin-tool-compact { display: inline; }
   .plugin-icons-only-note { display: inline; }
   .plugin-columns-only-icons { display: inline-flex; align-items: center; }
 }

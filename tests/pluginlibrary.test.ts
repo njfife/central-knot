@@ -10,7 +10,7 @@ import { agentKind, agentsView, applyAgents, restoreAgent } from '../src/agents.
 import { pluginFiles } from '../src/catalogdetail.ts';
 import { libraryAction, librarySentence } from '../src/historyactions.ts';
 import { libraryWords } from '../src/libraryrow.ts';
-import type { ItemKind } from '../src/library.ts';
+import { isLibraryItem, type ItemKind } from '../src/library.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { readProfiles, saveProfile, switchProfile } from '../src/profiles.ts';
 import { homeItems, inUse, pluginLive } from '../src/profileplan.ts';
@@ -2903,5 +2903,74 @@ test('Owned standalone native item On elsewhere, kept out of Copilot CLI with a 
     await applySkills(box.share, box.tools, [{ key: 'notes', on: false, except: [] }]);
     const offClashes = (await box.view()).items?.kit?.clashes ?? [];
     assert.equal(offClashes.some(c => c.tool === 'copilot-cli' && c.key === 'notes'), false, 'globally Off omits native own-copy clash');
+  } finally { await box.cleanup(); }
+});
+
+test('Put only sets stagedByPutOnly only on fresh siblings and projects it onto itemsView; background refresh and refused placement keep it; confirmed placement or deliberate Library action clears it permanently', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    // Install kit whole in Claude Code first so kit is On (exact Walk 11 collision: fresh siblings arrive On with except covering all item-only tools).
+    await box.turn('let-in', 'claude-cli');
+    const putNotes = await box.only('notes', 'skill', 'copilot-cli');
+    assert.equal(putNotes.done.find(s => s.tool === 'copilot-cli')?.report.outcome, 'installed');
+
+    // Fresh siblings (review, tools, helper, relay) carry stagedByPutOnly: true on disk and in itemsView; target notes does NOT.
+    const lib0 = await box.library();
+    assert.equal(lib0.skill.notes?.stagedByPutOnly, undefined, 'target item placed by Put only is never stagedByPutOnly');
+    assert.equal(lib0.skill.review?.stagedByPutOnly, true, 'fresh sibling skill review gets stagedByPutOnly: true');
+    assert.equal(lib0.skill.tools?.stagedByPutOnly, true, 'fresh sibling skill tools gets stagedByPutOnly: true');
+    assert.equal(lib0.agent.helper?.stagedByPutOnly, true, 'fresh sibling agent helper gets stagedByPutOnly: true');
+    assert.equal(lib0.mcp.relay?.stagedByPutOnly, true, 'fresh sibling mcp relay gets stagedByPutOnly: true');
+    assert.equal(isLibraryItem(lib0.skill.review), true, 'isLibraryItem accepts stagedByPutOnly: true');
+    assert.equal(isLibraryItem({ ...lib0.skill.review!, stagedByPutOnly: false }), false, 'isLibraryItem rejects non-true stagedByPutOnly');
+
+    const lineOf = async (kind: ItemKind, key: string) => (await box.view()).items?.kit?.lines.find(l => l.kind === kind && l.key === key);
+    assert.equal((await lineOf('skill', 'notes'))?.stagedByPutOnly, undefined);
+    assert.equal((await lineOf('skill', 'review'))?.stagedByPutOnly, true);
+    assert.equal((await lineOf('skill', 'tools'))?.stagedByPutOnly, true);
+    assert.equal((await lineOf('agent', 'helper'))?.stagedByPutOnly, true);
+
+    // 1. Background source refresh / plugin update of an untouched sibling does NOT clear stagedByPutOnly.
+    await put(join(box.kit, 'extra/tools/SKILL.md'), skill('tools', 'updated upstream while staged'));
+    await box.markets.items(box.root, 'team', 'kit', ['copilot-cli'], box.home, false, false);
+    assert.equal((await box.library()).skill.tools?.stagedByPutOnly, true, 'background source update does not clear stagedByPutOnly');
+    assert.equal((await lineOf('skill', 'tools'))?.stagedByPutOnly, true);
+
+    // 2. Refused placement (Pi own copy; and read-only Copilot skills dir) does NOT clear stagedByPutOnly.
+    await put(box.pi('skills/review/SKILL.md'), skill('review', 'Pi own copy'));
+    const refusedPi = await box.only('review', 'skill', 'pi-cli');
+    assert.equal(refusedPi.done.find(s => s.tool === 'pi-cli')?.report.outcome, 'held');
+    assert.equal((await box.library()).skill.review?.stagedByPutOnly, true, 'refused item-only Put only does not clear stagedByPutOnly');
+    await rm(box.pi('skills/review'), { recursive: true, force: true });
+    if (!lockSkip) {
+      const refusedCop = await withLock(join(box.home, '.copilot/skills'), 'dir-readonly', () => box.only('review', 'skill', 'copilot-cli'));
+      assert.equal(refusedCop.done.find(s => s.tool === 'copilot-cli')?.report.outcome, 'held');
+      assert.equal((await box.library()).skill.review?.stagedByPutOnly, true, 'refused standalone write does not clear stagedByPutOnly');
+    }
+
+    // 3. Confirmed item-only placement of review in Pi clears stagedByPutOnly; subsequent keep-out in Pi (restoring original except) does NOT re-set it.
+    await applySkills(box.share, box.tools, [{ key: 'review', on: true, except: ['opencode-cli', 'antigravity-cli'] }]);
+    assert.equal(await exists(box.pi('skills/review/SKILL.md')), true);
+    assert.equal((await box.library()).skill.review?.stagedByPutOnly, undefined, 'confirmed item-only placement clears stagedByPutOnly');
+    assert.equal((await lineOf('skill', 'review'))?.stagedByPutOnly, undefined);
+    await applySkills(box.share, box.tools, [{ key: 'review', on: true, except: [...ALL_ITEM_TOOLS] }]);
+    assert.equal(await exists(box.pi('skills/review')), false);
+    assert.equal((await box.library()).skill.review?.stagedByPutOnly, undefined, 'subsequent keep-out does not re-hide previously placed item');
+
+    // 4. Confirmed standalone placement of tools in Copilot CLI clears stagedByPutOnly; Undo of that placement does NOT re-set it.
+    const putTools = await box.only('tools', 'skill', 'copilot-cli');
+    assert.equal(putTools.done.find(s => s.tool === 'copilot-cli')?.report.outcome, 'installed');
+    assert.equal((await box.library()).skill.tools?.stagedByPutOnly, undefined, 'confirmed standalone placement clears stagedByPutOnly');
+    await box.undo(putTools);
+    assert.equal(await exists(join(box.home, '.copilot/skills/tools')), false);
+    assert.equal((await box.library()).skill.tools?.stagedByPutOnly, undefined, 'Undo of confirmed standalone placement does not re-hide item');
+
+    // 5. Deliberate Library actions (turning helper Off in Library; deleting + explicitly restoring relay) clear stagedByPutOnly.
+    await applyAgents(box.share, box.tools, [{ key: 'helper', on: false, except: [...ALL_ITEM_TOOLS] }]);
+    assert.equal((await box.library()).agent.helper?.stagedByPutOnly, undefined, 'deliberate Library Off clears stagedByPutOnly');
+    await applyServers(box.share, box.tools, [{ key: 'relay', on: true, except: [...ALL_ITEM_TOOLS], deleted: true }]);
+    await applyServers(box.share, box.tools, [{ key: 'relay', on: true, except: [...ALL_ITEM_TOOLS], deleted: false }]);
+    assert.equal((await box.library()).mcp.relay?.stagedByPutOnly, undefined, 'explicit Restore clears stagedByPutOnly');
   } finally { await box.cleanup(); }
 });

@@ -44,7 +44,7 @@ export function componentsOf(entry: MarketplaceView, plugin: PluginView): Compon
 /** How each mark looks (style.css's cell classes) and its glyph. */
 const MARK_LOOKS: Record<ToolMark, { look: string; glyph: () => Element }> = {
   installed: { look: 'cell-synced.cell-on', glyph: () => icon('check', 16) },
-  outdated: { look: 'cell-differs.cell-on', glyph: () => icon('refresh-cw', 14) },
+  outdated: { look: 'cell-synced.cell-on', glyph: () => icon('check', 16) },
   items: { look: 'cell-synced.cell-on', glyph: () => icon('check', 16) },
   'kept-off': { look: 'cell-not-brought', glyph: () => icon('unplug', 14) },
   stays: { look: 'cell-differs.cell-on', glyph: () => icon('circle-alert', 14) },
@@ -106,7 +106,7 @@ export function markCell(view: PluginsView, entry: MarketplaceView, plugin: Plug
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
   const { look, glyph } = some
     ? { ...(mark === 'stays' ? MARK_LOOKS.stays : MARK_LOOKS.items), glyph: () => icon('minus', 16) }
-    : MARK_LOOKS[mark === 'outdated' ? 'installed' : mark];
+    : MARK_LOOKS[mark];
   if (box.held || off) {
     const label = box.held ? words : `${words} ${off}`;
     return h('div.ov-cell', { role: 'cell' }, h(`span.cell-button.cell-mark.cell-plain.${look}`, { id, role: 'img', title: label, 'aria-label': label, 'data-state': mark }, glyph()));
@@ -185,7 +185,7 @@ export function boxDoes(view: PluginsView, entry: MarketplaceView, plugin: strin
   const on = !!sw?.entry?.on;
   const act = asSwitch ? 'turn it on' : 'tick it';
   if (ticked && takesPlugins(tool)) return `Click to turn ${what} off in ${where}, kept installed: it stays off until you ${act} again. Undo turns it on again.`;
-  if (ticked) return `Click to take ${what} out of ${where}: it stays out until you ${act} again. Undo puts it back.`;
+  if (ticked) return `Click to turn ${named}’s items off in ${where}. Undo restores what was on.`;
   if (on && mark !== 'kept-off') return `Click to put ${what} in ${where}. Undo takes it out again.`;
   // A tick on an Off plugin turns it On where another tool has it in use too (marketplaces.ts turnedEntry): "alone" only where none does.
   const alone = on || view.tools.some(other => other !== tool && inUseIn(entry, plugin, other)) ? '' : ' alone';
