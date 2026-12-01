@@ -1079,7 +1079,7 @@ test('Plugins header refusal lead names exact failed tool(s) for a single plugin
   }
 });
 
-test('Marketplace tool headers carry compact 1-line micro label variants for OpenCode and Antigravity, keep full-name metadata, and share cell-action help across Every tool and Tool columns cards', () => {
+test('Marketplace tool headers show full OpenCode and Antigravity labels with per-tool compact track widths mapped in rendered order (including 5 tools, non-prefix subsets, and Select), and share cell-action help', () => {
   const allSix: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
@@ -1088,8 +1088,19 @@ test('Marketplace tool headers carry compact 1-line micro label variants for Ope
   };
   const help = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
   const view = makeView([entry], allSix);
+  const origCreate = document.createElement.bind(document);
+  const propsByNode = new WeakMap<object, Record<string, string>>();
+  (document as unknown as { createElement: (tag: string) => unknown }).createElement = (tag: string) => {
+    const node = origCreate(tag) as unknown as FakeNode & { style: { setProperty: (k: string, v: string) => void } };
+    const bag: Record<string, string> = {};
+    propsByNode.set(node, bag);
+    node.style = { setProperty(k: string, v: string) { bag[k] = v; } };
+    return node;
+  };
   try {
     const page = setup(view);
+    const table = findNode(page(), el => el.className.split(/\s+/).includes('plugin-table'))!;
+    assert.equal(propsByNode.get(table)?.['--compact-tool-tracks'], '38px 38px 35px 27px 53px 53px', '6 tools set exact 244px per-tool compact tracks');
     const heads = findAll(page(), el => el.className.split(/\s+/).includes('ov-tool-head'));
     assert.equal(heads.length, 6);
     const summary = heads.map(head => {
@@ -1099,28 +1110,98 @@ test('Marketplace tool headers carry compact 1-line micro label variants for Ope
         label: head.attrs['aria-label'],
         dataToolName: head.attrs['data-tool-name'],
         tabindex: head.attrs.tabindex,
-        spans: spans.map(s => ({ text: textOf(s), ariaHidden: s.attrs['aria-hidden'], wide: s.className.split(/\s+/).includes('plugin-tool-wide'), compact: s.className.split(/\s+/).includes('plugin-tool-compact') })),
+        spans: spans.map(s => ({ text: textOf(s), ariaHidden: s.attrs['aria-hidden'] })),
       };
     });
     assert.deepEqual(summary, [
-      { title: 'Claude Code', label: 'Claude Code', dataToolName: 'Claude Code', tabindex: '0', spans: [{ text: 'Claude', ariaHidden: 'true', wide: false, compact: false }] },
-      { title: 'Copilot CLI', label: 'Copilot CLI', dataToolName: 'Copilot CLI', tabindex: '0', spans: [{ text: 'Copilot', ariaHidden: 'true', wide: false, compact: false }] },
-      { title: 'Codex', label: 'Codex', dataToolName: 'Codex', tabindex: '0', spans: [{ text: 'Codex', ariaHidden: 'true', wide: false, compact: false }] },
-      { title: 'Pi', label: 'Pi', dataToolName: 'Pi', tabindex: '0', spans: [{ text: 'Pi', ariaHidden: 'true', wide: false, compact: false }] },
-      { title: 'OpenCode', label: 'OpenCode', dataToolName: 'OpenCode', tabindex: '0', spans: [{ text: 'OpenCode', ariaHidden: 'true', wide: true, compact: false }, { text: 'Open', ariaHidden: 'true', wide: false, compact: true }] },
-      { title: 'Antigravity', label: 'Antigravity', dataToolName: 'Antigravity', tabindex: '0', spans: [{ text: 'Antigravity', ariaHidden: 'true', wide: true, compact: false }, { text: 'Anti', ariaHidden: 'true', wide: false, compact: true }] },
+      { title: 'Claude Code', label: 'Claude Code', dataToolName: 'Claude Code', tabindex: '0', spans: [{ text: 'Claude', ariaHidden: 'true' }] },
+      { title: 'Copilot CLI', label: 'Copilot CLI', dataToolName: 'Copilot CLI', tabindex: '0', spans: [{ text: 'Copilot', ariaHidden: 'true' }] },
+      { title: 'Codex', label: 'Codex', dataToolName: 'Codex', tabindex: '0', spans: [{ text: 'Codex', ariaHidden: 'true' }] },
+      { title: 'Pi', label: 'Pi', dataToolName: 'Pi', tabindex: '0', spans: [{ text: 'Pi', ariaHidden: 'true' }] },
+      { title: 'OpenCode', label: 'OpenCode', dataToolName: 'OpenCode', tabindex: '0', spans: [{ text: 'OpenCode', ariaHidden: 'true' }] },
+      { title: 'Antigravity', label: 'Antigravity', dataToolName: 'Antigravity', tabindex: '0', spans: [{ text: 'Antigravity', ariaHidden: 'true' }] },
     ]);
+
+    // Select mode preserves the exact same --compact-tool-tracks on .plugin-table.
+    findById(page(), 'plugins-select')!.click();
+    const selTable = findNode(page(), el => el.className.split(/\s+/).includes('plugin-table'))!;
+    assert.equal(propsByNode.get(selTable)?.['--compact-tool-tracks'], '38px 38px 35px 27px 53px 53px');
+
+    // 5 tools with Antigravity present & non-prefix subset map tracks in rendered order.
+    const fiveAgy = setup(makeView([entry], ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli', 'antigravity-cli']));
+    assert.equal(propsByNode.get(findNode(fiveAgy(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 38px 35px 53px 53px');
+    const subset = setup(makeView([entry], ['claude-cli', 'pi-cli', 'antigravity-cli']));
+    assert.equal(propsByNode.get(findNode(subset(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 27px 53px');
 
     // Read-only (non-switch) Tool columns card prepends the shared action help before Columns: …
     const roPage = setup({ ...view, canWrite: false });
     assert.equal(textOf(findById(roPage(), 'plugin-columns-info-card')), `${help} Columns: Claude Code, Copilot CLI, Codex, Pi, OpenCode, Antigravity.`);
 
-    // Compact CSS swaps .plugin-tool-wide / .plugin-tool-compact instead of hiding all .plugin-tool-short.
+    // Compact CSS uses --compact-tool-tracks on .plugin-table .ov-row and drops Open/Anti wide/compact label swap.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     const compactBlock = css.match(/@container\s+style\(--icons-only:\s*1\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
-    assert.doesNotMatch(compactBlock, /\.plugin-tool-short\s*\{\s*display:\s*none;/, 'compact mode does not hide all .plugin-tool-short labels');
-    assert.match(compactBlock, /\.plugin-tool-wide\s*\{\s*display:\s*none;/, 'compact mode hides wide variant');
-    assert.match(compactBlock, /\.plugin-tool-compact\s*\{\s*display:\s*inline;/, 'compact mode shows compact variant');
+    assert.match(compactBlock, /grid-template-columns:[^;]*var\(--compact-tool-tracks/, 'compact mode uses per-tool track widths');
+    assert.doesNotMatch(compactBlock, /\.plugin-tool-compact/, 'compact mode drops abbreviated label swap');
+  } finally {
+    (document as unknown as { createElement: (tag: string) => unknown }).createElement = origCreate;
+    setRenderer(() => {});
+  }
+});
+
+test('Marketplace list renders mutually exclusive desktop and narrow in-scroll Suggested slots with distinct IDs, omits both on plugin detail, and uses honest Off item-tool cell tooltips & master switch', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }],
+    states: { 'audit-kit': {} },
+    items: { 'audit-kit': { lines: [], on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 } } },
+  };
+  const view = makeView([entry], tools, [{ source: 'anthropics/claude-plugins-official', name: 'claude-plugins-official', tools: ['claude-cli'] }]);
+  // Give audit-kit an On record with zero placements (Pi clash).
+  const swEntry = { on: true, except: ['claude-cli'] as HarnessId[] };
+  view.marketplaces[0]!.switches!['audit-kit'] = {
+    entry: swEntry,
+    tools: Object.fromEntries(tools.map(t => [t, owedTo(swEntry, t, toolNow(view, view.marketplaces[0]!, 'audit-kit', t, undefined, false), tools)])),
+  };
+  try {
+    const page = setup(view);
+    const nav = findById(page(), 'market-list')!;
+    const scroll = findById(page(), 'plugins-scroll')!;
+    const sidebarSlot = findNode(nav, el => el.className.split(/\s+/).includes('market-suggested-sidebar'));
+    const narrowSlot = findNode(scroll, el => el.className.split(/\s+/).includes('market-suggested-narrow'));
+    assert.ok(sidebarSlot, 'desktop sidebar suggestion slot lives in #market-list');
+    assert.ok(narrowSlot, 'narrow suggestion slot lives inside #plugins-scroll');
+    assert.ok(findById(sidebarSlot!, 'suggested-add-anthropics-claude-plugins-official'), 'desktop Add ID preserved');
+    assert.ok(findById(sidebarSlot!, 'suggested-no-anthropics-claude-plugins-official'), 'desktop dismiss ID preserved');
+    assert.ok(findById(narrowSlot!, 'suggested-narrow-add-anthropics-claude-plugins-official'), 'narrow Add has distinct ID');
+    assert.ok(findById(narrowSlot!, 'suggested-narrow-no-anthropics-claude-plugins-official'), 'narrow dismiss has distinct ID');
+    // Narrow slot sits ahead of .market-page inside #plugins-scroll.
+    const narrowIdx = scroll.children.indexOf(narrowSlot!);
+    const marketPageIdx = scroll.children.indexOf(findNode(scroll, el => el.className.split(/\s+/).includes('market-page'))!);
+    assert.ok(narrowIdx >= 0 && narrowIdx < marketPageIdx, 'narrow suggestions sit above .market-page inside #plugins-scroll');
+
+    // On plugin detail, NEITHER suggestion slot renders.
+    browse({ plugin: 'audit-kit' });
+    assert.equal(findAll(page(), el => el.className.split(/\s+/).includes('market-suggested')).length, 0, 'neither suggestion slot renders on plugin detail');
+    browse({ plugin: undefined });
+
+    // Row master switch on zero-placement Pi clash stays Off/unstriped.
+    const rowSwitch = findById(page(), 'pswitch-0-audit-kit')!;
+    assert.equal(rowSwitch.attrs['aria-checked'], 'false');
+    assert.equal(rowSwitch.className.includes('switch-partial'), false);
+
+    // Off plugin unticked item-tool cell tooltip uses honest placement wording.
+    const offView = makeView([{ ...entry, items: undefined }], tools);
+    const offPage = setup(offView);
+    const piCell = findById(offPage(), 'pcell-0-audit-kit-pi-cli')!;
+    assert.match(piCell.attrs.title ?? '', /Click to put audit-kit’s items in Pi alone\. Undo takes them out again\./);
+
+    // CSS has mutually exclusive display: none rules at < 880px content breakpoint.
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.market-suggested-narrow\s*\{\s*display:\s*none;/, 'narrow suggestion slot hidden above 880px');
+    const narrowMedia = css.slice(css.indexOf('@container content (width < 880px)'));
+    assert.match(narrowMedia, /\.market-list\s*>\s*\.market-suggested-sidebar\s*\{\s*display:\s*none;/, 'desktop suggestion slot hidden below 880px');
+    assert.doesNotMatch(narrowMedia, /\.market-list:has\(>\s*\.market-suggested\)/, 'old suggestion wrap rule removed from stacked nav');
   } finally {
     setRenderer(() => {});
   }

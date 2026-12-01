@@ -1270,3 +1270,121 @@ test('A held let-in of Select’s Turn on (the plugin turned off or gone before 
     }
   }
 });
+
+test('installCatalogPlugin activates cleanup-items ONLY for fresh whole On Undo (with same-tool cleanup retry), never for Add fallback or ordinary master-switch Undo', async () => {
+  const { notUndone } = await import('../src/pluginplan.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'audit-kit', description: 'Audit kit.' }, { name: 'found-kit', description: 'Found kit.' }],
+    states: { 'audit-kit': {}, 'found-kit': { 'claude-cli': { state: 'installed', path: '/tmp/f' } } },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, {});
+  const readyView = { ...view, marketplaces: [entry] };
+  state.page = 'library';
+
+  const undoCalls: PluginOp[][] = [];
+  api.plugins = async () => readyView;
+  api.refresh = async () => state.home;
+  api.look = async () => state.home;
+  try {
+    await loadPlugins(false, state.home!.readId);
+
+    // 1. Fresh whole On from Library Find: catalog Undo appends cleanup-items bound to items-back's created handle, and retries cleanup-only when items-back succeeds but cleanup fails.
+    const itemsBackOp = { source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli' as HarnessId, action: 'items-back' as const, items: [], tools: ['pi-cli' as HarnessId], created: 'opaque-handle-1' };
+    api.turnPlugin = async (): Promise<PluginTurnResult> => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: okReport('pi-cli', 'installed', true) }],
+      before: null,
+      back: [itemsBackOp as unknown as PluginOp],
+    });
+    await installCatalogPlugin('/markets/team', 'audit-kit');
+    assert.equal(state.outcome?.act?.label, 'Undo');
+
+    // Attempt 1 of Undo: items-back settles on pi-cli, cleanup-items fails transiently -> notUndone keeps ONLY cleanup-items (no collision with same-tool pi-cli items-back!).
+    let failCleanup = true;
+    api.undoPluginTurn = async (_source: unknown, _plugin: unknown, _before: unknown, back: unknown) => {
+      const ops = back as PluginOp[];
+      undoCalls.push(ops);
+      return {
+        done: ops.map(op => ({
+          ...op,
+          report: (op.action as string) === 'cleanup-items' && failCleanup
+            ? failReport(op.tool, 'Library save busy.')
+            : okReport(op.tool, 'uninstalled', true),
+        })),
+      };
+    };
+    state.outcome!.act!.run();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(undoCalls.length, 1);
+    assert.deepEqual(undoCalls[0]!.map(op => op.action), ['items-back', 'cleanup-items'], 'catalog Undo activates cleanup-items');
+    assert.equal((undoCalls[0]![1] as unknown as { cleanup?: string }).cleanup, 'opaque-handle-1');
+    assert.equal(state.outcome?.warn, true, 'cleanup failure prevents clean success');
+    assert.equal(state.outcome?.act?.label, 'Undo the rest', 'offers cleanup-only retry');
+
+    // Also assert directly that notUndone does not drop cleanup-items when same-tool items-back succeeded.
+    const leftDirect = notUndone(undoCalls[0]!, [{ ...itemsBackOp, report: okReport('pi-cli', 'uninstalled', true) } as never]);
+    assert.deepEqual(leftDirect.map(op => op.action), ['cleanup-items']);
+
+    const runAct = () => {
+      const act = state.outcome?.act;
+      assert.ok(act, 'outcome has Undo action');
+      act.run();
+    };
+    // Attempt 2: cleanup-only retry sends ONLY [cleanup-items] and finishes cleanly.
+    failCleanup = false;
+    runAct();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(undoCalls.length, 2);
+    assert.deepEqual(undoCalls[1]!.map(op => op.action), ['cleanup-items'], 'retry sends cleanup-items alone');
+    assert.equal(state.outcome?.warn, false);
+    assert.equal(state.outcome?.act, undefined);
+
+    // 2. Catalog Add fallback (what === 'add'): does NOT activate cleanup-items even if an op carried created.
+    undoCalls.length = 0;
+    await loadPlugins(false, state.home!.readId);
+    api.turnPlugin = async (): Promise<PluginTurnResult> => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'found-kit', tool: 'pi-cli', action: 'install-items', report: okReport('pi-cli', 'installed', true) }],
+      before: null,
+      back: [{ ...itemsBackOp, plugin: 'found-kit' } as unknown as PluginOp],
+    });
+    await installCatalogPlugin('/markets/team', 'found-kit');
+    runAct();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.deepEqual(undoCalls[0]!.map(op => op.action), ['items-back'], 'catalog Add fallback never activates cleanup-items');
+
+    // 3. Ordinary master-switch Turn + Undo: keeps created inert and does NOT append cleanup-items.
+    undoCalls.length = 0;
+    state.page = 'plugins';
+    api.turnPlugin = async (): Promise<PluginTurnResult> => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: okReport('pi-cli', 'installed', true) }],
+      before: null,
+      back: [itemsBackOp as unknown as PluginOp],
+    });
+    turnPlugin(entry, 'audit-kit', 'on');
+    await new Promise(resolve => setTimeout(resolve, 40));
+    undoLast();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.deepEqual(undoCalls[0]!.map(op => op.action), ['items-back'], 'ordinary master-switch Undo never activates cleanup-items');
+  } finally {
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    delete api.refresh;
+    delete api.plugins;
+    delete api.look;
+  }
+});
+
+test('Zero-placement Pi clash keeps Select bulk Turn off eligibility intact via stored record intent', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'audit-kit', description: 'Audit kit.' }],
+    states: { 'audit-kit': {} },
+    items: { 'audit-kit': { lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'not-brought', why: 'you keep your own' }], on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 } } },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, { 'audit-kit': { on: true, except: ['claude-cli'] } });
+  assert.deepEqual(bulkPluginCheck(view, entry, entry.plugins[0]!, false, false), { takes: true }, 'bulk Turn off still clears an On record with zero placements');
+});

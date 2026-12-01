@@ -409,11 +409,12 @@ export async function guardFolders(look: AnyLook, items: LibraryItem[], shelf?: 
       for (const item of had.filter(item => !wantedIn(item, tool) && item.applied[tool] !== undefined)) look.disk.unseen.set(`${tool}:${item.key}`, owed);
       continue;
     }
+    if (look.disk.unseen.has(`${tool}:*`)) { absenceEnds(look, path); continue; }
     look.foldersNow[tool] = here;
     absenceEnds(look, path);
     if (!was) await cameBack(look, tool, shelf);
     else if (was.path !== path) forget(items);
-    else if ('away' in was || was.ino !== here.ino || was.birth !== here.birth) forget(items.filter(item => !look.disk.byKey.get(item.key)?.[tool]));
+    else if ('away' in was || was.ino !== here.ino || was.birth !== here.birth) forget(items.filter(item => !look.disk.byKey.get(item.key)?.[tool] && !unseenIn(look.disk, tool, item.key)));
   }
 }
 
@@ -790,6 +791,42 @@ export async function forgetFolders<C, E extends Seen, D extends Disk<E>>(kind: 
   const before = JSON.stringify(library.folders);
   keepFolders(library, {}, managed, true);
   if (JSON.stringify(library.folders) !== before) await kind.save(context.home, library);
+}
+
+/**
+ * Guarded Library record removal for fresh inline catalog Install Undo (pluginlibrary.ts cleanupFreshItems):
+ * runs behind libraryGate, opens and recovers managed tools via lookAt, removes only keys whose live row and
+ * disk state pass `allow`, and saves through `kind.save`, leaving version storage and History intact.
+ */
+export async function dropFreshItems<C, E extends Seen, D extends Disk<E>>(
+  kind: Kind<C, E, D>, context: ShareContext, tools: readonly HarnessId[], keys: readonly string[],
+  allow: (item: LibraryItem | undefined, look: Look<C, E, D>, managed: HarnessId[]) => 'remove' | 'preserve' | 'retry',
+): Promise<{ stopped?: string; failed?: string; removed: string[]; preserved: string[]; pending: string[] }> {
+  if (!keys.length) return { removed: [], preserved: [], pending: [] };
+  if (process.platform === 'win32' && !context.reads) context = { ...context, reads: new Map() };
+  const gate = await libraryGate(context, { start: false });
+  if ('refused' in gate) return { stopped: gate.refused, removed: [], preserved: [], pending: [] };
+  if (!gate.record) return { removed: [], preserved: [...keys], pending: [] };
+  const { library, problem } = await kind.open(context, true);
+  if (problem) return { failed: problem, removed: [], preserved: [], pending: [] };
+  const managed = kind.harnesses(tools);
+  for (const tool of managed) await kind.recover(context, tool);
+  const settle = { clock: Date.now(), ms: context.settleMs ?? SETTLE_MS, settling: false, settled: new Set<string>() };
+  const look = await lookAt(kind, context, managed, library, settle);
+  const removed: string[] = [], preserved: string[] = [], pending: string[] = [];
+  for (const key of keys) {
+    const decision = allow(library.items[key], look, managed);
+    if (decision === 'remove') {
+      delete library.items[key];
+      removed.push(key);
+    } else if (decision === 'retry') pending.push(key);
+    else preserved.push(key);
+  }
+  if (removed.length) {
+    try { await kind.save(context.home, library); }
+    catch { return { failed: `Central Knot couldn’t save the ${kind.words.item} record right now.`, removed: [], preserved: [], pending: [] }; }
+  }
+  return { removed, preserved, pending };
 }
 
 /** Saves the record when it is not as last saved: before any harness file changes (syncItem), and when the pass ends. */

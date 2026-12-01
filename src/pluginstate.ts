@@ -1493,6 +1493,10 @@ export async function installCatalogPlugin(source: string, plugin: string): Prom
     const canUndoTurn = result.back !== undefined && (result.back.length > 0 || recordChanged);
     const did = result.done.some(step => succeeded(step.report)) || recordChanged;
     const back = result.back ?? [];
+    const createdOp = what === 'on' && before === null ? back.find(op => op.action === 'items-back' && op.created) : undefined;
+    const undoBack: PluginOp[] = createdOp?.created
+      ? [...back, { source, marketName, plugin, tool: createdOp.tool, action: 'cleanup-items', cleanup: createdOp.created }]
+      : back;
     const listedEntry = market.view?.marketplaces.find(each => each.source === source);
     const failedSteps = result.done.filter(step => !succeeded(step.report));
     const unknown = [...new Set(failedSteps.filter(step => isUnknownToolStep(step, listedEntry?.switches)).map(step => toolNames[step.tool]))];
@@ -1514,8 +1518,8 @@ export async function installCatalogPlugin(source: string, plugin: string): Prom
       act: canUndoTurn ? named => ({
         label: 'Undo',
         id: 'outcome-undo',
-        title: back.length ? undoTitle(back, { plugin: named }) : `Put ${named} back as it was.`,
-        run: () => void undoCatalogInstall(source, plugin, marketName, before, back, home),
+        title: undoBack.length ? undoTitle(undoBack, { plugin: named }) : `Put ${named} back as it was.`,
+        run: () => void undoCatalogInstall(source, plugin, marketName, before, undoBack, home),
       }) : undefined,
     });
     const stillListed = !!listedEntry?.plugins.some(p => p.name === plugin);

@@ -140,7 +140,7 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
   const anyInstalled = view.tools.some(tool => installed(entry, plugin.name, tool) || itemsIn(entry, plugin.name, tool)) || !!entry.switches?.[plugin.name]?.entry?.on;
   const suppressBoxes = onlyIns && !anyInstalled;
   // Cowork has no box: with Claude desktop here, the Your tools card carries its route after the box help.
-  const toolsCard = `Tick to turn the plugin or its items on in that tool. Untick to turn them off.${hasCowork(app.home?.snapshots ?? []) ? ` ${coworkWords.plugin}` : ''}`;
+  const toolsCard = `In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.${hasCowork(app.home?.snapshots ?? []) ? ` ${coworkWords.plugin}` : ''}`;
   let ask: HTMLElement | null = null;
   const toolRows = suppressBoxes ? [] : view.tools.map(tool => {
     const { mark, words } = markOf(view, entry, plugin, tool, compareTo);
@@ -351,6 +351,7 @@ function libraryMark(line: PluginItemLine, unified: boolean): FileMark | undefin
     const kept = line.state === 'deleted';
     mark.mark.title = kept ? 'Open the last version kept in Central Knot' : 'Open Central Knot’s Library copy';
     mark.mark.setAttribute('aria-label', kept ? `Open last kept Library copy: ${line.name}` : `Open Library copy: ${line.name}`);
+    mark.mark.append(h('span.plugin-file-btn-label', {}, 'Library copy'));
   }
   return mark;
 }
@@ -675,9 +676,40 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
   const line = (text: string) => h('p.plugin-group-note', {}, ...inlineMarkdown(text, openLink));
   const noKindNote = noKindTools.length && (hasLinked || canOffer)
     ? `${andList(noKindTools.map(tool => names[tool]))} ${noKindTools.length > 1 ? 'take' : 'takes'} no ${partWords[kind][1]}.` : undefined;
-  if (!cols.length && !noSwitch.length && !noKindNote && !hasLinked) return undefined;
+  const skillInfo = () => {
+    if (!noSwitch.length) return undefined;
+    const states = noSwitch.map(tool => (stateOf(entry, plugin.name, tool).state === 'installed' && copyOff(entry, plugin.name, tool)
+      ? `installed and off in ${names[tool]}` : `installed in ${names[tool]}`));
+    return `${andList(noSwitch.map(tool => names[tool]))} ${noSwitch.length > 1 ? 'take' : 'takes'} a plugin whole: its skills are on or off together there. It is ${andList(states)}; use Your tools above to turn it on or off.`;
+  };
+  const agentInfo = () => {
+    const bits: string[] = [];
+    if (view.tools.includes('claude-cli')) {
+      const off = copyOff(entry, plugin.name, 'claude-cli') ? ' (currently off in Your tools)' : '';
+      bits.push(installed(entry, plugin.name, 'claude-cli')
+        ? `Claude Code loads plugin agents while installed${off}; switch individual agents in the Library.`
+        : 'Claude Code loads plugin agents when installed in Your tools.');
+    }
+    if (view.tools.includes('copilot-cli')) {
+      const off = copyOff(entry, plugin.name, 'copilot-cli') ? ' (currently off in Your tools)' : '';
+      bits.push(installed(entry, plugin.name, 'copilot-cli')
+        ? `Copilot CLI loads plugin agents with the whole plugin${off} and has no per-agent switch.`
+        : 'Copilot CLI loads plugin agents with the whole plugin (no per-agent switch).');
+    }
+    if (view.tools.includes('codex-cli')) {
+      bits.push(nativeCols.includes('codex-cli')
+        ? 'Codex ignores plugin agents, so its column places a standalone copy there.'
+        : installed(entry, plugin.name, 'codex-cli')
+          ? 'Codex ignores plugin agents and has no agent column while the plugin is installed there.'
+          : 'Codex ignores plugin agents.');
+    }
+    if (noKindTools.length && !noKindNote) bits.push(`${andList(noKindTools.map(tool => names[tool]))} ${noKindTools.length > 1 ? 'take' : 'takes'} no agents.`);
+    return bits.length ? bits.join(' ') : undefined;
+  };
+  const info = kind === 'skill' ? skillInfo() : kind === 'agent' ? agentInfo() : undefined;
+  if (!cols.length && !info && !noKindNote && !hasLinked) return undefined;
   return {
-    info: noSwitch.length ? `${andList(noSwitch.map(tool => names[tool]))} ${noSwitch.length > 1 ? 'take' : 'takes'} a plugin whole: its skills are on or off together there.` : undefined,
+    info,
     cols: cols.length || undefined,
     head: [
       ...[...columnWide].map(reason => line(reason)),
@@ -760,10 +792,17 @@ function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: Plu
     return rows.length ? [{ install, rows }] : [];
   });
   const marketText = detail.hooks.filter(addsTextSomewhere);
-  const unknown = view.tools.some(tool => stateOf(entry, plugin.name, tool).state === 'not-known' || (installed(entry, plugin.name, tool) && !installs.some(item => item.tool === tool)));
+  const unknown = !!app.home?.pluginRecordsUnread?.length || view.tools.some(tool => stateOf(entry, plugin.name, tool).state === 'not-known'
+    || entry.switches?.[plugin.name]?.tools[tool]?.has === 'unknown'
+    || (installed(entry, plugin.name, tool) && !installs.some(item => item.tool === tool)));
   // Only an installed copy runs hooks: its items in Pi, OpenCode or Antigravity run none.
   const inAnyTool = installs.length > 0;
-  const cantRun = unknown ? undefined : hookCantRunReason({ inAnyTool, installs, fingerprints: marketText.map(hookFingerprint) });
+  const readAbsent = (tool: HarnessId) => view.tools.includes(tool)
+    && entry.states[plugin.name]?.[tool]?.state === 'not-installed'
+    && entry.switches?.[plugin.name]?.tools[tool]?.has !== 'unknown';
+  const absentTools = (['claude-cli', 'codex-cli'] as const).filter(readAbsent);
+  const copilotAddsText = marketText.some(hook => addsText('copilot-cli', hook));
+  const cantRun = unknown ? undefined : hookCantRunReason({ inAnyTool, installs, fingerprints: marketText.map(hookFingerprint), absentTools, copilotAddsText, noRunnableFallback: true });
   if (!eligible.length) return hookGroup(`${owner}\u0000session`, 'hook-source-session', entry.name, plugin.name, 'Hooks that can add text',
     marketText, cantRun ?? sessionHooksAbout(componentsOf(entry, plugin) ?? componentsFrom(detail), nativeTools(view, entry, plugin.name), marketText), !!cantRun);
   const selected = eligible.find(each => each.install.tool === market.nav.hookTool) ?? eligible[0]!;
