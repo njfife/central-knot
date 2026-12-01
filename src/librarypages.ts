@@ -11,6 +11,7 @@ import { partId, rowId, type ItemRow } from './itemrow.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { HarnessId } from './types.ts';
 import { libraryWords, sentences, type RowWords } from './libraryrow.ts';
+import { copilotServerName } from './profileplan.ts';
 import type { VersionText } from './versionlist.ts';
 import { andList, toolName } from './words.ts';
 
@@ -36,7 +37,7 @@ export const libraryPages: Record<PageKind, LibraryPage> = {
       .then(found => found && [{ name: 'SKILL.md', text: found.skill, block: true as const }, ...(found.files.length ? [{ name: 'other files', text: found.files.join(', ') }] : [])]),
   },
   mcp: {
-    words: libraryWords.mcp, say: sentences(libraryWords.mcp),
+    words: libraryWords.mcp, say: sentences(libraryWords.mcp), toolNote: copilotMcpOffNote,
     // Read shows what the server runs, part by part, as its shared part holds it.
     version: (key, hash) => window.centralKnot.serverVersion(key, hash).then(server => server && serverParts(server)),
   },
@@ -99,4 +100,15 @@ function takeOverNote(row: ItemRow, tool: HarnessId): HTMLElement | null {
   return h('p.delete-armed-note.details-tool-note', { id: partId('take-over-note', rowId(row.kind, row.key), tool) },
     `Take over now removes the copy at ${shownPath(outside.path)}, keeping what it holds as a version; ${andList(readers)} ${readers.length === 1 ? 'gets' : 'get'} Central Knot’s copy instead. `
     + 'Other apps that read that folder won’t find it there. This has no Undo.');
+}
+
+/** External-ownership note under Copilot CLI's MCP line when its own settings.json keeps the server off. */
+function copilotMcpOffNote(row: ItemRow, tool: HarnessId): HTMLElement | null {
+  const home = state.home;
+  const root = tool === 'copilot-cli' && row.switchedOff?.includes('copilot-cli') ? home?.snapshots.find(snapshot => snapshot.harness === 'copilot-cli')?.root : undefined;
+  if (!root) return null;
+  const sep = /^[A-Za-z]:\\|^\\\\/.test(root) || (!root.includes('/') && root.includes('\\')) ? '\\' : '/';
+  const copyName = copilotServerName(home!.mcp.items.find(item => item.key === row.key), row.name ?? row.key);
+  return h('p.details-limits.details-tool-note', { id: partId('copilot-off-note', rowId(row.kind, row.key), tool) },
+    `Externally switched off in ${shownPath(`${root.replace(/[/\\]+$/, '')}${sep}settings.json`)} — remove "${copyName}" from disabledMcpServers to turn it on.`);
 }

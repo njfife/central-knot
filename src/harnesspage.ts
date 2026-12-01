@@ -5,7 +5,8 @@
 // it as a tool (History's entries, and the Overview's line under its tools table, still name it). Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
 import { noteMove, KINDS, harnessManaged as managed, leaveResults, realHomeName, thisMachine, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
-import { manageCardFile, manageLocked, manageRow } from './managecard.ts';
+import { forgetManageQuestion, manageCardFile, manageLocked, manageRow } from './managecard.ts';
+import { pagePlace, placePanel } from './filepanel.ts';
 import { MARK_WORDS, installId, installsIn, marketTitle, pluginsInstalled, takenItems, takesItemsOnly, versionDiffers, versionToCompare, viewStopped, type InstalledMarketPlugin } from './pluginstatus.ts';
 import { pluginKey } from './pluginplan.ts';
 import { inTool, pluginItemCount, rowCount } from './pluginrows.ts';
@@ -17,7 +18,7 @@ import { agentsKeptIn, hasCowork, takesPlugins, type AgentTool } from './presenc
 import { brandMark } from './brand.ts';
 import { shortBuild } from './values.ts';
 import type { DesktopApp, HarnessId, HomeView, InstructionFile, Snapshot } from './types.ts';
-import { caughtUpBand, resetTablesForHarness, itemsTable, emptyList, showFiltered } from './matrix.ts';
+import { caughtUpBand, resetTablesForHarness, itemsTable, emptyList, libraryCopyQuestion, showFiltered } from './matrix.ts';
 import { kindSource } from './itemrow.ts';
 import { asksWhichCopy } from './libraryrow.ts';
 import { aboutInstructions, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
@@ -61,7 +62,7 @@ export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
   const viaFrom = via > 0 && viaIn.every(from => from === viaIn[0]) ? viaIn[0] : undefined;
   const differingItems = here.filter(asksWhichCopy);
   const only = differingItems.length === 1 ? differingItems[0]! : undefined;
-  const differingSingle = only ? { name: only.name, via: viaOwner(only) } : undefined;
+  const differingSingle = only ? { key: only.key, name: only.name, via: viaOwner(only) } : undefined;
   return { kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on, via, viaFrom, differing: differingItems.length, differingSingle };
 }
 
@@ -187,17 +188,64 @@ function pluginCount(tool: HarnessId): Count {
   return { value: String(plugins.count), describe: plural(plugins.count, 'installed plugin') };
 }
 
-/** What needs a look on a card, each a link: differing copies (to that kind's tab, showing only those) and read problems (to About). */
-function attentionLinks(snapshot: Snapshot, kinds: ReturnType<typeof tally>[]) {
-  const tool = snapshot.harness;
-  const issues = readProblems(snapshot);
-  const link = (id: string, glyph: 'diff' | 'triangle-alert', text: string, open: () => void) =>
-    h('button.harness-card-attention', { type: 'button', id, disabled: !!state.busy, onclick: open }, icon(glyph, 13), h('span.harness-card-attention-label', {}, text), icon('arrow-right', 12));
+/** Single owner for Harnesses' inline singleton copy chooser, mutually exclusive with Manage and scoped by home/visit. */
+interface CopyChooser { tool: HarnessId; kind: PageKind; key: string; home: string; visit: number; closed?: true }
+let chooser: CopyChooser | undefined;
+const chooserFiles = pagePlace('harnesses', { foundAndPlugins: true });
+const focusChooserBack = (open: CopyChooser) => (document.getElementById(`harness-${open.tool}-differ-${open.kind}`) ?? document.getElementById(`harness-${open.tool}`))?.focus();
+function dropChooser(dismiss = true, redraw = false, refocus = false) {
+  const open = chooser;
+  if (dismiss && open) open.closed = true;
+  chooser = undefined;
+  chooserFiles.view.openFile = undefined;
+  chooserFiles.occurrenceId = undefined;
+  if (redraw && open) rerender();
+  if (refocus && open) focusChooserBack(open);
+}
+function toggleChooser(tool: HarnessId, kind: PageKind, key: string, home: string) {
+  const same = chooser?.tool === tool && chooser.kind === kind && chooser.key === key && chooser.home === home && chooser.visit === state.visit;
+  dropChooser();
+  if (!same) {
+    forgetManageQuestion();
+    chooser = { tool, kind, key, home, visit: state.visit };
+  }
+  rerender();
+  if (!same) requestAnimationFrame(() => document.getElementById('harness-chooser')?.scrollIntoView({ block: 'nearest' }));
+}
+function finishChooser(open: CopyChooser) {
+  if (open.closed || state.page !== 'harnesses' || state.harness || state.home?.home !== open.home || state.visit !== open.visit || (chooser && chooser !== open)) return;
+  if (tally(state.home, open.kind, open.tool).differingSingle?.key === open.key
+    && state.home[open.kind].items.some(item => item.key === open.key && asksWhichCopy(item))) return;
+  const active = document.activeElement;
+  const focus = !active || active === document.body || active.id === `harness-${open.tool}-differ-${open.kind}` || !!active.closest?.('#harness-chooser');
+  if (chooser === open) dropChooser(true, true);
+  if (focus) focusChooserBack(open);
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || state.page !== 'harnesses' || state.harness || !chooser || chooserFiles.view.openFile) return;
+    event.preventDefault();
+    dropChooser(true, true, true);
+  });
+}
+
+/** What needs a look on a card: a singleton differing copy opens inline, plural differing copies navigate to that kind's tab, and read problems open About. */
+function attentionLinks(snapshot: Snapshot, kinds: ReturnType<typeof tally>[], home: string, openKind?: PageKind) {
+  const tool = snapshot.harness, issues = readProblems(snapshot);
+  const trail = (text: string, end: 'arrow-right' | 'chevron-right' | 'chevron-down') => {
+    const cut = text.lastIndexOf(' ');
+    return h('span.harness-card-attention-label', {}, cut < 0 ? '' : text.slice(0, cut + 1),
+      h('span.harness-card-attention-tail', {}, text.slice(cut + 1), icon(end, 12)));
+  };
+  const link = (id: string, glyph: 'diff' | 'triangle-alert', text: string, open: () => void, expand?: boolean) =>
+    h('button.harness-card-attention', { type: 'button', id, disabled: !!state.busy, ...(expand !== undefined ? { 'aria-expanded': String(expand), ...(expand ? { 'aria-controls': 'harness-chooser' } : {}) } : {}), onclick: open },
+      icon(glyph, 13), trail(text, expand === undefined ? 'arrow-right' : expand ? 'chevron-down' : 'chevron-right'));
   const links = [
-    ...kinds.filter(({ differing }) => differing).map(({ kind, differing, differingSingle }) => link(`harness-${tool}-differ-${kind}`, 'diff',
-      differingSingle ? `${differingSingle.name} has different copies${differingSingle.via ? ` (via ${names[differingSingle.via]})` : ''}`
-        : `${differing} ${kindNouns[kind].many} with different copies`,
-      () => goHarness(tool, kind, { showOnly: kind }))),
+    ...kinds.filter(({ differing }) => differing).map(({ kind, differing, differingSingle }) => (differingSingle
+      ? link(`harness-${tool}-differ-${kind}`, 'diff', `${differingSingle.name} has different copies${differingSingle.via ? ` (via ${names[differingSingle.via]})` : ''}`,
+        () => toggleChooser(tool, kind, differingSingle.key, home), openKind === kind)
+      : link(`harness-${tool}-differ-${kind}`, 'diff', `${differing} ${kindNouns[kind].many} with different copies`,
+        () => goHarness(tool, kind, { showOnly: kind })))),
     ...(issues.length ? [link(`harness-${tool}-problems`, 'triangle-alert', plural(issues.length, 'read problem'), () => goHarness(tool, 'about'))] : []),
   ];
   return links.length ? h('div.harness-card-links', {}, links) : null;
@@ -208,7 +256,7 @@ function attentionLinks(snapshot: Snapshot, kinds: ReturnType<typeof tally>[]) {
  * a tool left out has its name, how it was found, its switch and its folder, and does not open; a tool not found has nothing
  * to count, so its card is its name, how to fix that, and its folder, and does not open.
  */
-function summaryCard(snapshot: Snapshot, home: HomeView, file?: ReturnType<typeof manageCardFile>) {
+function summaryCard(snapshot: Snapshot, home: HomeView, file?: ReturnType<typeof manageCardFile>, openKind?: PageKind) {
   const tool = snapshot.harness;
   const here = managed(home, tool), installed = home.sync.present.includes(tool);
   const title = [brandMark(tool, 18), h('strong.harness-card-name', {}, names[tool])];
@@ -220,7 +268,11 @@ function summaryCard(snapshot: Snapshot, home: HomeView, file?: ReturnType<typeo
   // On this computer each card says how its tool was found; a sample or chosen folder is said once, in the note above.
   const status = home.mode === 'actual' ? h(`span.harness-card-status${installed ? '' : '.tone-faint'}`, {}, detectionLine(snapshot, home)) : null;
   const path = h('span.harness-card-path', {}, pathText(shownPath(snapshot.root), snapshot.root));
-  const foot = (manage: HTMLElement) => h('div.harness-card-foot', {}, manage, path);
+  const foot = (manage: HTMLElement) => {
+    const sw = manage.querySelector?.<HTMLElement>(`#manage-${tool}`);
+    if (sw?.onclick) { const prev = sw.onclick; sw.onclick = event => { dropChooser(); return prev.call(sw, event); }; }
+    return h('div.harness-card-foot', {}, manage, path);
+  };
   if (installed && !here) return h(`div.card.harness-card.harness-card-out${file?.panel ? '.file-anchored' : ''}`, { id: `harness-card-${tool}`, 'aria-label': `${names[tool]}: not managed` },
     h('div.harness-card-main', {}, head, status), foot(manageRow(home, tool, file?.marks)));
   if (!here) return h('div.card.harness-card.harness-card-missing', { id: `harness-card-${tool}`, 'aria-label': `${names[tool]}: not found` },
@@ -235,9 +287,9 @@ function summaryCard(snapshot: Snapshot, home: HomeView, file?: ReturnType<typeo
   const groups = [kindRows, extraRows].filter(rows => rows.length);
   // Two groups (the three kinds, then its file and plugins), which sit side by side on a wide card.
   const body = [head, status, groups.length ? h('span.harness-counts', {}, groups.map(rows => h('span.harness-count-group', {}, rows))) : null];
-  return h('div.card.harness-card', { id: `harness-card-${tool}` },
+  return h(`div.card.harness-card${openKind ? '.chooser-anchored' : ''}`, { id: `harness-card-${tool}` },
     h('div.harness-card-main', {}, body),
-    attentionLinks(snapshot, kinds), foot(manageRow(home, tool)));
+    attentionLinks(snapshot, kinds, home.home, openKind), foot(manageRow(home, tool)));
 }
 
 /**
@@ -247,6 +299,7 @@ function summaryCard(snapshot: Snapshot, home: HomeView, file?: ReturnType<typeo
  * `fromKeyboard`: going back to the list from the keyboard puts focus (and its ring) on the harness's heading; a mouse return leaves it alone.
  */
 export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab, { fromKeyboard = true, showOnly }: { fromKeyboard?: boolean; showOnly?: PageKind } = {}) {
+  dropChooser();
   noteMove();
   const from = state.harness;
   if (tool !== from) resetTablesForHarness();
@@ -274,6 +327,13 @@ function otherApps(home: HomeView) {
 
 function everyHarness(home: HomeView, file: ReturnType<typeof manageCardFile>) {
   const cards = listed(home);
+  if (chooser && (chooser.home !== home.home || chooser.visit !== state.visit || !managed(home, chooser.tool))) dropChooser();
+  const open = chooser;
+  const single = open && home.sync.present.length ? tally(home, open.kind, open.tool).differingSingle : undefined;
+  const built = open && single?.key === open.key ? libraryCopyQuestion(open.kind, open.key, () => finishChooser(open), chooserFiles, 'harness') : null;
+  const openFile = placePanel(chooserFiles, built?.marks ?? []);
+  if (built && openFile && built.marks.includes(openFile.mark)) built.block.append(openFile.panel);
+  if (open && !built) dropChooser(false);
   // What the passes since the last read copied where it was missing, every kind's: news on this list.
   const caught = caughtUpBand(home);
   // A home with no tools says so as every page does, with another home to choose; on this computer, which tools were looked for.
@@ -282,6 +342,10 @@ function everyHarness(home: HomeView, file: ReturnType<typeof manageCardFile>) {
     const looked = home.mode === 'actual' ? `Not found on ${thisMachine}: ${andList(home.snapshots.map(snapshot => names[snapshot.harness]))}. Central Knot looks for them again each time it reads this home.` : undefined;
     return h('div.page', {}, noToolsState('harnesses', looked));
   }
+  const openHere = built && open ? open : undefined;
+  const chooserPanel = openHere ? h('div.card.details.details-differs.harness-chooser', { id: 'harness-chooser', role: 'region', 'aria-label': `Choose copy for ${single!.name}` },
+    h('button.details-close', { type: 'button', id: 'harness-chooser-close', 'aria-label': 'Close', title: 'Close', onclick: () => dropChooser(true, true, true) }, icon('x', 14)),
+    built!.block) : null;
   const locked = manageLocked(home), modeNote = home.mode !== 'actual';
   const modeInfo = `Installed apps aren’t checked here. Switch to ${realHomeName} in the sidebar to see their versions.`;
   const notes: Child[][] = [
@@ -294,8 +358,9 @@ function everyHarness(home: HomeView, file: ReturnType<typeof manageCardFile>) {
     h('div.scroll.harness-scroll', { id: 'harnesses-scroll' },
       notes.length ? h('p.tools-note', {}, !modeNote || locked ? icon('info', 14, 'tone-muted') : null, h('span', {}, notes.flatMap((part, index) => (index ? [' ', ...part] : part)))) : null,
       withToolCount(h('div.harness-cards', { 'data-count': String(cards.length) }, cards.flatMap(snapshot => [
-        summaryCard(snapshot, home, file.tool === snapshot.harness ? file : undefined),
-        file.tool === snapshot.harness ? file.panel ?? null : null])), cards.length),
+        summaryCard(snapshot, home, file.tool === snapshot.harness ? file : undefined, openHere?.tool === snapshot.harness ? openHere.kind : undefined),
+        file.tool === snapshot.harness ? file.panel ?? null : null,
+        openHere?.tool === snapshot.harness ? chooserPanel : null])), cards.length),
       otherApps(home)));
 }
 
@@ -369,7 +434,7 @@ function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin,
   const stateRow = stateText ? (stateWhy ? h('span.harness-plugin-state-line', {}, h('span.harness-plugin-state', { title: stateTip }, stateText), stateWhy) : h('span.harness-plugin-state', { title: stateTip }, stateText)) : null;
   const does = own && mark && market.view ? boxDoes(market.view, entry, plugin.name, tool, mark, own.ticked, true, named) : undefined;
   const disabled = own?.off || liveText || state.busy || pluginBusy(entry.source, plugin.name);
-  const pageLink = button({ variant: 'ghost', size: 'small', label: 'Its page', name: `Open ${named} in ${pageNames.plugins}`, id: `harness-plugin-${entry.name}-${plugin.name}`,
+  const pageLink = button({ variant: 'link', size: 'small', label: 'Its page', name: `Open ${named} in ${pageNames.plugins}`, id: `harness-plugin-${entry.name}-${plugin.name}`,
     onclick: () => { showPage('plugins'); browse({ source: entry.source, plugin: plugin.name, tab: 'plugins', find: '', category: undefined, hookTool: tool }); } });
   const control = own ? toggle({ on: own.ticked, label: `${named} in ${names[tool]}`, disabled, attrs: does ? { title: does, 'aria-description': does } : {},
     id: `harness-plugin-switch-${entry.name}-${plugin.name}`, onchange: () => turnPlugin(entry, plugin.name, own.ticked ? 'keep-out' : 'let-in', tool) }) : null;
@@ -498,6 +563,7 @@ export function harnessesPage() {
   // A harness no longer managed (uninstalled, or its switch turned off) falls back to the list (harnessTabShown agrees); a home switch already closed any open harness (accept()).
   const snapshot = home && openSnapshot(home);
   const file = manageCardFile(snapshot ? undefined : home);
+  if (!home || snapshot) { dropChooser(); placePanel(chooserFiles, []); }
   if (!home) return notRead();
   return snapshot ? oneHarness(snapshot, home) : everyHarness(home, file);
 }
