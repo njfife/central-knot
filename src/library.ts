@@ -406,6 +406,9 @@ export interface Version { hash: string; at: string; from: Origin }
  */
 export type VersionChange = { changed: string[] } | { differs: string[] } | 'first' | 'none' | 'unknown';
 
+/** Provenance and any unresolved give-back copies recorded on a switch-off aggregate Undo tombstone. */
+export interface RuleUndoTombstone { from: HarnessId[]; giveBack?: Partial<Record<HarnessId, string>> }
+
 /** One item as Central Knot holds it. The same shape for every kind. */
 export interface LibraryItem {
   /** Its name as one key across harnesses (lower case, as macOS compares file names). */
@@ -432,8 +435,8 @@ export interface LibraryItem {
   own: Partial<Record<HarnessId, string>>;
   /** The harnesses it is wanted in that have it only through the shared skills folder, each with its folder's name there (THE SHARED FOLDER). */
   throughShared?: Partial<Record<HarnessId, string>>;
-  /** Deleted from Central Knot (a tombstone): in no harness, and a copy that turns up is found, never taken in by itself. */
-  deleted?: { at: string };
+  /** Deleted from Central Knot (a tombstone): in no harness, and a copy that turns up is found, never taken in by itself unless cleanly reversed by a switch-off aggregate Undo (`ruleUndo`). */
+  deleted?: { at: string; id?: string; ruleUndo?: RuleUndoTombstone };
   /**
    * A plugin's item its click made, as that click's Undo left it (pluginlibrary.ts itemsBack): Off and placed in no tool, so no
    * tool has a copy of it (profileplan.ts pluginLive); `except` stays as the click left it, for its own On. The plugin's next On
@@ -475,10 +478,18 @@ export function isLibraryItem(value: unknown): value is LibraryItem {
   const text = (entry: unknown) => typeof entry === 'string';
   const texts = (map: unknown) => !!map && typeof map === 'object' && !Array.isArray(map) && Object.values(map).every(text);
   const version = (entry: Partial<Version> | null) => text(entry?.hash) && text(entry?.at) && text(entry?.from?.how);
+  const ruleUndo = (entry: unknown) => {
+    const undo = entry as Partial<RuleUndoTombstone> | null;
+    return !!undo && typeof undo === 'object' && Array.isArray(undo.from) && undo.from.every(text) && (undo.giveBack === undefined || texts(undo.giveBack));
+  };
+  const deleted = (entry: unknown) => {
+    const mark = entry as LibraryItem['deleted'];
+    return !!mark && typeof mark === 'object' && text(mark.at) && (mark.id === undefined || text(mark.id)) && (mark.ruleUndo === undefined || ruleUndo(mark.ruleUndo));
+  };
   return !!item && typeof item === 'object' && text(item.key) && text(item.name) && typeof item.on === 'boolean' && text(item.hash)
     && Array.isArray(item.versions) && item.versions.every(version) && Array.isArray(item.except) && texts(item.applied) && texts(item.own)
     && (item.throughShared === undefined || texts(item.throughShared))
-    && (item.deleted === undefined || text(item.deleted?.at)) && (item.source === undefined || text(item.source)) && (item.seen === undefined || text(item.seen))
+    && (item.deleted === undefined || deleted(item.deleted)) && (item.source === undefined || text(item.source)) && (item.seen === undefined || text(item.seen))
     && (item.unplaced === undefined || item.unplaced === true)
     && (item.stagedByPutOnly === undefined || item.stagedByPutOnly === true);
 }
@@ -917,6 +928,8 @@ export interface FoundKey {
   copies: FoundCopy[];
   /** The record holds it deleted (a tombstone). */
   deleted: boolean;
+  /** Provenance harnesses allowed to lift a switch-off aggregate Undo tombstone once cleanup is proved (librarypass.ts ruleUndoReady). */
+  reentryFrom?: HarnessId[];
   /** Why a copy a managed harness has is held back (librarypass.ts Disk.holdsBack): the key waits (the table's first row). */
   heldBack?: string;
 }
@@ -939,7 +952,8 @@ export function takeInAnswer(by: TakenBy, found: FoundKey, chosen?: { harness: H
   const rule = by === 'rule', { copies } = found;
   if (found.heldBack) return { leave: 'held-back' };
   if (!copies.length) return { leave: 'no-copy' };
-  if (rule && found.deleted) return { leave: 'deleted' };
+  const blockedDeleted = found.deleted && !found.reentryFrom?.some(tool => copies.some(copy => copy.harness === tool));
+  if (rule && blockedDeleted) return { leave: 'deleted' };
   if (rule && copies.every(copy => copy.switchedOff)) return { leave: 'switched-off' };
   if (rule && settle && copies.some(copy => copy.at !== undefined && Math.abs(settle.clock - copy.at) < settle.ms)) return { leave: 'settling' };
   const pick = chosen && copies.find(copy => copy.harness === chosen.harness);

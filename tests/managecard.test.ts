@@ -302,3 +302,42 @@ test('The words before a file mark open it too: a click on Codex’s copy of sta
   await ask(there('remove'));
   assert.deepEqual(shown().map(([words, mark]) => [words, mark]), [['Codex’s copy of standup', copy], ['standup', version]], 'a removal: the copy and the item’s name');
 });
+
+test('Leaving a tool out on Harnesses offers Manage <Tool> again on the result band, opening the safe forecast without writing until confirmed, and guards home/state changes', async () => {
+  open();
+  app.home!.sync.managed = ['claude-cli', 'codex-cli'];
+  rerender();
+  const afterOff = structuredClone(app.home!);
+  afterOff.sync.managed = ['claude-cli'];
+  answers.manage = { view: afterOff, did: [] };
+  await manageTool('codex-cli', false, '/home');
+  const staleAct = app.outcome!.act!;
+  assert.equal(staleAct.id, 'manage-again-codex-cli');
+  assert.equal(staleAct.label, 'Manage Codex again');
+  assert.equal(staleAct.whyOff?.(), undefined);
+  // Clicking the band action opens the existing card forecast (reads whatJoiningDoes) with zero manage writes until confirmed.
+  const forecast = counts({ written: 1, changing: [item('standup', 'write')] });
+  answers.read = { counts: forecast, plugins: false };
+  const callsBefore = asked.length;
+  staleAct.run();
+  await settle();
+  assert.deepEqual(asked.slice(callsBefore), [['read', 'codex-cli', '/home']], 'opens forecast only; writes nothing yet');
+  assert.equal(question(), 'Writes Central Knot’s standup in Codex.');
+  // Confirming runs manageTool(true) with the forecast counts.
+  answers.manage = { view: null, did: [] };
+  await press('manage-codex-cli-confirm');
+  assert.deepEqual(asked.at(-1), ['manage', 'codex-cli', true, false, '/home', forecast]);
+  // Guard: once Codex is managed again (or home changes), whyOff disables and run is a no-op.
+  app.home!.sync.managed = ['claude-cli', 'codex-cli'];
+  assert.ok(staleAct.whyOff?.());
+  const beforeStale = asked.length;
+  staleAct.run();
+  await settle();
+  assert.equal(asked.length, beforeStale, 'guarded when already managed again');
+  app.home!.sync.managed = ['claude-cli'];
+  app.home!.home = '/other-home';
+  assert.ok(staleAct.whyOff?.());
+  staleAct.run();
+  await settle();
+  assert.equal(asked.length, beforeStale, 'guarded when home changed');
+});

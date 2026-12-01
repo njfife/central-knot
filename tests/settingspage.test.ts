@@ -258,6 +258,8 @@ const waitingSnaps = (keys: string[]) => [
   { harness: 'codex-cli', skills: keys.map(key => ({ folder: key, directory: `/tmp/ck/.codex/skills/${key}`, realDirectory: `/tmp/ck/.codex/skills/${key}`, rootLabel: '~/.codex/skills' })) },
 ];
 
+const SYNC_SUBTITLE = 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.';
+
 test('Synchronize everything shows its compact subtitle in writable mode, preserves Paused notice and card text, and swaps to the fault line when read-only', () => {
   state.outcome = undefined;
   resetPageData(state.history);
@@ -266,7 +268,7 @@ test('Synchronize everything shows its compact subtitle in writable mode, preser
     skills: { ...emptyKind(), items: [takeFact('new-one'), deletedFact('old-one'), waitingFact('review')] },
   });
   draw();
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Add newly found items. Automatic sync keeps synced items current.');
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), SYNC_SUBTITLE);
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'],
     'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice');
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-info-card')),
@@ -277,14 +279,14 @@ test('Synchronize everything shows its compact subtitle in writable mode, preser
   // Writable with rule on and Automatic sync on (no notice): subtitle stays and aria-describedby omits notice.
   state.home = makeHome({ sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] } });
   draw();
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Add newly found items. Automatic sync keeps synced items current.');
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), SYNC_SUBTITLE);
   assert.equal(findById(rendered, 'setting-sync-everything-notice'), undefined);
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-hint setting-sync-everything-info-card');
 
   // Writable with rule on and Automatic sync off: keeps subtitle and separate attention notice together.
   state.home = makeHome({ syncOn: false, sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] } });
   draw();
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Add newly found items. Automatic sync keeps synced items current.');
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), SYNC_SUBTITLE);
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), 'Paused: Automatic sync is off.');
   assert.equal(findById(rendered, 'setting-sync-everything-notice')?.classList.contains('setting-attention'), true);
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice');
@@ -293,7 +295,7 @@ test('Synchronize everything shows its compact subtitle in writable mode, preser
   state.busy = 'Working…';
   try {
     draw();
-    assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Add newly found items. Automatic sync keeps synced items current.');
+    assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), SYNC_SUBTITLE);
   } finally {
     state.busy = undefined;
   }
@@ -325,8 +327,8 @@ test('Synchronize everything lists waiting items above removed rows with marks, 
     findById(rendered, 'setting-waiting')?.attrs.open,
     textOf(findById(rendered, 'setting-waiting-latest')),
     findById(rendered, 'setting-sync-everything-notice'),
-    textOf(rendered).includes('Choose copies'),
-  ], ['2 found items wait for your choice of copy.', undefined, 'Use the latest copy for all 2', undefined, false]);
+    findById(rendered, 'setup-choose'),
+  ], ['Choose copies for 2 found items', undefined, 'Use the latest copy for all 2', undefined, undefined]);
   assert.deepEqual(waitRows().map(row => [textOf(row), !!row.querySelector('.row-file-btn'), row.querySelector('.setting-waiting-act')?.querySelector('button')?.attrs.id]), [
     ['review skillChoose copy', true, 'setting-waiting-choose-skills-review'],
     ['triage skillChoose copy', true, 'setting-waiting-choose-skills-triage'],
@@ -352,7 +354,7 @@ test('Synchronize everything lists waiting items above removed rows with marks, 
     textOf(findById(rendered, 'setting-taken-out-toggle')),
     textOf(findById(rendered, 'setting-waiting-toggle')),
     findById(rendered, 'setting-waiting-latest'),
-  ], [undefined, '3 removed items stay out of Central Knot.', '1 found item waits for your choice of copy.', undefined]);
+  ], [undefined, '3 removed items stay out of Central Knot.', 'Choose a copy for 1 found item', undefined]);
   assert.deepEqual(outRows().map(row => [textOf(row), row.querySelector('.setting-taken-out-act')?.querySelector('button')?.attrs.id]),
     [['old-one skillAdd', 'setting-taken-out-add-skills-old-one'], ['split skillChoose copycopies differ', 'setting-taken-out-choose-skills-split'], ['helper agentAdd', 'setting-taken-out-add-agents-helper']]);
   assert.deepEqual([
@@ -433,7 +435,7 @@ test('Synchronize everything copy questions read Close while open, close on Clos
   findById(rendered, 'walk-use-skills-review-claude-cli')!.click();
   for (let round = 0; round < 6; round++) await settle();
   assert.equal(applySkillCalls.length, 1);
-  assert.equal(textOf(findById(rendered, 'setting-waiting-toggle')), '1 found item waits for your choice of copy.');
+  assert.equal(textOf(findById(rendered, 'setting-waiting-toggle')), 'Choose a copy for 1 found item');
   assert.equal((document.activeElement as unknown as FakeNode | null)?.attrs.id, 'setting-waiting-toggle');
 
   // Same Escape and post-answer focus on a differing removed row.
@@ -740,7 +742,7 @@ test('Synchronize everything puts what was taken in before its notice and waitin
     `expected .setting-added (${addedIndex}) before #setting-sync-everything-notice (${noticeIndex}) and #setting-waiting (${waitingIndex})`);
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), 'Paused: Automatic sync is off.');
   assert.equal(findById(rendered, 'setting-sync-everything-notice')?.classList.contains('setting-attention'), true);
-  assert.equal(textOf(findById(rendered, 'setting-waiting-toggle')), '1 found item waits for your choice of copy.');
+  assert.equal(textOf(findById(rendered, 'setting-waiting-toggle')), 'Choose a copy for 1 found item');
 });
 
 test('An added line has its own outline Undo once History is read, omits lines with no Undo left, and hides Undo while the band covers it', async () => {

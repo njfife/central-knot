@@ -602,12 +602,14 @@ const layout = () => h('dl.repo-layout', { 'aria-label': 'What goes where in the
   h('dt.mono', {}, 'agents/<name>.md'), h('dd', {}, 'one agent, in Claude Code’s format'),
   h('dt.mono', {}, 'instructions/base.md'), h('dd', {}, 'the base instructions'));
 
+const REPO_SCOPE = 'Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions';
+
 const whatGoesWhere = () => fold({
   id: 'repo-what-goes-where', toggleId: 'repo-what-goes-where-toggle', label: 'What goes where',
   open: repo.layoutOpen, onToggle: open => { repo.layoutOpen = open; }, bodyClass: 'repo-fold-body',
 },
   layout(),
-  h('p.empty-aside', {}, 'Only Library skills, MCP servers and agents (On or Off, not from plugins) and base instructions go to the repo; Push leaves held changes out.'));
+  h('p.empty-aside', {}, `Only ${REPO_SCOPE} go to the repo. Push skips items it can’t read or copy and leaves their repo copies as they are.`));
 
 function connectForm(allowed: boolean) {
   const ready = () => !acting() && allowed && !!repo.draftUrl.trim();
@@ -629,6 +631,7 @@ function connectForm(allowed: boolean) {
         below: 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.',
       }),
       field('repo-branch', 'Branch', 'Default branch', repo.draftBranch, text => { repo.draftBranch = text; }, { hint: 'optional' })),
+    h('p.repo-field-below', { id: 'repo-connect-scope' }, `Sync ${REPO_SCOPE}.`),
     h('div.repo-connect-actions', {},
       button({ variant: 'primary', size: 'small', icon: 'git-branch', label: 'Connect', id: 'repo-connect', disabled: !ready(), onclick: go,
         attrs: { title: 'Connecting changes nothing in your tools. You choose when to Pull or Push.' } })));

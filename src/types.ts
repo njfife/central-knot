@@ -4,7 +4,7 @@
 // here decides anything. Not here: the library's own shapes (library.ts LibraryItem, Plan), the pass's (librarypass.ts Kind,
 // Disk), and each store's record (kindstore.ts, sourcestore.ts, share.ts SyncRecord).
 import type { AddedPassed, BatchUndo, LeftIn } from './historyactions.ts';
-import type { ItemKind, LibraryItem, Plan, SourceAnswer, TakeInAnswer, VersionChange } from './library.ts';
+import type { ItemKind, LibraryItem, Plan, RuleUndoTombstone, SourceAnswer, TakeInAnswer, VersionChange } from './library.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry, PluginSwitch } from './pluginrecord.ts';
@@ -547,6 +547,8 @@ export interface Change {
    * held then (HistoryEvent took `copies`). Made by History's action in main alone, never sent by the page.
    */
   untake?: Partial<Record<HarnessId, string>>;
+  /** With `deleted: true`, switch-off aggregate Undo provenance and expected give-backs (everything.ts). Made in main alone. */
+  ruleUndo?: RuleUndoTombstone;
 }
 
 export interface ApplyResult { stopped?: string; /** An Undo refused before it wrote anything: why, without "so nothing was undone", for a band that also says what else was undone. */ refused?: string; results: DestinationResult[]; harnessWrites: number; /** The History events the asked changes made (copies added, switches flipped, copies removed, a copy chosen, copies taken over), for their one Undo; never what sync did alongside. */ made?: string[]; /** An Undo of a profile switch (profiles.ts undoSwitch): as types.ts ProfileSwitchResult says them, what it turned On and Off, what is not as it asked, any settings notes, and each plugin item's copy it left (`since`). */ switched?: Pick<ProfileSwitchResult, 'on' | 'off' | 'retooled' | 'left' | 'settingsChanged'> & { since?: string[]; /** The plugins it turned back whole in Claude Code, by direction (profileplan.ts wholeCounts). */ plugins?: { on: number; off: number } }; /** Confirmed changes for reload advice (reload.ts). */ reloads: ReloadChange[]; /** Automatic resolutions to tell the person about (CON-02). */ notices?: SyncNotice[]; /** A copy went missing and is inside its settle window: look again shortly. */ settling?: boolean }
@@ -653,7 +655,9 @@ export interface HistoryEvent {
    * back), `left` each take-in it left in and each copy chosen meanwhile, by name, with why (historyactions.ts LeftIn), and
    * `keptIn` the tools no longer managed that keep Central Knot's copy until they are.
    */
-  everything?: { ruleOn: boolean; undo?: { switchedOff: boolean; itemUndos: string[]; left: LeftIn[]; keptIn: HarnessId[] } };
+  everything?: { ruleOn: boolean; undo?: { switchedOff: boolean; itemUndos: string[]; left: LeftIn[]; keptIn: HarnessId[]; giveBackFailed?: true } };
+  /** 'deleted': matches the tombstone's `deleted.id`, so a stale deletion entry cannot offer Restore on a later deletion. */
+  deletionId?: string;
   /**
    * A found item's take-in (on with cause `found` or `sync-everything`, or `chosen`): the managed harnesses it was found in, with a
    * copy of their own or one they had another way. Its Undo is offered only while each still holds that and is managed
@@ -1297,6 +1301,8 @@ export interface PassResult {
   /** Owed copies skipped at read time in this whole-home pass. Sync once reports the final read. */
   unread?: DestinationResult[];
   stopped?: string; results: DestinationResult[]; writes: number; reloads: ReloadChange[]; made?: string[]; notices?: SyncNotice[];
+  /** True when any give-back copy write was refused or left unresolved in this pass (everything.ts). */
+  giveBackFailed?: true;
   /** A deletion is inside its settle window: look again shortly. */
   settling?: boolean;
   /** It left the home as it read it (no result, no setting followed, its record as opened; History may gain an earlier Delete's entry): librarypass.ts runPass. */

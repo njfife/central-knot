@@ -73,7 +73,7 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, planIn, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn } from './library.ts';
-import type { ItemNow } from './historyactions.ts';
+import { foundIn, type ItemNow } from './historyactions.ts';
 import type { Copies, FoundCopy, FoundKey, HarnessCopy, ItemKind, LeftFound, LibraryItem, Plan, Origin, Shelf, SourceSeen, TakenBy, Version } from './library.ts';
 import { appendHistory, historyCutoff, readHistory, replaceHistory } from './history.ts';
 import { errorCode, libraryGate } from './share.ts';
@@ -577,13 +577,24 @@ export function foundCopies<E extends Seen>(look: Look<unknown, E, Disk<E>>, key
  * off by its tool's own switch or not: Disk.switchedOff), and whether the record holds it deleted. The one place both a click and
  * Synchronize everything, and each kind's view, learn it.
  */
+/** Provenance harnesses allowed to re-enter from a switch-off aggregate Undo tombstone once zero applied copies remain and every unresolved give-back matches a fresh read. */
+function ruleUndoReady(look: AnyLook, key: string, item: LibraryItem | undefined): HarnessId[] | undefined {
+  const undo = item?.deleted?.ruleUndo;
+  if (!undo || Object.keys(item!.applied).length > 0) return undefined;
+  for (const [tool, hash] of Object.entries(undo.giveBack ?? {}) as [HarnessId, string][]) {
+    if (!look.managed.includes(tool) || unseenIn(look.disk, tool, key) || look.disk.byKey.get(key)?.[tool]?.hash !== hash) return undefined;
+  }
+  return undo.from;
+}
+
 export function foundKey(look: AnyLook, key: string, except: readonly HarnessId[] = []): FoundKey {
   const switchedOff = look.disk.switchedOff?.get(key) ?? [];
   const copies = foundCopies(look, key, except).map((copy): FoundCopy => ({ harness: copy.tool, hash: copy.hash, at: copy.at,
     ...(copy.filesAt === undefined ? {} : { filesAt: copy.filesAt }),
     ...(switchedOff.includes(copy.tool) ? { switchedOff: true } : {}) }));
   const heldBack = look.managed.map(tool => (except.includes(tool) ? undefined : look.disk.holdsBack?.get(`${tool}:${key}`))).find(Boolean);
-  return { copies, deleted: !!look.library.items[key]?.deleted, ...(heldBack ? { heldBack } : {}) };
+  const item = look.library.items[key], reentryFrom = ruleUndoReady(look, key, item);
+  return { copies, deleted: !!item?.deleted, ...(reentryFrom ? { reentryFrom } : {}), ...(heldBack ? { heldBack } : {}) };
 }
 
 /** A found key's answers, a click's and Synchronize everything's, as each kind's view gives its row (types.ts LibraryFacts takeInAnswers). */
@@ -621,7 +632,7 @@ function choiceWrites(look: AnyLook, key: string): Record<string, HarnessId[]> {
  * What was asked of a pass for one item (a click, what Pull brings, or what a source holds), as the History entry it becomes:
  * begun when it is recorded, finished with the harnesses its plan writes or removes (`fill`: which of them it names).
  */
-type Asked = Pick<HistoryEvent, 'kind' | 'cause' | 'winner' | 'only' | 'wasExcept' | 'nowExcept' | 'exceptOnly' | 'alsoRead' | 'version' | 'previous' | 'foundIn' | 'tookFrom' | 'link' | 'seen' | 'took'>
+type Asked = Pick<HistoryEvent, 'kind' | 'cause' | 'winner' | 'only' | 'wasExcept' | 'nowExcept' | 'exceptOnly' | 'alsoRead' | 'version' | 'previous' | 'foundIn' | 'tookFrom' | 'link' | 'seen' | 'took' | 'deletionId'>
   & { losers?: HistoryEvent['losers']; fill?: 'written' | 'removed' };
 /**
  * What Pull brings for one item (gitrepo.ts): its name and content, and where the repo holds one harness's own part, that
@@ -666,6 +677,8 @@ interface Pass extends AnyLook {
   /** What a source's read did to each item, by key, but `nothing` and `same` (fromSourceStep; logItem names its entry): PassResult sourced. */
   sourced: Map<string, NonNullable<PassResult['sourced']>[number]>;
   results: DestinationResult[]; notices: SyncNotice[]; writes: number; made: string[];
+  /** True when any give-back copy write was refused or left unresolved in this pass. */
+  giveBackFailed?: true;
   /** What a kind's `follow` changed with each item's copies, by key: added to the entries and notices of it (syncItem). */
   followed: Map<string, string[]>;
 }
@@ -765,6 +778,7 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   // stands (KeptReads), unless its kind writes after this pass (servers.ts releaseKeptDenies takes it back).
   const untouched = !pass.results.length && !pass.followed.size && pass.saved === saved;
   const done: PassResult = { results: pass.results, writes: pass.writes, reloads: destinationReloads(pass.results, kind.kind), notices: pass.notices, settling: settle.settling, made: pass.made,
+    ...(pass.giveBackFailed ? { giveBackFailed: true as const } : {}),
     ...(options.background ? { found: foundNow(pass), unread } : {}), ...(options.source ? { sourced: [...pass.sourced.values()] } : {}), ...(untouched ? { untouched: true as const } : {}) };
   if (untouched && asRead) context.kept?.set(kind.kind, { managed, disk: Object.assign(look.disk, { unseen: asRead }) });
   return done;
@@ -849,6 +863,12 @@ async function syncItem(pass: Pass, item: LibraryItem) {
   // A copy a take-in took over beside a plugin (takeIn): this plan leaves it in place, as the tool's own, and it is on record as
   // Central Knot's before any file changes, so the next pass removes it (telling History) and an Undo meanwhile gives it back.
   for (const { tool, hash } of pass.asked.get(item.key)?.tookFrom ?? []) item.applied[tool] = hash;
+  const clearGiveBack = (harness: HarnessId) => {
+    const pending = item.deleted?.ruleUndo?.giveBack;
+    if (!pending) return;
+    delete pending[harness];
+    if (!Object.keys(pending).length) delete item.deleted!.ruleUndo!.giveBack;
+  };
   let told: Told = { events: [], named: new Map() };
   const held = await carryOut(item, made, {
     ...pass.shelf,
@@ -866,7 +886,8 @@ async function syncItem(pass: Pass, item: LibraryItem) {
     // if that write is refused, `applied` is released and saved at once so later syncs leave the copy it has alone.
     remove: async harness => {
       if (!giveBack[harness]) return removeCopy(pass, item, slot[harness]!);
-      if (await giveBackCopy(pass, item, harness, slot[harness], giveBack[harness]!)) return true;
+      if (await giveBackCopy(pass, item, harness, slot[harness], giveBack[harness]!)) { clearGiveBack(harness); return true; }
+      pass.giveBackFailed = true;
       delete item.applied[harness];
       await pass.shelf.save();
       return false;
@@ -877,7 +898,11 @@ async function syncItem(pass: Pass, item: LibraryItem) {
   // the copy back all the same, so the harness holds what it held before the click.
   for (const [harness, hash] of Object.entries(giveBack) as [HarnessId, string][]) {
     const copy = copies[harness], untouched = !made.write.includes(harness) && !made.remove.includes(harness);
-    if (untouched && (copy?.is === 'held' || copy?.is === 'absent') && await giveBackCopy(pass, item, harness, slot[harness], hash)) delete item.applied[harness];
+    if (!untouched) continue;
+    if ((copy?.is === 'held' || copy?.is === 'absent') && await giveBackCopy(pass, item, harness, slot[harness], hash)) {
+      clearGiveBack(harness);
+      delete item.applied[harness];
+    } else pass.giveBackFailed = true;
   }
   // An item asked of this pass that waits in a tool for the shared folder (library.ts THE SHARED FOLDER: wanted there, it isn't on
   // there yet; else its own copy stays, or what it had through that folder), or whose wanted copy is held only by Disk.locked, gets
@@ -973,12 +998,13 @@ async function deletionsTold(pass: Pass) {
   const cutoff = historyCutoff(pass.context), prefix = pass.kind.historyPrefix;
   const recent = Object.values(pass.library.items).filter(item => item.deleted && Date.parse(item.deleted.at) >= cutoff);
   if (!recent.length) return;
-  // A copy a pass removed later (`in-line`) is no Delete's entry: it has no Restore. Nor is an entry that says another kind's.
-  const told = new Set((await readHistory(pass.context)).filter(event => event.kind === 'deleted' && event.cause !== 'in-line' && !event.undoneBy
-    && (event.of ?? pass.kind.kind) === pass.kind.kind).map(event => event.key));
-  const untold = recent.filter(item => !told.has(`${prefix}${item.key}`));
+  // A copy a pass removed later (`in-line`) is no Delete's entry: it has no Restore. Nor is an entry that says another kind's or another deletion's.
+  const history = await readHistory(pass.context);
+  const untold = recent.filter(item => !history.some(event => event.kind === 'deleted' && event.cause !== 'in-line' && !event.undoneBy
+    && (event.of ?? pass.kind.kind) === pass.kind.kind && event.key === `${prefix}${item.key}` && event.deletionId === item.deleted!.id));
   await appendHistory(pass.context, untold.map(item => ({
-    id: randomUUID(), at: item.deleted!.at, key: `${prefix}${item.key}`, of: pass.kind.kind, item: item.name, kind: 'deleted', losers: [], orderProved: true })));
+    id: randomUUID(), at: item.deleted!.at, key: `${prefix}${item.key}`, of: pass.kind.kind, item: item.name, kind: 'deleted',
+    ...(item.deleted!.id ? { deletionId: item.deleted!.id } : {}), losers: [], orderProved: true })));
 }
 
 /**
@@ -1138,14 +1164,18 @@ export async function itemsNow<C, E extends Seen, D extends Disk<E>>(kind: Kind<
  */
 export async function restoreAll<C, E extends Seen, D extends Disk<E>>(
   kind: Kind<C, E, D>, context: ShareContext, tools: readonly HarnessId[], eventIds: string[], version?: string,
-  wanted: (past: HistoryEvent, change: Change) => boolean = () => true,
+  wanted: (past: HistoryEvent, change: Change) => boolean = () => true, ruleUndo = false,
 ): Promise<PassResult & { undid: Map<string, string>; passed: string[] }> {
   const undid = new Map<string, string>(), about = await itemsNow(kind, context, tools);
   if (about.problem) return { stopped: about.problem, results: [], writes: 0, reloads: [], undid, passed: [] };
   const found = (await readHistory(context)).filter(event => eventIds.includes(event.id));
   const asked = found.flatMap(past => {
     const { item, now } = about.of(past), action = kind.historyAction(past, item, now, version);
-    return action && wanted(past, action.change) ? [{ past, change: action.change }] : [];
+    if (!action || !wanted(past, action.change)) return [];
+    const change = ruleUndo && action.change.deleted === true
+      ? { ...action.change, ruleUndo: { from: foundIn(past), ...(action.change.giveBack ? { giveBack: { ...action.change.giveBack } } : {}) } }
+      : action.change;
+    return [{ past, change }];
   });
   const passed = found.filter(past => !asked.some(each => each.past === past)).map(past => past.id);
   if (!asked.length) return { results: [], writes: 0, reloads: [], undid, passed };
@@ -1207,8 +1237,9 @@ async function click(pass: Pass, asked: Change) {
     // A Delete of an item no longer in Central Knot (deleted meanwhile: another click, a Pull) is said, never passed over.
     else if (asked.deleted) refuse(`${name} wasn’t deleted: it is no longer in Central Knot.`);
   } else if (asked.deleted) {
-    item.deleted = { at: now() };
-    pass.asked.set(item.key, { kind: 'deleted', fill: 'removed' });
+    const id = randomUUID();
+    item.deleted = { at: now(), id, ...(asked.ruleUndo ? { ruleUndo: asked.ruleUndo } : {}) };
+    pass.asked.set(item.key, { kind: 'deleted', fill: 'removed', deletionId: id });
   } else if (asked.untake) await untake(pass, item, asked, refuse);
   else if (asked.version) await makeCurrent(pass, item, asked.version, refuse, asked.seen);
   // A copy is chosen only when a found item is taken in: one in the library is at its current version in every harness.
@@ -1555,7 +1586,7 @@ async function keepMine(pass: Pass, item: LibraryItem, there: { hash: string; co
 async function pull(pass: Pass, key: string, brought: Pulled<unknown>) {
   const known = pass.library.items[key], live = known && !known.deleted ? known : undefined;
   if ('removed' in brought) {
-    if (live) { live.deleted = { at: now() }; pass.asked.set(key, { kind: 'deleted', cause: 'pulled', fill: 'removed' }); }
+    if (live) { const id = randomUUID(); live.deleted = { at: now(), id }; pass.asked.set(key, { kind: 'deleted', cause: 'pulled', fill: 'removed', deletionId: id }); }
     return;
   }
   const { name, content, own } = brought, hash = pass.kind.hashOf(content);

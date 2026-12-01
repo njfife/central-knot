@@ -3726,18 +3726,49 @@ test('First setup’s No: its hover says what is on stays on only where somethin
     ['Leaves it off: each found item waits in the Library for Add.', 'Leaves it off: what is on stays on, and each found item waits in the Library for Add.']);
   // Said to the keyboard too: the button's description is its hover.
   assert.equal(nothingOn['aria-description'], nothingOn.title);
+  const foundView = (on: Record<string, boolean>) => {
+    const view = asked(on);
+    view.skills.library = Object.fromEntries(Object.entries(view.skills.library).filter(([key]) => on[key]));
+    for (const item of view.skills.items) {
+      if (!view.skills.library[item.key]) {
+        item.cannot = item.cannot ?? {};
+        item.takeInAnswers = { click: { take: { harness: 'claude-cli', hash: 'h1' }, chosen: false }, rule: { take: { harness: 'claude-cli', hash: 'h1' }, chosen: false } };
+      }
+    }
+    return view;
+  };
+  // With no personal Found facts (all items are already in Library Off): Turn on is the sole action.
   app.home = asked({ notes: false, standup: false });
+  app.page = 'overview';
+  const leftNoFound = structuredClone(app.home);
+  leftNoFound.sync.syncEverything = false;
+  const setNoFound = t.mock.method(api, 'setSyncEverything', async () => ({ view: leftNoFound, reloads: [] }));
+  findById(setupLead(app.home!)!, 'setup-no').onclick();
+  await settled();
+  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.label, app.outcome?.next], ['overview', 'Synchronize everything is off.', 'Turn on', undefined]);
+  setNoFound.mock.restore();
+
+  // With personal Found facts: Choose items to add comes FIRST (`act`), Turn on SECOND (`next`); Choose items to add opens Library All at Found with zero writes.
+  app.home = foundView({ notes: false, standup: false });
   app.page = 'overview';
   const left = structuredClone(app.home), on = structuredClone(app.home);
   left.sync.syncEverything = false;
   on.sync.syncEverything = true;
   const set = t.mock.method(api, 'setSyncEverything', async (switchOn: boolean) => (switchOn ? { view: on, reloads: [], event: switchedOn.id } : { view: left, reloads: [] }));
+  const applySkillsSpy = t.mock.method(api, 'applySkills', async () => ({ results: [], writes: 0, reloads: [] }));
   t.mock.method(api, 'history', async () => ({ events: [switchedOn, ruleAdded], days: 30 }));
 
   findById(setupLead(app.home!)!, 'setup-no').onclick();
   await settled();
-  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.label], ['overview', 'Synchronize everything is off.', 'Turn on']);
+  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.id, app.outcome?.act?.label, app.outcome?.next?.id, app.outcome?.next?.label],
+    ['overview', 'Synchronize everything is off.', 'setup-choose-items', 'Choose items to add', 'setup-turn-on', 'Turn on']);
+  const turnOnAct = app.outcome!.next!;
   app.outcome!.act!.run();
+  assert.deepEqual([app.page, app.libraryKind, applySkillsSpy.mock.callCount()], ['library', 'all', 0], 'Choose items to add opens Library All with zero writes');
+
+  // Turn on (`next`) is still the same switch as Yes, with the same result.
+  app.page = 'overview';
+  turnOnAct.run();
   await settled();
   // The question was answered, so Turn on doesn't answer it (main refuses that once answered); its result is said where it was clicked.
   assert.deepEqual(set.mock.calls.map(call => call.arguments), [[false, '/home', true], [true, '/home', false]]);

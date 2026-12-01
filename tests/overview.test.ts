@@ -492,9 +492,12 @@ test('Overview standalone copiesLine names a sole differing item, and Overview 1
     state.home = await homeView(base, false);
     draw();
 
-    // Standalone launcher names the sole item while keeping #setup-choose ID.
-    assert.equal(textOf(findById(rendered, 'setup-choosing')), '1 found item has copies that differ and waits for your choice. Choose which copy of style-check to use');
-    assert.equal(textOf(findById(rendered, 'setup-choose')), 'Choose which copy of style-check to use');
+    // Standalone launcher names the sole item in the conflict line and renders a small outline Choose copy button with full accessible name.
+    assert.equal(textOf(findById(rendered, 'setup-choosing')), 'style-check has copies that differ and waits for your choice. Choose copy');
+    const chooseBtn = findById(rendered, 'setup-choose')!;
+    assert.equal(textOf(chooseBtn), 'Choose copy');
+    assert.equal(chooseBtn.attrs['aria-label'], 'Choose which copy of style-check to use');
+    assert.equal(chooseBtn.classList.contains('outline') && chooseBtn.classList.contains('small'), true);
 
     // Overview 1 of 1 (dated): hides Skip and its explanatory note; Close ends walk and restores focus to #setup-choose.
     press('setup-choose');
@@ -502,7 +505,7 @@ test('Overview standalone copiesLine names a sole differing item, and Overview 1
       [' · 1 of 1', undefined, undefined, true]);
     press('walk-leave');
     assert.deepEqual([band(), textOf(findById(rendered, 'setup-choose')), focused()],
-      [undefined, 'Choose which copy of style-check to use', 'setup-choose']);
+      [undefined, 'Choose copy', 'setup-choose']);
 
     // Overview 1 of 1 (undated): still hides Skip, keeps concise "No dates to go by.", and Close restores focus.
     await putSkill(base, '.claude/skills', 'style-check', 'Claude copy.', 5_000_000);
@@ -548,6 +551,116 @@ test('usage strip puts the actionable unused link first in DOM order when unused
     draw();
     assert.equal(findById(rendered, 'overview-unused'), undefined);
     assert.ok(findById(rendered, 'overview-collect-usage'));
+  } finally {
+    state.usage = { state: 'reading', gen: 0 };
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('First-launch breakdown appends kind-aware plugin name-overlap note (singular and plural, counting each Found row once) and omits it when no overlap exists', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-overlap-');
+  try {
+    state.page = 'overview';
+    const home = await homeWithNotes(base);
+    const makeFound = (key: string, name = key) => ({
+      key, name, description: '', on: false, copies: { 'claude-cli': { hash: `h-${key}` } }, except: [], cannot: {}, edited: [],
+      takeInAnswers: { click: { take: { harness: 'claude-cli', hash: `h-${key}` }, chosen: false }, rule: { take: { harness: 'claude-cli', hash: `h-${key}` }, chosen: false } },
+    });
+    // Non-overlap + MCP case mismatch (Docs vs docs: MCP is exact-case): no overlap note.
+    state.home = {
+      ...home,
+      agents: { ...emptyKind, items: [makeFound('local-agent')] },
+      mcp: { ...emptyKind, items: [makeFound('docs', 'Docs')] },
+      pluginItems: [{ tool: 'claude-cli', plugin: 'doc-kit', marketName: 'team', items: [{ kind: 'agent', name: 'other-agent' }, { kind: 'mcp', name: 'docs' }] }],
+    } as unknown as HomeView;
+    draw();
+    assert.doesNotMatch(textOf(findById(rendered, 'setup-breakdown')), /shares? a? ?names? with/);
+
+    // 1 overlapping agent (case-insensitive via samePart), matched in 2 plugins: still counted once!
+    state.home = {
+      ...home,
+      agents: { ...emptyKind, items: [makeFound('sql-reviewer', 'SQL-Reviewer')] },
+      pluginItems: [
+        { tool: 'claude-cli', plugin: 'doc-kit', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] },
+        { tool: 'codex-cli', plugin: 'other-kit', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] },
+      ],
+    } as unknown as HomeView;
+    draw();
+    assert.match(textOf(findById(rendered, 'setup-breakdown')), / · 1 found item shares a name with a plugin item$/);
+
+    // 2 overlapping Found items across kinds (1 skill + 1 exact-case MCP server): plural wording.
+    state.home = {
+      ...home,
+      skills: { ...home.skills, items: [makeFound('notes')] },
+      mcp: { ...emptyKind, items: [makeFound('docs', 'docs')] },
+      pluginItems: [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'Notes' }, { kind: 'mcp', name: 'docs' }] }],
+    } as unknown as HomeView;
+    draw();
+    assert.match(textOf(findById(rendered, 'setup-breakdown')), / · 2 found items share names with plugin items$/);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('Overview Choosing copies notes OpenCode’s Claude Code shared-folder read route only when verified and enabled, suppressing missing, unmanaged, disabled, switch-problem, unread and own-copy cases', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-opencode-walk-');
+  const sharedNote = 'OpenCode reads this skill from Claude Code’s skills folder.';
+  try {
+    await putSkill(base, '.claude/skills', 'review', 'Claude’s review.', 1_000_000);
+    await putSkill(base, '.codex/skills', 'review', 'Codex’s review.', 9_000_000);
+    const home = await homeView(base, false);
+    const baseFact = home.skills.items.find(item => item.key === 'review')!;
+    const openNote = (mutate: (h: HomeView, fact: Record<string, unknown>) => void) => {
+      const next = structuredClone(home) as unknown as HomeView & { skills: { tools: HarnessId[]; unread: HarnessId[]; items: Record<string, unknown>[] } };
+      next.sync.managed = ['claude-cli', 'codex-cli', 'opencode-cli'];
+      next.skills.tools = ['claude-cli', 'codex-cli', 'opencode-cli'];
+      const fact = next.skills.items.find(item => item.key === 'review')! as unknown as Record<string, unknown>;
+      fact.loads = { ...(baseFact.loads ?? {}), 'opencode-cli': { folder: 'review', name: 'review', skillFile: '/tmp/SKILL.md', switchedOff: false, in: 'claude-cli' } };
+      fact.readsFrom = { 'opencode-cli': 'claude-cli' };
+      mutate(next, fact);
+      state.page = 'overview';
+      state.home = next;
+      draw();
+      press('setup-choose');
+      const note = textOf(findNode(band(), el => el.classList.contains('compare-note')));
+      press('walk-leave');
+      return note;
+    };
+    // Verified enabled route: shows OpenCode shared-folder note.
+    assert.ok(openNote(() => {}).includes(sharedNote));
+    // Missing Claude Code load: suppressed.
+    assert.ok(!openNote((_, f) => { delete (f.loads as Record<string, unknown>)['opencode-cli']; }).includes(sharedNote));
+    // Unmanaged OpenCode: suppressed.
+    assert.ok(!openNote(h => { h.skills.tools = ['claude-cli', 'codex-cli']; }).includes(sharedNote));
+    // Disabled (switchedOff): suppressed.
+    assert.ok(!openNote((_, f) => { (f.loads as Record<string, { switchedOff: boolean }>)['opencode-cli']!.switchedOff = true; }).includes(sharedNote));
+    // Switch problem on OpenCode: suppressed.
+    assert.ok(!openNote((_, f) => { f.switchProblem = { 'opencode-cli': { file: 'opencode.json', reason: 'invalid JSON' } }; }).includes(sharedNote));
+    // Unread OpenCode skills: suppressed.
+    assert.ok(!openNote(h => { h.skills.unread = ['opencode-cli']; }).includes(sharedNote));
+    // OpenCode own copy wins: suppressed.
+    assert.ok(!openNote((_, f) => {
+      (f.copies as Record<string, unknown>)['opencode-cli'] = { hash: 'h-oc', directory: '/oc', rootLabel: '', lines: 1, modified: '', summary: '', writable: true, folder: 'review' };
+      (f.loads as Record<string, { in: string }>)['opencode-cli']!.in = 'opencode-cli';
+    }).includes(sharedNote));
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('Overview Most used rows place name button, fixed file mark sibling, and tabular session count in three subgrid columns', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-top-cols-');
+  try {
+    state.page = 'overview';
+    const home = await homeWithNotes(base, true);
+    const nowAt = new Date().toISOString();
+    state.home = home;
+    state.usage = { state: 'ready', gen: 1, data: { at: nowAt, tools: [{ tool: 'claude-cli', tells: { skill: 'sure' }, sessions: 4, recent: 4, used: [{ kind: 'skill', name: 'notes', last: nowAt, sessions: [0, 1, 2, 3] }], from: nowAt }] } };
+    draw();
+    const row = findNode(findById(rendered, 'overview-skills-usage'), el => el.classList.contains('kind-card-top-row'))!;
+    const kids = row.children.filter((c): c is FakeNode => typeof c === 'object' && !!c && 'tag' in c);
+    assert.deepEqual([kids.length, kids[0]?.classList.contains('kind-card-top-name'), kids[1]?.classList.contains('row-file-btn'), kids[2]?.classList.contains('kind-card-top-sessions'), textOf(kids[2])],
+      [3, true, true, true, '4 sessions']);
   } finally {
     state.usage = { state: 'reading', gen: 0 };
     await rm(base, { recursive: true, force: true });

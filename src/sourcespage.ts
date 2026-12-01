@@ -246,7 +246,11 @@ const compareTab = (open: Comparing, file: CompareFile, id: string) => h(`button
  * asked for in its place. Nothing for an agent or a server, which have no files.
  */
 function compareFiles(open: Comparing, files: CompareFile[], id: string, called: string) {
+  if (!files.length) return null;
   const differ = files.filter(file => file.state !== 'same'), same = files.length - differ.length, tabs = open.sameShown ? files : differ.length > 1 ? differ : [];
+  const single = !tabs.length && differ.length === 1 ? differ[0]! : undefined;
+  const fileLabel = single ? h('span.source-compare-file', { title: FILE_STATES[single.state].title }, `${FILE_STATES[single.state].mark}${single.name}`) : null;
+  const changed = differ.length ? h('span.source-compare-count', {}, plural(differ.length, 'changed file')) : null;
   const hidesShown = () => open.sameShown && differ[0] && files.some(file => file.name === open.file && file.state === 'same');
   const toggle = same ? h('button.source-compare-same', { type: 'button', id: `${id}-same`, 'aria-expanded': String(!!open.sameShown),
     onclick: () => {
@@ -254,8 +258,9 @@ function compareFiles(open: Comparing, files: CompareFile[], id: string, called:
       else open.sameShown = !open.sameShown;
       rerender();
     } }, `${plural(same, 'file')} the same`) : null;
-  return tabs.length || toggle ? h('div.source-compare-files', {},
-    tabs.length ? h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${called}` }, tabs.map(file => compareTab(open, file, id))) : null, toggle) : null;
+  return tabs.length || fileLabel || changed || toggle ? h('div.source-compare-files', {},
+    tabs.length ? h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${called}` }, tabs.map(file => compareTab(open, file, id))) : fileLabel,
+    changed, toggle) : null;
 }
 /**
  * Compare's panel under a waiting line (`called`: its name): yours against the source's as the Instructions page's Base
@@ -618,7 +623,10 @@ function handOffPanel(preview: Extract<SourcePreview, { token: string }>, handed
 
 /** The look's panel: where it read, what Add does with each item, and Add, or why it can't be added. */
 function previewPanel(preview: SourcePreview) {
-  const cancel = button({ variant: 'ghost', size: 'small', label: 'Cancel', id: 'source-cancel', disabled: !!state.busy, onclick: () => { sources.preview = undefined; clearLookFileLists(); closeLookFile(); rerender(); } });
+  const cancel = button({ variant: 'ghost', size: 'small', label: 'Cancel', id: 'source-cancel', disabled: !!state.busy, onclick: () => {
+    sources.preview = undefined; sources.draft = ''; clearLookFileLists(); closeLookFile(); rerender();
+    document.getElementById('source-link')?.focus();
+  } });
   if (!('token' in preview)) return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': 'What the link holds' },
     sayLine('circle-alert', 'tone-danger', preview.refused), h('div.source-preview-actions', {}, cancel));
   if (preview.toPlugins) return handOffPanel(preview, preview.toPlugins, cancel);
@@ -668,8 +676,8 @@ function sourceRow(source: SourceView) {
     attrs: { 'aria-describedby': infoCardId(syncInfoId) }, onclick: () => void checkNow(source) });
   const actions = asking ? null : h('span.source-actions', {},
     h('span.source-sync-wrap', {}, syncButton, infoMark(syncInfoId, 'Sync this source', SYNC_INFO)),
-    state.home && sourcesHere(state.home).has(source.link) ? button({ variant: 'ghost', size: 'small', label: 'Open in the Library', id: `source-library-${source.id}`, onclick: () => openKind('all', { from: sourceFrom(source.link) }) }) : null,
-    button({ variant: 'ghost', size: 'small', label: 'Remove…', id: `source-remove-${source.id}`, disabled: locked, onclick: () => { sources.confirmRemove = source.id; rerender(); document.getElementById(`source-remove-cancel-${source.id}`)?.focus(); } }));
+    state.home && sourcesHere(state.home).has(source.link) ? button({ variant: 'link', size: 'small', label: 'Open in the Library', id: `source-library-${source.id}`, onclick: () => openKind('all', { from: sourceFrom(source.link) }) }) : null,
+    button({ variant: 'outline', size: 'small', label: 'Remove…', id: `source-remove-${source.id}`, disabled: locked, onclick: () => { sources.confirmRemove = source.id; rerender(); document.getElementById(`source-remove-cancel-${source.id}`)?.focus(); } }));
   const called = (name: SourceName) => name.name ?? name.key;
   const idOf = (click: string, name: SourceName) => lineId(click, source.id, name);
   const nameButton = (name: SourceName) => (name.state === 'deleted' ? button({ variant: 'link', size: 'micro', label: 'Add', id: idOf('bring', name), disabled: locked,
