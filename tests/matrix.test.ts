@@ -8,7 +8,7 @@ import { reloadAdvice } from '../src/reload.ts';
 import type { Outcome } from '../src/app.ts';
 import { icons } from '../src/icons.ts';
 import { pluginLink } from '../src/sourcelink.ts';
-import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, PluginsView, ToolCopy } from '../src/types.ts';
+import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, OfferedPart, PluginDetail, PluginsView, ToolCopy } from '../src/types.ts';
 import { resetPageData } from '../src/pagedata.ts';
 import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
@@ -16,6 +16,7 @@ let nextRefresh: (() => Promise<HomeView | null>) | undefined;
 let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; readId?: number; rows: { id: string; kind?: 'skill' | 'mcp' | 'agent'; item?: { kind: 'skill' | 'mcp' | 'agent'; name: string; description: string; plugin: string; marketName: string; source: string } }[] }>) | undefined;
 let searchPublished: (() => void) | undefined;
 let nextPlugins: ((fresh?: boolean, readId?: number) => Promise<unknown>) | undefined;
+let nextPluginDetail: ((source: string, plugin: string) => Promise<PluginDetail | null>) | undefined;
 let nextTurnPlugin: ((...args: unknown[]) => Promise<unknown>) | undefined;
 let nextUndoPluginTurn: ((...args: unknown[]) => Promise<unknown>) | undefined;
 let drawnTree: FakeNode | undefined;
@@ -50,6 +51,7 @@ const { dispatch } = installDom({
   },
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
   plugins: (fresh?: boolean, readId?: number) => (nextPlugins ? nextPlugins(fresh, readId) : Promise.resolve(pluginsView)),
+  pluginDetail: (source: string, plugin: string) => (nextPluginDetail ? nextPluginDetail(source, plugin) : Promise.resolve(null)),
   undoPluginTurn: (...args: unknown[]) => (nextUndoPluginTurn ? nextUndoPluginTurn(...args) : Promise.resolve({ done: [] })),
   history: async () => ({ events: historyEvents }),
   // Every entry sent is taken back, as main's undoAdded does when none changed since; History then says each undone.
@@ -3096,7 +3098,7 @@ test('W13: libraryHarnessSwitch hides contradictory Off switch for observed Open
   const disTree = libraryTable() as unknown as FakeNode;
   assert.ok(findById(disTree, 'enable-skills-disabled-reader-opencode-cli'), 'disabled reader keeps its switch');
 
-  // Claude Code Skills tab Off rows: readBy + actual turn-on switch shows hint; no readBy or plugin-sourced Off without switch omits it.
+  // Claude Code Skills tab Off rows: readBy + live enabled Off switch shows hint; no readBy, plugin-sourced Off, queued On, or disabled switch omits it.
   Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 111 });
   const claudeTab = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const sharedRow = findAll(claudeTab, el => el.attrs['data-key'] === 'skills-off-shared')[0]!;
@@ -3105,6 +3107,33 @@ test('W13: libraryHarnessSwitch hides contradictory Off switch for observed Open
   assert.deepEqual(findAll(sharedRow, el => el.classList.contains('row-tag')).map(textOf), ['If on, OpenCode reads it too']);
   assert.deepEqual(findAll(plainRow, el => el.classList.contains('row-tag')).map(textOf), []);
   assert.deepEqual(findAll(plugRow, el => el.classList.contains('row-tag')).map(textOf), ['from the plugin kit']);
+
+  // Queued turn-on on Claude Code's tab hides the Off-row forecast immediately while the click is pending.
+  let releaseClick!: () => void;
+  sentToMain.held = new Promise<void>(resolve => { releaseClick = resolve; });
+  try {
+    findById(claudeTab, 'switch-skills-off-shared')!.click();
+    const pendingTab = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    const pendingRow = findAll(pendingTab, el => el.attrs['data-key'] === 'skills-off-shared')[0]!;
+    assert.deepEqual(findAll(pendingRow, el => el.classList.contains('row-tag')).map(textOf), [], 'queued On hides If on forecast');
+  } finally {
+    drop(() => true);
+    endRun();
+    releaseClick();
+    sentToMain.held = undefined;
+  }
+
+  // Disabled switch (preview-only / unwritable home) also omits the Off-row forecast.
+  const writableHome = state.home!;
+  state.home = { ...writableHome, sync: { ...writableHome.sync, access: { allowed: false, reason: 'Preview only.' } } } as HomeView;
+  try {
+    const roTab = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    const roRow = findAll(roTab, el => el.attrs['data-key'] === 'skills-off-shared')[0]!;
+    assert.equal(findById(roTab, 'switch-skills-off-shared')!.hasAttribute('disabled'), true, 'tab switch is disabled');
+    assert.deepEqual(findAll(roRow, el => el.classList.contains('row-tag')).map(textOf), [], 'disabled switch hides If on forecast');
+  } finally {
+    state.home = writableHome;
+  }
 });
 
 test('W13: catalogRow shows full-width wrapping destination scope (actionable, zero-target Add, and unavailable reasons) and independent Open <plugin> link', async () => {
@@ -3182,6 +3211,27 @@ test('W13: catalogRow shows full-width wrapping destination scope (actionable, z
     await new Promise(resolve => setTimeout(resolve, 25));
     const addRow = findAll(libraryTable() as unknown as FakeNode, el => el.classList.contains('ov-catalog-row'))[0]!;
     assert.equal(textOf(findNode(addRow, el => el.classList.contains('ov-catalog-scope'))), 'Add audit-kit to Central Knot (already in Claude Code). Undo reverses it.');
+
+    // Stale source-A hit when only same-named source-B still lists audit-kit: Open preserves exact source A without falling back to B.
+    (home as { readId?: number }).readId = 1141;
+    mockView = {
+      ...mockView, canWrite: true, reason: undefined, tools: ['claude-cli'],
+      marketplaces: [{
+        ...mockView.marketplaces[0]!, source: '/market-b', name: 'team-tools',
+        states: { 'audit-kit': {} },
+        switches: { 'audit-kit': { tools: { 'claude-cli': { wanted: false, has: 'none', takes: true } } } },
+      }],
+    };
+    libraryTable();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    const staleRow = findAll(libraryTable() as unknown as FakeNode, el => el.classList.contains('ov-catalog-row'))[0]!;
+    assert.equal(textOf(findNode(staleRow, el => el.classList.contains('ov-catalog-scope'))), 'It is no longer listed here.');
+    const staleOpen = findNode(staleRow, el => (el.attrs.id ?? '').startsWith('catalog-open-'))!;
+    staleOpen.click();
+    assert.equal(app.page, 'plugins');
+    assert.equal(market.nav.source, '/market', 'preserves stale hit source A directly');
+    assert.equal(market.nav.marketName, undefined, 'does not attach marketName fallback to same-named source B');
+    assert.equal(market.nav.plugin, 'audit-kit');
   } finally {
     setRenderer(() => {});
     nextSearch = undefined;
@@ -3189,80 +3239,142 @@ test('W13: catalogRow shows full-width wrapping destination scope (actionable, z
   }
 });
 
-test('W13: Library installed Claude Code skill line shows Uninstall plugin… and gates placement promise on enabled arm / open confirm and exact listed skill', async () => {
-  const mkView = (opts: { gone?: boolean; skillNames?: string[]; source?: string } = {}): PluginsView => ({
+test('W13: Library installed Claude Code skill line shows Uninstall plugin… and gates placement promise on current marketplace view, exact offered-item key/readability, and enabled arm / open confirm', async () => {
+  const mkDetail = (offeredItems: OfferedPart[], opts: { offered?: boolean; problem?: string } = {}): PluginDetail => ({
+    skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false,
+    offered: opts.offered ?? true, ...(opts.problem ? { problem: opts.problem } : {}), offeredItems,
+  });
+  const mkView = (opts: { gone?: boolean; source?: string; stale?: boolean; problem?: string } = {}): PluginsView => ({
     home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true },
     canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
     marketplaces: [{
       source: opts.source ?? '/market', name: 'team', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder',
+      ...(opts.stale ? { stale: true } : {}), ...(opts.problem ? { problem: opts.problem } : {}),
       plugins: [{
         name: 'release-helper', description: '', ...(opts.gone ? { gone: true } : {}),
-        components: { skills: 2, ...(opts.skillNames ? { skillNames: opts.skillNames } : {}), commands: 0, agents: 1, mcp: 0, mcpRootVariable: false, bin: false, hooks: true, hooksIn: ['claude-cli'], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
+        components: { skills: 2, skillNames: ['release-notes', 'changelog-check'], commands: 0, agents: 1, mcp: 0, mcpRootVariable: false, bin: false, hooks: true, hooksIn: ['claude-cli'], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
       }],
       states: { 'release-helper': { 'claude-cli': { state: 'installed', path: '/home/.claude/plugins/release-helper', version: '0.4.1' } } },
       switches: { 'release-helper': { entry: { on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } },
     }],
   });
-  const install = [{
-    tool: 'claude-cli' as HarnessId, plugin: 'release-helper', marketName: 'team', version: '0.4.1', listed: true, source: '/market',
-    items: [{ kind: 'skill' as const, name: 'release-notes', description: 'Drafts release notes.' }, { kind: 'skill' as const, name: 'changelog-check', description: '' }, { kind: 'agent' as const, name: 'release-reviewer', description: '' }],
+  const mkInstall = (opts: { source?: string; keyName?: string } = {}) => [{
+    tool: 'claude-cli' as HarnessId, plugin: 'release-helper', marketName: 'team', version: '0.4.1', listed: true, source: opts.source ?? '/market',
+    items: [
+      { kind: 'skill' as const, name: 'release-notes', ...(opts.keyName ? { keyName: opts.keyName } : {}), description: 'Drafts release notes.' },
+      { kind: 'skill' as const, name: 'changelog-check', description: '' },
+      { kind: 'agent' as const, name: 'release-reviewer', description: '' },
+    ],
     hooks: [{ declaredIn: 'hooks/hooks.json', event: 'SessionStart', at: 1 }],
   }];
-  const home = { ...makeFiveToolHome([], {}, install), readId: 115 } as HomeView;
+  let detailNow: PluginDetail | null = mkDetail([
+    { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
+    { kind: 'skill', path: 'skills/changelog-check', key: 'changelog-check', name: 'changelog-check' },
+  ]);
+  nextPluginDetail = async () => detailNow;
   const rowKey = 'release-helper@team/release-notes';
-  state.home = home;
-  pluginsView = mkView({ skillNames: ['release-notes', 'changelog-check'] });
-  market.read.data = pluginsView;
-  market.read.state = 'ready';
+  const flush = async () => { await new Promise(done => setImmediate(done)); await new Promise(done => setImmediate(done)); };
+  const claudeLineOf = (tree: FakeNode) => findAll(tree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
+
+  state.home = { ...makeFiveToolHome([], {}, mkInstall()), readId: 115 } as HomeView;
+  pluginsView = mkView();
+  market.details.clear();
+  market.previous.clear();
   market.asking = undefined;
   Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 115, outcome: undefined });
   openKind('skills');
+  setRenderer(() => { libraryTable(); });
 
   try {
     findById(libraryTable() as unknown as FakeNode, `open-skills-${rowKey}`)!.click();
-    await new Promise(done => setImmediate(done));
+    await flush();
     const tree = libraryTable() as unknown as FakeNode;
     const uninstallBtn = findById(tree, `uninstall-skills-${rowKey}-claude-cli`)!;
     assert.equal(textOf(uninstallBtn), 'Uninstall plugin…');
-    const claudeLine = findAll(tree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
-    assert.ok(textOf(claudeLine).includes('Claude Code loads plugins whole — uninstall it to place just this skill here.'), textOf(claudeLine));
+    assert.ok(textOf(claudeLineOf(tree)).includes('Claude Code loads plugins whole — uninstall it to place just this skill here.'), textOf(claudeLineOf(tree)));
 
-    // When Uninstall confirmation is open, the sentence stays stable and confirmation wording stays untouched.
-    uninstallBtn.click();
+    // Equivalent source spelling recognized via market.view per-tool installation state still offers the placement promise.
+    state.home = { ...makeFiveToolHome([], {}, mkInstall({ source: 'https://github.com/Acme/Tools.git' })), readId: 1151 } as HomeView;
+    pluginsView = mkView({ source: 'acme/tools' });
+    market.details.clear();
+    libraryTable();
+    await flush();
+    assert.ok(textOf(claudeLineOf(libraryTable() as unknown as FakeNode)).includes('Claude Code loads plugins whole — uninstall it to place just this skill here.'));
+
+    // Restore standard source for remaining gates.
+    state.home = { ...makeFiveToolHome([], {}, mkInstall()), readId: 1152 } as HomeView;
+    pluginsView = mkView();
+    market.details.clear();
+    libraryTable();
+    await flush();
+
+    // When Uninstall confirmation is open and its fresh detail read completes, the sentence stays stable and confirmation wording stays untouched.
+    findById(libraryTable() as unknown as FakeNode, `uninstall-skills-${rowKey}-claude-cli`)!.click();
+    await flush();
     const askTree = libraryTable() as unknown as FakeNode;
-    const claudeAskLine = findAll(askTree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
-    assert.ok(textOf(claudeAskLine).includes('Claude Code loads plugins whole — uninstall it to place just this skill here.'), textOf(claudeAskLine));
+    assert.ok(textOf(claudeLineOf(askTree)).includes('Claude Code loads plugins whole — uninstall it to place just this skill here.'), textOf(claudeLineOf(askTree)));
     assert.equal(textOf(findById(askTree, `uninstall-skills-${rowKey}-claude-cli-confirm`)), 'Uninstall from Claude Code');
     market.asking = undefined;
 
     // Select mode disables the arm -> placement promise is omitted.
     startSelecting();
-    const selTree = libraryTable() as unknown as FakeNode;
-    const claudeSelLine = findAll(selTree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
-    assert.ok(textOf(claudeSelLine).includes('Claude Code loads plugins whole.'), textOf(claudeSelLine));
-    assert.equal(textOf(claudeSelLine).includes('uninstall it to place'), false, textOf(claudeSelLine));
+    const claudeSelLine = textOf(claudeLineOf(libraryTable() as unknown as FakeNode));
+    assert.ok(claudeSelLine.includes('Claude Code loads plugins whole.'), claudeSelLine);
+    assert.equal(claudeSelLine.includes('uninstall it to place'), false, claudeSelLine);
     stopSelecting();
 
+    // Failed marketplace refresh (cached positive market.read.data and cached offeredItems still present) -> placement promise omitted.
+    market.read.state = 'failed';
+    const failedLine = textOf(claudeLineOf(libraryTable() as unknown as FakeNode));
+    assert.ok(failedLine.includes('Claude Code loads plugins whole.'), failedLine);
+    assert.equal(failedLine.includes('uninstall it to place'), false, 'failed refresh must not reuse cached positive listing data');
+
+    // Refresh in progress -> placement promise omitted.
+    market.read.state = 'reading';
+    const readingLine = textOf(claudeLineOf(libraryTable() as unknown as FakeNode));
+    assert.ok(readingLine.includes('Claude Code loads plugins whole.'), readingLine);
+    assert.equal(readingLine.includes('uninstall it to place'), false, 'in-flight refresh must not reuse cached positive listing data');
+    market.read.state = 'ready';
+
     // Dropped plugin (gone: true) -> Uninstall plugin… still shown, but placement promise omitted.
-    pluginsView = mkView({ gone: true, skillNames: ['release-notes'] });
+    pluginsView = mkView({ gone: true });
     market.read.data = pluginsView;
     const goneTree = libraryTable() as unknown as FakeNode;
     assert.equal(textOf(findById(goneTree, `uninstall-skills-${rowKey}-claude-cli`)), 'Uninstall plugin…');
-    const claudeGoneLine = findAll(goneTree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
-    assert.equal(textOf(claudeGoneLine).includes('uninstall it to place'), false, textOf(claudeGoneLine));
-    assert.ok(textOf(claudeGoneLine).includes('Claude Code loads plugins whole.'), textOf(claudeGoneLine));
-
-    // Listing dropped this skill from skillNames -> placement promise omitted.
-    pluginsView = mkView({ skillNames: ['changelog-check'] });
+    assert.equal(textOf(claudeLineOf(goneTree)).includes('uninstall it to place'), false);
+    assert.ok(textOf(claudeLineOf(goneTree)).includes('Claude Code loads plugins whole.'));
+    pluginsView = mkView();
     market.read.data = pluginsView;
-    const droppedSkillTree = libraryTable() as unknown as FakeNode;
-    const claudeDropLine = findAll(droppedSkillTree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
-    assert.equal(textOf(claudeDropLine).includes('uninstall it to place'), false, textOf(claudeDropLine));
-    assert.ok(textOf(claudeDropLine).includes('Claude Code loads plugins whole.'), textOf(claudeDropLine));
+
+    // Unreadable offered item (e.g., unreadable companion file) -> placement promise omitted even when components.skillNames still names it.
+    detailNow = mkDetail([{ kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes', unreadable: 'Companion file unreadable' }]);
+    market.details.clear();
+    libraryTable();
+    await flush();
+    const unreadLine = textOf(claudeLineOf(libraryTable() as unknown as FakeNode));
+    assert.equal(unreadLine.includes('uninstall it to place'), false, unreadLine);
+    assert.ok(unreadLine.includes('Claude Code loads plugins whole.'), unreadLine);
+
+    // Moved folder key with unchanged frontmatter display name: installed key 'old-folder' vs marketplace 'new-folder' -> placement promise omitted.
+    state.home = { ...makeFiveToolHome([], {}, mkInstall({ keyName: 'old-folder' })), readId: 1153 } as HomeView;
+    detailNow = mkDetail([{ kind: 'skill', path: 'skills/new-folder', key: 'new-folder', name: 'release-notes' }]);
+    market.details.clear();
+    libraryTable();
+    await flush();
+    libraryTable();
+    await flush();
+    const movedLine = textOf(claudeLineOf(libraryTable() as unknown as FakeNode));
+    assert.equal(movedLine.includes('uninstall it to place'), false, 'moved folder key must not promise standalone placement');
+    assert.ok(movedLine.includes('Claude Code loads plugins whole.'), movedLine);
   } finally {
+    setRenderer(() => {});
     market.asking = undefined;
+    market.details.clear();
+    market.previous.clear();
     stopSelecting();
     pluginsView = null;
+    nextPluginDetail = undefined;
   }
 });
 

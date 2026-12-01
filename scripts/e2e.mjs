@@ -1585,8 +1585,9 @@ async function harnessFlow() {
     await t.click('#outcome-undo');
     await ended();
     same('its Undo puts skill-01 back in Claude Code and clears Now off', [copyIn('.claude/skills', 'skill-01'), (await pinnedRowPill('skill-01')).pill], [true, null]);
-    const offHint = await t.run(`(() => { const tag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag'); return tag ? [tag.textContent?.trim() ?? null, tag.scrollWidth <= tag.clientWidth + 1] : null; })()`);
-    same('at 860×560 with sidebar open, Claude Code’s Off skill row shows the unclipped OpenCode readBy hint before toggle', offHint, ['If on, OpenCode reads it too', true]);
+    await sizeTo(t, 860, 560);
+    const offHint = await t.run(`(() => { const tag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag'); const r = tag?.getBoundingClientRect(); return tag ? [tag.textContent?.trim() ?? null, !!r && r.width > 0 && r.height > 0, tag.scrollWidth <= tag.clientWidth + 1] : null; })()`);
+    same('at 860×560 with sidebar open, Claude Code’s Off skill row shows the visible, unclipped OpenCode readBy hint before toggle', offHint, ['If on, OpenCode reads it too', true, true]);
     await t.click(`#${rowPart('switch', 'skills', 'off-one')}`);
     await ended();
     same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only, shows Now on at 40px height, and updates its tag to On in Claude Code · also read by OpenCode',
@@ -5528,7 +5529,9 @@ async function practiceFlow() {
   const pluginSettingsNow = () => (existsSync(pluginSettings) ? readFileSync(pluginSettings, 'utf8') : undefined);
   const wholeButton = byId(rowPart('line', 'skills', 'triage', 'claude-cli'));
   if (!(await a.exists(wholeButton))) await a.click(`#${rowPart('open', 'skills', 'triage')}`);
-  const triageLine = await a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.closest('.details-tool').querySelector('.details-tool-line').textContent ?? ''`);
+  const readTriageLine = () => a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.closest('.details-tool').querySelector('.details-tool-line').textContent ?? ''`);
+  for (let tries = 0; tries < 60 && !(await readTriageLine()).includes('uninstall it to place just this skill here.'); tries++) await wait(100);
+  const triageLine = await readTriageLine();
   const triageUninstall = byId(rowPart('uninstall', 'skills', 'triage', 'claude-cli'));
   check('the opened row’s Claude Code line names what goes with the plugin, explains whole-plugin loading with Uninstall plugin…, and keeps the full sentence on title',
     triageLine === 'With 1 MCP server. Claude Code loads plugins whole — uninstall it to place just this skill here.'
@@ -14364,7 +14367,7 @@ esac
   await pictures('nothing-matches', [[860, 600], [1316, 819, false]]);
   // A long item's name in a plugin with a long name: bounded Open/Install controls, visible marketplace badge, wrapping destination scope, and usable item link stay hitable with no overflow at 860×528 in BOTH sidebar states; Open navigates to the exact marketplace plugin and Back returns.
   await findText('quarterly-release-readiness');
-  await until(() => a.run(`!document.querySelector('.ov-catalog-row .ov-catalog-scope')?.textContent?.includes('Reading marketplaces')`), 10000);
+  await until(() => a.run(`(() => { const btn = document.querySelector('.ov-catalog-row [id^="catalog-install-"]'); const scope = document.querySelector('.ov-catalog-row .ov-catalog-scope'); return !!btn && !btn.disabled && !!scope && /Installs .+ in /.test(scope.textContent ?? ''); })()`), 10000);
   for (const rail of [true, false]) {
     await sizeTo(a, 860, 528);
     if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle');
@@ -14387,7 +14390,7 @@ esac
         btnHitable: !!btn && !!hitBtn && btn.contains(hitBtn),
         labelEllipsis: !!lbl && getComputedStyle(lbl).textOverflow === 'ellipsis',
         fullNamePreserved: btn?.textContent?.trim() === 'Install ${toolkit}' && btn?.getAttribute('aria-label') === 'Install ${toolkit} from catalog-fork' && (btn?.title ?? '').includes('${toolkit}'),
-        scopeVisible: !!sr && !!r && sr.height >= 16 && sr.top >= (nr?.bottom ?? r.top) - 2 && sr.bottom <= r.bottom + 1 && (scope?.textContent?.trim().length ?? 0) > 10 && scope.scrollWidth <= scope.clientWidth + 1,
+        scopeVisible: !!sr && !!r && sr.height >= 16 && sr.top >= (nr?.bottom ?? r.top) - 2 && sr.bottom <= r.bottom + 1 && /Installs .+ in /.test(scope?.textContent ?? '') && scope.scrollWidth <= scope.clientWidth + 1,
         noRowOverflow: !!row && row.scrollWidth <= row.clientWidth + 1,
       };
     })()`);
@@ -27049,9 +27052,10 @@ async function stillLoadsFlow() {
   await done();
   const keptOut = await rowNow('skills', 'one');
   const openCodeOwnWord = await a.run(`(() => { const row = [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label')?.textContent?.trim() === 'OpenCode'); return row?.querySelector('.tool-switch-word-own')?.textContent?.trim() ?? null; })()`);
-  same('its row counts OpenCode, which reads Claude Code’s copy, hides OpenCode’s contradictory Off switch, and OpenCode’s detail line says Another way',
-    [keptOut.tags, keptOut.tools.find(([tool]) => tool === 'opencode-cli') ?? null, openCodeOwnWord],
-    [['in 5 of 5 tools · OpenCode has it another way'], null, 'Another way']);
+  const keptOutTitle = await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'one')}"] .row-tag')?.title ?? null`);
+  same('its row counts OpenCode, describes the reader truthfully without pointing to a removed switch, hides OpenCode’s contradictory Off switch, and OpenCode’s detail line says Another way',
+    [keptOut.tags, keptOutTitle, keptOut.tools.find(([tool]) => tool === 'opencode-cli') ?? null, openCodeOwnWord],
+    [['in 5 of 5 tools · OpenCode has it another way'], 'OpenCode reads Claude Code’s copy.', null, 'Another way']);
   await pictures('still-loads-kept-out-reader');
   await a.quit();
 
@@ -27927,15 +27931,16 @@ async function libraryLinesFlow() {
   // Example 4, and a row that goes once it is done: Put its items here on Pi from the skill only through the plugin; its Undo.
   await open('skills', triage);
   await until(() => a.exists(act('skills', triage, 'pi-cli')));
+  await until(async () => (await lineOf('Claude Code') ?? '').includes('uninstall it to place just this skill here.'), 10000);
   same('Pi’s line puts the item alone first, the whole plugin as a second, quiet act naming the kinds on hover; strip states following once',
     [await label(act('skills', triage, 'pi-cli')), await a.run(`document.querySelector(${JSON.stringify(act('skills', triage, 'pi-cli'))})?.title`), await label(allOf('skills', triage, 'pi-cli')),
       await a.run(`document.querySelector(${JSON.stringify(allOf('skills', triage, 'pi-cli'))})?.title`), await lineOf('Pi'), await a.text('.details .plugin-strip-follows')],
     ['Put only incident-triage here', 'Puts only incident-triage into Pi, following varo-incident-response.', 'Put all of varo-incident-response here',
       'Puts varo-incident-response’s skills, agents and MCP servers into Pi, following the plugin.', '', 'Copies placed here follow varo-incident-response’s updates.']);
   const triageOpened = await openedRowStats(a, row('skills', triage));
-  check('opened plugin skill stays within word cap', triageOpened.words <= 115, triageOpened);
+  check('opened plugin skill stays within word cap', triageOpened.words <= 108, triageOpened);
   await sizeTo(a, ...SMALLEST);
-  same('the two acts on Pi’s line and Uninstall… on Claude Code’s and Copilot CLI’s fit at 860', await a.run(CUT_OFF), []);
+  same('the two acts on Pi’s line and Uninstall plugin… on Claude Code’s and Copilot CLI’s fit at 860', await a.run(CUT_OFF), []);
   await fullSize(a);
   await openedRowShots(a, 'librow-pi-put-only');
   const placedBefore = entryNow(plugin);

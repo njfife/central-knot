@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lineControl, placeWhole, type LineFacts } from '../src/pluginline.ts';
 import { DIRECTORY, FROM_DIRECTORY } from '../src/pluginstatus.ts';
-import type { Components, HarnessId, InstalledPlugin, PartKind } from '../src/types.ts';
+import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind } from '../src/types.ts';
 
 /** varo-risk as a tool has it installed: skills `handoff`, `review` and `notes`, MCP server `jira`, agent `lead` (none in Codex, which loads no plugin agents). */
 const installed = (tool: HarnessId, more: Partial<InstalledPlugin> = {}): InstalledPlugin => ({
@@ -199,11 +199,16 @@ test('placeWhole evaluates whole-plugin placement for no-native-plugin tools ind
   assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'Triage' }, { kind: 'skill', name: 'NEW' }] })), undefined, 'case-insensitive samePart match on offered v2 skills suppresses Put all');
 });
 
-test('W13: Claude Code whole-plugin explanation gates standalone placement promise on uninstallOffered, listed skillNames, and putOnly own-copy eligibility', () => {
+test('W13: Claude Code whole-plugin explanation gates standalone placement promise on uninstallOffered, exact offered-item key/readability/eligibility, and putOnly own-copy eligibility', () => {
   const offeredParts: Components = { ...parts, skillNames: ['handoff', 'review', 'notes'] };
-  const base = { ...through('claude-cli', 'skill', 'handoff'), parts: offeredParts, item: { name: 'handoff', key: 'handoff' } };
+  const offeredItems: OfferedPart[] = [
+    { kind: 'skill', path: 'skills/handoff', key: 'handoff', name: 'handoff' },
+    { kind: 'skill', path: 'skills/review', key: 'review', name: 'review' },
+    { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' },
+  ];
+  const base = { ...through('claude-cli', 'skill', 'handoff'), parts: offeredParts, offeredItems, item: { name: 'handoff', key: 'handoff' } };
 
-  // All 3 gates satisfied: sibling-bearing active Claude Code skill + uninstallOffered + exact skill listed + no own-copy clash.
+  // All gates satisfied: sibling-bearing active Claude Code skill + uninstallOffered + matching readable eligible OfferedPart + no own-copy clash.
   const full = lineControl({ ...base, uninstallOffered: true });
   assert.deepEqual(full, {
     control: 'button', act: 'keep-out', label: 'Turn the plugin off',
@@ -215,19 +220,44 @@ test('W13: Claude Code whole-plugin explanation gates standalone placement promi
   assert.equal(lineControl({ ...base, uninstallOffered: false }).sentence,
     'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
 
-  // Omit placement promise when marketplace skillNames is unknown or dropped this skill.
-  assert.equal(lineControl({ ...base, parts, uninstallOffered: true }).sentence,
+  // Omit placement promise when offeredItems evidence is missing/unknown (even if components.skillNames still lists the display name).
+  assert.equal(lineControl({ ...base, offeredItems: undefined, uninstallOffered: true }).sentence,
     'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
-  assert.equal(lineControl({ ...base, parts: { ...parts, skillNames: ['review', 'notes'] }, uninstallOffered: true }).sentence,
-    'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+
+  // Moved folder key with unchanged frontmatter display name: key 'old-folder' is not offered even though name 'handoff' matches.
+  assert.equal(lineControl({
+    ...base,
+    item: { name: 'handoff', key: 'old-folder' },
+    offeredItems: [{ kind: 'skill', path: 'skills/new-folder', key: 'new-folder', name: 'handoff' }],
+    uninstallOffered: true,
+  }).sentence, 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+
+  // Unreadable offered item (e.g., unreadable companion file in the skill folder) or leftOut -> omits placement promise.
+  assert.equal(lineControl({
+    ...base,
+    offeredItems: [{ kind: 'skill', path: 'skills/handoff', key: 'handoff', name: 'handoff', unreadable: 'Could not read helper file' }],
+    uninstallOffered: true,
+  }).sentence, 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+  assert.equal(lineControl({
+    ...base,
+    offeredItems: [{ kind: 'skill', path: 'skills/handoff', key: 'handoff', name: 'handoff', leftOut: true }],
+    uninstallOffered: true,
+  }).sentence, 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+
+  // Claude Code ineligible offered item (cannot['claude-cli']) -> omits placement promise.
+  assert.equal(lineControl({
+    ...base,
+    offeredItems: [{ kind: 'skill', path: 'skills/handoff', key: 'handoff', name: 'handoff', cannot: { 'claude-cli': 'Claude Code cannot load this skill.' } }],
+    uninstallOffered: true,
+  }).sentence, 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
 
   // Omit placement promise when Claude Code has a clashing own copy (case-insensitive via putOnly).
   assert.equal(lineControl({ ...base, yours: [{ kind: 'skill', name: 'Handoff' }], uninstallOffered: true }).sentence,
     'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
 
   // Preserve "Whole plugin" for single-item plugin and "Off, kept installed" for Off install.
-  assert.deepEqual(lineControl({ ...through('claude-cli', 'skill', 'handoff', { items: [{ kind: 'skill', name: 'handoff', description: '' }] }), parts: offeredParts, item: { name: 'handoff', key: 'handoff' }, uninstallOffered: true }),
+  assert.deepEqual(lineControl({ ...through('claude-cli', 'skill', 'handoff', { items: [{ kind: 'skill', name: 'handoff', description: '' }] }), parts: offeredParts, offeredItems, item: { name: 'handoff', key: 'handoff' }, uninstallOffered: true }),
     { control: 'switch', sentence: 'Whole plugin' });
-  assert.deepEqual(lineControl({ ...through('claude-cli', 'skill', 'handoff', { off: true }), box: { ticked: false }, parts: offeredParts, item: { name: 'handoff', key: 'handoff' }, uninstallOffered: true }),
+  assert.deepEqual(lineControl({ ...through('claude-cli', 'skill', 'handoff', { off: true }), box: { ticked: false }, parts: offeredParts, offeredItems, item: { name: 'handoff', key: 'handoff' }, uninstallOffered: true }),
     { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Off, kept installed', title: 'Turns varo-risk on in Claude Code.' });
 });
