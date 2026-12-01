@@ -275,6 +275,27 @@ test('A plugin’s item says only what its keep-outs prove (a placement keeps it
     ['in 1 of 2 tools · kept out of Pi', 'triage is on in Pi again.', 'Click to put it in Pi again, its file as it was.']);
 });
 
+test('A plugin’s item put only in Copilot CLI names every tool it is confirmed not in, Codex too (held by its plugin, kept out of nothing), never one it can’t read, and says a tool’s own switch apart', () => {
+  // release-notes, of the plugin release-helper installed in Claude Code alone; Put only placed it in Copilot CLI, which keeps it
+  // out of the three tools that take no plugins (library.ts A PLUGIN). Codex takes plugins but hasn't this one: its plugin holds it
+  // there (a cannot), so it is in no keep-out, and is still a tool it is not in.
+  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], skills = sentences(libraryWords.skills);
+  const notes = { ...newItem('release-notes', 'release-notes'), on: true, hash: 'b', except: ['pi-cli', 'opencode-cli', 'antigravity-cli'] as HarnessId[], applied: { 'copilot-cli': 'b' } };
+  const placed: LibraryRow = { key: 'release-notes', name: 'release-notes', hashes: { 'copilot-cli': 'b' }, fromSource: { link: 'plugin:release-helper@ck-test-market' },
+    pluginOn: ['claude-cli'], getsWithPlugin: ['codex-cli'], cannot: { 'codex-cli': 'Codex gets it with release-helper, which isn’t installed there.' } };
+  assert.deepEqual(skills.placeTag(placed, notes, six), { text: 'in 2 of 6 tools · not in Codex, Pi, OpenCode and Antigravity',
+    title: 'Codex gets it with release-helper, which isn’t installed there. Not in Codex, Pi, OpenCode and Antigravity. Its switch there, in the opened row, puts it in.' });
+  // Pi kept out but its copy unread: it is named nowhere, as a tool it is confirmed not in or as one it is in.
+  assert.equal(skills.placeTag({ ...placed, unseen: { 'pi-cli': 'Pi’s skills folder can’t be read.' } }, notes, six)?.text, 'in 2 of 6 tools · not in Codex, OpenCode and Antigravity');
+  // OpenCode kept out but running a copy of its own: counted, and said as running it.
+  assert.equal(skills.placeTag({ ...placed, hashes: { 'copilot-cli': 'b', 'opencode-cli': 'his' } }, notes, six)?.text, 'in 3 of 6 tools · 1 runs its own copy · not in Codex, Pi and Antigravity');
+  // Antigravity kept out with a copy its own switch has off: said by that switch, not as not there.
+  assert.equal(skills.placeTag({ ...placed, hashes: { 'copilot-cli': 'b', 'antigravity-cli': 'his' }, switchedOff: ['antigravity-cli'] }, notes, six)?.text,
+    'in 2 of 6 tools · not in Codex, Pi and OpenCode · switched off in Antigravity');
+  // His own item kept out of the same three: kept out is his choice, said as one; Codex, held, is no keep-out of his.
+  assert.equal(skills.placeTag({ ...placed, fromSource: undefined, getsWithPlugin: undefined }, notes, six)?.text, 'in 2 of 6 tools · kept out of Pi, OpenCode and Antigravity');
+});
+
 test('Whether a tool loads an item, and from which copy, is one answer: Central Knot’s, one it doesn’t write (which an Off leaves), a plugin’s, unknown or none', () => {
   const five = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'], at = (folder: string) => ({ folder: 'notes', name: 'notes', skillFile: `${folder}/notes/SKILL.md`, switchedOff: false });
   const notes = { ...newItem('notes', 'notes'), on: true, hash: 'a', applied: { 'claude-cli': 'a', 'codex-cli': 'a' } };

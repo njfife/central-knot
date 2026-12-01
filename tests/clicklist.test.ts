@@ -3808,6 +3808,18 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(textOf(findById(band, 'turn-unused-off')), 'Turn 6 off everywhere');
   });
 
+  await t.test('beside Turn N off everywhere, a mixed set says how many the action takes and how many it leaves to their own rows; a set it takes whole says nothing more', () => {
+    reset();
+    const scopeOf = () => { const band = findById(libraryTable(), 'unused-band'); return [textOf(findById(band, 'unused-scope')) || null, textOf(findById(band, 'turn-unused-off'))]; };
+    const act = findAll(findById(libraryTable(), 'unused-band'), n => String(n.className ?? '').split(/\s+/).includes('band-act'))[0];
+    assert.ok(act && findById(act, 'unused-scope') && findById(act, 'turn-unused-off'), 'the scope sits with the button it describes');
+    assert.deepEqual(scopeOf(), ['6 in this action · 2 from plugins', 'Turn 6 off everywhere']);
+    reset({ agentsOn: ['plug-1'] });
+    assert.deepEqual(scopeOf(), ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere']);
+    reset({ agentsOn: [] });
+    assert.deepEqual(scopeOf(), [null, 'Turn 6 off everywhere']);
+  });
+
   await t.test('skipped plugin rows are marked on the row while unused filter is on, hidden while selecting, and normal when filter is off', () => {
     reset();
     const cells = usedCells(libraryTable());

@@ -4,7 +4,9 @@
 // <plugin>, Put its <kinds> here, Turn the plugin on or off), with only what the button and tool name don't already say; where
 // the tool lacks the plugin, the item is known and the tool holds its kind, Put only <item> here first (putOnly: in Claude Code,
 // Copilot CLI and Codex too, library.ts A PLUGIN, PLACED ALONE; in Codex the one way an agent of a plugin goes in) and the whole
-// plugin's placement or Install <plugin> a second act (`alt`); a sentence alone where nothing can be done. Where the tool has the item, what a click turns is pluginswitch.ts's answer
+// plugin's placement or Install <plugin> a second act (`alt`); a sentence alone where nothing can be done. A placement follows the
+// plugin (act `place`): that is said once, in the plugin's strip over the lines (matrix.ts pluginStrip, from `follows`), never on
+// each line. Where the tool has the item, what a click turns is pluginswitch.ts's answer
 // (wholeTurn); where the tool lacks the plugin, whether it may go in is the plugin's box on its own page (pluginstatus.ts boxOf),
 // asked of the Plugins page's view (pluginstate.ts lineBox): no second set of rules here.
 // Elsewhere: the buttons' clicks (pluginstate.ts turnFromLine, a plugin's turn in main), and their result on the line that acted
@@ -66,6 +68,9 @@ export interface LineFacts {
 
 const button = (act: LineAct, label: string, sentence: string, title: string): LineControl => ({ control: 'button', act, label, sentence, title });
 const none = (sentence: string): LineControl => ({ control: 'none', sentence });
+
+/** Whether a line's control places the item, or the plugin's items, there following the plugin (Put only, Put its <kinds> here): what the strip says once. */
+export const follows = (control: LineControl) => control.control === 'button' && control.act === 'place';
 
 /** A tool's line: its control, and what its sentence says. */
 export function lineControl(facts: LineFacts): LineControl {
@@ -171,18 +176,18 @@ function place(facts: LineFacts): LineControl {
   const label = kinds.length ? `Put its ${kindsList} here` : 'Put its items here';
   const title = [`Puts ${plugin}’s ${kindsList} into ${where}, following the plugin.`, yours.length ? yoursStay(yours) : '',
     cannot.length ? `${capital(andList(cannot))} can’t.` : ''].filter(Boolean).join(' ');
-  const sentence = yours.length ? `Will follow ${plugin}. ${yoursStay(yours)}` : `Will follow ${plugin}`;
-  return putOnly(facts, { label: `Put all of ${plugin} here`, title }) ?? button('place', label, sentence, title);
+  return putOnly(facts, { label: `Put all of ${plugin} here`, title }) ?? button('place', label, yours.length ? yoursStay(yours) : '', title);
 }
 
 /**
  * Put only <item> here (`only`), where the item is known, the tool holds its kind and it is no name of his there; `alt`: the whole
- * plugin's act beside it, where there is one. Its sentence names the tools that read the copy it places (`readers`).
+ * plugin's act beside it, where there is one. Its sentence names the tools that read the copy it places (`readers`), and his own
+ * names there that stay his.
  */
 function putOnly({ tool, kind, plugin, yours = [], item, readers = [] }: LineFacts, alt?: LineAlt): LineControl | undefined {
   if (!item || !holds(tool, kind) || yours.some(part => samePart(part, { kind, name: item.name }) || samePart(part, { kind, name: item.key }))) return undefined;
   const also = readers.length ? `${readsIt(readers)} too` : '';
-  const sentence = [[`Will follow ${plugin}`, also].filter(Boolean).join('. '), yours.length ? yoursStay(yours) : ''].filter(Boolean).join('. ');
+  const sentence = [also, yours.length ? yoursStay(yours) : ''].filter(Boolean).join('. ');
   return { control: 'button', act: 'place', label: `Put only ${item.name} here`, sentence, title: `Puts only ${item.name} into ${names[tool]}, following ${plugin}.${also ? ` ${also}.` : ''}`,
     only: { kind, key: item.key }, ...(alt ? { alt } : {}) };
 }

@@ -325,9 +325,10 @@ export function namesMarked(parts: readonly SentencePart[], markAt: (index: numb
  * differ (suppressed when pinned to one card's tool), close mark, fileBlocks
  * body and path footer (a server's entry: its settings file), the item's name first where the place asks (FilePlace named) or when pinned.
  * Under its closed row alone; `back` is the "‹ Back to details" over it in its open row's details' place, under the row or in
- * the dock (openedPart). `bare`: no band of its own (the dock's, the Overview's, a copy question's).
+ * the dock (openedPart). `bare`: no band of its own (the dock's, the Overview's, a copy question's). `showName`: show the item's
+ * name beside its files in a standalone row panel's head (without changing `t.named` version/footer rules).
  */
-export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare = false, back?: HTMLElement) {
+export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare = false, back?: HTMLElement, showName = false) {
   const id = fileTargetId(target), name = fileTargetName(target);
   const offered = storedOf(t, target), stored = !!offered && !open.copy && !open.pinned;
   const copies = fileCopies(t, target);
@@ -381,16 +382,20 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const lookLabel = isLook(target) && (target.of === 'mcp' || (target.of === 'agent' && tabs.length < 2));
   const label = open.file ? h(`span.file-open-name${stored || isPluginPart(target) || (isLook(target) && target.of === 'mcp') ? '.file-open-definition' : ''}`, {}, open.file) : null;
   const where = open.loaded?.holder ? h('span.file-open-where', {}, `In ${open.loaded.holder}`) : null;
-  const lead = isServerRow(target) ? (open.pinned ? (where ? h('span.file-open-lead', {}, where) : null)
-    : h('span.file-open-lead', {}, where, where && !chooser ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, chooser ? null : label)) : null;
+  const lead = isServerRow(target) ? (open.pinned || chooser ? (where ? h('span.file-open-lead', {}, where) : null)
+    : where || label ? h('span.file-open-lead', {}, where, where ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, label) : null) : null;
   // On a table with a chooser, an empty span holds column 1 of .file-open-head's two-column grid so the controls stay right.
   const shows = isAgentRow(target) || keptDefinition(target) || leftOutDefinition(target) || lookLabel || (isRepo(target) && tabs.length < 2) ? label
-    : isPluginPart(target) ? (chooser ? (t.named ? null : h('span', {})) : label)
+    : isPluginPart(target) ? (chooser ? null : label)
     : isServerRow(target) ? lead
     : h('span.file-open-tabs', { role: 'tablist', 'aria-label': `Files in ${name}` }, tabs.map(tab));
+  const headLead = t.named || open.pinned
+    ? h('span.file-open-named', {}, h('strong.file-open-item', {}, name),
+      ...words.now.map((part, index) => h('span.file-open-now', {}, index || !words.glyph ? null : icon(words.glyph, 12), part)), words.file ? shows : null)
+    : showName ? h('span.file-open-named', {}, h('strong.file-open-item', {}, name), shows)
+    : shows ?? h('span', {});
   return h(`div.details.details-file-only${bare ? '.details-bare' : ''}`, { role: 'region', 'aria-label': `File for ${name}` }, back ?? null, h('div.file-open-box', {},
-    h('div.file-open-head', {}, t.named || open.pinned ? h('span.file-open-named', {}, h('strong.file-open-item', {}, name),
-      ...words.now.map((part, index) => h('span.file-open-now', {}, index || !words.glyph ? null : icon(words.glyph, 12), part)), words.file ? shows : null) : shows,
+    h('div.file-open-head', {}, headLead,
       h('span.file-open-controls', {}, chooser, close)),
     // A table panel keeps its foot's room while its read is out (Reading…), then drops it if the read leaves nothing to say.
     ...body, foot.length || (!t.named && open.loaded === undefined) ? h('div.file-open-foot', {}, ...foot) : null));
@@ -534,18 +539,18 @@ function bandBoxRoom(box: HTMLElement): BoxRoom | undefined {
  * its own height. It is measured before the page puts its scroll back (renderer.ts renderWindow), so where it is then may not be
  * where it is drawn. A place's reveal (FilePlace) brings it into view.
  */
+let lastFileBox: { key: string; height: number; width: number } | undefined;
 export function settleFileBox(): void {
   const box = document.querySelector<HTMLElement>('.file-open-box');
-  if (!box) return;
+  if (!box) { lastFileBox = undefined; return; }
   const custom = (box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined) ?? bandBoxRoom(box);
   const scroller = custom?.scroller ?? box.closest<HTMLElement>('#notices-card, .scroll, .page');
   if (!scroller) return;
   const inNotices = !custom && scroller.id === 'notices-card';
   const band = !custom && !box.closest('.scroll') ? box.closest<HTMLElement>('.band-walk') : null;
-  const sides = scroller.getBoundingClientRect(), top = box.getBoundingClientRect().top, before = box.parentElement?.previousElementSibling;
+  const sides = scroller.getBoundingClientRect(), before = box.parentElement?.previousElementSibling;
   const row = before?.matches('.ov-row') ? before : scroller.querySelector('.file-anchored');
   const sticky = custom?.sticky ?? (inNotices ? (scroller.querySelector<HTMLElement>('.notices-head')?.offsetHeight ?? 0) + 8 : 0);
-  const from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
   // A page's panel leaves its scroll margin under it (style.css: a row's height); inside the walkthrough band, also leave its
   // bottom padding plus 1px bottom border so the panel stays inside .page, capping to `under` when at least 110px remain (header,
   // footer and a few lines) and otherwise letting .band-walk scroll. Inside #notices-card, clamp to at least 160px so a tall
@@ -554,12 +559,25 @@ export function settleFileBox(): void {
     + (parseFloat(getComputedStyle(box.parentElement!).scrollMarginBottom) || 0);
   // The notices card is as tall as its notices up to its cap (style.css .result-whole): the box may grow it up to that cap.
   const cap = inNotices ? parseFloat(getComputedStyle(scroller).maxHeight) : NaN, height = Number.isNaN(cap) ? sides.height : cap;
-  const room = Math.floor(height - sticky - (top - from) - end), under = Math.floor(sides.top + height - top - end);
-  const limit = band && under >= 110 ? Math.min(room, under) : inNotices ? Math.max(160, room) : room;
-  const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
-  const least = !pre || !text ? box.scrollHeight + box.offsetHeight - box.clientHeight
-    : box.offsetHeight - pre.offsetHeight + 8 * parseFloat(text.lineHeight) + parseFloat(text.paddingTop) + parseFloat(text.paddingBottom);
-  const floor = !pre || !text ? least : custom || band || inNotices ? Math.min(least, Math.max(0, limit)) : least;
-  box.style.maxHeight = `${Math.ceil(Math.max(floor, under >= floor ? Math.min(under, limit) : limit))}px`;
+  const fit = () => {
+    const top = box.getBoundingClientRect().top, from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
+    const room = Math.floor(height - sticky - (top - from) - end), under = Math.floor(sides.top + height - top - end);
+    const limit = band && under >= 110 ? Math.min(room, under) : inNotices ? Math.max(160, room) : room;
+    const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
+    const least = !pre || !text ? box.scrollHeight + box.offsetHeight - box.clientHeight
+      : box.offsetHeight - pre.offsetHeight + 8 * parseFloat(text.lineHeight) + parseFloat(text.paddingTop) + parseFloat(text.paddingBottom);
+    const floor = !pre || !text ? least : custom || band || inNotices ? Math.min(least, Math.max(0, limit)) : least;
+    box.style.maxHeight = `${Math.ceil(Math.max(floor, under >= floor ? Math.min(under, limit) : limit))}px`;
+  };
+  fit();
+  // When a resize, sidebar toggle or section-jump strip tightens the list around a standalone row file panel, reveal it without pushing its row past its top margin.
+  const key = before?.getAttribute?.('data-key') ?? '';
+  const tightened = !!key && lastFileBox?.key === key && (sides.height < lastFileBox.height - 1 || sides.width < lastFileBox.width - 1);
+  lastFileBox = key ? { key, height: sides.height, width: sides.width } : undefined;
+  if (tightened && before?.matches('.ov-row.ov-file-anchored') && box.parentElement?.matches('.details.details-file-only')) {
+    const past = box.parentElement.getBoundingClientRect().bottom - sides.bottom;
+    const room = before.getBoundingClientRect().top - sides.top - (parseFloat(getComputedStyle(before).scrollMarginTop) || 0);
+    if (past > 0 && room > 0) { scroller.scrollTop += Math.min(past, room); fit(); }
+  }
 }
 afterLayout(settleFileBox);

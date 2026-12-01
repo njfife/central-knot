@@ -9,8 +9,13 @@ import { agentsView, applyAgents } from '../src/agents.ts';
 import { managedNow } from '../src/share.ts';
 import { applySkills, skillsView } from '../src/skills.ts';
 import { applyServers, serversView } from '../src/servers.ts';
+import { readPluginItems } from '../src/pluginitems.ts';
+import { recordReadable } from '../src/plugins.ts';
+import { placedAloneIn, pluginOffIn, pluginOnIn, pluginUnreadIn, withPluginOnly } from '../src/pluginrows.ts';
+import { hashesOf, libraryWords, sentences, type LibraryRow } from '../src/libraryrow.ts';
+import { takesPlugins } from '../src/presence.ts';
 import type { ShareContext } from '../src/share.ts';
-import type { HarnessId } from '../src/types.ts';
+import type { HarnessId, HomeView } from '../src/types.ts';
 
 const text = (name: string) => `---\nname: ${name}\ndescription: The ${name} skill.\n---\n\nBody.\n`;
 const exists = (path: string) => lstat(path).then(() => true, () => false);
@@ -102,5 +107,102 @@ test('an MCP server or agent a tool has through a plugin is not claimed by its n
     assert.deepEqual([served.results[0]?.message, sorted.results[0]?.message], ['No tool has a copy of it to take in any more.', 'No tool has a copy of it to take in any more.']);
     assert.deepEqual([await readFile(join(home, '.claude.json'), 'utf8'), await readFile(join(home, '.codex/config.toml'), 'utf8'), await readFile(join(home, '.copilot/mcp-config.json'), 'utf8')], before);
     assert.deepEqual([await exists(join(home, '.copilot/agents/triager.agent.md')), await exists(join(home, '.claude/agents/triager.md'))], [false, false]);
+  } finally { await rm(base, { recursive: true, force: true }); }
+});
+
+test('closed placeTag from assembled home facts distinguishes a disabled native Codex plugin and excludes an unreadable or missing-cache Codex plugin from confirmed absence', async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'ck-plugin-placetag-')));
+  const home = join(base, 'home');
+  const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const pluginTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const skillTag = sentences(libraryWords.skills).placeTag;
+  try {
+    // Market + Claude Code installed copy (enabled), Copilot CLI standalone copy (placed alone), Pi/OpenCode/Antigravity empty.
+    for (const folder of ['.copilot', '.codex', '.pi/agent', '.config/opencode', '.gemini/config', '.central-knot']) {
+      await mkdir(join(home, folder), { recursive: true });
+    }
+    const claudeCopy = join(home, '.claude/plugins/cache/ck-test-market/release-helper/0.4.1');
+    await put(join(claudeCopy, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'release-helper', version: '0.4.1' }));
+    await put(join(claudeCopy, 'skills/release-notes/SKILL.md'), text('release-notes'));
+    await put(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'release-helper@ck-test-market': [{ scope: 'user', installPath: claudeCopy, version: '0.4.1' }] } }));
+    await put(join(home, '.copilot/skills/release-notes/SKILL.md'), text('release-notes'));
+    await put(join(home, '.central-knot/plugins.json'), JSON.stringify({
+      formatVersion: 1, tools: six, knows: six,
+      plugins: [{ id: 'seeded-release', source: '/markets/ck-test-market', marketName: 'ck-test-market', plugin: 'release-helper', on: true, except: six.slice(1), alone: { 'copilot-cli': ['skill:release-notes'] } }],
+    }));
+
+    const context: ShareContext = { home, mode: 'custom', read: async () => [], build: 'test', settingsPath: join(base, 'settings.json'), realHome: join(base, 'real') };
+    // Take release-notes into the library placed alone in Copilot CLI (no standalone copy in Codex, Pi, OpenCode, or Antigravity),
+    // then link it to seeded-release with only the non-plugin tools in except (matching pluginlibrary.ts placeAlone).
+    const took = await applySkills(context, six, [{ key: 'release-notes', on: true, except: ['codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] }]);
+    assert.equal(took.stopped, undefined);
+    const skillsRecordPath = join(home, '.central-knot/skills.json');
+    const skillsRecord = JSON.parse(await readFile(skillsRecordPath, 'utf8'));
+    skillsRecord.items['release-notes'].source = 'seeded-release';
+    skillsRecord.items['release-notes'].except = ['pi-cli', 'opencode-cli', 'antigravity-cli'];
+    await writeFile(skillsRecordPath, `${JSON.stringify(skillsRecord, null, 2)}\n`);
+
+    const assemble = async (tools: HarnessId[]) => {
+      const skills = await skillsView(context, tools);
+      const pctx = { home, dataDir: '', binaries: {} };
+      const pluginItems = await readPluginItems(pctx, tools);
+      const unread: HarnessId[] = [];
+      for (const tool of tools.filter(takesPlugins)) if (!(await recordReadable(pctx, tool))) unread.push(tool);
+      const fakeHome = { skills, pluginItems, profiles: { profiles: [], plugins: [] }, ...(unread.length ? { pluginRecordsUnread: unread } : {}) } as unknown as HomeView;
+      const fact = skills.items.find(each => each.key === 'release-notes')!;
+      const item = skills.library['release-notes']!;
+      const row: LibraryRow = {
+        key: fact.key, name: fact.name, fromSource: fact.fromSource, unseen: fact.unseen, plan: fact.plan,
+        cannot: fact.cannot, hashes: hashesOf(fact.copies), loads: fact.loads, alsoLoads: fact.alsoLoads,
+        anotherWay: fact.anotherWay, switchedOff: fact.switchedOff,
+        aloneIn: placedAloneIn(fakeHome, 'skills', fact),
+        pluginOn: pluginOnIn(fakeHome, 'skills', fact),
+        pluginOff: pluginOffIn(fakeHome, 'skills', fact),
+        pluginUnread: pluginUnreadIn(fakeHome, 'skills', fact),
+        getsWithPlugin: withPluginOnly(fakeHome, 'skills', fact),
+      };
+      return { fact, item, row, pluginItems };
+    };
+
+    // 1. Disabled native Codex plugin (enabled = false, cached skill readable): Codex is named as turned off, NEVER under "not in",
+    //    and when no other tools are absent the tooltip does not promise the switch puts it in.
+    const codexCopy = join(home, '.codex/plugins/cache/ck-test-market/release-helper/0.4.1');
+    await put(join(codexCopy, '.codex-plugin/plugin.json'), JSON.stringify({ name: 'release-helper', version: '0.4.1' }));
+    await put(join(codexCopy, 'skills/release-notes/SKILL.md'), text('release-notes'));
+    await put(join(home, '.codex/config.toml'), '[plugins."release-helper@ck-test-market"]\nenabled = false\n');
+
+    const disabledSix = await assemble(six);
+    assert.deepEqual(disabledSix.row.pluginOff, ['codex-cli']);
+    assert.deepEqual(disabledSix.row.pluginUnread, []);
+    const disabledSixTag = skillTag(disabledSix.row, disabledSix.item, six)!;
+    assert.equal(disabledSixTag.text, 'in 2 of 6 tools · not in Pi, OpenCode and Antigravity · turned off in Codex');
+    assert.equal(disabledSixTag.text.includes('not in Codex'), false);
+    assert.ok(disabledSixTag.title.includes('Codex has it turned off through its plugin. Its line in the opened row turns it on.'));
+
+    const disabledThree = await assemble(pluginTools);
+    const disabledThreeTag = skillTag(disabledThree.row, disabledThree.item, pluginTools)!;
+    assert.equal(disabledThreeTag.text, 'turned off in Codex');
+    assert.equal(disabledThreeTag.title.includes('puts it in'), false, 'disabled plugin tooltip never promises a switch puts a copy in');
+
+    // 2. Unreadable / missing-cache native Codex plugin (listed enabled in config.toml, cache removed -> install.problem):
+    //    Codex is excluded from confirmed absence ("not in") while preserving the observed loaded count (2 of 6).
+    await rm(join(home, '.codex/plugins/cache'), { recursive: true, force: true });
+    await put(join(home, '.codex/config.toml'), '[plugins."release-helper@ck-test-market"]\nenabled = true\n');
+
+    const missingSix = await assemble(six);
+    assert.ok(missingSix.pluginItems.some(each => each.tool === 'codex-cli' && each.plugin === 'release-helper' && !!each.problem));
+    assert.deepEqual(missingSix.row.pluginOff, []);
+    assert.deepEqual(missingSix.row.pluginUnread, ['codex-cli']);
+    const missingSixTag = skillTag(missingSix.row, missingSix.item, six)!;
+    assert.equal(missingSixTag.text, 'in 2 of 6 tools · not in Pi, OpenCode and Antigravity');
+    assert.equal(missingSixTag.text.includes('Codex'), false);
+
+    // 3. Unreadable Codex config.toml (pluginRecordsUnread): Codex is also excluded from confirmed absence.
+    await put(join(home, '.codex/config.toml'), '[[[invalid toml\n');
+    const unreadSix = await assemble(six);
+    assert.deepEqual(unreadSix.row.pluginUnread, ['codex-cli']);
+    const unreadSixTag = skillTag(unreadSix.row, unreadSix.item, six)!;
+    assert.equal(unreadSixTag.text, 'in 2 of 6 tools · not in Pi, OpenCode and Antigravity');
+    assert.equal(unreadSixTag.text.includes('Codex'), false);
   } finally { await rm(base, { recursive: true, force: true }); }
 });
