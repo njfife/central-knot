@@ -1635,13 +1635,21 @@ test('W15: Profiles save-vs-apply hint, preview (?) attached to final word with 
     assert.equal(findNode(docsRow, el => el.classList.contains('pf-tail')), undefined, 'partial pill row keeps no .pf-tail');
     assert.ok(findById(findNode(docsRow, el => el.classList.contains('pf-main')), 'pf-tools-mcp:docs'), 'partial pill stays beside name in .pf-main');
     findById(rendered, 'pf-tools-skill:bench')!.click();
+    const benchToggle = findById(rendered, 'pf-tools-skill:bench')!;
     const benchList = findById(rendered, 'pf-tools-list-skill:bench')!;
-    assert.equal(benchList.parent, rowOf('skill:bench'), 'opened tools list is a direct child of .pf-row for full width');
+    const benchCell = benchList.parent!;
+    const benchToolsRow = benchCell.parent!;
+    assert.deepEqual(
+      [benchToggle.attrs['aria-expanded'], benchToggle.attrs['aria-controls'], benchList.attrs.role, benchCell.attrs.role, benchCell.attrs['aria-colspan'], benchToolsRow.attrs.role, benchToolsRow.classList.contains('pf-tools-row')],
+      ['true', 'pf-tools-list-skill:bench', 'group', 'cell', '2', 'row', true],
+      'opened tools group sits inside a spanning table cell in its own detail row with toggle association preserved');
+    assert.equal(rowOf('skill:bench').children.some(child => typeof child === 'object' && child !== null && (child as FakeNode).attrs?.role === 'group'), false, 'item row has no bare role="group" direct child');
     findById(rendered, 'pf-tools-skill:bench')!.click();
 
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     assert.match(css, /\.pf-tools-toggle:not\(\.pf-tools-partial\)\s*\{[^}]*margin-left:\s*auto/, 'ordinary Tools absorbs spare space when description is hidden');
-    assert.match(css, /\.pf-row\s*>\s*\.pf-item-tools\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/, 'opened tool list spans full row width');
+    assert.match(css, /\.pf-tools-row\s*\{[^}]*display:\s*block/, 'opened tools detail row spans full table width');
+    assert.match(css, /\.pf-item-tools-cell\s*\{[^}]*display:\s*block/, 'opened tools cell spans full detail row width');
 
     // 3. All kind jump links: derived from filtered rows when >= 2 kinds present, scroll normal-flow position on wide & narrow scrollers, focus heading, preserve Find.
     const jumpNav = findNode(rendered, el => el.classList.contains('pf-kind-jump'));

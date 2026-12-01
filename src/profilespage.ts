@@ -263,14 +263,14 @@ function rowStateCell(profile: Profile, item: LiveItem | PluginLive, plan: Plan,
  * what a switch does to it; on a row the profile leaves out, under its name, the tools that still load it from a copy Central Knot
  * doesn't write, given what the switch turns of the plugins' items (profileplan.ts keptOn).
  */
-function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null }, inChanges = false, showKindWord = false) {
+function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null }, inChanges = false, showKindWord = false, cols = 2): HTMLElement[] {
   const included = profile.items.includes(item.id), description = descriptionOf(item), tools = included ? ownTools(profile, item) : { toggle: null, partial: false, list: null };
   const { said, full, empty } = rowStateCell(profile, item, plan, inChanges);
   const kept = included ? { tools: [] } : keptOn(item, plan.plugs), many = kept.tools.length > 1;
   const help = `${included ? `In ${profile.name}: switching to it turns ${item.name} on. Click to leave it out.` : `Not in ${profile.name}: switching to it turns ${item.name} off. Click to put it in.`} ${item.name} is ${itemRowState(item)} now.`;
   const trailingTools = !empty && tools.toggle && !tools.partial ? tools.toggle : null;
   const stateEl = h(`span.pf-state${said ? '.pf-state-moves' : ''}${empty ? '.pf-state-empty' : ''}`, { role: trailingTools ? undefined : 'cell', 'data-state': said }, said, full ? infoMark(`pf-full-${item.id}`, item.name, full) : null);
-  return h(`div.pf-row${included ? '.pf-included' : ''}${file.panel ? '.file-anchored' : ''}`, { role: 'row', 'data-item': item.id },
+  const row = h(`div.pf-row${included ? '.pf-included' : ''}${tools.list ? '.pf-tools-open' : ''}${file.panel ? '.file-anchored' : ''}`, { role: 'row', 'data-item': item.id },
     h('span.pf-name', { role: 'cell' },
       tick(profile, { id: `pf-${item.id}`, checked: included, label: `${item.name} (${kindWords[item.kind].one}) in ${profile.name}`, help,
         itemsAfterClick: included ? profile.items.filter(entry => entry !== item.id) : [...profile.items, item.id] }),
@@ -279,8 +279,10 @@ function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HT
       kept.tools.length ? h('span.pf-notes', {}, h('span.pf-note', {}, `${toolList(kept.tools)} still ${many ? 'load' : 'loads'} it ${loadWords([kept])}.`)) : null),
     // Words that count tools name each behind their (?), reached by click and keyboard.
     trailingTools ? h('span.pf-tail', { role: 'cell' }, stateEl, trailingTools) : stateEl,
-    tools.list,
     file.panel);
+  return tools.list
+    ? [row, h(`div.pf-tools-row${file.panel ? '.file-anchored' : ''}`, { role: 'row' }, h('span.pf-item-tools-cell', { role: 'cell', 'aria-colspan': cols > 1 ? String(cols) : undefined }, tools.list))]
+    : [row];
 }
 
 /** On a kind's section head, behind `(?)`: each tool with no switch for one item of a plugin of that kind that has such an item here, which keeps those items on (Copilot CLI's agents; Claude Code takes a plugin whole instead: wholeNote). */
@@ -440,14 +442,14 @@ const planOf = (profile: Profile, all: LiveItem[], plugged: PluginLive[]): Plan 
 };
 
 /** A kind's rows under a heading with a tick box for all of them, sorted alphabetically by root display name while keeping brought children contiguous and section ticks in input ID order (with Find in use, `list` and `plugged` are the rows shown). */
-function tableSection(profile: Profile, kind: ItemKind, list: LiveItem[], plugged: PluginLive[], plan: Plan, forItem: (id: string) => { mark?: HTMLElement; panel: HTMLElement | null }) {
+function tableSection(profile: Profile, kind: ItemKind, list: LiveItem[], plugged: PluginLive[], plan: Plan, forItem: (id: string) => { mark?: HTMLElement; panel: HTMLElement | null }, cols: number) {
   if (!list.length && !plugged.length) return null;
   const ids = new Set([...list, ...plugged].map(item => item.id)), inside = [...ids].filter(id => profile.items.includes(id)).length, all = inside === ids.size;
   const title = kindWords[kind].title;
   const tickAll = tick(profile, { id: `pf-all-${kind}`, checked: all, mixed: inside > 0, label: `${title}: all in ${profile.name}`, help: `${all ? 'Leave every one' : 'Put every one'}${find ? ' shown' : ''} ${all ? 'out of' : 'in'} ${profile.name}`,
     itemsAfterClick: all ? profile.items.filter(entry => !ids.has(entry)) : [...new Set([...profile.items, ...ids])] });
   const groups = [
-    ...list.map(item => ({ name: item.name, rows: [itemRow(profile, item, plan, forItem(item.id))] })),
+    ...list.map(item => ({ name: item.name, rows: itemRow(profile, item, plan, forItem(item.id), false, false, cols) })),
     ...withBrought(profile, plugged).map(group => ({ name: group[0]!.item.name, rows: group.map(({ item, beneath }) => pluginRow(profile, item, plan, forItem(item.id), beneath)) })),
   ].sort((first, second) => first.name.toLowerCase().localeCompare(second.name.toLowerCase()));
   return [h('div.pf-section', { role: 'row', id: `pf-section-${kind}`, 'data-info-block': true },
@@ -473,13 +475,13 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
     const head = h('div.pf-row.pf-head', { role: 'row' }, h('span.pf-name', { role: 'columnheader' }, 'In profile'),
       h('span.pf-state', { role: 'columnheader' }, hasState ? 'Switching' : ''));
     return h(`div.pf-table${rowsHaveState ? '' : '.pf-no-state'}`, { role: 'table', 'aria-label': `What ${profile.name} has on` }, head,
-      (['skill', 'mcp', 'agent'] as const).flatMap(kind => tableSection(profile, kind, list.filter(item => item.kind === kind), plugged.filter(item => item.kind === kind), plan, forItem) ?? []));
+      (['skill', 'mcp', 'agent'] as const).flatMap(kind => tableSection(profile, kind, list.filter(item => item.kind === kind), plugged.filter(item => item.kind === kind), plan, forItem, rowsHaveState ? 2 : 1) ?? []));
   }
   const dupNames = new Set(visible.map(item => item.name).filter((name, at, names) => names.indexOf(name) !== at));
   const render = (item: LiveItem | PluginLive, dup = dupNames.has(item.name)) =>
-    ('copies' in item ? pluginRow(profile, item, plan, forItem(item.id), false, true, dup) : itemRow(profile, item, plan, forItem(item.id), true, dup));
+    ('copies' in item ? [pluginRow(profile, item, plan, forItem(item.id), false, true, dup)] : itemRow(profile, item, plan, forItem(item.id), true, dup));
   const group = (label: string, ids: string[]) => {
-    const rows = ids.flatMap(id => (byId.has(id) ? [render(byId.get(id)!)] : []));
+    const rows = ids.flatMap(id => (byId.has(id) ? render(byId.get(id)!) : []));
     if (!rows.length) return [];
     const heading = h('div.pf-section', { role: 'row' },
       h('span.pf-section-label', { role: 'cell' }, h('strong', {}, label), h('span.pf-section-count', {}, String(rows.length))));

@@ -17038,17 +17038,21 @@ process.stdin.on('data', chunk => {
   same('… on another page too', await badge(), ['1', 'MCP sign-in: 1 sign-in needed', false]);
   await a.click('#nav-mcpsignin');
   await sizeTo(a, ...SMALLEST); await shape(true);
-  same('at 860 as a rail the numeric badge sits at the plug’s upper right (solid fresh outline, fits inside short row including two-digit counts, plug centered)', await a.run(`(() => {
-    const row = document.getElementById('nav-mcpsignin'), box = row.getBoundingClientRect(), plug = row.querySelector('.icon').getBoundingClientRect(), count = row.querySelector('.nav-count-warn'), at = count.getBoundingClientRect();
+  same('at 860 as a rail the numeric badge sits at the plug’s upper right (solid fresh outline, clears painted plug glyph for 1- and 2-digit counts inside short row, plug centered)', await a.run(`(() => {
+    const row = document.getElementById('nav-mcpsignin'), box = row.getBoundingClientRect(), plug = row.querySelector('.icon').getBoundingClientRect(), count = row.querySelector('.nav-count-warn');
+    const paths = [...row.querySelectorAll('.icon path')].map(p => p.getBoundingClientRect()), strokePad = (1.75 * (plug.width / 24)) / 2;
+    const paintedRight = Math.max(...paths.map(p => p.right)) + strokePad;
     const plugCentered = Math.abs((plug.left + plug.right) / 2 - (box.left + box.right) / 2) <= 1;
-    const fitsOne = at.left >= plug.left + plug.width / 2 - 1 && at.right <= box.right + 0.5 && at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5;
+    const checkRect = r => r.left >= paintedRight - 0.5 && r.right <= box.right + 0.5 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5;
+    const fitsOne = checkRect(count.getBoundingClientRect());
     const orig = count.textContent;
     count.textContent = '12';
-    const two = count.getBoundingClientRect();
-    const fitsTwo = two.left >= plug.left + plug.width / 2 - 1 && two.right <= box.right + 0.5 && two.top >= box.top - 0.5 && two.bottom <= box.bottom + 0.5;
+    const fits12 = checkRect(count.getBoundingClientRect());
+    count.textContent = '99';
+    const fits99 = checkRect(count.getBoundingClientRect());
     count.textContent = orig;
-    return [getComputedStyle(count).display, getComputedStyle(count).borderTopStyle, getComputedStyle(count).pointerEvents, count.textContent, plugCentered, fitsOne, fitsTwo]; })()`),
-    ['flex', 'solid', 'none', '1', true, true, true]);
+    return [getComputedStyle(count).display, getComputedStyle(count).borderTopStyle, getComputedStyle(count).pointerEvents, count.textContent, plugCentered, fitsOne, fits12, fits99]; })()`),
+    ['flex', 'solid', 'none', '1', true, true, true, true]);
   await shape(false);
   same('at 860 with the sidebar open the numeric badge shows cleanly and nothing is cut off', [await a.run(`getComputedStyle(document.querySelector('#nav-mcpsignin .nav-count-warn')).display`), ...await a.run(SIDEBAR_CUT)], ['block']);
   await fullSize(a);
@@ -23793,19 +23797,45 @@ esac
     [await a.text('#session-opencode-cli .session-in'), await a.run(`document.querySelector('#session-opencode-cli .session-in .path-text')?.title ?? null`),
       await a.text('#session-opencode-cli .details-path-show'), await a.exists('#session-pi-cli .session-in'), await a.exists('#session-pi-cli .details-path-show')],
     [`listed in …${join(home, '.config/opencode/opencode.json').slice(home.length)}`, join(home, '.config/opencode/opencode.json'), 'Show in folder', false, false]);
-  // Per-card Hooks ↓ jump: gated on titled cards with >= 1 hook row (Claude Code & Codex), absent on prompt-only Copilot CLI, Pi, OpenCode, and untitled Harnesses tab; works with companion file open.
+  // Per-card Hooks ↓ jump: gated on titled cards with >= 1 hook row (Claude Code & Codex), absent on prompt-only Copilot CLI, Pi, OpenCode, and untitled Harnesses tab; works with companion file open, and fits beside a deliberately long tool path at 860×560.
   same('per-card Hooks ↓ jump appears only on titled cards whose Hooks strip has >= 1 hook row',
     [await a.text('#ins-hooks-claude-cli'), await a.text('#ins-hooks-codex-cli'),
       await a.exists('#ins-hooks-copilot-cli'), await a.exists('#ins-hooks-pi-cli'), await a.exists('#ins-hooks-opencode-cli')],
     ['Hooks ↓', 'Hooks ↓', false, false, false]);
-  const companionToggle = await a.run(`document.querySelector('#ins-parts-claude-cli button[id^="ins-part-claude-cli-"]')?.id ?? null`);
-  if (companionToggle) await a.click(byId(companionToggle));
+  const companionToggle = await a.run(`document.querySelector('#ins-parts-claude-cli button[aria-expanded]')?.id ?? null`);
+  check('Claude Code companion file toggle exists', !!companionToggle, companionToggle);
+  await a.click(byId(companionToggle));
+  same('companion file is expanded before jumping to Hooks', await a.run(`(() => {
+    const btn = document.getElementById(${JSON.stringify(companionToggle)});
+    return [btn?.getAttribute('aria-expanded'), !!document.getElementById(${JSON.stringify(`${companionToggle}-text`)})];
+  })()`), ['true', true]);
   await a.run(`document.getElementById('instructions-scroll').scrollTop = 0`);
   await a.click('#ins-hooks-claude-cli');
   same('clicking Hooks ↓ on Claude Code with companion file open scrolls #session-claude-cli into view and focuses it',
-    await a.run(`(() => { const sc = document.getElementById('instructions-scroll').getBoundingClientRect(), sec = document.getElementById('session-claude-cli'), r = sec.getBoundingClientRect(); return [r.top >= sc.top - 1 && r.top < sc.bottom, document.activeElement === sec]; })()`),
-    [true, true]);
-  if (companionToggle) await a.click(byId(companionToggle));
+    await a.run(`(() => {
+      const sc = document.getElementById('instructions-scroll').getBoundingClientRect(), sec = document.getElementById('session-claude-cli'), r = sec.getBoundingClientRect();
+      const btn = document.getElementById(${JSON.stringify(companionToggle)});
+      return [btn?.getAttribute('aria-expanded') === 'true', !!document.getElementById(${JSON.stringify(`${companionToggle}-text`)}), r.top >= sc.top - 1 && r.top < sc.bottom, document.activeElement === sec];
+    })()`),
+    [true, true, true, true]);
+  await a.click(byId(companionToggle));
+  await fitsAtMinimum(a, 'Instructions Hooks ↓ + long displayed path header fit', async () => {
+    const fit = await a.run(`(() => {
+      const head = document.getElementById('ins-head-claude-cli'), title = document.getElementById('ins-title-claude-cli');
+      const hooks = document.getElementById('ins-hooks-claude-cli'), edit = document.getElementById('ins-edit-claude-cli');
+      const pathHead = head?.querySelector('.path-text .middle-head'), pathEl = head?.querySelector('.path-text');
+      if (!head || !title || !hooks || !edit || !pathHead || !pathEl) return { ok: false };
+      const orig = pathHead.textContent;
+      pathHead.textContent = '/Users/example/workspaces/very-long-organization-name/project-configuration-backup/.claude/';
+      const hr = head.getBoundingClientRect(), tr = title.getBoundingClientRect(), kr = hooks.getBoundingClientRect(), pr = pathEl.getBoundingClientRect(), er = edit.getBoundingClientRect();
+      const sameRow = Math.abs(tr.top - kr.top) <= 6 && Math.abs(tr.top - er.top) <= 6 && Math.abs(tr.top - pr.top) <= 6;
+      const ordered = tr.right <= kr.left + 1 && kr.right <= pr.left + 1 && pr.right <= er.left + 1 && er.right <= hr.right + 1;
+      const uncut = title.scrollWidth <= title.clientWidth + 1 && hooks.scrollWidth <= hooks.clientWidth + 1 && edit.scrollWidth <= edit.clientWidth + 1 && pr.width > 40;
+      pathHead.textContent = orig;
+      return { ok: true, sameRow, ordered, uncut };
+    })()`);
+    same('at 860×528, Claude Code title, Hooks ↓, deliberately long path, and Edit fit cleanly on one header row', fit, { ok: true, sameRow: true, ordered: true, uncut: true });
+  });
   await a.click('#nav-harnesses'); await a.click('#harness-claude-cli'); await a.click('#harness-tab-instructions');
   same('Harnesses untitled Instructions tab omits Hooks ↓', await a.exists('#ins-hooks-claude-cli'), false);
   await a.click('#nav-instructions');
@@ -27931,21 +27961,44 @@ async function stillLoadsFlow() {
   })()`);
   await withSidebarOpen(b, 1316, 822, async () => {
     same('at 1316×822, ordinary Tools v aligns across stateful and state-free rows', await toolsAligned(), { ok: true, aligned: true, statefulState: 'Turns on' });
+    await b.click(byId('pf-tools-skill:bench-runner'));
+    const benchTools = await b.run(`(() => {
+      const row = document.querySelector('.pf-row[data-item="skill:bench-runner"]'), toggle = document.getElementById('pf-tools-skill:bench-runner');
+      const list = document.getElementById('pf-tools-list-skill:bench-runner'), cell = list?.parentElement, detailRow = cell?.parentElement;
+      if (!row || !toggle || !list || !cell || !detailRow) return { ok: false };
+      const rr = row.getBoundingClientRect(), cr = cell.getBoundingClientRect(), nr = row.querySelector('.pf-name').getBoundingClientRect();
+      return { ok: true, expanded: toggle.getAttribute('aria-expanded'), controls: toggle.getAttribute('aria-controls'),
+        groupRole: list.getAttribute('role'), cellRole: cell.getAttribute('role'), colspan: cell.getAttribute('aria-colspan'),
+        detailRowRole: detailRow.getAttribute('role'), followsRow: row.nextElementSibling === detailRow,
+        noBareGroupInRow: !row.querySelector(':scope > [role="group"]'),
+        fullWidth: Math.abs(cr.width - rr.width) <= 1 && cr.width > nr.width + 40 };
+    })()`);
+    same('opening Tools on a stateful row renders role="group" in a spanning detail cell at full row width', benchTools,
+      { ok: true, expanded: 'true', controls: 'pf-tools-list-skill:bench-runner', groupRole: 'group', cellRole: 'cell', colspan: '2', detailRowRole: 'row', followsRow: true, noBareGroupInRow: true, fullWidth: true });
+    await b.click(byId('pf-tools-skill:bench-runner'));
   });
   await fitsAtMinimum(b, 'Profiles ordinary Tools v alignment + 6 ticks + long keep-out preview row visibility', async () => {
     same('at 860×528, ordinary Tools v aligns across stateful and state-free rows', await toolsAligned(), { ok: true, aligned: true, statefulState: 'Turns on' });
   });
-  // Untick Codex profile-wide so 6 profile tool ticks + long keep-out preview appear together at 860×528, and verify first data row is visible above status bar.
+  // Untick Codex profile-wide so 6 profile tool ticks + long keep-out preview appear together at 860×528, and verify first data row's tick and name are usable inside the active scroller below sticky headings and above status bar.
   await b.click('#pf-tool-codex-cli');
   await bDone();
   await fitsAtMinimum(b, 'Profiles 6 tool ticks + long keep-out preview first row visible', async () => {
     const firstRowVis = await b.run(`(() => {
       const p = document.getElementById('profile-preview'), ticks = document.querySelectorAll('.pf-tools input[type="checkbox"]').length;
-      const row = document.querySelector('.pf-row[data-item]'), status = document.getElementById('status');
-      const rr = row?.getBoundingClientRect(), sr = status?.getBoundingClientRect();
-      return { ticks, hasKeepOut: !!p?.textContent.includes('left out of Codex'), visible: !!(rr && sr && rr.height > 0 && rr.top >= 0 && rr.top < sr.top - 8) };
+      const split = document.getElementById('profiles-split');
+      const sc = split && getComputedStyle(split).overflowY === 'auto' ? split : document.getElementById('profile-scroll');
+      if (sc) sc.scrollTop = 0;
+      const row = document.querySelector('.pf-row[data-item]'), tickEl = row?.querySelector('.pf-tick'), nameEl = row?.querySelector('.pf-name-text');
+      const status = document.getElementById('status'), head = sc?.querySelector('.pf-head'), sec = sc?.querySelector('.pf-section');
+      const scr = sc?.getBoundingClientRect(), sr = status?.getBoundingClientRect();
+      const floor = Math.min(scr?.bottom ?? Infinity, sr?.top ?? Infinity);
+      const stickyBottom = Math.max(scr?.top ?? 0, head?.getBoundingClientRect().bottom ?? 0, sec?.getBoundingClientRect().bottom ?? 0);
+      const tr = tickEl?.getBoundingClientRect(), nr = nameEl?.getBoundingClientRect();
+      const fits = r => !!(r && r.height > 0 && r.top >= stickyBottom - 1 && r.bottom <= floor + 1);
+      return { ticks, hasKeepOut: !!p?.textContent.includes('left out of Codex'), tickVisible: fits(tr), nameVisible: fits(nr) };
     })()`);
-    same('at 860×528 with 6 tool ticks and long keep-out preview, first data row stays visible', firstRowVis, { ticks: 6, hasKeepOut: true, visible: true });
+    same('at 860×528 with 6 tool ticks and long keep-out preview, first data row tick and name stay visible below sticky headings and above status bar', firstRowVis, { ticks: 6, hasKeepOut: true, tickVisible: true, nameVisible: true });
   });
   await b.click('#pf-tool-codex-cli');
   await bDone();
@@ -27957,14 +28010,19 @@ async function stillLoadsFlow() {
       const sc = document.getElementById('profile-scroll'), head = sc.querySelector('.pf-head').getBoundingClientRect(), sec = document.getElementById('pf-section-mcp').getBoundingClientRect();
       return [sec.top >= head.bottom - 2 && sec.bottom <= sc.getBoundingClientRect().bottom, document.activeElement?.id === 'pf-section-title-mcp'];
     })()`), [true, true]);
-    // Scroll mid-way down Skills so #pf-section-skill is stuck at head.bottom while its first row is above viewport; jump BACK to Skills!
+    // Scroll mid-way down Skills so #pf-section-skill is stuck at head.bottom while its first row is above viewport; verify stuck state, then jump BACK to Skills!
     await b.run(`(() => { const sc = document.getElementById('profile-scroll'); sc.scrollTop = 260; })()`);
+    same('before jumping back to Skills, its sticky heading is stuck at column head while its first row is scrolled above it', await b.run(`(() => {
+      const sc = document.getElementById('profile-scroll'), head = sc.querySelector('.pf-head').getBoundingClientRect();
+      const sec = document.getElementById('pf-section-skill'), sr = sec.getBoundingClientRect(), first = sec.nextElementSibling.getBoundingClientRect();
+      return [sc.scrollTop >= 200, Math.abs(sr.top - head.bottom) <= 2, first.top < sr.bottom - 20];
+    })()`), [true, true, true]);
     await b.click('#pf-jump-skill');
     same('jumping back to a currently stuck Skills heading reveals its first row below column head and focuses heading', await b.run(`(() => {
-      const sc = document.getElementById('profile-scroll'), head = sc.querySelector('.pf-head').getBoundingClientRect();
-      const sec = document.getElementById('pf-section-skill'), first = sec.nextElementSibling.getBoundingClientRect();
-      return [first.top >= sec.getBoundingClientRect().bottom - 2 && sec.getBoundingClientRect().top >= head.bottom - 2, document.activeElement?.id === 'pf-section-title-skill'];
-    })()`), [true, true]);
+      const sc = document.getElementById('profile-scroll'), scr = sc.getBoundingClientRect(), head = sc.querySelector('.pf-head').getBoundingClientRect();
+      const sec = document.getElementById('pf-section-skill'), sr = sec.getBoundingClientRect(), first = sec.nextElementSibling.getBoundingClientRect();
+      return [sc.scrollTop < 100, sr.top >= head.bottom - 2, first.top >= sr.bottom - 2 && first.bottom <= scr.bottom + 1, document.activeElement?.id === 'pf-section-title-skill'];
+    })()`), [true, true, true, true]);
     // Filter Find to a query matching only Skills -> kind jump hides; Find query matching both kinds keeps jump + preserves Find on jump.
     await b.run(`(() => { const i = document.getElementById('profile-find'); i.value = 'pad-'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await b.settle();

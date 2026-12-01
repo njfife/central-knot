@@ -225,6 +225,7 @@ ul { list-style: none; }
 
 /* The rail: icons only, each with its name as a tooltip; the homes' title becomes a divider. */
 .rail #sidebar { width: var(--rail-width); }
+.rail #nav, .rail #homes, .rail #sidebar-end { padding-inline: 4px; }
 .rail .brand { padding: 0; justify-content: center; }
 .rail .wordmark, .rail .nav-label, .rail .nav-count { display: none; }
 .rail .homes-title { height: 0; padding: 0; margin: 4px 10px 8px; border-top: 1px solid var(--line); overflow: hidden; }
@@ -232,7 +233,7 @@ ul { list-style: none; }
 /* On the rail the unseen dot and the sign-ins' numeric badge sit at the icon's top right, so the icons stay in one straight column. */
 .rail .nav-row { position: relative; }
 .rail .nav-unseen { position: absolute; top: 5px; left: calc(50% + 4px); margin: 0; }
-.rail #nav-mcpsignin .nav-count-warn { display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 1px; min-width: 14px; height: 14px; padding: 0 3px; font-size: 9.5px; line-height: 1; background: var(--chrome); border-color: color-mix(in oklab, var(--warning) 60%, transparent); pointer-events: none; }
+.rail #nav-mcpsignin .nav-count-warn { display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 0; min-width: 14px; height: 13px; padding: 0 2px; font-size: 9px; line-height: 1; background: var(--chrome); border-color: color-mix(in oklab, var(--warning) 60%, transparent); pointer-events: none; }
 
 /* A short window: tighter rows, and each home on one line, so nothing in the sidebar scrolls (#nav's own scroll is for a
    sidebar taller still). The smallest window, 860×560, leaves the page 528px under the Mac's title bar: every page, the
@@ -243,8 +244,8 @@ ul { list-style: none; }
   #nav, #homes { padding-top: 4px; padding-bottom: 4px; }
   .homes-title { padding-bottom: 4px; }
   #sidebar-end { padding-bottom: 6px; }
-  /* The 22px row: compact badge at the top right corner, keeping the centered plug legible even for two-digit counts. */
-  .rail #nav-mcpsignin .nav-count-warn { top: 0; right: 0; min-width: 13px; height: 13px; padding: 0 2.5px; font-size: 9px; }
+  /* The 22px row: compact badge at the top right corner, clearing the centered plug glyph even for two-digit counts. */
+  .rail #nav-mcpsignin .nav-count-warn { top: 0; right: 0; min-width: 13px; height: 12px; padding: 0 2px; font-size: 8.5px; }
 }
 
 #header { position: relative; z-index: 4; flex: none; display: flex; flex-direction: column; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
@@ -1349,7 +1350,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ins-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* On a tool's card, keep resting Edit right-aligned on the header row and wrap actions cleanly when editing or narrow. */
 .ins-card:not(.base-card) > .ins-head { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
-.ins-card:not(.base-card) > .ins-head > .ins-title { flex: 1 1 auto; }
+.ins-card:not(.base-card) > .ins-head > .ins-title { flex: 1 1 200px; }
 .ins-card:not(.base-card) > .ins-head > .ins-actions { margin-inline-start: auto; }
 .ins-head > .ins-actions { margin-top: 0; }
 .ins-title { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 10px; min-width: 0; }
@@ -2441,10 +2442,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .draft-model-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .draft-model-input { width: min(100%, 280px); height: 28px; padding: 0 8px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 400 12.5px/20px var(--mono); user-select: text; cursor: text; }
 .draft-model-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-.draft-prompt { max-height: clamp(120px, 100vh - 520px, 360px); overflow: auto; user-select: text; cursor: text; }
-/* (The 520 px is the window's header and status bar, the panel's other rows and a few lines of the base's text above the panel:
-   on a short window the prompt gives way, so Start, the panel's title and the end of that text show together; the prompt's end
-   is reached by scrolling within it.) */
+.draft-prompt { max-height: clamp(120px, 100vh - 560px, 360px); overflow: auto; user-select: text; cursor: text; }
+/* (The 560 px is the window's header, persistent .ins-nav-bar and status bar, the panel's other rows and a few lines of the base's
+   text above the panel: on a short window the prompt gives way, so Start, the panel's title and the end of that text show together;
+   the prompt's end is reached by scrolling within it.) */
 .base-writing { display: flex; align-items: center; gap: 8px; }
 /* A wide base card puts the tools beside the text. */
 @container ins-card (width >= 1100px) { .base-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
@@ -2614,7 +2615,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { opacity: 1; background: var(--press); color: var(--ink); }
 .pf-tools-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0 4px 28px; font-size: 12.5px; }
-.pf-row > .pf-item-tools { grid-column: 1 / -1; padding: 0 12px 8px 44px; }
+.pf-row.pf-tools-open { box-shadow: none; }
+.pf-row.pf-tools-open.file-anchored { box-shadow: inset 3px 0 0 var(--accent); }
+.pf-tools-row { display: block; box-shadow: inset 0 -1px 0 var(--control-line); }
+.pf-tools-row.file-anchored { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--control-line); }
+.pf-item-tools-cell { display: block; padding: 0 12px 8px 44px; }
+.pf-item-tools-cell > .pf-item-tools { padding: 0; }
 .pf-item-tools-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); max-width: 100%; overflow-wrap: anywhere; }
 /* A skill that comes on in Claude Code with the ticked row above it, its plugin being whole there (profilespage.ts withBrought). */
 .pf-row.pf-beneath .pf-name { padding-left: 40px; }
