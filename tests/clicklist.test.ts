@@ -1057,7 +1057,7 @@ test('Turn these off where one skill’s Off is refused as stale: the result say
   app.home!.skills.library.notes!.on = false;
   await main.pass({ results: [...did('notes').results, ...refusedAsStale('spare').results], writes: 1, reloads: [], made: ['off-skills-notes'] });
   assert.deepEqual([app.outcome?.text, app.outcome?.reasons, flashRequests.has('skills-notes'), flashRequests.has('skills-spare')],
-    ['1 of 2 didn’t go through in every tool: spare. Turned off 1 skill with no use seen in the last 30 days: notes. Central Knot keeps it, and turning it on puts it back as it was.',
+    ['1 of 2 didn’t go through in every tool: spare. Turned off 1 skill with no use seen in the last 30 days: notes.',
       ['spare changed since the page was read. Nothing was changed; read again.'], true, false]);
   // The result kept is about notes alone too: its names, which its band makes bold (matrix.ts outcomeBand), and its rows.
   assert.deepEqual([app.outcome?.items, app.outcome?.rows], [['notes'], [{ kind: 'skills', key: 'notes', name: 'notes' }]]);
@@ -1173,7 +1173,7 @@ test('Turn these off across kinds, from the No use seen chip: a skill only some 
   await main.pass(offMade('agents', 'planner'));
   assert.deepEqual(main.sent, ['notes off, seen on', 'server github off', 'agent planner off']);
   assert.deepEqual([app.outcome?.text, app.outcome?.reasons, app.outcome?.warn, app.outcome?.act?.label],
-    ['1 of 3 didn’t go through in every tool: github. Turned off 2 items with no use seen in the last 30 days: notes and planner. Central Knot keeps them, and turning one on puts it back as it was.',
+    ['1 of 3 didn’t go through in every tool: github. Turned off 2 items with no use seen in the last 30 days: notes and planner.',
       ['MCP servers: The MCP record is damaged. Nothing was written or deleted.'], true, 'Undo']);
   app.outcome!.act!.run();
   await settled();
@@ -1189,7 +1189,7 @@ test('Turn these off with a skill and an agent of one name, the skill kept back 
   app.home!.skills.library.review!.on = app.home!.agents.library.review!.on = false;
   await main.pass({ ...partly('review'), made: ['off-skills-review'] });
   await main.pass(offMade('agents', 'review'));
-  assert.equal(app.outcome?.text, '1 of 2 didn’t go through in every tool: review (skill). Turned off 1 agent with no use seen in the last 30 days: review. Central Knot keeps it, and turning it on puts it back as it was.');
+  assert.equal(app.outcome?.text, '1 of 2 didn’t go through in every tool: review (skill). Turned off 1 agent with no use seen in the last 30 days: review.');
 });
 
 test('Turn these off where every row it turned off is kept back by a tool: the lead names them, the sentence after it counts them', async t => {
@@ -1221,7 +1221,7 @@ test('Turn these off where one refreshed skill still loads in Codex from another
   await settled();
   await main.pass({ results: [...did('spare').results, ...did('standup').results], writes: 2, reloads: [], made: ['off-skills-spare', 'off-skills-standup'] });
   assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.reasons, app.outcome?.act?.label],
-    ['Turned off 2 skills with no use seen in the last 30 days: spare and standup. Codex still reads spare another way. Central Knot keeps them, and turning one on puts it back as it was.', false, [], 'Undo']);
+    ['Turned off 2 skills with no use seen in the last 30 days: spare and standup. Codex still reads spare another way.', false, [], 'Undo']);
 });
 
 test('Turn these off where a kind with a shared skill is refused and an MCP server goes through: only rows Off afterwards get the still-read sentence', async t => {
@@ -1238,7 +1238,7 @@ test('Turn these off where a kind with a shared skill is refused and an MCP serv
   app.home!.mcp.library.github!.on = false;
   await main.pass(offMade('mcp', 'github'));
   assert.deepEqual([app.outcome?.text, app.outcome?.reasons, app.outcome?.warn, app.outcome?.act?.label],
-    ['1 of 2 didn’t go through in every tool: spare. Turned off 1 MCP server with no use seen in the last 30 days: github. Central Knot keeps it, and turning it on puts it back as it was.',
+    ['1 of 2 didn’t go through in every tool: spare. Turned off 1 MCP server with no use seen in the last 30 days: github.',
       ['Skills: The skills record is damaged. Nothing was written or deleted.'], true, 'Undo']);
   // Even if a kind went through, a row that is On again in the refreshed view does not get the still-read sentence.
   app.home!.skills.gate = { state: 'ready' };
@@ -1247,7 +1247,7 @@ test('Turn these off where a kind with a shared skill is refused and an MCP serv
   await main.pass(offMade('skills', 'spare'));
   app.home!.mcp.library.github!.on = false;
   await main.pass(offMade('mcp', 'github'));
-  assert.equal(app.outcome?.text, 'Turned off 2 items with no use seen in the last 30 days: spare and github. Central Knot keeps them, and turning one on puts it back as it was.');
+  assert.equal(app.outcome?.text, 'Turned off 2 items with no use seen in the last 30 days: spare and github.');
 });
 
 test('An Undo across kinds whose agent’s entry is stopped: the agents’ entries before it are left, the skill’s and the server’s still go back, and it says so, the stop led by its kind', async t => {
