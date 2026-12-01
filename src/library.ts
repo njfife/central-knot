@@ -441,6 +441,11 @@ export interface LibraryItem {
    * for an On, fromSourceStep's make, take, takeIn).
    */
   unplaced?: true;
+  /**
+   * A plugin sibling item recorded only by `Put only`'s source-only sibling pass (pluginlibrary.ts onlyRun), before any
+   * confirmed placement or deliberate Library action. Cleared permanently once placed or acted on in the Library.
+   */
+  stagedByPutOnly?: true;
   /** The source it is linked to (sources.ts SourceRecord `id`): linked only while that source is recorded (the header's A SOURCE). */
   source?: string;
   /**
@@ -474,7 +479,8 @@ export function isLibraryItem(value: unknown): value is LibraryItem {
     && Array.isArray(item.versions) && item.versions.every(version) && Array.isArray(item.except) && texts(item.applied) && texts(item.own)
     && (item.throughShared === undefined || texts(item.throughShared))
     && (item.deleted === undefined || text(item.deleted?.at)) && (item.source === undefined || text(item.source)) && (item.seen === undefined || text(item.seen))
-    && (item.unplaced === undefined || item.unplaced === true);
+    && (item.unplaced === undefined || item.unplaced === true)
+    && (item.stagedByPutOnly === undefined || item.stagedByPutOnly === true);
 }
 
 /** Where the current version is in `versions`: the newest entry that holds the current content (an earlier entry may hold it too). */
@@ -1068,15 +1074,26 @@ export async function carryOut<Content>(item: LibraryItem, made: Plan, hands: Ha
   };
   await hands.log();
   for (const { harness, from } of made.keep) await keepVersion(hands, item, ...versionOf(harness, from));
-  if (made.takeIn) await setCurrent(hands, item, ...versionOf(made.takeIn, { how: 'edited', harness: made.takeIn }));
+  if (made.takeIn) {
+    await setCurrent(hands, item, ...versionOf(made.takeIn, { how: 'edited', harness: made.takeIn }));
+    delete item.stagedByPutOnly;
+  }
   if (made.turnedOffBy) item.on = false;
   await hands.keepOwn();
-  for (const harness of made.current) item.applied[harness] = item.hash;
+  for (const harness of made.current) {
+    item.applied[harness] = item.hash;
+    delete item.stagedByPutOnly;
+  }
   for (const harness of made.forget) delete item.applied[harness];
   if (made.throughShared) item.throughShared = made.throughShared; else delete item.throughShared;
   await hands.save();
   const held: HarnessId[] = [];
-  for (const harness of made.write) if (await hands.write(harness)) item.applied[harness] = item.hash; else held.push(harness);
+  for (const harness of made.write) {
+    if (await hands.write(harness)) {
+      item.applied[harness] = item.hash;
+      delete item.stagedByPutOnly;
+    } else held.push(harness);
+  }
   for (const harness of made.remove) {
     if (!(await hands.remove(harness))) { held.push(harness); continue; }
     delete item.applied[harness];

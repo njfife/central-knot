@@ -1072,9 +1072,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .setup-question { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 /* Balanced, so a question that wraps never leaves its (?) alone on the last line. */
 .setup-title { max-width: var(--measure); font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
-.setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
-/* What of the found items Yes doesn't add, under the question: a quiet line, close under the title it explains. */
-.setup-breakdown { margin-top: -6px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
+.setup-explanation, .setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
+/* Kept close under the heading and explanation it summarizes, clear of the actions below. */
+.setup-explanation { margin-top: -4px; }
+.setup-breakdown { margin-top: -4px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
 .setup-breakdown .btn { height: auto; padding: 0 2px; margin: 0 -2px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
@@ -1801,7 +1802,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container table (width < 1000px) {
   .plugin-table .plugin-row-version { max-width: min(100%, 15ch); }
 }
-/* Room for 16px tool marks over their short names (40px icon-only when --icons-only is active). */
+/* Room for 16px tool marks over their short names (40px compact micro labels when --icons-only is active). */
 .plugin-table .ov-head { min-height: 48px; }
 .plugin-table .ov-head .ov-name { padding: 6px 0; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
 .plugin-table .ov-head .plugin-head-every { grid-column: 1 / 3; padding-left: 8px; }
@@ -1817,7 +1818,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-table .ov-tool-head:focus-visible::after { background: color-mix(in oklab, var(--surface) 84%, white); border-color: var(--cell-line); }
 }
 .plugin-tool-short { font-size: 10px; line-height: 12px; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
-.plugin-icons-only-note, .plugin-columns-only-icons { display: none; }
+.plugin-tool-compact, .plugin-icons-only-note, .plugin-columns-only-icons { display: none; }
 .market-hint > span { max-width: 110ch; }
 .plugin-row { cursor: pointer; }
 /* A plugin's one switch heads its row; actionable tool boxes act for that tool, while held or off marks stay plain with no box. */
@@ -1859,8 +1860,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A tool behind the marketplace: the note, then Update for every such tool, wrapping under it when the name column is narrow. */
 .plugin-row-update { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
 .plugin-row-update > .btn { padding-inline: 0; }
-.plugin-row-update-btn > .icon { color: var(--warning); }
-/* Icon-only tool columns only where names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
+.plugin-row-update-btn > .icon,
+.plugin-page .plugin-panel-head > button[id^="pupdate-"] > .icon { color: var(--warning); }
+/* Compact 40px tool columns where wide names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
 @container market (width < 480px) { .plugin-table { --icons-only: 1; } }
 @container market (width < 540px) { .plugin-table[data-tools="3"] { --icons-only: 1; } }
 @container market (width < 600px) { .plugin-table[data-tools="4"] { --icons-only: 1; } }
@@ -1869,7 +1871,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container style(--icons-only: 1) {
   .plugin-table .ov-row { --tool-width: 40px; }
   .plugin-table .ov-head { min-height: 40px; }
-  .plugin-tool-short { display: none; }
+  .plugin-tool-wide { display: none; }
+  .plugin-tool-compact { display: inline; }
   .plugin-icons-only-note { display: inline; }
   .plugin-columns-only-icons { display: inline-flex; align-items: center; }
 }

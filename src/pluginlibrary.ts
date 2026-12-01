@@ -278,7 +278,7 @@ async function onlyRun(context: ShareContext, tools: HarnessId[], reads: SourceR
   if (!now || !wantedIn(now, tool) || copiesOf(look, now)[tool]?.is !== 'present') return;
   for (const read of reads) {
     const have = await items(read.kind), fresh = new Map([...read.names].filter(([key]) => !have[key] && !(read.kind === only.kind && key === only.key)));
-    if (fresh.size && !passed(read.kind, await kindOf(read.kind).apply(context, tools, [], { source: { ...read, whole: false, names: fresh }, only: new Set() }))) return;
+    if (fresh.size && !passed(read.kind, await kindOf(read.kind).apply(context, tools, [], { source: { ...read, whole: false, names: fresh, stagedByPutOnly: true }, only: new Set() }))) return;
   }
 }
 
@@ -517,7 +517,7 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
     for (const item of Object.values(items)) {
       if (answers.has(item.key) || item.deleted) continue;
       if (item.source === entry.id) lines.push(lineOf(kind, item.key, item.name, item, 'nothing'));
-      else if (read?.whole && !item.on && !item.source && fromLinkSinceTakeIn(item, read.link)) lines.push({ kind: kind.kind.kind, key: item.key, name: item.name, state: 'removed' });
+      else if (read?.whole && !item.on && !item.source && fromLinkSinceTakeIn(item, read.link)) lines.push({ kind: kind.kind.kind, key: item.key, name: item.name, state: 'removed', ...(item.stagedByPutOnly ? { stagedByPutOnly: true as const } : {}) });
     }
   }
   // Where a plugin that is On is wanted and none of its items is on: why (outsIn; the page looked at each tool's own copies).
@@ -570,5 +570,5 @@ function lineOf(kind: SourceKind, key: string, name: string, item: LibraryItem |
   if (answer === 'deleted') return { ...base, state: 'deleted' };
   if (answer === 'differs' || answer === 'another') return { ...base, state: 'not-brought', why: answer === 'another' ? ANOTHER : YOURS };
   if (answer === 'alike') return { ...base, state: 'alike' };
-  return { ...base, state: answer === 'update' ? 'update' : answer === 'drop' ? 'going' : 'linked', on: !!item?.on, except: item?.except ?? [] };
+  return { ...base, state: answer === 'update' ? 'update' : answer === 'drop' ? 'going' : 'linked', on: !!item?.on, except: item?.except ?? [], ...(item?.stagedByPutOnly ? { stagedByPutOnly: true as const } : {}) };
 }

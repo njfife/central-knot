@@ -616,6 +616,7 @@ async function runTakeOver(context: ShareContext, managed: HarnessId[], item: Li
     else await removeFolder(context, way.path, keep.hash);
     for (const link of links) await unlink(link);
   } catch (error) { return `Could not take it over: ${plainError(error)}`; }
+  if (held.stagedByPutOnly) { delete held.stagedByPutOnly; await shelf.save(); }
   return undefined;
 }
 

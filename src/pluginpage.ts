@@ -117,8 +117,8 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
         state.skillsOff?.length ? `${plural(state.skillsOff.length, 'skill')} off` : '']);
     }
     if (mark === 'waits' && !updatesRun()) return 'Waits for automatic updates';
-    // A dash (some of its items in) says what its click does: it takes every one out, one switched in by itself too.
-    if (itemsThere(mark, tool)) return `${itemsOnWords(entry, plugin.name, tool)}.${itemsAllIn(entry, plugin.name, tool) ? '' : ` A click takes all ${entry.items?.[plugin.name]?.of[tool] ?? 0} out.`}`;
+    // A dash (some of its items in) says what unticking does without promising a count of removals.
+    if (itemsThere(mark, tool)) return `${itemsOnWords(entry, plugin.name, tool)}.${itemsAllIn(entry, plugin.name, tool) ? '' : ' Untick to turn its items off here.'}`;
     const limit = mark === 'absent' || mark === 'missing' ? limitNote(components ? limitsIn(tool, components) : []) : '';
     if (limit) {
       const link = h('button.inline-link.plugin-limit-link', {
@@ -318,6 +318,8 @@ const openedForFileId = new Map<string, string>();
 pluginFiles.opening = id => { const openKey = openedForFileId.get(id); if (openKey) market.opened.delete(openKey); };
 
 const isLinkedLine = (line: PluginItemLine) => line.state !== 'new' && line.state !== 'not-brought' && line.state !== 'deleted';
+/** Unified and fallback rows show live Library navigation and [file] controls only once the item is placed or acted on (never on fresh Put-only siblings). */
+const showLibraryActions = (line: PluginItemLine) => isLinkedLine(line) && line.stagedByPutOnly !== true;
 const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, ref: Pick<PluginItemLine, 'kind' | 'key'>) =>
   !!entry.items?.[plugin]?.clashes?.some(clash => clash.clash === 'own' && clash.tool === tool && clash.kind === ref.kind && clash.key === ref.key);
 
@@ -343,7 +345,7 @@ const UPDATE_DOES = { update: 'Update brings it in', new: 'Update brings it in',
 
 /** Library file mark for a linked or deleted item, labelled distinctly from the plugin's own file preview on unified rows. */
 function libraryMark(line: PluginItemLine, unified: boolean): FileMark | undefined {
-  const mark = isLinkedLine(line) ? itemFile(pluginFiles, pageOfPart[line.kind], line.key)
+  const mark = showLibraryActions(line) ? itemFile(pluginFiles, pageOfPart[line.kind], line.key)
     : line.state === 'deleted' ? keptFile(pluginFiles, pageOfPart[line.kind], line.key) : undefined;
   if (mark && unified) {
     const kept = line.state === 'deleted';
@@ -432,7 +434,7 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
     residual.length ? h('ul.plugin-outcome-list.plugin-items-list', {}, residual.flatMap(({ line, hasCells, itemCells: cells, file }) => {
       const panel = open && open.mark === file ? open.panel : null, fallback = file?.mark.id ?? 'plugin-items-info';
       return [h(`li.plugin-outcome-row${hasCells ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`, { 'data-key': `${line.kind}:${line.key}` },
-        h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, isLinkedLine(line)
+        h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, showLibraryActions(line)
           ? h('button.inline-link.plugin-part-link', { type: 'button', title: `Open ${line.name} in the Library`, onclick: () => openKind(pageOfPart[line.kind], { key: line.key }) }, h('code.plugin-name', {}, line.name))
           : h('code.plugin-name', {}, line.name), file?.mark),
         h('span.plugin-outcome-what', {}, itemLineState(line, cells, itemTools)),
@@ -688,14 +690,12 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       const row = matched.get(part);
       if (!row?.line) return null;
       // An item waiting for the plugin's Update has the page's own Update beside its words, as Your tools' head has it.
-      return [
-        updateBeside(row.line) ? updateButton(ctx.updates, `pupdate-item-${marketIndex}-${plugin.name}-${row.line.kind}-${row.line.key}`, { row: true }) : null,
-        isLinkedLine(row.line) ? h('button.inline-link.plugin-part-link', {
-          type: 'button', title: `Open ${row.line.name} in the Library`, 'aria-label': `Open ${row.line.name} in the Library`,
-          onclick: () => openKind(pageOfPart[row.line!.kind], { key: row.line!.key }),
-        }, 'Open in the Library') : null,
-        row.file?.mark,
-      ];
+      const update = updateBeside(row.line) ? updateButton(ctx.updates, `pupdate-item-${marketIndex}-${plugin.name}-${row.line.kind}-${row.line.key}`, { row: true }) : null;
+      const library = showLibraryActions(row.line) ? h('button.inline-link.plugin-part-link', {
+        type: 'button', title: `Open ${row.line.name} in the Library`, 'aria-label': `Open ${row.line.name} in the Library`,
+        onclick: () => openKind(pageOfPart[row.line!.kind], { key: row.line!.key }),
+      }, 'Open in the Library') : null;
+      return [update, update && library ? h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·') : null, library, row.file?.mark];
     },
     panel: part => { const file = matched.get(part)?.file; return open && file && open.mark === file ? open.panel : null; },
     end: cols.length ? (part, toggleId) => h('span.skill-switches', {},

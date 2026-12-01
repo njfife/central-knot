@@ -646,6 +646,7 @@ export interface SourceRead<Content> extends SourceSeen {
   merge?: ReadonlySet<string>;
   keep?: ReadonlySet<string>;
   take?: ReadonlySet<string>;
+  stagedByPutOnly?: true;
 }
 interface Pass extends AnyLook {
   shelf: Shelf<unknown>;
@@ -1162,6 +1163,7 @@ async function click(pass: Pass, asked: Change) {
   if (asked.deleted === false) {
     if (!known?.deleted) return;
     delete known.deleted;
+    delete known.stagedByPutOnly;
     pass.asked.set(known.key, { kind: 'restored', fill: 'written' });
   } else if (!item) {
     if (asked.on) await addClicked(pass, asked, refuse);
@@ -1189,6 +1191,7 @@ function turn(pass: Pass, item: LibraryItem, asked: Change) {
   else if (item.on) delete item.unplaced;
   const out = item.except.filter(tool => !was.except.includes(tool));
   const back = was.except.filter(tool => !item.except.includes(tool));
+  if (!asked.forPlugin && !pass.told && (was.on !== item.on || out.length > 0 || back.length > 0)) delete item.stagedByPutOnly;
   const keptOuts = { wasExcept: [...was.except], nowExcept: [...item.except] };
   if (was.on !== item.on) {
     const entry: Asked = item.on ? { kind: 'on', cause: 'switch', fill: 'written' } : { kind: 'off', cause: 'switch', fill: 'removed' };
@@ -1268,7 +1271,7 @@ async function takeIn(pass: Pass, key: string, answer: { take: FoundCopy; chosen
   const found = foundCopies(pass, key, except), source = found.find(entry => entry.tool === answer.take.harness)!;
   const item = pass.library.items[key] ?? newItem(key, source.name);
   Object.assign(item, { on: true, except: [...except], name: source.name } satisfies Partial<LibraryItem>);
-  delete item.deleted; delete item.unplaced;
+  delete item.deleted; delete item.unplaced; delete item.stagedByPutOnly;
   // Taken in from a tool, it is no longer a source's: the next read links it again only as a name the library has (library.ts A SOURCE).
   delete item.source; delete item.seen;
   pass.library.items[key] = item;
@@ -1306,6 +1309,7 @@ async function makeCurrent(pass: Pass, item: LibraryItem, version: string, refus
   const previous = item.hash, before = item.seen, puts = seen !== undefined && !!item.source;
   if (version === item.hash && puts) {
     item.seen = seen;
+    delete item.stagedByPutOnly;
     pass.asked.set(item.key, { kind: 'current', previous, version, seen: before });
     return;
   }
@@ -1313,6 +1317,7 @@ async function makeCurrent(pass: Pass, item: LibraryItem, version: string, refus
   if (!content) return refuse('That version is no longer in Central Knot’s store, so it can’t be made current.');
   if (version === item.hash) return refuse(`${item.name} is at that version already.`);
   if (puts) item.seen = seen;
+  delete item.stagedByPutOnly;
   await setCurrent(pass.shelf, item, { hash: version, at: now(), from: { how: 'made-current' } }, content);
   pass.asked.set(item.key, { kind: 'current', previous, version, fill: 'written', ...(puts && before !== undefined ? { seen: before } : {}) });
 }
@@ -1327,7 +1332,7 @@ async function untake(pass: Pass, item: LibraryItem, asked: Change, refuse: Refu
   const previous = item.hash, now = pass.disk.byKey.get(item.key) ?? {}, kept: HarnessId[] = [];
   if (asked.version && asked.version !== item.hash) await makeCurrent(pass, item, asked.version, refuse);
   if (asked.version && asked.version !== item.hash) return;
-  delete item.source; delete item.seen;
+  delete item.source; delete item.seen; delete item.stagedByPutOnly;
   for (const [tool, hash] of Object.entries(asked.untake ?? {}) as [HarnessId, string][]) {
     if (pass.managed.includes(tool) && now[tool]?.hash !== hash) kept.push(tool); else item.applied[tool] = hash;
   }
@@ -1383,7 +1388,7 @@ async function fromSourceStep(pass: Pass, read: SourceRead<unknown>): Promise<Se
     }
     // Told here, not by the item's own pass: an item let go may be outside this pass's scope (letGo), and nothing is written.
     if (answer === 'let-go' && item) {
-      delete item.source; delete item.seen;
+      delete item.source; delete item.seen; delete item.stagedByPutOnly;
       // On, it is kept where it is: out of each managed tool with no copy of it now (library.ts A PLUGIN); Off, its except stays.
       if (item.on) item.except = [...new Set([...item.except, ...pass.managed.filter(tool => !pass.disk.byKey.get(key)?.[tool] && !unseenIn(pass.disk, tool, key))])].sort(byToolOrder);
       const history = randomUUID();
@@ -1396,6 +1401,8 @@ async function fromSourceStep(pass: Pass, read: SourceRead<unknown>): Promise<Se
       const made = item ?? newItem(key, entry.name), except = outOf(key);
       Object.assign(made, { on: !!read.plugin?.on, name: entry.name, source: read.id, seen: entry.hash, ...(except ? { except } : {}) } satisfies Partial<LibraryItem>);
       delete made.deleted; delete made.unplaced;
+      if (read.stagedByPutOnly && !item) made.stagedByPutOnly = true;
+      else delete made.stagedByPutOnly;
       pass.library.items[key] = made;
       if (made.hash !== entry.hash) await setCurrent(pass.shelf, made, { hash: entry.hash, at: read.commitAt, from: origin }, entry.content);
       pass.asked.set(key, made.on ? { kind: 'on', cause: 'source', link, fill: 'written' } : { kind: 'off', cause: 'source', link });
@@ -1408,6 +1415,7 @@ async function fromSourceStep(pass: Pass, read: SourceRead<unknown>): Promise<Se
     } else if (answer === 'update') {
       const previous = item!.hash, before = item!.seen, replace = !!read.replace?.has(key);
       Object.assign(item!, { source: read.id, seen: entry.hash } satisfies Partial<LibraryItem>);
+      if (replace) delete item!.stagedByPutOnly;
       await setCurrent(pass.shelf, item!, { hash: entry.hash, at: replace ? now() : read.commitAt, from: origin }, entry.content);
       pass.asked.set(key, { kind: 'edit', cause: 'source', previous, version: entry.hash, link, fill: 'written', ...(replace ? { seen: before } : {}) });
       await keepSourceOwn(pass, item!, entry);
@@ -1435,7 +1443,7 @@ async function take(pass: Pass, item: LibraryItem, there: { hash: string; conten
   const took = { on: item.on, except: item.except, copies: Object.fromEntries(letGo.map(tool => [tool, at(tool) ?? item.applied[tool]!])) };
   for (const tool of [...letGo, ...into.filter(tool => (at(tool) ?? previous) !== previous)]) delete item.applied[tool];
   Object.assign(item, { on: !!read.plugin?.on, except: harnessIds.filter(tool => !into.includes(tool)), source: read.id, seen: there.hash } satisfies Partial<LibraryItem>);
-  delete item.unplaced;
+  delete item.unplaced; delete item.stagedByPutOnly;
   await setCurrent(pass.shelf, item, { hash: there.hash, at: read.commitAt, from: { how: 'source', link: read.link } }, there.content);
   pass.asked.set(item.key, { kind: 'edit', cause: 'plugin-taken', previous, version: there.hash, link: read.link, fill: 'written', took });
   await keepSourceOwn(pass, item, there);
@@ -1479,6 +1487,7 @@ async function mergeIn(pass: Pass, item: LibraryItem, there: { hash: string; con
   if (hash === previous) { await keepMine(pass, item, there, read); return 'had'; }
   if (hash !== there.hash) await keepVersion(pass.shelf, item, { hash: there.hash, at: read.commitAt, from: { how: 'source', link: read.link, replacedBy: hash } }, there.content);
   item.seen = there.hash;
+  delete item.stagedByPutOnly;
   await setCurrent(pass.shelf, item, { hash, at: now(), from: { how: 'merged', link: read.link } }, done.merged);
   pass.asked.set(item.key, { kind: 'edit', cause: 'source-merged', previous, version: hash, link: read.link, fill: 'written', seen: before });
   return 'merged';
@@ -1494,6 +1503,7 @@ async function keepMine(pass: Pass, item: LibraryItem, there: { hash: string; co
   const before = item.seen;
   await keepVersion(pass.shelf, item, { hash: there.hash, at: read.commitAt, from: { how: 'source', link: read.link, replacedBy: item.hash } }, there.content);
   item.seen = there.hash;
+  delete item.stagedByPutOnly;
   await saveIfChanged(pass);
   pass.asked.set(item.key, { kind: 'edit', cause: 'source-kept', previous: item.hash, version: item.hash, link: read.link, seen: before });
 }
@@ -1521,6 +1531,7 @@ async function pull(pass: Pass, key: string, brought: Pulled<unknown>) {
     Object.assign(item, { on: true, except: [] } satisfies Partial<LibraryItem>);
     delete item.deleted;
   }
+  delete item.stagedByPutOnly;
   const ownChanged = own ? await pass.kind.keepOwn(pass.context, item, own.harness, own.text) : false;
   const previous = item.hash;
   if (hash !== item.hash) await setCurrent(pass.shelf, item, { hash, at: now(), from: { how: 'pulled' } }, content);

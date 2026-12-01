@@ -141,11 +141,14 @@ function needsYou(home: HomeView, asked: Asked): HTMLElement | null {
   // Drawn even with no tool managed (it draws nothing then), so an open walk ends.
   const copies = copiesLine(home, askedHere(asked));
   const offered = state.outcome?.page === 'overview' && state.outcome.act?.id === 'outcome-sync-once';
+  const asking = asksNow(home) === 'question';
   const syncOff = empty || whyReadOnly(home) || home.syncOn || offered ? null
-    : line('overview-sync-off', 'circle-minus', 'tone-warning', 'Automatic sync is off: edits wait until you turn it on or ',
+    : line('overview-sync-off', 'circle-minus', 'tone-warning',
+      asking ? 'Automatic sync is off. If you choose Synchronize everything, additions wait for Automatic sync or '
+        : 'Automatic sync is off: edits wait until you turn it on or ',
       link('Sync once', 'overview-sync-now', () => void syncNow(), acting()), '.');
   const setup = empty ? null : setupLead(home);
-  const setupAfterStop = asksNow(home) === 'question' && kinds.some(kind => home[kind].gate.state === 'stopped');
+  const setupAfterStop = asking && kinds.some(kind => home[kind].gate.state === 'stopped');
   const reset = home.settingsUnread ? line('overview-settings-kept', 'circle-alert', 'tone-warning', `${settingsReset} `, link('Open Settings', 'overview-settings-kept-open', () => showPage('settings'))) : null;
   const lines = [reset, setupAfterStop ? null : setup, updateLine(), readOnlyLine(home), ...problems, setupAfterStop ? setup : null, copies, syncOff, ...arrivalLines(home)]
     .filter((each): each is HTMLElement => !!each);
@@ -194,15 +197,18 @@ function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, to
 /**
  * Whether a kind is in step, by what its page shows: nothing where something of it differs, can't be read (a tool's whole file, or
  * one copy: LibraryFacts unseen) or can't be written (what needs you says it at the top); else its changes waiting to sync
- * (libraryrow.ts waitsForSync), or "All in sync" once something is on.
+ * (libraryrow.ts waitsForSync); once something is on, any ordinary found rows not in Central Knot ("N not synced"), else "All in sync".
  */
 function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
-  const view = home[kind], facts = kindSource(home, kind).facts;
+  const view = home[kind], { facts, library } = kindSource(home, kind);
   const unsure = facts.some(fact => asksWhichCopy(fact) || Object.keys(fact.unseen ?? {}).length > 0) || view.problems.length || view.unread.length;
   if (unsure || !view.access.allowed || view.gate.state === 'stopped' || view.gate.state === 'needs-resume') return null;
   const waiting = facts.filter(waitsForSync).length;
   if (waiting) return h('span.kind-card-state.tone-warning', {}, icon('clock', 13), `${plural(waiting, 'change')} waiting to sync`);
-  return facts.some(fact => fact.on) ? h('span.kind-card-state.tone-success', {}, icon('check', 13), 'All in sync') : null;
+  if (!facts.some(fact => fact.on)) return null;
+  const found = facts.filter(fact => !inLibrary(library[fact.key])).length;
+  return found ? h('span.kind-card-state.tone-muted', {}, `${found} not synced`)
+    : h('span.kind-card-state.tone-success', {}, icon('check', 13), 'All in sync');
 }
 
 /**
@@ -213,7 +219,7 @@ function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
 function kindCard(kind: PageKind, home: HomeView, top: TopRow[], anchored: boolean) {
   const { title, short: noun } = kindNouns[kind], { facts, library } = kindSource(home, kind);
   const total = rowCount(home, kind), on = facts.filter(fact => fact.on).length, fromPlugins = fromAnyPlugin(home, kind);
-  const noneLabel = asksNow(home) === 'question' && !Object.values(library).some(inLibrary) ? 'none synced yet' : 'none on';
+  const noneLabel = Object.values(library).some(inLibrary) ? 'none on' : asksNow(home) === 'question' ? 'none synced yet' : 'none synced';
   const counts = total ? `${plural(total, noun[0], noun[1])} · ${on ? `${on} on` : noneLabel}${fromPlugins ? ` · ${fromPlugins} from plugins` : ''}` : `No ${noun[1]}`;
   return h(`div.kind-card${anchored ? '.file-anchored' : ''}`, {},
     h('div.kind-card-about', {},
