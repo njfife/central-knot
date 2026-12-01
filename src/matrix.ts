@@ -202,7 +202,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   }
   const control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(offeredItems ? { offeredItems } : {}) });
   const singleSkill = control.control === 'button' && control.act === 'place' && control.only?.kind === 'skill';
-  const wholeOff = control.control === 'button' && control.act === 'keep-out';
+  const wholeAct = control.control === 'button' && !control.only;
   const lead = busy ?? (singleSkill ? ['Switch for this item only', control.sentence].filter(Boolean).join(' · ') : control.sentence);
   const text = [lead, result ? '' : reload].filter(Boolean).join(' ');
   const controls: (HTMLElement | null)[] = [];
@@ -214,7 +214,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
       controls.push(h('span.tool-switch', {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, 'Off'),
         toggle({ on: false, label: control.label, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
           onchange: () => turnFromLine(aim(act, only), t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool) : undefined) })));
-    } else if (wholeOff) {
+    } else if (wholeAct) {
       const link = smallAction(control.label, elId('line', row, facts.tool), () => turnFromLine(aim(act)), '.details-tool-alt', off);
       if (!off) link.title = control.title;
       links.push(link);
@@ -3652,7 +3652,9 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   const note = role === 'found' ? foundNote(about) : '';
   const offWithReaders = claudeSkills && role === 'off' ? rows.map(skill => tabOffReaders(t, skill, 'off')).filter((readers): readers is HarnessId[] => !!readers) : [];
   const offReaders = [...new Set(offWithReaders.flatMap(readers => readers))].sort(byToolOrder);
-  const offReaderNote = offReaders.length ? (offWithReaders.length === rows.length
+  const offKey = offReaders.join(',');
+  const sameReaders = offWithReaders.length === rows.length && offWithReaders.every(readers => [...new Set(readers)].sort(byToolOrder).join(',') === offKey);
+  const offReaderNote = offReaders.length ? (sameReaders
     ? `If on, ${readsIt(offReaders)} too`
     : `If on, ${andList(offReaders.map(each => names[each]))} ${offReaders.length === 1 ? 'reads' : 'read'} eligible skills too`) : '';
   const moved = t.tool ? rows.filter(skill => sectionOf(t, skill) !== role) : [];
@@ -4022,7 +4024,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
   // Each tool's line, worked out before the strips: each plugin's says once what its lines would place follows it (pluginStrip).
   const lines = tools.map(tool => [tool, detailToolLine(t, skill, tool)] as const);
   const item = inLibrary(itemOf(skill));
-  const openCodeRendered = !inFiles && skill.kind === 'skills' && skill.readsFrom?.['opencode-cli'] === 'claude-cli'
+  const openCodeRendered = !inFiles && !t.tool && skill.kind === 'skills' && skill.readsFrom?.['opencode-cli'] === 'claude-cli'
     && isObservedOpenCodeReader(skill, item, 'opencode-cli')
     && lines.some(([tool, line]) => tool === 'opencode-cli' && !!line.parts?.some(part => part.text === 'Reads Claude Code’s copy'));
   const followsIn = (plugin: string, marketName: string) => lines.some(([, line]) => line.follows?.plugin === plugin && line.follows.marketName === marketName);
@@ -4229,6 +4231,7 @@ export function skillsBrowser(more: (key: string) => { where: Node[]; contents: 
 /** Ordinary matrix row file panel (collapsed row or openedPart): adds the full Files view link for eligible skills. */
 function rowFilePanel(t: Table, row: ItemRow | PluginRow, bare: boolean, back?: HTMLElement, showName = false) {
   const panel = filePanel(t, row, t.view.openFile!, bare, back, showName);
+  panel.className = `${panel.className} details-row-file`.trim();
   if (!isPluginRow(row) && libraryPages[row.kind].files && (inLibrary(itemOf(row)) || canAdd(row))) {
     const controls = panel.querySelector('.file-open-controls');
     if (controls) controls.replaceChildren(smallAction('Open in Files', elId('files', row), () => openFiles(row.key), '.file-open-full'), ...controls.children);

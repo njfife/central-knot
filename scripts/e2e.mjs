@@ -27759,9 +27759,9 @@ async function stillLoadsFlow() {
       [['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Its own copy']]]);
   // Claude Code, Copilot CLI and Codex take the plugin itself, and it isn't placed alone there (library.ts A PLUGIN, PLACED ALONE):
   // each line is the plugin's, Install <plugin> keeping his own, never a switch the plugin would hold back.
-  const lineIn = name => a.run(`(() => { const head = [...document.querySelectorAll('.details .details-tool-head')].find(each => each.querySelector('.details-tool-label strong')?.textContent === ${JSON.stringify(name)}); return head ? [head.querySelector('.details-tool-line').textContent, head.querySelector('.details-tool-actions button')?.textContent ?? null] : null; })()`);
-  same('Claude Code’s, Copilot CLI’s and Codex’s lines: Install issue-tracker, his own issues staying his, no Put only over it', [await lineIn('Claude Code'), (await lineIn('Copilot CLI'))?.[1], (await lineIn('Codex'))?.[1], claudeIssues()],
-    [['Comes whole, with 1 skill. Your own issues stays as it is.', 'Install issue-tracker'], 'Install issue-tracker', 'Install issue-tracker', mine.args]);
+  const lineIn = name => a.run(`(() => { const head = [...document.querySelectorAll('.details .details-tool-head')].find(each => each.querySelector('.details-tool-label strong')?.textContent === ${JSON.stringify(name)}); return head ? [head.querySelector('.details-tool-line').textContent, head.querySelector('.details-tool-says .details-tool-alt')?.textContent ?? null, !head.querySelector('.details-tool-actions button')] : null; })()`);
+  same('Claude Code’s, Copilot CLI’s and Codex’s lines: Install issue-tracker grouped in .details-tool-says, his own issues staying his, no Put only over it', [await lineIn('Claude Code'), (await lineIn('Copilot CLI'))?.[1], (await lineIn('Codex'))?.[1], claudeIssues()],
+    [['Comes whole, with 1 skill. Your own issues stays as it is.', 'Install issue-tracker', true], 'Install issue-tracker', 'Install issue-tracker', mine.args]);
   await pictures('still-loads-taken');
   await fitsAtMinimum(a, 'a row after Use the plugin’s, opened');
   // The take's Undo, from History: the row exactly as before the take.
@@ -28752,6 +28752,40 @@ async function libraryLinesFlow() {
   check('opened plugin skill stays within word cap', triageOpened.words <= 108, triageOpened);
   await sizeTo(a, ...SMALLEST);
   same('the two acts on Pi’s line and Uninstall plugin… on Claude Code’s and Copilot CLI’s fit at 860', await a.run(CUT_OFF), []);
+  // Sol #1: in a <= 440px dock (PluginRow dock = 400px at 1316×822 rail), an installed Copilot plugin skill with an empty line and no usage (omitted by its line result) keeps .details-tool-says and Uninstall… visible and focusable.
+  const copilotHasNow = () => readNow(join(home, '.copilot/config.json')).includes(`"${plugin}"`);
+  await sizeTo(a, 1316, 822);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await a.settle();
+  await a.click(uninstallOf('skills', triage, 'copilot-cli'));
+  const copilotUnConfirm = byId(`${rowPart('uninstall', 'skills', triage, 'copilot-cli')}-confirm`);
+  await until(() => a.exists(`${copilotUnConfirm}:not([disabled])`));
+  await a.click(copilotUnConfirm);
+  await until(() => !copilotHasNow(), 300);
+  await idle();
+  await a.click(byId(rowPart('line-undo', 'skills', triage, 'copilot-cli')));
+  await until(() => copilotHasNow(), 300);
+  await idle();
+  const narrowDockUninstall = await a.run(`(() => {
+    const tools = document.querySelector('.dock .details-tools');
+    const btn = document.getElementById(${JSON.stringify(rowPart('uninstall', 'skills', triage, 'copilot-cli'))});
+    const says = btn?.closest('.details-tool-says');
+    const line = says?.querySelector('.details-tool-line');
+    const usage = says?.querySelector('.details-usage');
+    const br = btn?.getBoundingClientRect();
+    btn?.focus();
+    return {
+      dockNarrow: !!tools && Math.round(tools.getBoundingClientRect().width) <= 440,
+      emptyLineNoUsage: !!line && line.textContent === '' && !usage,
+      saysVisible: !!says && getComputedStyle(says).display !== 'none',
+      btnVisible: !!br && br.width > 0 && br.height > 0,
+      focusable: document.activeElement === btn,
+    };
+  })()`);
+  same('in a <= 440px dock without usage, Copilot CLI keeps .details-tool-says and Uninstall… visible and focusable',
+    narrowDockUninstall, { dockNarrow: true, emptyLineNoUsage: true, saysVisible: true, btnVisible: true, focusable: true });
+  if (await a.exists(byId(rowPart('line-close', 'skills', triage, 'copilot-cli')))) await a.click(byId(rowPart('line-close', 'skills', triage, 'copilot-cli')));
+  await a.click('#sidebar-toggle');
   await fullSize(a);
   await openedRowShots(a, 'librow-pi-put-only');
   const placedBefore = entryNow(plugin);

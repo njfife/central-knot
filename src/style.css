@@ -930,7 +930,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .file-open-box { display: flex; flex-direction: column; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); overflow: hidden; }
 .file-open-head, .file-open-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 12px; background: var(--chrome); font-size: 12px; color: var(--ink); }
 .file-open-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; line-height: 22px; border-bottom: 1px solid var(--line); }
-.file-open-controls { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; flex: none; max-width: 100%; }
+.file-open-controls { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 100%; }
+.details-row-file .file-open-controls { flex-wrap: wrap; justify-content: flex-end; }
 .file-open-full { padding: 0 2px; height: 22px; font-size: 12px; white-space: nowrap; }
 .select.file-copy-select select {
   height: 24px; min-width: 0; max-width: 260px; padding: 0 24px 0 8px; border-radius: 6px; font-size: 12px; line-height: 18px;
@@ -2466,12 +2467,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container (max-width: 560px) {
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
-  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> .details-usage)) { display: none; }
+  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
 }
 @container (max-width: 440px) {
   .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
-  .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> .details-usage)) { display: none; }
+  .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
 }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; }
@@ -2877,11 +2878,11 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
   .harness-card-foot { padding: 6px 0 8px; }
 }
 @media (max-height: 600px) {
-  .details:not(.details-bare) { gap: 6px; padding-top: 8px; }
-  .details:not(.details-bare) .details-tools-head { margin-bottom: -4px; }
-  .details:not(.details-bare) .details-tool { padding-block: 5px; }
-  .details-file-only .file-open-head, .details-file-only .file-open-foot { padding-block: 4px; }
-  .details-file-only .file-open-box .content { padding-block: 6px; line-height: 16px; }
+  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) { gap: 6px; padding-top: 8px; }
+  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tools-head { margin-bottom: -4px; }
+  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tool { padding-block: 5px; }
+  .details-row-file .file-open-head, .details-row-file .file-open-foot { padding-block: 4px; }
+  .details-row-file .file-open-box .content { padding-block: 6px; line-height: 16px; }
   .harness-page:has(.harness-tab-body.ov-page) > .harness-bar { min-height: 38px; }
   .harness-page:has(.harness-tab-body.ov-page) > .harness-bar .harness-tab { padding-block: 5px; }
   .harness-page:has(.harness-tab-body.ov-page) .section-jump { padding-block: 3px; }
@@ -2890,7 +2891,6 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* "Not in <harness>" and Off: quieter headings than On and Not synced. */
 .ov-section-away .ov-section-label { flex-wrap: wrap; row-gap: 2px; }
 .ov-section-away .ov-section-label > strong { font-weight: 500; color: var(--ink-soft); }
-.ov-section-reader-note { color: var(--ink-faint); }
 /* About: every fact row is as tall as one with a copy button, so the two groups' rows line up. */
 .harness-about .facts > dt, .harness-about .facts > dd { min-height: 24px; display: flex; align-items: center; }
 .harness-tab-none:not(.selected) { color: var(--ink-faint); }
