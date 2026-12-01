@@ -1510,4 +1510,94 @@ test('Copilot CLI MCP clear & Undo handle History write failure after settings.j
   finally { fs.open = origOpen3; syncBuiltinESMExports(); }
   assert.match(rollbackBlocked.stopped ?? '', /History couldn’t be recorded.*putting settings\.json back failed.*remains/i);
   assert.equal(await readFile(settingsPath, 'utf8'), competing, 'competing edit never clobbered by rollback');
+
+  // Case D (Rollback blocked after competing edit already restored original membership): truthfully reports original rule is already restored on disk.
+  await writeFile(settingsPath, initialText);
+  const restoredExternally = '{"theme":"external-restored","disabledMcpServers":["Docs-API"]}\n';
+  const origOpen4 = fs.open;
+  fs.open = (async (path: unknown, ...rest: unknown[]) => {
+    if (String(path).startsWith(historyTmpPrefix)) {
+      await fs.writeFile(settingsPath, restoredExternally);
+      throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+    }
+    return (origOpen4 as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fs.open; syncBuiltinESMExports();
+  let rollbackAlreadyRestored;
+  try { rollbackAlreadyRestored = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API'); }
+  finally { fs.open = origOpen4; syncBuiltinESMExports(); }
+  assert.match(rollbackAlreadyRestored.stopped ?? '', /already has the original rule for “Docs-API” restored on disk/i);
+  assert.doesNotMatch(rollbackAlreadyRestored.stopped ?? '', /remains in/i);
+  assert.equal(await readFile(settingsPath, 'utf8'), restoredExternally, 'externally restored edit preserved intact');
+
+  // Case E (Rollback blocked after competing edit made settings.json unreadable/invalid): truthfully reports current contents could not be verified.
+  await writeFile(settingsPath, initialText);
+  const brokenExternally = '{ broken';
+  const origOpen5 = fs.open;
+  fs.open = (async (path: unknown, ...rest: unknown[]) => {
+    if (String(path).startsWith(historyTmpPrefix)) {
+      await fs.writeFile(settingsPath, brokenExternally);
+      throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+    }
+    return (origOpen5 as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fs.open; syncBuiltinESMExports();
+  let rollbackUnverified;
+  try { rollbackUnverified = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API'); }
+  finally { fs.open = origOpen5; syncBuiltinESMExports(); }
+  assert.match(rollbackUnverified.stopped ?? '', /current contents could not be verified/i);
+  assert.equal(await readFile(settingsPath, 'utf8'), brokenExternally, 'competing broken bytes preserved intact');
+}));
+
+test('Copilot CLI MCP clear refuses when verified settings.json target is swapped for a symlink right before writeFileChecked', { skip: process.platform === 'win32' }, async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'ck-copilot-swap-symlink-')));
+  try {
+    const homeA = join(base, 'homeA'), homeB = join(base, 'homeB'), realHome = join(base, 'real');
+    for (const dir of [join(homeA, '.copilot'), join(homeB, '.copilot'), join(realHome, '.copilot')]) await mkdir(dir, { recursive: true });
+    const ctxA: ShareContext = { home: homeA, mode: 'custom', read: async () => [], build: 'test', settingsPath: join(base, 'settings.json'), realHome, settleMs: 0 };
+    const settingsA = join(homeA, '.copilot/settings.json'), settingsB = join(homeB, '.copilot/settings.json');
+    const identical = '{"theme":"same","disabledMcpServers":["Docs-API"]}\n';
+    await writeFile(join(homeA, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }));
+    await writeFile(settingsA, identical);
+    await writeFile(settingsB, identical);
+
+    const origLstat = fs.lstat; let swapped = false;
+    fs.lstat = (async (path: unknown, ...rest: unknown[]) => {
+      if (String(path) === settingsA && !swapped) {
+        swapped = true;
+        await rm(settingsA);
+        await symlink(settingsB, settingsA);
+      }
+      return (origLstat as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+    }) as typeof fs.lstat; syncBuiltinESMExports();
+    let res;
+    try { res = await clearServerSwitch(ctxA, all, 'docs-api', 'copilot-cli', false, 'Docs-API'); }
+    finally { fs.lstat = origLstat; syncBuiltinESMExports(); }
+    assert.equal(swapped, true);
+    assert.match(res.stopped ?? '', /changed while updating/i);
+    assert.equal(await readFile(settingsB, 'utf8'), identical, 'redirected symlink target in sibling home untouched');
+    assert.deepEqual(await readHistory(ctxA), [], 'zero History written on redirected symlink refusal');
+  } finally { await rm(base, { recursive: true, force: true }); }
+});
+
+test('Copilot CLI MCP clear rejects competing malformed UTF-8 byte 0xff against a valid U+FFFD original via byte-exact Buffer comparison', () => inBox(async box => {
+  const settingsPath = mcpSwitchPath(box.context, 'copilot-cli');
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }));
+  const validReplacement = Buffer.from('{"note":"\uFFFD","disabledMcpServers":["Docs-API"]}\n', 'utf8');
+  const competingBadByte = Buffer.concat([Buffer.from('{"note":"'), Buffer.from([0xff]), Buffer.from('","disabledMcpServers":["Docs-API"]}\n')]);
+  await writeFile(settingsPath, validReplacement);
+
+  const origRead = fs.readFile; let injected = false;
+  fs.readFile = (async (path: unknown, ...rest: unknown[]) => {
+    if (String(path) === box.context.settingsPath && !injected) {
+      injected = true;
+      await fs.writeFile(settingsPath, competingBadByte);
+    }
+    return (origRead as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fs.readFile; syncBuiltinESMExports();
+  let res;
+  try { res = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API'); }
+  finally { fs.readFile = origRead; syncBuiltinESMExports(); }
+  assert.equal(injected, true);
+  assert.match(res.stopped ?? '', /changed while updating/i);
+  assert.equal(Buffer.compare(await readFile(settingsPath), competingBadByte), 0, 'competing 0xff bytes preserved intact');
+  assert.deepEqual(await readHistory(box.context), [], 'zero History written on byte mismatch');
 }));

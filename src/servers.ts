@@ -27,7 +27,7 @@
 // formats, mcp.ts; where things are kept and the migration from the earlier record, serverstore.ts and servermigrate.ts; the
 // row and its words, libraryrow.ts with librarypages.ts; History's sentences and actions, historyactions.ts.
 import { randomUUID } from 'node:crypto';
-import { readFile, realpath } from 'node:fs/promises';
+import { lstat, readFile, realpath } from 'node:fs/promises';
 import { sep } from 'node:path';
 import { appendHistory, readHistory, replaceHistory } from './history.ts';
 import { isClearedSwitch, libraryAction, libraryKey } from './historyactions.ts';
@@ -254,13 +254,14 @@ async function copilotSettingsTarget(context: ShareContext, path: string): Promi
 }
 
 /** Reads raw bytes strictly as UTF-8 and validates Copilot CLI's settings.json (missing, invalid UTF-8, blank, invalid, or wrong-shaped files refuse). */
-async function readCopilotSettings(path: string): Promise<{ text: string; disabled: string[] } | { stopped: string }> {
+async function readCopilotSettings(path: string): Promise<{ bytes: Buffer; text: string; disabled: string[] } | { stopped: string }> {
   const raw = await readFile(path).catch(error => error as NodeJS.ErrnoException);
   if (!(raw instanceof Uint8Array)) return { stopped: errorCode(raw) === 'ENOENT' ? 'Copilot CLI’s settings.json is missing, so nothing was changed.' : `Copilot CLI’s settings.json couldn’t be read: ${plainError(raw)}` };
+  const bytes = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
   let text: string;
-  try { text = utf8Strict.decode(raw); } catch { return { stopped: 'Copilot CLI’s settings.json isn’t valid UTF-8, so it was left as it is.' }; }
+  try { text = utf8Strict.decode(bytes); } catch { return { stopped: 'Copilot CLI’s settings.json isn’t valid UTF-8, so it was left as it is.' }; }
   const disabled = copilotRuleList(text);
-  return disabled ? { text, disabled } : { stopped: 'Copilot CLI’s settings.json isn’t a valid settings object with a disabledMcpServers list, so it was left as it is.' };
+  return disabled ? { bytes, text, disabled } : { stopped: 'Copilot CLI’s settings.json isn’t a valid settings object with a disabledMcpServers list, so it was left as it is.' };
 }
 
 /** Finds the sole standalone Copilot CLI server entry matching `norm` (and optional exact `expectedName`). */
@@ -300,7 +301,7 @@ async function editCopilotServerSwitch(
   if ('stopped' in liveEntry) return stopPass(liveEntry.stopped);
   if ('stopped' in liveTarget) return stopPass(liveTarget.stopped);
   if (liveTarget.target !== resolved.target) return stopPass('Could not update Copilot CLI’s settings.json: it changed while updating it, so it was left as it is. Try again.');
-  try { await writeFileChecked(resolved.target, next, before.text); } catch (error) { return stopPass(`Could not update Copilot CLI’s settings.json: ${errorCode(error) === 'CK_CHANGED' ? 'it changed while updating it, so it was left as it is. Try again.' : plainError(error)}`); }
+  try { await writeFileChecked(resolved.target, next, before.bytes, false, true); } catch (error) { return stopPass(`Could not update Copilot CLI’s settings.json: ${errorCode(error) === 'CK_CHANGED' ? 'it changed while updating it, so it was left as it is. Try again.' : plainError(error)}`); }
   const after = await readCopilotSettings(resolved.target);
   if ('stopped' in after || after.disabled.includes(exactName) !== disabled) return stopPass('Copilot CLI’s settings.json did not take the change.');
   context.kept?.delete('mcp');
@@ -319,11 +320,19 @@ async function editCopilotServerSwitch(
     else await appendHistory(context, [event]);
   } catch (error) {
     try {
-      await writeFileChecked(resolved.target, before.text, next);
+      await writeFileChecked(resolved.target, before.text, Buffer.from(next, 'utf8'), false, true);
       const back = await readCopilotSettings(resolved.target);
-      if ('stopped' in back || back.text !== before.text) throw new Error('the restored file did not match what was there before.');
+      if ('stopped' in back || !back.bytes.equals(before.bytes)) throw new Error('the restored file did not match what was there before.');
       return stopPass(`History couldn’t be updated (${plainError(error)}), so Copilot CLI’s settings.json was put back as it was.`);
     } catch (rollbackError) {
+      const regular = await lstat(resolved.target).then(info => !info.isSymbolicLink(), () => false);
+      const observed = regular ? await readCopilotSettings(resolved.target) : undefined;
+      if (!observed || 'stopped' in observed) {
+        return stopPass(`History couldn’t be recorded (${plainError(error)}) and putting Copilot CLI’s settings.json back failed (${plainError(rollbackError)}); its current contents could not be verified.`);
+      }
+      if (observed.disabled.includes(exactName) !== disabled) {
+        return stopPass(`History couldn’t be recorded (${plainError(error)}) and putting Copilot CLI’s settings.json back failed (${plainError(rollbackError)}), but Copilot CLI’s settings.json already has the original rule for “${exactName}” restored on disk.`);
+      }
       return stopPass(`Copilot CLI’s settings.json was updated, but History couldn’t be recorded (${plainError(error)}) and putting settings.json back failed (${plainError(rollbackError)}). The rule change remains in Copilot CLI’s settings.json without a History entry.`);
     }
   }

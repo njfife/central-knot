@@ -400,9 +400,14 @@ const occupiedError = () => Object.assign(new Error('Something that is not reada
  * it gives up: a save made without that lock between the check and the rename is written over, not refused (mcp.ts's header says
  * both ways that gap can go, and what the person would see).
  */
-export async function writeFileChecked(path: string, text: string, expected: string | undefined, inPlace = false) {
-  // A settings file that is a link (dotfiles) is written where it points, so the link and its target stay as they are.
-  try { if ((await lstat(path)).isSymbolicLink()) path = await realpath(path); } catch { /* new file */ }
+export async function writeFileChecked(path: string, text: string, expected: string | Buffer | undefined, inPlace = false, noFollow = false) {
+  // A settings file that is a link (dotfiles) is written where it points, unless the caller already resolved and verified its target (`noFollow`).
+  try {
+    if ((await lstat(path)).isSymbolicLink()) {
+      if (noFollow) throw changedWhileSyncing();
+      path = await realpath(path);
+    }
+  } catch (error) { if (errorCode(error) === 'CK_CHANGED') throw error; /* new file */ }
   await mkdir(dirname(path), { recursive: true });
   let mode = 0o600;
   try { mode = (await stat(path)).mode & 0o777; } catch { /* new file */ }
@@ -413,12 +418,14 @@ export async function writeFileChecked(path: string, text: string, expected: str
   // On Windows a step waits while another program holds the file (retryWhileHeld), and stops where a save lands meanwhile: the
   // file renamed over must still hold `expected`, and the moved-aside original what was read. On Windows that original is
   // compared again before it is removed, at the first try too, since a wait here may have come between.
-  const replace = () => retryWhileHeld(() => rename(temporary, path), () => stillHolds(path, expected));
-  const parkedHolds = () => stillHolds(parked, expected);
+  const replace = () => retryWhileHeld(() => rename(temporary, path), () => stillHolds(path, expected, noFollow));
+  const parkedHolds = () => stillHolds(parked, expected, noFollow);
   if (inPlace) {
     try {
-      const now = await readFile(path, 'utf8').catch(error => { if (errorCode(error) === 'ENOENT') return undefined; throw error; });
-      if (now !== expected) throw expected === undefined ? occupiedError() : changedWhileSyncing();
+      if (noFollow && (await lstat(path).then(info => info.isSymbolicLink(), () => false))) throw changedWhileSyncing();
+      const now = await (Buffer.isBuffer(expected) ? readFile(path) : readFile(path, 'utf8')).catch(error => { if (errorCode(error) === 'ENOENT') return undefined; throw error; });
+      const ok = Buffer.isBuffer(expected) ? Buffer.isBuffer(now) && now.equals(expected) : now === expected;
+      if (!ok) throw expected === undefined ? occupiedError() : changedWhileSyncing();
       return await replace();
     } finally { await retryWhileHeld(() => unlink(temporary)).catch(() => undefined); }
   }
@@ -430,9 +437,7 @@ export async function writeFileChecked(path: string, text: string, expected: str
         if (errorCode(error) === 'ENOENT') throw changedWhileSyncing();
         throw error;
       }
-      let held: string | undefined;
-      try { held = await readFile(parked, 'utf8'); } catch { /* checked below */ }
-      if (held !== expected) { await putBack(parked, path); throw changedWhileSyncing(); }
+      if (!(await matchesExpected(parked, expected, noFollow))) { await putBack(parked, path); throw changedWhileSyncing(); }
     }
     try {
       await retryWhileHeld(() => link(temporary, path), parkedHolds);
@@ -446,7 +451,7 @@ export async function writeFileChecked(path: string, text: string, expected: str
       if (expected !== undefined) await putBack(parked, path);
       if (errorCode(error) === 'EPERM' || errorCode(error) === 'ENOTSUP' || errorCode(error) === 'EXDEV') {
         if (expected === undefined) { try { await lstat(path); throw occupiedError(); } catch (missing) { if (errorCode(missing) !== 'ENOENT') throw missing; } }
-        else if ((await readFile(path, 'utf8').catch(() => undefined)) !== expected) throw changedWhileSyncing();
+        else if (!(await matchesExpected(path, expected, noFollow))) throw changedWhileSyncing();
         await replace();
         replaced = true;
         return;
@@ -466,12 +471,17 @@ export async function writeFileChecked(path: string, text: string, expected: str
   }
 }
 
+async function matchesExpected(path: string, expected: string | Buffer | undefined, noFollow = false): Promise<boolean> {
+  if (expected === undefined) return lstat(path).then(() => false, error => errorCode(error) === 'ENOENT');
+  try {
+    if (noFollow && (await lstat(path)).isSymbolicLink()) return false;
+    return Buffer.isBuffer(expected) ? (await readFile(path)).equals(expected) : (await readFile(path, 'utf8')) === expected;
+  } catch { return false; }
+}
+
 /** Before a further try of a write Windows refused: `path` still holds `expected` (undefined: nothing there), else it changed just now. */
-async function stillHolds(path: string, expected: string | undefined) {
-  const now = expected === undefined
-    ? lstat(path).then(() => null, error => (errorCode(error) === 'ENOENT' ? undefined : null))
-    : readFile(path, 'utf8').catch(() => null);
-  if (await now !== expected) throw changedWhileSyncing();
+async function stillHolds(path: string, expected: string | Buffer | undefined, noFollow = false) {
+  if (!(await matchesExpected(path, expected, noFollow))) throw changedWhileSyncing();
 }
 
 /**
