@@ -436,10 +436,6 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
 const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
 const EVERY_TOOL_CARD = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. ${TOOL_BOX_HELP}`;
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
-/** Per-tool compact track widths at 9.5px/500 (251px total for 6 tools, paired with compact 20px trailing chevron to keep >=300px name floor at 860×528 with clear label gaps). */
-const COMPACT_TRACKS: Record<HarnessId, string> = {
-  'claude-cli': '38px', 'copilot-cli': '38px', 'codex-cli': '35px', 'pi-cli': '27px', 'opencode-cli': '56px', 'antigravity-cli': '57px',
-};
 
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
   const shown = shownPlugins(entry);
@@ -457,10 +453,11 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     ...pluginColumns.filter(tool => noCli.length < 2 || !noCli.includes(tool)).map(tool => blocked(view, entry, tool) ?? '')])].filter(Boolean);
   const someCan = view.canWrite && (pluginColumns.some(tool => !blocked(view, entry, tool)) || view.tools.length > pluginColumns.length);
   // Every tool (?) heads the switch and name columns when a switch can act; while selecting, the sticky header carries Select all (#plugins-tick-all).
-  const firstItems = pluginColumns.length && view.tools.length > pluginColumns.length ? view.tools.find(tool => !takesPlugins(tool)) : undefined;
+  const nativeCount = pluginColumns.length, itemCount = view.tools.length - nativeCount;
+  const firstItems = nativeCount && itemCount ? view.tools.find(tool => !takesPlugins(tool)) : undefined;
   const colsText = columnsInfo(view.tools);
   const allState = sel ? headingState(eligible, sel) : 'false';
-  const head = h('div.ov-row.ov-head', { role: 'row' },
+  const toolRow = h(`div.ov-row${firstItems ? '.plugin-head-row' : '.ov-head'}`, { role: 'row' },
     sel
       ? [
         h('div.ov-managed.plugin-row-switch', { role: 'columnheader', 'aria-label': 'Select all' },
@@ -486,6 +483,21 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
         brandMark(tool, 16), h('span.plugin-tool-short', { 'aria-hidden': 'true' }, shortNames[tool]));
     }),
     h('div.ov-cell.plugin-row-go', { role: 'columnheader' }));
+  // When both native and item-only tools exist, wrap group labels and tool headers in one height-auto .ov-head for unified sticky/scroll measurement.
+  const groupCell = (label: string, start: number, span: number, extra = '') => {
+    const cell = h(`div.plugin-head-group${extra}`, { role: 'columnheader', 'aria-colspan': String(span) }, label);
+    cell.style.setProperty('grid-column', `${start} / span ${span}`);
+    return cell;
+  };
+  const head = firstItems
+    ? h('div.ov-head.plugin-head-wrap', { role: 'rowgroup' },
+      h('div.ov-row.plugin-head-row.plugin-head-groups', { role: 'row' },
+        h('div.plugin-head-group-spacer', { role: 'columnheader', 'aria-hidden': 'true' }),
+        groupCell('Whole plugin', 3, nativeCount),
+        groupCell('Plugin items', 3 + nativeCount, itemCount, '.plugin-col-items-start'),
+        h('div.ov-cell.plugin-row-go', { role: 'columnheader', 'aria-hidden': 'true' })),
+      toolRow)
+    : toolRow;
   // With more than one plugin behind, one button runs every update in this marketplace at once, those the filter hides too.
   const behind = view.canWrite ? entry.plugins.filter(plugin => updateOps(view, entry, plugin).length) : [];
   const updateAll = behind.length > 1 ? h('p.market-hint', {}, icon('refresh-cw', 13, 'tone-warning'), h('span', {}, `${behind.length} plugins have an update. `,
@@ -494,7 +506,6 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const table = shown.length
     ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, sel ? { sel, eligible, state: states!.get(plugin.name)! } : undefined, firstItems))), view.tools.length)
     : null;
-  table?.style.setProperty('--compact-tool-tracks', view.tools.map(tool => COMPACT_TRACKS[tool]).join(' '));
   return [
     sel ? selectBar(entry, shown, states!, sel) : null,
     reasons.length && someCan ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, `${reasons.join(' ')} `,
@@ -666,7 +677,7 @@ function undoButton(alwaysName = false): HTMLElement | null {
   const single = last?.turn ?? (last?.turns?.length === 1 ? last.turns[0] : undefined);
   const plugin = single ? pluginLabel(single.source, single.plugin, [...lastLines(), ...last!.done]) : undefined;
   undo.title = acting() ?? (isLibraryPrepTurn(last)
-    ? `Reverses the Library preparation for ${plugin ?? 'this plugin'}; tool files stay untouched.`
+    ? `Restores the previous Library state for ${plugin ?? 'this plugin'}. Tool files stay untouched.`
     : single?.only ? `Puts ${single.only.name} back as it was in ${names[single.only.tool]}.` : undoTitle(back, { plugin, updated }));
   return undo;
 }
@@ -758,7 +769,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
     const sentence = elsewhere
       ? changed.length ? [last.undo ? 'Undone: ' : 'Last change: ', ...changed.flatMap((part, at) => [at ? ', ' : '', link(part, at)]), '.'] : []
       : parts.map((part, at) => (typeof part === 'string' ? part : link(part, at)));
-    const prepNote = !elsewhere && isLibraryPrepTurn(last, true) && lines.every(line => line.source === last.turn!.source && line.plugin === last.turn!.plugin) ? 'Prepared in the Library. ' : '';
+    const prepNote = !elsewhere && isLibraryPrepTurn(last, true) && lines.every(line => line.source === last.turn!.source && line.plugin === last.turn!.plugin) ? 'Saved its items in the Library. ' : '';
     const lead = failed.length ? `${failureLead(last, lines, short)} ${prepNote}` : '';
     const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${whole && last.profileLine ? ` ${last.profileLine}` : ''}`;
     return { warned: failed.length > 0, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, failed.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),

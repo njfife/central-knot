@@ -83,7 +83,7 @@ export function hookCantRunReason(target: HarnessId | { inAnyTool: boolean; inst
   if (target.fingerprints.some(fp => !covered.has(fp))) {
     return target.fingerprints.every(fp => !covered.has(fp)) ? fallback() : undefined;
   }
-  if (withText.every(item => item.off)) return `Off in ${andList(withText.map(item => toolNames[item.tool]))}, so these can’t be run here.`;
+  if (withText.every(item => item.off)) return `Off in ${andList(withText.map(item => toolNames[item.tool]))}, so these can’t be collected here.`;
   return withText.length === 1 && !withText[0]!.off && !hasCli(withText[0]!.tool, home) ? noCli(withText[0]!.tool) : undefined;
 }
 

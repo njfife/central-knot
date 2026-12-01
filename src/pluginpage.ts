@@ -12,7 +12,7 @@
 // libraryrow.ts toolSwitch), while an unlinked/Off pre-install switch runs single-item placement (pluginstate.ts turnPlugin(..., only)).
 // Fold state lives here while that plugin's page is drawn (shownFolds, drawnPlugin; cleared by afterPluginPageDrawn).
 import { acting, applyClick, focusWhenDone, rerender, setHome, state as app, whyKindReadOnly, type Click } from './app.ts';
-import { afterLayout, button, h, icon, infoMark, toggle as switchToggle, withToolCount } from './dom.ts';
+import { afterLayout, button, h, icon, infoMark, scrollIntoBox, toggle as switchToggle, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { itemFile, keptFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import { libraryEntry, librarySentence } from './historyactions.ts';
@@ -35,7 +35,7 @@ import { nameOfFile } from './values.ts';
 import { canRun, hookCantRunReason, hookRow, hookSourceControls } from './hooksourceview.ts';
 import { hookFingerprint, hookLine, hookRunWarn, hookStripHelp, textHookRows, type TextHookRow } from './sessionhooks.ts';
 import { plural } from './model.ts';
-import { andList, coworkWords, sentence, toolNames as names } from './words.ts';
+import { andList, coworkWords, sentence, toolNames as names, toolShortNames as shortNames } from './words.ts';
 import { endsOnHover, flipInHarness, openKind, rowByKey } from './matrix.ts';
 
 /** Tools that can take the plugin itself here (or have it): what "In each tool" describes. A tool that can't is left out. */
@@ -213,8 +213,35 @@ function nativeWholeBlock(view: PluginsView, entry: MarketplaceView, plugin: str
   const st = stateOf(entry, plugin, tool), owed = entry.switches?.[plugin]?.tools[tool];
   if (st.state === 'not-known' || st.state === 'held') return st.reason;
   if (view.switchProblem) return view.switchProblem;
-  if (!owed || owed.has === 'unknown') return recordUnread(tool);
+  if (!owed || owed.has === 'unknown' || app.home?.pluginRecordsUnread?.includes(tool)) return recordUnread(tool);
   return owed.has === 'whole' ? `${names[tool]} already has ${plugin} installed.` : undefined;
+}
+
+/** Static cell for a native tool's whole-plugin state on Skills, Agents and MCP rows: preserves held/not-known/unread first, never claims With plugin or Not installed without a known per-tool read. */
+function wholeStaticCell(ctx: PageCtx, kind: ItemKind, part: FilePart, tool: HarnessId): HTMLElement {
+  const { entry, plugin } = ctx, where = names[tool];
+  const cell = (kindCell: string, word: string, why: string) =>
+    h('span.skill-switch.item-cell-why', { title: why, 'aria-label': why, 'data-cell': kindCell, 'data-tool': tool, 'data-tool-label': where }, word);
+  const raw = entry.states[plugin.name]?.[tool], st = stateOf(entry, plugin.name, tool), owed = entry.switches?.[plugin.name]?.tools[tool];
+  if (st.state === 'held') return cell('held', '–', st.reason);
+  if (st.state === 'not-known') return cell('not-known', '–', st.reason);
+  const unread = !owed || owed.has === 'unknown' || !!app.home?.pluginRecordsUnread?.includes(tool);
+  if (st.state === 'installed') {
+    if (st.off) {
+      return cell('plugin-off', 'Plugin off', kind === 'mcp'
+        ? `${where}: ${plugin.name} is installed and off in Whole plugin.`
+        : `${where}: ${part.name} comes with the plugin, currently off in Whole plugin.`);
+    }
+    if (unread || st.ownSettings === 'unknown') return cell('not-known', '–', recordUnread(tool));
+    return cell('with-plugin', 'With plugin', kind === 'mcp'
+      ? `${where}: ${plugin.name} is installed in Whole plugin.`
+      : kind === 'skill' ? `${where}: ${part.name} comes with the installed plugin; turn it on or off in Whole plugin.`
+        : `${where}: ${part.name} loads with the installed plugin.`);
+  }
+  if (raw?.state === 'not-installed' && !unread) {
+    return cell('not-installed', 'Not installed', `${where}: ${plugin.name} isn’t installed in Whole plugin.`);
+  }
+  return cell('not-known', '–', recordUnread(tool));
 }
 
 /** Confirmed fresh Plugins view and marketplace entry for `drawnHome` (the home that drew the control) and the open home; undefined on failed, null, superseded, or cross-home reads. */
@@ -569,6 +596,7 @@ function unifiedItemCell(ctx: PageCtx, kind: ItemKind, match: MatchedPart, tool:
   if (line && ['deleted', 'going', 'not-brought', 'alike'].includes(line.state)) {
     return quiet('none', '–', itemLineState(line, undefined, [tool]) || `${where} can’t take ${part.name}.`);
   }
+  if (takesPlugins(tool) && (!isOffered || !canOffer || !offered)) return wholeStaticCell(ctx, kind, part, tool);
   const box = boxOf(view, entry, plugin.name, tool, markOf(view, entry, plugin, tool, compareTo));
   const offerKey = uniqueOffer ? offered!.key : undefined;
   const kindView = app.home?.[pageKind], facts = offerKey ? kindView?.items.find(each => each.key === offerKey) : undefined, libItem = ownItem(kindView?.library, offerKey);
@@ -607,9 +635,10 @@ function unifiedItemCell(ctx: PageCtx, kind: ItemKind, match: MatchedPart, tool:
       onchange: () => { if (!disabled) turnPlugin(entry, plugin.name, 'let-in', tool, undefined, { kind, key: offerKey!, name: displayName, switchId: id, fallbackId: toggleId }); } }));
 }
 
-/** The tools' marks over a list's columns of switches. */
+/** The tools' marks over a list's columns of switches (full name in wide slots, stacked short name in compact detail slots). */
 const switchHeads = (tools: HarnessId[]) => h('div.skill-switch-cols', { 'aria-hidden': 'true' }, h('span.skill-switches', {}, tools.map(tool =>
-  h('span.skill-switch-head', { title: names[tool] }, h('span.skill-switch-tool', {}, brandMark(tool, 14), names[tool])))));
+  h('span.skill-switch-head', { title: names[tool] },
+    h('span.skill-switch-tool', {}, brandMark(tool, 14), h('span.skill-switch-full', {}, names[tool]), h('span.skill-switch-short', {}, shortNames[tool]))))));
 
 /**
  * One group of named parts, each description held to two lines. Once laid out, a description that was cut gets a "Show
@@ -641,9 +670,8 @@ function skillSwitch(view: PluginsView, entry: MarketplaceView, plugin: PluginVi
 }
 
 /**
- * Unified RowExtras for Individual skills, Individual agents, and MCP servers: Skills and Agents render one column per
- * managed tool in Whole plugin order (live switches where eligible, concise static cells elsewhere), while MCP stays on
- * item-only columns, with Library links/marks and row state notes.
+ * Unified RowExtras for Individual skills, Individual agents, and MCP servers: all three render one column per managed
+ * tool in Whole plugin order (live switches where eligible, truthful static cells elsewhere), with Library links/marks and row state notes.
  */
 function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, MatchedPart>, open: { mark: FileMark; panel: HTMLElement } | undefined): RowExtras | undefined {
   const { view, entry, plugin, marketIndex } = ctx, detail = ctx.detail!;
@@ -660,8 +688,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
     : false));
   const showItemCols = kindItemTools.length > 0 && (hasLinked || canOffer);
   const itemCols = showItemCols ? kindItemTools : [];
-  const allToolsGrid = kind === 'skill' || kind === 'agent';
-  const cols: HarnessId[] = allToolsGrid ? view.tools : itemCols;
+  const cols: HarnessId[] = view.tools;
   const title = kind === 'skill' ? 'Individual skills' : kind === 'agent' ? 'Individual agents' : undefined;
   const why = (tool: HarnessId, skill: string) => cantSwitchSkill(view, entry, plugin.name, tool, skill);
   const skillNames = parts.map(part => part.name);
@@ -711,24 +738,21 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       if (!holds(tool, kind)) return staticCell(tool, 'not-supported', 'Not supported', `${names[tool]} doesn’t support ${partWords[kind][1]}.`);
       return unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail);
     }
-    const inst = installed(entry, plugin.name, tool), off = inst && copyOff(entry, plugin.name, tool);
+    const st = stateOf(entry, plugin.name, tool);
+    if (st.state === 'held' || st.state === 'not-known' || kind === 'mcp') return wholeStaticCell(ctx, kind, part, tool);
+    const inst = st.state === 'installed';
     if (kind === 'skill') {
       if (!inst) return unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail);
       if (!NO_SKILL_SWITCH[tool]) return skillSwitch(view, entry, plugin, tool, part.name, marketIndex);
-      return staticCell(tool, 'with-plugin', 'With plugin', off
-        ? `${names[tool]}: ${part.name} comes with the plugin, currently off in Whole plugin.`
-        : `${names[tool]}: ${part.name} comes with the installed plugin; turn it on or off in Whole plugin.`);
+      return wholeStaticCell(ctx, kind, part, tool);
     }
     if (tool === 'codex-cli') {
       if (!inst) return unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail);
-      return staticCell(tool, 'ignored', 'Ignored', off
+      return staticCell(tool, 'ignored', 'Ignored', st.off
         ? 'Codex: plugin agents are ignored while the plugin is installed (currently off in Whole plugin).'
         : 'Codex: plugin agents are ignored while the plugin is installed.');
     }
-    return staticCell(tool, 'with-plugin', 'With plugin', off
-      ? `${names[tool]}: ${part.name} comes with the plugin, currently off in Whole plugin.`
-      : inst ? `${names[tool]}: ${part.name} loads with the installed plugin.`
-        : `${names[tool]}: ${part.name} loads when the plugin is installed in Whole plugin.`);
+    return wholeStaticCell(ctx, kind, part, tool);
   };
   return {
     title,
@@ -780,14 +804,14 @@ const marketRef = (marketName: string, plugin: string, hook: DeclaredHook, comma
  * then how it starts: sessionhooks.ts hookLine, blank for one that starts nothing here), so the count in the heading is the
  * rows under it. Draws Other hooks, and the text-adding group when no installed copy can run here.
  */
-function hookGroup(owner: string, groupId: string, marketName: string, plugin: string, title: string, hooks: DeclaredHook[], about?: string, cantRun = false) {
+function hookGroup(owner: string, groupId: string, marketName: string, plugin: string, title: string, hooks: DeclaredHook[], about?: string, cantRun = false, headingId?: string) {
   const rows = hooks.map((hook, row) => {
     const command = hookLine(hook);
     const label = hookEventLabel(hook);
     const plain = label !== hook.event;
     return { name: plain ? sentence(label) : label, title: hook.event, plain, text: command, mono: true, key: `${hook.event}\u0000${row}`, sourceId: `${groupId}-${row}`, source: marketRef(marketName, plugin, hook, command) };
   });
-  return rows.length ? h('div.plugin-group', {}, h('h4', {}, `${title} (${rows.length})`), about ? h(`p.plugin-group-note${cantRun ? '.session-cant-run' : ''}`, {}, about) : null, partList(owner, rows)) : null;
+  return rows.length ? h('div.plugin-group', {}, h('h4', headingId ? { id: headingId, tabindex: '-1' } : {}, `${title} (${rows.length})`), about ? h(`p.plugin-group-note${cantRun ? '.session-cant-run' : ''}`, {}, about) : null, partList(owner, rows)) : null;
 }
 
 /** Version note when the selected installed copy's version differs from the marketplace's or another eligible tool's. */
@@ -797,8 +821,8 @@ function hookCopyNote(selected: InstalledPlugin, eligible: InstalledPlugin[], of
   return parts.length ? `Runs ${names[selected.tool]}’s installed copy${selected.version ? ` (${selected.version})` : ''}. ${parts.join(' ')}` : undefined;
 }
 
-/** Hooks that can add text: runnable installed-copy rows (with any marketplace-only text hooks below), else marketplace View-source rows. */
-function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: PluginView, detail: PluginDetail, owner: string, compareTo: string | undefined) {
+/** Hooks that can add text: runnable installed-copy rows (with any marketplace-only text hooks below), else marketplace View-source rows; returns its element and exact rendered row count. */
+function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: PluginView, detail: PluginDetail, owner: string, compareTo: string | undefined): { el: HTMLElement | null; count: number } {
   const installs = view.tools.flatMap(tool => {
     const st = stateOf(entry, plugin.name, tool);
     const item = st.state === 'installed' ? app.home?.pluginItems?.find(each => each.tool === tool && each.plugin === plugin.name && each.marketName === (st.directory ? DIRECTORY : entry.name)) : undefined;
@@ -821,8 +845,11 @@ function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: Plu
   const absentTools = (['claude-cli', 'codex-cli'] as const).filter(readAbsent);
   const copilotAddsText = marketText.some(hook => addsText('copilot-cli', hook));
   const cantRun = unknown ? undefined : hookCantRunReason({ inAnyTool, installs, fingerprints: marketText.map(hookFingerprint), absentTools, copilotAddsText, noRunnableFallback: true });
-  if (!eligible.length) return hookGroup(`${owner}\u0000session`, 'hook-source-session', entry.name, plugin.name, 'Hooks that can add text',
-    marketText, cantRun ?? sessionHooksAbout(componentsOf(entry, plugin) ?? componentsFrom(detail), nativeTools(view, entry, plugin.name), marketText), !!cantRun);
+  if (!eligible.length) {
+    const el = hookGroup(`${owner}\u0000session`, 'hook-source-session', entry.name, plugin.name, 'Hooks that can add text',
+      marketText, cantRun ?? sessionHooksAbout(componentsOf(entry, plugin) ?? componentsFrom(detail), nativeTools(view, entry, plugin.name), marketText), !!cantRun, 'plugin-sec-hooks');
+    return { el, count: el ? marketText.length : 0 };
+  }
   const selected = eligible.find(each => each.install.tool === market.nav.hookTool) ?? eligible[0]!;
   const tool = selected.install.tool;
   const picker = eligible.length > 1 ? h('span.select.select-bar.plugin-hook-as', {},
@@ -837,57 +864,105 @@ function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: Plu
     const command = hookLine(hook);
     return { when: hookEventLabel(hook, addsText(tool, hook) ? tool : undefined), command, tag, source: marketRef(entry.name, plugin.name, hook, command) };
   });
-  return h('section.plugin-group.session-strip', { id: 'plugin-session-hooks', 'aria-label': 'Hooks that can add text' },
-    h('div.session-title-row', {}, h('h4.session-title', {}, `Hooks that can add text (${selected.rows.length + marketRows.length})`),
-      infoMark('plugin-hooks-info', 'Hooks that can add text', hookStripHelp(tool, true)), picker),
-    copy ? h('p.plugin-group-note', {}, versionNote(copy)) : null,
-    h('p.session-run-warn', {}, hookRunWarn(tool)),
-    h('ul.session-hooks.plugin-session-hooks', {},
-      selected.rows.map((hook, row) => hookRow(hook, `hook-source-plugin-${tool}-${row}`)),
-      marketRows.map((hook, row) => hookRow(hook, `hook-source-session-${row}`))));
+  const count = selected.rows.length + marketRows.length;
+  return {
+    count,
+    el: h('section.plugin-group.session-strip', { id: 'plugin-session-hooks', 'aria-label': 'Hooks that can add text' },
+      h('div.session-title-row', {}, h('h4.session-title', { id: 'plugin-sec-hooks', tabindex: '-1' }, `Hooks that can add text (${count})`),
+        infoMark('plugin-hooks-info', 'Hooks that can add text', hookStripHelp(tool, true)), picker),
+      copy ? h('p.plugin-group-note', {}, versionNote(copy)) : null,
+      h('p.session-run-warn', {}, hookRunWarn(tool)),
+      h('ul.session-hooks.plugin-session-hooks', {},
+        selected.rows.map((hook, row) => hookRow(hook, `hook-source-plugin-${tool}-${row}`)),
+        marketRows.map((hook, row) => hookRow(hook, `hook-source-session-${row}`)))),
+  };
 }
 
 // What depends on width, once the page is drawn and whenever the content changes width: which descriptions are cut.
 afterLayout(markClamped);
 
+const JUMP_LABELS: Record<typeof NAMED_FILE_KINDS[number], string> = { skills: 'Skills', commands: 'Commands', agents: 'Agents', instructions: 'Instructions' };
+
+/** Scrolls `#plugins-scroll` to a focusable section heading and focuses it without scrolling the outer window. */
+function jumpToSection(id: string): void {
+  const target = document.getElementById(id);
+  if (!target) return;
+  scrollIntoBox(target, 'start', 12);
+  target.focus({ preventScroll: true });
+}
+
+/** After redraw + scroll restoration: reveals the row trigger through its sticky preview title on open, or restores trigger visibility + focus on × close. */
+function settleFilePreview(id: string, opening: boolean, fromClose?: boolean): void {
+  const btn = document.getElementById(id);
+  if (!btn) return;
+  if (!opening) {
+    if (fromClose) { scrollIntoBox(btn, 'nearest', 12); btn.focus({ preventScroll: true }); }
+    return;
+  }
+  const box = btn.closest<HTMLElement>('.scroll');
+  if (!box || typeof btn.getBoundingClientRect !== 'function') return;
+  const view = box.getBoundingClientRect(), top = btn.getBoundingClientRect().top;
+  const sticky = btn.closest('li')?.querySelector('.plugin-file-sticky');
+  const bottom = (sticky?.getBoundingClientRect() ?? btn.getBoundingClientRect()).bottom;
+  if (top < view.top + 8) box.scrollTop += top - (view.top + 8);
+  else if (bottom > view.bottom - 8) box.scrollTop += Math.min(bottom - (view.bottom - 8), Math.max(0, top - (view.top + 8)));
+}
+
 /**
  * The plugin's parts by name, with what each says it does; skills, commands, agents, instruction files and MCP servers open their files or entries.
- * The hooks that can add text come first (`sessionHookStrip`: runnable installed-copy rows with any marketplace-only text
- * hooks below, or marketplace `hookGroup` with `hookCantRunReason` / `sessionHooksAbout`); `Other hooks` stays `hookGroup`.
- * What is opened is kept per plugin; element ids start with the marketplace's place in the list (`marketIndex`).
+ * Returns both the section element and exact rendered jump targets (derived strictly from rendered headings and counts).
  */
 function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAMED_FILE_KINDS[number]; parts: FilePart[] }[], mcpParts: FilePart[], matched: Record<ItemKind, Map<FilePart, MatchedPart>>, openFile: { mark: FileMark; panel: HTMLElement } | undefined) {
   const { view, entry, marketIndex, plugin, detail, compareTo } = ctx;
   const owner = pluginKey(entry.source, plugin.name);
   const section = (...children: (HTMLElement | null)[]) => h('section.plugin-section', {}, ...children);
-  if (reading) return section(h('p.plugin-muted', {}, plugin.folder ? 'Reading…' : `Reading its files from ${plugin.from?.label ?? 'its repository'}…`));
-  if (!detail) return section(h('p.plugin-muted', {}, whyNotCarried(entry, plugin.name) ? `Its files aren’t in ${entry.bundled!.app}, so what it holds can’t be shown here.`
-    : plugin.folder ? 'Its files couldn’t be read.' : plugin.gone ? 'The marketplace no longer has its files, and no tool’s copy could be read.' : 'Its files live outside this marketplace and couldn’t be read, so what it holds shows once a tool installs it.'));
+  if (reading) return { el: section(h('p.plugin-muted', {}, plugin.folder ? 'Reading…' : `Reading its files from ${plugin.from?.label ?? 'its repository'}…`)), jumps: [] as { id: string; label: string; count: number }[] };
+  if (!detail) {
+    return {
+      el: section(h('p.plugin-muted', {}, whyNotCarried(entry, plugin.name) ? `Its files aren’t in ${entry.bundled!.app}, so what it holds can’t be shown here.`
+        : plugin.folder ? 'Its files couldn’t be read.' : plugin.gone ? 'The marketplace no longer has its files, and no tool’s copy could be read.' : 'Its files live outside this marketplace and couldn’t be read, so what it holds shows once a tool installs it.')),
+      jumps: [] as { id: string; label: string; count: number }[],
+    };
+  }
   const sessionHooks = sessionHookStrip(view, entry, plugin, detail, owner, compareTo);
-  const empty = files.every(({ parts }) => !parts.length) && !sessionHooks && !detail.hooks.length && !detail.mcpServers.length && !detail.lspServers.length && !detail.bin;
+  const otherHooks = detail.hooks.filter(hook => !addsTextSomewhere(hook));
+  const otherEl = hookGroup(`${owner}\u0000hooks`, 'hook-source-other', entry.name, plugin.name, 'Other hooks', otherHooks, undefined, false, 'plugin-sec-other-hooks');
+  const empty = files.every(({ parts }) => !parts.length) && !sessionHooks.el && !detail.hooks.length && !detail.mcpServers.length && !detail.lspServers.length && !detail.bin;
   const idFor = partIds(`pfile-${marketIndex}`);
   const fileState: FileGroupState = {
+    detail: true,
     isOpen: (kind, key) => market.opened.has(`${owner}\u0000${kind}\u0000${key}`),
-    toggle: (kind, key) => {
+    toggle: (kind, key, id, fromClose) => {
       const openKey = `${owner}\u0000${kind}\u0000${key}`;
-      if (!market.opened.has(openKey) && pluginFiles.view.openFile && openedForFileId.get(pluginFiles.view.openFile.id) === openKey) {
+      const opening = !market.opened.has(openKey);
+      if (opening && pluginFiles.view.openFile && openedForFileId.get(pluginFiles.view.openFile.id) === openKey) {
         setFile(pluginFiles, undefined, undefined, false, undefined, false);
       }
       toggleOpened(openKey);
+      if (kind === 'skills' || kind === 'agents') settleFilePreview(id, opening, fromClose);
     },
   };
   const extrasOf = (kind: ItemKind) => groupColumns(ctx, kind, matched[kind], openFile);
-  return section(
-    detail.problem ? h('p.plugin-muted', {}, detail.problem)
-      : !detail.offered ? h('p.plugin-muted', {}, plugin.gone ? 'The marketplace no longer has its files, so its skills, commands, agents and instruction files are read from the tools that still have it.'
-        : 'Its files live outside this marketplace, so its skills, commands, agents and instruction files are read from the tools that installed it.') : null,
-    empty && !detail.problem ? h('p.plugin-muted', {}, 'Nothing Central Knot recognizes: no skills, commands, agents, instruction files, hooks or servers.') : null,
-    ...files.map(({ kind, parts }) => fileGroup(idFor, kind, parts, detail.offered, fileState, kind === 'skills' ? extrasOf('skill') : kind === 'agents' ? extrasOf('agent') : undefined)),
-    sessionHooks,
-    hookGroup(`${owner}\u0000hooks`, 'hook-source-other', entry.name, plugin.name, 'Other hooks', detail.hooks.filter(hook => !addsTextSomewhere(hook))),
-    fileGroup(idFor, 'mcp', mcpParts, detail.offered, fileState, extrasOf('mcp')),
-    detail.lspServers.length ? h('div.plugin-group', {}, h('h4', {}, `Language servers (${detail.lspServers.length})`), partList(`${owner}\u0000lsp`, detail.lspServers.map(name => ({ name, text: '' })))) : null,
-    detail.bin ? h('div.plugin-group', {}, h('h4', {}, 'Programs'), partList(`${owner}\u0000bin`, [{ name: 'bin/', text: 'A folder of programs the plugin puts on the tool’s path.' }])) : null);
+  const jumps: { id: string; label: string; count: number }[] = [
+    ...files.filter(({ parts }) => parts.length > 0).map(({ kind, parts }) => ({ id: `plugin-sec-${kind}`, label: JUMP_LABELS[kind], count: parts.length })),
+    ...(sessionHooks.el ? [{ id: 'plugin-sec-hooks', label: 'Hooks', count: sessionHooks.count }]
+      : otherEl ? [{ id: 'plugin-sec-other-hooks', label: 'Hooks', count: otherHooks.length }] : []),
+    ...(mcpParts.length ? [{ id: 'plugin-sec-mcp', label: 'MCP servers', count: mcpParts.length }] : []),
+  ];
+  return {
+    jumps,
+    el: section(
+      detail.problem ? h('p.plugin-muted', {}, detail.problem)
+        : !detail.offered ? h('p.plugin-muted', {}, plugin.gone ? 'The marketplace no longer has its files, so its skills, commands, agents and instruction files are read from the tools that still have it.'
+          : 'Its files live outside this marketplace, so its skills, commands, agents and instruction files are read from the tools that installed it.') : null,
+      empty && !detail.problem ? h('p.plugin-muted', {}, 'Nothing Central Knot recognizes: no skills, commands, agents, instruction files, hooks or servers.') : null,
+      ...files.map(({ kind, parts }) => fileGroup(idFor, kind, parts, detail.offered, fileState, kind === 'skills' ? extrasOf('skill') : kind === 'agents' ? extrasOf('agent') : undefined)),
+      sessionHooks.el,
+      otherEl,
+      fileGroup(idFor, 'mcp', mcpParts, detail.offered, fileState, extrasOf('mcp')),
+      detail.lspServers.length ? h('div.plugin-group', {}, h('h4', {}, `Language servers (${detail.lspServers.length})`), partList(`${owner}\u0000lsp`, detail.lspServers.map(name => ({ name, text: '' })))) : null,
+      detail.bin ? h('div.plugin-group', {}, h('h4', {}, 'Programs'), partList(`${owner}\u0000bin`, [{ name: 'bin/', text: 'A folder of programs the plugin puts on the tool’s path.' }])) : null),
+  };
 }
 
 /** Open/closed state the person gave `In each tool` or `Readme` while this plugin's page is shown; cleared on any draw that isn't this page (afterPluginPageDrawn). */
@@ -972,19 +1047,22 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   // Reconcile the Library file panel once per render across both unified rows and residual fallback rows.
   const openFile = placePanel(pluginFiles, [...unifiedMarks, ...residual.map(row => row.file)]);
   const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo, updates: view.canWrite ? updateOps(view, entry, plugin) : [] };
+  const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile);
   return h('article.plugin-page', { 'aria-label': title },
     h('header.plugin-head', {},
       h('h2', {}, title, noLongerOffered(entry, plugin) ? h('span.plugin-chip.plugin-chip-gone', {}, 'No longer offered') : null),
       plugin.displayName ? h('code.plugin-id', {}, plugin.name) : null,
       plugin.description ? h('p.plugin-about', {}, plugin.description) : null,
       facts.length ? h('p.plugin-meta', {}, dotted(facts)) : null,
+      contents.jumps.length ? h('nav.plugin-jumps', { 'aria-label': 'Jump to section' }, dotted(contents.jumps.map(jump =>
+        h('button.plugin-jump-link', { type: 'button', id: `pjump-${jump.id}`, onclick: () => jumpToSection(jump.id) }, `${jump.label} (${jump.count})`)))) : null,
       library ? h('p.plugin-meta', {}, library) : null),
     installPanel(view, entry, plugin, marketIndex, compareTo, pageKey, ctx.updates, components),
     itemsSection(ctx, residual, residualTools, openFile, consumed.size > 0),
     // Parts and In each tool, beside the README fold on a wide page (style.css), one above the other otherwise.
     h('div.plugin-columns', {},
       h('div.plugin-column', {},
-        contentsBlock(ctx, reading, files, mcpParts, matched, openFile),
+        contents.el,
         inEachTool ? fold(pageKey, 'outcomes', 'In each tool', outcomesBlock(view, entry, plugin, inEachTool), '', limited.length ? `limits in ${andList(limited.map(tool => names[tool]))}` : undefined) : null),
       detail?.readme ? fold(pageKey, 'readme', 'Readme', h('div.plugin-readme-body', {}, readme(detail.readme, plugin.name, descriptions, parts)), '.plugin-readme') : null));
 }
