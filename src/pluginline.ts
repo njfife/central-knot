@@ -158,8 +158,25 @@ function comesWhole(parts: Components, tool: HarnessId, kind: PartKind, item?: {
   return along.length ? `Comes whole, with ${andList(along)}` : 'Comes whole';
 }
 
+/**
+ * Whole-plugin placement for a tool that takes no plugins (Pi, OpenCode, Antigravity): its primary label ("Put its <kinds> here"),
+ * quiet alternate ("Put all of <plugin> here") and tooltip, when the tool's box is unblocked and unticked and at least one
+ * supported part can still go in past his own names; undefined otherwise. Shared by `place` and canonical plugin-linked rows.
+ */
+export function placeWhole(facts: LineFacts): { label: string; alt: LineAlt; title: string } | undefined {
+  const { tool, plugin, box, parts, yours = [] } = facts;
+  if (takesPlugins(tool) || typeof box !== 'object' || box.off || box.ticked) return undefined;
+  const kinds = (['skill', 'agent', 'mcp'] as const).filter(kind => holds(tool, kind) && (!parts || listed(parts, kind) > 0));
+  if (parts && (!kinds.length || (yours.length && kinds.every(kind => yours.filter(part => part.kind === kind).length >= listed(parts, kind))))) return undefined;
+  const cannot = [parts?.hooks ? 'hooks' : '', parts?.commands ? 'commands' : ''].filter(Boolean);
+  const kindsList = andList(kinds.map(kind => partWords[kind][1]));
+  const title = [`Puts ${plugin}’s ${kindsList} into ${names[tool]}, following the plugin.`, yours.length ? yoursStay(yours) : '',
+    cannot.length ? `${capital(andList(cannot))} can’t.` : ''].filter(Boolean).join(' ');
+  return { label: kinds.length ? `Put its ${kindsList} here` : 'Put its items here', alt: { label: `Put all of ${plugin} here`, title }, title };
+}
+
 function place(facts: LineFacts): LineControl {
-  const { tool, kind, plugin, marketName, box, parts, yours = [] } = facts;
+  const { tool, plugin, marketName, box, yours = [] } = facts;
   const where = names[tool];
   if (box === 'unlisted') return none(`${where} takes no plugins, and ${unlisted(marketName)}, so its items can’t be put there.`);
   if (box === 'ambiguous') return none(`${where} takes no plugins, and ${twoNamed(marketName, plugin).replace(/^M/, 'm')}, so which one to put its items from can’t be told here.`);
@@ -169,14 +186,9 @@ function place(facts: LineFacts): LineControl {
   if (box.ticked) return none(`${plugin}’s other items are in ${where}, following the plugin; this one isn’t.`);
   // No number is promised: what goes in is counted by the placement itself, in its result (pluginstate.ts runLine). Where a name of
   // his own is there for each of its parts of each kind its marketplace lists, nothing could go in.
-  const kinds = (['skill', 'agent', 'mcp'] as const).filter(kind => holds(tool, kind) && (!parts || listed(parts, kind) > 0));
-  if (parts && yours.length && kinds.every(kind => yours.filter(part => part.kind === kind).length >= listed(parts, kind))) return none(yoursStay(yours, `, so none of ${plugin}’s items can go into ${where}.`));
-  const cannot = [parts?.hooks ? 'hooks' : '', parts?.commands ? 'commands' : ''].filter(Boolean);
-  const kindsList = andList(kinds.map(kind => partWords[kind][1]));
-  const label = kinds.length ? `Put its ${kindsList} here` : 'Put its items here';
-  const title = [`Puts ${plugin}’s ${kindsList} into ${where}, following the plugin.`, yours.length ? yoursStay(yours) : '',
-    cannot.length ? `${capital(andList(cannot))} can’t.` : ''].filter(Boolean).join(' ');
-  return putOnly(facts, { label: `Put all of ${plugin} here`, title }) ?? button('place', label, yours.length ? yoursStay(yours) : '', title);
+  const whole = placeWhole(facts);
+  if (!whole) return none(yours.length ? yoursStay(yours, `, so none of ${plugin}’s items can go into ${where}.`) : `None of ${plugin}’s items can go into ${where}.`);
+  return putOnly(facts, whole.alt) ?? button('place', whole.label, yours.length ? yoursStay(yours) : '', whole.title);
 }
 
 /**
@@ -186,7 +198,7 @@ function place(facts: LineFacts): LineControl {
  */
 function putOnly({ tool, kind, plugin, yours = [], item, readers = [] }: LineFacts, alt?: LineAlt): LineControl | undefined {
   if (!item || !holds(tool, kind) || yours.some(part => samePart(part, { kind, name: item.name }) || samePart(part, { kind, name: item.key }))) return undefined;
-  const also = readers.length ? `${readsIt(readers)} too` : '';
+  const also = readers.length ? `If placed here, ${readsIt(readers)} too` : '';
   const sentence = [also, yours.length ? yoursStay(yours) : ''].filter(Boolean).join('. ');
   return { control: 'button', act: 'place', label: `Put only ${item.name} here`, sentence, title: `Puts only ${item.name} into ${names[tool]}, following ${plugin}.${also ? ` ${also}.` : ''}`,
     only: { kind, key: item.key }, ...(alt ? { alt } : {}) };

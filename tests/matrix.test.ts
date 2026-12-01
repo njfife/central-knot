@@ -1952,7 +1952,7 @@ test('Put only on Pi’s line of a plugin’s skill sends the item by its key in
   pluginsView = null;
 });
 
-test('Put only on Claude Code’s line of a plugin’s skill installed in Copilot CLI alone says OpenCode reads it too, where OpenCode reads Claude Code’s skills folder', async () => {
+test('Put only on Claude Code’s line of a plugin’s skill installed in Copilot CLI alone says prospectively If placed here, OpenCode reads it too in both line text and tooltip', async () => {
   const pluginItems: HomeView['pluginItems'] = [{ tool: 'copilot-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '2.0.0', off: false, listed: true,
     items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage', keyName: 'triage' }] }];
   const home = { ...makeFiveToolHome([], {}, pluginItems), readId: 43 } as HomeView;
@@ -1971,8 +1971,12 @@ test('Put only on Claude Code’s line of a plugin’s skill installed in Copilo
   const rowId = 'skills-kit@team/triage';
   findById(libraryTable() as unknown as FakeNode, `open-${rowId}`)!.click();
   await new Promise(done => setImmediate(done));
-  const put = findById(libraryTable() as unknown as FakeNode, `line-${rowId}-claude-cli`);
-  assert.deepEqual([textOf(put), put?.attrs.title], ['Put only triage here', 'Puts only triage into Claude Code, following kit. OpenCode reads it too.']);
+  const tree = libraryTable() as unknown as FakeNode;
+  const put = findById(tree, `line-${rowId}-claude-cli`);
+  const claudeHead = findAll(tree, el => el.classList.contains('details-tool-head')).find(el => textOf(el).includes('Claude Code'));
+  const lineText = textOf(findNode(claudeHead, el => el.classList.contains('details-tool-line')));
+  assert.deepEqual([textOf(put), lineText, put?.attrs.title],
+    ['Put only triage here', 'If placed here, OpenCode reads it too', 'Puts only triage into Claude Code, following kit. If placed here, OpenCode reads it too.']);
   pluginsView = null;
 });
 
@@ -2729,4 +2733,134 @@ test('Disabled long-slug catalog Install button preserves full plugin name in ti
     nextPlugins = undefined;
     drawnTree = undefined;
   }
+});
+
+test('W12: tool-tab Not in <Tool> addable Found rows say Adds to Library while keeping placeTag tooltip and Add button', () => {
+  const addable = makeFact('other-only', { copies: { 'copilot-cli': makeCopy('other-only') },
+    takeInAnswers: { click: { take: { harness: 'copilot-cli', hash: 'h-other-only', at: Date.parse(OLD_AT) }, chosen: false }, rule: { take: { harness: 'copilot-cli', hash: 'h-other-only', at: Date.parse(OLD_AT) }, chosen: false } } });
+  const cant = makeFact('unreadable-other', { copies: { 'copilot-cli': makeCopy('unreadable-other') },
+    takeInAnswers: { click: { leave: 'no-copy' }, rule: { leave: 'no-copy' } } });
+  const home = makeFiveToolHome([addable, cant], {});
+  state.home = home;
+  Object.assign(state, { page: 'harnesses', harness: 'claude-cli', visit: 90, outcome: undefined });
+  const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  const addRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-other-only')[0]!;
+  const cantRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-unreadable-other')[0]!;
+  const addTag = findNode(addRow, el => el.classList.contains('row-tag'));
+  const cantTag = findNode(cantRow, el => el.classList.contains('row-tag'));
+  assert.equal(textOf(addTag), 'Adds to Library');
+  assert.match(addTag?.attrs.title ?? '', /^A tool has this skill; Central Knot doesn’t yet\./);
+  assert.equal(textOf(findById(addRow, 'add-skills-other-only')), 'Add');
+  assert.equal(textOf(cantTag), 'can’t be added');
+  // Library Found keeps ordinary wording (no Adds to Library override outside tool-tab away section).
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 91 });
+  openKind('skills');
+  const libTree = libraryTable() as unknown as FakeNode;
+  const libRow = findAll(libTree, el => el.attrs['data-key'] === 'skills-other-only')[0]!;
+  assert.equal(findNode(libRow, el => el.classList.contains('row-tag')), undefined, 'Library Found drops routine tag');
+});
+
+test('W12: settleDescriptions drops description on cramped long-name tagged row without adding .name-cut', () => {
+  const tableClasses = new Set<string>();
+  const classes = new Set<string>();
+  const cell = {
+    clientWidth: 460,
+    classList: {
+      add: (...names: string[]) => names.forEach(n => classes.add(n)),
+      remove: (...names: string[]) => names.forEach(n => classes.delete(n)),
+      contains: (name: string) => classes.has(name),
+    },
+    querySelector: (sel: string) => {
+      if (sel === '.ov-name-main') return { offsetWidth: 320 };
+      if (sel === ':scope > .row-tag') return {};
+      return null;
+    },
+  };
+  const about = {
+    offsetTop: 0,
+    offsetHeight: 40,
+    get clientWidth() { return classes.has('name-cut') ? 140 : 40; },
+    parentElement: cell,
+  };
+  const table = {
+    classList: {
+      remove: (...names: string[]) => names.forEach(n => tableClasses.delete(n)),
+      toggle: (name: string, on: boolean) => { if (on) tableClasses.add(name); else tableClasses.delete(name); },
+      contains: (name: string) => tableClasses.has(name),
+    },
+    closest: () => null,
+    querySelectorAll: (sel: string) => {
+      if (sel === '.ov-name-about') return [about];
+      if (sel === '.name-cut') return classes.has('name-cut') ? [cell] : [];
+      if (sel === '.name-cut, .no-about') return classes.has('name-cut') || classes.has('no-about') ? [cell] : [];
+      return [];
+    },
+  };
+  const prevAll = document.querySelectorAll;
+  (document as unknown as { querySelectorAll: (sel: string) => unknown[] }).querySelectorAll = (sel: string) => (sel === '.ov' ? [table] : []);
+  try { runAfterLayout(); } finally { (document as unknown as { querySelectorAll: typeof prevAll }).querySelectorAll = prevAll; }
+  assert.deepEqual({ tableNoAbout: tableClasses.has('no-about'), nameCut: classes.has('name-cut'), cellNoAbout: classes.has('no-about') },
+    { tableNoAbout: false, nameCut: false, cellNoAbout: true });
+});
+
+test('W12: plugin-only Library switch stripes for partial managed coverage (1 of 5), stays solid on 1-tool tab and 1-of-1 Library, and keeps click scoped to existing copies', () => {
+  const pluginItems: HomeView['pluginItems'] = [{ tool: 'copilot-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '2.0.0', off: false, listed: true,
+    items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage', keyName: 'triage' }] }];
+  state.home = makeFiveToolHome([], {}, pluginItems);
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 92, outcome: undefined });
+  openKind('skills');
+  const libSw = findById(libraryTable() as unknown as FakeNode, 'switch-skills-kit@team/triage')!;
+  assert.deepEqual([libSw.attrs['aria-checked'], libSw.classList.contains('switch-partial')], ['true', true], '1 of 5 managed tools on Library is striped');
+
+  // Same copy on Copilot CLI's own tool tab stays solid (1 of 1 in tab scope).
+  Object.assign(state, { page: 'harnesses', harness: 'copilot-cli', visit: 93 });
+  const tabSw = findById(itemsTable('skills', 'copilot-cli') as unknown as FakeNode, 'switch-skills-kit@team/triage')!;
+  assert.deepEqual([tabSw.attrs['aria-checked'], tabSw.classList.contains('switch-partial')], ['true', false], '1 of 1 on Copilot CLI tab stays solid');
+
+  // Matching managed coverage (1 of 1 managed tools on Library) stays solid.
+  const oneTool: HarnessId[] = ['copilot-cli'];
+  state.home = { ...makeFiveToolHome([], {}, pluginItems), sync: { ...state.home!.sync, managed: oneTool, present: oneTool },
+    skills: { ...state.home!.skills, tools: oneTool } } as HomeView;
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 94 });
+  openKind('skills');
+  const solidSw = findById(libraryTable() as unknown as FakeNode, 'switch-skills-kit@team/triage')!;
+  assert.deepEqual([solidSw.attrs['aria-checked'], solidSw.classList.contains('switch-partial')], ['true', false], '1 of 1 managed tools on Library stays solid');
+});
+
+test('W12: active canonical plugin-linked row keeps quiet Put all of <plugin> here beside Pi/OpenCode item switches when unticked, and omits it once ticked', async () => {
+  const pluginItems = kitOnlyInClaude(95);
+  state.home = triagePutInCopilot(pluginItems, 95);
+  pluginsView = {
+    home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [{ source: '/market', name: 'team', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder',
+      plugins: [{ name: 'kit', description: '', components: { skills: 2, commands: 0, agents: 1, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } }],
+      states: { kit: { 'claude-cli': { state: 'installed', version: '2.0.0' } } },
+      switches: { kit: { entry: { id: 'kit-id', source: '/market', marketName: 'team', plugin: 'kit', on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli'] },
+        tools: { 'copilot-cli': { wanted: false, has: 'none', takes: true }, 'pi-cli': { wanted: false, has: 'none', takes: true }, 'opencode-cli': { wanted: true, has: 'items', takes: true } } } } }],
+  } as unknown as PluginsView;
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 95, outcome: undefined });
+  openKind('skills');
+  findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
+  await new Promise(done => setImmediate(done));
+  const tree = libraryTable() as unknown as FakeNode;
+  const piSwitch = findById(tree, 'enable-skills-triage-pi-cli');
+  const piAll = findById(tree, 'line-all-skills-triage-pi-cli');
+  const openCodeAll = findById(tree, 'line-all-skills-triage-opencode-cli');
+  const copilotAll = findById(tree, 'line-all-skills-triage-copilot-cli');
+  const followsText = textOf(findNode(tree, el => el.classList.contains('plugin-strip-follows')));
+  assert.ok(piSwitch, 'Pi keeps its ordinary item switch');
+  assert.equal(textOf(piAll), 'Put all of kit here', 'unticked Pi offers quiet whole placement beside its switch');
+  assert.match((piAll as unknown as { title?: string })?.title ?? piAll?.attrs.title ?? '', /^Puts kit’s skills and agents into Pi, following the plugin\./);
+  assert.equal(openCodeAll, undefined, 'ticked OpenCode box omits Put all alternate');
+  assert.equal(copilotAll, undefined, 'native Copilot CLI keeps solo switch without Put all alternate');
+  assert.equal(followsText, 'Copies placed here follow kit’s updates.', 'strip explains update following once');
+  // Clicking Put all of kit here dispatches whole placement (no `only` argument).
+  turnCalls.length = 0;
+  piAll!.click();
+  for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
+  assert.deepEqual(turnCalls[0]?.slice(0, 5), ['/market', 'kit', 'let-in', 'pi-cli', '/tool-page-unit']);
+  assert.equal(turnCalls[0]?.[5], undefined, 'whole placement sends no `only` item');
+  pluginsView = null;
 });

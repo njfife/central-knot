@@ -3730,7 +3730,13 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
   };
   const usedCells = (tree: any) => Object.fromEntries(findAll(tree, n => !!n.attrs?.['data-key']).map(row => {
     const cell = findAll(row, n => String(n.className ?? '').includes('ov-used'))[0];
-    return [row.attrs['data-key'], { text: textOf(cell), skip: String(cell?.className ?? '').includes('ov-used-skip') }];
+    const skipText = findAll(cell, n => String(n.className ?? '').includes('ov-used-skip-text'))[0];
+    const btn = findAll(cell, n => String(n.className ?? '').includes('ov-used-open'))[0];
+    return [row.attrs['data-key'], {
+      text: skipText ? textOf(skipText) : textOf(cell),
+      skip: String(cell?.className ?? '').includes('ov-used-skip'),
+      ...(btn ? { btn: textOf(btn), btnId: btn.attrs?.id, expanded: btn.attrs?.['aria-expanded'], title: cell?.attrs?.title } : {}),
+    }];
   }));
   const makeHome = (opts: { skillsOn?: string[]; agentsOn?: string[]; mcpOn?: string[]; homePath?: string; managed?: HarnessId[]; extraAgents?: string[] } = {}) => {
     const tools: HarnessId[] = opts.managed ?? ['claude-cli', 'codex-cli'];
@@ -3820,15 +3826,45 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.deepEqual(scopeOf(), [null, 'Turn 6 off everywhere']);
   });
 
-  await t.test('skipped plugin rows are marked on the row while unused filter is on, hidden while selecting, and normal when filter is off', () => {
+  await t.test('skipped plugin rows show Also in a plugin / From a plugin + Open row while unused filter is on, flip to Close row when open, hide while selecting, and stay normal when filter is off', () => {
     reset();
     const cells = usedCells(libraryTable());
     for (const key of ['old-1', 'old-2', 'old-3', 'old-4', 'old-5', 'old-6']) {
       assert.deepEqual(cells[rowId('skills', key)], { text: 'no use seen', skip: false });
     }
     for (const key of ['plug-1', 'plug-2']) {
-      assert.deepEqual(cells[rowId('agents', key)], { text: 'from a plugin · skipped', skip: true });
+      assert.equal(cells[rowId('agents', key)].text, 'Also in a plugin');
+      assert.equal(cells[rowId('agents', key)].skip, true);
+      assert.equal(cells[rowId('agents', key)].btn, 'Open row');
+      assert.equal(cells[rowId('agents', key)].btnId, `used-open-${rowId('agents', key)}`);
+      assert.equal(cells[rowId('agents', key)].expanded, 'false');
+      assert.match(cells[rowId('agents', key)].title ?? '', /Also in team-kit in Claude Code\. Review it on its own row\./);
     }
+    // Clicking Open row opens that row's details and updates the button truthfully to Close row.
+    const openBtn = findById(libraryTable(), `used-open-${rowId('agents', 'plug-1')}`);
+    assert.ok(openBtn && openBtn.attrs.type === 'button' && String(openBtn.className ?? '').includes('inline-link'));
+    let stopped = false;
+    openBtn.onclick({ stopPropagation: () => { stopped = true; } });
+    assert.equal(stopped, true, 'Open row click stops propagation');
+    const openedCells = usedCells(libraryTable());
+    assert.equal(openedCells[rowId('agents', 'plug-1')].btn, 'Close row');
+    assert.equal(openedCells[rowId('agents', 'plug-1')].expanded, 'true');
+    findById(libraryTable(), `used-open-${rowId('agents', 'plug-1')}`).onclick({ stopPropagation: () => {} });
+    assert.equal(usedCells(libraryTable())[rowId('agents', 'plug-1')].btn, 'Open row');
+
+    // Source-only provenance says From a plugin + Open row with source plugin named on hover.
+    const srcHome = makeHome({ agentsOn: ['plug-1'] });
+    srcHome.pluginItems = [];
+    (srcHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
+    (srcHome.agents.items[0] as any).plugin = undefined;
+    (srcHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
+    app.home = srcHome;
+    const srcCell = usedCells(libraryTable())[rowId('agents', 'plug-1')];
+    assert.equal(srcCell.text, 'From a plugin');
+    assert.equal(srcCell.btn, 'Open row');
+    assert.match(srcCell.title ?? '', /From doc-kit\. Review it on its own row\./);
+
+    reset();
     findById(libraryTable(), 'library-select').onclick();
     const selectCells = usedCells(libraryTable());
     for (const key of ['plug-1', 'plug-2']) {
@@ -3951,14 +3987,15 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(findById(allPluginBand, 'turn-unused-off'), undefined);
     assert.ok(textOf(allPluginBand).includes('2 with no use seen in 30 days, both from a plugin: turn each off on its own row.'), textOf(allPluginBand));
     const agentCells = usedCells(agentsTree);
-    assert.deepEqual(agentCells[rowId('agents', 'plug-1')], { text: 'from a plugin', skip: true });
-    assert.deepEqual(agentCells[rowId('agents', 'plug-2')], { text: 'from a plugin', skip: true });
+    assert.deepEqual([agentCells[rowId('agents', 'plug-1')].text, agentCells[rowId('agents', 'plug-1')].btn, agentCells[rowId('agents', 'plug-1')].skip], ['Also in a plugin', 'Open row', true]);
+    assert.deepEqual([agentCells[rowId('agents', 'plug-2')].text, agentCells[rowId('agents', 'plug-2')].btn, agentCells[rowId('agents', 'plug-2')].skip], ['Also in a plugin', 'Open row', true]);
     assert.deepEqual(main.sent, []);
 
     reset({ skillsOn: [], agentsOn: ['plug-1'] }, undefined, 'agents', 'unused');
     const onePluginTree = libraryTable();
     assert.ok(textOf(findById(onePluginTree, 'unused-band')).includes('1 with no use seen in 30 days, from a plugin: turn it off on its own row.'));
-    assert.deepEqual(usedCells(onePluginTree)[rowId('agents', 'plug-1')], { text: 'from a plugin', skip: true });
+    const oneCell = usedCells(onePluginTree)[rowId('agents', 'plug-1')];
+    assert.deepEqual([oneCell.text, oneCell.btn, oneCell.skip], ['Also in a plugin', 'Open row', true]);
 
     reset({ skillsOn: [], extraAgents: ['plug-3'], agentsOn: ['plug-1', 'plug-2', 'plug-3'] }, undefined, 'agents', 'unused');
     assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days, all from a plugin: turn each off on its own row.'));

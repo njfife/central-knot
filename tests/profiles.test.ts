@@ -3188,3 +3188,40 @@ test('switchPreview returns a short header line, menu card, and tip only when th
   checkBoth(switchPreview(bothProfile, homeItems(bothWays), pluginLive(bothWays)),
     'Switching turns 1 on', 'Switching turns 1 item on and 1 off; 1 is on in Copilot CLI, through its plugin', true);
 });
+
+test('W12: inferred Everyday · changed stays retained on a held installed Off plugin with listed source, sets canSwitchBack from switchOffer, emits way-past + See changes, and keeps negative cases as No profile', () => {
+  const skill = (name: string) => ({ kind: 'skill' as const, name, description: '' });
+  const releaseId = 'plugin:skill:release-helper@team-tools/release-notes';
+  const everyday: Profile = { id: 'everyday', name: 'Everyday', items: ['skill:notes', releaseId], switchesPluginItems: true };
+  const live = liveItems(libraryOf([['skill', 'notes', true]]), new Set());
+  const installedOff: InstalledPlugin = { tool: 'claude-cli', plugin: 'release-helper', marketName: 'team-tools', listed: true, source: '/market', off: true, keptOff: true, items: [skill('release-notes')] };
+  const offHome = viewOf({ library: libraryOf([['skill', 'notes', true]]), rows: { skill: [], mcp: [], agent: [] }, installed: [installedOff] });
+  const offPlugins = pluginLive(offHome);
+
+  // Inferred wholly-held profile with listed installed Off copy retains Everyday · changed with canSwitchBack: false and inferred: true.
+  const now = profileNow({ profiles: [everyday], inferred: 'everyday' }, live, offPlugins);
+  assert.deepEqual(now, { inUse: [], changed: everyday, canSwitchBack: false, inferred: true, name: 'Everyday · changed' });
+  assert.deepEqual(statusMenuRows([everyday], now, live, offPlugins, true).map(r => `${r.kind}:${r.profile.name}`),
+    ['changed-heading:Everyday', 'way-past:Everyday', 'see-changes:Everyday']);
+
+  // Explicitly switched wholly-held profile also sets canSwitchBack: false (never promises Switch back when switchOffer is false).
+  const explicit = profileNow({ profiles: [everyday], last: 'everyday' }, live, offPlugins);
+  assert.equal(explicit.canSwitchBack, false);
+  assert.equal(explicit.name, 'Everyday · changed');
+
+  // Negative 1: no inferred match (inferred undefined) -> No profile.
+  assert.equal(profileNow({ profiles: [everyday] }, live, offPlugins).name, 'No profile');
+
+  // Negative 2: unlisted installed Off copy (no listed source) -> No profile.
+  const unlistedOff: InstalledPlugin = { tool: 'claude-cli', plugin: 'release-helper', marketName: 'team-tools', listed: false, off: true, keptOff: true, items: [skill('release-notes')] };
+  const unlistedPlugins = pluginLive(viewOf({ library: libraryOf([['skill', 'notes', true]]), rows: { skill: [], mcp: [], agent: [] }, installed: [unlistedOff] }));
+  assert.equal(profileNow({ profiles: [everyday], inferred: 'everyday' }, live, unlistedPlugins).name, 'No profile');
+
+  // Negative 3: placed-only plugin-off hold (not installed whole) -> No profile.
+  const placedCopy: PluginCopy = { tool: 'pi-cli', on: false, way: 'plugin-off', why: 'release-helper is off in Pi', target: { libraryKey: 'release-notes' } };
+  const placedPlugins: PluginLive[] = [{ id: releaseId, kind: 'skill', name: 'release-notes', plugin: 'release-helper', marketName: 'team-tools', copies: [placedCopy] }];
+  assert.equal(profileNow({ profiles: [everyday], inferred: 'everyday' }, live, placedPlugins).name, 'No profile');
+
+  // Negative 4: uninstalled plugin (copy removed from pluginItems, dormant ID) -> Everyday matches remaining live items (dormant-ID policy untouched).
+  assert.equal(profileNow({ profiles: [everyday], inferred: 'everyday' }, live, []).name, 'Everyday');
+});

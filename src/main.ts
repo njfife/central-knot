@@ -63,7 +63,7 @@ import { byHand, observe, passStarts, seenBefore, seenIn, type ToolsSeen } from 
 import { homePass, passTells, syncOnceReport, takenInReloads, type HomePass } from './homepass.ts';
 import { waysFrom } from './reload.ts';
 import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch, type PluginSide } from './profiles.ts';
-import { homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
+import { homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
 import type { ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
@@ -522,10 +522,11 @@ function profileMenu(): Electron.MenuItemConstructorOptions {
   if (!lastProfiles.profiles.length) return { label: 'Profiles…', enabled: !!current, click: () => showPage('profiles') };
   const usable = homeWritable && !heldReason() && !!current, now = profileNow(lastProfiles, lastItems, lastPlugins);
   return { label: `Profile: ${now.name}`, submenu: [
-    // One not offered (nothing in it: profileplan.ts switchable) is shown disabled, as on the Profiles page.
+    // One not offered (nothing in it or wholly held by an off plugin: switchOffer) is shown disabled, as on the Profiles page; checked in-use rows stay enabled.
     ...lastProfiles.profiles.map(profile => {
-      const empty = !switchable(profile, lastItems, lastPlugins), name = nameNow(now, profile);
-      return { label: empty ? `${name} (empty)` : `${name} · ${switchPreview(profile, lastItems, lastPlugins).card}`, type: 'checkbox' as const, checked: now.inUse.includes(profile), enabled: usable && !empty, click: () => switchFromMenu(profile.id) };
+      const empty = !switchable(profile, lastItems, lastPlugins), checked = now.inUse.includes(profile), name = nameNow(now, profile);
+      const offered = !empty && (checked || switchOffer(profile, lastItems, lastPlugins, true).offered);
+      return { label: empty ? `${name} (empty)` : `${name} · ${switchPreview(profile, lastItems, lastPlugins).card}`, type: 'checkbox' as const, checked, enabled: usable && offered, click: () => switchFromMenu(profile.id) };
     }),
     { type: 'separator' },
     { label: 'Edit profiles…', click: () => showPage('profiles') },
