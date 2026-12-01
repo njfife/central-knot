@@ -289,6 +289,10 @@ ul { list-style: none; }
 .band-profile .info-mark { width: 18px; height: 16px; }
 .header-result:not(.result-whole) .result-row2:has(.band-profile) > .band-lines { flex: 4 1 0; min-width: 48px; }
 .header-result:not(.result-whole) .result-row2:has(.band-profile) > .result-reloads { flex: 1 0 92px; min-width: 0; }
+@container content (width < 900px) {
+  .header-result:not(.result-whole) .result-row2.result-plugin-warn > .band-lines { flex: 1 1 0; max-width: none; min-width: 120px; }
+  .header-result:not(.result-whole) .result-row2.result-plugin-warn > .result-reloads { flex: 0 0 auto; min-width: 0; max-width: 116px; }
+}
 .reload-list { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 4px 20px; font-size: 12px; line-height: 18px; }
 .reload-fold { padding: 0 0 0 20px; }
 /* Shares .fold > summary's inline-flex/padding/font-size (below); keeps the target at least 24px tall. */
@@ -770,6 +774,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .row-file-btn:hover { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); }
 .row-file-btn[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); border-color: var(--accent); color: var(--accent-ink); }
 .row-tag { flex: none; font-size: 11.5px; color: var(--ink); white-space: nowrap; }
+.row-tag.row-tag-scope { display: inline-block; height: 20px; padding: 0 6px; border: 1px solid var(--control-line); border-radius: 999px; line-height: 18px; color: var(--ink-soft); }
 /* A tool-tab row pinned under another heading after its switch moved it (matrix.ts movedTag): compact pill inside .ov-name-main. */
 .row-now { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 18px; white-space: nowrap; }
 .row-now-on { background: color-mix(in oklab, var(--success) 14%, transparent); border: 1px solid color-mix(in oklab, var(--success) 45%, transparent); color: var(--success); }
@@ -892,6 +897,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-limits { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--ink-soft); }
 .details-limits svg { flex: none; margin-top: 2px; }
 .details-tools + .details-limits { margin-top: -4px; }
+.details-tool-note { overflow-wrap: anywhere; }
 .details-extra { display: flex; flex-direction: column; gap: 4px; }
 .details-extra-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); }
 .details-path { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
@@ -2080,9 +2086,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-file-who { flex: none; font-weight: 500; color: var(--ink); }
 .plugin-file-foot > .path-text { flex: 1 1 160px; min-width: 0; }
 .plugin-file-foot > .path-text > .middle-tail { flex: none; max-width: 100%; }
-/* In an item's details the file sits under each tool's switch, in its own scrolling box, so a long file never fills the page. */
-.details-plugin .plugin-file { max-height: 40vh; overflow: auto; overscroll-behavior: contain; }
-.details-file > .details-actions { margin-top: 0; }
 /* With a skill's switches at the row's end, the toggle covers name and description only */
 .plugin-parts li.with-end > .plugin-file-toggle { grid-column: 1 / 3; }
 /* A row that opens nothing starts its name where an opening row's name starts, after the chevron */
@@ -2707,8 +2710,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 }
 .harness-cards > .details-file-only { grid-column: 1 / -1; }
 .harness-cards > .details-file-only > .file-open-box { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); border-left: 3px solid var(--accent); }
+.harness-cards > .harness-chooser { grid-column: 1 / -1; margin: 0; border-radius: 10px; border: 1px solid color-mix(in oklab, var(--warning) 42%, var(--line)); }
 .harness-card { container-type: inline-size; display: flex; flex-direction: column; color: var(--ink); }
 .harness-card.file-anchored { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--accent), var(--lift); }
+.harness-card.chooser-anchored { border-color: color-mix(in oklab, var(--warning) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--warning), var(--lift); }
 .harness-card-main { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 8px; }
 .harness-card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 8px 8px; margin-top: -4px; }
 .harness-card-missing { color: var(--ink-soft); }
@@ -2719,10 +2724,11 @@ button.harness-card-head:focus-visible { outline: 2px solid var(--focus); outlin
 button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-name { font-size: 14px; line-height: 20px; font-weight: 600; }
 .harness-card-status { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 4px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
+.harness-counts { display: grid; grid-template-columns: max-content minmax(3ch, max-content) minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
 .harness-count, .harness-count-group { display: contents; }
 .harness-count-label { color: var(--ink-soft); font-size: 12px; }
-.harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
+.harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; justify-self: end; text-align: right; }
+.harness-count-value.harness-count-span { justify-self: start; text-align: left; }
 .harness-count-dash { justify-content: flex-start; gap: 4px; width: auto; min-width: 20px; height: 20px; padding: 0 5px 0 4px; margin: -2px 0 -2px -4px; font: inherit; font-weight: 600; }
 /* Routine count notes stay softer than labels so unread warnings and attention links stand out cleanly in both themes. */
 .harness-count-note { color: color-mix(in oklab, var(--ink-soft) 78%, var(--ink-faint)); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
@@ -2738,8 +2744,11 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-count-link:hover:not(:disabled) { text-decoration: underline; }
 .harness-count-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .harness-count-link:disabled { opacity: 0.5; cursor: default; }
-.harness-card-attention { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; min-height: 24px; padding: 2px 6px; border-radius: 6px; font-size: 12px; color: var(--warning); cursor: pointer; }
+.harness-card-attention { all: unset; box-sizing: border-box; display: inline-flex; align-items: flex-start; gap: 6px; max-width: 100%; min-width: 0; min-height: 24px; padding: 3px 6px; border-radius: 6px; font-size: 12px; line-height: 16px; color: var(--warning); cursor: pointer; }
+.harness-card-attention > svg { flex: none; margin-top: 2px; }
 .harness-card-attention-label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.harness-card-attention-tail { white-space: nowrap; }
+.harness-card-attention-tail > svg { display: inline-block; vertical-align: -2px; margin-left: 3px; }
 .harness-card-attention:hover:not(:disabled) { background: var(--hover); text-decoration: underline; }
 .harness-card-attention:hover:not(:disabled) .harness-card-attention-label { text-decoration: underline; }
 .harness-card-attention:disabled { opacity: 0.5; cursor: default; }
@@ -2843,7 +2852,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
    (a 2×2 grid at 1280) one column keeps notes such as "2 managed · 3 unmanaged" on one line. */
 @container (min-width: 600px) {
   .harness-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; align-items: start; }
-  .harness-count-group { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: baseline; }
+  .harness-count-group { display: grid; grid-template-columns: max-content minmax(3ch, max-content) minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: baseline; }
 }
 /* Two harnesses fit across from the minimum window, three at 1316 through 1728 (six as 3 × 2, never 4 + 2 or 5 + 1); four
    sit 2 × 2, or four across once each card can be 310px wide; never three and one. */
@@ -2860,6 +2869,11 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
   .harness-counts { row-gap: 2px; padding-top: 6px; line-height: 18px; }
   .harness-card-links { padding-bottom: 6px; }
   .harness-card-foot { padding: 6px 0 8px; }
+}
+@media (max-height: 600px) {
+  .harness-page:has(.harness-tab-body.ov-page) > .harness-bar { min-height: 38px; }
+  .harness-page:has(.harness-tab-body.ov-page) > .harness-bar .harness-tab { padding-block: 5px; }
+  .harness-page:has(.harness-tab-body.ov-page) .section-jump { padding-block: 3px; }
 }
 @container (min-width: 960px) and (max-width: 1920px) { .harness-cards[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* "Not in <harness>" and Off: quieter headings than On and Not synced. */
@@ -3056,7 +3070,11 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .details-tool-results > .band-profile { padding-left: 18px; }
 .ov-switch-row > .ov-managed { justify-content: flex-start; }
 .ov-name-fit.ov-name-bare { padding: 0; }
-@container table (width < 840px) { .ov-row.ov-switch-row { column-gap: 8px; padding-right: 6px; } }
+@container table (width < 840px) {
+  .ov-row.ov-switch-row { column-gap: 8px; padding-right: 6px; }
+  .ov-row .row-tag-short .row-tag-long { display: none; }
+  .ov-usage:not(.ov-dated):has(> .ov-used:not(:empty)):has(.row-tag-short) .ov-name-about { padding-right: 0; }
+}
 /* Find's group "In plugins you don't have" (matrix.ts catalogGroup): its name in line with the rows' above (past a switch's
    32px and its gap), badge shortening cleanly beside the name, and an inline Install button outside .ov-name-fit; its heading
    wraps its notes at 860; "Show 10 more"; the reading's line under "Nothing matches". */

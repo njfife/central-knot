@@ -3362,11 +3362,11 @@ test('In Select’s bar, what a Turn would end of the profile in use sits right 
   const order = ['skills-standup', 'skills-notes'], bar = () => findById(libraryTable(), 'select-bar').children[0].children.map((part: any) => part.attrs?.id ?? textOf(part));
   tickRow('skills-standup', order, false);
   assert.deepEqual(bar(), ['1 selected', 'select-turn-on', 'select-profile', 'select-turn-off', 'select-delete'], 'standup Off: only Turn on would end Everyday');
-  assert.equal(textOf(findById(libraryTable(), 'select-profile')), 'Would leave Everyday');
+  assert.equal(textOf(findById(libraryTable(), 'select-profile')), 'Turning on would leave Everyday');
   tickRow('skills-notes', order, false);
   assert.deepEqual(bar(), ['2 selected', 'select-turn-on', 'select-turn-off', 'select-profile', 'select-delete'], 'notes On too: Turn off would as well');
   assert.deepEqual([textOf(findById(libraryTable(), 'select-profile')), findById(libraryTable(), 'select-profile').attrs.title],
-    ['Either would leave Everyday', 'If on or off, Everyday stays saved but stops being the profile in use. Undo, or switching to it again, puts it back in use.']);
+    ['Turning on or off would leave Everyday', 'If on or off, Everyday stays saved but stops being the profile in use. Undo, or switching to it again, puts it back in use.']);
 });
 
 test('Keeping his server out of Copilot CLI ends Mine where a plugin’s server of its name there is on only by his: that switch says so before the press', async t => {

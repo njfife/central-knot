@@ -109,7 +109,7 @@ function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   // The switch: a click that turns this item alone, one that can't be written (said beside it), and a plugin that is this item alone.
   const held = cantSwitch(item), whole = wholeTurn(item);
   if (held) return { control: 'switch', sentence: held };
-  if (!whole) return { control: 'switch', sentence: '' };
+  if (!whole) return { control: 'switch', sentence: item.tool === 'claude-cli' && item.kind === 'agent' ? 'Switches only this agent' : '' };
   if (!bringsMore(item)) return { control: 'switch', sentence: 'Whole plugin' };
   if (box === 'unlisted') return none(marketName === DIRECTORY ? FROM_DIRECTORY : `${capital(unlisted(marketName))}, so it can’t be turned off from here.`);
   if (box === 'ambiguous') return none(`${twoNamed(marketName, plugin)}, so which one to turn off can’t be told here.`);

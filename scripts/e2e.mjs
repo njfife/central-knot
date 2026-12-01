@@ -976,10 +976,20 @@ async function harnessFlow() {
   await manageAgain(a, 'codex-cli');
   const managedBack = await a.exists('.harness-cards') && !(await a.exists('#harness-back')) && await a.exists('button#harness-codex-cli.harness-card-head');
   same('Manage and an unmanaged card never navigate, and re-enabling restores the heading button', [codexOut, outStayed, managedBack], [true, true, true]);
-  // The card's singleton differing link names the skill and opens its Copies differ filter; another harness starts with the filter off.
+  // The card's singleton differing link names the skill and opens its copy chooser inline on Harnesses; Escape closes it back to the opener.
   const cardDiffer = (await a.text('#harness-claude-cli-differ-skills'))?.trim();
   await a.click('#harness-claude-cli-differ-skills');
-  same('a card’s singleton different-copies link names the skill and opens its Copies differ filter', [cardDiffer, parseInt(await a.text('.chip-warn .chip-count') ?? '', 10), await rowKeys(a, 'skills')], ['review has different copies', 1, ['review']]);
+  same('a card’s singleton different-copies link names the skill and opens the inline chooser on Harnesses',
+    [cardDiffer, await a.exists('#harness-chooser'), await a.exists('#harness-back'), await a.run('document.querySelector("#harness-claude-cli-differ-skills")?.getAttribute("aria-expanded")'), await a.exists('#walk-use-skills-review-claude-cli')],
+    ['review has different copies', true, false, 'true', true]);
+  await a.press('Escape');
+  same('Escape closes the inline chooser and returns focus to its opener',
+    [await a.exists('#harness-chooser'), await a.run('document.activeElement?.id ?? null')], [false, 'harness-claude-cli-differ-skills']);
+  // Opening Claude Code's Skills tab with Copies differ active, then switching harness via the breadcrumb picker, starts the other harness with the filter off.
+  await a.click('button#harness-claude-cli.harness-card-head');
+  await a.click('#harness-tab-skills');
+  await a.click('.chip-warn');
+  same('Claude Code’s Skills tab Copies differ filter shows the differing skill', [parseInt(await a.text('.chip-warn .chip-count') ?? '', 10), await rowKeys(a, 'skills')], [1, ['review']]);
   await pickHarness(a, 'codex-cli');
   check('the breadcrumb’s picker opens another harness with every row, not an empty filter', (await harnessOpen(a)) === 'Codex' && ((await a.text('.chip-on')) ?? 'All') === 'All' && (await rowKeys(a, 'skills')).length > 0, `${await a.text('#header')} ${await a.text('.chips')}`);
   await a.click('#harness-back');
@@ -1430,9 +1440,9 @@ async function harnessFlow() {
     await h.click('#nav-harnesses');
     await h.click('button#harness-claude-cli.harness-card-head');
     await h.click('#harness-tab-skills');
-    same('Claude Code’s Skills tab drops routine Found/Off/Away tags',
+    same('Claude Code’s Skills tab drops routine Found/Off tags and marks an addable Found row under Not in Claude Code as Not in Central Knot',
       [await rowTags('skills', 'found-only'), await rowTags('skills', 'off-a'), await rowTags('skills', 'other-only')],
-      [[], [], []]);
+      [[], [], ['Not in Central Knot']]);
 
     await openKind(h, 'skills');
     chmodSync(hCodex, 0o555);
@@ -1494,7 +1504,7 @@ async function harnessFlow() {
         await h.click(`#${rowPart('add', 'agents', 'found-agent')}`);
         same('Claude Code’s Agents tab: pinned Found 0 keeps count 0, shows pinned heading note with Put in order, card true, and same heading height',
           [await headingSays(h, 'found'), await heightOf('.ov-section[data-section="found"]'), await keyboardCard('section-found-info')],
-          ['Found0·1 turned on·Put in order', beforeH, { focused: 'section-found-info', opened: true, cardText: FOUND_OFF_CARD, closed: true, keptFocus: 'section-found-info' }]);
+          ['Found0·Just changed·1 turned on·Put in order', beforeH, { focused: 'section-found-info', opened: true, cardText: FOUND_OFF_CARD, closed: true, keptFocus: 'section-found-info' }]);
       }
     }
 
@@ -4961,9 +4971,14 @@ async function practiceFlow() {
   same('docked at full screen, a closed row’s line is shortened only when it has no room', await a.all('.ov-row[data-key] .ov-name-about', 'e.scrollWidth <= e.clientWidth'), [true]);
   await fullSize(a);
   const mcpOffMark = rowPart('line-info', 'mcp', 'docs', 'copilot-cli');
+  const mcpOffNote = rowPart('copilot-off-note', 'mcp', 'docs', 'copilot-cli');
   same('its line says Off in Copilot CLI’s settings with a card saying Central Knot leaves the switch and how to turn it back on',
     await a.run(`[document.querySelector('#${mcpOffMark}')?.closest('.details-tool-line')?.innerText?.replace(/\\s+/g, ' ').trim() ?? '', document.querySelector('#${mcpOffMark}-card')?.textContent?.trim() ?? '']`),
     ['Off in Copilot CLI’s settings · Own settings kept: tools', 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Copilot CLI’s own settings.']);
+  const offNoteText = (await a.text(`#${mcpOffNote}`))?.trim() ?? '';
+  check('Copilot CLI switched-off MCP line also shows the visible external-ownership note naming settings.json and disabledMcpServers',
+    offNoteText.startsWith('Externally switched off in ') && offNoteText.endsWith('.copilot/settings.json — remove "docs" from disabledMcpServers to turn it on.'),
+    offNoteText);
   const codexBefore = readNow(mcpFiles[2]);
   await a.click(`#${rowPart('enable', 'mcp', 'docs', 'codex-cli')}`);
   same('its Codex switch keeps it out of Codex at once', [readNow(mcpFiles[2]).includes('[mcp_servers.docs]'), /docs is kept out of Codex/.test(await a.text('.band-done') ?? '')], [false, true]);
@@ -5127,17 +5142,17 @@ async function practiceFlow() {
     'agents/review.md': '---\nname: review\ndescription: The agent named review.\n---\n\nThe agent’s prompt.\n',
   });
   await a.click('#header-refresh');
-  const sameName = 'same-names@ck-outside/review', reviewEl = (part, kind) => byId(rowPart(part, kind, sameName)), fileShown = () => a.text('.plugin-file');
+  const sameName = 'same-names@ck-outside/review', reviewEl = (part, kind) => byId(rowPart(part, kind, sameName)), fileShown = () => a.text('.details-file-only .file-open-box pre.content');
   for (let tries = 0; tries < 40 && !(await a.exists(reviewEl('open', 'skills'))); tries++) await wait(100);
   const yours = rowPart('', 'skills', 'release-notes'), theirs = rowPart('', 'skills', 'same-names@ck-outside/release-notes');
   same('a plugin’s skill named like your own release-notes is a row of its own, and no two elements on the page share an id',
     [await a.exists(`.ov-row[data-key="${yours}"]`), await a.exists(`.ov-row[data-key="${theirs}"]`),
       await sharedIds(a)], [true, true, []]);
   await a.click(reviewEl('open', 'skills'));
-  await a.click(reviewEl('pfile', 'skills'));
+  await a.click(reviewEl('file', 'skills'));
   for (let tries = 0; tries < 40 && !(await fileShown())?.includes('The skill’s steps.'); tries++) await wait(100);
-  check('a plugin’s skill named review shows its SKILL.md', (await fileShown())?.includes('The skill’s steps.'), await a.text('.details-plugin'));
-  same('scrolled, its SKILL.md stays where it was when a click elsewhere draws the page again', await placeThroughRedraw(a, '.details-plugin .plugin-file', () => a.click('#library-kind-skills')), [true, 40]);
+  check('a plugin’s skill named review shows its SKILL.md', (await fileShown())?.includes('The skill’s steps.'), await a.text('.details-file-only'));
+  same('scrolled, its SKILL.md stays where it was when a click elsewhere draws the page again', await placeThroughRedraw(a, '.details-file-only .file-open-box pre.content', () => a.click('#library-kind-skills')), [true, 40]);
   // The plugin updated while the file is shown: Refresh shows the file as installed now.
   writeClaudeInstall(practice, 'ck-outside', 'same-names', '0.2.0', {
     'skills/review/SKILL.md': '---\nname: review\ndescription: The skill named review.\n---\n\nThe skill’s steps, version two.\n',
@@ -10230,6 +10245,17 @@ async function sharedCopiesFlow() {
   await a.click('#harness-tab-skills');
   same('OpenCode reads Claude Code’s copy of clash, so its card names clash (via Claude Code) and its Copies differ chip counts it',
     [differ, await a.text('.chip-warn .chip-count')], ['clash has different copies (via Claude Code)', '1']);
+  // Resolving clash inline from OpenCode's card opens the canonical copy chooser in place, resolves the clash cleanly without writing a direct OpenCode copy, and returns focus to OpenCode's card heading.
+  await a.click('#nav-harnesses');
+  await a.click('#harness-opencode-cli-differ-skills');
+  same('OpenCode’s singleton differing link opens the canonical copy chooser inline on Harnesses',
+    [await a.exists('#harness-chooser'), await a.exists('#harness-back'), await a.exists('#walk-use-skills-clash-claude-cli'), await a.exists('#walk-use-skills-clash-pi-cli')],
+    [true, false, true, true]);
+  await a.click('#walk-use-skills-clash-claude-cli');
+  for (let tries = 0; tries < 60 && await a.exists('#harness-chooser'); tries++) await wait(100);
+  same('choosing Claude Code’s copy inline from OpenCode’s card resolves clash without creating a direct OpenCode copy and restores focus to OpenCode’s card heading',
+    [await a.exists('#harness-chooser'), await a.exists('#harness-opencode-cli-differ-skills'), existsSync(join(home, '.config/opencode/skills/clash')), readFileSync(join(pi, 'clash/SKILL.md'), 'utf8').includes('From Claude Code.'), await a.run('document.activeElement?.id ?? null')],
+    [false, false, false, true, 'harness-opencode-cli']);
   await sharedDeletionChecks(a, home);
   same('no page errors, shared copies', a.pageErrors, []);
   await a.quit();
@@ -15019,6 +15045,7 @@ esac
   const handbook = `https://github.com/acme/handbook`;
   repo('handbook', { 'skills/handbook/SKILL.md': doc('handbook', 'The team handbook.', 'How we work.') });
   await a.click('#nav-sources');
+  if (!(await until(() => a.exists('#source-link')))) throw new Error('Library sources did not show its link field');
   await a.run(`(input => { input.value = ${JSON.stringify(handbook)}; input.dispatchEvent(new Event('input', { bubbles: true })); })(document.querySelector('#source-link'))`);
   await a.click('#source-look'); await until(() => a.exists('#source-add'));
   await a.click('#source-add'); await until(() => a.exists('.band-done'));
@@ -23078,7 +23105,7 @@ async function selectFlow() {
   await done();
   same('ten leave every tool and the page, one result, the mode ended',
     [names.filter(name => inTools(name).length), await a.text('#header [data-outcome] .band-text'), await a.exists('#outcome-undo'), await word(), await a.exists('.ov [role="checkbox"]')],
-    [[], 'Deleted 10 skills: alpha, bravo, charlie and 7 more. 3 not deleted.', true, 'Select', false]);
+    [[], 'Deleted 10 skills: alpha, bravo, charlie, delta, echo, foxtrot, golf, hotel, india and juliet. 3 not deleted.', true, 'Select', false]);
   same('none of the ten is listed', (await a.all('.ov-row[data-key]', 'e.dataset.key')).filter(key => names.some(name => key === id(name))), []);
   await pictures('result');
   await wait(FADE_WAIT);
@@ -23165,12 +23192,12 @@ async function selectFlow() {
   await a.click('#library-select');
   // delta and echo, Off, first: only Turn on would end Everyday (in use since launch, with no switch: then named changed), and says so right after it.
   for (const name of ['delta', 'echo']) await a.click(tick(name));
-  same('two Off rows ticked: what Turn on would end follows Turn on', [await a.run(`document.getElementById('select-profile')?.previousElementSibling?.id`), (await a.text('#select-profile'))?.trim()], ['select-turn-on', 'Would show Everyday · changed']);
+  same('two Off rows ticked: what Turn on would end follows Turn on', [await a.run(`document.getElementById('select-profile')?.previousElementSibling?.id`), (await a.text('#select-profile'))?.trim()], ['select-turn-on', 'Turning on would show Everyday · changed']);
   await bulkShots('turn-on-bar');
   for (const name of ['alpha', 'bravo', 'charlie']) await a.click(tick(name));
   same('five ticked (three on, two off): buttons show their own counts, and beside them the profile in use either would end',
     [await bar(), await a.run(`document.getElementById('select-profile')?.title`)],
-    [['5 selected', 'Turn on 2', 'Turn off 3', 'Either would show Everyday · changed', 'Delete…'], 'If on or off, the status bar will say Everyday · changed. Everyday stays saved: Undo, or switching to it again, puts it back in use.']);
+    [['5 selected', 'Turn on 2', 'Turn off 3', 'Turning on or off would show Everyday · changed', 'Delete…'], 'If on or off, the status bar will say Everyday · changed. Everyday stays saved: Undo, or switching to it again, puts it back in use.']);
   same('Turn off button exists in the select bar', await a.exists('#select-turn-off'), true);
   await bulkShots('turn-bar');
   // Deleting the three Everyday names (and two it leaves out, Off) leaves it in use with what is left: its question says nothing of it.
@@ -23191,6 +23218,20 @@ async function selectFlow() {
   same('Undo puts the three back in the same tools as before (alpha still out of Codex), and Everyday in use',
     [allFolders(), inAllTools('alpha'), inAllTools('bravo').length, ['alpha', 'bravo', 'charlie', 'delta', 'echo'].map(name => JSON.parse(record()).items[name]?.on), (await a.text('#status-profile'))?.trim()],
     [beforeTurn, ['.claude/skills', '.copilot/skills'], 3, [true, true, true, false, false], 'Everyday']);
+  // Paired bulk Delete with Everyday in use: deleting those five skills lists all five names, keeps Everyday in use (never Everyday · changed), preserves Everyday's saved ticks in profiles.json, and Undo restores everything.
+  const profilesBeforeDel = JSON.parse(readFileSync(join(home, '.central-knot/profiles.json'), 'utf8')).profiles[0].items;
+  await a.click('#library-select');
+  for (const name of ['alpha', 'bravo', 'charlie', 'delta', 'echo']) await a.click(tick(name));
+  await a.click('#select-delete');
+  await a.click('#select-delete-now');
+  await done();
+  same('bulk Delete with Everyday in use lists all 5 names, keeps Everyday active without · changed, and keeps Everyday’s saved items in profiles.json',
+    [await a.text('#header [data-outcome] .band-text'), (await a.text('#status-profile'))?.trim(), JSON.parse(readFileSync(join(home, '.central-knot/profiles.json'), 'utf8')).profiles[0].items],
+    ['Deleted 5 skills: alpha, bravo, charlie, delta and echo.', 'Everyday', profilesBeforeDel]);
+  await a.click('#outcome-undo');
+  await done();
+  same('Undo after bulk Delete restores all five skills and keeps Everyday active',
+    [allFolders(), (await a.text('#status-profile'))?.trim()], [beforeTurn, 'Everyday']);
   if (shots) {
     // A long profile name: cut with "…" after the Turn that would leave it (whole on hover), whole in an opened row's head.
     const profilesFile = join(home, '.central-knot/profiles.json'), saved = readFileSync(profilesFile, 'utf8');
@@ -23358,20 +23399,23 @@ async function selectFlow() {
   await bulkShots('opened-differs', async () => { await a.run(`document.querySelector('.details-differs')?.scrollIntoView({ block: 'center' })`); });
   await a.click(`#${rowPart('close', 'skills', 'clash')}`);
   same('row close button works in Select mode', await a.exists(clashUse), false);
-  // Opened plugin row (zulu) in Select mode: switch and line button dimmed; Show its SKILL.md and Its page live.
+  // Opened plugin row (zulu) in Select mode: switch and line button dimmed; top file mark and Its page live.
   const zuluOpen = `[id="open-${zulu}"]`;
   const zuluSwitch = `[id="enable-${zulu}-claude-cli"]`;
   const zuluLine = `[id="line-${zulu}-copilot-cli"]`;
-  const zuluFile = `[id="pfile-${zulu}"]`;
-  const zuluFileShown = `[id="pfile-${zulu}-shown"]`;
+  const zuluFile = `[id="file-${zulu}"]`;
+  const zuluBack = `[id="file-details-${zulu}"]`;
   const zuluPage = `[id="open-whole-${zulu}"]`;
   await a.click(zuluOpen);
   for (let tries = 0; tries < 40 && !(await a.exists(zuluLine)); tries++) await wait(100);
-  same('opened plugin row in Select mode: plugin switch and line button dimmed with Done ends selecting; Show file and Its page live',
-    [await controlInfo(zuluSwitch), await controlInfo(zuluLine), (await controlInfo(zuluFile))?.disabled, (await controlInfo(zuluPage))?.disabled],
-    [{ disabled: true, title: 'Done ends selecting' }, { disabled: true, title: 'Done ends selecting' }, false, false]);
+  same('opened plugin row in Select mode: plugin switch and line button dimmed with Done ends selecting; top file mark and Its page live (no bottom pfile button)',
+    [await controlInfo(zuluSwitch), await controlInfo(zuluLine), (await controlInfo(zuluFile))?.disabled, (await controlInfo(zuluPage))?.disabled, await a.exists(`[id="pfile-${zulu}"]`)],
+    [{ disabled: true, title: 'Done ends selecting' }, { disabled: true, title: 'Done ends selecting' }, false, false, false]);
   await a.click(zuluFile);
-  same('Show its SKILL.md works in Select mode', await a.exists(zuluFileShown), true);
+  for (let tries = 0; tries < 40 && !(await a.exists('.details-file-only .file-open-box pre.content')); tries++) await wait(100);
+  same('top file mark works in Select mode and Back to details restores details', await a.exists('.details-file-only .file-open-box pre.content'), true);
+  await a.click(zuluBack);
+  for (let tries = 0; tries < 40 && !(await a.exists(zuluPage)); tries++) await wait(100);
   await a.click(zuluPage);
   same('Its page works in Select mode and opens Plugin marketplaces', await a.exists('#nav-plugins[aria-current="page"]'), true);
   await openKind(a, 'all');
@@ -26064,9 +26108,11 @@ async function renamedSkillFlow() {
   same('two rows for the one folder, each in the one tool that has it by that name', [await a.all('.ov-row', 'e.dataset.key'), await cellState(a, 'skills', reader, 'codex-cli'), await cellState(a, 'skills', renamed, 'claude-cli')],
     [[reader, renamed, sheet].map(key => rowPart('', 'skills', key)), 'plugin-none', 'plugin-none']);
   await a.click(byId(rowPart('open', 'skills', renamed)));
-  await a.click(byId(rowPart('pfile', 'skills', renamed)));
-  for (let tries = 0; tries < 60 && !/Reads PDFs, renamed/.test(await a.text('.details-file') ?? ''); tries++) await wait(100);
-  check('pdf-tool’s file is its one copy, Codex’s', /name: pdf-tool/.test(await a.text('.details-file') ?? '') && !/pdf-reader/.test(await a.text('.details-file') ?? ''), await a.text('.details-file'));
+  await a.click(byId(rowPart('file', 'skills', renamed)));
+  for (let tries = 0; tries < 60 && !/Reads PDFs, renamed/.test(await a.text('.details-file-only .file-open-box') ?? ''); tries++) await wait(100);
+  check('pdf-tool’s file is its one copy, Codex’s', /name: pdf-tool/.test(await a.text('.details-file-only .file-open-box') ?? '') && !/pdf-reader/.test(await a.text('.details-file-only .file-open-box') ?? ''), await a.text('.details-file-only .file-open-box'));
+  await a.click(byId(rowPart('file-details', 'skills', renamed)));
+  for (let tries = 0; tries < 60 && !(await a.exists(byId(rowPart('enable', 'skills', renamed, 'codex-cli')))); tries++) await wait(100);
   await a.click(byId(rowPart('enable', 'skills', renamed, 'codex-cli')));
   for (let tries = 0; tries < 60 && readFileSync(config, 'utf8') === before; tries++) await wait(100);
   same('Codex’s box turns off pdf-tool with Codex’s own switch, and leaves the plugin on', readFileSync(config, 'utf8'), `${before}\n[[skills.config]]\nname = "document-tools:pdf-tool"\nenabled = false\n`);
@@ -29298,6 +29344,26 @@ async function pluginAloneFlow() {
     };
   })()`);
   same('closed canonical release-notes row at 860×560 sidebar open keeps 40px height and both tags visibly inside row bounds', closedAt860, { rowH: 40, statusInBounds: true, sourceInBounds: true });
+  // Compact "from <plugin>" under Library Find is gated strictly on collapsed narrow rows: full at 1316×822, short at 860×560 collapsed, full when details OR file view is open.
+  const srcVisible = () => a.run(`document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}] .row-tag-source')?.innerText?.trim() ?? null`);
+  await a.run(`(() => { const i = document.querySelector('#find'); i.value = 'release-notes'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(() => a.exists(`.ov-section[data-section="results"]`));
+  await a.settle();
+  const shortAt860 = await srcVisible();
+  await a.click(byId(rowPart('open', 'skills', 'release-notes')));
+  const fullWhenDetailsOpen = await srcVisible();
+  await a.click(byId(rowPart('open', 'skills', 'release-notes')));
+  await a.click(byId(rowPart('file', 'skills', 'release-notes')));
+  await until(() => a.exists('.details-file-only .file-open-box'));
+  const fullWhenFileOpen = await srcVisible();
+  await a.click(byId(rowPart('file', 'skills', 'release-notes')));
+  await sizeTo(a, 1316, 822);
+  const fullAt1316 = await srcVisible();
+  same('Find provenance tag shortens strictly on collapsed narrow rows and stays full at 1316×822 and when details or file view is open',
+    [fullAt1316, shortAt860, fullWhenDetailsOpen, fullWhenFileOpen],
+    ['from the plugin release-helper', 'from release-helper', 'from the plugin release-helper', 'from the plugin release-helper']);
+  await a.run(`(() => { const i = document.querySelector('#find'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await a.settle();
   await fullSize(a);
   if (shots) await openedRowShots(a, 'alone-copilot-closed', `.ov-row[data-key="${rowPart('', 'skills', 'release-notes')}"]`);
   // Reopen and exercise line Undo by keyboard: removes standalone copy, restores plugins.json, and returns focus to a surviving enabled control in the canonical row.
@@ -29375,6 +29441,61 @@ async function pluginAloneFlow() {
   await until(() => existsSync(join(home, '.codex/agents/release-reviewer.toml')));
   await idle();
   same('the agent alone in Codex’s own agents folder, marked there', [existsSync(join(home, '.codex/agents/release-reviewer.toml')), entry().alone], [true, { 'codex-cli': ['agent:release-reviewer'] }]);
+
+  // W14 settled handoff reveal: Pi Put only on changelog-check at 860×560, 860×528 (short native), and wide docked 1728×520 (no test scrolling after click).
+  const piChange = `${plugin}@ck-test-market/changelog-check`, piChangeFile = join(home, '.pi/agent/skills/changelog-check/SKILL.md');
+  const piChangeUndo = rowPart('line-undo', 'skills', 'changelog-check', 'pi-cli');
+  const resetToPluginRow = async () => {
+    await openKind(a, 'skills');
+    if (await a.exists(byId(rowPart('open', 'skills', 'changelog-check')))) {
+      await open('skills', 'changelog-check');
+      await a.click(byId(rowPart('delete', 'skills', 'changelog-check')));
+      await a.click(byId(rowPart('delete-confirm', 'skills', 'changelog-check')));
+      await until(() => a.exists(byId(rowPart('open', 'skills', piChange))));
+      await idle();
+    }
+  };
+  await resetToPluginRow();
+  const measurePiHandoff = async (width, height, expectDock = false) => {
+    await sizeTo(a, width, height);
+    if (width <= 900 && !(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    await open('skills', piChange);
+    await until(() => a.exists(act('skills', piChange, 'pi-cli')));
+    await a.run(`document.querySelector(${JSON.stringify(act('skills', piChange, 'pi-cli'))}).focus()`);
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await until(() => existsSync(piChangeFile));
+    await idle();
+    await until(() => a.exists(byId(piChangeUndo)));
+    await until(() => a.run(`/uninstall it to place just this skill here/.test(document.querySelector('.details')?.textContent ?? '')`), 60);
+    await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const geom = await a.run(`(() => {
+      const row = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'changelog-check'))}]');
+      const undo = document.getElementById(${JSON.stringify(piChangeUndo)});
+      const dock = document.getElementById('dock-scroll');
+      const list = row?.closest('.scroll');
+      const scroller = ${expectDock ? 'dock' : 'list'};
+      const sr = scroller?.getBoundingClientRect(), rr = row?.getBoundingClientRect(), ur = undo?.getBoundingClientRect();
+      const unionFits = !!(sr && rr && ur && (ur.bottom - rr.top) <= sr.height);
+      return {
+        docked: !!dock,
+        focused: document.activeElement?.id ?? null,
+        undoInView: !!(sr && ur && ur.height > 0 && ur.top >= sr.top - 1 && ur.bottom <= sr.bottom + 1),
+        rowInViewWhenUnionFits: !unionFits || !!(sr && rr && rr.top >= sr.top - 1),
+      };
+    })()`);
+    await a.click(byId(piChangeUndo));
+    await until(() => !existsSync(piChangeFile));
+    await idle();
+    await resetToPluginRow();
+    return geom;
+  };
+  same('Pi Put only at 860×560 settles with focused Undo (and row header when union fits) completely inside scroller',
+    await measurePiHandoff(860, 560, false), { docked: false, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
+  same('Pi Put only at 860×528 keeps settled focused Undo completely inside short scroller',
+    await measurePiHandoff(860, 528, false), { docked: false, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
+  same('Pi Put only at wide 1728×520 reveals settled focused Undo inside independent #dock-scroll',
+    await measurePiHandoff(1728, 520, true), { docked: true, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
+  await fullSize(a);
   same('no page errors, putting one item alone in Copilot CLI and Codex', a.pageErrors, []);
   await a.quit();
 }
@@ -32601,7 +32722,7 @@ async function libraryToolbarFlow() {
       };
     })()`);
     same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, full Harnesses / Claude Code crumb, single-line heading note at unchanged height, Now off pill at unchanged 40px row height, and switch focus',
-      [tabPin.barH, tabPin.crumbWord, tabPin.crumbName, tabPin.headH, tabPin.headText.includes('·1 turned off·Put in order'), tabPin.putId, tabPin.putSameLine, tabPin.focused, tabPin.rowH, tabPin.pill, await a.run(CUT_OFF)],
+      [tabPin.barH, tabPin.crumbWord, tabPin.crumbName, tabPin.headH, tabPin.headText.includes('·Just changed·1 turned off·Put in order'), tabPin.putId, tabPin.putSameLine, tabPin.focused, tabPin.rowH, tabPin.pill, await a.run(CUT_OFF)],
       [48, true, true, onHeadH, true, 'put-in-order-on', true, rowPart('switch', 'skills', 'workflow-01'), beforeRowH, 'Now off', []]);
     /** Pictures (--shots) of Claude Code's Skills tab as it is: 1316 dark and 860 light, the sidebar open; then 860×560 again. */
     const tabShots = async name => {
