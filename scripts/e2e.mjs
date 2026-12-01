@@ -1194,7 +1194,7 @@ async function harnessFlow() {
         noteWidth: nr ? Math.round(nr.width * 10) / 10 : null,
         rects,
         interLoaded,
-        unread: [uv?.tagName, uv?.classList.contains('harness-count-warn'), un?.tagName, un?.classList.contains('harness-count-warn'), un?.textContent, getComputedStyle(un).cursor, um?.tagName, um?.classList.contains('info-mark')],
+        unread: [uv?.tagName, uv?.classList.contains('harness-count-warn'), un?.tagName, un?.classList.contains('harness-count-warn'), un?.textContent, un ? getComputedStyle(un).cursor : null, um?.tagName, um?.classList.contains('info-mark')],
       };
     })()`);
     check('at 1316×822 with sidebar open, a 3-part Skills breakdown fits on one baseline within its note track and unread rows keep passive warning spans with a separate unread-reason mark',
@@ -15108,6 +15108,39 @@ async function overviewFlow() {
   rmSync(join(claude, 'clash'), { recursive: true, force: true });
   await a.click('#header-refresh');
   same('removing the Found copy recovers Skills to All in sync', await cardSays('skills'), 'All in sync');
+  // A valid 64-character unbroken name inside Overview's singleton launcher wraps cleanly at 860×560 with sidebar open, stays within the scrollport, and still opens the copy choice.
+  const wideName = 'w'.repeat(64);
+  skill(claude, wideName, text(wideName, 'Claude Code’s wide copy.'));
+  skill(codex, wideName, text(wideName, 'Codex’s wide copy.'));
+  await a.click('#header-refresh');
+  await withSidebarOpen(a, 860, 560, async () => {
+    const wide = await a.run(`(() => {
+      const sc = document.getElementById('overview-scroll'), btn = document.getElementById('setup-choose'), lbl = btn?.querySelector('.btn-label');
+      if (!sc || !btn || !lbl) return null;
+      const sr = sc.getBoundingClientRect(), br = btn.getBoundingClientRect(), lr = lbl.getBoundingClientRect();
+      return {
+        sidebarOpen: !document.body.classList.contains('rail'),
+        text: btn.textContent?.trim() ?? null,
+        inScrollport: br.left >= sr.left - 1 && br.right <= sr.right + 1 && lr.right <= sr.right + 1,
+        noBtnOverflow: btn.scrollWidth <= btn.clientWidth + 1,
+        noScrollOverflow: sc.scrollWidth <= sc.clientWidth + 1,
+        cutOff: ${CUT_OFF},
+      };
+    })()`);
+    same('at 860×560 with sidebar open, a 64-char unbroken name in #setup-choose wraps inside the Overview scrollport without overflow',
+      wide,
+      { sidebarOpen: true, text: `Choose which copy of ${wideName} to use`, inScrollport: true, noBtnOverflow: true, noScrollOverflow: true, cutOff: [] });
+    await a.click('#setup-choose');
+    same('clicking the wrapped wide-name #setup-choose opens its 1-of-1 copy choice without Skip',
+      [await a.exists('#walkthrough .compare-block'), (await a.text('#walkthrough .compare-title'))?.includes(wideName) ?? false, await a.exists('#walk-skip')],
+      [true, true, false]);
+    await a.click('#walk-leave');
+    same('Close restores focus to the wrapped #setup-choose', [await a.exists('#walkthrough'), await a.run('document.activeElement?.id')], [false, 'setup-choose']);
+  });
+  await fullSize(a);
+  rmSync(join(claude, wideName), { recursive: true, force: true });
+  rmSync(join(codex, wideName), { recursive: true, force: true });
+  await a.click('#header-refresh');
   // A tool's MCP file that can't be read: its problem at the top, "?" for its MCP servers, and no "All in sync" on MCP servers.
   const claudeJson = readNow(join(home, '.claude.json'));
   writeFileSync(join(home, '.claude.json'), '{ "mcpServers": ');

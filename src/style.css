@@ -1310,7 +1310,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* An icon, then a sentence that wraps under itself rather than under the icon. */
 .overview-line, .tools-note { display: block; max-width: var(--measure); padding-left: 22px; text-indent: -22px; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
 .overview-line > svg.icon:first-child, .tools-note > svg.icon:first-child { display: inline-block; vertical-align: -2px; margin-right: 8px; }
-.overview-line .btn, .tools-note .btn { height: auto; padding: 0 2px; margin: 0 -2px; text-indent: 0; }
+.overview-line .btn, .tools-note .btn { height: auto; max-width: 100%; min-width: 0; padding: 0 2px; margin: 0 -2px; text-indent: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.overview-line .btn > .btn-label, .tools-note .btn > .btn-label { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- Instructions: the tools' cards first, then the base card across the page ---------- */
 .cards-scroll { container: cards / inline-size; display: flex; flex-direction: column; gap: 16px; padding: 12px var(--pad-end) 16px 16px; }
