@@ -605,14 +605,32 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
   shows[1].onclick({ stopPropagation() {} });
   assert.deepEqual(revealed, [scriptPath, declPath], 'Show in folder reveals exact script and declaration paths');
   assert.doesNotMatch(textOf(hookSourcePanel), /marketplace’s copy/);
-  // Error without readable file text omits Show in folder.
+  // Non-text binary executable path still renders Show in folder alongside its preview explanation, while no-path errors omit Show in folder.
   viewMod.resetHookSources();
-  answer = { file: declPath, problem: 'Could not read it.' };
+  revealed.length = 0;
+  const binPath = '/tmp/home-a/bin/helper';
+  answer = { script: { path: binPath, problem: 'Not a text file.' }, file: declPath, entry: '{"command":"~/bin/helper"}' };
+  const binRef: any = { from: 'own', tool: 'claude-cli', declaredIn: declPath, event: 'SessionStart', at: 0, command: '~/bin/helper' };
+  srcBtn(viewMod.hookSourceControls(binRef, 'hook-source-bin-0')).onclick();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const binPanel = viewMod.hookSourceControls(binRef, 'hook-source-bin-0')[1];
+  const binShows = findAll(binPanel, n => (n.className ?? '').split(/\s+/).includes('details-path-show'));
+  assert.equal(binShows.length, 2, 'Show in folder still renders for non-text binary script path and declaration path');
+  assert.match(textOf(binPanel), /Not a text file\./, 'keeps non-text preview explanation');
+  assert.match(binShows[0].attrs['aria-label'] ?? '', /script.*helper/i);
+  assert.match(binShows[1].attrs['aria-label'] ?? '', /declaration.*settings\.json/i);
+  binShows[0].onclick({ stopPropagation() {} });
+  binShows[1].onclick({ stopPropagation() {} });
+  assert.deepEqual(revealed, [binPath, declPath], 'Show in folder reveals binary script and declaration paths');
+
+  // Error with NO path omits Show in folder.
+  viewMod.resetHookSources();
+  answer = { problem: 'Could not read it.' };
   const errRef: any = { from: 'own', tool: 'claude-cli', declaredIn: declPath, event: 'SessionStart', at: 0, command: 'echo x' };
   srcBtn(viewMod.hookSourceControls(errRef, 'hook-source-err-0')).onclick();
   await new Promise(resolve => setTimeout(resolve, 10));
   const errPanel = viewMod.hookSourceControls(errRef, 'hook-source-err-0')[1];
-  assert.equal(findAll(errPanel, n => (n.className ?? '').split(/\s+/).includes('details-path-show')).length, 0, 'error block without readable file omits Show in folder');
+  assert.equal(findAll(errPanel, n => (n.className ?? '').split(/\s+/).includes('details-path-show')).length, 0, 'error block without a file path omits Show in folder');
   nodes.clear();
   assert.equal(typeof viewMod.pruneHookSources, 'function');
   viewMod.pruneHookSources();

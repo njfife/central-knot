@@ -412,7 +412,8 @@ function settleNav(): void {
 /** Moves within the page and reads what the new place shows. */
 export function browse(patch: Partial<typeof market.nav>): void {
   if ('source' in patch || 'tab' in patch || 'plugin' in patch) noteMove();
-  const changedSource = 'source' in patch && patch.source !== current()?.entry.source;
+  const changedSource = 'source' in patch
+    && (patch.source !== (current()?.entry.source ?? market.nav.source) || ('marketName' in patch && patch.marketName !== market.nav.marketName));
   const base = changedSource ? startNav() : market.nav;
   const resetTool = 'plugin' in patch && patch.plugin !== market.nav.plugin && !('hookTool' in patch);
   market.nav = { ...base, ...patch, ...(resetTool ? { hookTool: undefined } : {}) };
@@ -901,7 +902,7 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   const hasTurn = only ? hasBack : hasBack || recorded || (!!result.back && changed);
   const keptTurn = !changed && !hasBack && !recorded && (refused || !!only) && prev && !prev.undo && prev.home === home && prev.turn?.back.length ? prev.turn : undefined;
   const madeTurn = !keptTurn && hasTurn ? { source: click.source, plugin: click.plugin, before: result.before ?? null, back: result.back!, ...(only ? { only } : {}) } : undefined;
-  if (madeTurn) turnMeta.set(madeTurn, { click, tool: click.tool, libPrep: !only && hasLibPrepOnly(result.done, result.back!) });
+  if (madeTurn) turnMeta.set(madeTurn, { click, tool: click.tool, libPrep: !only && hasLibPrepOnly(result.done, result.back!), madeDone: result.done });
   const turn = keptTurn ? { turn: keptTurn } : madeTurn ? { turn: madeTurn } : {};
   const onlyStops = !hasTurn && only ? onlyLines(result.done, only, false) : [];
   const done = !hasTurn && only ? (keptTurn ? prev!.done : []) : result.done;
@@ -1109,16 +1110,23 @@ export function pluginLabel(source: string, plugin: string, extra: { source: str
 export const pluginLabeler = (extra: { source: string; plugin: string; marketName?: string }[] = []) =>
   (part: { source: string; plugin: string }) => pluginLabel(part.source, part.plugin, extra);
 
-/** Attributes each single-turn reversal to the click that supplied it (and whether it only staged Library preparation). */
-const turnMeta = new WeakMap<PluginTurnUndo, { click?: PluginClick; tool?: HarnessId; libPrep?: boolean }>();
+/** Attributes each single-turn reversal to the click and done-list that supplied it (and whether it only staged Library preparation). */
+const turnMeta = new WeakMap<PluginTurnUndo, { click?: PluginClick; tool?: HarnessId; libPrep: boolean; madeDone?: PluginDone[] }>();
 const hasLibPrepOnly = (done: PluginDone[], back: PluginOp[]) =>
   back.length > 0 && back.every(op => op.action === 'items-back' && (op.items?.length ?? 0) > 0)
   && done.length > 0 && done.every(step => step.action === 'install-items' && step.report.outcome === 'held' && !step.report.changed);
 
-/** Whether `last`'s Undo reverses Library preparation alone (with `currentOnly`, only when `last.done` itself is that held run). */
+/** Whether `last`'s Undo reverses Library preparation alone (with `currentOnly`, only when `last` itself performed it). */
 export function isLibraryPrepTurn(last: LastRun | undefined, currentOnly = false): boolean {
   if (!last || last.undo || !last.turn || last.turn.only) return false;
-  return hasLibPrepOnly(last.done, last.turn.back) || (!currentOnly && !!turnMeta.get(last.turn)?.libPrep);
+  const meta = turnMeta.get(last.turn);
+  if (meta) {
+    if (!meta.libPrep) return false;
+    if (!currentOnly) return true;
+    const ran = ranFor(last);
+    return meta.madeDone === last.done && (!ran.length || ran.at(-1) === meta.click);
+  }
+  return hasLibPrepOnly(last.done, last.turn.back);
 }
 
 /**
@@ -1137,7 +1145,7 @@ export function undoLabel(place: RunPlace = placeNow(), alwaysName = false): str
   const tool = last.turn.only?.tool ?? meta?.tool ?? click?.tool;
   const inTool = tool && place === 'plugins' ? ` in ${toolNames[tool]}` : '';
   const what = last.turn.only ? last.turn.only.name : pluginLabel(last.turn.source, last.turn.plugin, [...ran, ...(last.done ?? [])]);
-  const more = alwaysName || ran.length > 1 || (ran.length === 1 && click !== ran[0]);
+  const more = alwaysName || ran.length > 1 || (ran.length === 1 && click !== ran[0]) || (!!meta && meta.madeDone !== last.done);
   if (isLibraryPrepTurn(last)) return more ? `Undo ${what} Library preparation` : 'Undo Library preparation';
   return more ? `Undo ${what}${inTool}` : 'Undo';
 }

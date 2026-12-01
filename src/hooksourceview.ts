@@ -158,7 +158,7 @@ const rowLink = (label: string, id: string, onclick: (event: MouseEvent) => void
   button({ variant: 'link', size: 'micro', label, id, onclick, attrs });
 
 function sourceBlock(blockId: string, path?: string, text?: string, note?: string, prefix?: string, suffix?: string, revealName?: string): HTMLElement {
-  const show = path && text !== undefined ? showInFolder(path) : null;
+  const show = path ? showInFolder(path) : null;
   if (show && revealName) show.setAttribute('aria-label', `Show ${revealName} in folder`);
   return h('div.content-block', {},
     path ? h('p.content-owner', {}, prefix ? `${prefix} ` : null, pathText(shownPath(path), path), suffix ?? null, show) : null,
@@ -204,7 +204,7 @@ export function hookSourceControls(ref: HookSourceRef, id: string, remember = fa
   const entrySuffix = `${copy ?? ''} · ${ref.event}`;
   const panel = (source?: HookSource): HTMLElement => h('div.hook-source', { id: panelId, onkeydown: onEscape },
     !source ? h('p.hook-source-note', {}, 'Reading…')
-      : source.problem ? sourceBlock(`${base}-err`, source.file, undefined, source.problem)
+      : source.problem ? sourceBlock(`${base}-err`, source.file, undefined, source.problem, undefined, undefined, source.file ? `hook declaration ${fileName(source.file)}` : undefined)
       : [
         source.script ? sourceBlock(`${base}-script`, source.script.path, source.script.text, source.script.problem, undefined, source.entry !== undefined && source.file ? undefined : entrySuffix, `hook script ${fileName(source.script.path)}`) : null,
         source.entry !== undefined && source.file ? sourceBlock(`${base}-entry`, source.file, source.entry, undefined, 'Declared in', entrySuffix, `hook declaration ${fileName(source.file)}`) : null,

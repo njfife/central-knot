@@ -813,8 +813,23 @@ function titleLine(entry: MarketplaceView) {
 
 export function pluginsPage() {
   const view = market.view;
-  // From the marketplaces' own read (pagedata.ts): what it found, else that it is reading or could not read.
-  if (!view) return h('div.page', {}, h('div.scroll', {}, h('p.empty', {}, market.read.state === 'failed' ? 'Marketplaces could not be read.' : 'Reading marketplaces…')));
+  const missingBody = () => {
+    if (market.read.state === 'reading') return h('p.empty', {}, 'Reading marketplaces…');
+    const targetName = market.nav.marketName ?? market.nav.source ?? 'That marketplace';
+    const failedRead = market.read.state === 'failed';
+    return emptyState('puzzle',
+      failedRead ? 'Marketplace couldn’t be found in the listings on hand' : 'Marketplace no longer listed',
+      failedRead
+        ? `${market.nav.plugin} targets ${targetName}, which couldn’t be found in the listings on hand. Refresh to try reading marketplaces again, or return to your marketplaces.`
+        : `${market.nav.plugin} targets ${targetName}, which is no longer listed here.`,
+      button({ variant: 'outline', label: 'Back to marketplaces', id: 'market-missing-back',
+        onclick: () => browse({ source: undefined, marketName: undefined, plugin: undefined, tab: 'plugins', find: '', category: undefined }) }));
+  };
+  // From the marketplaces' own read (pagedata.ts): what it found, else an explicit missing-target recovery on failure, reading, or generic read failure.
+  if (!view) {
+    if (market.read.state === 'failed' && hasExplicitMarketTarget()) return h('div.page.plugins-page', {}, h('div.scroll.market-main', { id: 'plugins-scroll' }, missingBody()));
+    return h('div.page', {}, h('div.scroll', {}, h('p.empty', {}, market.read.state === 'failed' ? 'Marketplaces could not be read.' : 'Reading marketplaces…')));
+  }
   // A home with no tools: another home is the way forward.
   if (noToolManaged()) return h('div.page', {}, noToolsState('plugins'));
   // Tools, but none that takes plugins (only Pi): the sidebar hides Plugins then, so this is a marketplace read that saw a plugin tool go before the home's read did.
@@ -832,18 +847,6 @@ export function pluginsPage() {
       suggestions(view, 'first')));
   const open = shown && openPlugin(shown.entry);
   const missingTarget = !shown && hasExplicitMarketTarget();
-  const missingBody = () => {
-    if (market.read.state === 'reading') return h('p.empty', {}, 'Reading marketplaces…');
-    const targetName = market.nav.marketName ?? market.nav.source ?? 'That marketplace';
-    const failedRead = market.read.state === 'failed';
-    return emptyState('puzzle',
-      failedRead ? 'Marketplace couldn’t be found in the listings on hand' : 'Marketplace no longer listed',
-      failedRead
-        ? `${market.nav.plugin} targets ${targetName}, which couldn’t be found in the listings on hand. Refresh to try reading marketplaces again, or return to your marketplaces.`
-        : `${market.nav.plugin} targets ${targetName}, which is no longer listed here.`,
-      button({ variant: 'outline', label: 'Back to marketplaces', id: 'market-missing-back',
-        onclick: () => browse({ source: undefined, marketName: undefined, plugin: undefined, tab: 'plugins' }) }));
-  };
   return h('div.page.plugins-page', {},
     h('div.bands', {},
       view.canWrite ? null : h('div.band', { role: 'status' }, icon('eye', 14), h('span.band-text', {}, view.reason ?? 'Preview only here.')),

@@ -1316,7 +1316,7 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     await flush(); await flush();
     assert.equal(canUndo(), false, 'record-only turn with empty back does not falsely carry over earlier Undo');
 
-    // 4. Blocked Pi clash with genuine reversible Library preparation (non-empty items-back.items, held Pi, zero tool writes).
+    // 4a. Blocked Pi clash with genuine reversible Library preparation (non-empty items-back.items, held Pi, zero tool writes).
     closeRun();
     nextTurn = async () => ({
       done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi. audit-check: Pi has a skill of its own by that name.', runs: [] } }],
@@ -1332,7 +1332,24 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     const prepText = textOf(prepNodes[0] as unknown as FakeNode);
     assert.match(prepText, /Prepared in the Library\./, 'result sentence states Library preparation honestly');
     assert.equal(textOf(findById(prepNodes[0] as unknown as FakeNode, 'plugins-undo')), 'Undo Library preparation');
-    // A subsequent refused no-op in another tool keeps the Library-prep Undo label without falsely appending "Prepared in the Library." to the new refusal.
+    // Repeating a blocked Pi no-op click after Library preparation does NOT falsely repeat "Prepared in the Library.", while Undo keeps reversing Click 1's Library preparation.
+    const firstDone = market.lastRun!.done;
+    nextTurn = async () => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi.', runs: [] } }],
+      before: { on: true, except: ['claude-cli'] }, back: [],
+    });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 40 && market.lastRun?.done === firstDone; i++) await flush();
+    await flush();
+    const undoTip = (node: FakeNode) => {
+      const btn = findById(node, 'plugins-undo') as (FakeNode & { title?: string }) | undefined;
+      return btn?.title ?? btn?.attrs.title ?? '';
+    };
+    const afterRepeatPi = pluginsResult()[0] as unknown as FakeNode;
+    assert.doesNotMatch(textOf(afterRepeatPi), /Prepared in the Library\./, 'repeated blocked Pi no-op does not falsely repeat Prepared in the Library.');
+    assert.equal(undoLabel(), 'Undo audit-kit Library preparation', 'surviving Undo still labels Click 1 Library preparation');
+    assert.match(undoTip(afterRepeatPi), /tool files stay untouched/, 'surviving Library-prep Undo keeps Library-prep tooltip');
+    // A subsequent refused no-op in another tool also keeps the Library-prep Undo label without claiming Library preparation.
     nextTurn = async () => ({
       done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', changed: false, message: 'Failed in Claude.', runs: [] } }],
       before: null, back: [],
@@ -1343,6 +1360,41 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     const afterOtherRefusal = textOf(pluginsResult()[0] as unknown as FakeNode);
     assert.doesNotMatch(afterOtherRefusal, /Prepared in the Library\./, 'subsequent refusal in another tool does not claim Library preparation');
     assert.equal(undoLabel(), 'Undo audit-kit Library preparation', 'surviving Undo still names audit-kit Library preparation');
+
+    // 4b. OpenCode item placement (items-back, changed: true) followed by a blocked no-op Pi click on the SAME plugin keeps OpenCode attribution and NEVER claims Library preparation!
+    closeRun();
+    const ocView = makeView([entry], ['opencode-cli', 'pi-cli']);
+    setup(ocView);
+    browse({ plugin: 'audit-kit' });
+    api.plugins = async () => ocView;
+    call = 0;
+    nextTurn = async () => (++call === 1
+      ? {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'opencode-cli', action: 'install-items', report: { tool: 'opencode-cli', outcome: 'installed', changed: true, message: 'Its item is on in OpenCode.', runs: [] } }],
+        before: null,
+        back: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'opencode-cli', action: 'items-back', items: [{ kind: 'skill', key: 'audit-check', on: false, except: ['opencode-cli'], unplaced: true }], tools: ['opencode-cli'] }],
+        recorded: true,
+      }
+      : {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi.', runs: [] } }],
+        before: { on: true, except: ['pi-cli'] },
+        back: [],
+      });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'opencode-cli');
+    for (let i = 0; i < 40 && !canUndo(); i++) await flush();
+    await flush();
+    assert.equal(undoLabel(), 'Undo', 'OpenCode item placement has ordinary Undo');
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 40 && call < 2; i++) await flush();
+    await flush(); await flush();
+    const afterOcThenPi = pluginsResult()[0] as unknown as FakeNode;
+    assert.doesNotMatch(textOf(afterOcThenPi), /Prepared in the Library\./, 'OpenCode placement followed by blocked Pi no-op never says Prepared in the Library.');
+    assert.equal(undoLabel(), 'Undo audit-kit in OpenCode', 'surviving Undo stays attributed to OpenCode, not Library preparation');
+    assert.ok(undoTip(afterOcThenPi).length > 0, 'surviving OpenCode Undo has non-empty tooltip');
+    assert.doesNotMatch(undoTip(afterOcThenPi), /tool files stay untouched/, 'surviving OpenCode Undo tooltip never promises tool files stay untouched');
+    api.plugins = async () => view;
+    setup(view);
+    browse({ plugin: 'audit-kit' });
 
     // 5. Partial placement (changed: true) keeps ordinary Undo, not Undo Library preparation.
     closeRun();
@@ -1387,6 +1439,20 @@ test('Missing explicit target marketplace never falls back to list[0] across pen
   let finishPlugins!: (v: PluginsView | null) => void;
   api.plugins = () => new Promise(resolve => { finishPlugins = resolve; });
   try {
+    // 0. Uncached catalog (`market.view === undefined`) with an explicit target: pending keeps Reading marketplaces…, failed initial read shows named recovery + Back to marketplaces.
+    const { resetPageData } = await import('../src/pagedata.ts');
+    setup(viewOnlyB);
+    resetPageData(market.read);
+    assert.equal(market.view, undefined);
+    browse({ source: '/markets/a', marketName: undefined, plugin: 'audit-kit', tab: 'plugins' });
+    assert.match(textOf(pluginsPage() as unknown as FakeNode), /Reading marketplaces…/, 'uncached pending read keeps Reading marketplaces…');
+    failPageData(market.read);
+    const uncachedFailed = pluginsPage() as unknown as FakeNode;
+    assert.match(textOf(uncachedFailed), /Marketplace couldn’t be found in the listings on hand/, 'uncached failed read shows named explicit-target recovery');
+    assert.match(textOf(uncachedFailed), /\/markets\/a/, 'uncached failed read names explicit target');
+    assert.ok(findById(uncachedFailed, 'market-missing-back'), 'uncached failed read offers Back to marketplaces');
+    assert.equal(detailCalls.length, 0, 'zero pluginDetail calls on uncached failed read');
+
     // 1. Stale catalog with only B while targeting explicit source A: pending read shows Reading marketplaces…, zero pluginDetail(B) calls.
     const page = setup(viewOnlyB);
     browse({ source: '/markets/a', marketName: undefined, plugin: 'audit-kit', tab: 'plugins' });
@@ -1449,13 +1515,18 @@ test('Missing explicit target marketplace never falls back to list[0] across pen
     assert.deepEqual([state.page, market.nav.source, market.nav.plugin], ['plugins', '/markets/a', 'audit-kit'], 'Back restores missing target A without falling back to B');
     assert.equal(current(), undefined);
 
-    // 6. Clicking Back to marketplaces clears source, marketName, and plugin and returns to ordinary list default.
-    browse({ source: '/markets/a', marketName: 'old-alias', plugin: 'audit-kit', tab: 'plugins' });
+    // 6. Clicking Back to marketplaces clears source, marketName, plugin, AND stale find/category filters so B's plugins show cleanly.
+    browse({ source: '/markets/a', marketName: 'old-alias', plugin: 'audit-kit', tab: 'plugins', find: 'no-match-filter', category: 'security' });
     putPageData(market.read, viewOnlyB);
     const backBtn2 = findById(pluginsPage() as unknown as FakeNode, 'market-missing-back')!;
     backBtn2.click();
-    assert.deepEqual([market.nav.source, market.nav.marketName, market.nav.plugin], [undefined, undefined, undefined], 'Back to marketplaces clears source, alias, and plugin');
+    assert.deepEqual(
+      [market.nav.source, market.nav.marketName, market.nav.plugin, market.nav.find, market.nav.category],
+      [undefined, undefined, undefined, '', undefined],
+      'Back to marketplaces clears source, alias, plugin, find, and category filters',
+    );
     assert.equal(current()?.entry.source, '/markets/b', 'ordinary list default returns to list[0]');
+    assert.match(textOf(pluginsPage() as unknown as FakeNode), /From B\./, 'clearing stale filters lets marketplace B’s plugins render');
   } finally {
     setRenderer(() => {});
     delete api.pluginDetail; delete api.plugins; delete api.onNavigate;

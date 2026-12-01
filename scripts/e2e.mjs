@@ -602,8 +602,10 @@ async function backFlow() {
   await a.click(byId('nav-settings'));
   writeFileSync(join(scratch, 'back-data/marketplaces.json'), JSON.stringify([market]));
   await thumb();
-  for (let tries = 0; tries < 50 && await a.exists('.market-item[title^="small-market"]'); tries++) await wait(100);
-  same('a removed marketplace falls back to the surviving list even when both list document-tools', await exactPlugin(), ['back-market', null]);
+  for (let tries = 0; tries < 50 && !(await a.exists('#market-missing-back')); tries++) await wait(100);
+  same('a removed marketplace shows the named missing-marketplace state instead of falling back to back-market even when both list document-tools',
+    [await exactPlugin(), /Marketplace no longer listed/.test(await a.text('#plugins-scroll') ?? ''), await a.text('#market-missing-back')],
+    [[null, null], true, 'Back to marketplaces']);
   await thumb('forward');
   same('the marketplace repair keeps Forward', await page(), 'nav-settings');
   await openKind(a, 'skills');
@@ -12407,6 +12409,8 @@ esac
   }
   const detailSnap = () => a.run(`(() => {
     const bands = [...document.querySelectorAll('.plugins-page > .bands .band')].map(el => el.textContent?.trim() ?? '');
+    const rereading = !!document.querySelector('.plugins-page > .bands .rereading');
+    const rereadFailed = !!document.querySelector('.plugins-page > .bands .reread-failed');
     const empty = document.querySelector('#plugins-scroll > p.empty')?.textContent?.trim() ?? null;
     const art = document.querySelector('article.plugin-page');
     const heading = art?.querySelector('header.plugin-head h2')?.textContent?.trim() ?? null;
@@ -12417,7 +12421,9 @@ esac
     return {
       busy: document.body.dataset.busy === 'true',
       bands,
-      readingMarket: bands.some(b => /Reading marketplaces|couldn’t be read|could not be read/i.test(b)) || /Reading marketplaces|could not be read/i.test(empty ?? ''),
+      rereading,
+      rereadFailed,
+      readingMarket: rereading || rereadFailed || bands.some(b => /Reading marketplaces|couldn’t be read|could not be read/i.test(b)) || /Reading marketplaces|could not be read/i.test(empty ?? ''),
       empty,
       heading,
       hasUpdate: !!art?.querySelector('#pupdate-0-issue-tracker'),
@@ -12444,17 +12450,20 @@ esac
   if (!preReady(pre)) throw new Error(`issue-tracker preflight failed before --v2 write: ${JSON.stringify(pre)}`);
   writeFileSync(join(market, 'plugins/issue-tracker/.mcp.json'), JSON.stringify({ mcpServers: { issues: { command: 'npx', args: ['-y', '@example/issues-mcp', '--v2'] } } }));
   await a.click('#header-refresh');
-  // Poll one atomic snapshot (bounded 30 s deadline) reading marketplace status from outside the article alongside both rows and actions.
+  // Poll one atomic snapshot (bounded 30 s deadline) reading marketplace status from outside the article alongside both rows and exact actions.
+  const expectedIssueActions = ['update', 'sep:true:·', 'library', 'file'];
   const postReady = snap => !!snap && !snap.busy && !snap.readingMarket && snap.heading === 'issue-tracker'
     && snap.hasUpdate
     && /An update is ready/.test(snap.issuesNote ?? '')
     && /Not brought in: you keep your own/.test(snap.triageNote ?? '')
-    && snap.issueActions.length > 0;
+    && JSON.stringify(snap.issueActions) === JSON.stringify(expectedIssueActions);
   const postDeadline = Date.now() + 30_000;
   let post = await detailSnap();
   while (!postReady(post) && Date.now() < postDeadline) { await wait(100); post = await detailSnap(); }
   check('its page says an update is ready for issues, and that triage is his own', postReady(post), post);
-  same('co-present Update and Open in the Library on issues’ row are separated by a decorative middle dot', post.issueActions, ['update', 'sep:true:·', 'library', 'file']);
+  check('co-present Update and Open in the Library on issues’ row are separated by a decorative middle dot',
+    JSON.stringify(post.issueActions) === JSON.stringify(expectedIssueActions),
+    { actual: post.issueActions, expected: expectedIssueActions, snapshot: post });
   await pictures('plugin-items-page');
   await a.click('#pupdate-0-issue-tracker');
   await done();
@@ -13417,6 +13426,23 @@ async function foundOwnCopyPage() {
   await done();
   same('Undo Library preparation reverses Library state back while keeping Pi’s bytes identical',
     [await soloLibOn(), readNow(piSoloPath)], [false, piSoloMine]);
+  // OpenCode item placement followed by a real blocked Pi clash on the SAME plugin: never claims "Prepared in the Library." and offers no bogus Library-prep Undo (since main recorded the except change with back: []).
+  const ocSoloPath = join(home, '.config/opencode/skills/solo/SKILL.md');
+  await a.click('#pbox-0-kit-only-opencode-cli');
+  await done();
+  same('OpenCode placement on kit-only writes solo and offers ordinary Undo',
+    [existsSync(ocSoloPath), await a.text('#plugins-undo')], [true, 'Undo']);
+  await a.click('#pbox-0-kit-only-pi-cli');
+  await done();
+  same('OpenCode placement followed by blocked Pi clash on same plugin never says Prepared in the Library. and offers no bogus Undo',
+    [existsSync(ocSoloPath), readNow(piSoloPath),
+      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Prepared in the Library.'),
+      await a.exists('#plugins-undo')],
+    [true, piSoloMine, false, false]);
+  await a.click('#pswitch-page-0-kit-only');
+  await done();
+  same('turning kit-only Off clears OpenCode solo while keeping Pi’s bytes identical',
+    [existsSync(ocSoloPath), readNow(piSoloPath)], [false, piSoloMine]);
   await a.click('#pbox-0-kit-only-pi-cli');
   await done();
   for (let tries = 0; tries < 50 && !(await a.exists(soloBtn)); tries++) await wait(100);
