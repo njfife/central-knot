@@ -1794,7 +1794,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container table (width < 1000px) {
   .plugin-table .plugin-row-version { max-width: min(100%, 15ch); }
 }
-/* Room for 16px tool marks over their short names (40px icon-only when --icons-only is active). */
+/* Room for 16px tool marks over their short names (40px compact micro labels when --icons-only is active). */
 .plugin-table .ov-head { min-height: 48px; }
 .plugin-table .ov-head .ov-name { padding: 6px 0; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
 .plugin-table .ov-head .plugin-head-every { grid-column: 1 / 3; padding-left: 8px; }

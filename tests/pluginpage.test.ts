@@ -1695,6 +1695,7 @@ test('Unified plugin rows hide Open in the Library and Library [file] mark only 
   });
   const base = baseView(tools, entry);
   const switched = withSwitches(base, entry, { on: true, except: ['opencode-cli', 'antigravity-cli'] });
+  switched.switches!.kit!.entry!.alone = { 'copilot-cli': ['skill:alone-off'] };
   const page = renderPage({ ...base, marketplaces: [switched] }, switched);
   const rowOf = (key: string) => findNode(page, el => el.attrs['data-key'] === `skill:${key}`)!;
   const actionsOf = (key: string) => findNode(rowOf(key), el => el.className.split(/\s+/).includes('plugin-part-actions'));
@@ -1736,4 +1737,84 @@ test('Unified plugin rows hide Open in the Library and Library [file] mark only 
 
   // New item with Update: Update-only, no inner dot.
   assert.deepEqual(actionSummary('brand-new'), { hasLink: false, hasFileBtn: false, hasUpdate: true, innerSeps: [], order: ['update'] });
+});
+
+test('Its items loading fallback hides live Library name link and [file] mark for stagedByPutOnly rows while keeping plain names, switches, and deleted kept-file access', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+  const fromPlugin = { link: 'plugin:kit@team', label: 'plugin kit', removed: false };
+  const makeLib = (key: string, extra: Record<string, unknown> = {}) => ({
+    key, name: key, hash: `h-${key}`, on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], applied: {}, source: 'plugin-kit',
+    versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }], ...extra,
+  });
+  const makeRow = (key: string) => ({
+    key, name: key, copies: {}, paths: {}, cannot: {}, fromSource: fromPlugin,
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] },
+  });
+  state.home = {
+    ...baseHome(tools),
+    readId: 12,
+    skills: {
+      tools,
+      items: ['staged-sib', 'staged-rem', 'used-kept'].map(makeRow),
+      notices: [],
+      library: {
+        'staged-sib': makeLib('staged-sib', { stagedByPutOnly: true }),
+        'staged-rem': makeLib('staged-rem', { on: false, source: undefined, stagedByPutOnly: true }),
+        'used-kept': makeLib('used-kept'),
+        'del-sib': makeLib('del-sib', { on: false, deleted: { at: '2026-12-01T00:00:00Z' }, stagedByPutOnly: true }),
+      },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'kit', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit' }],
+    states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+    items: {
+      kit: {
+        lines: [
+          { kind: 'skill', key: 'staged-sib', name: 'staged-sib', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], stagedByPutOnly: true },
+          { kind: 'skill', key: 'staged-rem', name: 'staged-rem', state: 'removed', stagedByPutOnly: true },
+          { kind: 'skill', key: 'used-kept', name: 'used-kept', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'] },
+          { kind: 'skill', key: 'del-sib', name: 'del-sib', state: 'deleted' },
+        ],
+        on: {}, of: { 'pi-cli': 3, 'opencode-cli': 3, 'antigravity-cli': 3 },
+      },
+    },
+  };
+  // Leave market.details unset so detail is still loading and pluginPage draws the Its items fallback section.
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: ['opencode-cli', 'antigravity-cli'] });
+  const page = renderPage({ ...base, marketplaces: [switched] }, switched);
+  const fallback = findNode(page, el => el.className.split(/\s+/).includes('plugin-items-section'))!;
+  assert.ok(fallback, 'Its items loading fallback renders while detail is still loading');
+  const rowOf = (key: string) => findNode(fallback, el => el.attrs['data-key'] === `skill:${key}`)!;
+  const hasLink = (key: string) => !!findNode(rowOf(key), el => el.className.split(/\s+/).includes('plugin-part-link'));
+  const hasFileBtn = (key: string) => !!findNode(rowOf(key), el => el.className.split(/\s+/).includes('row-file-btn'));
+  const codeText = (key: string) => textOf(findNode(rowOf(key), el => el.tag === 'code' && el.className.includes('plugin-name'))!);
+
+  // Staged sibling: plain name text, no Open in the Library link, no live Library file mark, keeps its switch.
+  assert.equal(codeText('staged-sib'), 'staged-sib');
+  assert.equal(hasLink('staged-sib'), false, 'loading fallback hides Library link for staged sibling');
+  assert.equal(hasFileBtn('staged-sib'), false, 'loading fallback hides live Library file mark for staged sibling');
+  assert.ok(findById(rowOf('staged-sib'), 'pitem-0-kit-pi-cli-skill-staged-sib'), 'loading fallback keeps item switch for staged sibling');
+
+  // Staged removed sibling: plain name text, no Library link, no live Library file mark.
+  assert.equal(codeText('staged-rem'), 'staged-rem');
+  assert.equal(hasLink('staged-rem'), false, 'loading fallback hides Library link for staged removed sibling');
+  assert.equal(hasFileBtn('staged-rem'), false, 'loading fallback hides live Library file mark for staged removed sibling');
+
+  // Previously used / legacy item: keeps Library link, live Library file mark, and switch.
+  assert.equal(codeText('used-kept'), 'used-kept');
+  assert.equal(hasLink('used-kept'), true, 'loading fallback keeps Library link for placed/used item');
+  assert.equal(hasFileBtn('used-kept'), true, 'loading fallback keeps live Library file mark for placed/used item');
+  assert.ok(findById(rowOf('used-kept'), 'pitem-0-kit-pi-cli-skill-used-kept'), 'loading fallback keeps item switch for placed/used item');
+
+  // Deleted item: plain name text, no live Library link, keeps deleted kept-file mark.
+  assert.equal(codeText('del-sib'), 'del-sib');
+  assert.equal(hasLink('del-sib'), false);
+  assert.equal(hasFileBtn('del-sib'), true, 'loading fallback keeps deleted kept-file button');
+  assert.ok(findById(rowOf('del-sib'), 'file-kept-skills-del-sib-h-del-sib'), 'loading fallback renders kept-file mark for deleted item');
 });

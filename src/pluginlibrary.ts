@@ -517,7 +517,7 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
     for (const item of Object.values(items)) {
       if (answers.has(item.key) || item.deleted) continue;
       if (item.source === entry.id) lines.push(lineOf(kind, item.key, item.name, item, 'nothing'));
-      else if (read?.whole && !item.on && !item.source && fromLinkSinceTakeIn(item, read.link)) lines.push({ kind: kind.kind.kind, key: item.key, name: item.name, state: 'removed' });
+      else if (read?.whole && !item.on && !item.source && fromLinkSinceTakeIn(item, read.link)) lines.push({ kind: kind.kind.kind, key: item.key, name: item.name, state: 'removed', ...(item.stagedByPutOnly ? { stagedByPutOnly: true as const } : {}) });
     }
   }
   // Where a plugin that is On is wanted and none of its items is on: why (outsIn; the page looked at each tool's own copies).

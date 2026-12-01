@@ -318,7 +318,7 @@ const openedForFileId = new Map<string, string>();
 pluginFiles.opening = id => { const openKey = openedForFileId.get(id); if (openKey) market.opened.delete(openKey); };
 
 const isLinkedLine = (line: PluginItemLine) => line.state !== 'new' && line.state !== 'not-brought' && line.state !== 'deleted';
-/** Unified rows show live Library navigation and [file] controls only once the item is placed or acted on (never on fresh Put-only siblings). */
+/** Unified and fallback rows show live Library navigation and [file] controls only once the item is placed or acted on (never on fresh Put-only siblings). */
 const showLibraryActions = (line: PluginItemLine) => isLinkedLine(line) && line.stagedByPutOnly !== true;
 const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, ref: Pick<PluginItemLine, 'kind' | 'key'>) =>
   !!entry.items?.[plugin]?.clashes?.some(clash => clash.clash === 'own' && clash.tool === tool && clash.kind === ref.kind && clash.key === ref.key);
@@ -345,7 +345,7 @@ const UPDATE_DOES = { update: 'Update brings it in', new: 'Update brings it in',
 
 /** Library file mark for a linked or deleted item, labelled distinctly from the plugin's own file preview on unified rows. */
 function libraryMark(line: PluginItemLine, unified: boolean): FileMark | undefined {
-  const mark = (unified ? showLibraryActions(line) : isLinkedLine(line)) ? itemFile(pluginFiles, pageOfPart[line.kind], line.key)
+  const mark = showLibraryActions(line) ? itemFile(pluginFiles, pageOfPart[line.kind], line.key)
     : line.state === 'deleted' ? keptFile(pluginFiles, pageOfPart[line.kind], line.key) : undefined;
   if (mark && unified) {
     const kept = line.state === 'deleted';
@@ -434,7 +434,7 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
     residual.length ? h('ul.plugin-outcome-list.plugin-items-list', {}, residual.flatMap(({ line, hasCells, itemCells: cells, file }) => {
       const panel = open && open.mark === file ? open.panel : null, fallback = file?.mark.id ?? 'plugin-items-info';
       return [h(`li.plugin-outcome-row${hasCells ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`, { 'data-key': `${line.kind}:${line.key}` },
-        h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, isLinkedLine(line)
+        h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, showLibraryActions(line)
           ? h('button.inline-link.plugin-part-link', { type: 'button', title: `Open ${line.name} in the Library`, onclick: () => openKind(pageOfPart[line.kind], { key: line.key }) }, h('code.plugin-name', {}, line.name))
           : h('code.plugin-name', {}, line.name), file?.mark),
         h('span.plugin-outcome-what', {}, itemLineState(line, cells, itemTools)),

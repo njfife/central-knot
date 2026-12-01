@@ -1189,7 +1189,7 @@ function turn(pass: Pass, item: LibraryItem, asked: Change) {
   Object.assign(item, { on: asked.on, except: [...asked.except] } satisfies Partial<LibraryItem>);
   if (asked.unplaced) item.unplaced = true;
   else if (item.on) delete item.unplaced;
-  if (!asked.forPlugin && !pass.told && was.on && !item.on) delete item.stagedByPutOnly;
+  if (!asked.forPlugin && !pass.told && was.on !== item.on) delete item.stagedByPutOnly;
   const out = item.except.filter(tool => !was.except.includes(tool));
   const back = was.except.filter(tool => !item.except.includes(tool));
   const keptOuts = { wasExcept: [...was.except], nowExcept: [...item.except] };
@@ -1383,7 +1383,7 @@ async function fromSourceStep(pass: Pass, read: SourceRead<unknown>): Promise<Se
     if (answer === 'wait' && read.merge?.has(key)) pass.sourced.get(key)!.merge = 'unsettled';
     if (answer === 'drop' && item) {
       item.on = false;
-      delete item.source; delete item.seen; delete item.stagedByPutOnly;
+      delete item.source; delete item.seen;
       pass.asked.set(key, { kind: 'off', cause: 'source-dropped', link, fill: 'removed' });
     }
     // Told here, not by the item's own pass: an item let go may be outside this pass's scope (letGo), and nothing is written.
