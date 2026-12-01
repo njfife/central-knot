@@ -496,7 +496,7 @@ test('Overview standalone copiesLine names a sole differing item, and Overview 1
     assert.equal(textOf(findById(rendered, 'setup-choosing')), 'style-check has copies that differ and waits for your choice. Choose copy');
     const chooseBtn = findById(rendered, 'setup-choose')!;
     assert.equal(textOf(chooseBtn), 'Choose copy');
-    assert.equal(chooseBtn.attrs['aria-label'], 'Choose which copy of style-check to use');
+    assert.equal(chooseBtn.attrs['aria-label'], 'Choose copy for style-check');
     assert.equal(chooseBtn.classList.contains('outline') && chooseBtn.classList.contains('small'), true);
 
     // Overview 1 of 1 (dated): hides Skip and its explanatory note; Close ends walk and restores focus to #setup-choose.

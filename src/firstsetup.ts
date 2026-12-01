@@ -299,7 +299,7 @@ export function copiesLine(home: HomeView, question: Parameters<typeof walkthrou
   return count ? h('p.overview-line.overview-choosing', { id: 'setup-choosing' },
     h('span.overview-choosing-text', {}, ...line), ' ',
     button({ variant: 'outline', size: 'small', label: one ? 'Choose copy' : 'Choose copies',
-      name: one ? `Choose which copy of ${waiting[0]!.name} to use` : undefined, id: 'setup-choose', onclick: openWalkthrough })) : null;
+      name: one ? `Choose copy for ${waiting[0]!.name}` : undefined, id: 'setup-choose', onclick: openWalkthrough })) : null;
 }
 
 /** Once none is left: which skipped items still wait for a choice (by name, with its kind where two kinds share it), or that none does. */
