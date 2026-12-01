@@ -9,7 +9,7 @@ import { basename, dirname, join, relative } from 'node:path';
 import { agentKind, agentsView, applyAgents, restoreAgent } from '../src/agents.ts';
 import { pluginFiles } from '../src/catalogdetail.ts';
 import { libraryAction, librarySentence } from '../src/historyactions.ts';
-import { libraryWords } from '../src/libraryrow.ts';
+import { libraryWords, rowClicks } from '../src/libraryrow.ts';
 import { isLibraryItem, type ItemKind } from '../src/library.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { readProfiles, saveProfile, switchProfile } from '../src/profiles.ts';
@@ -3091,5 +3091,33 @@ test('Library Take over clears stagedByPutOnly on success even with 0 tool write
     assert.equal(await exists(sharedDir), false);
     assert.equal((await box.library()).skill.review?.stagedByPutOnly, undefined, 'successful Take over with 0 tool writes clears stagedByPutOnly');
     assert.equal((await box.view()).items?.kit?.lines.find(l => l.kind === 'skill' && l.key === 'review')?.stagedByPutOnly, undefined);
+  } finally { await box.cleanup(); }
+});
+
+test('Accepted per-tool Library inHarness switch clears stagedByPutOnly even with 0 writes (shared copy in Pi), while no-op clicks preserve it', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.turn('let-in', 'claude-cli');
+    await box.only('notes', 'skill', 'copilot-cli');
+    await put(join(box.home, '.agents/skills/review/SKILL.md'), skill('review', 'shared copy read by Pi'));
+    assert.equal((await box.library()).skill.review?.stagedByPutOnly, true);
+
+    // No-op Library change (same on + same except) preserves stagedByPutOnly.
+    await applySkills(box.share, box.tools, [{ key: 'review', on: true, except: [...ALL_ITEM_TOOLS] }]);
+    assert.equal((await box.library()).skill.review?.stagedByPutOnly, true, 'no-op Library change preserves stagedByPutOnly');
+
+    // Enabling Pi via the Library row's rowClicks.inHarness removes Pi from except, logs History, writes 0 files (shared copy), and clears stagedByPutOnly.
+    const view = await skillsView(box.share, box.tools);
+    const row = view.items.find(each => each.key === 'review')!;
+    const item = view.library.review!;
+    const done = await applySkills(box.share, box.tools, [rowClicks.inHarness(row, item, 'pi-cli', false)]);
+    assert.equal(done.stopped, undefined);
+    assert.equal(done.writes, 0);
+    assert.equal(done.results.filter(r => r.outcome === 'held').length, 0);
+    assert.equal(done.made?.length, 1);
+    assert.equal((await box.library()).skill.review?.except.includes('pi-cli'), false);
+    assert.equal((await box.library()).skill.review?.stagedByPutOnly, undefined, 'accepted 0-write per-tool Library switch clears stagedByPutOnly');
+    assert.equal((await box.view()).items?.kit?.lines.find(l => l.kind === 'skill' && l.key === 'review')?.stagedByPutOnly, undefined, 'projected itemsView row clears stagedByPutOnly');
   } finally { await box.cleanup(); }
 });

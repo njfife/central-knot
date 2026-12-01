@@ -1189,9 +1189,9 @@ function turn(pass: Pass, item: LibraryItem, asked: Change) {
   Object.assign(item, { on: asked.on, except: [...asked.except] } satisfies Partial<LibraryItem>);
   if (asked.unplaced) item.unplaced = true;
   else if (item.on) delete item.unplaced;
-  if (!asked.forPlugin && !pass.told && was.on !== item.on) delete item.stagedByPutOnly;
   const out = item.except.filter(tool => !was.except.includes(tool));
   const back = was.except.filter(tool => !item.except.includes(tool));
+  if (!asked.forPlugin && !pass.told && (was.on !== item.on || out.length > 0 || back.length > 0)) delete item.stagedByPutOnly;
   const keptOuts = { wasExcept: [...was.except], nowExcept: [...item.except] };
   if (was.on !== item.on) {
     const entry: Asked = item.on ? { kind: 'on', cause: 'switch', fill: 'written' } : { kind: 'off', cause: 'switch', fill: 'removed' };
