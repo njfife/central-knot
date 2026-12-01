@@ -323,8 +323,12 @@ interface DashWhy { id: string; label: string; text: string; face?: string }
  * why (`why`: the kind isn't handled for that tool, or it takes a plugin's items, not the plugin).
  */
 const countCell = (shown: string, why: DashWhy, extra = '') => h(`td.num${extra ? `.${extra}` : ''}${shown === '—' ? '.tone-faint' : ''}`, {}, shown === '—' ? dash(why) : shown);
-/** A cell's "—" (or short label) with its (?), which says why. */
-const dash = (why: DashWhy) => infoMark(why.id, why.label, why.text, { face: [why.face ?? '—', icon('circle-question-mark', 14)], look: 'tools-dash' });
+/** A cell's "—" (or short label) with its (?), which says why; a worded face leads the button's accessible name. */
+const dash = (why: DashWhy) => {
+  const wrap = infoMark(why.id, why.label, why.text, { face: [why.face ?? '—', icon('circle-question-mark', 14)], look: 'tools-dash' });
+  if (why.face) wrap.querySelector('button')?.setAttribute('aria-label', `${why.face}, about ${why.label}`);
+  return wrap;
+};
 const pluginsShown = (plugins: PluginsInstalled) => (plugins.state === 'unsupported' ? '—' : plugins.state === 'unknown' ? '?' : String(plugins.count));
 
 /**

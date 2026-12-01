@@ -348,11 +348,11 @@ test('Your tools: with a usage reading, Antigravity sessions says Not read and n
     draw();
     const sessions = findById(rendered, 'overview-antigravity-cli-sessions-reason')!;
     assert.deepEqual([textOf(sessions), sessions.attrs['aria-label'], textOf(findById(rendered, 'overview-antigravity-cli-sessions-reason-card'))],
-      ['Not read', 'About Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.']);
+      ['Not read', 'Not read, about Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.']);
     for (const [tool, label] of [['pi-cli', 'Pi'], ['opencode-cli', 'OpenCode'], ['antigravity-cli', 'Antigravity']] as const) {
       const mark = findById(rendered, `overview-${tool}-plugins-reason`)!;
       assert.deepEqual([textOf(mark), mark.attrs['aria-label'], textOf(findById(rendered, `overview-${tool}-plugins-reason-card`))],
-        ['Items only', `About ${label} Plugins`, `${label} takes a plugin’s items, not the plugin`]);
+        ['Items only', `Items only, about ${label} Plugins`, `${label} takes a plugin’s items, not the plugin`]);
     }
     assert.equal(textOf(findById(rendered, 'overview-antigravity-cli-agents-reason')), '—', 'unsupported Agents stays an em dash');
     assert.equal(findById(rendered, 'overview-tools-key'), undefined, 'its sentence is no “?”');
@@ -688,7 +688,7 @@ test('Overview Most used rows group name button and file mark sibling in column 
   }
 });
 
-test('startHome quiets ordinary actual-home launch on Overview (both computer and Mac labels) without storing an Outcome, while keeping takeover announcements visible', async () => {
+test('startHome quiets only empty or benign no-change actual-home launches on Overview, keeping notices, catch-up, unmanaged-tools, and takeover launches visible', async () => {
   const base = await mkdtemp('/tmp/ck-overview-start-');
   try {
     const home = await homeWithNotes(base, true);
@@ -704,6 +704,42 @@ test('startHome quiets ordinary actual-home launch on Overview (both computer an
         assert.ok(announcement.dataset.text.startsWith(`Opened ${label}.`));
       }
     }
+    // Populated launch with sync notices (omits "Nothing changed.") stays visible via tell.
+    state.page = 'overview';
+    state.outcome = undefined;
+    startView = {
+      ...home, mode: 'actual', label: 'This computer’s home', snapshots: actualSnaps, tookOver: undefined,
+      skills: { ...home.skills, notices: [{ kind: 'taken-in', history: 'h-notice', item: 'notes', tool: 'claude-cli' }] },
+    } as unknown as HomeView;
+    await startHome();
+    assert.ok(state.outcome, 'launch with sync notices stores an Outcome');
+    assert.equal(state.said.quiet, false, 'launch with sync notices stays visible');
+    assert.doesNotMatch(announcement.dataset.text, /Nothing changed\.$/);
+
+    // Populated launch with catch-up (omits "Nothing changed.") stays visible via tell.
+    state.page = 'overview';
+    state.outcome = undefined;
+    startView = {
+      ...home, mode: 'actual', label: 'This computer’s home', snapshots: actualSnaps, tookOver: undefined,
+      sync: { ...home.sync, caughtUp: [{ harness: 'codex-cli', outcome: 'written', of: 'skills', item: 'notes', message: '' }] },
+    } as unknown as HomeView;
+    await startHome();
+    assert.ok(state.outcome, 'launch with catch-up stores an Outcome');
+    assert.equal(state.said.quiet, false, 'launch with catch-up stays visible');
+    assert.doesNotMatch(announcement.dataset.text, /Nothing changed\.$/);
+
+    // Populated launch with no managed tools (!managed.length -> noToolManagedSentence) stays visible via tell.
+    state.page = 'overview';
+    state.outcome = undefined;
+    startView = {
+      ...home, mode: 'actual', label: 'This computer’s home', snapshots: actualSnaps, tookOver: undefined,
+      sync: { ...home.sync, managed: [], present: ['claude-cli'], leftOut: ['claude-cli'] },
+    } as unknown as HomeView;
+    await startHome();
+    assert.ok(state.outcome, 'launch with no managed tools stores an Outcome');
+    assert.equal(state.said.quiet, false, 'launch with no managed tools stays visible');
+    assert.match(announcement.dataset.text, /manages none of the tools here/);
+
     // Takeover stays visible via tell.
     state.page = 'overview';
     state.outcome = undefined;

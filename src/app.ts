@@ -1215,7 +1215,8 @@ export const startHome = () => busy('Reading skills, MCP servers and agents…',
   const taken = accept(view);
   const opened = openedText(taken);
   const quietActual = taken.mode === 'actual' && state.page === 'overview' && !taken.tookOver
-    && (opened === `Opened ${taken.label}.` || opened.startsWith(`Opened ${taken.label}. `));
+    && (opened === `Opened ${taken.label}.`
+      || (taken.sync.managed.length > 0 && opened.startsWith(`Opened ${taken.label}. Read `) && opened.endsWith(' Nothing changed.')));
   if (practiceNote) announce(readFound(taken), true);
   else if (quietActual) announce(opened, true);
   else tell({ page: state.page, carry: true, text: opened });

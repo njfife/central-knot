@@ -18112,7 +18112,7 @@ async function usageFlow() {
     [['4 days ago', 'Used 4 days ago · 1 session. Open the row for each tool’s figure.'], 'used 4 days ago · 1 session']);
   await a.shot('usage-plugin-row');
   // Absent plugin copy whose history is wholly unread keeps Use unknown inline; Antigravity shows Use unknown (?); short history shows history from <date>.
-  const codexSessions = join(home, '.codex/sessions'), agyDir = join(home, '.gemini'), piDir = join(home, '.pi');
+  const codexSessions = join(home, '.codex/sessions'), agyDir = join(home, '.gemini'), piDir = join(home, '.pi'), openCodeDir = join(home, '.config/opencode');
   chmodSync(codexSessions, 0o000);
   mkdirSync(join(agyDir, 'config/skills'), { recursive: true });
   mkdirSync(join(piDir, 'agent/skills'), { recursive: true });
@@ -18134,21 +18134,26 @@ async function usageFlow() {
       && (await figures()).standup === 'no use seen' && /^No use seen · records from [A-Z][a-z]{2} \d+\./.test((await titles()).standup ?? ''),
       [await a.text(byId(piId)), (await figures()).standup, (await titles()).standup]);
     await a.click(byId(rowPart('open', 'skills', 'standup')));
-    // The Overview with this reading: Antigravity sessions says Not read, Pi and Antigravity plugins say Items only, Antigravity agents stays a dash, and Codex sessions stays ?.
+    // Also bring OpenCode into this Overview check so Pi, OpenCode, and Antigravity are all verified together in YOUR TOOLS.
+    mkdirSync(join(openCodeDir, 'skills'), { recursive: true });
+    await a.click('#header-refresh');
+    // The Overview with this reading: Antigravity sessions says Not read, Pi/OpenCode/Antigravity plugins say Items only (with Label-in-Name), Antigravity agents stays a dash, and Codex sessions stays ?.
     await a.click('#nav-overview');
     const agySessions = '#overview-antigravity-cli-sessions-reason';
-    for (let tries = 0; tries < 50 && !(await a.exists(agySessions)); tries++) await wait(100);
-    same('YOUR TOOLS shows Not read for Antigravity sessions, Items only for Pi/Antigravity plugins, — for Antigravity agents, and ? for unread Codex sessions',
+    for (let tries = 0; tries < 50 && (!(await a.exists(agySessions)) || !(await a.exists('#overview-opencode-cli-plugins-reason'))); tries++) await wait(100);
+    same('YOUR TOOLS shows Not read for Antigravity sessions, Items only for Pi/OpenCode/Antigravity plugins (with Label-in-Name), — for Antigravity agents, and ? for unread Codex sessions',
       [await a.text(agySessions), await a.run(`document.querySelector('${agySessions}')?.getAttribute('aria-label')`), (await a.text(`${agySessions}-card`))?.trim(),
-        await a.text('#overview-pi-cli-plugins-reason'), (await a.text('#overview-pi-cli-plugins-reason-card'))?.trim(),
-        await a.text('#overview-antigravity-cli-plugins-reason'), (await a.text('#overview-antigravity-cli-plugins-reason-card'))?.trim(),
+        await a.text('#overview-pi-cli-plugins-reason'), await a.run(`document.querySelector('#overview-pi-cli-plugins-reason')?.getAttribute('aria-label')`), (await a.text('#overview-pi-cli-plugins-reason-card'))?.trim(),
+        await a.text('#overview-opencode-cli-plugins-reason'), await a.run(`document.querySelector('#overview-opencode-cli-plugins-reason')?.getAttribute('aria-label')`), (await a.text('#overview-opencode-cli-plugins-reason-card'))?.trim(),
+        await a.text('#overview-antigravity-cli-plugins-reason'), await a.run(`document.querySelector('#overview-antigravity-cli-plugins-reason')?.getAttribute('aria-label')`), (await a.text('#overview-antigravity-cli-plugins-reason-card'))?.trim(),
         await a.text('#overview-antigravity-cli-agents-reason'),
         (await a.text('.tools-table tr[data-tool="codex-cli"] .tools-sessions'))?.trim()],
-      ['Not read', 'About Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.',
-        'Items only', 'Pi takes a plugin’s items, not the plugin',
-        'Items only', 'Antigravity takes a plugin’s items, not the plugin',
+      ['Not read', 'Not read, about Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.',
+        'Items only', 'Items only, about Pi Plugins', 'Pi takes a plugin’s items, not the plugin',
+        'Items only', 'Items only, about OpenCode Plugins', 'OpenCode takes a plugin’s items, not the plugin',
+        'Items only', 'Items only, about Antigravity Plugins', 'Antigravity takes a plugin’s items, not the plugin',
         '—', '?']);
-    // At 860×560 with both rail and open sidebar, every new label/icon, every count column, and every tool name stays inside its cell bounds.
+    // At 860×560 with both rail and open sidebar, every new label/icon (including OpenCode), every count column, and every tool name stays inside its cell bounds.
     for (const openSidebar of [false, true]) {
       await sizeTo(a, ...SMALLEST);
       const railNow = await a.run(`document.body.classList.contains('rail')`);
@@ -18160,7 +18165,7 @@ async function usageFlow() {
           const r = child.getBoundingClientRect(), c = cell.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0 || r.left < c.left - 1 || r.right > c.right + 1 || r.top < c.top - 1 || r.bottom > c.bottom + 1) bad.push(tag + ':' + JSON.stringify({ r: [Math.round(r.left), Math.round(r.right)], c: [Math.round(c.left), Math.round(c.right)] }));
         };
-        for (const id of ['overview-pi-cli-plugins-reason', 'overview-antigravity-cli-plugins-reason', 'overview-antigravity-cli-agents-reason', 'overview-antigravity-cli-sessions-reason']) {
+        for (const id of ['overview-pi-cli-plugins-reason', 'overview-opencode-cli-plugins-reason', 'overview-antigravity-cli-plugins-reason', 'overview-antigravity-cli-agents-reason', 'overview-antigravity-cli-sessions-reason']) {
           const btn = document.getElementById(id), cell = btn?.closest('td');
           if (!btn || !cell) { bad.push('missing:' + id); continue; }
           inside(btn, cell, id);
@@ -18191,6 +18196,7 @@ async function usageFlow() {
     chmodSync(codexSessions, 0o755);
     rmSync(agyDir, { recursive: true, force: true });
     rmSync(piDir, { recursive: true, force: true });
+    rmSync(openCodeDir, { recursive: true, force: true });
   }
   await a.click('#header-refresh');
   await collectNow();
