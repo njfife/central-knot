@@ -3758,3 +3758,93 @@ test('W14: tool-tab "Whole plugin" scope tag gates strictly on tool plugin switc
   const libSkills = libraryTable() as unknown as FakeNode;
   assert.equal(hasWhole(libSkills, 'skills-release-helper@team/changelog-check'), false, 'Library plugin skill does not show Whole plugin tag');
 });
+
+test('W14: docked revealHandoff tracks both list and dock scrollTop — wheeling list cancels second alignment, while zero user scroll re-aligns dock on detail settlement', async () => {
+  await withLiveLibraryDom(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '0px' });
+    const runDockedCase = async (visit: number, readId: number, wheelListBetweenFrames: boolean) => {
+      let listScroll = 200, dockScroll = 0;
+      let rowRect = { top: 100, bottom: 140, height: 40 }, resRect = { top: 480, bottom: 520, height: 40 };
+      const applyGeometry = () => {
+        if (!drawnTree) return;
+        const rowEl = drawnTree.querySelector('.ov-row[data-key="skills-triage"]');
+        const listEl = rowEl?.closest('.scroll');
+        const resEl = drawnTree.querySelector('[data-result="copilot-cli:skill:triage"]');
+        const resBox = resEl?.closest('.details-tool-results') ?? resEl;
+        const dockEl = resBox?.closest('.scroll');
+        if (listEl) { listEl.rect = { top: 150, bottom: 450, height: 300 }; listEl.scrollTop = listScroll; }
+        if (dockEl && dockEl !== listEl) { dockEl.rect = { top: 150, bottom: 450, height: 300 }; dockEl.scrollTop = dockScroll; }
+        if (rowEl) rowEl.rect = { ...rowRect };
+        if (resBox) resBox.rect = { ...resRect };
+      };
+      setRenderer(() => keepingFocus(() => { drawnTree = libraryTable() as unknown as FakeNode; applyGeometry(); }));
+      const pluginItems = kitOnlyInClaude(readId);
+      pluginsView!.marketplaces[0]!.states.kit!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/kit', version: '2.0.0' };
+      pluginsView!.marketplaces[0]!.switches!.kit!.tools['claude-cli'] = { wanted: true, has: 'whole', takes: true };
+      market.details.clear();
+      market.previous.clear();
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit, outcome: undefined, busy: undefined, wide: true });
+      openKind('skills');
+      const from = 'skills-kit@team/triage';
+      let resolveDetail!: (value: Awaited<ReturnType<NonNullable<typeof nextPluginDetail>>>) => void;
+      nextPluginDetail = () => new Promise(done => { resolveDetail = done; });
+      nextTurnPlugin = async () => ({ done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }], back: [] });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, readId + 1);
+      // Pre-open plugin row and start Put only while holding pluginDetail open.
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      frames.length = 0;
+      press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
+      await settled();
+      applyGeometry();
+      // Frame 1 aligns both list (pullUp 50 -> 150) and dock (520 - 450 + 12 = 82).
+      assert.ok(frames.length >= 1, 'frame 1 scheduled');
+      const f1 = frames.splice(0);
+      for (const fn of f1) fn();
+      const rowEl1 = drawnTree!.querySelector('.ov-row[data-key="skills-triage"]')!;
+      const listEl1 = rowEl1.closest('.scroll')!;
+      const dockEl1 = drawnTree!.querySelector('[data-result="copilot-cli:skill:triage"]')!.closest('.scroll')!;
+      assert.notEqual(dockEl1, listEl1, 'docked mode has independent list and dock scrollers');
+      assert.equal(listEl1.scrollTop, 150, 'frame 1 reveals canonical row in list');
+      assert.equal(dockEl1.scrollTop, 82, 'frame 1 reveals result in independent dock scroller');
+      listScroll = listEl1.scrollTop;
+      dockScroll = dockEl1.scrollTop;
+      // Between frame 1 and async pluginDetail settlement, simulate user wheeling list (or leaving both untouched).
+      if (wheelListBetweenFrames) {
+        listScroll = 420;
+        rowRect = { top: 50, bottom: 90, height: 40 };
+      } else {
+        rowRect = { top: 150, bottom: 190, height: 40 };
+      }
+      resRect = { top: 445, bottom: 470, height: 25 };
+      resolveDetail({ offered: true, offeredItems: { skills: ['triage'] } } as unknown as Parameters<typeof resolveDetail>[0]);
+      await settled();
+      assert.ok(frames.length >= 1, 'frame 2 scheduled on detail settlement');
+      const f2 = frames.splice(0);
+      for (const fn of f2) fn();
+      const listEl2 = drawnTree!.querySelector('.ov-row[data-key="skills-triage"]')!.closest('.scroll')!;
+      const dockEl2 = drawnTree!.querySelector('[data-result="copilot-cli:skill:triage"]')!.closest('.scroll')!;
+      return { listTop: listEl2.scrollTop, dockTop: dockEl2.scrollTop };
+    };
+    try {
+      const wheeled = await runDockedCase(130, 130, true);
+      assert.deepEqual(wheeled, { listTop: 420, dockTop: 82 }, 'wheeling list in docked mode cancels the second alignment without pulling list back');
+      const settledDock = await runDockedCase(132, 134, false);
+      assert.deepEqual(settledDock, { listTop: 150, dockTop: 114 }, 'without user scroll in docked mode, second alignment scrolls dock to reveal expanded result');
+    } finally {
+      state.wide = false;
+      nextPluginDetail = undefined;
+      nextTurnPlugin = undefined;
+      nextRefresh = undefined;
+      pluginsView = null;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
+});

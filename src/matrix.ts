@@ -233,7 +233,7 @@ function currentTableFor(t: Table): Table | undefined {
   return state.page === 'harnesses' && state.harness === t.tool && harnessKindShown() === t.kinds[0] ? t : undefined;
 }
 /** One-shot placement scroll handoff: aligns row + result on frame 1, and re-aligns once if an async plugin detail expands above it without user scroll. */
-let handoffReveal: { view: View; to: string; result: string; visit: number; home: string; scrollTop?: number; waitingDetail?: string } | undefined;
+let handoffReveal: { view: View; to: string; result: string; visit: number; home: string; scrollTop?: [number, number]; waitingDetail?: string } | undefined;
 function revealHandoff(pending: NonNullable<typeof handoffReveal>) {
   if (handoffReveal !== pending) return;
   const rowEl = pending.view.comparing === pending.to && state.visit === pending.visit && state.home?.home === pending.home
@@ -242,7 +242,7 @@ function revealHandoff(pending: NonNullable<typeof handoffReveal>) {
   if (!rowEl || !list) { handoffReveal = undefined; return; }
   const resEl = document.querySelector<HTMLElement>(`[data-result="${CSS.escape(pending.result)}"]`), resBox = resEl?.closest<HTMLElement>('.details-tool-results') ?? resEl;
   const resScroller = resBox?.closest<HTMLElement>('.scroll'), track = resScroller ?? list;
-  if (pending.scrollTop !== undefined && Math.abs(track.scrollTop - pending.scrollTop) > 1) { handoffReveal = undefined; return; }
+  if (pending.scrollTop && (Math.abs(list.scrollTop - pending.scrollTop[0]) > 1 || Math.abs(track.scrollTop - pending.scrollTop[1]) > 1)) { handoffReveal = undefined; return; }
   const margin = parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0, lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect();
   const pullUp = rr.top - margin < lr.top ? lr.top - (rr.top - margin) : 0;
   if (resBox && resScroller === list) {
@@ -253,7 +253,7 @@ function revealHandoff(pending: NonNullable<typeof handoffReveal>) {
     if (pullUp > 0) list.scrollTop -= Math.ceil(pullUp);
     scrollIntoBox(resBox, 'nearest');
   }
-  pending.scrollTop = track.scrollTop;
+  pending.scrollTop = [list.scrollTop, track.scrollTop];
   if (!pending.waitingDetail) handoffReveal = undefined;
 }
 /** Completes a verified Put only handoff onto `to`, transferring focus and bringing the canonical row and its line result into view. */
