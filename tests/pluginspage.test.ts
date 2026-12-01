@@ -3,6 +3,7 @@
 // stale async reply not reopening a closed fold, retry/supersede & cache-invalidation reload, quieter words & tooltips.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
 
@@ -590,8 +591,8 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
     assert.equal(notesPi.attrs['data-state'], 'cannot');
 
     // Updated Every tool (?) card and legend copy.
-    assert.match(textOf(findById(page(), 'plugin-switch-info-card')), /Click a tool’s box for one tool\./);
-    assert.doesNotMatch(textOf(findById(page(), 'plugin-switch-info-card')), /Open a row for one tool/);
+    assert.match(textOf(findById(page(), 'plugin-switch-info-card')), /In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on\. Untick to turn it off\. In Pi, OpenCode, and Antigravity, tick to put its items in\. Untick to take them out\./);
+    assert.doesNotMatch(textOf(findById(page(), 'plugin-switch-info-card')), /Click a tool’s box for one tool|Open a row for one tool/);
     assert.match(textOf(findNode(page(), el => el.className.includes('plugin-legend'))), /click its box to add it/);
 
     // Fast double-click on a working or waiting cell stops propagation and never opens the plugin detail page.
@@ -1075,5 +1076,52 @@ test('Plugins header refusal lead names exact failed tool(s) for a single plugin
   } finally {
     setRenderer(() => {});
     delete api.turnPlugin; delete api.plugins; delete api.refresh; delete api.updatePlugin; delete api.undoPluginTurn;
+  }
+});
+
+test('Marketplace tool headers carry compact 1-line micro label variants for OpenCode and Antigravity, keep full-name metadata, and share cell-action help across Every tool and Tool columns cards', () => {
+  const allSix: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'kit', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit' }],
+    states: { kit: {} },
+  };
+  const help = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
+  const view = makeView([entry], allSix);
+  try {
+    const page = setup(view);
+    const heads = findAll(page(), el => el.className.split(/\s+/).includes('ov-tool-head'));
+    assert.equal(heads.length, 6);
+    const summary = heads.map(head => {
+      const spans = findAll(head, el => el.className.split(/\s+/).includes('plugin-tool-short'));
+      return {
+        title: head.attrs.title,
+        label: head.attrs['aria-label'],
+        dataToolName: head.attrs['data-tool-name'],
+        tabindex: head.attrs.tabindex,
+        spans: spans.map(s => ({ text: textOf(s), ariaHidden: s.attrs['aria-hidden'], wide: s.className.split(/\s+/).includes('plugin-tool-wide'), compact: s.className.split(/\s+/).includes('plugin-tool-compact') })),
+      };
+    });
+    assert.deepEqual(summary, [
+      { title: 'Claude Code', label: 'Claude Code', dataToolName: 'Claude Code', tabindex: '0', spans: [{ text: 'Claude', ariaHidden: 'true', wide: false, compact: false }] },
+      { title: 'Copilot CLI', label: 'Copilot CLI', dataToolName: 'Copilot CLI', tabindex: '0', spans: [{ text: 'Copilot', ariaHidden: 'true', wide: false, compact: false }] },
+      { title: 'Codex', label: 'Codex', dataToolName: 'Codex', tabindex: '0', spans: [{ text: 'Codex', ariaHidden: 'true', wide: false, compact: false }] },
+      { title: 'Pi', label: 'Pi', dataToolName: 'Pi', tabindex: '0', spans: [{ text: 'Pi', ariaHidden: 'true', wide: false, compact: false }] },
+      { title: 'OpenCode', label: 'OpenCode', dataToolName: 'OpenCode', tabindex: '0', spans: [{ text: 'OpenCode', ariaHidden: 'true', wide: true, compact: false }, { text: 'Open', ariaHidden: 'true', wide: false, compact: true }] },
+      { title: 'Antigravity', label: 'Antigravity', dataToolName: 'Antigravity', tabindex: '0', spans: [{ text: 'Antigravity', ariaHidden: 'true', wide: true, compact: false }, { text: 'Anti', ariaHidden: 'true', wide: false, compact: true }] },
+    ]);
+
+    // Read-only (non-switch) Tool columns card prepends the shared action help before Columns: …
+    const roPage = setup({ ...view, canWrite: false });
+    assert.equal(textOf(findById(roPage(), 'plugin-columns-info-card')), `${help} Columns: Claude Code, Copilot CLI, Codex, Pi, OpenCode, Antigravity.`);
+
+    // Compact CSS swaps .plugin-tool-wide / .plugin-tool-compact instead of hiding all .plugin-tool-short.
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    const compactBlock = css.match(/@container\s+style\(--icons-only:\s*1\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
+    assert.doesNotMatch(compactBlock, /\.plugin-tool-short\s*\{\s*display:\s*none;/, 'compact mode does not hide all .plugin-tool-short labels');
+    assert.match(compactBlock, /\.plugin-tool-wide\s*\{\s*display:\s*none;/, 'compact mode hides wide variant');
+    assert.match(compactBlock, /\.plugin-tool-compact\s*\{\s*display:\s*inline;/, 'compact mode shows compact variant');
+  } finally {
+    setRenderer(() => {});
   }
 });

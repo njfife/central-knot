@@ -250,7 +250,7 @@ test('Its items file marks open/close inline panels, box wording drops repeated 
 
     // Box wording: drops repeated tool name in Pi, uses None of its items for absent item tools, keeps Not installed for Claude Code.
     const boxState = (tool: HarnessId) => textOf(findNode(findNode(page, el => el.className.split(/\s+/).includes('plugin-tool') && el.attrs['data-tool'] === tool)!, el => el.className.split(/\s+/).includes('plugin-tool-state'))!);
-    assert.equal(boxState('pi-cli'), '1 of its 2 items is on. A click takes all 2 out.');
+    assert.equal(boxState('pi-cli'), '1 of its 2 items is on. Untick to turn its items off here.');
     assert.equal(boxState('antigravity-cli'), 'None of its items');
     assert.equal(boxState('claude-cli'), 'Not installed');
 
@@ -1591,4 +1591,230 @@ test('Plugin inline file viewer renders per-holder path, Show in folder, and Cop
   } finally {
     delete api.showFile;
   }
+});
+
+test('Outdated detail toolBox uses normal green cell-synced check visual while heading Update carries warning refresh-cw icon and mixed item boxDoes says Untick/turn items off', async () => {
+  const { boxDoes } = await import('../src/pluginparts.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'issue-tracker', version: '2.0.0', description: 'Issues.', folder: 'plugins/issue-tracker' }],
+    states: { 'issue-tracker': { 'claude-cli': { state: 'installed', version: '1.9.0', path: '/tmp/c' } } },
+    items: { 'issue-tracker': { lines: [{ kind: 'skill', key: 'triage', name: 'triage', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } },
+  };
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: [] });
+  const view = { ...base, marketplaces: [switched] };
+  const page = renderPage(view, switched);
+
+  // Outdated #pbox-* keeps data-state="outdated" and aria-checked="true", but draws green cell-synced check (not refresh-cw).
+  const box = findById(page, 'pbox-0-issue-tracker-claude-cli')!;
+  assert.equal(box.attrs.role, 'checkbox');
+  assert.equal(box.attrs['aria-checked'], 'true');
+  assert.equal(box.attrs['data-state'], 'outdated');
+  assert.ok(box.className.split(/\s+/).includes('cell-synced'), 'outdated detail box uses cell-synced');
+  assert.ok(box.className.split(/\s+/).includes('cell-on'), 'outdated detail box uses cell-on');
+  assert.equal(box.className.split(/\s+/).includes('cell-differs'), false, 'outdated detail box drops amber cell-differs');
+  const boxSvg = findNode(box, n => n.className.includes('icon')) as (FakeNode & { innerHTML?: string }) | undefined;
+  assert.ok(boxSvg && String(boxSvg.innerHTML ?? '').includes('M20 6 9 17l-5-5'), 'outdated detail box draws check glyph');
+  assert.equal(String(boxSvg?.innerHTML ?? '').includes('M3 12a9'), false, 'outdated detail box does not draw refresh-cw');
+
+  // Heading Update button carries decorative refresh-cw SVG and CSS scopes warning color to .plugin-page .plugin-panel-head > button[id^="pupdate-"] > .icon.
+  const upd = findById(page, 'pupdate-0-issue-tracker')!;
+  const updSvg = findNode(upd, n => n.className.includes('icon')) as (FakeNode & { innerHTML?: string }) | undefined;
+  assert.ok(updSvg && String(updSvg.innerHTML ?? '').includes('aria-hidden="true"') && String(updSvg.innerHTML ?? '').includes('M3 12a9'), 'heading Update button renders decorative refresh-cw icon');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.plugin-page\s+\.plugin-panel-head\s*>\s*button\[id\^="pupdate-"\]\s*>\s*\.icon\s*\{[^}]*color:\s*var\(--warning\)/, 'heading Update icon gets --warning color');
+
+  // boxDoes item-only Off branch says "turn <name>’s items off" without claiming an untrue count; tick-on and native Off stay intact.
+  assert.equal(boxDoes(view, switched, 'issue-tracker', 'pi-cli', 'items', true), 'Click to turn issue-tracker’s items off in Pi. Undo restores what was on.');
+  assert.equal(boxDoes(view, switched, 'issue-tracker', 'pi-cli', 'absent', false), 'Click to put all of issue-tracker’s items in Pi. Undo takes it out again.');
+  assert.match(boxDoes(view, switched, 'issue-tracker', 'claude-cli', 'outdated', true), /kept installed/);
+});
+
+test('Unified plugin rows hide Open in the Library and Library [file] mark only on stagedByPutOnly siblings, keep used/Off/deleted access, and put a middle dot strictly between co-present Update and Library links', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+  const fromPlugin = { link: 'plugin:kit@team', label: 'plugin kit', removed: false };
+  const makeLib = (key: string, extra: Record<string, unknown> = {}) => ({
+    key, name: key, hash: `h-${key}`, on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], applied: {}, source: 'plugin-kit',
+    versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }], ...extra,
+  });
+  const makeRow = (key: string) => ({
+    key, name: key, copies: {}, paths: {}, cannot: {}, fromSource: fromPlugin,
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] },
+  });
+  state.home = {
+    ...baseHome(tools),
+    readId: 12,
+    skills: {
+      tools,
+      items: ['staged-sib', 'staged-upd', 'used-kept', 'alone-off', 'live-upd'].map(makeRow),
+      notices: [],
+      library: {
+        'staged-sib': makeLib('staged-sib', { stagedByPutOnly: true }),
+        'staged-upd': makeLib('staged-upd', { stagedByPutOnly: true }),
+        'used-kept': makeLib('used-kept'),
+        'alone-off': makeLib('alone-off', { on: false }),
+        'live-upd': makeLib('live-upd', { except: ['opencode-cli', 'antigravity-cli'], applied: { 'pi-cli': 'h-live-upd' } }),
+        'del-sib': makeLib('del-sib', { on: false, deleted: { at: '2026-12-01T00:00:00Z' }, stagedByPutOnly: true }),
+      },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+
+  const names = ['staged-sib', 'staged-upd', 'used-kept', 'alone-off', 'live-upd', 'del-sib', 'brand-new'];
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'kit', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit' }],
+    states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+    items: {
+      kit: {
+        lines: [
+          { kind: 'skill', key: 'staged-sib', name: 'staged-sib', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], stagedByPutOnly: true },
+          { kind: 'skill', key: 'staged-upd', name: 'staged-upd', state: 'update', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], stagedByPutOnly: true },
+          { kind: 'skill', key: 'used-kept', name: 'used-kept', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'] },
+          { kind: 'skill', key: 'alone-off', name: 'alone-off', state: 'linked', on: false, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'] },
+          { kind: 'skill', key: 'live-upd', name: 'live-upd', state: 'update', on: true, except: ['opencode-cli', 'antigravity-cli'] },
+          { kind: 'skill', key: 'del-sib', name: 'del-sib', state: 'deleted' },
+          { kind: 'skill', key: 'brand-new', name: 'brand-new', state: 'new' },
+        ],
+        on: { 'pi-cli': 1 }, of: { 'pi-cli': 6, 'opencode-cli': 6, 'antigravity-cli': 6 }, ready: true,
+      },
+    },
+  };
+  market.details.set('/markets/team\u0000kit', {
+    reading: false,
+    value: {
+      skills: names.map(name => ({ name, description: `${name}.`, text: `# ${name}`, path: `skills/${name}` })),
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: names.map(name => ({ kind: 'skill', path: `skills/${name}`, key: name, name })),
+    } as unknown as PluginDetail,
+  });
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: ['opencode-cli', 'antigravity-cli'] });
+  switched.switches!.kit!.entry!.alone = { 'copilot-cli': ['skill:alone-off'] };
+  const page = renderPage({ ...base, marketplaces: [switched] }, switched);
+  const rowOf = (key: string) => findNode(page, el => el.attrs['data-key'] === `skill:${key}`)!;
+  const actionsOf = (key: string) => findNode(rowOf(key), el => el.className.split(/\s+/).includes('plugin-part-actions'));
+  const actionSummary = (key: string) => {
+    const acts = actionsOf(key);
+    return {
+      hasLink: !!findNode(rowOf(key), el => el.className.split(/\s+/).includes('plugin-part-link')),
+      hasFileBtn: !!findNode(rowOf(key), el => el.className.split(/\s+/).includes('row-file-btn')),
+      hasUpdate: !!findNode(rowOf(key), el => (el.attrs.id ?? '').startsWith('pupdate-item-')),
+      innerSeps: acts ? findAll(acts, el => el.className.split(/\s+/).includes('plugin-part-sep')).map(el => [el.attrs['aria-hidden'], textOf(el)]) : [],
+      order: acts ? acts.children.filter((c): c is FakeNode => !!c && typeof c === 'object' && 'tag' in c).map(c =>
+        (c.attrs.id ?? '').startsWith('pupdate-item-') ? 'update'
+          : c.className.includes('plugin-part-sep') ? 'sep'
+          : c.className.includes('plugin-part-link') ? 'library'
+          : c.className.includes('row-file-btn') ? 'file' : c.tag) : [],
+    };
+  };
+
+  // Fresh staged sibling: no Open in the Library, no Library file mark, keeps file disclosure & switch.
+  assert.deepEqual(actionSummary('staged-sib'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.ok(findNode(rowOf('staged-sib'), el => el.className.includes('plugin-file-toggle')), 'staged sibling keeps plugin file disclosure');
+  assert.ok(findById(rowOf('staged-sib'), 'pitem-0-kit-pi-cli-skill-staged-sib'), 'staged sibling keeps item switch');
+
+  // Staged sibling with an update: Update-only, no Library controls, no inner separator.
+  assert.deepEqual(actionSummary('staged-upd'), { hasLink: false, hasFileBtn: false, hasUpdate: true, innerSeps: [], order: ['update'] });
+
+  // Identically kept-out previously used / legacy item: Library-only, both controls, no leading dot.
+  assert.deepEqual(actionSummary('used-kept'), { hasLink: true, hasFileBtn: true, hasUpdate: false, innerSeps: [], order: ['library', 'file'] });
+
+  // Genuine standalone item even when globally Off: Library-only, both controls, no leading dot.
+  assert.deepEqual(actionSummary('alone-off'), { hasLink: true, hasFileBtn: true, hasUpdate: false, innerSeps: [], order: ['library', 'file'] });
+
+  // Co-present Update + Library: exact order Update, ·, Open in the Library, [file].
+  assert.deepEqual(actionSummary('live-upd'), { hasLink: true, hasFileBtn: true, hasUpdate: true, innerSeps: [['true', '·']], order: ['update', 'sep', 'library', 'file'] });
+
+  // Deleted item: kept-file button stays accessible, no Open in the Library, no inner dot.
+  assert.deepEqual(actionSummary('del-sib'), { hasLink: false, hasFileBtn: true, hasUpdate: false, innerSeps: [], order: ['file'] });
+  assert.ok(findById(rowOf('del-sib'), 'file-kept-skills-del-sib-h-del-sib'), 'deleted row keeps kept-file button');
+
+  // New item with Update: Update-only, no inner dot.
+  assert.deepEqual(actionSummary('brand-new'), { hasLink: false, hasFileBtn: false, hasUpdate: true, innerSeps: [], order: ['update'] });
+});
+
+test('Its items loading fallback hides live Library name link and [file] mark for stagedByPutOnly rows while keeping plain names, switches, and deleted kept-file access', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools);
+  const fromPlugin = { link: 'plugin:kit@team', label: 'plugin kit', removed: false };
+  const makeLib = (key: string, extra: Record<string, unknown> = {}) => ({
+    key, name: key, hash: `h-${key}`, on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], applied: {}, source: 'plugin-kit',
+    versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }], ...extra,
+  });
+  const makeRow = (key: string) => ({
+    key, name: key, copies: {}, paths: {}, cannot: {}, fromSource: fromPlugin,
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] },
+  });
+  state.home = {
+    ...baseHome(tools),
+    readId: 12,
+    skills: {
+      tools,
+      items: ['staged-sib', 'staged-rem', 'used-kept'].map(makeRow),
+      notices: [],
+      library: {
+        'staged-sib': makeLib('staged-sib', { stagedByPutOnly: true }),
+        'staged-rem': makeLib('staged-rem', { on: false, source: undefined, stagedByPutOnly: true }),
+        'used-kept': makeLib('used-kept'),
+        'del-sib': makeLib('del-sib', { on: false, deleted: { at: '2026-12-01T00:00:00Z' }, stagedByPutOnly: true }),
+      },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'kit', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit' }],
+    states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+    items: {
+      kit: {
+        lines: [
+          { kind: 'skill', key: 'staged-sib', name: 'staged-sib', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], stagedByPutOnly: true },
+          { kind: 'skill', key: 'staged-rem', name: 'staged-rem', state: 'removed', stagedByPutOnly: true },
+          { kind: 'skill', key: 'used-kept', name: 'used-kept', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'] },
+          { kind: 'skill', key: 'del-sib', name: 'del-sib', state: 'deleted' },
+        ],
+        on: {}, of: { 'pi-cli': 3, 'opencode-cli': 3, 'antigravity-cli': 3 },
+      },
+    },
+  };
+  // Leave market.details unset so detail is still loading and pluginPage draws the Its items fallback section.
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: ['opencode-cli', 'antigravity-cli'] });
+  const page = renderPage({ ...base, marketplaces: [switched] }, switched);
+  const fallback = findNode(page, el => el.className.split(/\s+/).includes('plugin-items-section'))!;
+  assert.ok(fallback, 'Its items loading fallback renders while detail is still loading');
+  const rowOf = (key: string) => findNode(fallback, el => el.attrs['data-key'] === `skill:${key}`)!;
+  const hasLink = (key: string) => !!findNode(rowOf(key), el => el.className.split(/\s+/).includes('plugin-part-link'));
+  const hasFileBtn = (key: string) => !!findNode(rowOf(key), el => el.className.split(/\s+/).includes('row-file-btn'));
+  const codeText = (key: string) => textOf(findNode(rowOf(key), el => el.tag === 'code' && el.className.includes('plugin-name'))!);
+
+  // Staged sibling: plain name text, no Open in the Library link, no live Library file mark, keeps its switch.
+  assert.equal(codeText('staged-sib'), 'staged-sib');
+  assert.equal(hasLink('staged-sib'), false, 'loading fallback hides Library link for staged sibling');
+  assert.equal(hasFileBtn('staged-sib'), false, 'loading fallback hides live Library file mark for staged sibling');
+  assert.ok(findById(rowOf('staged-sib'), 'pitem-0-kit-pi-cli-skill-staged-sib'), 'loading fallback keeps item switch for staged sibling');
+
+  // Staged removed sibling: plain name text, no Library link, no live Library file mark.
+  assert.equal(codeText('staged-rem'), 'staged-rem');
+  assert.equal(hasLink('staged-rem'), false, 'loading fallback hides Library link for staged removed sibling');
+  assert.equal(hasFileBtn('staged-rem'), false, 'loading fallback hides live Library file mark for staged removed sibling');
+
+  // Previously used / legacy item: keeps Library link, live Library file mark, and switch.
+  assert.equal(codeText('used-kept'), 'used-kept');
+  assert.equal(hasLink('used-kept'), true, 'loading fallback keeps Library link for placed/used item');
+  assert.equal(hasFileBtn('used-kept'), true, 'loading fallback keeps live Library file mark for placed/used item');
+  assert.ok(findById(rowOf('used-kept'), 'pitem-0-kit-pi-cli-skill-used-kept'), 'loading fallback keeps item switch for placed/used item');
+
+  // Deleted item: plain name text, no live Library link, keeps deleted kept-file mark.
+  assert.equal(codeText('del-sib'), 'del-sib');
+  assert.equal(hasLink('del-sib'), false);
+  assert.equal(hasFileBtn('del-sib'), true, 'loading fallback keeps deleted kept-file button');
+  assert.ok(findById(rowOf('del-sib'), 'file-kept-skills-del-sib-h-del-sib'), 'loading fallback renders kept-file mark for deleted item');
 });

@@ -418,8 +418,11 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
   return parts.length ? h('div.market-filter', {}, parts) : null;
 }
 
-const EVERY_TOOL_CARD = 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. Click a tool’s box for one tool.';
+const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
+const EVERY_TOOL_CARD = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. ${TOOL_BOX_HELP}`;
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
+/** Marketplace-local 1-line micro labels for narrow 40px tracks where ordinary short names would overflow. */
+const COMPACT_NAMES: Partial<Record<HarnessId, string>> = { 'opencode-cli': 'Open', 'antigravity-cli': 'Anti' };
 
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
   const shown = shownPlugins(entry);
@@ -457,9 +460,16 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
           'Every tool', infoMark('plugin-switch-info', 'Every tool', [EVERY_TOOL_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))
         : [h('div.ov-managed', { role: 'columnheader', 'aria-label': 'On or off' }),
           h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
-            'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', colsText)))],
-    view.tools.map(tool => h('div.ov-cell.ov-tool-head', { role: 'columnheader', tabindex: '0', title: names[tool], 'aria-label': names[tool], 'data-tool-name': names[tool] },
-      brandMark(tool, 16), h('span.plugin-tool-short', { 'aria-hidden': 'true' }, shortNames[tool]))),
+            'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', `${TOOL_BOX_HELP} ${colsText}`)))],
+    view.tools.map(tool => {
+      const compact = COMPACT_NAMES[tool];
+      const labels = compact
+        ? [h('span.plugin-tool-short.plugin-tool-wide', { 'aria-hidden': 'true' }, shortNames[tool]),
+          h('span.plugin-tool-short.plugin-tool-compact', { 'aria-hidden': 'true' }, compact)]
+        : [h('span.plugin-tool-short', { 'aria-hidden': 'true' }, shortNames[tool])];
+      return h('div.ov-cell.ov-tool-head', { role: 'columnheader', tabindex: '0', title: names[tool], 'aria-label': names[tool], 'data-tool-name': names[tool] },
+        brandMark(tool, 16), ...labels);
+    }),
     h('div.ov-cell.plugin-row-go', { role: 'columnheader' }));
   // With more than one plugin behind, one button runs every update in this marketplace at once, those the filter hides too.
   const behind = view.canWrite ? entry.plugins.filter(plugin => updateOps(view, entry, plugin).length) : [];
