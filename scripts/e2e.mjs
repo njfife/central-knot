@@ -1226,7 +1226,7 @@ async function harnessFlow() {
         pillVisible: !!(pr && rr && pr.width > 0 && pr.height > 0 && pr.top >= rr.top - 1 && pr.bottom <= rr.bottom + 1),
         tagInBounds: !!(tr && rr && cr && tr.top >= rr.top - 1 && tr.bottom <= rr.bottom + 1 && tr.left >= cr.left - 1 && tr.right <= cr.right + 1),
         tagWide: !!(tr && tr.width > 80),
-        tagTitleHasKeptOut: !!(tag?.getAttribute('title') ?? '').includes('Kept out of Copilot CLI, Codex, Pi, OpenCode and Antigravity.'),
+        tagTitleHasKeptOut: !!(tag?.getAttribute('title') ?? '').includes('On in Claude Code; OpenCode reads Claude Code’s copy. Kept out of Copilot CLI, Codex, Pi and Antigravity.'),
         fileBtnIntact: !!(fr && rr && fr.width >= 20 && fr.height >= 20 && fr.bottom <= rr.bottom + 1),
         focused: document.activeElement?.id ?? null,
         neighborAboutShown: (draft?.querySelector('.ov-name-about')?.offsetWidth ?? 0) > 0,
@@ -1378,9 +1378,9 @@ async function harnessFlow() {
     await h.click('#nav-harnesses');
     await h.click('button#harness-claude-cli.harness-card-head');
     await h.click('#harness-tab-skills');
-    same('Claude Code’s Skills tab drops routine Found/Off tags and clarifies addable Found rows as Adds to Library under Not in Claude Code',
+    same('Claude Code’s Skills tab drops routine Found/Off/Away tags',
       [await rowTags('skills', 'found-only'), await rowTags('skills', 'off-a'), await rowTags('skills', 'other-only')],
-      [[], [], ['Adds to Library']]);
+      [[], [], []]);
 
     await openKind(h, 'skills');
     chmodSync(hCodex, 0o555);
@@ -1417,17 +1417,18 @@ async function harnessFlow() {
     await h.click(`#${rowPart('switch', 'skills', 'off-a')}`);
     await h.click('#header-refresh');
 
-    // Tool tabs (Skills, MCP servers, Agents) while Synchronize everything is Off: keyboard marks on all three headings,
-    // Not in <tool> has no note or mark, Off 4 stays quiet on Skills (rows carry their own tags), and pinned Found 0 on Agents.
+    // Tool tabs (Skills, MCP servers, Agents) while Synchronize everything is Off: keyboard marks on Found, Only through a plugin,
+    // Not in <tool> and Off, Off 4 stays quiet on Skills (rows carry their own tags), and pinned Found 0 on Agents.
+    const AWAY_CLAUDE_CARD = 'A switch turns an item on in Claude Code alone. Add brings a found item into Central Knot and turns it on in eligible managed tools; Choose… lets you pick which differing copy to use.';
     await h.click('#nav-harnesses');
     await h.click('button#harness-claude-cli.harness-card-head');
     for (const tab of ['skills', 'mcp', 'agents']) {
       await h.click(`#harness-tab-${tab}`);
       const hasOldMsg = (await h.all('.ov-section', 'e.textContent')).some(text => /Synchronize everything, in Settings|only other tools have these/.test(text));
-      same(`Claude Code’s ${tab} tab: no Settings redirect or only-other-tools note, and Not in Claude Code has no mark or note`,
+      same(`Claude Code’s ${tab} tab: no Settings redirect or only-other-tools note, and Not in Claude Code carries its (?) mark without a live note`,
         [hasOldMsg, await h.exists('.ov-section[data-section="away"]'), await h.exists('.ov-section[data-section="away"] .info-mark'), await h.exists('.ov-section[data-section="away"] .ov-section-after')],
-        [false, true, false, false]);
-      for (const [id, wantText] of [['section-found-info', FOUND_OFF_CARD], ['section-plugins-info', PLUGIN_CARD], ['section-off-info', OFF_CARD]]) {
+        [false, true, true, false]);
+      for (const [id, wantText] of [['section-found-info', FOUND_OFF_CARD], ['section-plugins-info', PLUGIN_CARD], ['section-away-info', AWAY_CLAUDE_CARD], ['section-off-info', OFF_CARD]]) {
         same(`Claude Code’s ${tab} tab: ${id} opens its card by keyboard`, await keyboardCard(id),
           { focused: id, opened: true, cardText: wantText, closed: true, keptFocus: id });
       }
@@ -1584,9 +1585,13 @@ async function harnessFlow() {
     await t.click('#outcome-undo');
     await ended();
     same('its Undo puts skill-01 back in Claude Code and clears Now off', [copyIn('.claude/skills', 'skill-01'), (await pinnedRowPill('skill-01')).pill], [true, null]);
+    const offHint = await t.run(`(() => { const tag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag'); return tag ? [tag.textContent?.trim() ?? null, tag.scrollWidth <= tag.clientWidth + 1] : null; })()`);
+    same('at 860×560 with sidebar open, Claude Code’s Off skill row shows the unclipped OpenCode readBy hint before toggle', offHint, ['If on, OpenCode reads it too', true]);
     await t.click(`#${rowPart('switch', 'skills', 'off-one')}`);
     await ended();
-    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only and shows Now on at 40px height', [copyIn('.claude/skills', 'off-one'), copyIn('.copilot/skills', 'off-one'), copyIn('.codex/skills', 'off-one'), await pinnedRowPill('off-one')], [true, false, false, { pill: 'Now on', h: 40, state: null }]);
+    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only, shows Now on at 40px height, and updates its tag to On in Claude Code · also read by OpenCode',
+      [copyIn('.claude/skills', 'off-one'), copyIn('.copilot/skills', 'off-one'), copyIn('.codex/skills', 'off-one'), await pinnedRowPill('off-one'), await t.text(`.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag`)],
+      [true, false, false, { pill: 'Now on', h: 40, state: null }, 'On in Claude Code · also read by OpenCode']);
     await t.click('#outcome-undo');
     await ended();
     same('and its Undo turns it off again and clears Now on', [copyIn('.claude/skills', 'off-one'), (await pinnedRowPill('off-one')).pill], [false, null]);
@@ -3349,9 +3354,11 @@ async function practiceFlow() {
   // skill is applied. A skill a tool has that Central Knot doesn't yet is found: its row has Add, not a switch, which takes it in.
   same('rows', (await rowKeys(a, 'skills')).sort(), ['notes', 'release-notes', 'review', 'standup']);
   same('nothing is on at first', await Promise.all(['notes', 'release-notes', 'review', 'standup'].map(key => switchOn(a, 'skills', key))), [false, false, false, false]);
-  same('every skill is found: under Found, with Add where a switch would be, saying what a click does', [await sectionsNow(a, 'skills'), await a.all('.ov-row[data-key] .add-item', 'e.textContent'), await a.exists('.ov-row[data-key] .switch'), await a.run(`document.querySelector('#${rowPart('add', 'skills', 'notes')}').title`)],
-    [[['found', ['notes', 'release-notes', 'review', 'standup']]], ['Add', 'Add', 'Add', 'Add'], false, 'Add notes to Central Knot and put it in every tool']);
-  same('a found row’s name starts where an On row’s does: Add is as wide as the switch', await a.run(`document.querySelector('#${rowPart('add', 'skills', 'notes')}').getBoundingClientRect().width`), 32);
+  same('every skill is found: under Found, with Add (or Choose… on differing copies) where a switch would be, saying what a click does', [await sectionsNow(a, 'skills'), await a.all('.ov-row[data-key] .add-item', 'e.textContent'), await a.exists('.ov-row[data-key] .switch'), await a.run(`document.querySelector('#${rowPart('add', 'skills', 'notes')}').title`)],
+    [[['found', ['notes', 'release-notes', 'review', 'standup']]], ['Add', 'Add', 'Choose…', 'Add'], false, 'Add notes to Central Knot and put it in every tool']);
+  same('a found row’s name starts where an On row’s does: Add stays 32 px while Choose… widens cleanly without clipping',
+    await a.run(`(() => { const add = document.querySelector('#${rowPart('add', 'skills', 'notes')}'), ch = document.querySelector('#${rowPart('add', 'skills', 'review')}'); return [add.getBoundingClientRect().width, ch.getBoundingClientRect().width > 32, ch.scrollWidth <= ch.clientWidth + 1, ch.getAttribute('aria-label'), ch.title]; })()`),
+    [32, true, true, 'Choose copy of review', 'Choose copy of review: its copies differ. Click to choose which one Central Knot takes in.']);
   same('no column heads, and the chips are toggles: Copies differ alone, no All chip', [await a.exists('.ov-head'), await a.all('.chip', 'e.dataset.tip')], [false, ['Copies differ']]);
   same('marks say what each tool has', [await cellState(a, 'skills', 'release-notes', 'claude-cli'), await cellState(a, 'skills', 'release-notes', 'copilot-cli'), await cellState(a, 'skills', 'review', 'copilot-cli')], ['own-copy', 'none', 'own-copy']);
   same('a found row’s only controls are its Add, its file mark and its chevron: marks and Copies differ are only said',
@@ -5522,9 +5529,12 @@ async function practiceFlow() {
   const wholeButton = byId(rowPart('line', 'skills', 'triage', 'claude-cli'));
   if (!(await a.exists(wholeButton))) await a.click(`#${rowPart('open', 'skills', 'triage')}`);
   const triageLine = await a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.closest('.details-tool').querySelector('.details-tool-line').textContent ?? ''`);
-  check('the opened row’s Claude Code line names what goes with the plugin and keeps the full sentence on title',
-    triageLine === 'With 1 MCP server' && await a.text(wholeButton) === 'Turn the plugin off'
-    && await a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.title`) === 'Turns the whole plugin issue-tracker off in Claude Code, with its 1 MCP server.', [triageLine, await a.text(wholeButton)]);
+  const triageUninstall = byId(rowPart('uninstall', 'skills', 'triage', 'claude-cli'));
+  check('the opened row’s Claude Code line names what goes with the plugin, explains whole-plugin loading with Uninstall plugin…, and keeps the full sentence on title',
+    triageLine === 'With 1 MCP server. Claude Code loads plugins whole — uninstall it to place just this skill here.'
+    && await a.text(wholeButton) === 'Turn the plugin off'
+    && await a.text(triageUninstall) === 'Uninstall plugin…'
+    && await a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.title`) === 'Turns the whole plugin issue-tracker off in Claude Code, with its 1 MCP server.', [triageLine, await a.text(wholeButton), await a.text(triageUninstall)]);
   // A click on it goes through turnFromLine (keep-out), showing its result and Undo on Claude Code's line, and turns the plugin back on with Undo.
   const settingsAt = pluginSettingsNow() ?? '{}';
   const issueTrackerStub = `#!/bin/sh\ncase "$*" in\n  "plugin disable issue-tracker@ck-test-market --scope user") printf '{"enabledPlugins":{"issue-tracker@ck-test-market":false}}' > "$HOME/.claude/settings.json" ;;\n  "plugin enable issue-tracker@ck-test-market --scope user") printf '%s' '${settingsAt}' > "$HOME/.claude/settings.json" ;;\n  *) exit 9 ;;\nesac\n`;
@@ -5536,7 +5546,7 @@ async function practiceFlow() {
   for (let tries = 0; tries < 60 && !(await a.exists(lineUndo)); tries++) await wait(100);
   check('the opened row’s button turns the plugin off through turn, with its result naming the same parts as the line before the click and Undo on Claude Code’s line',
     wholeOff() && await cellState(a, 'skills', 'triage', 'claude-cli') === 'plugin-off'
-    && (await lineResult()).startsWith(`Turned off issue-tracker in Claude Code, with its ${triageLine.replace(/^With /, '')}.`), [pluginSettingsNow(), triageLine, await lineResult()]);
+    && (await lineResult()).startsWith('Turned off issue-tracker in Claude Code, with its 1 MCP server.'), [pluginSettingsNow(), triageLine, await lineResult()]);
   // The same off copy reads off with "Off, kept installed" on Claude Code's Plugins tab.
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
@@ -14352,26 +14362,46 @@ esac
   await findText('zzqx');
   check('nothing found anywhere: Nothing matches, and under it the line on the reading', (await a.text('.empty-title')) === 'Nothing matches' && (await coverage()) === '4 of 5 plugins read: more may show', [await a.text('.empty-title'), await coverage()]);
   await pictures('nothing-matches', [[860, 600], [1316, 819, false]]);
-  // A long item's name in a plugin with a long name: bounded Install <plugin> button, visible marketplace badge, and usable item link stay hitable with no overflow at 860×560.
+  // A long item's name in a plugin with a long name: bounded Open/Install controls, visible marketplace badge, wrapping destination scope, and usable item link stay hitable with no overflow at 860×528 in BOTH sidebar states; Open navigates to the exact marketplace plugin and Back returns.
   await findText('quarterly-release-readiness');
-  await withSidebarOpen(a, 860, 560, async () => {
+  await until(() => a.run(`!document.querySelector('.ov-catalog-row .ov-catalog-scope')?.textContent?.includes('Reading marketplaces')`), 10000);
+  for (const rail of [true, false]) {
+    await sizeTo(a, 860, 528);
+    if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle');
+    await a.settle();
     const longFit = await a.run(`(() => {
       const row = document.querySelector('.ov-catalog-row');
-      const r = row?.getBoundingClientRect(), nameBtn = row?.querySelector('.ov-name-text'), tag = row?.querySelector('.row-tag.row-part'), btn = row?.querySelector('[id^="catalog-install-"]'), lbl = btn?.querySelector('.btn-label');
-      const tr = tag?.getBoundingClientRect(), br = btn?.getBoundingClientRect(), nr = nameBtn?.getBoundingClientRect();
-      const hit = br && document.elementFromPoint(Math.round(br.left + br.width / 2), Math.round(br.top + br.height / 2));
+      const r = row?.getBoundingClientRect(), nameBtn = row?.querySelector('.ov-name-text'), tag = row?.querySelector('.row-tag.row-part');
+      const openBtn = row?.querySelector('[id^="catalog-open-"]'), btn = row?.querySelector('[id^="catalog-install-"]'), lbl = btn?.querySelector('.btn-label'), scope = row?.querySelector('.ov-catalog-scope');
+      const tr = tag?.getBoundingClientRect(), or = openBtn?.getBoundingClientRect(), br = btn?.getBoundingClientRect(), nr = nameBtn?.getBoundingClientRect(), sr = scope?.getBoundingClientRect();
+      const hitBtn = br && document.elementFromPoint(Math.round(br.left + br.width / 2), Math.round(br.top + br.height / 2));
+      const hitOpen = or && document.elementFromPoint(Math.round(or.left + or.width / 2), Math.round(or.top + or.height / 2));
       return {
         tagVisible: !!tr && !!r && tr.width > 40 && tr.top >= r.top - 1 && tr.bottom <= r.bottom + 1,
         linkUsable: !!nr && nr.width > 60,
+        openVisible: !!or && !!r && or.width > 60 && or.top >= r.top - 1 && or.bottom <= r.bottom + 1 && or.right <= (br?.left ?? r.right) + 1,
+        openHitable: !!openBtn && !!hitOpen && openBtn.contains(hitOpen),
+        openEllipsis: !!openBtn && getComputedStyle(openBtn).textOverflow === 'ellipsis',
+        openFullNamePreserved: openBtn?.textContent?.trim() === 'Open ${toolkit}' && openBtn?.getAttribute('aria-label') === 'Open ${toolkit} from catalog-fork',
         btnVisible: !!br && !!r && br.width > 80 && br.top >= r.top - 1 && br.bottom <= r.bottom + 1 && br.right <= r.right + 1,
-        btnHitable: !!btn && !!hit && btn.contains(hit),
+        btnHitable: !!btn && !!hitBtn && btn.contains(hitBtn),
         labelEllipsis: !!lbl && getComputedStyle(lbl).textOverflow === 'ellipsis',
         fullNamePreserved: btn?.textContent?.trim() === 'Install ${toolkit}' && btn?.getAttribute('aria-label') === 'Install ${toolkit} from catalog-fork' && (btn?.title ?? '').includes('${toolkit}'),
+        scopeVisible: !!sr && !!r && sr.height >= 16 && sr.top >= (nr?.bottom ?? r.top) - 2 && sr.bottom <= r.bottom + 1 && (scope?.textContent?.trim().length ?? 0) > 10 && scope.scrollWidth <= scope.clientWidth + 1,
         noRowOverflow: !!row && row.scrollWidth <= row.clientWidth + 1,
       };
     })()`);
-    same('long catalog name + marketplace badge + bounded Install <plugin> stay visible, hitable and overflow-free at 860×560', [longFit, await a.run(CUT_OFF)], [{ tagVisible: true, linkUsable: true, btnVisible: true, btnHitable: true, labelEllipsis: true, fullNamePreserved: true, noRowOverflow: true }, []]);
-  });
+    same(`long catalog name + badge + wrapping scope + bounded Open/Install stay visible, hitable and overflow-free at 860×528 (${rail ? 'rail' : 'sidebar open'})`,
+      [longFit, await a.run(CUT_OFF)],
+      [{ tagVisible: true, linkUsable: true, openVisible: true, openHitable: true, openEllipsis: true, openFullNamePreserved: true, btnVisible: true, btnHitable: true, labelEllipsis: true, fullNamePreserved: true, scopeVisible: true, noRowOverflow: true }, []]);
+  }
+  await a.click('.ov-catalog-row [id^="catalog-open-"]');
+  same('Open <plugin> on the long-name catalog row opens its exact marketplace plugin page', await opened(), ['catalog-fork', toolkit]);
+  await mouseBack();
+  same('Back from Open <plugin> returns to Library Find with the same query and catalog hit',
+    [await a.run(`document.querySelector('#find')?.value`), (await group()).map(([name]) => name)],
+    ['quarterly-release-readiness', ['quarterly-release-readiness-and-rollback-review']]);
+  await fullSize(a);
   await pictures('long-names', [[860, 600]]);
   await findText('ledger');
   same('"ledger": his sixteen rows, then the plugin’s skill and its MCP server', [(await own()).length, (await group()).map(([name]) => name).sort()], [16, ['ledger-feed', 'quarterly-release-readiness-and-rollback-review']]);
@@ -17289,7 +17319,7 @@ async function usageFlow() {
   await fullSize(a);
   same('Turn these off: one click removes Central Knot’s copies, leaves spare’s shared copy, says Codex still reads spare another way and Everyday changed, with one Undo; the chip, now at 0, is gone',
     [await headerResultWords(a), (await a.text('#status-profile'))?.trim(), Object.entries(filesOf(['standup', 'spare'])).filter(([, body]) => body), (await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'spare')}"] .row-tag`))?.trim(), await withFilter(a, () => a.exists('.chip[data-tip="No use seen in 30 days"]'))],
-    ['Turned off 2 skills with no use seen in the last 30 days: spare and standup. Codex still reads spare another way. Central Knot keeps them, and turning one on puts it back as it was. Everyday · changed', 'Everyday · changed', [[join(shared, 'spare'), before[join(shared, 'spare')]]], 'another copy in Codex', false]);
+    ['Turned off 2 skills with no use seen in the last 30 days: spare and standup. Codex still reads spare another way. Everyday · changed', 'Everyday · changed', [[join(shared, 'spare'), before[join(shared, 'spare')]]], 'another copy in Codex', false]);
   await a.click('#outcome-undo');
   for (let tries = 0; tries < 50 && JSON.stringify(filesOf(['standup', 'spare'])) !== JSON.stringify(before); tries++) await wait(100);
   same('its one Undo puts both back On, every file byte for byte, and the chip offers them again',
@@ -21481,16 +21511,20 @@ async function libraryFlow() {
   const claudeOnlyOthers = oSkillDirs.filter(rel => rel !== '.claude/skills');
   const openCodeCard = await o.run(`(() => { const line = [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label')?.textContent?.trim() === 'OpenCode')?.querySelector('.details-tool-line');
     return line?.querySelector('.info-card')?.textContent?.trim() ?? ''; })()`);
-  same('skill on in Claude Code: only Claude Code gained files, On row drops bold summary while OpenCode’s line names Claude Code in short (the kept-out sentence its card) and Claude Code’s says OpenCode reads its copy, result says OpenCode reads it too, and profile line shows Everyday ended',
+  const openCodeSwitch = await o.run(`(() => { const line = [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label')?.textContent?.trim() === 'OpenCode');
+    return [!!line?.querySelector('[role="switch"]'), line?.querySelector('.tool-switch-word-own')?.textContent?.trim() ?? null]; })()`);
+  same('skill on in Claude Code: only Claude Code gained files, short row tag says On in Claude Code · also read by OpenCode, OpenCode shows non-toggle Another way without Off switch, On row drops bold summary while OpenCode’s line names Claude Code in short (the kept-out sentence its card) and Claude Code’s says OpenCode reads its copy, result says OpenCode reads it too, and profile line shows Everyday ended',
     [existsSync(join(O.home, '.claude/skills/bench-runner/SKILL.md')),
       claudeOnlyOthers.every(rel => JSON.stringify(skillsAfterClaude[rel]) === JSON.stringify(skillsBefore[rel])),
+      await o.text(`.ov-row[data-key="${rowPart('', 'skills', 'bench-runner')}"] .row-tag`),
+      openCodeSwitch,
       await o.text('.details-status'),
       (await readToolLines(o)).find(entry => entry.tool === 'OpenCode')?.line, openCodeCard,
       (await readToolLines(o)).find(entry => entry.tool === 'Claude Code')?.line,
       await o.text('#header [data-outcome] .band-text'),
       await o.run(`${PROFILE_WORDS}(document.querySelector('#header .band-profile'))`),
       await o.exists(benchEnds)],
-    [true, true, null, 'Reads Claude Code’s copy', 'Kept out of this tool, but it still has it another way. OpenCode reads Claude Code’s copy, in Claude Code’s skills folder. Keeping it out stops only a folder of Central Knot’s here.',
+    [true, true, 'On in Claude Code · also read by OpenCode', [false, 'Another way'], null, 'Reads Claude Code’s copy', 'Kept out of this tool, but it still has it another way. OpenCode reads Claude Code’s copy, in Claude Code’s skills folder. Keeping it out stops only a folder of Central Knot’s here.',
       'OpenCode reads this copy too', 'bench-runner is on in Claude Code. OpenCode reads it too.', 'Everyday · changed', false]);
   const checkFitsAt860 = async (win, expected, shotName) => {
     await sizeTo(win, 860, 600);
@@ -27014,8 +27048,10 @@ async function stillLoadsFlow() {
   await a.click('#header-refresh');
   await done();
   const keptOut = await rowNow('skills', 'one');
-  same('its row counts OpenCode, which reads Claude Code’s copy, and OpenCode’s switch, unticked, says it has it another way',
-    [keptOut.tags, keptOut.tools.find(([tool]) => tool === 'opencode-cli')], [['in 5 of 5 tools · OpenCode has it another way'], ['opencode-cli', 'false', 'Another way']]);
+  const openCodeOwnWord = await a.run(`(() => { const row = [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label')?.textContent?.trim() === 'OpenCode'); return row?.querySelector('.tool-switch-word-own')?.textContent?.trim() ?? null; })()`);
+  same('its row counts OpenCode, which reads Claude Code’s copy, hides OpenCode’s contradictory Off switch, and OpenCode’s detail line says Another way',
+    [keptOut.tags, keptOut.tools.find(([tool]) => tool === 'opencode-cli') ?? null, openCodeOwnWord],
+    [['in 5 of 5 tools · OpenCode has it another way'], null, 'Another way']);
   await pictures('still-loads-kept-out-reader');
   await a.quit();
 
@@ -27897,7 +27933,7 @@ async function libraryLinesFlow() {
     ['Put only incident-triage here', 'Puts only incident-triage into Pi, following varo-incident-response.', 'Put all of varo-incident-response here',
       'Puts varo-incident-response’s skills, agents and MCP servers into Pi, following the plugin.', '', 'Copies placed here follow varo-incident-response’s updates.']);
   const triageOpened = await openedRowStats(a, row('skills', triage));
-  check('opened plugin skill stays within word cap', triageOpened.words <= 100, triageOpened);
+  check('opened plugin skill stays within word cap', triageOpened.words <= 115, triageOpened);
   await sizeTo(a, ...SMALLEST);
   same('the two acts on Pi’s line and Uninstall… on Claude Code’s and Copilot CLI’s fit at 860', await a.run(CUT_OFF), []);
   await fullSize(a);
@@ -28013,9 +28049,9 @@ async function libraryLinesFlow() {
   const claudeHas = () => readNow(join(home, '.claude/plugins/installed_plugins.json')).includes(`"${id}"`);
   await open('skills', 'incident-triage');
   await until(() => a.exists(`${uninstallOf('skills', 'incident-triage', 'claude-cli')}:not([disabled])`));
-  same('Uninstall… on the lines of the tools that have the plugin installed whole: Claude Code and Copilot CLI, not Pi, OpenCode or Codex',
+  same('Uninstall plugin… on the lines of the tools that have the plugin installed whole: Claude Code and Copilot CLI, not Pi, OpenCode or Codex',
     await a.run(`['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'codex-cli'].map(tool => document.getElementById(${JSON.stringify(rowPart('uninstall', 'skills', 'incident-triage'))} + '-' + tool)?.textContent ?? null)`),
-    ['Uninstall…', 'Uninstall…', null, null, null]);
+    ['Uninstall plugin…', 'Uninstall plugin…', null, null, null]);
   await a.click(uninstallOf('skills', 'incident-triage', 'claude-cli'));
   const asked = () => a.run(`(() => { const ask = document.querySelector('.details .details-tool > .uninstall-ask'); return ask ? [ask.parentElement.querySelector('.details-tool-label strong')?.textContent, ask.querySelector('.band-text')?.textContent?.split('?')[0], document.activeElement?.id] : null; })()`);
   same('its question under Claude Code’s line names the plugin and the tool; Cancel has the focus', await asked(),

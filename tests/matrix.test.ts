@@ -2735,24 +2735,26 @@ test('Disabled long-slug catalog Install button preserves full plugin name in ti
   }
 });
 
-test('W12: tool-tab Not in <Tool> addable Found rows say Adds to Library while keeping placeTag tooltip and Add button', () => {
+test('W13: tool-tab Not in <Tool> drops routine addable Found tags while keeping can’t be added, copies differ, and Add button', () => {
   const addable = makeFact('other-only', { copies: { 'copilot-cli': makeCopy('other-only') },
     takeInAnswers: { click: { take: { harness: 'copilot-cli', hash: 'h-other-only', at: Date.parse(OLD_AT) }, chosen: false }, rule: { take: { harness: 'copilot-cli', hash: 'h-other-only', at: Date.parse(OLD_AT) }, chosen: false } } });
+  const differing = makeFact('style-check', { copies: { 'copilot-cli': makeCopy('style-check', 'h-a'), 'pi-cli': makeCopy('style-check', 'h-b') },
+    takeInAnswers: { click: { wait: 'choice' }, rule: { wait: 'choice' } } });
   const cant = makeFact('unreadable-other', { copies: { 'copilot-cli': makeCopy('unreadable-other') },
     takeInAnswers: { click: { leave: 'no-copy' }, rule: { leave: 'no-copy' } } });
-  const home = makeFiveToolHome([addable, cant], {});
+  const home = makeFiveToolHome([addable, differing, cant], {});
   state.home = home;
   Object.assign(state, { page: 'harnesses', harness: 'claude-cli', visit: 90, outcome: undefined });
   const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const addRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-other-only')[0]!;
+  const diffRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-style-check')[0]!;
   const cantRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-unreadable-other')[0]!;
-  const addTag = findNode(addRow, el => el.classList.contains('row-tag'));
-  const cantTag = findNode(cantRow, el => el.classList.contains('row-tag'));
-  assert.equal(textOf(addTag), 'Adds to Library');
-  assert.match(addTag?.attrs.title ?? '', /^A tool has this skill; Central Knot doesn’t yet\./);
+  assert.equal(findNode(addRow, el => el.classList.contains('row-tag')), undefined, 'routine addable Found row under Away drops tag');
   assert.equal(textOf(findById(addRow, 'add-skills-other-only')), 'Add');
-  assert.equal(textOf(cantTag), 'can’t be added');
-  // Library Found keeps ordinary wording (no Adds to Library override outside tool-tab away section).
+  assert.deepEqual(findAll(diffRow, el => el.classList.contains('row-tag')).map(textOf), ['copies differ'], 'differing Found row under Away keeps copies differ alone');
+  assert.equal(textOf(findById(diffRow, 'add-skills-style-check')), 'Choose…');
+  assert.equal(textOf(findNode(cantRow, el => el.classList.contains('row-tag'))), 'can’t be added');
+  // Library Found keeps ordinary wording (no routine tag).
   Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 91 });
   openKind('skills');
   const libTree = libraryTable() as unknown as FakeNode;
@@ -3040,4 +3042,271 @@ test('W12: unused-row hover keeps source plugin and overlap plugin distinct acro
     app.usage = prevUsage;
     setRenderer(() => {});
   }
+});
+
+test('W13: libraryHarnessSwitch hides contradictory Off switch for observed OpenCode reader, keeps disabled/own-copy switches, and Claude Skills Off row shows readBy hint', async () => {
+  const { toolSwitch } = await import('../src/libraryrow.ts');
+  const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const claudeOnlyExcept: HarnessId[] = ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const benchFact = makeFact('bench-runner', {
+    on: true, except: claudeOnlyExcept, copies: { 'claude-cli': makeCopy('bench-runner') },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': { folder: 'bench-runner', name: 'bench-runner', skillFile: '/home/.claude/skills/bench-runner/SKILL.md', switchedOff: false, in: 'claude-cli' } },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const disabledReader = makeFact('disabled-reader', {
+    on: true, except: claudeOnlyExcept, copies: { 'claude-cli': makeCopy('disabled-reader') },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': { folder: 'disabled-reader', name: 'disabled-reader', skillFile: '/home/.claude/skills/disabled-reader/SKILL.md', switchedOff: true, in: 'claude-cli' } },
+    switchedOff: ['opencode-cli'],
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const offWithReader = makeFact('off-shared', { on: false, readBy: { 'claude-cli': ['opencode-cli'] } });
+  const offNoReader = makeFact('off-plain', { on: false });
+  const offPlugin = makeFact('off-plugin', { on: false, readBy: { 'claude-cli': ['opencode-cli'] }, fromSource: { link: pluginLink('kit', 'team') } });
+  const benchItem: LibraryItem = { ...makeItem('bench-runner', true, claudeOnlyExcept), applied: { 'claude-cli': 'h-bench-runner' } };
+  const disItem: LibraryItem = { ...makeItem('disabled-reader', true, claudeOnlyExcept), applied: { 'claude-cli': 'h-disabled-reader' } };
+  const baseHome = makeFiveToolHome([benchFact, disabledReader, offWithReader, offNoReader, offPlugin], {
+    'bench-runner': benchItem, 'disabled-reader': disItem, 'off-shared': makeItem('off-shared', false),
+    'off-plain': makeItem('off-plain', false), 'off-plugin': makeItem('off-plugin', false),
+  });
+  state.home = { ...baseHome, sync: { ...baseHome.sync, managed: six }, skills: { ...baseHome.skills, tools: six, readsFrom: { 'opencode-cli': 'claude-cli' } } } as HomeView;
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 110, outcome: undefined });
+  openKind('skills');
+
+  // toolSwitch itself is preserved unchanged.
+  assert.equal(toolSwitch({ ...benchFact, hashes: { 'claude-cli': 'h-bench-runner' } }, benchItem, 'opencode-cli'), 'switch');
+
+  // Open bench-runner: OpenCode has non-toggle "Another way" (no switch), row tag says "On in Claude Code · also read by OpenCode".
+  findById(libraryTable() as unknown as FakeNode, 'open-skills-bench-runner')!.click();
+  const openTree = libraryTable() as unknown as FakeNode;
+  const benchRow = findAll(openTree, el => el.attrs['data-key'] === 'skills-bench-runner')[0]!;
+  assert.equal(textOf(findNode(benchRow, el => el.classList.contains('row-tag'))), 'On in Claude Code · also read by OpenCode');
+  assert.equal(findById(openTree, 'enable-skills-bench-runner-opencode-cli'), undefined, 'no contradictory Off switch for observed OpenCode reader');
+  const openCodeTool = findAll(openTree, el => el.classList.contains('details-tool'))
+    .find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'OpenCode')!;
+  assert.equal(textOf(findNode(openCodeTool, el => el.classList.contains('tool-switch-word-own'))), 'Another way');
+  assert.ok(findById(openTree, 'enable-skills-bench-runner-claude-cli'), 'Claude Code keeps its On switch');
+  assert.ok(findById(openTree, 'enable-skills-bench-runner-copilot-cli'), 'other kept-out tools keep their Off switches');
+
+  // Open disabled-reader: readsFrom coexists with switchedOff -> OpenCode still keeps its Off switch (no false Another way).
+  findById(openTree, 'open-skills-disabled-reader')!.click();
+  const disTree = libraryTable() as unknown as FakeNode;
+  assert.ok(findById(disTree, 'enable-skills-disabled-reader-opencode-cli'), 'disabled reader keeps its switch');
+
+  // Claude Code Skills tab Off rows: readBy + actual turn-on switch shows hint; no readBy or plugin-sourced Off without switch omits it.
+  Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 111 });
+  const claudeTab = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  const sharedRow = findAll(claudeTab, el => el.attrs['data-key'] === 'skills-off-shared')[0]!;
+  const plainRow = findAll(claudeTab, el => el.attrs['data-key'] === 'skills-off-plain')[0]!;
+  const plugRow = findAll(claudeTab, el => el.attrs['data-key'] === 'skills-off-plugin')[0]!;
+  assert.deepEqual(findAll(sharedRow, el => el.classList.contains('row-tag')).map(textOf), ['If on, OpenCode reads it too']);
+  assert.deepEqual(findAll(plainRow, el => el.classList.contains('row-tag')).map(textOf), []);
+  assert.deepEqual(findAll(plugRow, el => el.classList.contains('row-tag')).map(textOf), ['from the plugin kit']);
+});
+
+test('W13: catalogRow shows full-width wrapping destination scope (actionable, zero-target Add, and unavailable reasons) and independent Open <plugin> link', async () => {
+  installFiveToolFixture();
+  const home = app.home!;
+  (home as { readId?: number }).readId = 112;
+  Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 112, outcome: undefined, busy: undefined });
+  openKind('all');
+
+  const hitId = 'catalog:["/market","audit-kit","skill","skills/audit-check/SKILL.md"]';
+  const hit = {
+    id: hitId, kind: 'skill' as const,
+    item: { kind: 'skill' as const, name: 'audit-check', description: 'Audit skill.', plugin: 'audit-kit', marketName: 'team-tools', source: '/market' },
+  };
+  let mockView: PluginsView = {
+    home: home.home, tools: ['claude-cli', 'codex-cli', 'pi-cli'], clis: { 'claude-cli': true, 'codex-cli': true },
+    canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [{
+      source: '/market', origins: ['central-knot'], name: 'team-tools', kind: 'folder', sourceLabel: 'team-tools',
+      plugins: [{ name: 'audit-kit', description: 'Audit kit.', components: { skills: 1, commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: true, hooksIn: ['claude-cli'], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } }],
+      states: { 'audit-kit': {} },
+      switches: { 'audit-kit': { tools: { 'claude-cli': { wanted: false, has: 'none', takes: true }, 'codex-cli': { wanted: false, has: 'none', takes: true }, 'pi-cli': { wanted: false, has: 'none', takes: true } } } },
+    }],
+  };
+  nextSearch = async () => ({ ready: true, home: home.home, rows: [hit] });
+  nextPlugins = async () => mockView;
+  setRenderer(() => { libraryTable(); });
+
+  try {
+    const initial = libraryTable() as unknown as FakeNode;
+    const findEl = findById(initial, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'audit-check';
+    findEl.oninput?.({ target: findEl });
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    const tree = libraryTable() as unknown as FakeNode;
+    const row = findAll(tree, el => el.classList.contains('ov-catalog-row'))[0]!;
+    const scope = findNode(row, el => el.classList.contains('ov-catalog-scope'))!;
+    const openBtn = findNode(row, el => (el.attrs.id ?? '').startsWith('catalog-open-'))!;
+    assert.ok(scope, 'renders dedicated .ov-catalog-scope grid line');
+    assert.equal(textOf(scope), 'Installs audit-kit (1 skill and hooks) in Claude Code and Codex; puts its eligible items in Pi. Undo reverses it.');
+    assert.ok(openBtn, 'renders hit-specific #catalog-open-* link');
+    assert.equal(textOf(openBtn), 'Open audit-kit');
+    assert.equal(openBtn.attrs['aria-label'], 'Open audit-kit from team-tools');
+    assert.equal('disabled' in openBtn.attrs, false);
+
+    // Clicking Open navigates to exact marketplace source and plugin on Plugins page.
+    openBtn.click();
+    assert.equal(app.page, 'plugins');
+    assert.equal(market.nav?.source, '/market');
+    assert.equal(market.nav?.plugin, 'audit-kit');
+
+    // Unavailable plan (read-only home): scope shows plan.reason while Open stays enabled.
+    app.page = 'library';
+    (home as { readId?: number }).readId = 113;
+    mockView = { ...mockView, canWrite: false, reason: 'This home is preview only.' };
+    libraryTable();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    const roRow = findAll(libraryTable() as unknown as FakeNode, el => el.classList.contains('ov-catalog-row'))[0]!;
+    assert.equal(textOf(findNode(roRow, el => el.classList.contains('ov-catalog-scope'))), 'This home is preview only.');
+    const roOpen = findNode(roRow, el => (el.attrs.id ?? '').startsWith('catalog-open-'))!;
+    assert.equal('disabled' in roOpen.attrs, false, 'Open stays enabled independently of Install eligibility');
+
+    // Zero-target Library-only Add preview: retains actual Add preview in scope.
+    (home as { readId?: number }).readId = 114;
+    mockView = {
+      ...mockView, canWrite: true, reason: undefined, tools: ['claude-cli'],
+      marketplaces: [{
+        ...mockView.marketplaces[0]!,
+        states: { 'audit-kit': { 'claude-cli': { state: 'installed', path: '/home/.claude/plugins/audit-kit', version: '1.0.0' } } },
+        switches: { 'audit-kit': { tools: { 'claude-cli': { wanted: false, has: 'whole', takes: true } } } },
+      }],
+    };
+    libraryTable();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    const addRow = findAll(libraryTable() as unknown as FakeNode, el => el.classList.contains('ov-catalog-row'))[0]!;
+    assert.equal(textOf(findNode(addRow, el => el.classList.contains('ov-catalog-scope'))), 'Add audit-kit to Central Knot (already in Claude Code). Undo reverses it.');
+  } finally {
+    setRenderer(() => {});
+    nextSearch = undefined;
+    nextPlugins = undefined;
+  }
+});
+
+test('W13: Library installed Claude Code skill line shows Uninstall plugin… and gates placement promise on enabled arm / open confirm and exact listed skill', async () => {
+  const mkView = (opts: { gone?: boolean; skillNames?: string[]; source?: string } = {}): PluginsView => ({
+    home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true },
+    canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [{
+      source: opts.source ?? '/market', name: 'team', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder',
+      plugins: [{
+        name: 'release-helper', description: '', ...(opts.gone ? { gone: true } : {}),
+        components: { skills: 2, ...(opts.skillNames ? { skillNames: opts.skillNames } : {}), commands: 0, agents: 1, mcp: 0, mcpRootVariable: false, bin: false, hooks: true, hooksIn: ['claude-cli'], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
+      }],
+      states: { 'release-helper': { 'claude-cli': { state: 'installed', path: '/home/.claude/plugins/release-helper', version: '0.4.1' } } },
+      switches: { 'release-helper': { entry: { on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } },
+    }],
+  });
+  const install = [{
+    tool: 'claude-cli' as HarnessId, plugin: 'release-helper', marketName: 'team', version: '0.4.1', listed: true, source: '/market',
+    items: [{ kind: 'skill' as const, name: 'release-notes', description: 'Drafts release notes.' }, { kind: 'skill' as const, name: 'changelog-check', description: '' }, { kind: 'agent' as const, name: 'release-reviewer', description: '' }],
+    hooks: [{ declaredIn: 'hooks/hooks.json', event: 'SessionStart', at: 1 }],
+  }];
+  const home = { ...makeFiveToolHome([], {}, install), readId: 115 } as HomeView;
+  const rowKey = 'release-helper@team/release-notes';
+  state.home = home;
+  pluginsView = mkView({ skillNames: ['release-notes', 'changelog-check'] });
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  market.asking = undefined;
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 115, outcome: undefined });
+  openKind('skills');
+
+  try {
+    findById(libraryTable() as unknown as FakeNode, `open-skills-${rowKey}`)!.click();
+    await new Promise(done => setImmediate(done));
+    const tree = libraryTable() as unknown as FakeNode;
+    const uninstallBtn = findById(tree, `uninstall-skills-${rowKey}-claude-cli`)!;
+    assert.equal(textOf(uninstallBtn), 'Uninstall plugin…');
+    const claudeLine = findAll(tree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
+    assert.ok(textOf(claudeLine).includes('Claude Code loads plugins whole — uninstall it to place just this skill here.'), textOf(claudeLine));
+
+    // When Uninstall confirmation is open, the sentence stays stable and confirmation wording stays untouched.
+    uninstallBtn.click();
+    const askTree = libraryTable() as unknown as FakeNode;
+    const claudeAskLine = findAll(askTree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
+    assert.ok(textOf(claudeAskLine).includes('Claude Code loads plugins whole — uninstall it to place just this skill here.'), textOf(claudeAskLine));
+    assert.equal(textOf(findById(askTree, `uninstall-skills-${rowKey}-claude-cli-confirm`)), 'Uninstall from Claude Code');
+    market.asking = undefined;
+
+    // Select mode disables the arm -> placement promise is omitted.
+    startSelecting();
+    const selTree = libraryTable() as unknown as FakeNode;
+    const claudeSelLine = findAll(selTree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
+    assert.ok(textOf(claudeSelLine).includes('Claude Code loads plugins whole.'), textOf(claudeSelLine));
+    assert.equal(textOf(claudeSelLine).includes('uninstall it to place'), false, textOf(claudeSelLine));
+    stopSelecting();
+
+    // Dropped plugin (gone: true) -> Uninstall plugin… still shown, but placement promise omitted.
+    pluginsView = mkView({ gone: true, skillNames: ['release-notes'] });
+    market.read.data = pluginsView;
+    const goneTree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findById(goneTree, `uninstall-skills-${rowKey}-claude-cli`)), 'Uninstall plugin…');
+    const claudeGoneLine = findAll(goneTree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
+    assert.equal(textOf(claudeGoneLine).includes('uninstall it to place'), false, textOf(claudeGoneLine));
+    assert.ok(textOf(claudeGoneLine).includes('Claude Code loads plugins whole.'), textOf(claudeGoneLine));
+
+    // Listing dropped this skill from skillNames -> placement promise omitted.
+    pluginsView = mkView({ skillNames: ['changelog-check'] });
+    market.read.data = pluginsView;
+    const droppedSkillTree = libraryTable() as unknown as FakeNode;
+    const claudeDropLine = findAll(droppedSkillTree, el => el.classList.contains('details-tool')).find(el => textOf(el).includes('Claude Code'))!;
+    assert.equal(textOf(claudeDropLine).includes('uninstall it to place'), false, textOf(claudeDropLine));
+    assert.ok(textOf(claudeDropLine).includes('Claude Code loads plugins whole.'), textOf(claudeDropLine));
+  } finally {
+    market.asking = undefined;
+    stopSelecting();
+    pluginsView = null;
+  }
+});
+
+test('W13: Not in <Tool> heading has (?) card qualifying folder readers, and Choose… toggles copy question on differing rows while Add stays unchanged', () => {
+  const plain = makeFact('local-notes', {
+    copies: { 'copilot-cli': makeCopy('local-notes') },
+    takeInAnswers: { click: { take: { harness: 'copilot-cli', hash: 'h-local-notes', at: Date.parse(OLD_AT) }, chosen: false }, rule: { take: { harness: 'copilot-cli', hash: 'h-local-notes', at: Date.parse(OLD_AT) }, chosen: false } },
+  });
+  const differing = makeFact('style-check', {
+    copies: { 'claude-cli': makeCopy('style-check', 'h-a'), 'copilot-cli': makeCopy('style-check', 'h-b') },
+    takeInAnswers: { click: { wait: 'choice' }, rule: { wait: 'choice' } },
+  });
+  const baseHome = makeFiveToolHome([plain, differing], {});
+  state.home = { ...baseHome, skills: { ...baseHome.skills, readsFrom: { 'opencode-cli': 'claude-cli' } } } as HomeView;
+
+  // Codex Skills tab: Not in Codex (?) says "in Codex alone", style-check renders Choose… (.add-choose) with add-* ID and second-click close.
+  Object.assign(state, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'skills', visit: 116 });
+  let codexTree = itemsTable('skills', 'codex-cli') as unknown as FakeNode;
+  const codexCard = textOf(findById(codexTree, 'section-away-info-card'));
+  assert.match(codexCard, /A switch turns an item on in Codex alone\./);
+  assert.match(codexCard, /Add brings a found item into Central Knot/);
+  assert.match(codexCard, /Choose… lets you pick which differing copy to use\./);
+
+  const chooseBtn = findById(codexTree, 'add-skills-style-check')!;
+  const addBtn = findById(codexTree, 'add-skills-local-notes')!;
+  assert.equal(textOf(chooseBtn), 'Choose…');
+  assert.equal(chooseBtn.classList.contains('add-choose'), true);
+  assert.equal(chooseBtn.attrs['aria-label'], 'Choose copy of style-check');
+  assert.match(chooseBtn.attrs.title ?? '', /^Choose copy of style-check: its copies differ\. Click to choose which one Central Knot takes in\.$/);
+  assert.equal(textOf(addBtn), 'Add');
+  assert.equal(addBtn.classList.contains('add-choose'), false);
+
+  // First click opens copy question; second click closes it.
+  chooseBtn.click();
+  codexTree = itemsTable('skills', 'codex-cli') as unknown as FakeNode;
+  assert.ok(findNode(codexTree, el => el.classList.contains('compare-block')), 'first click opens copy question');
+  assert.match(findById(codexTree, 'add-skills-style-check')!.attrs.title ?? '', /Click to close the question\.$/);
+  findById(codexTree, 'add-skills-style-check')!.click();
+  codexTree = itemsTable('skills', 'codex-cli') as unknown as FakeNode;
+  assert.equal(findNode(codexTree, el => el.classList.contains('compare-block')), undefined, 'second click closes copy question');
+
+  // Claude Code Skills tab qualifies OpenCode reading Claude Code's skills folder.
+  Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 117 });
+  const claudeTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  const claudeCard = textOf(findById(claudeTree, 'section-away-info-card'));
+  assert.match(claudeCard, /A switch turns an item on in Claude Code \(OpenCode also reads Claude Code’s skills folder\)\./);
 });

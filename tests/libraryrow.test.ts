@@ -220,7 +220,8 @@ test('The switch says what a click does: off everywhere, or on everywhere; a fou
   assert.equal(switchLabel(...withItem({ 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' }, item()), tools), 'reviewer: on. Click to take it out of every tool; Central Knot keeps it.');
   assert.equal(switchLabel(...withItem({ 'codex-cli': 'x' }, item({ on: false, applied: {} })), tools), 'reviewer: off, in Central Knot and Codex. Click to put it in every tool; Codex has a copy of its own, which is kept as versions first.');
   assert.equal(addLabel(row({ 'claude-cli': 'a' }), undefined, tools), 'Add reviewer to Central Knot and put it in every tool');
-  assert.equal(addLabel(row({ 'claude-cli': 'a', 'codex-cli': 'x' }), undefined, tools, 'closed'), 'Add reviewer: its copies differ. Click to choose which one Central Knot takes in.');
+  assert.equal(addLabel(row({ 'claude-cli': 'a', 'codex-cli': 'x' }), undefined, tools, 'closed'), 'Choose copy of reviewer: its copies differ. Click to choose which one Central Knot takes in.');
+  assert.equal(addLabel(row({ 'claude-cli': 'a', 'codex-cli': 'x' }), undefined, tools, 'open'), 'Choose copy of reviewer: its copies differ. Click to close the question.');
   // The two tools it is in have their copies (a copy missing where Central Knot put one was deleted by hand: no tool loads it there).
   const all = row({ 'claude-cli': 'b', 'copilot-cli': 'b' }), notInCodex = { 'claude-cli': 'b', 'copilot-cli': 'b' };
   assert.deepEqual([placeTag(all, item(), tools)?.text, placeTag(row({}), item({ on: false, applied: {} }), tools)?.text, placeTag(all, undefined, tools)?.text], [undefined, 'in Central Knot only', 'not in Central Knot']);
@@ -856,10 +857,11 @@ test('showsPlaceTag hides routine Found and Off tags under their own headings, k
     true,
     undefined,
   ]);
-  // Under Results, Not in <tool> (away), and On: routine tags stay.
-  for (const heading of ['results', 'away', 'on'] as const) {
+  // Under Results and On: routine tags stay; under Not in <tool> (away), routine Found hides while Off stays.
+  for (const heading of ['results', 'on'] as const) {
     assert.deepEqual([showsPlaceTag(heading, plainFound, undefined, tools), showsPlaceTag(heading, plainOff, off, tools)], [true, true]);
   }
+  assert.deepEqual([showsPlaceTag('away', plainFound, undefined, tools), showsPlaceTag('away', plainOff, off, tools)], [false, true]);
 });
 
 test('takenInWords keeps the lead by default, drops it for Settings, gives a count alone for the header, and never points to History', () => {
@@ -964,4 +966,57 @@ test('placeTag omits placement tag when all capable tools load the item (includi
     onAll,
   );
   assert.equal(placeTag(zeroOfFiveAllCannotOrUnread, onAll, fiveAgents)?.text, 'not in Claude Code, Copilot CLI, Codex and OpenCode');
+});
+
+test('W13: placeTag emits "On in Claude Code · also read by OpenCode" under strict predicate, keeps truthful tooltip and generic counts elsewhere, and showsPlaceTag drops routine Found under away', () => {
+  const skills = sentences(libraryWords.skills);
+  const agents = sentences(libraryWords.agents);
+  const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const claudeOnly = item({ on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'claude-cli': 'b' } });
+  const baseRow: LibraryRow = {
+    key: 'bench-runner', name: 'bench-runner', hashes: { 'claude-cli': 'b' },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['claude-cli'] },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': { folder: 'bench-runner', name: 'bench-runner', skillFile: '~/.claude/skills/bench-runner/SKILL.md', switchedOff: false, in: 'claude-cli' } },
+  };
+  const tag = skills.placeTag(baseRow, claudeOnly, six)!;
+  assert.equal(tag.text, 'On in Claude Code · also read by OpenCode');
+  assert.match(tag.title, /On in Claude Code; OpenCode reads Claude Code’s copy\./);
+  assert.equal(tag.title.includes('Kept out of Copilot CLI, Codex, Pi and Antigravity.'), true, tag.title);
+  assert.equal(tag.title.includes('OpenCode and Antigravity'), false, 'tooltip must not list OpenCode as kept out or direct to removed switch');
+  assert.equal(tag.title.includes('Its switch there'), false, 'tooltip must not refer to removed switch');
+
+  // Preserves independent status clauses (e.g., pluginOff in another tool).
+  const withPlugOff = skills.placeTag({ ...baseRow, pluginOff: ['copilot-cli'], fromSource: { link: 'plugin:kit@team' } }, claudeOnly, six)!;
+  assert.equal(withPlugOff.text, 'On in Claude Code · also read by OpenCode · turned off in Copilot CLI');
+
+  // Strict negatives must keep generic "in N of M tools":
+  // 1) Non-skill (agent):
+  assert.match(agents.placeTag(baseRow, claudeOnly, six)!.text, /^in 2 of 6 tools/);
+  // 2) Claude Code copy not Central Knot's (not applied):
+  const notCk = item({ on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], applied: {} });
+  assert.match(skills.placeTag(baseRow, notCk, six)!.text, /^in 2 of 6 tools/);
+  // 3) OpenCode has its own copy:
+  assert.match(skills.placeTag({ ...baseRow, hashes: { 'claude-cli': 'b', 'opencode-cli': 'x' } }, claudeOnly, six)!.text, /^in 2 of 6 tools/);
+  // 4) OpenCode disabled in own settings:
+  assert.match(skills.placeTag({ ...baseRow, switchedOff: ['opencode-cli'], loads: { 'opencode-cli': { ...baseRow.loads!['opencode-cli']!, switchedOff: true } } }, claudeOnly, six)!.text, /^in 1 of 6 tools/);
+  // 5) OpenCode reads shared folder instead of Claude Code's copy (loads.in absent):
+  assert.match(skills.placeTag({ ...baseRow, readsFrom: undefined, loads: { 'opencode-cli': { folder: 'bench-runner', name: 'bench-runner', skillFile: '~/.agents/skills/bench-runner/SKILL.md', switchedOff: false } } }, claudeOnly, six)!.text, /^in 2 of 6 tools/);
+  // 6) Five-tool stillLoadsFlow case (3+ loaders):
+  const fiveLoad = item({ on: true, except: ['opencode-cli'], applied: { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b', 'pi-cli': 'b' } });
+  const fiveRow: LibraryRow = { ...baseRow, hashes: { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b', 'pi-cli': 'b' } };
+  assert.equal(skills.placeTag(fiveRow, fiveLoad, six.slice(0, 5))!.text, 'in 5 of 5 tools · OpenCode has it another way');
+  // 7) Another managed tool is not kept out (e.g. cannot without except) or unread:
+  const notAllOut = item({ on: true, except: ['codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'claude-cli': 'b' } });
+  assert.match(skills.placeTag({ ...baseRow, cannot: { 'copilot-cli': 'Cannot take.' } }, notAllOut, six)!.text, /^in 2 of 6 tools/);
+  assert.match(skills.placeTag({ ...baseRow, unseen: { 'codex-cli': 'Unread.' } }, claudeOnly, six)!.text, /^in 2 of 6 tools/);
+
+  // showsPlaceTag drops routine addable Found tag under away, keeping non-addable and cannot warnings.
+  const addable = row({ 'copilot-cli': 'a' });
+  const unaddable = row({}, { takeInAnswers: { click: { leave: 'no-copy' }, rule: { leave: 'no-copy' } } });
+  const blocked = row({ 'copilot-cli': 'a' }, { cannot: { 'codex-cli': 'Read-only.' } });
+  assert.equal(showsPlaceTag('away', addable, undefined, tools), false);
+  assert.equal(showsPlaceTag('away', unaddable, undefined, tools), true);
+  assert.equal(showsPlaceTag('away', blocked, undefined, tools), true);
 });

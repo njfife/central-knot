@@ -473,11 +473,11 @@ function readsFolderOf(row: LibraryRow, tool: string): HarnessId | undefined {
   return row.readsFrom?.[tool as HarnessId]
     ?? Object.entries(row.readBy ?? {}).find(([, list]) => list?.includes(tool as HarnessId))?.[0] as HarnessId | undefined;
 }
-/** Whether a row's placeTag is drawn under `heading` (matrix.ts Role): false when Found or Off already says a routine row's place. */
+/** Whether a row's placeTag is drawn under `heading` (matrix.ts Role): false when Found, Away, or Off already says a routine row's place. */
 export function showsPlaceTag(heading: 'on' | 'found' | 'off' | 'away' | 'results', row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[]): boolean {
   const place = placeOf(item);
   if (heading === 'off' && place === 'off') return offExtra(row, item, tools) !== undefined;
-  if (heading !== 'found' || place !== 'found' || !canAdd(row)) return true;
+  if ((heading !== 'found' && heading !== 'away') || place !== 'found' || !canAdd(row)) return true;
   return harnessesWhere(row, item, tools, 'cannot').length > 0
     || harnessesWhere(row, item, tools, 'another-way').some(tool => !readsFolderOf(row, tool));
 }
@@ -569,7 +569,7 @@ export function switchLabel(row: LibraryRow, item: LibraryItem | undefined, tool
  */
 export function addLabel(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], question?: 'open' | 'closed'): string {
   const name = row.name ?? row.key;
-  if (question) return `Add ${name}: its copies differ. Click to ${question === 'open' ? 'close the question' : 'choose which one Central Knot takes in'}.`;
+  if (question) return `Choose copy of ${name}: its copies differ. Click to ${question === 'open' ? 'close the question' : 'choose which one Central Knot takes in'}.`;
   if (!canAdd(row)) return `Add ${name}: it can’t be added now; its line in the opened row says why.`;
   return `Add ${name} to Central Knot${whereAdded(row, item, tools)}`;
 }
@@ -764,13 +764,27 @@ export function sentences(words: RowWords) {
     // or one whose own switch has it off (said apart, below), and each kept out but running a copy said as such. His own item names the tools he keeps it out of, his choice.
     const notIn = plugin ? absent : away;
     const running = (list: readonly string[], one: string, many: string) => (list.length ? `${andList(list.map(toolName))} ${list.length === 1 ? one : many}.` : '');
-    const keptOut = !plugin ? `Kept out of ${andList(out.map(toolName))}. Its switch there, in the opened row, puts it back.`
+    const others = tools.filter(tool => tool !== 'claude-cli' && tool !== 'opencode-cli');
+    const claudeAndOpenCode = noun === 'skill' && out.length > 0 && !unread
+      && tools.includes('claude-cli') && !out.includes('claude-cli')
+      && row.hashes?.['claude-cli'] !== undefined && loadsFrom(row, item, 'claude-cli') === 'central-knot'
+      && tools.includes('opencode-cli') && row.hashes?.['opencode-cli'] === undefined
+      && harnessIs(row, item, 'opencode-cli') === 'another-way' && row.readsFrom?.['opencode-cli'] === 'claude-cli'
+      && loadsFrom(row, item, 'opencode-cli') === 'central-knot' && row.loads?.['opencode-cli']?.in === 'claude-cli' && !row.loads?.['opencode-cli']?.switchedOff
+      && loading.length === 2 && loading.includes('claude-cli') && loading.includes('opencode-cli')
+      && others.every(tool => out.includes(tool as HarnessId));
+    const claudeReaderTitle = !plugin
+      ? `On in Claude Code; OpenCode reads Claude Code’s copy.${others.length ? ` Kept out of ${andList(others.map(toolName))}. Open the row to turn it on there.` : ''}`
+      : `On in Claude Code; OpenCode reads Claude Code’s copy.${notIn.length ? ` Not in ${andList(notIn.map(toolName))}. Open the row to put it in.` : ''}`;
+    const keptOut = claudeAndOpenCode ? claudeReaderTitle
+      : !plugin ? `Kept out of ${andList(out.map(toolName))}. Its switch there, in the opened row, puts it back.`
       : [notIn.length ? `Not in ${andList(notIn.map(toolName))}.` : '', running(loads.own, 'runs its own copy', 'run their own copies'),
         running(loads.another, 'has it another way', 'have it another way'), (notIn.length || loads.own.length || loads.another.length) ? 'Its switch there, in the opened row, puts it in.' : ''].filter(Boolean).join(' ');
     // Partial: kept out of some of the tools by the person's choice (or by a take), and said as such, never as On everywhere.
     // With an unread capable tool, never claim exhaustive "… only" or "in no tool"; name only confirmed-absent tools.
     const awayWords = notIn.length ? `${plugin ? 'not in' : 'kept out of'} ${andList(notIn.map(toolName))}` : '';
-    const where = out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · ')
+    const where = claudeAndOpenCode ? 'On in Claude Code · also read by OpenCode'
+      : out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · ')
       : cannotMissing.length ? (unread || loading.length * 2 > tools.length ? (absent.length ? `not in ${andList(absent.map(toolName))}` : '') : !loading.length ? 'in no tool' : `${andList(loading.map(toolName))} only`) : '';
     const whereTitle = [...cannotMissing.map(tool => row.cannot![tool]!), out.length ? keptOut : ''].filter(Boolean).join(' ');
     // A plugin copy turned off in a tool (whole plugin disabled or its own skill/item switch off): said apart from confirmed absence.

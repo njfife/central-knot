@@ -64,6 +64,8 @@ export interface LineFacts {
   item?: { name: string; key: string };
   /** The tools that read a skill placed in this tool, from its folder (types.ts LibraryView readsFrom: OpenCode, Claude Code's): Put only says so. */
   readers?: HarnessId[];
+  /** Whether Uninstall plugin… is enabled (or its confirmation is open) on this line and the exact marketplace listing still carries the plugin. */
+  uninstallOffered?: boolean;
 }
 
 const button = (act: LineAct, label: string, sentence: string, title: string): LineControl => ({ control: 'button', act, label, sentence, title });
@@ -91,7 +93,8 @@ const unlisted = (marketName: string) => `its marketplace “${marketName}” is
 /** Whether the plugin brings anything in its tool besides this item: another item, or hooks. */
 const bringsMore = (item: PluginItemAt) => item.install.items.some(entry => !samePart(entry, item)) || !!item.install.hooks?.length;
 
-function hasIt(item: PluginItemAt, { box, marketName }: LineFacts): LineControl {
+function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
+  const { box, marketName } = facts;
   const tool = names[item.tool], plugin = item.install.plugin;
   // Installed whole and off: shown one way, whoever turned it off; one click ticks its box (marketplaces.ts turn let-in).
   if (item.install.off) {
@@ -111,7 +114,13 @@ function hasIt(item: PluginItemAt, { box, marketName }: LineFacts): LineControl 
   if (box?.off) return none(box.off);
   if (!box) return none('');
   const also = wholeAlso(item).words;
-  return button('keep-out', 'Turn the plugin off', also ? `With ${also}` : 'Whole plugin', `Turns ${whole}.`);
+  let sentence = also ? `With ${also}` : 'Whole plugin';
+  if (item.tool === 'claude-cli' && item.kind === 'skill') {
+    const listed = !!facts.parts?.skillNames?.some(name => samePart({ kind: 'skill', name }, { kind: 'skill', name: item.name }));
+    const canPlace = !!facts.uninstallOffered && listed && !!putOnly(facts);
+    sentence = `${sentence}. ${canPlace ? 'Claude Code loads plugins whole — uninstall it to place just this skill here.' : 'Claude Code loads plugins whole.'}`;
+  }
+  return button('keep-out', 'Turn the plugin off', sentence, `Turns ${whole}.`);
 }
 
 function install(facts: LineFacts): LineControl {
