@@ -799,31 +799,33 @@ export async function forgetFolders<C, E extends Seen, D extends Disk<E>>(kind: 
  */
 export async function dropFreshItems<C, E extends Seen, D extends Disk<E>>(
   kind: Kind<C, E, D>, context: ShareContext, tools: readonly HarnessId[], keys: readonly string[],
-  allow: (item: LibraryItem | undefined, look: Look<C, E, D>, managed: HarnessId[]) => boolean,
-): Promise<{ stopped?: string; failed?: string; removed: string[]; blocked: string[] }> {
-  if (!keys.length) return { removed: [], blocked: [] };
+  allow: (item: LibraryItem | undefined, look: Look<C, E, D>, managed: HarnessId[]) => 'remove' | 'preserve' | 'retry',
+): Promise<{ stopped?: string; failed?: string; removed: string[]; preserved: string[]; pending: string[] }> {
+  if (!keys.length) return { removed: [], preserved: [], pending: [] };
   if (process.platform === 'win32' && !context.reads) context = { ...context, reads: new Map() };
   const gate = await libraryGate(context, { start: false });
-  if ('refused' in gate) return { stopped: gate.refused, removed: [], blocked: [] };
-  if (!gate.record) return { removed: [], blocked: [...keys] };
+  if ('refused' in gate) return { stopped: gate.refused, removed: [], preserved: [], pending: [] };
+  if (!gate.record) return { removed: [], preserved: [...keys], pending: [] };
   const { library, problem } = await kind.open(context, true);
-  if (problem) return { failed: problem, removed: [], blocked: [] };
+  if (problem) return { failed: problem, removed: [], preserved: [], pending: [] };
   const managed = kind.harnesses(tools);
   for (const tool of managed) await kind.recover(context, tool);
   const settle = { clock: Date.now(), ms: context.settleMs ?? SETTLE_MS, settling: false, settled: new Set<string>() };
   const look = await lookAt(kind, context, managed, library, settle);
-  const removed: string[] = [], blocked: string[] = [];
+  const removed: string[] = [], preserved: string[] = [], pending: string[] = [];
   for (const key of keys) {
-    if (allow(library.items[key], look, managed)) {
+    const decision = allow(library.items[key], look, managed);
+    if (decision === 'remove') {
       delete library.items[key];
       removed.push(key);
-    } else blocked.push(key);
+    } else if (decision === 'retry') pending.push(key);
+    else preserved.push(key);
   }
   if (removed.length) {
     try { await kind.save(context.home, library); }
-    catch { return { failed: `Central Knot couldn’t save the ${kind.words.item} record right now.`, removed: [], blocked: [] }; }
+    catch { return { failed: `Central Knot couldn’t save the ${kind.words.item} record right now.`, removed: [], preserved: [], pending: [] }; }
   }
-  return { removed, blocked };
+  return { removed, preserved, pending };
 }
 
 /** Saves the record when it is not as last saved: before any harness file changes (syncItem), and when the pass ends. */

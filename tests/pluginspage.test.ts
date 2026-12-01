@@ -1100,7 +1100,7 @@ test('Marketplace tool headers show full OpenCode and Antigravity labels with pe
   try {
     const page = setup(view);
     const table = findNode(page(), el => el.className.split(/\s+/).includes('plugin-table'))!;
-    assert.equal(propsByNode.get(table)?.['--compact-tool-tracks'], '35px 35px 32px 30px 56px 56px', '6 tools set exact 244px per-tool compact tracks');
+    assert.equal(propsByNode.get(table)?.['--compact-tool-tracks'], '38px 38px 35px 27px 53px 53px', '6 tools set exact 244px per-tool compact tracks');
     const heads = findAll(page(), el => el.className.split(/\s+/).includes('ov-tool-head'));
     assert.equal(heads.length, 6);
     const summary = heads.map(head => {
@@ -1125,13 +1125,13 @@ test('Marketplace tool headers show full OpenCode and Antigravity labels with pe
     // Select mode preserves the exact same --compact-tool-tracks on .plugin-table.
     findById(page(), 'plugins-select')!.click();
     const selTable = findNode(page(), el => el.className.split(/\s+/).includes('plugin-table'))!;
-    assert.equal(propsByNode.get(selTable)?.['--compact-tool-tracks'], '35px 35px 32px 30px 56px 56px');
+    assert.equal(propsByNode.get(selTable)?.['--compact-tool-tracks'], '38px 38px 35px 27px 53px 53px');
 
     // 5 tools with Antigravity present & non-prefix subset map tracks in rendered order.
     const fiveAgy = setup(makeView([entry], ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli', 'antigravity-cli']));
-    assert.equal(propsByNode.get(findNode(fiveAgy(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '35px 35px 32px 56px 56px');
+    assert.equal(propsByNode.get(findNode(fiveAgy(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 38px 35px 53px 53px');
     const subset = setup(makeView([entry], ['claude-cli', 'pi-cli', 'antigravity-cli']));
-    assert.equal(propsByNode.get(findNode(subset(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '35px 30px 56px');
+    assert.equal(propsByNode.get(findNode(subset(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 27px 53px');
 
     // Read-only (non-switch) Tool columns card prepends the shared action help before Columns: …
     const roPage = setup({ ...view, canWrite: false });

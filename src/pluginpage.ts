@@ -797,8 +797,10 @@ function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: Plu
     || (installed(entry, plugin.name, tool) && !installs.some(item => item.tool === tool)));
   // Only an installed copy runs hooks: its items in Pi, OpenCode or Antigravity run none.
   const inAnyTool = installs.length > 0;
-  const absentTools = (['claude-cli', 'codex-cli'] as const).filter(tool => stateOf(entry, plugin.name, tool).state !== 'installed'
-    && stateOf(entry, plugin.name, tool).state !== 'not-known' && entry.switches?.[plugin.name]?.tools[tool]?.has !== 'unknown');
+  const readAbsent = (tool: HarnessId) => view.tools.includes(tool)
+    && entry.states[plugin.name]?.[tool]?.state === 'not-installed'
+    && entry.switches?.[plugin.name]?.tools[tool]?.has !== 'unknown';
+  const absentTools = (['claude-cli', 'codex-cli'] as const).filter(readAbsent);
   const copilotAddsText = marketText.some(hook => addsText('copilot-cli', hook));
   const cantRun = unknown ? undefined : hookCantRunReason({ inAnyTool, installs, fingerprints: marketText.map(hookFingerprint), absentTools, copilotAddsText, noRunnableFallback: true });
   if (!eligible.length) return hookGroup(`${owner}\u0000session`, 'hook-source-session', entry.name, plugin.name, 'Hooks that can add text',

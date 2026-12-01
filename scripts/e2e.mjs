@@ -8860,11 +8860,11 @@ async function pluginRowsFitFlow() {
     return new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 4))).size; })()`);
   const theme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
   const expectedTools = {
-    2: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35]],
-    3: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35], ['Codex', 'Codex', 'Codex', 32]],
-    4: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35], ['Codex', 'Codex', 'Codex', 32], ['OpenCode', 'OpenCode', 'OpenCode', 56]],
-    5: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35], ['Codex', 'Codex', 'Codex', 32], ['Pi', 'Pi', 'Pi', 30], ['OpenCode', 'OpenCode', 'OpenCode', 56]],
-    6: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35], ['Codex', 'Codex', 'Codex', 32], ['Pi', 'Pi', 'Pi', 30], ['OpenCode', 'OpenCode', 'OpenCode', 56], ['Antigravity', 'Antigravity', 'Antigravity', 56]],
+    2: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38]],
+    3: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38], ['Codex', 'Codex', 'Codex', 35]],
+    4: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38], ['Codex', 'Codex', 'Codex', 35], ['OpenCode', 'OpenCode', 'OpenCode', 53]],
+    5: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38], ['Codex', 'Codex', 'Codex', 35], ['Pi', 'Pi', 'Pi', 27], ['OpenCode', 'OpenCode', 'OpenCode', 53]],
+    6: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38], ['Codex', 'Codex', 'Codex', 35], ['Pi', 'Pi', 'Pi', 27], ['OpenCode', 'OpenCode', 'OpenCode', 53], ['Antigravity', 'Antigravity', 'Antigravity', 53]],
   };
   const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
   const EVERY_CARD_BASE = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. ${TOOL_BOX_HELP}`;
@@ -8991,6 +8991,7 @@ async function pluginRowsFitFlow() {
           });
           const shorts = [...document.querySelectorAll('.plugin-table .plugin-tool-short')].filter(shown).map(el => el.getBoundingClientRect());
           const lastTwoGap = shorts.length >= 2 ? Math.round(shorts.at(-1).left - shorts.at(-2).right) : null;
+          const labelGaps = shorts.slice(1).map((rect, idx) => Math.round((rect.left - shorts[idx].right) * 10) / 10);
           const goneTitle = document.querySelector(\`.plugin-row[data-plugin="${gone}"] .plugin-chip-gone\`)?.title ?? '';
           const suggestedWhole = [...document.querySelectorAll('.market-suggestion-meta')].filter(shown).every(el => el.scrollWidth <= el.clientWidth + 1);
           const suggestedTooltips = [...document.querySelectorAll('.market-suggestion')].filter(shown).map(el => [el.querySelector('.market-suggestion-name')?.textContent ?? '', el.title ?? '', shown(el.querySelector('.market-suggestion-meta'))]);
@@ -9007,12 +9008,13 @@ async function pluginRowsFitFlow() {
             chipOnVersionLine,
             partsAlignedLeft,
             lastTwoGap,
+            labelGaps,
             goneTitle,
             suggestedWhole,
             suggestedTooltips,
           };
         })()`);
-        if ([860, 940, 1000, 1190, 1280, 1316, 1728].includes(width)) console.log(`rows-fit 6 tools @ ${width} (${open ? 'open' : 'rail'}): nameWidth=${measured.nameWidth}px (${compact ? 'compact' : 'names'}), lastTwoGap=${measured.lastTwoGap}px`);
+        if ([860, 940, 1000, 1190, 1280, 1316, 1728].includes(width)) console.log(`rows-fit 6 tools @ ${width} (${open ? 'open' : 'rail'}): nameWidth=${measured.nameWidth}px (${compact ? 'compact' : 'names'}), lastTwoGap=${measured.lastTwoGap}px, gaps=${JSON.stringify(measured.labelGaps)}`);
         same(`with 6 tools at ${width}×${height} (${open ? 'open' : 'rail'}), headers show marks (${compact ? 'compact micro labels' : 'with short names'}), rows stay whole and compact`, {
           nameRoomOk: measured.nameWidth >= 300,
           everyLabel: measured.everyLabel, heads: measured.heads, rows: measured.rows,
@@ -9020,7 +9022,7 @@ async function pluginRowsFitFlow() {
           partsAlignedLeft: measured.partsAlignedLeft,
           goneTitle: measured.goneTitle,
           suggestedWhole: measured.suggestedWhole,
-          ...(!compact ? { lastTwoGapOk: measured.lastTwoGap >= 10 } : {}),
+          ...(compact ? { firstThreeGapsOk: measured.labelGaps[0] >= 5 && measured.labelGaps[1] >= 5, lastTwoGapOk: measured.labelGaps.at(-1) >= 3 } : { lastTwoGapOk: measured.lastTwoGap >= 10 }),
           ...(width === 1316 ? { oneUpdateLine: measured.oneUpdateLine } : {}),
         }, {
           nameRoomOk: true,
@@ -9035,7 +9037,7 @@ async function pluginRowsFitFlow() {
           partsAlignedLeft: true,
           goneTitle: 'Stays installed as it is until you uninstall it.',
           suggestedWhole: true,
-          ...(!compact ? { lastTwoGapOk: true } : {}),
+          ...(compact ? { firstThreeGapsOk: true, lastTwoGapOk: true } : { lastTwoGapOk: true }),
           ...(width === 1316 ? { oneUpdateLine: true } : {}),
         });
         if (width === 860 && measured.suggestedTooltips.length) {
@@ -9231,7 +9233,7 @@ async function pluginRowsFitFlow() {
   await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
   const subset = await readHeaders();
   same('non-prefix 5-tool subset with Antigravity maps compact tracks by rendered tool order with zero clipping',
-    [subset.nameWidth >= 300, subset.heads.map(h => [h.short, h.shortFits, Math.abs(h.width - ({ Claude: 35, Copilot: 35, Codex: 32, OpenCode: 56, Antigravity: 56 }[h.short] ?? 0)) <= 1]), await a.run(CUT_OFF)],
+    [subset.nameWidth >= 300, subset.heads.map(h => [h.short, h.shortFits, Math.abs(h.width - ({ Claude: 38, Copilot: 38, Codex: 35, OpenCode: 53, Antigravity: 53 }[h.short] ?? 0)) <= 1]), await a.run(CUT_OFF)],
     [true, [['Claude', true, true], ['Copilot', true, true], ['Codex', true, true], ['OpenCode', true, true], ['Antigravity', true, true]], []]);
   await a.run(`document.querySelectorAll('.plugin-table .ov-tool-head')[4]?.focus()`);
   same('focused Antigravity header surfaces its full name', await a.run(`(() => { const el = document.activeElement; return [el?.title, el?.getAttribute('aria-label')]; })()`), ['Antigravity', 'Antigravity']);

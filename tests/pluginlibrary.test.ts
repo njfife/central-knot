@@ -3,7 +3,7 @@
 // as tests/marketplaces.test.ts stands them in. The table's rows alone, on single letters, are in tests/library.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { agentKind, agentsView, applyAgents, restoreAgent } from '../src/agents.ts';
@@ -15,7 +15,7 @@ import { readPluginItems } from '../src/pluginitems.ts';
 import { readProfiles, saveProfile, switchProfile } from '../src/profiles.ts';
 import { homeItems, inUse, pluginLive } from '../src/profileplan.ts';
 import { createMarketplaces, registerMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
-import { readPlugin } from '../src/pluginlibrary.ts';
+import { readPlugin, runItems } from '../src/pluginlibrary.ts';
 import { notUndone, resultLines, resultParts } from '../src/pluginplan.ts';
 import { itemsAllIn, itemsOnWords, notInWhy } from '../src/pluginstatus.ts';
 import { readHistory } from '../src/history.ts';
@@ -3241,20 +3241,44 @@ test('Catalog Install Undo preserves preexisting rows, revived tombstones, takes
     assert.ok((await box3.library()).skill.notes && (await box3.library()).skill.notes!.source === undefined, 'take Undo restores user item intact');
   } finally { await box3.cleanup(); }
 
-  // 4. Same-content recreated row (deleted + re-added with identical content) is blocked from deletion because versions/source identity changed.
-  const box4 = await kitHome({ tools: ['claude-cli', 'pi-cli'] });
+  // 4a. Library delete + Library restore produces a deep-equal row -> preserved by History continuity while untouched sibling cleans up!
+  const box4a = await kitHome({ tools: ['claude-cli', 'pi-cli'] });
   try {
-    const on = await box4.turn('on');
-    const cleanupOp = cleanupOpOf(box4.root, on.back! as never);
-    await applySkills(box4.share, box4.tools, [{ key: 'notes', on: false, except: [], deleted: true }]);
-    await put(box4.pi('skills/notes/SKILL.md'), skill('notes', 'Plugin notes.'));
-    await applySkills(box4.share, box4.tools, [{ key: 'notes', on: true, except: [] }]);
-    const undone = await box4.markets.undoTurn(box4.root, 'kit', on.before!, [...on.back!, cleanupOp as never], box4.home);
+    const on = await box4a.turn('on');
+    const cleanupOp = cleanupOpOf(box4a.root, on.back! as never);
+    const notesAfterInstall = structuredClone((await box4a.library()).skill.notes);
+    await applySkills(box4a.share, box4a.tools, [{ key: 'notes', on: false, except: [], deleted: true }]);
+    await applySkills(box4a.share, box4a.tools, [{ key: 'notes', on: true, except: [], deleted: false }]);
+    assert.deepEqual((await box4a.library()).skill.notes, notesAfterInstall, 'restored row deep-equals original post-install fingerprint');
+    const undone = await box4a.markets.undoTurn(box4a.root, 'kit', on.before!, [...on.back!, cleanupOp as never], box4a.home);
     assert.equal(undone.stopped, undefined);
-    assert.ok((await box4.library()).skill.notes, 'same-content recreated row is preserved and never deleted');
-  } finally { await box4.cleanup(); }
+    assert.deepEqual(notUndone([...on.back!, cleanupOp as never], undone.done), []);
+    assert.ok((await box4a.library()).skill.notes, 'deleted+restored notes row is preserved');
+    assert.equal((await box4a.library()).skill.review, undefined, 'untouched sibling review is still cleaned up');
+    assert.equal((await box4a.library()).agent.helper, undefined, 'untouched sibling helper agent is still cleaned up');
+  } finally { await box4a.cleanup(); }
 
-  // 5. Unreadable destination during cleanup blocks deletion (record stays safe).
+  // 4b. Identical-content source remake under the original plugin ID and same cached catalog timestamp -> preserved while untouched sibling cleans up!
+  const box4b = await kitHome({ tools: ['claude-cli', 'pi-cli'] });
+  try {
+    const on = await box4b.turn('on');
+    const cleanupOp = cleanupOpOf(box4b.root, on.back! as never);
+    const entry = JSON.parse(await readFile(join(box4b.home, '.central-knot/plugins.json'), 'utf8')).plugins.find((each: { plugin: string }) => each.plugin === 'kit');
+    const notesAfterInstall = structuredClone((await box4b.library()).skill.notes!);
+    const originalCommitAt = notesAfterInstall.versions[0]!.at;
+    await applySkills(box4b.share, box4b.tools, [{ key: 'notes', on: false, except: [], deleted: true }]);
+    // Re-create notes under the original plugin ID & same cached catalog timestamp via source pass.
+    const kitFiles = await pluginFiles(box4b.kit, { name: 'kit', source: './plugins/kit' }, box4b.root);
+    const [skillRead] = await readPlugin(kitFiles, entry, originalCommitAt, new Set([entry.id]), [], ['pi-cli']);
+    await applySkills(box4b.share, box4b.tools, [], { source: { ...skillRead!, bringBack: new Set(['notes']) } as never });
+    assert.deepEqual((await box4b.library()).skill.notes, notesAfterInstall, 'remade row has identical compared fields under original plugin ID');
+    const undone = await box4b.markets.undoTurn(box4b.root, 'kit', on.before!, [...on.back!, cleanupOp as never], box4b.home);
+    assert.equal(undone.stopped, undefined);
+    assert.ok((await box4b.library()).skill.notes, 'identical-content source replacement under same plugin ID is preserved');
+    assert.equal((await box4b.library()).skill.tools, undefined, 'untouched sibling tools is still cleaned up');
+  } finally { await box4b.cleanup(); }
+
+  // 5. Unreadable destination during cleanup keeps cleanup pending (NOT permanently disqualified), and restoring access lets cleanup-only retry finish without repeating native/item reversals.
   if (!lockSkip) {
     const box5 = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
     try {
@@ -3274,15 +3298,57 @@ test('Catalog Install Undo preserves preexisting rows, revived tombstones, takes
         }
         return realShare();
       };
+      let first: Awaited<ReturnType<typeof box5.markets.undoTurn>>;
       try {
-        const undone = await box5.markets.undoTurn(box5.root, 'kit', on.before!, back, box5.home);
-        assert.equal(undone.stopped, undefined);
+        first = await box5.markets.undoTurn(box5.root, 'kit', on.before!, back, box5.home);
+        assert.equal(first.stopped, undefined);
       } finally {
         await chmod(ocSkills, 0o755);
       }
-      assert.ok((await box5.library()).skill.notes, 'unreadable destination blocks Library record deletion');
+      const pending = notUndone(back, first.done);
+      assert.deepEqual(pending.map(op => op.action), ['cleanup-items'], 'unreadable destination keeps cleanup-items pending for retry');
+      assert.ok((await box5.library()).skill.notes, 'unreadable destination blocks Library record deletion on attempt 1');
+
+      const callsAfterFirst = box5.calls.length;
+      const retry = await box5.markets.undoTurn(box5.root, 'kit', null, pending, box5.home);
+      assert.equal(retry.stopped, undefined);
+      assert.deepEqual(notUndone(pending, retry.done), [], 'cleanup-only retry settles once destination is readable again');
+      assert.equal(box5.calls.length, callsAfterFirst, 'retry does not repeat settled native uninstall');
+      assert.deepEqual([Object.keys((await box5.library()).skill), Object.keys((await box5.library()).agent), Object.keys((await box5.library()).mcp)], [[], [], []], 'untouched fresh rows removed once access returns');
     } finally { await box5.cleanup(); }
   }
+});
+
+test('Failed pre-source read stops before mutating that kind while keeping reversal for already-completed kinds', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli'] });
+  try {
+    // Seed an already-On preexisting agent named helper, then simulate a one-time pre-source read failure that recovers immediately after.
+    await put(join(box.home, '.claude/agents/helper.md'), '---\nname: helper\ndescription: My own agent.\n---\nMy prompt.\n');
+    await applyAgents(box.share, box.tools, [{ key: 'helper', on: true, except: [] }]);
+    assert.equal((await box.library()).agent.helper?.on, true);
+    const origOpen = agentKind.open;
+    let failOnce = true;
+    agentKind.open = async (...args) => {
+      if (failOnce) {
+        failOnce = false;
+        return { library: { formatVersion: 1, items: {}, folders: {} }, problem: 'Agents record temporarily unreadable.' };
+      }
+      return origOpen(...args);
+    };
+    let ran: Awaited<ReturnType<typeof runItems>>;
+    try {
+      const entry = { id: 'p-preread', source: box.root, marketName: 'team', plugin: 'kit', on: true, except: [] as HarnessId[] };
+      const kitFiles = { files: await pluginFiles(box.kit, { name: 'kit', source: './plugins/kit' }, box.root), commitAt: new Date().toISOString() };
+      ran = await runItems(box.share, box.tools, entry, { into: ['pi-cli'], on: true, fresh: true }, kitFiles, { source: box.root, marketName: 'team', plugin: 'kit', action: 'install-items' });
+    } finally {
+      agentKind.open = origOpen;
+    }
+    assert.equal(ran.stopped, 'Agents record temporarily unreadable.', 'failed pre-source read returns a stopped result');
+    assert.ok((ran.back ?? []).some(st => st.kind === 'skill' && st.key === 'notes'), 'reversal retained for already-completed skills kind');
+    assert.equal((ran.back ?? []).some(st => st.kind === 'agent' && st.key === 'helper'), false, 'recovered agents kind never produces bogus Off/unplaced reversal');
+    assert.equal((await box.library()).agent.helper?.on, true, 'preexisting On agent remains untouched');
+    assert.equal((await box.library()).agent.helper?.source, undefined, 'preexisting On agent was not linked by skipped source pass');
+  } finally { await box.cleanup(); }
 });
 
 test('Catalog Install Undo supports partial item reversal retry and cleanup-only retry after all other ops settle', { skip: lockSkip }, async () => {
@@ -3359,30 +3425,45 @@ test('IPC boundary rejects malformed or mismatched cleanup-items requests BEFORE
     const piBefore = await files(box.pi(''));
 
     const malformedCases: [string, unknown, unknown][] = [
+      ['premature cleanup-only before reversal settled', null, [cleanupOp]],
       ['unknown handle', null, [...on.back!, { ...cleanupOp, cleanup: 'forged-handle-123' }]],
       ['before non-null', entryBefore, [...on.back!, cleanupOp]],
       ['duplicate cleanup-items', null, [...on.back!, cleanupOp, cleanupOp]],
+      ['duplicate items-back', null, [itemsOp, itemsOp, cleanupOp]],
       ['mismatched created on items-back', null, [{ ...itemsOp, created: 'other-handle' }, cleanupOp]],
       ['missing created on items-back', null, [{ ...itemsOp, created: undefined }, cleanupOp]],
+      ['altered items-back ItemState except', null, [{ ...itemsOp, items: (itemsOp.items ?? []).map(st => ({ ...st, except: ['opencode-cli'] })) }, cleanupOp]],
+      ['mismatched companion marketName', null, [{ ...itemsOp, marketName: 'other-market' }, cleanupOp]],
       ['forbidden fields on cleanup-items', null, [...on.back!, { ...cleanupOp, tools: ['pi-cli'] }]],
       ['mismatched marketName on cleanup-items', null, [...on.back!, { ...cleanupOp, marketName: 'other-market' }]],
     ];
+    const pluginsJsonBefore = await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
     for (const [label, before, back] of malformedCases) {
       const res = await undoIpc(box.root, 'kit', before, back, box.home) as { stopped?: string; done: unknown[] };
       assert.equal(res.stopped, 'That request was malformed, so nothing ran.', label);
       assert.deepEqual(res.done, [], `${label}: zero ops ran`);
-      assert.deepEqual(await kitEntry(box), entryBefore, `${label}: plugin record untouched`);
+      assert.equal(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), pluginsJsonBefore, `${label}: plugins.json unchanged byte-for-byte`);
       assert.deepEqual(await files(box.pi('')), piBefore, `${label}: Pi files untouched`);
     }
+
+    // Source alias (symlink pointing to same folder, different source string) is also refused before running any reversal.
+    const aliasSource = join(box.base, 'alias-market');
+    await symlink(box.root, aliasSource);
+    const aliasBack = [...on.back!, cleanupOp].map(op => ({ ...op, source: aliasSource }));
+    const aliasRes = await undoIpc(aliasSource, 'kit', null, aliasBack, box.home) as { stopped?: string; done: unknown[] };
+    assert.equal(aliasRes.stopped, 'That request was malformed, so nothing ran.', 'source alias refused');
+    assert.deepEqual(aliasRes.done, []);
+    assert.equal(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), pluginsJsonBefore);
 
     // Mismatched home also rejected before running any reversal.
     const wrongHome = await undoIpc(box.root, 'kit', null, [...on.back!, cleanupOp], join(box.base, 'other-home')) as { stopped?: string; done: unknown[] };
     assert.ok(wrongHome.stopped, 'mismatched home rejected');
     assert.deepEqual(await files(box.pi('')), piBefore, 'wrong home leaves Pi untouched');
 
-    // Valid IPC cleanup-items succeeds and cleans up fresh Library items.
+    // Subsequent genuine full Undo STILL succeeds and cleans up fresh Library items after all refused probes!
     const ok = await undoIpc(box.root, 'kit', null, [...on.back!, cleanupOp], box.home) as { stopped?: string; done: { report: { outcome: string } }[] };
     assert.equal(ok.stopped, undefined);
     assert.deepEqual(Object.keys((await box.library()).skill), [], 'valid IPC cleanup-items removes fresh skills');
+    assert.equal(await kitEntry(box), undefined, 'plugin record removed on genuine full Undo');
   } finally { await box.cleanup(); }
 });

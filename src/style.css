@@ -1872,6 +1872,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container style(--icons-only: 1) {
   .plugin-table .ov-row { grid-template-columns: var(--switch-width) minmax(0, 1fr) var(--compact-tool-tracks, repeat(var(--tool-count, 3), 40px)) var(--chevron-width); }
   .plugin-table .ov-head { min-height: 40px; }
+  .plugin-table .plugin-tool-short { font-size: 9.5px; }
+  .plugin-table .cell-button { width: 26px; }
   .plugin-icons-only-note { display: inline; }
   .plugin-columns-only-icons { display: inline-flex; align-items: center; }
 }

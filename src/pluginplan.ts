@@ -358,10 +358,7 @@ export function undoTitle(back: PluginOp[], { plugin, updated = false }: { plugi
  * names; what is left of it names only those it isn't settled in yet.
  */
 export const notUndone = (ops: PluginOp[], done: PluginDone[]): PluginOp[] => ops.flatMap(op => {
-  if (op.action === 'cleanup-items') {
-    return done.some(entry => entry.action === 'cleanup-items' && succeeded(entry.report) && entry.source === op.source && entry.plugin === op.plugin && entry.cleanup === op.cleanup) ? [] : [op];
-  }
-  const settled = (tool: HarnessId) => done.some(entry => entry.action !== 'cleanup-items' && (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey({ ...op, tool }));
+  const settled = (tool: HarnessId) => done.some(entry => (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey({ ...op, tool }));
   const left = (op.tools ?? [op.tool]).filter(tool => !settled(tool));
   return !left.length ? [] : op.tools ? [{ ...op, tool: left[0]!, tools: left }] : [op];
 });

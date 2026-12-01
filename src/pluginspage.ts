@@ -422,9 +422,9 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
 const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
 const EVERY_TOOL_CARD = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. ${TOOL_BOX_HELP}`;
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
-/** Per-tool compact track widths at 10px/500 (244px total for 6 tools, keeping 300px open / 452px rail name floor at 860×528). */
+/** Per-tool compact track widths at 9.5px/500 (244px total for 6 tools, keeping 300px open / 452px rail name floor at 860×528 with clear label gaps). */
 const COMPACT_TRACKS: Record<HarnessId, string> = {
-  'claude-cli': '35px', 'copilot-cli': '35px', 'codex-cli': '32px', 'pi-cli': '30px', 'opencode-cli': '56px', 'antigravity-cli': '56px',
+  'claude-cli': '38px', 'copilot-cli': '38px', 'codex-cli': '35px', 'pi-cli': '27px', 'opencode-cli': '53px', 'antigravity-cli': '53px',
 };
 
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
