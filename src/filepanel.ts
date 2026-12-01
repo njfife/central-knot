@@ -539,18 +539,18 @@ function bandBoxRoom(box: HTMLElement): BoxRoom | undefined {
  * its own height. It is measured before the page puts its scroll back (renderer.ts renderWindow), so where it is then may not be
  * where it is drawn. A place's reveal (FilePlace) brings it into view.
  */
+let lastFileBox: { key: string; height: number; width: number } | undefined;
 export function settleFileBox(): void {
   const box = document.querySelector<HTMLElement>('.file-open-box');
-  if (!box) return;
+  if (!box) { lastFileBox = undefined; return; }
   const custom = (box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined) ?? bandBoxRoom(box);
   const scroller = custom?.scroller ?? box.closest<HTMLElement>('#notices-card, .scroll, .page');
   if (!scroller) return;
   const inNotices = !custom && scroller.id === 'notices-card';
   const band = !custom && !box.closest('.scroll') ? box.closest<HTMLElement>('.band-walk') : null;
-  const sides = scroller.getBoundingClientRect(), top = box.getBoundingClientRect().top, before = box.parentElement?.previousElementSibling;
+  const sides = scroller.getBoundingClientRect(), before = box.parentElement?.previousElementSibling;
   const row = before?.matches('.ov-row') ? before : scroller.querySelector('.file-anchored');
   const sticky = custom?.sticky ?? (inNotices ? (scroller.querySelector<HTMLElement>('.notices-head')?.offsetHeight ?? 0) + 8 : 0);
-  const from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
   // A page's panel leaves its scroll margin under it (style.css: a row's height); inside the walkthrough band, also leave its
   // bottom padding plus 1px bottom border so the panel stays inside .page, capping to `under` when at least 110px remain (header,
   // footer and a few lines) and otherwise letting .band-walk scroll. Inside #notices-card, clamp to at least 160px so a tall
@@ -559,12 +559,25 @@ export function settleFileBox(): void {
     + (parseFloat(getComputedStyle(box.parentElement!).scrollMarginBottom) || 0);
   // The notices card is as tall as its notices up to its cap (style.css .result-whole): the box may grow it up to that cap.
   const cap = inNotices ? parseFloat(getComputedStyle(scroller).maxHeight) : NaN, height = Number.isNaN(cap) ? sides.height : cap;
-  const room = Math.floor(height - sticky - (top - from) - end), under = Math.floor(sides.top + height - top - end);
-  const limit = band && under >= 110 ? Math.min(room, under) : inNotices ? Math.max(160, room) : room;
-  const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
-  const least = !pre || !text ? box.scrollHeight + box.offsetHeight - box.clientHeight
-    : box.offsetHeight - pre.offsetHeight + 8 * parseFloat(text.lineHeight) + parseFloat(text.paddingTop) + parseFloat(text.paddingBottom);
-  const floor = !pre || !text ? least : custom || band || inNotices ? Math.min(least, Math.max(0, limit)) : least;
-  box.style.maxHeight = `${Math.ceil(Math.max(floor, under >= floor ? Math.min(under, limit) : limit))}px`;
+  const fit = () => {
+    const top = box.getBoundingClientRect().top, from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
+    const room = Math.floor(height - sticky - (top - from) - end), under = Math.floor(sides.top + height - top - end);
+    const limit = band && under >= 110 ? Math.min(room, under) : inNotices ? Math.max(160, room) : room;
+    const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
+    const least = !pre || !text ? box.scrollHeight + box.offsetHeight - box.clientHeight
+      : box.offsetHeight - pre.offsetHeight + 8 * parseFloat(text.lineHeight) + parseFloat(text.paddingTop) + parseFloat(text.paddingBottom);
+    const floor = !pre || !text ? least : custom || band || inNotices ? Math.min(least, Math.max(0, limit)) : least;
+    box.style.maxHeight = `${Math.ceil(Math.max(floor, under >= floor ? Math.min(under, limit) : limit))}px`;
+  };
+  fit();
+  // When a resize, sidebar toggle or section-jump strip tightens the list around a standalone row file panel, reveal it without pushing its row past its top margin.
+  const key = before?.getAttribute?.('data-key') ?? '';
+  const tightened = !!key && lastFileBox?.key === key && (sides.height < lastFileBox.height - 1 || sides.width < lastFileBox.width - 1);
+  lastFileBox = key ? { key, height: sides.height, width: sides.width } : undefined;
+  if (tightened && before?.matches('.ov-row.ov-file-anchored') && box.parentElement?.matches('.details.details-file-only')) {
+    const past = box.parentElement.getBoundingClientRect().bottom - sides.bottom;
+    const room = before.getBoundingClientRect().top - sides.top - (parseFloat(getComputedStyle(before).scrollMarginTop) || 0);
+    if (past > 0 && room > 0) { scroller.scrollTop += Math.min(past, room); fit(); }
+  }
 }
 afterLayout(settleFileBox);

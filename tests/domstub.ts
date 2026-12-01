@@ -2,6 +2,7 @@
 export interface FakeNode {
   tag: string;
   id: string;
+  readonly disabled: boolean;
   className: string;
   attrs: Record<string, string>;
   dataset: Record<string, string>;
@@ -88,6 +89,9 @@ export const makeElement = (tag = 'div'): FakeNode => {
     },
     set id(value: string) {
       node.setAttribute('id', value);
+    },
+    get disabled() {
+      return 'disabled' in node.attrs;
     },
     className: '',
     attrs: {},

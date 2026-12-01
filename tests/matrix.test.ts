@@ -13,7 +13,7 @@ import { resetPageData } from '../src/pagedata.ts';
 import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
 let nextRefresh: (() => Promise<HomeView | null>) | undefined;
-let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; rows: { id: string; kind?: 'skill' | 'mcp' | 'agent'; item?: { kind: 'skill' | 'mcp' | 'agent'; name: string; description: string; plugin: string; marketName: string; source: string } }[] }>) | undefined;
+let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; readId?: number; rows: { id: string; kind?: 'skill' | 'mcp' | 'agent'; item?: { kind: 'skill' | 'mcp' | 'agent'; name: string; description: string; plugin: string; marketName: string; source: string } }[] }>) | undefined;
 let searchPublished: (() => void) | undefined;
 let nextPlugins: ((fresh?: boolean, readId?: number) => Promise<unknown>) | undefined;
 let nextTurnPlugin: ((...args: unknown[]) => Promise<unknown>) | undefined;
@@ -71,7 +71,7 @@ const { dispatch } = installDom({
 Object.assign(globalThis, { Node: class { static [Symbol.hasInstance](x: unknown) { return !!x && typeof x === 'object' && 'tag' in x; } } });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first, before matrix.ts.
 await import('../src/settingspage.ts');
-const { drawPage, forgetHistoryReads, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
+const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, headerNotices, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
@@ -2001,16 +2001,17 @@ const triagePutInCopilot = (pluginItems: HomeView['pluginItems'], readId: number
   return { ...makeFiveToolHome([fact], { triage: { ...makeItem('triage', true, [...others, 'claude-cli']), applied: { 'copilot-cli': 'h-triage' } } }, pluginItems), readId } as HomeView;
 };
 
-/** Runs a Put only handoff test with a live libraryTable renderer, CSS.escape, and document.querySelector wired to the drawn tree so sayResult sees real line results vs header fallback. */
+/** Runs a Put only handoff test with live keepingFocus + libraryTable renderer, CSS.escape, and document.querySelector wired to the drawn tree so sayResult and focus handoff match production. */
 async function withLiveLibraryDom(body: () => Promise<void>): Promise<void> {
   const prevCss = (globalThis as Record<string, unknown>).CSS;
   const prevQuery = document.querySelector;
   (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
   (document as unknown as { querySelector: (sel: string) => FakeNode | null }).querySelector = (sel: string) => (drawnTree ? drawnTree.querySelector(sel) : null);
-  setRenderer(() => { drawnTree = libraryTable() as unknown as FakeNode; });
+  setRenderer(() => keepingFocus(() => { drawnTree = libraryTable() as unknown as FakeNode; }));
   try { await body(); } finally {
     setRenderer(() => {});
     drawnTree = undefined;
+    (document as unknown as { activeElement: unknown }).activeElement = null;
     (document as unknown as { querySelector: typeof prevQuery }).querySelector = prevQuery;
     if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
     else (globalThis as Record<string, unknown>).CSS = prevCss;
@@ -2087,40 +2088,177 @@ test('Put only handoff survives a partial cleanup failure, defers across a stale
       assert.equal(findAll(tree, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'true', 'partial cleanup failure keeps committed canonical row open');
       assert.ok(findAll(tree, el => el.attrs['data-failed'] === 'true').length > 0, 'failure result is shown on the line');
 
-      // Stale Library Find answer: Find still holds old plugin id `from` when refresh lands; once searchPublished delivers `skills-triage`, handoff completes cleanly.
+      // Stale Library Find answer: Find still holds old plugin id `from` (readId 73) when refresh lands (readId 74);
+      // superseded/dropped and older-readId Find replies do not consume pendingOpen; once readId 74 delivers `skills-triage`,
+      // handoff clears temporary header fallback, draws line result + clickable /skills reload chip, and restores focus to line Undo.
       pluginItems = kitOnlyInClaude(73);
       noClicks();
       Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 73, outcome: undefined, busy: undefined });
       openKind('skills');
       let searchRows = [{ id: from }];
-      nextSearch = async () => ({ ready: true, home: '/tool-page-unit', rows: searchRows });
+      let searchReadId = 73;
+      let releaseFirstSearch: (() => void) | undefined;
+      let holdNextSearch = false;
+      nextSearch = async () => {
+        if (holdNextSearch) {
+          holdNextSearch = false;
+          await new Promise<void>(done => { releaseFirstSearch = done; });
+          return { ready: true, home: '/tool-page-unit', readId: 73, rows: [{ id: from }] };
+        }
+        return { ready: true, home: '/tool-page-unit', readId: searchReadId, rows: searchRows };
+      };
       const find = findById(libraryTable() as unknown as FakeNode, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
       find.value = 'triage';
       find.oninput?.({ target: find });
       await settled();
       findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
       await new Promise(done => setImmediate(done));
-      nextTurnPlugin = async () => ({ done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }], back: [] });
+      const putBtn = findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`)!;
+      putBtn.focus();
+      nextTurnPlugin = async () => ({
+        done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'installed', changed: true, message: 'Put triage.', runs: [], reloads: [{ tool: 'copilot-cli', kind: 'skill', key: 'triage', on: true }] } }],
+        back: [{ source: '/market', marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'remove' }],
+      });
       nextRefresh = async () => triagePutInCopilot(pluginItems, 74);
-      press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
+      press(putBtn);
       await settled();
-      // Stale search answer still lacks `skills-triage`, so it is not open yet; once searchPublished returns `skills-triage`, it migrates open.
-      searchRows = [{ id: 'skills-triage' }];
+      assert.equal(state.outcome?.text, 'Put triage in Copilot CLI.', 'temporary header fallback appears while Find is still stale');
+      // 1) Stale readId 73 reply must NOT consume pendingOpen.
       searchPublished?.();
       await settled();
-      assert.equal(findAll(libraryTable() as unknown as FakeNode, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'true', 'deferred Find handoff opens canonical row when refreshed Find lands');
+      assert.equal(state.outcome?.text, 'Put triage in Copilot CLI.', 'stale readId 73 Find reply keeps pendingOpen waiting');
+      // 2) Overlapping superseded search (first held at readId 73 -> dropped, second fresh at readId 74 -> wins) completes handoff cleanly.
+      holdNextSearch = true;
+      searchPublished?.();
+      searchReadId = 74;
+      searchRows = [{ id: 'skills-triage' }];
+      searchPublished?.();
+      releaseFirstSearch?.();
+      await settled();
+      const deferredTree = libraryTable() as unknown as FakeNode;
+      assert.equal(findAll(deferredTree, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'true', 'deferred Find handoff opens canonical row when refreshed Find lands');
+      assert.equal(state.outcome, undefined, 'temporary header fallback is cleared once line result renders on canonical row');
+      assert.equal(textOf(findAll(deferredTree, el => el.className.split(/\s+/).includes('details-tool-result-text'))[0]), 'Put triage in Copilot CLI.', 'command reload step is not duplicated as plain text');
+      const copyChip = findById(deferredTree, 'line-copy-skills-triage-copilot-cli')!;
+      assert.ok(copyChip, 'clickable reload copy button renders inline on the line');
+      assert.equal(textOf(copyChip), 'Copilot CLI: /skills reload');
+      assert.equal(copyChip.attrs['data-copy'], '/skills reload');
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'line-undo-skills-triage-copilot-cli', 'keyboard focus transfers to line Undo after deferred Find handoff');
 
-      // Switching Library segment (Skills -> Agents) while Put only runs leaves skills-triage closed when returning to Skills.
-      pluginItems = kitOnlyInClaude(75);
+      // Ordering (i): search:published delivers canonical skills-triage (readId 75) BEFORE refresh() resolves HomeView(readId 75).
+      pluginItems = kitOnlyInClaude(74);
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 74, outcome: undefined, busy: undefined });
+      openKind('skills');
+      searchReadId = 74;
+      searchRows = [{ id: from }];
+      const findAhead = findById(libraryTable() as unknown as FakeNode, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+      findAhead.value = 'triage';
+      findAhead.oninput?.({ target: findAhead });
+      await settled();
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      const putAhead = findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`)!;
+      putAhead.focus();
+      let releaseRefresh = () => {};
+      nextTurnPlugin = async () => {
+        searchReadId = 75;
+        searchRows = [{ id: 'skills-triage' }];
+        searchPublished?.();
+        await settled();
+        return {
+          done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'installed', changed: true, message: 'Put triage.', runs: [], reloads: [{ tool: 'copilot-cli', kind: 'skill', key: 'triage', on: true }] } }],
+          back: [{ source: '/market', marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'remove' }],
+        };
+      };
+      nextRefresh = () => new Promise(done => { releaseRefresh = () => done(triagePutInCopilot(pluginItems, 75)); });
+      press(putAhead);
+      await settled();
+      // Even if a render happens while search (readId 75) is ahead of HomeView (readId 74), View.comparing is NOT cleared.
+      libraryTable();
+      releaseRefresh();
+      await settled();
+      const aheadTree = libraryTable() as unknown as FakeNode;
+      assert.equal(findAll(aheadTree, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'true', 'early search:published before refresh() still hands off canonical row open');
+      assert.equal(state.outcome, undefined, 'no duplicate header fallback on early search:published ordering');
+      assert.equal(findById(aheadTree, 'line-copy-skills-triage-copilot-cli')?.attrs['data-copy'], '/skills reload');
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'line-undo-skills-triage-copilot-cli', 'keyboard focus moves to line Undo on early search:published ordering');
+
+      // Deferred Find handoff when destination is filtered out of refreshed Find: row stays closed and header fallback stays.
+      pluginItems = kitOnlyInClaude(76);
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 76, outcome: undefined, busy: undefined });
+      openKind('skills');
+      searchReadId = 76;
+      searchRows = [{ id: from }];
+      const findMiss = findById(libraryTable() as unknown as FakeNode, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+      findMiss.value = 'triage';
+      findMiss.oninput?.({ target: findMiss });
+      await settled();
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      nextTurnPlugin = async () => ({
+        done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'installed', changed: true, message: 'Put triage.', runs: [] } }],
+        back: [],
+      });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, 77);
+      press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
+      await settled();
+      searchReadId = 77;
+      searchRows = [];
+      searchPublished?.();
+      await settled();
+      assert.equal((state.outcome as Outcome | undefined)?.text, 'Put triage in Copilot CLI.', 'header fallback remains when refreshed Find filters destination out');
+
+      // Refused / stopped and failed Put only turns never run afterRead handoff even if refresh returns a folded canonical row.
+      for (const [vid, reply] of [
+        [78, { stopped: 'Refused at gate.', done: [] }],
+        [79, { done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'failed', changed: false, message: 'Refused.', runs: [] } }], back: [] }],
+      ] as const) {
+        pluginItems = kitOnlyInClaude(vid);
+        noClicks();
+        nextSearch = undefined;
+        Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: vid, outcome: undefined, busy: undefined });
+        openKind('skills');
+        findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+        await new Promise(done => setImmediate(done));
+        nextTurnPlugin = async () => reply;
+        nextRefresh = async () => triagePutInCopilot(pluginItems, vid + 10);
+        press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
+        await settled();
+        assert.equal(findAll(libraryTable() as unknown as FakeNode, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'false', `uncommitted Put only (visit ${vid}) never migrates View.comparing`);
+      }
+
+      // Plain non-command reload step stays in .details-tool-result-text with no copy chip.
+      pluginItems = kitOnlyInClaude(80);
       noClicks();
       nextSearch = undefined;
-      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 75, outcome: undefined, busy: undefined });
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 80, outcome: undefined, busy: undefined });
+      openKind('skills');
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      nextTurnPlugin = async () => ({
+        done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'installed', changed: true, message: 'Put triage.', runs: [], reloads: [{ tool: 'copilot-cli', kind: 'agent', key: 'triage', on: true }] } }],
+        back: [],
+      });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, 81);
+      press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
+      await settled();
+      const plainTree = libraryTable() as unknown as FakeNode;
+      assert.equal(textOf(findAll(plainTree, el => el.className.split(/\s+/).includes('details-tool-result-text'))[0]), 'Put triage in Copilot CLI. In Copilot CLI, start a new session.');
+      assert.equal(findById(plainTree, 'line-copy-skills-triage-copilot-cli'), undefined);
+
+      // Switching Library segment (Skills -> Agents) while Put only runs leaves skills-triage closed when returning to Skills.
+      pluginItems = kitOnlyInClaude(82);
+      noClicks();
+      nextSearch = undefined;
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 82, outcome: undefined, busy: undefined });
       openKind('skills');
       findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
       await new Promise(done => setImmediate(done));
       let letGo = () => {};
-      nextTurnPlugin = () => new Promise(done => { letGo = () => done({ done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }], back: [] }); });
-      nextRefresh = async () => triagePutInCopilot(pluginItems, 76);
+      nextTurnPlugin = () => new Promise(done => { letGo = () => done({ done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'installed', changed: true, message: 'Put triage.', runs: [] } }], back: [] }); });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, 83);
       press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
       await settled();
       state.libraryKind = 'agents';
@@ -2154,13 +2292,14 @@ test('An opened plugin’s row says once, in its plugin’s strip, that what is 
   findById(tree, `open-${from}`)!.click();
 });
 
-test('a row its own switch moved across headings on a tool’s tab says Now on or Now off beside its name once a read has it so, never while its click waits; Put in order takes it away', async () => {
+test('a row its own switch moved across headings on a tool’s tab or the Library says Now on or Now off beside its name once a read has it so, never while its click waits or under Library Find; Put in order takes it away', async () => {
   installFiveToolFixture();
   noClicks();
   sentToMain.skills.length = 0;
   Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
   const others: HarnessId[] = ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
   const drawTab = () => { let tree!: FakeNode; drawPage(() => { tree = itemsTable('skills', 'claude-cli') as unknown as FakeNode; }); drawnTree = tree; return tree; };
+  const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
   const now = (tree: FakeNode, key: string) => {
     const name = findAll(findAll(tree, el => el.attrs['data-key'] === key)[0], el => el.className.split(/\s+/).includes('ov-name-main'))[0];
     return findAll(name, el => el.className.split(/\s+/).includes('row-now')).map(textOf).join('|') || null;
@@ -2182,10 +2321,57 @@ test('a row its own switch moved across headings on a tool’s tab says Now on o
     press(findById(moved, 'put-in-order-off') ?? findById(moved, 'put-in-order-on'));
     const ordered = drawTab();
     assert.deepEqual([now(ordered, 'skills-off-one'), now(ordered, 'skills-alpha')], [null, null]);
-    // The Library never draws it: its tag says where a row moved stands.
+
+    // Library: displaced pinned rows also show Now on / Now off beside their names (without taking the .row-tag class), clear on Put in order, and never draw under Library Find Results.
+    installFiveToolFixture();
+    noClicks();
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 90, outcome: undefined, busy: undefined });
     openKind('skills');
-    assert.equal(findAll(libraryTable() as unknown as FakeNode, el => el.className.split(/\s+/).includes('row-now')).length, 0);
-  } finally { nextRefresh = undefined; drawnTree = undefined; sentToMain.held = undefined; }
+    const libBefore = app.home!;
+    const releaseLib = holdPass();
+    press(findById(drawLib(), 'switch-skills-off-one'));
+    press(findById(drawLib(), 'switch-skills-alpha'));
+    nextRefresh = async () => homeWithRow(homeWithRow(libBefore, 'off-one', { on: true, except: [], copies: { 'claude-cli': makeCopy('off-one') },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } }, makeItem('off-one', true, [])),
+    'alpha', { on: false, except: [], copies: {}, plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] } }, makeItem('alpha', false, []));
+    const libWaiting = drawLib();
+    assert.deepEqual([now(libWaiting, 'skills-off-one'), now(libWaiting, 'skills-alpha')], [null, null], 'Library never shows Now on/Now off while clicks are still waiting');
+    releaseLib();
+    await settled();
+    const libMoved = drawLib();
+    assert.deepEqual([now(libMoved, 'skills-off-one'), now(libMoved, 'skills-alpha'), now(libMoved, 'skills-found-one')], ['Now on', 'Now off', null]);
+    assert.equal(findAll(libMoved, el => el.className.split(/\s+/).includes('row-now') && el.className.split(/\s+/).includes('row-tag')).length, 0, '.row-now stays distinct from .row-tag');
+    press(findById(libMoved, 'put-in-order'));
+    const libOrdered = drawLib();
+    assert.deepEqual([now(libOrdered, 'skills-off-one'), now(libOrdered, 'skills-alpha')], [null, null]);
+    // Under Library Find's single Results heading, even a pinned displaced row does not draw .row-now.
+    const findEl = findById(libOrdered, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+    nextSearch = async () => ({ ready: true, home: '/tool-page-unit', rows: [{ id: 'skills-alpha' }] });
+    findEl.value = 'alpha';
+    findEl.oninput?.({ target: findEl });
+    await settled();
+    assert.equal(findAll(drawLib(), el => el.className.split(/\s+/).includes('row-now')).length, 0, 'Library Find Results never draws .row-now');
+    findEl.value = '';
+    findEl.oninput?.({ target: findEl });
+  } finally { nextRefresh = undefined; nextSearch = undefined; drawnTree = undefined; sentToMain.held = undefined; }
+});
+
+test('a tool tab’s mark legend reads from visible shown rows so filtering out the sole exception hides its legend key', () => {
+  const onlyRoutine = makeFact('routine', { on: true, except: [], copies: { 'claude-cli': makeCopy('routine') },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } });
+  const onlyException = makeFact('special', { on: true, except: ['claude-cli'], copies: {},
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] } });
+  app.home = makeFiveToolHome([onlyRoutine, onlyException], { routine: makeItem('routine', true, []), special: makeItem('special', true, ['claude-cli']) });
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 91, busy: undefined, outcome: undefined });
+  const before = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  assert.ok(findById(before, 'mark-legend-toggle'), 'legend toggle is shown when the kept-out exception row is visible');
+  const find = findById(before, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+  find.value = 'routine';
+  find.oninput?.({ target: find });
+  const filtered = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  assert.equal(findById(filtered, 'mark-legend-toggle'), undefined, 'legend toggle disappears once Find hides the sole exception row');
+  find.value = '';
+  find.oninput?.({ target: find });
 });
 
 test('the Library draws Jump to over its headings as a tool’s tab does (shown once the list overflows), never while Find has text', () => {

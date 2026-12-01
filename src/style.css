@@ -733,7 +733,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .no-about .ov-name-about { display: none; }
 /* Where Find found a row only in its file's text, that text takes the description's place, led by a faint mark (matrix.ts aboutLine). */
 .excerpt-mark { color: var(--ink-faint); }
-:is(.row-tag, .ov-name-main:has(.row-tag)) ~ .ov-name-about::before { content: "·"; margin-right: 8px; }
+:is(.row-tag, .ov-name-main:has(.row-tag, .row-now)) ~ .ov-name-about::before { content: "·"; margin-right: 8px; }
 /*
  * A row's name cell gives way in order. The description shortens (and, table-wide, steps aside; see above); the
  * tag after the name wraps onto a line below its 40px, out of sight, whole. The name and its state pills (.ov-name-main) are
@@ -746,7 +746,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
    dropped its routine tag uses that room) is cut there, so one very long name doesn't take every description away
    (matrix.ts settleDescriptions, which takes the cut off again once every description is left out). */
 .ov-name-fit.name-cut > .ov-name-main { max-width: max(50%, 280px); }
-.ov-name-fit.name-cut:not(:has(.row-tag)) > .ov-name-main { max-width: max(50%, 380px); }
+.ov-name-fit.name-cut:not(:has(.row-tag, .row-now)) > .ov-name-main { max-width: max(50%, 380px); }
 .ov-name-fit > .row-tag, .ov-name-fit > .ov-name-about { line-height: 40px; }
 /* An opened row lets its name cell wrap so a plugin origin tag is never clipped out of view at 860. */
 .ov-row.open:not(.ov-file-anchored) { height: auto; min-height: 40px; }
@@ -764,9 +764,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .row-file-btn[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); border-color: var(--accent); color: var(--accent-ink); }
 .row-tag { flex: none; font-size: 11.5px; color: var(--ink); white-space: nowrap; }
 /* A tool-tab row pinned under another heading after its switch moved it (matrix.ts movedTag): compact pill inside .ov-name-main. */
-.row-tag.row-now { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-weight: 500; line-height: 18px; }
-.row-tag.row-now-on { background: color-mix(in oklab, var(--success) 14%, transparent); border: 1px solid color-mix(in oklab, var(--success) 45%, transparent); color: var(--success); }
-.row-tag.row-now-off { background: color-mix(in oklab, var(--ink) 7%, transparent); border: 1px solid var(--control-line); color: var(--ink-soft); }
+.row-now { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 18px; white-space: nowrap; }
+.row-now-on { background: color-mix(in oklab, var(--success) 14%, transparent); border: 1px solid color-mix(in oklab, var(--success) 45%, transparent); color: var(--success); }
+.row-now-off { background: color-mix(in oklab, var(--ink) 7%, transparent); border: 1px solid var(--control-line); color: var(--ink-soft); }
 .ov-managed { display: flex; justify-content: center; }
 .ov-cell { position: relative; display: flex; justify-content: center; align-items: center; gap: 6px; }
 
@@ -920,13 +920,14 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .file-open-foot { flex-wrap: nowrap; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink-soft); }
 .file-open-foot > .path-text { flex: 1 1 0; min-width: 0; }
 .file-open-foot > .path-text > .middle-tail { flex: none; max-width: 100%; }
-/* The item's name first, where nothing beside the panel names it (filepanel.ts FilePlace named: the Overview's). */
-.file-open-named { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; overflow-x: clip; }
-.file-open-item { font-weight: 600; overflow-wrap: anywhere; }
+/* The item's name first, where nothing beside the panel names it (filepanel.ts FilePlace named: the Overview's, and standalone row panels). */
+.file-open-named { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; min-width: 0; overflow-x: clip; }
+.file-open-item { flex: 0 1 auto; font-weight: 600; overflow-wrap: anywhere; }
 /* A page's panel says which version it shows (filepanel.ts versionWords); hanging dots sit in the gap and clip on wrap so none ends or starts a line. */
 .file-open-now { display: inline-flex; align-items: center; }
 .file-open-now > .icon { margin-right: 4px; }
 .file-open-named > :not(:first-child)::before { content: "·"; display: inline-block; flex: none; width: 16px; margin-left: -16px; text-align: center; font-weight: 400; color: var(--ink-faint); }
+.file-open-named > .file-open-tabs { flex: 1 1 180px; }
 .file-open-named > .file-open-tabs::before { margin-right: -4px; }
 .file-open-named > .file-open-lead::before { margin-right: -8px; }
 .file-open-tabs { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
@@ -2710,6 +2711,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .section-jump-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 @keyframes section-flash { from { background: color-mix(in oklab, var(--accent) 18%, var(--chrome)); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); } to { background: var(--chrome); } }
 .ov-section.section-flash { background: color-mix(in oklab, var(--accent) 14%, var(--chrome)); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); animation: section-flash 2.5s ease-out forwards; }
+.ov-section:focus:not(:focus-visible) { outline: none; }
 /* The harness's own column header: a quiet fill across the whole column's width. */
 /* Its Instructions tab: the info box with "Every tool's file" beside its line, then the same card as on Instructions. */
 .ins-about-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; }
@@ -2931,9 +2933,9 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .details-usage > .info-wrap { margin-left: -2px; flex: none; }
 .details-usage > svg { flex: none; align-self: center; }
 /* A line's result (matrix.ts pluginLine), in the usage line's place while it shows: its mark, its words, its Undo after them. */
-.details-tool-result { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 12px; color: var(--ink); }
+.details-tool-result { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; font-size: 12px; color: var(--ink); }
 .details-tool-result > svg { flex: none; align-self: center; }
-.details-tool-result > .text-action { flex: none; }
+.details-tool-result > .text-action, .details-tool-result > .btn { flex: none; }
 .details-tool-results { display: flex; flex-direction: column; gap: 2px; }
 .details-tool-results > .band-profile { padding-left: 18px; }
 .ov-switch-row > .ov-managed { justify-content: flex-start; }

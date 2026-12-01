@@ -80,6 +80,20 @@ export function itemThrough(home: Pick<HomeView, 'pluginItems'> | undefined, pag
  */
 export const pluginOnIn = (home: Pick<HomeView, 'pluginItems' | Page> | undefined, page: Page, row: OwnRow): string[] => (home ? kindSource(home, page).tools : [])
   .filter(tool => { const given = throughPluginHere(row, tool), item = itemThrough(home, page, row, tool); return item ? onNow(item) : !!given && !given.off; });
+/** Tools of its kind with no copy of their own whose readable installed plugin has this item turned off (plugin or item switch). */
+export const pluginOffIn = (home: Pick<HomeView, 'pluginItems' | Page> | undefined, page: Page, row: OwnRow): string[] => (home ? kindSource(home, page).tools : [])
+  .filter(tool => { const given = throughPluginHere(row, tool), item = itemThrough(home, page, row, tool); return item ? !item.install.problem && !onNow(item) : !!given && !!given.off; });
+/** Tools of its kind with no copy of their own whose matching installed plugin (or plugin record) could not be read. */
+export function pluginUnreadIn(home: Pick<HomeView, 'pluginItems' | 'pluginRecordsUnread' | Page> | undefined, page: Page, row: OwnRow & { fromSource?: { link: string } }): string[] {
+  if (!home) return [];
+  const link = row.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
+  return kindSource(home, page).tools.filter(tool => {
+    if (row.copies[tool] !== undefined) return false;
+    if (itemThrough(home, page, row, tool)?.install.problem) return true;
+    return !!plugin && loadsKind(tool, partOfPage[page])
+      && (!!home.pluginRecordsUnread?.includes(tool) || !!home.pluginItems?.some(install => install.tool === tool && install.plugin === plugin && install.marketName === marketName && !!install.problem));
+  });
+}
 
 const memo = new WeakMap<Pick<HomeView, 'pluginItems' | Page>, Partial<Record<Page, PageRows>>>();
 

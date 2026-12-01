@@ -229,13 +229,19 @@ const giveFocus = (control: HTMLElement | null, preventScroll: boolean, ids?: re
   const disabled = control && document.activeElement !== control && (control as HTMLButtonElement).disabled;
   waitingFocus = disabled ? { ids: ids ?? [control.id], place: placeDrawn() } : undefined;
 };
+/** Whether `id` currently has focus, or is waiting to regain it on the next draw while focus rests on the body. */
+export const hasOrWaitsFocus = (id: string) => document.activeElement?.id === id || (focusOnBody() && !!waitingFocus?.ids.includes(id));
 /**
  * A control replaced, while its click ran, by another under a new id (matrix.ts keepOpenAcross: a plugin's row's Put only, whose line
  * is now the Library row's): the focus it had, or was waiting to get back (waitingFocus), goes to the first drawn enabled id in `to`.
+ * With `allowBody` (deferred Find handoff after the old button unmounted), also transfers while focus is still on the body.
  * A focus the person moved elsewhere meanwhile stays where it is.
  */
-export function passFocus(from: string, to: string | readonly string[]) {
-  const had = document.activeElement?.id === from, waited = focusOnBody() && !!waitingFocus?.ids.includes(from);
+export function passFocus(from: string | readonly string[], to: string | readonly string[], allowBody = false) {
+  const fromIds = typeof from === 'string' ? [from] : from;
+  const activeId = document.activeElement?.id;
+  const had = !!activeId && fromIds.includes(activeId);
+  const waited = focusOnBody() && (allowBody || !!waitingFocus?.ids.some(id => fromIds.includes(id)));
   if (had) (document.activeElement as HTMLElement).blur();
   if (had || waited) waitingFocus = { ids: typeof to === 'string' ? [to] : to, place: placeDrawn() };
 }

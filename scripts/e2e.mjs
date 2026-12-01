@@ -17527,15 +17527,24 @@ async function usageFlow() {
     await a.click('#outcome-undo');
     await uxDone(a);
     same('ux1a: Undo restores all 6 skills', await uxUntil(() => uxSkills.every(k => jsonOrNothing(uxRecord('skills'))?.items?.[k]?.on === true)), true);
-    // Singular mixed set (1 from a plugin): turn plug-audit off temporarily to verify "6 in this action · 1 from a plugin" beside Turn 6 off everywhere, then restore.
+    // Singular mixed set (1 from a plugin): turn plug-audit off temporarily to verify "6 in this action · 1 from a plugin" beside Turn 6 off everywhere,
+    // and displaced pinned Library row shows Now off pill beside its name at 40px height, then clears when restored.
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
-    same('ux1a: mixed singular set says 6 in this action · 1 from a plugin beside Turn 6 off everywhere',
-      [(await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim()],
-      ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere']);
+    const pinnedPlugAudit = await a.run(`(() => {
+      const row = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'agents', 'plug-audit'))}]');
+      const pill = row?.querySelector('.ov-name-main .row-now');
+      return { text: pill?.textContent?.trim() ?? null, height: row ? Math.round(row.getBoundingClientRect().height) : 0 };
+    })()`);
+    same('ux1a: mixed singular set says 6 in this action · 1 from a plugin beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
+      [(await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim(), pinnedPlugAudit],
+      ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
     await captureUx1a('band-singular');
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
+    same('ux1a: turning plug-audit back on clears its Now off pill',
+      await a.run(`document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'agents', 'plug-audit'))}] .row-now')?.textContent?.trim() ?? null`),
+      null);
     await a.click('#header-refresh');
     await uxDone(a);
 
@@ -27249,9 +27258,10 @@ async function libraryLinesFlow() {
   await until(() => existsSync(join(home, '.pi/agent/skills/incident-triage/SKILL.md')));
   await idle();
   const piSaid = await resultOf('Pi'), piAdded = Object.entries(piFiles()).filter(([path, is]) => is !== 'dir' && piBefore[path] !== is).map(([path]) => path);
-  same('put alone from the Off row: row stays open without reopening; Pi has incident-triage and nothing else of the plugin; Pi’s line keeps its switch and says so, with Undo; the others stay Off',
-    [await a.exists(`.ov-row.open[data-key="${row('skills', 'incident-triage')}"]`), piAdded, await a.exists(byId(rowPart('enable', 'skills', 'incident-triage', 'pi-cli'))), piSaid, await switchOn(a, 'skills', 'incident-triage')],
-    [true, ['skills/incident-triage/SKILL.md'], true, ['Put incident-triage in Pi. In Pi, type /reload.', true], true]);
+  const piCopy = await a.run(`(() => { const el = document.querySelector(${JSON.stringify(byId(rowPart('line-copy', 'skills', 'incident-triage', 'pi-cli')))}); return el ? [el.textContent.trim(), el.getAttribute('data-copy')] : null; })()`);
+  same('put alone from the Off row: row stays open without reopening; Pi has incident-triage and nothing else of the plugin; Pi’s line keeps its switch and says so, with clickable reload chip and Undo; the others stay Off',
+    [await a.exists(`.ov-row.open[data-key="${row('skills', 'incident-triage')}"]`), piAdded, await a.exists(byId(rowPart('enable', 'skills', 'incident-triage', 'pi-cli'))), piSaid, piCopy, await switchOn(a, 'skills', 'incident-triage')],
+    [true, ['skills/incident-triage/SKILL.md'], true, ['Put incident-triage in Pi.', true], ['Pi: /reload', '/reload'], true]);
   await openedRowShots(a, 'librow-pi-put-only-done');
   await a.click(byId(rowPart('line-undo', 'skills', 'incident-triage', 'pi-cli')));
   await idle();
@@ -27777,20 +27787,26 @@ async function pluginAloneFlow() {
   await fullSize(a);
   await openedRowShots(a, 'alone-copilot-before');
 
-  // One click at 860 (keyboard-focused button): release-notes alone in Copilot CLI; the plugin-only row folds into the canonical Library row, which stays ALREADY expanded (no manual reopen!),
-  // with checked Copilot CLI switch, visible line-local result + Undo (no duplicate header result!), and keyboard focus moved to line Undo.
+  // One click at 860 under Library Find (keyboard-focused button): release-notes alone in Copilot CLI; the plugin-only row folds into the canonical Library row, which stays ALREADY expanded (no manual reopen!),
+  // with checked Copilot CLI switch, clickable /skills reload copy chip, visible line-local result + Undo (no duplicate header result!), and keyboard focus moved to line Undo.
   const [recordBefore, copilotBefore] = [readNow(record), copilotFiles()];
   await sizeTo(a, ...SMALLEST);
+  await a.run(`(() => { const i = document.querySelector('#find'); i.value = 'release-notes'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(() => a.exists(act('skills', notes, 'copilot-cli')));
+  await a.settle();
   await a.run(`document.querySelector(${JSON.stringify(act('skills', notes, 'copilot-cli'))}).focus()`);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
   await until(() => existsSync(standalone));
   await idle();
   const lineUndoSel = byId(rowPart('line-undo', 'skills', 'release-notes', 'copilot-cli'));
+  const lineCopySel = byId(rowPart('line-copy', 'skills', 'release-notes', 'copilot-cli'));
+  await until(() => a.exists(lineUndoSel));
   const handoff = await a.run(`(() => {
     const srcGone = !document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', notes))}]');
     const destRow = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}]');
     const sw = document.querySelector(${JSON.stringify(copilotSwitch)});
     const res = document.querySelector('[data-result="copilot-cli:skill:release-notes"]');
+    const copy = document.querySelector(${JSON.stringify(lineCopySel)});
     const list = destRow?.closest('.scroll')?.getBoundingClientRect();
     const rr = res?.getBoundingClientRect();
     return {
@@ -27798,6 +27814,8 @@ async function pluginAloneFlow() {
       destExpanded: destRow?.getAttribute('aria-expanded') ?? null,
       copilotChecked: sw?.getAttribute('aria-checked') ?? null,
       resultText: res?.querySelector('.details-tool-result-text')?.textContent?.trim() ?? null,
+      copyText: copy?.textContent?.trim() ?? null,
+      copyData: copy?.getAttribute('data-copy') ?? null,
       resultVisible: !!(rr && list && rr.height > 0 && rr.top >= list.top - 1 && rr.bottom <= list.bottom + 1),
       hasLineUndo: !!document.querySelector(${JSON.stringify(lineUndoSel)}),
       noHeaderUndo: !document.querySelector('#outcome-undo'),
@@ -27806,13 +27824,31 @@ async function pluginAloneFlow() {
     };
   })()`);
   const added = Object.entries(copilotFiles()).filter(([path, is]) => copilotBefore[path] !== is).map(([path]) => path);
-  same('put alone keeps canonical row expanded without reopen, shows checked switch + visible line result & Undo with focus, and avoids duplicate header result',
+  same('put alone under Library Find keeps canonical row expanded without reopen, shows checked switch + clickable reload copy chip + visible line result & Undo with focus, and avoids duplicate header result',
     [added, readNow(join(home, 'copilot-calls.txt')), entry().alone, handoff],
     [['skills/release-notes/SKILL.md'], '', { 'copilot-cli': ['skill:release-notes'] }, {
-      srcGone: true, destExpanded: 'true', copilotChecked: 'true', resultText: 'Put release-notes in Copilot CLI. In Copilot CLI, type /skills reload.',
+      srcGone: true, destExpanded: 'true', copilotChecked: 'true', resultText: 'Put release-notes in Copilot CLI.',
+      copyText: 'Copilot CLI: /skills reload', copyData: '/skills reload',
       resultVisible: true, hasLineUndo: true, noHeaderUndo: true, noHeaderDup: true, focused: rowPart('line-undo', 'skills', 'release-notes', 'copilot-cli'),
     }]);
+  const copiedReload = await a.run(`(async () => {
+    let copied = null;
+    const orig = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { copied = text; } } });
+    try {
+      document.querySelector(${JSON.stringify(lineCopySel)})?.click();
+      await new Promise(r => setTimeout(r, 40));
+      return copied;
+    } finally {
+      if (orig) Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: orig } });
+    }
+  })()`);
+  same('clicking the line reload chip copies /skills reload and fits without clipping at 860',
+    [copiedReload, await a.run(CUT_OFF)], ['/skills reload', []]);
+  await a.run(`(() => { const i = document.querySelector('#find'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await a.settle();
   await fullSize(a);
+  same('line reload chip fits without clipping at 1316', await a.run(CUT_OFF), []);
   await openedRowShots(a, 'alone-copilot-after');
   // Closed canonical row tag names ALL four confirmed-absent tools, including Codex (held by plugin, not in item.except).
   await a.click(byId(rowPart('open', 'skills', 'release-notes')));
@@ -30443,11 +30479,31 @@ async function libraryToolbarFlow() {
     })()`);
     same('Library All shows Jump to: strip outside .fit-bar with drawn section headings',
       libJump, { shown: true, inFitBar: false, links: ['On', 'Found', 'Only through a plugin'] });
-    await a.click('#jump-plugins');
-    same('Library Jump to Only through a plugin scrolls its heading into view', await a.run(`(() => {
-      const list = document.querySelector('.scroll.matrix').getBoundingClientRect(), sec = document.querySelector('.ov-section[data-section="plugins"]').getBoundingClientRect();
-      return sec.top >= list.top - 2 && sec.bottom <= list.bottom + 2 && document.querySelector('.scroll.matrix').scrollTop > 0;
-    })()`), true);
+    // Keyboard Enter on Jump to: focuses the jumped section heading so Tab enters that section directly without scrolling back to top.
+    await a.run(`document.querySelector('#jump-plugins')?.focus()`);
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await a.settle();
+    const afterEnter = await a.run(`(() => {
+      const list = document.querySelector('.scroll.matrix'), sec = document.querySelector('.ov-section[data-section="plugins"]');
+      const lr = list.getBoundingClientRect(), sr = sec.getBoundingClientRect();
+      return {
+        inView: sr.top >= lr.top - 2 && sr.bottom <= lr.bottom + 2 && list.scrollTop > 0,
+        headingFocused: document.activeElement === sec,
+        scrollTop: Math.round(list.scrollTop),
+      };
+    })()`);
+    for (const type of ['rawKeyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await wait(60);
+    const afterTab = await a.run(`(() => {
+      const list = document.querySelector('.scroll.matrix'), sec = document.querySelector('.ov-section[data-section="plugins"]');
+      const group = sec?.closest('[role="rowgroup"]');
+      return {
+        inJumpedGroup: !!(group && document.activeElement && group.contains(document.activeElement) && document.activeElement !== sec),
+        keptScroll: list.scrollTop > 0,
+      };
+    })()`);
+    same('Library Jump to Only through a plugin scrolls its heading into view, focuses it on Enter, and Tab enters the jumped section keeping scroll',
+      [afterEnter.inView, afterEnter.headingFocused, afterTab], [true, true, { inJumpedGroup: true, keptScroll: true }]);
     await a.click('#jump-on');
     await a.click(`#${rowPart('open', 'skills', 'workflow-01')}`);
     const withDetails = await a.run(`(() => { const n = document.querySelector('.ov-page .section-jump'); return !!n && !n.hidden; })()`);

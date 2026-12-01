@@ -127,6 +127,10 @@ export interface LibraryRow {
   switchedOff?: readonly string[];
   /** `pluginOn`: the tools with no copy of their own that have it on through an installed plugin (pluginrows.ts pluginOnIn): an Off item is still on there. */
   pluginOn?: readonly string[];
+  /** Tools with no copy of their own whose readable installed plugin has it turned off (pluginrows.ts pluginOffIn). */
+  pluginOff?: readonly string[];
+  /** Tools with no copy of their own whose matching installed plugin or plugin record couldn't be read (pluginrows.ts pluginUnreadIn). */
+  pluginUnread?: readonly string[];
   /** The tools an item from a plugin gets only by installing that plugin (pluginrows.ts withPluginOnly): said apart from those that can't take it. */
   getsWithPlugin?: readonly string[];
   /** The tools that take plugins where an item from a plugin is placed alone (pluginrows.ts placedAloneIn): its own switch there, On or Off (toolSwitch). */
@@ -750,31 +754,36 @@ export function sentences(words: RowWords) {
     // A tool that can't take it and has no copy is as lasting as one it is kept out of: the tag names where it is.
     const cannot = cannotHave(row, item, tools), loads = loadingIn(row, item, tools), loading = loads.loading, away = out.filter(tool => !loading.includes(tool));
     const cannotMissing = cannot.filter(tool => !loading.includes(tool));
-    const unread = tools.some(tool => loadsFrom(row, item, tool) === 'unknown');
-    const absent = tools.filter(tool => !loading.includes(tool) && !row.unseen?.[tool] && !row.switchedOff?.includes(tool));
+    const pluginUnread = tools.filter(tool => !loading.includes(tool) && !!row.pluginUnread?.includes(tool));
+    const pluginOff = tools.filter(tool => !loading.includes(tool) && !row.unseen?.[tool] && !pluginUnread.includes(tool) && !!row.pluginOff?.includes(tool) && (plugin || !out.includes(tool as HarnessId)));
+    const unread = tools.some(tool => loadsFrom(row, item, tool) === 'unknown') || pluginUnread.length > 0;
+    const absent = tools.filter(tool => !loading.includes(tool) && !row.unseen?.[tool] && !pluginUnread.includes(tool) && !row.switchedOff?.includes(tool) && !pluginOff.includes(tool));
     // A plugin's item is kept out of each tool a placement never put it in too (library.ts LibraryItem except), but its plugin holds
     // it in a tool that takes plugins without being a keep-out (Codex lacking the plugin): so it is said as not in every tool it is
-    // confirmed absent from (`absent`), never one it can't read or one whose own switch has it off (said apart, below), and each
-    // kept out but running a copy said as such. His own item names the tools he keeps it out of, his choice.
+    // confirmed absent from (`absent`), never one it can't read (`unseen`/`pluginUnread`), one whose plugin has it off (`pluginOff`),
+    // or one whose own switch has it off (said apart, below), and each kept out but running a copy said as such. His own item names the tools he keeps it out of, his choice.
     const notIn = plugin ? absent : away;
     const running = (list: readonly string[], one: string, many: string) => (list.length ? `${andList(list.map(toolName))} ${list.length === 1 ? one : many}.` : '');
     const keptOut = !plugin ? `Kept out of ${andList(out.map(toolName))}. Its switch there, in the opened row, puts it back.`
       : [notIn.length ? `Not in ${andList(notIn.map(toolName))}.` : '', running(loads.own, 'runs its own copy', 'run their own copies'),
-        running(loads.another, 'has it another way', 'have it another way'), 'Its switch there, in the opened row, puts it in.'].filter(Boolean).join(' ');
+        running(loads.another, 'has it another way', 'have it another way'), (notIn.length || loads.own.length || loads.another.length) ? 'Its switch there, in the opened row, puts it in.' : ''].filter(Boolean).join(' ');
     // Partial: kept out of some of the tools by the person's choice (or by a take), and said as such, never as On everywhere.
     // With an unread capable tool, never claim exhaustive "… only" or "in no tool"; name only confirmed-absent tools.
     const awayWords = notIn.length ? `${plugin ? 'not in' : 'kept out of'} ${andList(notIn.map(toolName))}` : '';
     const where = out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · ')
       : cannotMissing.length ? (unread || loading.length * 2 > tools.length ? (absent.length ? `not in ${andList(absent.map(toolName))}` : '') : !loading.length ? 'in no tool' : `${andList(loading.map(toolName))} only`) : '';
     const whereTitle = [...cannotMissing.map(tool => row.cannot![tool]!), out.length ? keptOut : ''].filter(Boolean).join(' ');
+    // A plugin copy turned off in a tool (whole plugin disabled or its own skill/item switch off): said apart from confirmed absence.
+    const plugOffWords = !pluginOff.length ? '' : pluginOff.length === tools.length && pluginOff.length > 1 ? `turned off in all ${pluginOff.length} tools` : `turned off in ${andList(pluginOff.map(toolName))}`;
+    const plugOffTitle = pluginOff.length ? `${sentence(andList(pluginOff.map(toolName)))} ${pluginOff.length === 1 ? 'has' : 'have'} it turned off through its plugin. Its line in the opened row turns it on.` : '';
     // A tool's own switch that turns it off: said too, so an item switched off everywhere never reads as plainly on (his own item's
     // keep-out already says the tools it names; a plugin's names none whose switch is off).
     const switched = tools.filter(tool => row.switchedOff?.includes(tool) && (plugin || !out.includes(tool as HarnessId)));
     const off = !switched.length ? '' : switched.length === tools.length && switched.length > 1 ? `switched off in all ${switched.length} tools` : `switched off in ${andList(switched.map(toolName))}`;
     const whose = sentence(andList(switched.map(offInOwnSettings)));
     const offTitle = switched.length ? `${whose}: each tool’s own switch, which Central Knot leaves as it is. ${words.switchedOff?.tag() ?? ''}`.trim() : '';
-    const text = [where, off].filter(Boolean).join(' · ');
-    return text ? { text, title: [whereTitle, offTitle].filter(Boolean).join(' ') } : undefined;
+    const text = [where, plugOffWords, off].filter(Boolean).join(' · ');
+    return text ? { text, title: [whereTitle, plugOffTitle, offTitle].filter(Boolean).join(' ') } : undefined;
   }
 
   /**

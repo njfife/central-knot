@@ -41,7 +41,7 @@ import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHIN
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type CantSay, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
-import { focusWhenDone, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
+import { focusWhenDone, hasOrWaitsFocus, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
 import { afterLayout, button, cardPlace, closeButton, emptyState, fileBlocks, findInput, fold, h, icon, infoMark, middle, pathText, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
@@ -58,13 +58,13 @@ import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, Mar
 import type { HarnessId, InstalledPlugin, PartKind, TakenInNotice, UsageReading } from './types.ts';
 import { pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
-import { catalogInstallState, closeLineResult, installCatalogPlugin, lineBox, lineBusy, listingOf, market, resultKey, resultOn, turnFromLine, wantView, type LineAim } from './pluginstate.ts';
+import { catalogInstallState, closeLineResult, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, resultKey, resultOn, turnFromLine, wantView, type LineAim } from './pluginstate.ts';
 import { uninstallControl } from './pluginparts.ts';
 import { follows, lineControl, type LineFacts } from './pluginline.ts';
 import { succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, turnEvery, wholeWords, type PluginItemAt } from './pluginswitch.ts';
 import { pageOfPart, partOfPage } from './pluginstatus.ts';
-import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOnIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
+import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
 import { folded, lineDiff } from './diff.ts';
@@ -197,7 +197,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
 /** A Put only handoff waiting for the Library's refreshed Find answer before migrating View.comparing (keepOpenAcross). */
 interface PendingOpen {
   view: View; from: string; to: string; key: string; pluginRowKey: string; kind: PageKind; part: PartKind;
-  name: string; tool: HarnessId; fromBtnId: string; visit: number; home: string; readId: number; openedAt: number; find: string;
+  name: string; tool: HarnessId; fromBtnId: string; hadFocus: boolean; visit: number; home: string; readId: number; openedAt: number; find: string;
 }
 let pendingOpen: PendingOpen | undefined;
 /** The table currently on screen matching `t`'s view (Library segment kinds may have changed while a click ran), or undefined if the view was left. */
@@ -206,9 +206,9 @@ function currentTableFor(t: Table): Table | undefined {
   return state.page === 'harnesses' && state.harness === t.tool && harnessKindShown() === t.kinds[0] ? t : undefined;
 }
 /** Completes a verified Put only handoff onto `to`, transferring focus and bringing the canonical row and its line result into view. */
-function completeHandoff(cur: Table, to: string, part: PartKind, name: string, tool: HarnessId, fromBtnId: string) {
+function completeHandoff(cur: Table, to: string, part: PartKind, name: string, tool: HarnessId, fromBtnId: string, allowBody = false) {
   cur.view.comparing = to;
-  passFocus(fromBtnId, [partId('line-undo', to, tool), partId('enable', to, tool), partId('line', to, tool), partId('line-close', to, tool), partId('open', to)]);
+  passFocus([fromBtnId, 'outcome-undo'], [partId('line-undo', to, tool), partId('enable', to, tool), partId('line', to, tool), partId('line-close', to, tool), partId('open', to)], allowBody);
   const result = resultKey({ tool, item: { kind: part, name } });
   // Its row first, below the list's sticky headings where it can be, then its line's result, wherever the row now is.
   requestAnimationFrame(() => {
@@ -228,10 +228,15 @@ const holdsPending = (p: PendingOpen, view: View) =>
 function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
   const p = pendingOpen;
   if (!p) return 'none';
-  pendingOpen = undefined;
   const cur = currentTableFor({ kinds: segmentKinds(), view: p.view });
-  if (!cur || !holdsPending(p, cur.view) || !drawnRows(cur, pinnedHere(cur)).shown.some(each => idOf(each) === p.to)) return 'dropped';
-  completeHandoff(cur, p.to, p.part, p.name, p.tool, p.fromBtnId);
+  if (!cur || !holdsPending(p, cur.view)) { pendingOpen = undefined; return 'dropped'; }
+  const answer = answerFor(cur);
+  // Keep waiting while search is still reading or its reply is for an older HomeView readId than the refresh that folded the row.
+  if (findAnswer.state === 'reading' || !answer || (answer.readId !== undefined && answer.readId < p.readId)) return 'none';
+  pendingOpen = undefined;
+  if (!drawnRows(cur, pinnedHere(cur)).shown.some(each => idOf(each) === p.to)) return 'dropped';
+  moveResultToLine(p.tool, { kind: p.part, name: p.name });
+  completeHandoff(cur, p.to, p.part, p.name, p.tool, p.fromBtnId, p.hadFocus);
   return 'moved';
 }
 /**
@@ -255,8 +260,10 @@ function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
       return;
     }
     const dest = rowsIn(cur).find(each => idOf(each) === to);
-    if (searching(cur) && dest && picked(cur, dest) && (answerFor(cur)?.hits.has(from) || findAnswer.state === 'reading')) {
-      pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, fromBtnId, visit, home, readId: state.home.readId, openedAt: opened, find: view.find };
+    const ans = answerFor(cur);
+    const stale = !ans || findAnswer.state === 'reading' || (ans.readId !== undefined ? ans.readId < state.home.readId : ans.hits.has(from));
+    if (searching(cur) && dest && picked(cur, dest) && stale) {
+      pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find };
     }
   };
 }
@@ -284,8 +291,21 @@ function resultLine(row: ItemRow | PluginRow, tool: Tool) {
     if (document.activeElement?.id === undoId) focusWhenDone([undoId, elId('line', row, tool), elId('enable', row, tool), elId('line-close', row, tool), elId('open', row)]);
     said.undo!();
   };
+  const cmdItems = (said.reloads ?? []).filter(item => !!item.command);
+  const plainNext = said.reloads?.length ? said.reloads.filter(item => !item.command).map(item => item.text).join(' ') : said.next;
+  const copyControls = cmdItems.flatMap((item, i) => [
+    reloadButton({ chip: item.chip!, command: item.command!, title: item.title! }, i ? `${elId('line-copy', row, tool)}-${i}` : elId('line-copy', row, tool)),
+    ...(item.note ? [h('span.reload-row-note', {}, item.note)] : []),
+    ...(item.more ?? []).flatMap((extra, at) => (extra.command
+      ? [h('span.reload-cmd-part', {}, ...(extra.lead ? [h('span.reload-row-note', {}, extra.lead)] : []),
+        reloadButton({ ...extra, command: extra.command }, `${elId('line-copy', row, tool)}-${i}-${at + 1}`),
+        ...(extra.note ? [h('span.reload-row-note', {}, extra.note)] : []))]
+      : [])),
+  ]);
   const main = h('p.details-tool-result', { 'data-result': resultKey(said.aim), 'data-failed': String(said.failed) }, icon(said.failed ? 'triangle-alert' : 'check', 12, said.failed ? 'tone-warning' : 'tone-success'),
-    h('span.details-tool-result-text', {}, [said.words, said.next].filter(Boolean).join(' ')), said.undo ? smallAction(said.rest ? 'Undo the rest' : 'Undo', undoId, runUndo, '', selectOff() ?? !!acting()) : null,
+    h('span.details-tool-result-text', {}, [said.words, plainNext].filter(Boolean).join(' ')),
+    ...copyControls,
+    said.undo ? smallAction(said.rest ? 'Undo the rest' : 'Undo', undoId, runUndo, '', selectOff() ?? !!acting()) : null,
     closeButton(() => closeLineResult(said), { id: elId('line-close', row, tool), label: 'Close this result' }));
   return said.profileLine ? h('div.details-tool-results', {}, main, profileSpan(said.profileLine, elId('profile-changed-info', row, tool))) : main;
 }
@@ -461,7 +481,7 @@ function rowsOf(kind: PageKind): ItemRow[] {
   // Where a plugin has it on is read from the plugins the tools have, beside the facts (an Off item's words say it).
   if (factsCache[kind]?.from !== facts) {
     factsCache[kind] = { from: facts, list: facts.map(fact => fromFacts(kind, fact)).map(row => ({ ...row, aloneIn: placedAloneIn(state.home, kind, row) }))
-      .map(row => ({ ...row, pluginOn: pluginOnIn(state.home, kind, row), getsWithPlugin: withPluginOnly(state.home, kind, row) })) };
+      .map(row => ({ ...row, pluginOn: pluginOnIn(state.home, kind, row), pluginOff: pluginOffIn(state.home, kind, row), pluginUnread: pluginUnreadIn(state.home, kind, row), getsWithPlugin: withPluginOnly(state.home, kind, row) })) };
   }
   return factsCache[kind]!.list;
 }
@@ -1272,13 +1292,13 @@ function rowPlugins(skill: ItemRow) {
  * the name wraps out of sight, and only then does the name shorten (style.css .ov-name-fit). Its full text is always in the tooltip. Nothing in it is a control: the row's switch and chevron
  * are its only ones, so Copies differ is said here, not clicked.
  */
-/** A tool-tab row pinned under another heading after a read moved it (sectionOf !== heading): committed state only, never optimistic wantedOn. */
+/** A displaced pinned row (Library or tool tab, never Library Find's single Results heading): committed state only, never optimistic wantedOn. */
 function movedTag(t: Table, skill: ItemRow, heading: Role) {
-  if (!t.tool) return null;
+  if (heading === 'results') return null;
   const live = sectionOf(t, skill);
   if (live === heading) return null;
   const text = live === 'on' ? 'Now on' : live === 'off' || live === 'away' ? 'Now off' : '';
-  return text ? h(`span.row-tag.row-now${live === 'on' ? '.row-now-on' : '.row-now-off'}`, {}, text) : null;
+  return text ? h(`span.row-now${live === 'on' ? '.row-now-on' : '.row-now-off'}`, {}, text) : null;
 }
 function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
   const name = skill.name ?? skill.key, open = t.view.comparing === idOf(skill) && !fileInDetails(t.view, idOf(skill));
@@ -2098,7 +2118,9 @@ function tableOf(name: keyof typeof views, kinds: PageKind[], harness?: Tool, fi
   // the kind switch, or an item gone). Covers emptyList too, and runs before the header reads comparing.
   const { view } = t;
   if (!state.home || (!view.comparing && !view.confirmDelete && !view.openFile)) return t;
-  if (searching(t) && !answerFor(t) && findAnswer.state === 'reading') return t;
+  const answer = answerFor(t);
+  // Wait while Find is still reading, or when search already published a newer readId ahead of the renderer's HomeView.
+  if (searching(t) && ((!answer && findAnswer.state === 'reading') || (answer?.readId !== undefined && answer.readId > state.home.readId))) return t;
   const { shown, plugins } = drawnRows(t, pins), drawn = [...shown, ...plugins];
   const holds = (id: string) => drawn.some(row => idOf(row) === id);
   if (view.comparing && view.openedOn !== state.visit && rowsIn(t).some(skill => idOf(skill) === view.comparing && isDiffering(skill))) view.comparing = undefined;
@@ -2179,7 +2201,7 @@ const holdsFindText = (t: Table, row: ItemRow | PluginRow) => {
  * An answer to the Library's Find (askFind): the text asked, the home main answered for, the Library's own rows found by row id,
  * best first, and apart from them the catalog's (searchdocs.ts catalogDocs: the hits with a `kind`, which only theirs have), best first.
  */
-interface FindAnswer { text: string; home: string; hits: Map<string, SearchHit>; catalog: SearchHit[] }
+interface FindAnswer { text: string; home: string; readId?: number; hits: Map<string, SearchHit>; catalog: SearchHit[] }
 /**
  * The answer in hand: the latest ask's (an older ask's answer is dropped, pagedata.ts), kept across reads and through a reply
  * that main has no index yet, until another is kept or another home is taken (findInHome). Used only for its text and home (hitsFor).
@@ -2197,11 +2219,12 @@ async function askFind(text: string): Promise<'dropped' | 'same' | 'new'> {
   const before = { data: findAnswer.data, noIndex: findAnswer.state === 'failed' };
   const read = await readPageData(findAnswer, async () => {
     const answer = await window.centralKnot.search(text, views.library.revealed);
-    return answer.ready ? { text, home: answer.home, hits: new Map(answer.rows.filter(hit => !hit.kind).map(hit => [hit.id, hit])), catalog: answer.rows.filter(hit => hit.kind) } : null;
+    return answer.ready ? { text, home: answer.home, readId: answer.readId, hits: new Map(answer.rows.filter(hit => !hit.kind).map(hit => [hit.id, hit])), catalog: answer.rows.filter(hit => hit.kind) } : null;
   });
   if (read === 'dropped') return 'dropped';
   if (read === 'ready' ? sameAnswer(before.data, findAnswer.data) : before.noIndex) return 'same';
-  if (read === 'ready') followHold();
+  const ahead = !!findAnswer.data?.readId && !!state.home?.readId && findAnswer.data.readId > state.home.readId;
+  if (read === 'ready' && !ahead) followHold();
   return 'new';
 }
 /** The Library's Find asked again while it has text, wherever the person is (or for more of the group's rows); the Library is drawn again only for another answer. */
@@ -2209,6 +2232,8 @@ function askAgain() {
   const text = views.library.find;
   if (!text.trim()) return;
   void askFind(text).then(came => {
+    if (came === 'dropped') return;
+    if (findAnswer.data?.readId !== undefined && state.home?.readId !== undefined && findAnswer.data.readId > state.home.readId) return;
     const settled = settlePendingOpen();
     if (settled === 'none' && (came !== 'new' || state.page !== 'library')) return;
     if (state.page !== 'library') return;
@@ -2462,7 +2487,7 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   // With no hit at all, the group's line on the reading goes under those words, in view.
   const said = nothing && inPlugins && coverageLine();
   if (said) nothing!.append(h('p.catalog-coverage', {}, said[0], ' · ', said[1]));
-  const legend = markLegend(t, all, plugins);
+  const legend = markLegend(t, tool ? shown : all, plugins);
   const findBox = h('div.find', {}, icon('search', 16, 'find-glyph'), find);
   const bar = tool
     ? h('div.toolbar.fit-bar', {}, findBox, filterBar(t), fromChoice(t), h('div.toolbar-end', {}, toolbarState(t), legend?.toggle ?? null))
@@ -3550,6 +3575,8 @@ function sectionJump(t: Table, sections: (HTMLElement | null | false | undefined
       onclick: () => {
         const list = head.closest<HTMLElement>('.scroll');
         if (list) list.scrollTop += head.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        head.tabIndex = -1;
+        head.focus({ preventScroll: true });
         for (const prev of list?.querySelectorAll('.section-flash') ?? []) prev.classList.remove('section-flash');
         void head.offsetWidth;
         head.classList.add('section-flash');
@@ -3901,7 +3928,7 @@ function settleDescriptions(): void {
 }
 afterLayout(settleDescriptions);
 
-/** Shows a table's section jump only when its collapsed rows overflow the list height (excluding opened details, inline file panels, their margins and expanded-row wrapping height). */
+/** Shows a table's section jump only when its collapsed rows overflow the quiet list height (excluding opened details, inline file panels, their margins, expanded-row wrapping height, and transient header results / legend disclosures). */
 function settleSectionJump(): void {
   const jump = document.querySelector<HTMLElement>('.ov-page .section-jump');
   const scroller = jump?.parentElement?.querySelector<HTMLElement>(':scope > .scroll.matrix');
@@ -3914,7 +3941,9 @@ function settleSectionJump(): void {
     return sum + panel.offsetHeight + (parseFloat(s.marginTop) || 0) + (parseFloat(s.marginBottom) || 0);
   }, 0);
   const grown = [...table.querySelectorAll<HTMLElement>(':scope > [role="rowgroup"] > .ov-row.open')].reduce((sum, r) => sum + Math.max(0, r.offsetHeight - closedRow), 0);
-  jump.hidden = table.offsetHeight - open - grown <= scroller.clientHeight + 1;
+  const transient = (document.querySelector<HTMLElement>('#header .header-result')?.offsetHeight ?? 0)
+    + (jump.parentElement?.querySelector<HTMLElement>(':scope > .legend-band, :scope > .legend-foot .legend-band')?.offsetHeight ?? 0);
+  jump.hidden = table.offsetHeight - open - grown <= scroller.clientHeight + transient + 1;
   if (!jump.hidden) settleFileBox();
 }
 afterLayout(settleSectionJump);
