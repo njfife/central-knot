@@ -529,6 +529,7 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
     };
     return node;
   };
+  const revealed: string[] = [];
   let answer: any = { file: '/m/p/hooks/hooks.json', entry: '{"command":"echo x"}' };
   const textOf = (node: any): string => (typeof node === 'string' ? node : node?.text ?? (node?.children ?? []).map(textOf).join(''));
   Object.assign(globalThis, {
@@ -539,7 +540,7 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
     },
     window: {
       addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
-      centralKnot: new Proxy({ hookSource: async () => answer }, { get: (target, prop) => (prop in target ? (target as any)[prop] : async () => null) }),
+      centralKnot: new Proxy({ hookSource: async () => answer, showFile: (path: string) => { revealed.push(path); } }, { get: (target, prop) => (prop in target ? (target as any)[prop] : async () => null) }),
     },
     ResizeObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame: () => 0,
@@ -547,9 +548,22 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
   await import('../src/settingspage.ts');
   const { state } = await import('../src/app.ts');
   const viewMod: any = await import('../src/hooksourceview.ts');
-  state.home = { home: '/tmp/home-a', mode: 'custom', label: 'A' } as any;
+  const { instructionCard } = await import('../src/instructionspage.ts');
+  state.home = {
+    home: '/tmp/home-a', mode: 'custom', label: 'A', snapshots: [], pluginItems: [],
+    sync: { managed: ['claude-cli'], writes: {}, access: { allowed: true, reason: '' } },
+    skills: { tools: [], items: [], found: [], issues: [] },
+    mcp: { tools: [], items: [], found: [], issues: [] },
+    agents: { tools: [], items: [], found: [], issues: [] },
+  } as any;
   const dupRef: any = { from: 'marketplace', marketName: 'team', plugin: 'p', declaredIn: '/m/p/hooks/hooks.json', event: 'SessionStart', at: 0, command: 'echo x' };
   const srcBtn = (row: any[]) => row[0].children.find((child: any) => 'data-hook-source' in (child?.attrs ?? {}));
+  const findAll = (node: any, pred: (n: any) => boolean, out: any[] = []): any[] => {
+    if (!node || typeof node !== 'object') return out;
+    if (node.tag && pred(node)) out.push(node);
+    for (const c of node.children ?? []) findAll(c, pred, out);
+    return out;
+  };
   const row0 = viewMod.hookSourceControls(dupRef, 'hook-source-session-0');
   const row1 = viewMod.hookSourceControls(dupRef, 'hook-source-session-1');
   // Item 6: two identical inline hooks at separate row slots must never share a button id.
@@ -566,16 +580,41 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
   assert.equal(typeof viewMod.resetHookSources, 'function');
   viewMod.resetHookSources();
   assert.equal(viewMod.hookSourceControls(dupRef, 'hook-source-session-0').length, 1);
-  // Own hook with no script omits marketplace copy note too.
-  const ownRef: any = { from: 'own', tool: 'claude-cli', declaredIn: '/tmp/home-a/.claude/settings.json', event: 'SessionStart', at: 0, command: 'echo x' };
-  answer = { file: '/tmp/home-a/.claude/settings.json', entry: '{"command":"echo x"}' };
-  srcBtn(viewMod.hookSourceControls(ownRef, 'hook-source-own-0')).onclick();
+  // Own hook with script + declaration on an Instructions row renders distinct Show in folder buttons targeting each path, while unreadable errors omit reveal.
+  const scriptPath = '/tmp/home-a/bin/greet.sh';
+  const declPath = '/tmp/home-a/.claude/settings.json';
+  answer = { script: { path: scriptPath, text: '#!/bin/sh\necho hi\n' }, file: declPath, entry: '{"command":"~/bin/greet.sh"}' };
+  const insFile = {
+    tool: 'claude-cli', path: '/tmp/home-a/.claude/CLAUDE.md', exists: true, text: '# Hi', hash: 'h1',
+    readers: 'Claude Code', notes: [], versions: [],
+    ownHooks: [{ declaredIn: declPath, event: 'SessionStart', at: 0, launch: { shell: '~/bin/greet.sh' } }],
+  } as any;
+  const insCard = instructionCard(insFile);
+  const insSrcBtn = findAll(insCard, n => 'data-hook-source' in (n.attrs ?? {}))[0];
+  assert.ok(insSrcBtn, 'Instructions row renders View source');
+  insSrcBtn.onclick();
   await new Promise(resolve => setTimeout(resolve, 10));
-  const ownRendered = textOf(viewMod.hookSourceControls(ownRef, 'hook-source-own-0')[1]);
-  assert.match(ownRendered, /Declared in .*settings\.json/);
-  assert.doesNotMatch(ownRendered, /marketplace’s copy/);
+  const insCardOpen = instructionCard(insFile);
+  const hookSourcePanel = findAll(insCardOpen, n => n.className === 'hook-source')[0];
+  const shows = findAll(hookSourcePanel, n => (n.className ?? '').split(/\s+/).includes('details-path-show'));
+  assert.equal(shows.length, 2, 'Show in folder renders for both script and declaration paths on Instructions row');
+  assert.notEqual(shows[0].attrs['aria-label'], shows[1].attrs['aria-label'], 'script and declaration Show in folder buttons have distinguishable accessible names');
+  assert.match(shows[0].attrs['aria-label'] ?? '', /script.*greet\.sh/i);
+  assert.match(shows[1].attrs['aria-label'] ?? '', /declaration.*settings\.json/i);
+  shows[0].onclick({ stopPropagation() {} });
+  shows[1].onclick({ stopPropagation() {} });
+  assert.deepEqual(revealed, [scriptPath, declPath], 'Show in folder reveals exact script and declaration paths');
+  assert.doesNotMatch(textOf(hookSourcePanel), /marketplace’s copy/);
+  // Error without readable file text omits Show in folder.
+  viewMod.resetHookSources();
+  answer = { file: declPath, problem: 'Could not read it.' };
+  const errRef: any = { from: 'own', tool: 'claude-cli', declaredIn: declPath, event: 'SessionStart', at: 0, command: 'echo x' };
+  srcBtn(viewMod.hookSourceControls(errRef, 'hook-source-err-0')).onclick();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const errPanel = viewMod.hookSourceControls(errRef, 'hook-source-err-0')[1];
+  assert.equal(findAll(errPanel, n => (n.className ?? '').split(/\s+/).includes('details-path-show')).length, 0, 'error block without readable file omits Show in folder');
   nodes.clear();
   assert.equal(typeof viewMod.pruneHookSources, 'function');
   viewMod.pruneHookSources();
-  assert.equal(viewMod.hookSourceControls(ownRef, 'hook-source-own-0').length, 1);
+  assert.equal(viewMod.hookSourceControls(errRef, 'hook-source-err-0').length, 1);
 });

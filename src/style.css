@@ -1715,7 +1715,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .market-suggestion-name { font-size: 13px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 .market-suggestion-meta { font-size: 11.5px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: break-word; }
 .market-suggested-first { width: 360px; max-width: 100%; margin: 4px 0 10px; text-align: left; }
-.market-suggested-narrow { display: none; }
+.market-suggested-add { margin-top: 6px; padding-top: 8px; }
+.market-suggested-add .market-suggestion { padding: 4px 0; }
 .market-empty { color: var(--ink-soft); font-size: 13px; }
 .empty-aside { margin: 10px 0 0; font-size: 12px; color: var(--ink-soft); }
 .market-hint { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 8px; font-size: 12px; color: var(--ink-soft); }
@@ -1809,6 +1810,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-table .ov-head .ov-name { padding: 6px 0; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
 .plugin-table .ov-head .plugin-head-every { grid-column: 1 / 3; padding-left: 8px; }
 .plugin-table .ov-tool-head { align-self: stretch; flex-direction: column; gap: 3px; padding: 6px 0; color: var(--ink); }
+.plugin-table .plugin-col-items-start { position: relative; }
+.plugin-table .plugin-col-items-start::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--line); pointer-events: none; }
 .plugin-table .ov-tool-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
 .plugin-table .ov-tool-head:focus-visible::after {
   content: attr(data-tool-name); position: absolute; top: calc(100% + 2px); right: -2px; z-index: 10;
@@ -1848,7 +1851,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-row-parts:hover { border-color: color-mix(in oklab, var(--accent) 52%, var(--line)); background: color-mix(in oklab, var(--accent) 13%, transparent); }
 .plugin-row-parts:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .plugin-row-parts[aria-expanded="true"] { border-color: color-mix(in oklab, var(--accent) 58%, var(--line)); background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--accent-ink); }
-.plugin-row-parts[aria-expanded="true"] > .plugin-parts-chevron { transform: rotate(90deg); }
+.plugin-row-parts[aria-expanded="true"] > .plugin-parts-chevron { transform: rotate(180deg); }
 .plugin-row.plugin-row-expanded, .plugin-row.plugin-row-expanded:hover, .plugin-row.plugin-row-expanded:has(:focus-visible) { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
 .plugin-fold-row { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--line); }
 .plugin-fold-cell { padding: 4px 16px 12px 48px; min-width: 0; }
@@ -1871,7 +1874,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container market (width < 700px) { .plugin-table[data-tools="5"] { --icons-only: 1; } }
 @container market (width < 780px) { .plugin-table[data-tools="6"] { --icons-only: 1; } }
 @container style(--icons-only: 1) {
-  .plugin-table .ov-row { grid-template-columns: var(--switch-width) minmax(0, 1fr) var(--compact-tool-tracks, repeat(var(--tool-count, 3), 40px)) var(--chevron-width); }
+  .plugin-table .ov-row { --chevron-width: 20px; grid-template-columns: var(--switch-width) minmax(0, 1fr) var(--compact-tool-tracks, repeat(var(--tool-count, 3), 40px)) var(--chevron-width); }
   .plugin-table .ov-head { min-height: 40px; }
   .plugin-table .plugin-tool-short { font-size: 9.5px; }
   .plugin-table .cell-button { width: 26px; }
@@ -1976,13 +1979,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle { padding: 2px 0; }
 .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: 240px; }
 .plugin-parts li > .plugin-part-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 1px 0 0 17px; min-width: 0; line-height: 1.3; }
-.plugin-parts li.with-end > .plugin-part-meta { grid-column: 1 / 3; }
 .plugin-part-sep { font-size: 11.5px; color: var(--ink-faint); }
-.plugin-part-actions { display: inline-flex; align-items: center; gap: 6px; }
+.plugin-part-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 /* The page's Update on a waiting item's row (pluginpage.ts groupColumns): a link with no padding of its own, so its gaps match the rest. */
-.plugin-part-actions > .btn { padding-inline: 0; }
-.plugin-part-actions > .plugin-part-link { font-size: 11.5px; color: var(--ink-soft); }
-.plugin-part-actions > .plugin-part-link:hover, .plugin-part-actions > .plugin-part-link:focus-visible { color: var(--ink); }
+.plugin-part-actions > .btn { padding-inline: 0; white-space: nowrap; }
+.plugin-part-actions > .plugin-part-link { font-size: 11.5px; color: var(--accent-ink); white-space: nowrap; }
 .plugin-part-actions > .row-file-btn { width: auto; height: 20px; grid-auto-flow: column; gap: 4px; margin-left: 0; padding: 0 6px 0 5px; border-color: var(--control-line); box-shadow: none; color: var(--ink-soft); font: 500 11px/1 var(--sans); white-space: nowrap; }
 .plugin-part-actions > .row-file-btn:hover, .plugin-part-actions > .row-file-btn[aria-pressed="true"] { border-color: color-mix(in oklab, var(--accent-ink) 55%, transparent); color: var(--accent-ink); }
 .plugin-parts li > .plugin-item-file { grid-column: 1 / -1; margin-top: 6px; padding: 4px 8px 8px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); min-width: 0; }
@@ -2035,17 +2036,16 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle { grid-column: 1 / 2; grid-template-columns: minmax(0, 1fr); row-gap: 1px; }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: none; }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 17px; }
-  .plugin-skills .plugin-parts li.with-end > .plugin-part-meta { grid-column: 1 / 2; flex-direction: column; align-items: flex-start; }
-  .plugin-skills .plugin-parts li.with-end > .plugin-part-meta > .plugin-part-sep { display: none; }
+  .plugin-skills .item-cell-why { font-size: 10.5px; }
 }
 @container style(--stack: 1) {
   .plugin-skills > .skill-switch-cols { display: none; }
-  .plugin-skills .skill-switch-spacer { display: none; }
   .plugin-skills .plugin-parts li.with-end { grid-template-columns: minmax(0, 1fr); }
   .plugin-skills .plugin-parts li.with-end > :is(.plugin-file-toggle, .plugin-part-meta) { grid-column: 1 / -1; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 4px 0 2px 17px; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches > .skill-switch { width: auto; min-height: 24px; justify-content: flex-start; gap: 6px; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches > .skill-switch::before { content: attr(data-tool-label); font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
+  .plugin-skills .plugin-parts li.with-end > .skill-switches > .skill-switch.item-cell-why::before { color: var(--ink); }
   .plugin-skills .plugin-parts li.with-end > .skill-switches > .skill-switch .skill-switch-lock { position: static; }
 }
 /* An off switch keeps a visible edge on the dark page; a held one stays readable (its row says why it can't change). */
@@ -2065,6 +2065,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-file-name > .plugin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-file-name .icon { flex: none; color: var(--ink-soft); }
 .plugin-file { grid-column: 1 / -1; margin: 6px 0 4px 17px; min-width: 0; }
+.plugin-file-sticky { display: none; }
 .plugin-page .plugin-file pre.content { max-width: none; }
 .plugin-file .content-block:has(> .plugin-file-paths) > pre.content { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .plugin-file-paths { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; background: var(--chrome); overflow: hidden; }
@@ -2107,18 +2108,17 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .market-list ul { flex-direction: row; }
   .market-item { flex-direction: row; align-items: baseline; gap: 8px; width: auto; max-width: 320px; padding: 4px 10px; }
   .market-add { flex-direction: row; align-items: center; margin: 0; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); }
-  /* Desktop sidebar suggestions hide below 880px; the scrollable narrow strip in #plugins-scroll takes their place. */
-  .market-list > .market-suggested-sidebar { display: none; }
-  .market-suggested-narrow { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: 8px 0; border-top: 0; border-bottom: 1px solid var(--line); }
-  .market-suggested-narrow > .market-suggested-title { margin: 0 2px 0 0; }
-  .market-suggested-narrow > ul { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; list-style: none; margin: 0; padding: 0; }
-  .market-suggested-narrow .market-suggestion { padding: 0 0 0 4px; }
-  .market-suggested-narrow .market-suggestion-meta { display: none; }
-  .market-add-head { display: none; }
-  /* The open add box takes a line of its own under the strip so the input, (?) mark and buttons never scroll out of view. */
+  .market-add-label { display: none; }
+  /* The open add box takes a full line under the strip, keeping Close visible beside actions and placing Suggested offers on a full-width line below. */
   .market-list:has(> .market-add-open) { flex-wrap: wrap; row-gap: 6px; }
-  .market-list > .market-add-open { order: 2; flex: 1 0 100%; border-left: 0; padding: 0; }
-  .market-list > .market-add-open > .market-add-field { flex: 1 1 200px; width: auto; }
+  .market-list > .market-add-open { order: 2; flex: 1 0 100%; flex-wrap: wrap; row-gap: 6px; border-left: 0; padding: 0; }
+  .market-list > .market-add-open > .market-add-field { order: 1; flex: 1 1 200px; width: auto; }
+  .market-list > .market-add-open > .market-add-actions { order: 2; }
+  .market-list > .market-add-open > .market-add-head { order: 3; }
+  .market-list > .market-add-open > .market-suggested-add { order: 4; flex: 1 0 100%; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 2px; padding-top: 6px; }
+  .market-list > .market-add-open > .market-suggested-add > .market-suggested-title { margin: 0 2px 0 0; }
+  .market-list > .market-add-open > .market-suggested-add > ul { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  .market-list > .market-add-open > .market-suggested-add .market-suggestion { padding: 2px 0; }
   .plugin-fold-cell { padding: 4px 12px 12px 16px; }
   .plugins-page { --market-gutter: 16px; }
   /* Less height around the table, and two-line rows (the name, then what it holds and what it does), so several show. */
@@ -2136,6 +2136,21 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   /* A tab short of room shortens its counts first, then its name; both are whole in its tooltip. */
   .market-item-name { flex: 0 1 auto; min-width: 0; }
   .market-item-meta { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* Short windows (e.g. 860×560): let the marketplace table header scroll with rows, modestly tighten row padding, and pin open skill preview titles. */
+@media (max-height: 600px) {
+  .plugins-page .plugin-table .ov-head { position: static; }
+  .plugins-page .market-page { padding-top: 6px; }
+  .plugins-page .market-tabs { margin: 4px 0 4px; }
+  .plugins-page .plugin-row-name { padding: 5px 10px 5px 0; }
+  .plugins-page .plugin-row-line { gap: 2px; line-height: 17px; }
+  .plugins-page .plugin-row-about { line-height: 17px; }
+  .plugin-page .plugin-file-sticky {
+    display: block; position: sticky; top: 0; z-index: 2; margin: 0 0 4px; padding: 4px 10px;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+    font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
 }
 
 /* README text: a reading measure inside a page that spans the window. */
@@ -2343,6 +2358,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .hook-fold { gap: 2px; }
 .hook-source .content-block, .hook-run .content-block { min-width: 0; }
 .hook-source .content-owner, .hook-run .content-owner { flex-wrap: wrap; align-items: baseline; }
+.hook-source .content-owner > .path-text { min-width: 0; max-width: 100%; }
+.hook-source .content-owner > .details-path-show { flex: none; margin-left: 4px; }
 .hook-source .content, .hook-run .content { max-width: none; max-height: 320px; overflow: auto; font-size: 12px; line-height: 18px; }
 .hook-source .content { text-indent: 3ch hanging each-line; }
 .hook-run .content { background: var(--surface); }

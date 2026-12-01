@@ -12,6 +12,7 @@ import { andList, toolNames as names } from './words.ts';
 
 /** What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part an end column, sibling Library controls, Library file panel, row key and note. */
 export interface RowExtras {
+  title?: string;
   info?: string;
   cols?: number;
   head: (HTMLElement | null)[];
@@ -180,7 +181,8 @@ export function fileGroup(
   extras?: RowExtras,
 ) {
   if (!parts.length) return null;
-  const { title, suffix = '', info, file, mono } = fileKinds[kind];
+  const { title: baseTitle, suffix = '', info, file, mono } = fileKinds[kind];
+  const title = extras?.title ?? baseTitle;
   const card = info ?? extras?.info;
   const infoPrefix = state.infoPrefix ?? 'plugin';
   const heading = h('h4', {}, `${title} (${parts.length})${suffix}`);
@@ -229,7 +231,9 @@ export function fileGroup(
         end ?? null,
         meta,
         open
-          ? h('div.plugin-file', {}, fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText, footer: (holders, blockIndex) => fileFooter(id, holders, blockIndex) }))
+          ? h('div.plugin-file', {},
+            kind === 'skills' ? h('div.plugin-file-sticky', {}, label) : null,
+            fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText, footer: (holders, blockIndex) => fileFooter(id, holders, blockIndex) }))
           : null,
         panel ? h('div.plugin-item-file', {}, panel) : null,
       );
