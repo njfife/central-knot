@@ -8,6 +8,7 @@
 import { rerender, shownPath, state } from './app.ts';
 import { button, h, icon, pathText } from './dom.ts';
 import { pagePlatform } from './machine.ts';
+import { showInFolder } from './matrix.ts';
 import { addsText, isTextEvent } from './pluginoutcomes.ts';
 import { takesPlugins } from './presence.ts';
 import { HOOK_RUN_ACTUAL_CARD, hookFingerprint, hookRunWords, isKeptHookOutcome, sessionStrip, type TextHookRow } from './sessionhooks.ts';
@@ -60,7 +61,7 @@ export function hookCantRunReason(target: HarnessId | { inAnyTool: boolean; inst
   if (mode !== 'actual' || platform === 'win32') return undefined;
   const noCli = (tool: HarnessId) => `${toolNames[tool]}’s command line isn’t on this computer, so these can’t be run here.`;
   if (typeof target === 'string') return !hasCli(target, home) ? noCli(target) : undefined;
-  if (!target.inAnyTool && !target.installs.length) return 'Not installed, so these can’t be run here.';
+  if (!target.inAnyTool && !target.installs.length) return 'Not installed, so these can’t be collected here.';
   if (!target.installs.length || target.installs.some(item => item.problem || item.hooksUnread?.length)) return undefined;
   const withText = target.installs.filter(item => item.hooks?.some(hook => addsText(item.tool, hook)));
   const fallback = () => {
@@ -73,7 +74,7 @@ export function hookCantRunReason(target: HarnessId | { inAnyTool: boolean; inst
   };
   if (!withText.length) {
     if (target.installs.every(item => item.tool === 'copilot-cli') && target.absentTools?.includes('claude-cli') && target.absentTools.includes('codex-cli') && !target.copilotAddsText) {
-      return 'Not installed in Claude Code or Codex, so these can’t be run here. In Copilot CLI, none of them adds text.';
+      return 'Not installed in Claude Code or Codex, so these can’t be collected here. In Copilot CLI, none of them adds text.';
     }
     return fallback();
   }
@@ -156,9 +157,11 @@ const textPre = (id: string, label: string, text: string): HTMLElement =>
 const rowLink = (label: string, id: string, onclick: (event: MouseEvent) => void, attrs: Record<string, unknown>): HTMLElement =>
   button({ variant: 'link', size: 'micro', label, id, onclick, attrs });
 
-function sourceBlock(blockId: string, path?: string, text?: string, note?: string, prefix?: string, suffix?: string): HTMLElement {
+function sourceBlock(blockId: string, path?: string, text?: string, note?: string, prefix?: string, suffix?: string, revealName?: string): HTMLElement {
+  const show = path ? showInFolder(path) : null;
+  if (show && revealName) show.setAttribute('aria-label', `Show ${revealName} in folder`);
   return h('div.content-block', {},
-    path ? h('p.content-owner', {}, prefix ? `${prefix} ` : null, pathText(shownPath(path), path), suffix ?? null) : null,
+    path ? h('p.content-owner', {}, prefix ? `${prefix} ` : null, pathText(shownPath(path), path), suffix ?? null, show) : null,
     text !== undefined
       ? textPre(blockId, `${fileName(path ?? '')} contents`, text)
       : h('p.hook-source-note', {}, note ?? ''));
@@ -201,10 +204,10 @@ export function hookSourceControls(ref: HookSourceRef, id: string, remember = fa
   const entrySuffix = `${copy ?? ''} · ${ref.event}`;
   const panel = (source?: HookSource): HTMLElement => h('div.hook-source', { id: panelId, onkeydown: onEscape },
     !source ? h('p.hook-source-note', {}, 'Reading…')
-      : source.problem ? sourceBlock(`${base}-err`, source.file, undefined, source.problem)
+      : source.problem ? sourceBlock(`${base}-err`, source.file, undefined, source.problem, undefined, undefined, source.file ? `hook declaration ${fileName(source.file)}` : undefined)
       : [
-        source.script ? sourceBlock(`${base}-script`, source.script.path, source.script.text, source.script.problem, undefined, source.entry !== undefined && source.file ? undefined : entrySuffix) : null,
-        source.entry !== undefined && source.file ? sourceBlock(`${base}-entry`, source.file, source.entry, undefined, 'Declared in', entrySuffix) : null,
+        source.script ? sourceBlock(`${base}-script`, source.script.path, source.script.text, source.script.problem, undefined, source.entry !== undefined && source.file ? undefined : entrySuffix, `hook script ${fileName(source.script.path)}`) : null,
+        source.entry !== undefined && source.file ? sourceBlock(`${base}-entry`, source.file, source.entry, undefined, 'Declared in', entrySuffix, `hook declaration ${fileName(source.file)}`) : null,
       ]);
   const control = (open: boolean): HTMLElement => rowLink(open ? 'Hide source' : 'View source', btnId, toggle,
     { 'data-hook-source': '', 'aria-expanded': String(open), ...(open ? { 'aria-controls': panelId } : {}), onkeydown: onEscape });
@@ -232,9 +235,12 @@ export function hookSourceControls(ref: HookSourceRef, id: string, remember = fa
     const addedLines = view.added !== undefined ? view.added.replace(/\n$/, '').split('\n') : [];
     const longKept = !!entry.fromStore && addedLines.length > 6;
     const addedText = longKept && !entry.openAdded ? addedLines.slice(0, 6).join('\n') : view.added;
+    const version = result.pluginVersion?.trim();
+    const producer = ref.from === 'installed' ? `${toolNames[ref.tool]}${version ? ` · plugin ${version}` : ''}` : undefined;
+    const metaText = view.meta ? (producer ? `${view.meta} · ${producer}` : view.meta) : undefined;
     return h('div.hook-run', { id: runPanelId, role: 'region', 'aria-label': 'Hook run result', onkeydown: onRunEscape },
       h('div.hook-run-head', {},
-        h('span.hook-run-says', {}, view.sentence, view.meta ? [' ', h('span.hook-run-meta', { title: view.metaTitle }, view.meta)] : null),
+        h('span.hook-run-says', {}, view.sentence, metaText ? [' ', h('span.hook-run-meta', { title: view.metaTitle }, metaText)] : null),
         rowLink('Clear', `${base}-close`, closeRun, { 'aria-label': 'Clear this result', title: 'Clear this result' })),
       ...view.notes.map(note => h('p.hook-run-note', {}, note)),
       addedText !== undefined ? textPre(`${base}-added`, 'Text the hook would add', addedText) : null,

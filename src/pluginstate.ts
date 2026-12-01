@@ -145,9 +145,14 @@ export function listedMarket({ source, marketName }: Pick<typeof market.nav, 'so
   return list?.find(entry => entry.source === source) ?? list?.find(entry => !!marketName && entry.name === marketName);
 }
 
-/** The marketplace on screen: the one chosen, or the first listed. The page and the reads both use this. */
+/** Whether `nav` explicitly names a marketplace for an open plugin page (blocks falling back to `list[0]`). */
+export const hasExplicitMarketTarget = (nav: Pick<typeof market.nav, 'source' | 'marketName' | 'plugin'> = market.nav) =>
+  !!nav.plugin && !!(nav.source || nav.marketName);
+
+/** The marketplace on screen: the one chosen, or the first listed (never falling back when an explicit plugin target is missing). */
 export function current(): { entry: MarketplaceView; index: number } | undefined {
-  const list = market.view?.marketplaces ?? [], entry = listedMarket(market.nav) ?? list[0];
+  const list = market.view?.marketplaces ?? [];
+  const entry = listedMarket(market.nav) ?? (hasExplicitMarketTarget() ? undefined : list[0]);
   return entry && { entry, index: list.indexOf(entry) };
 }
 
@@ -379,8 +384,9 @@ export function hasCurrentDetail(key: string): boolean {
 function settleNav(): void {
   const selected = listedMarket(market.nav);
   if ((market.nav.source || market.nav.marketName) && !selected) {
-    market.nav = startNav();
-    const first = market.view?.marketplaces[0] ?? null;
+    const keep = hasExplicitMarketTarget();
+    if (!keep) market.nav = startNav();
+    const first = keep ? null : market.view?.marketplaces[0] ?? null;
     activeFold(first);
     activeSelect(first);
     return;
@@ -406,7 +412,8 @@ function settleNav(): void {
 /** Moves within the page and reads what the new place shows. */
 export function browse(patch: Partial<typeof market.nav>): void {
   if ('source' in patch || 'tab' in patch || 'plugin' in patch) noteMove();
-  const changedSource = 'source' in patch && patch.source !== current()?.entry.source;
+  const changedSource = 'source' in patch
+    && (patch.source !== (current()?.entry.source ?? market.nav.source) || ('marketName' in patch && patch.marketName !== market.nav.marketName));
   const base = changedSource ? startNav() : market.nav;
   const resetTool = 'plugin' in patch && patch.plugin !== market.nav.plugin && !('hookTool' in patch);
   market.nav = { ...base, ...patch, ...(resetTool ? { hookTool: undefined } : {}) };
@@ -889,12 +896,14 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   market.working = undefined;
   const only = click.only, stopTool = only?.tool ?? click.tool;
   const stop = result.stopped ? { stop: { source: click.source, plugin: click.plugin, ...(only ? { only } : {}), ...(stopTool ? { tool: stopTool } : {}), ok: false, text: result.stopped, short: result.stopped } } : {};
-  const hasTurn = only ? !!result.back?.length : !!result.back;
   const changed = result.done.some(step => succeeded(step.report) && step.report.changed);
   const refused = !!result.stopped || result.done.some(step => !succeeded(step.report));
-  const keptTurn = !changed && !result.back?.length && (refused || !!only) && prev && !prev.undo && prev.home === home && prev.turn?.back.length ? prev.turn : undefined;
-  const turn = keptTurn ? { turn: keptTurn }
-    : hasTurn ? { turn: { source: click.source, plugin: click.plugin, before: result.before ?? null, back: result.back!, ...(only ? { only } : {}) } } : {};
+  const hasBack = !!result.back?.length, recorded = !!result.recorded;
+  const hasTurn = only ? hasBack : hasBack || recorded || (!!result.back && changed);
+  const keptTurn = !changed && !hasBack && !recorded && (refused || !!only) && prev && !prev.undo && prev.home === home && prev.turn?.back.length ? prev.turn : undefined;
+  const madeTurn = !keptTurn && hasTurn ? { source: click.source, plugin: click.plugin, before: result.before ?? null, back: result.back!, ...(only ? { only } : {}) } : undefined;
+  if (madeTurn) turnMeta.set(madeTurn, { click, tool: click.tool, libPrep: !only && hasLibPrepOnly(result.done, result.back!), madeDone: result.done });
+  const turn = keptTurn ? { turn: keptTurn } : madeTurn ? { turn: madeTurn } : {};
   const onlyStops = !hasTurn && only ? onlyLines(result.done, only, false) : [];
   const done = !hasTurn && only ? (keptTurn ? prev!.done : []) : result.done;
   setRun({ done, undo: false, home, place: click.place, ...(click.also ? { also: click.also } : {}), ...stop, ...(onlyStops.length ? { stops: onlyStops } : {}), ...turn }, click.place);
@@ -1101,21 +1110,43 @@ export function pluginLabel(source: string, plugin: string, extra: { source: str
 export const pluginLabeler = (extra: { source: string; plugin: string; marketName?: string }[] = []) =>
   (part: { source: string; plugin: string }) => pluginLabel(part.source, part.plugin, extra);
 
+/** Attributes each single-turn reversal to the click and done-list that supplied it (and whether it only staged Library preparation). */
+const turnMeta = new WeakMap<PluginTurnUndo, { click?: PluginClick; tool?: HarnessId; libPrep: boolean; madeDone?: PluginDone[] }>();
+const hasLibPrepOnly = (done: PluginDone[], back: PluginOp[]) =>
+  back.length > 0 && back.every(op => op.action === 'items-back' && (op.items?.length ?? 0) > 0)
+  && done.length > 0 && done.every(step => step.action === 'install-items' && step.report.outcome === 'held' && !step.report.changed);
+
+/** Whether `last`'s Undo reverses Library preparation alone (with `currentOnly`, only when `last` itself performed it). */
+export function isLibraryPrepTurn(last: LastRun | undefined, currentOnly = false): boolean {
+  if (!last || last.undo || !last.turn || last.turn.only) return false;
+  const meta = turnMeta.get(last.turn);
+  if (meta) {
+    if (!meta.libPrep) return false;
+    if (!currentOnly) return true;
+    const ran = ranFor(last);
+    return meta.madeDone === last.done && (!ran.length || ran.at(-1) === meta.click);
+  }
+  return hasLibPrepOnly(last.done, last.turn.back);
+}
+
 /**
- * Undo's label: "Undo the rest" after an Undo that didn't finish; with the click it reverses ("Undo gamma", "Undo gamma in Codex"
- * for a box on the Plugins page; on a tool's own Plugins tab the tool is not repeated) when the sentence beside it names more
- * than that one click (or names a different click's refusal); else "Undo".
+ * Undo's label: "Undo the rest" after an Undo that didn't finish; "Undo Library preparation" when a blocked item placement
+ * only staged Library state; with the click it reverses ("Undo gamma", "Undo gamma in Codex" for a box on the Plugins page;
+ * on a tool's own Plugins tab the tool is not repeated) when the sentence beside it names more than that one click (or names
+ * a different click's refusal); else "Undo".
  */
 export function undoLabel(place: RunPlace = placeNow(), alwaysName = false): string {
   const last = runs.get(place), ran = last ? ranFor(last) : [];
   if (last?.undo) return 'Undo the rest';
   if (!last?.turn) return 'Undo';
+  const meta = turnMeta.get(last.turn);
   const sameOnly = (a?: OnlyRun, b?: OnlyRun) => !!a === !!b && (!a || (a.kind === b!.kind && a.key === b!.key && a.tool === b!.tool));
-  const click = ran.findLast(each => each.source === last.turn!.source && each.plugin === last.turn!.plugin && sameOnly(each.only, last.turn!.only));
-  const tool = last.turn.only?.tool ?? click?.tool;
+  const click = meta?.click ?? ran.findLast(each => each.source === last.turn!.source && each.plugin === last.turn!.plugin && sameOnly(each.only, last.turn!.only));
+  const tool = last.turn.only?.tool ?? meta?.tool ?? click?.tool;
   const inTool = tool && place === 'plugins' ? ` in ${toolNames[tool]}` : '';
   const what = last.turn.only ? last.turn.only.name : pluginLabel(last.turn.source, last.turn.plugin, [...ran, ...(last.done ?? [])]);
-  const more = alwaysName || ran.length > 1 || (ran.length === 1 && click !== ran[0]);
+  const more = alwaysName || ran.length > 1 || (ran.length === 1 && click !== ran[0]) || (!!meta && meta.madeDone !== last.done);
+  if (isLibraryPrepTurn(last)) return more ? `Undo ${what} Library preparation` : 'Undo Library preparation';
   return more ? `Undo ${what}${inTool}` : 'Undo';
 }
 

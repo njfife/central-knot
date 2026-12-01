@@ -1100,7 +1100,7 @@ test('Marketplace tool headers show full OpenCode and Antigravity labels with pe
   try {
     const page = setup(view);
     const table = findNode(page(), el => el.className.split(/\s+/).includes('plugin-table'))!;
-    assert.equal(propsByNode.get(table)?.['--compact-tool-tracks'], '38px 38px 35px 27px 53px 53px', '6 tools set exact 244px per-tool compact tracks');
+    assert.equal(propsByNode.get(table)?.['--compact-tool-tracks'], '38px 38px 35px 27px 56px 57px', '6 tools give OpenCode +3px and Antigravity +4px');
     const heads = findAll(page(), el => el.className.split(/\s+/).includes('ov-tool-head'));
     assert.equal(heads.length, 6);
     const summary = heads.map(head => {
@@ -1108,47 +1108,60 @@ test('Marketplace tool headers show full OpenCode and Antigravity labels with pe
       return {
         title: head.attrs.title,
         label: head.attrs['aria-label'],
+        desc: head.attrs['aria-description'],
         dataToolName: head.attrs['data-tool-name'],
+        divider: head.className.split(/\s+/).includes('plugin-col-items-start'),
         tabindex: head.attrs.tabindex,
         spans: spans.map(s => ({ text: textOf(s), ariaHidden: s.attrs['aria-hidden'] })),
       };
     });
     assert.deepEqual(summary, [
-      { title: 'Claude Code', label: 'Claude Code', dataToolName: 'Claude Code', tabindex: '0', spans: [{ text: 'Claude', ariaHidden: 'true' }] },
-      { title: 'Copilot CLI', label: 'Copilot CLI', dataToolName: 'Copilot CLI', tabindex: '0', spans: [{ text: 'Copilot', ariaHidden: 'true' }] },
-      { title: 'Codex', label: 'Codex', dataToolName: 'Codex', tabindex: '0', spans: [{ text: 'Codex', ariaHidden: 'true' }] },
-      { title: 'Pi', label: 'Pi', dataToolName: 'Pi', tabindex: '0', spans: [{ text: 'Pi', ariaHidden: 'true' }] },
-      { title: 'OpenCode', label: 'OpenCode', dataToolName: 'OpenCode', tabindex: '0', spans: [{ text: 'OpenCode', ariaHidden: 'true' }] },
-      { title: 'Antigravity', label: 'Antigravity', dataToolName: 'Antigravity', tabindex: '0', spans: [{ text: 'Antigravity', ariaHidden: 'true' }] },
+      { title: 'Claude Code · Installs plugin', label: 'Claude Code', desc: 'Installs plugin', dataToolName: 'Claude Code · Installs plugin', divider: false, tabindex: '0', spans: [{ text: 'Claude', ariaHidden: 'true' }] },
+      { title: 'Copilot CLI · Installs plugin', label: 'Copilot CLI', desc: 'Installs plugin', dataToolName: 'Copilot CLI · Installs plugin', divider: false, tabindex: '0', spans: [{ text: 'Copilot', ariaHidden: 'true' }] },
+      { title: 'Codex · Installs plugin', label: 'Codex', desc: 'Installs plugin', dataToolName: 'Codex · Installs plugin', divider: false, tabindex: '0', spans: [{ text: 'Codex', ariaHidden: 'true' }] },
+      { title: 'Pi · Places items', label: 'Pi', desc: 'Places items', dataToolName: 'Pi · Places items', divider: true, tabindex: '0', spans: [{ text: 'Pi', ariaHidden: 'true' }] },
+      { title: 'OpenCode · Places items', label: 'OpenCode', desc: 'Places items', dataToolName: 'OpenCode · Places items', divider: false, tabindex: '0', spans: [{ text: 'OpenCode', ariaHidden: 'true' }] },
+      { title: 'Antigravity · Places items', label: 'Antigravity', desc: 'Places items', dataToolName: 'Antigravity · Places items', divider: false, tabindex: '0', spans: [{ text: 'Antigravity', ariaHidden: 'true' }] },
     ]);
+    // Only native tools -> no divider class on any header.
+    const nativeOnly = setup(makeView([entry], ['claude-cli', 'codex-cli']));
+    assert.equal(findAll(nativeOnly(), el => el.className.split(/\s+/).includes('plugin-col-items-start')).length, 0, 'no divider when only native tools exist');
 
     // Select mode preserves the exact same --compact-tool-tracks on .plugin-table.
-    findById(page(), 'plugins-select')!.click();
-    const selTable = findNode(page(), el => el.className.split(/\s+/).includes('plugin-table'))!;
-    assert.equal(propsByNode.get(selTable)?.['--compact-tool-tracks'], '38px 38px 35px 27px 53px 53px');
+    const page2 = setup(view);
+    findById(page2(), 'plugins-select')!.click();
+    const selTable = findNode(page2(), el => el.className.split(/\s+/).includes('plugin-table'))!;
+    assert.equal(propsByNode.get(selTable)?.['--compact-tool-tracks'], '38px 38px 35px 27px 56px 57px');
 
     // 5 tools with Antigravity present & non-prefix subset map tracks in rendered order.
     const fiveAgy = setup(makeView([entry], ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli', 'antigravity-cli']));
-    assert.equal(propsByNode.get(findNode(fiveAgy(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 38px 35px 53px 53px');
+    assert.equal(propsByNode.get(findNode(fiveAgy(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 38px 35px 56px 57px');
     const subset = setup(makeView([entry], ['claude-cli', 'pi-cli', 'antigravity-cli']));
-    assert.equal(propsByNode.get(findNode(subset(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 27px 53px');
+    assert.equal(propsByNode.get(findNode(subset(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 27px 57px');
 
     // Read-only (non-switch) Tool columns card prepends the shared action help before Columns: …
     const roPage = setup({ ...view, canWrite: false });
     assert.equal(textOf(findById(roPage(), 'plugin-columns-info-card')), `${help} Columns: Claude Code, Copilot CLI, Codex, Pi, OpenCode, Antigravity.`);
 
-    // Compact CSS uses --compact-tool-tracks on .plugin-table .ov-row and drops Open/Anti wide/compact label swap.
+    // Parts fold disclosure uses chevron-down (180deg when open) so it differs from the far-right > navigation glyph.
+    const partsBtn = findById(roPage(), 'pparts-0-kit')!;
+    const partsSvg = findNode(partsBtn, el => el.className.includes('plugin-parts-chevron')) as (FakeNode & { innerHTML?: string }) | undefined;
+    assert.ok(partsSvg && String(partsSvg.innerHTML ?? '').includes('m6 9 6 6 6-6'), 'parts disclosure pill draws down chevron');
+
+    // Compact CSS uses --compact-tool-tracks, reclaims compact chevron width, rotates parts chevron 180deg, and adds inset column divider.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     const compactBlock = css.match(/@container\s+style\(--icons-only:\s*1\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
     assert.match(compactBlock, /grid-template-columns:[^;]*var\(--compact-tool-tracks/, 'compact mode uses per-tool track widths');
     assert.doesNotMatch(compactBlock, /\.plugin-tool-compact/, 'compact mode drops abbreviated label swap');
+    assert.match(css, /\.plugin-row-parts\[aria-expanded="true"\]\s*>\s*\.plugin-parts-chevron\s*\{\s*transform:\s*rotate\(180deg\);/, 'parts chevron flips 180deg');
+    assert.match(css, /\.plugin-table\s+\.plugin-col-items-start::before/, 'subtle inset divider on first item-placement column');
   } finally {
     (document as unknown as { createElement: (tag: string) => unknown }).createElement = origCreate;
     setRenderer(() => {});
   }
 });
 
-test('Marketplace list renders mutually exclusive desktop and narrow in-scroll Suggested slots with distinct IDs, omits both on plugin detail, and uses honest Off item-tool cell tooltips & master switch', () => {
+test('Populated Suggested marketplaces fold inside open + Add marketplace (with Escape from panel/offer returning focus to + Add marketplace), empty page keeps offers visible, and short-height CSS lets table head scroll', () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
@@ -1165,28 +1178,46 @@ test('Marketplace list renders mutually exclusive desktop and narrow in-scroll S
   };
   try {
     const page = setup(view);
-    const nav = findById(page(), 'market-list')!;
-    const scroll = findById(page(), 'plugins-scroll')!;
-    const sidebarSlot = findNode(nav, el => el.className.split(/\s+/).includes('market-suggested-sidebar'));
-    const narrowSlot = findNode(scroll, el => el.className.split(/\s+/).includes('market-suggested-narrow'));
-    assert.ok(sidebarSlot, 'desktop sidebar suggestion slot lives in #market-list');
-    assert.ok(narrowSlot, 'narrow suggestion slot lives inside #plugins-scroll');
-    assert.ok(findById(sidebarSlot!, 'suggested-add-anthropics-claude-plugins-official'), 'desktop Add ID preserved');
-    assert.ok(findById(sidebarSlot!, 'suggested-no-anthropics-claude-plugins-official'), 'desktop dismiss ID preserved');
-    assert.ok(findById(narrowSlot!, 'suggested-narrow-add-anthropics-claude-plugins-official'), 'narrow Add has distinct ID');
-    assert.ok(findById(narrowSlot!, 'suggested-narrow-no-anthropics-claude-plugins-official'), 'narrow dismiss has distinct ID');
-    // Narrow slot sits ahead of .market-page inside #plugins-scroll.
-    const narrowIdx = scroll.children.indexOf(narrowSlot!);
-    const marketPageIdx = scroll.children.indexOf(findNode(scroll, el => el.className.split(/\s+/).includes('market-page'))!);
-    assert.ok(narrowIdx >= 0 && narrowIdx < marketPageIdx, 'narrow suggestions sit above .market-page inside #plugins-scroll');
+    // Closed + Add marketplace: NO populated Suggested slot renders anywhere.
+    assert.equal(findAll(page(), el => el.className.split(/\s+/).includes('market-suggested')).length, 0, 'populated Suggested hidden when + Add marketplace is closed');
+    assert.equal(findAll(page(), el => el.className.split(/\s+/).includes('market-suggested-narrow')).length, 0, 'obsolete narrow slot removed');
 
-    // On plugin detail, NEITHER suggestion slot renders.
+    // Open + Add marketplace: single populated Suggested slot renders inside .market-add-open with standard IDs.
+    findById(page(), 'open-add-marketplace')!.click();
+    const addPanel = findNode(page(), el => el.className.split(/\s+/).includes('market-add-open'))!;
+    assert.ok(addPanel, 'add panel opens');
+    const slot = findNode(addPanel, el => el.className.split(/\s+/).includes('market-suggested-add'))!;
+    assert.ok(slot, 'single populated Suggested slot renders inside open add panel');
+    assert.equal(findAll(page(), el => el.className.split(/\s+/).includes('market-suggested')).length, 1, 'exactly one populated Suggested slot');
+    const addOffer = findById(slot, 'suggested-add-anthropics-claude-plugins-official');
+    const noOffer = findById(slot, 'suggested-no-anthropics-claude-plugins-official');
+    assert.ok(addOffer && noOffer, 'offer keeps Add and decline IDs inside open add panel');
+    assert.ok(findById(addPanel, 'close-add-marketplace'), 'Close button present in add panel');
+
+    // Pressing Escape on the panel (e.g. from an offer button) closes the panel and restores focus to #open-add-marketplace.
+    let prevented = false;
+    (addPanel as unknown as { onkeydown?: (ev: Record<string, unknown>) => void }).onkeydown?.({
+      key: 'Escape', defaultPrevented: false, target: noOffer,
+      preventDefault() { prevented = true; }, stopPropagation() {},
+    });
+    assert.equal(prevented, true, 'Escape handled on add panel');
+    assert.equal(market.addOpen, false, 'Escape closes add panel');
+    assert.equal(findById(page(), 'open-add-marketplace')!.focused > 0, true, 'Escape returns focus to + Add marketplace');
+
+    // Empty page keeps suggestions visible directly without clicking + Add marketplace.
+    const emptyPage = setup(makeView([], tools, view.suggested));
+    assert.ok(findNode(emptyPage(), el => el.className.split(/\s+/).includes('market-suggested-first')), 'empty page keeps offers visible');
+
+    // On plugin detail, NEITHER suggestion slot renders even if addOpen was toggled.
+    const detailPage = setup(view);
+    market.addOpen = true;
     browse({ plugin: 'audit-kit' });
-    assert.equal(findAll(page(), el => el.className.split(/\s+/).includes('market-suggested')).length, 0, 'neither suggestion slot renders on plugin detail');
+    assert.equal(findAll(detailPage(), el => el.className.split(/\s+/).includes('market-suggested')).length, 0, 'no suggestion slot on plugin detail');
     browse({ plugin: undefined });
+    market.addOpen = false;
 
     // Row master switch on zero-placement Pi clash stays Off/unstriped.
-    const rowSwitch = findById(page(), 'pswitch-0-audit-kit')!;
+    const rowSwitch = findById(detailPage(), 'pswitch-0-audit-kit')!;
     assert.equal(rowSwitch.attrs['aria-checked'], 'false');
     assert.equal(rowSwitch.className.includes('switch-partial'), false);
 
@@ -1196,13 +1227,308 @@ test('Marketplace list renders mutually exclusive desktop and narrow in-scroll S
     const piCell = findById(offPage(), 'pcell-0-audit-kit-pi-cli')!;
     assert.match(piCell.attrs.title ?? '', /Click to put audit-kit’s items in Pi alone\. Undo takes them out again\./);
 
-    // CSS has mutually exclusive display: none rules at < 880px content breakpoint.
+    // CSS drops obsolete slot-specific narrow/sidebar rules, keeps Close visible <880px, and unsticks .ov-head at max-height: 600px.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-    assert.match(css, /\.market-suggested-narrow\s*\{\s*display:\s*none;/, 'narrow suggestion slot hidden above 880px');
+    assert.doesNotMatch(css, /\.market-suggested-narrow/, 'obsolete .market-suggested-narrow CSS deleted');
+    assert.doesNotMatch(css, /\.market-suggested-sidebar/, 'obsolete .market-suggested-sidebar CSS deleted');
     const narrowMedia = css.slice(css.indexOf('@container content (width < 880px)'));
-    assert.match(narrowMedia, /\.market-list\s*>\s*\.market-suggested-sidebar\s*\{\s*display:\s*none;/, 'desktop suggestion slot hidden below 880px');
-    assert.doesNotMatch(narrowMedia, /\.market-list:has\(>\s*\.market-suggested\)/, 'old suggestion wrap rule removed from stacked nav');
+    assert.doesNotMatch(narrowMedia.slice(0, 1500), /\.market-add-head\s*\{\s*display:\s*none;/, 'Close button no longer hidden below 880px');
+    assert.match(css, /@media\s*\(max-height:\s*600px\)\s*\{[\s\S]*?\.plugins-page\s+\.plugin-table\s+\.ov-head\s*\{\s*position:\s*static;/, 'short-height media query lets marketplace table head scroll');
   } finally {
     setRenderer(() => {});
+  }
+});
+
+test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prior Undo attributes to its own tool even on same plugin, and Library-prep clash labels Undo honestly while takeover/partial keep ordinary Undo', async () => {
+  const { pluginsResult } = await import('../src/pluginspage.ts');
+  const { canUndo, closeRun, turnPlugin, undoLabel } = await import('../src/pluginstate.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }],
+    states: { 'audit-kit': {} },
+  };
+  const view = makeView([entry], tools);
+  let nextTurn!: () => Promise<Record<string, unknown>>;
+  api.turnPlugin = async () => nextTurn();
+  api.plugins = async () => view;
+  api.refresh = async () => state.home;
+  try {
+    setup(view);
+    browse({ plugin: 'audit-kit' });
+
+    // 1. Genuine no-op from clean result (held with back: [], no recorded) offers NO Undo.
+    nextTurn = async () => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi.', runs: [] } }],
+      before: null, back: [],
+    });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 30 && !market.lastRun; i++) await flush();
+    await flush();
+    assert.equal(canUndo(), false, 'genuine no-op offers no Undo');
+    assert.equal(findById(pluginsResult()[0] as unknown as FakeNode, 'plugins-undo'), undefined, 'no #plugins-undo button on genuine no-op');
+
+    // 2. Reversible Claude Code click followed by genuine no-op on SAME plugin in Pi attributes surviving Undo to Claude Code, NOT Pi!
+    closeRun();
+    let call = 0;
+    nextTurn = async () => (++call === 1
+      ? {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }],
+        before: null,
+        back: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'claude-cli', action: 'remove' }],
+      }
+      : {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi.', runs: [] } }],
+        before: { on: true, except: ['pi-cli'] },
+        back: [],
+      });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'claude-cli');
+    for (let i = 0; i < 30 && !canUndo(); i++) await flush();
+    await flush();
+    assert.equal(undoLabel(), 'Undo', 'first single click has plain Undo');
+    // Now click Pi (same plugin, different tool) -> genuine no-op!
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 40 && call < 2; i++) await flush();
+    await flush(); await flush();
+    assert.equal(canUndo(), true, 'earlier Claude Code Undo survives Pi no-op');
+    assert.equal(undoLabel(), 'Undo audit-kit in Claude Code', 'surviving Undo attributes to Claude Code, not the newer Pi no-op on same plugin');
+
+    // 3. Record-only change (back: [], recorded: true) after reversible click does NOT falsely keep earlier Undo.
+    closeRun();
+    call = 0;
+    nextTurn = async () => (++call === 1
+      ? {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }],
+        before: null,
+        back: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'claude-cli', action: 'remove' }],
+      }
+      : {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi.', runs: [] } }],
+        before: null,
+        back: [],
+        recorded: true,
+      });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'claude-cli');
+    for (let i = 0; i < 30 && !canUndo(); i++) await flush();
+    await flush();
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 40 && call < 2; i++) await flush();
+    await flush(); await flush();
+    assert.equal(canUndo(), false, 'record-only turn with empty back does not falsely carry over earlier Undo');
+
+    // 4a. Blocked Pi clash with genuine reversible Library preparation (non-empty items-back.items, held Pi, zero tool writes).
+    closeRun();
+    nextTurn = async () => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi. audit-check: Pi has a skill of its own by that name.', runs: [] } }],
+      before: null,
+      back: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'items-back', items: [{ kind: 'skill', key: 'audit-check', on: false, except: ['pi-cli'], unplaced: true }], tools: ['pi-cli'] }],
+      recorded: true,
+    });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 40 && !canUndo(); i++) await flush();
+    await flush();
+    assert.equal(undoLabel(), 'Undo Library preparation', 'Library-prep blocked Pi clash uses honest Undo label');
+    const prepNodes = pluginsResult();
+    const prepText = textOf(prepNodes[0] as unknown as FakeNode);
+    assert.match(prepText, /Prepared in the Library\./, 'result sentence states Library preparation honestly');
+    assert.equal(textOf(findById(prepNodes[0] as unknown as FakeNode, 'plugins-undo')), 'Undo Library preparation');
+    // Repeating a blocked Pi no-op click after Library preparation does NOT falsely repeat "Prepared in the Library.", while Undo keeps reversing Click 1's Library preparation.
+    const firstDone = market.lastRun!.done;
+    nextTurn = async () => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi.', runs: [] } }],
+      before: { on: true, except: ['claude-cli'] }, back: [],
+    });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 40 && market.lastRun?.done === firstDone; i++) await flush();
+    await flush();
+    const undoTip = (node: FakeNode) => {
+      const btn = findById(node, 'plugins-undo') as (FakeNode & { title?: string }) | undefined;
+      return btn?.title ?? btn?.attrs.title ?? '';
+    };
+    const afterRepeatPi = pluginsResult()[0] as unknown as FakeNode;
+    assert.doesNotMatch(textOf(afterRepeatPi), /Prepared in the Library\./, 'repeated blocked Pi no-op does not falsely repeat Prepared in the Library.');
+    assert.equal(undoLabel(), 'Undo audit-kit Library preparation', 'surviving Undo still labels Click 1 Library preparation');
+    assert.match(undoTip(afterRepeatPi), /tool files stay untouched/, 'surviving Library-prep Undo keeps Library-prep tooltip');
+    // A subsequent refused no-op in another tool also keeps the Library-prep Undo label without claiming Library preparation.
+    nextTurn = async () => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', changed: false, message: 'Failed in Claude.', runs: [] } }],
+      before: null, back: [],
+    });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'claude-cli');
+    for (let i = 0; i < 40 && market.lastRun?.done[0]?.tool !== 'claude-cli'; i++) await flush();
+    await flush();
+    const afterOtherRefusal = textOf(pluginsResult()[0] as unknown as FakeNode);
+    assert.doesNotMatch(afterOtherRefusal, /Prepared in the Library\./, 'subsequent refusal in another tool does not claim Library preparation');
+    assert.equal(undoLabel(), 'Undo audit-kit Library preparation', 'surviving Undo still names audit-kit Library preparation');
+
+    // 4b. OpenCode item placement (items-back, changed: true) followed by a blocked no-op Pi click on the SAME plugin keeps OpenCode attribution and NEVER claims Library preparation!
+    closeRun();
+    const ocView = makeView([entry], ['opencode-cli', 'pi-cli']);
+    setup(ocView);
+    browse({ plugin: 'audit-kit' });
+    api.plugins = async () => ocView;
+    call = 0;
+    nextTurn = async () => (++call === 1
+      ? {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'opencode-cli', action: 'install-items', report: { tool: 'opencode-cli', outcome: 'installed', changed: true, message: 'Its item is on in OpenCode.', runs: [] } }],
+        before: null,
+        back: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'opencode-cli', action: 'items-back', items: [{ kind: 'skill', key: 'audit-check', on: false, except: ['opencode-cli'], unplaced: true }], tools: ['opencode-cli'] }],
+        recorded: true,
+      }
+      : {
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi.', runs: [] } }],
+        before: { on: true, except: ['pi-cli'] },
+        back: [],
+      });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'opencode-cli');
+    for (let i = 0; i < 40 && !canUndo(); i++) await flush();
+    await flush();
+    assert.equal(undoLabel(), 'Undo', 'OpenCode item placement has ordinary Undo');
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 40 && call < 2; i++) await flush();
+    await flush(); await flush();
+    const afterOcThenPi = pluginsResult()[0] as unknown as FakeNode;
+    assert.doesNotMatch(textOf(afterOcThenPi), /Prepared in the Library\./, 'OpenCode placement followed by blocked Pi no-op never says Prepared in the Library.');
+    assert.equal(undoLabel(), 'Undo audit-kit in OpenCode', 'surviving Undo stays attributed to OpenCode, not Library preparation');
+    assert.ok(undoTip(afterOcThenPi).length > 0, 'surviving OpenCode Undo has non-empty tooltip');
+    assert.doesNotMatch(undoTip(afterOcThenPi), /tool files stay untouched/, 'surviving OpenCode Undo tooltip never promises tool files stay untouched');
+    api.plugins = async () => view;
+    setup(view);
+    browse({ plugin: 'audit-kit' });
+
+    // 5. Partial placement (changed: true) keeps ordinary Undo, not Undo Library preparation.
+    closeRun();
+    nextTurn = async () => ({
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', changed: true, message: '1 of its 2 items is on in Pi.', runs: [] } }],
+      before: null,
+      back: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'items-back', items: [{ kind: 'skill', key: 'other', on: false, except: ['pi-cli'], unplaced: true }], tools: ['pi-cli'] }],
+      recorded: true,
+    });
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 40 && !canUndo(); i++) await flush();
+    await flush();
+    assert.equal(undoLabel(), 'Undo', 'partial placement with tool writes keeps ordinary Undo');
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin; delete api.plugins; delete api.refresh;
+  }
+});
+
+test('Missing explicit target marketplace never falls back to list[0] across pending, failed, ready-absent and A-returned states, triggers zero pluginDetail reads for B, and preserves fullPlace', async () => {
+  const { current } = await import('../src/pluginstate.ts');
+  const { fullPlace } = await import('../src/places.ts');
+  const { failPageData } = await import('../src/pagedata.ts');
+  const tools: HarnessId[] = ['claude-cli'];
+  const entryA: MarketplaceView = {
+    source: '/markets/a', origins: ['central-knot'], name: 'team-tools', kind: 'folder', sourceLabel: 'Folder: a',
+    plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'From A.', folder: 'plugins/audit-kit' }],
+    states: { 'audit-kit': {} },
+  };
+  const entryB: MarketplaceView = {
+    source: '/markets/b', origins: ['central-knot'], name: 'team-tools', kind: 'folder', sourceLabel: 'Folder: b',
+    plugins: [{ name: 'audit-kit', version: '2.0.0', description: 'From B.', folder: 'plugins/audit-kit' }],
+    states: { 'audit-kit': {} },
+  };
+  const viewOnlyB = makeView([entryB], tools);
+  const viewWithA = makeView([entryB, entryA], tools);
+  const detailCalls: [string, string][] = [];
+  api.pluginDetail = async (source: unknown, plugin: unknown) => {
+    detailCalls.push([String(source), String(plugin)]);
+    return emptyDetail();
+  };
+  let finishPlugins!: (v: PluginsView | null) => void;
+  api.plugins = () => new Promise(resolve => { finishPlugins = resolve; });
+  try {
+    // 0. Uncached catalog (`market.view === undefined`) with an explicit target: pending keeps Reading marketplaces…, failed initial read shows named recovery + Back to marketplaces.
+    const { resetPageData } = await import('../src/pagedata.ts');
+    setup(viewOnlyB);
+    resetPageData(market.read);
+    assert.equal(market.view, undefined);
+    browse({ source: '/markets/a', marketName: undefined, plugin: 'audit-kit', tab: 'plugins' });
+    assert.match(textOf(pluginsPage() as unknown as FakeNode), /Reading marketplaces…/, 'uncached pending read keeps Reading marketplaces…');
+    failPageData(market.read);
+    const uncachedFailed = pluginsPage() as unknown as FakeNode;
+    assert.match(textOf(uncachedFailed), /Marketplace couldn’t be found in the listings on hand/, 'uncached failed read shows named explicit-target recovery');
+    assert.match(textOf(uncachedFailed), /\/markets\/a/, 'uncached failed read names explicit target');
+    assert.ok(findById(uncachedFailed, 'market-missing-back'), 'uncached failed read offers Back to marketplaces');
+    assert.equal(detailCalls.length, 0, 'zero pluginDetail calls on uncached failed read');
+
+    // 1. Stale catalog with only B while targeting explicit source A: pending read shows Reading marketplaces…, zero pluginDetail(B) calls.
+    const page = setup(viewOnlyB);
+    browse({ source: '/markets/a', marketName: undefined, plugin: 'audit-kit', tab: 'plugins' });
+    assert.equal(current(), undefined, 'current() blocks fallback to B when explicit target A is missing');
+    assert.deepEqual(fullPlace(), { page: 'plugins', source: '/markets/a', marketName: undefined, marketTab: 'plugins', plugin: 'audit-kit' }, 'fullPlace preserves explicit source-only target');
+    assert.equal(detailCalls.length, 0, 'zero pluginDetail calls for B on initial browse to missing A');
+
+    const pendingRead = loadPlugins();
+    assert.equal(market.read.state, 'reading');
+    const pendingText = textOf(page());
+    assert.match(pendingText, /Reading marketplaces…/, 'pending read keeps existing reading state');
+    assert.doesNotMatch(pendingText, /From B\.|Marketplace no longer listed/);
+    assert.equal(detailCalls.length, 0, 'zero pluginDetail calls for B during pending read');
+
+    // 2. Ready read with A still absent: shows named "Marketplace no longer listed" with "Back to marketplaces", preserves target, zero reads for B.
+    finishPlugins(viewOnlyB);
+    await pendingRead;
+    assert.equal(market.nav.source, '/markets/a', 'settleNav preserves explicit missing target source A');
+    assert.equal(market.nav.plugin, 'audit-kit', 'settleNav preserves explicit missing target plugin');
+    const missingText = textOf(page());
+    assert.match(missingText, /Marketplace no longer listed/, 'ready-absent renders named missing marketplace state');
+    assert.match(missingText, /\/markets\/a/, 'names missing marketplace target');
+    assert.doesNotMatch(missingText, /From B\./, 'never renders B detail');
+    const backBtn = findById(page(), 'market-missing-back');
+    assert.ok(backBtn && textOf(backBtn).includes('Back to marketplaces'), 'renders Back to marketplaces action');
+    assert.equal(detailCalls.length, 0, 'zero pluginDetail calls for B when ready with A absent');
+
+    // 3. Failed read while A is absent: says couldn't be found in the listings on hand, still zero reads for B.
+    failPageData(market.read);
+    const failedText = textOf(pluginsPage() as unknown as FakeNode);
+    assert.match(failedText, /couldn’t be found in the listings on hand/i, 'failed read explains listings on hand');
+    assert.doesNotMatch(failedText, /From B\./);
+    assert.equal(detailCalls.length, 0, 'zero pluginDetail calls for B on failed read');
+
+    // 4. A returns on subsequent ready read -> resolves A (not B!) and reads A's detail.
+    const returnRead = loadPlugins();
+    finishPlugins(viewWithA);
+    await returnRead;
+    assert.equal(current()?.entry.source, '/markets/a', 'A returning resolves A with exact-source precedence over B');
+    assert.match(textOf(page()), /From A\./, 'renders A plugin detail once A returns');
+    assert.equal(detailCalls.some(([src]) => src === '/markets/b'), false, 'never issued pluginDetail for B');
+    assert.equal(detailCalls.some(([src, name]) => src === '/markets/a' && name === 'audit-kit'), true, 'issued pluginDetail for A once returned');
+
+    // 5. Back/Forward history (`places.ts` available()) preserves an explicit missing target A instead of rewriting to B.
+    const { listenForTravel, recordDraw } = await import('../src/places.ts');
+    const { showPage } = await import('../src/app.ts');
+    let onNav: ((cmd: string) => void) | undefined;
+    api.onNavigate = (fn: unknown) => { onNav = fn as (cmd: string) => void; };
+    listenForTravel();
+    browse({ source: '/markets/a', marketName: undefined, plugin: 'audit-kit', tab: 'plugins' });
+    putPageData(market.read, viewOnlyB);
+    recordDraw(new Map());
+    await flush();
+    showPage('history');
+    recordDraw(new Map());
+    await flush();
+    assert.equal(state.page, 'history');
+    onNav?.('browser-backward');
+    await flush();
+    assert.deepEqual([state.page, market.nav.source, market.nav.plugin], ['plugins', '/markets/a', 'audit-kit'], 'Back restores missing target A without falling back to B');
+    assert.equal(current(), undefined);
+
+    // 6. Clicking Back to marketplaces clears source, marketName, plugin, AND stale find/category filters so B's plugins show cleanly.
+    browse({ source: '/markets/a', marketName: 'old-alias', plugin: 'audit-kit', tab: 'plugins', find: 'no-match-filter', category: 'security' });
+    putPageData(market.read, viewOnlyB);
+    const backBtn2 = findById(pluginsPage() as unknown as FakeNode, 'market-missing-back')!;
+    backBtn2.click();
+    assert.deepEqual(
+      [market.nav.source, market.nav.marketName, market.nav.plugin, market.nav.find, market.nav.category],
+      [undefined, undefined, undefined, '', undefined],
+      'Back to marketplaces clears source, alias, plugin, find, and category filters',
+    );
+    assert.equal(current()?.entry.source, '/markets/b', 'ordinary list default returns to list[0]');
+    assert.match(textOf(pluginsPage() as unknown as FakeNode), /From B\./, 'clearing stale filters lets marketplace B’s plugins render');
+  } finally {
+    setRenderer(() => {});
+    delete api.pluginDetail; delete api.plugins; delete api.onNavigate;
   }
 });
