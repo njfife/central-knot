@@ -3532,10 +3532,12 @@ async function practiceFlow() {
     (await a.text('.empty-body'))?.includes(`from the status bar or from the ${trayIcon},`), await a.text('.empty-body'));
   await newProfile(a, 'Incident');
   same('an empty profile offers no switch: it would turn everything off', [await a.exists('#profile-switch'), await a.exists('#profile-from-now')], [false, true]);
-  same('the profile lists the four skills, and under Find says in one short line (no leading info icon) what the Library lists beside them, with a sentence in its (?) card',
-    [(await a.all('.pf-row[data-item]', 'e.dataset.item')).sort(), await a.text('#profile-left-out .band-text'), await a.run(`!!document.querySelector('#profile-left-out > svg')`)],
-    [['skill:notes', 'skill:release-notes', 'skill:review', 'skill:standup'], '2 MCP servers and 2 agents in your tools aren’t in Central Knot', false]);
-  if (await a.exists('#profile-left-out-info')) await checkCard(a, 'profile-left-out-info', 'They are under Found in the Library, with Add on each that can be taken in.', 'left-out (?) card holds a full sentence');
+  same('the profile lists the four skills, and beside Find says in one compact note (outside label.find, no leading info icon) how many items sit under Found',
+    [(await a.all('.pf-row[data-item]', 'e.dataset.item')).sort(), await a.text('#profile-left-out .pf-left-out-text'),
+      await a.run(`!!document.querySelector('.pf-find-bar #profile-left-out') && !document.querySelector('.pf-find-bar label.find #profile-left-out')`),
+      await a.run(`!!document.querySelector('#profile-left-out > svg')`)],
+    [['skill:notes', 'skill:release-notes', 'skill:review', 'skill:standup'], '4 items under Found', true, false]);
+  if (await a.exists('#profile-left-out-info')) await checkCard(a, 'profile-left-out-info', '2 MCP servers and 2 agents in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.', 'left-out (?) card leads with exact per-kind breakdown and Add guidance');
   else check('left-out (?) mark exists', false);
   await a.click('#pf-skill\\:notes');
   same('ticking only edits the profile', allFolders(), allOn);
@@ -3545,19 +3547,19 @@ async function practiceFlow() {
   const stateShown = key => a.text(`.pf-row[data-item="skill:${key}"] .pf-state`);
   const wordCount = text => (text ?? '').trim().split(/\s+/).filter(token => /[\p{L}\p{N}]/u.test(token)).length;
   const previewLine = await a.text('.profile-header p');
-  same('before the click the page shows a short header line with no redundant (?) or title, blank unchanged rows, Turns off, description after the name and on hover, and save (?) beside In profile',
+  same('before the click the page shows a short header line with no redundant (?) or title, blank unchanged rows, Turns off, description after the name and on hover, Delete… ellipsis, and no retired #profile-save-info',
     [await stateShown('notes'), await stateShown('standup'), previewLine, wordCount(previewLine) <= 10,
       await a.exists('#profile-preview-info'), await a.run(`document.querySelector('#profile-preview')?.getAttribute('title')`),
       await a.exists('.pf-save-note'), await a.text('.pf-row[data-item="skill:notes"] .pf-desc'),
-      await a.run(`!!document.querySelector('.pf-head .pf-name #profile-save-info')`),
+      await a.exists('#profile-save-info'), await a.text('#profile-delete'),
       await a.run(`document.querySelector('.pf-row[data-item="skill:notes"] .pf-name-text')?.title`),
       await a.run(`document.querySelector('.pf-row[data-item="skill:notes"] .pf-tick')?.title?.includes('notes is on now.')`)],
-    ['', 'Turns off', 'Switching turns 3 off', true, false, null, false, 'Turn rough notes into a short, useful handoff.', true, 'Turn rough notes into a short, useful handoff.', true]);
+    ['', 'Turns off', 'Switching turns 3 off', true, false, null, false, 'Turn rough notes into a short, useful handoff.', false, 'Delete…', 'Turn rough notes into a short, useful handoff.', true]);
   await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'handoff'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
   same('Find finds a row by the words of its description', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:notes']);
   await a.click('#profile-find-clear'); await a.settle();
-  if (await a.exists('#profile-save-info')) await checkCard(a, 'profile-save-info', 'Ticks save to the profile at once. Nothing in your tools changes until Switch.', 'In profile (?) card holds the save note');
-  else check('In profile (?) mark exists', false);
+  if (await a.exists('#profile-tools-info')) await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to this profile at once; nothing in your tools changes until Switch. Switching keeps your items out of each unticked tool.', 'Tools for this profile (?) card holds the consolidated save note');
+  else check('Tools for this profile (?) mark exists', false);
   await a.click('#profile-switch');
   same('the switch takes what Incident leaves out out of every tool, and leaves notes', [folders('standup'), folders('release-notes'), folders('review'), folders('notes')], [gone, gone, gone, allOn.notes]);
   const inUseLine = await a.text('.profile-header p');
@@ -3586,14 +3588,13 @@ async function practiceFlow() {
     ['Switching turns 2 on, 1 off', false, true, true, '', 'Turns on', 'Turns off', 'Changes 3', 'All 4']);
   if (await a.exists('#profile-changes')) {
     await a.click('#profile-changes');
-    same('pressing Changes shows only the changing rows under Turns on then Turns off without repeating headings or Switching head over blank cells, with kind titles',
+    same('pressing Changes shows only the changing rows under Turns on then Turns off without repeating headings, Switching head, or retired #profile-save-info, with kind titles',
       [await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`),
         await a.run(`document.querySelector('#profile-all-items')?.getAttribute('aria-pressed')`),
         await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item]', 'e.dataset.item'),
-        await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.exists('.pf-head'), await a.exists('.profile-subtitle .pf-view-group #profile-save-info'),
-        await a.exists('.pf-view-switch #profile-save-info'),
+        await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.exists('.pf-head'), await a.exists('#profile-save-info'),
         await a.all('.pf-row[data-item] .kind-mark', 'e.title')],
-      ['true', 'false', ['Turns on', 'Turns off'], ['skill:standup', 'skill:review', 'skill:notes'], ['', '', ''], false, true, false, ['skill', 'skill', 'skill']]);
+      ['true', 'false', ['Turns on', 'Turns off'], ['skill:standup', 'skill:review', 'skill:notes'], ['', '', ''], false, false, ['skill', 'skill', 'skill']]);
     await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'stand'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
     same('Find works inside Changes', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:standup']);
     await a.click('#profile-find-clear'); await a.settle();
@@ -3630,6 +3631,48 @@ async function practiceFlow() {
     await a.settle();
     return pfFile();
   };
+  // Minimum-width active Find in both Changes and All: count, usable Find width, no overlap/clip with Found note, and Found card clear of the toolbar.
+  const checkFindAtMin = async (expectedCount, modeLabel) => {
+    await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'stand'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await a.settle();
+    await fitsAtMinimum(a, `Profiles ${modeLabel} active Find`, async () => {
+      const box = await a.run(`(() => {
+        const bar = document.querySelector('.pf-find-bar'), find = bar?.querySelector('label.find'), input = document.getElementById('profile-find');
+        const count = bar?.querySelector('.result-count'), note = document.getElementById('profile-left-out');
+        if (!bar || !find || !input || !count || !note) return { ok: false };
+        const br = bar.getBoundingClientRect(), fr = find.getBoundingClientRect(), ir = input.getBoundingClientRect(), cr = count.getBoundingClientRect(), nr = note.getBoundingClientRect();
+        const overlap = (x, y) => x.left < y.right - 0.5 && x.right > y.left + 0.5 && x.top < y.bottom - 0.5 && x.bottom > y.top + 0.5;
+        const within = r => r.left >= br.left - 1 && r.right <= br.right + 1 && r.top >= br.top - 1 && r.bottom <= br.bottom + 1;
+        return {
+          ok: true,
+          count: count.textContent,
+          findWidthOk: fr.width >= 140 && ir.width >= 90,
+          visible: cr.width > 0 && cr.height > 0 && nr.width > 0 && nr.height > 0,
+          noOverlap: !overlap(fr, cr) && !overlap(fr, nr) && !overlap(cr, nr),
+          noClip: within(fr) && within(cr) && within(nr) && bar.scrollWidth <= bar.clientWidth + 1 && count.scrollWidth <= count.clientWidth + 1 && note.scrollWidth <= note.clientWidth + 1,
+          sidebarOpen: !document.body.classList.contains('rail'),
+        };
+      })()`);
+      same(`at 860×528 (${box.sidebarOpen ? 'sidebar open' : 'rail'}) in ${modeLabel}, active Find keeps usable width, count, and Found note without overlap or clip`,
+        [box.ok, box.count, box.findWidthOk, box.visible, box.noOverlap, box.noClip], [true, expectedCount, true, true, true, true]);
+      if (box.sidebarOpen) {
+        await a.click('#profile-left-out-info');
+        const card = await a.run(`(() => {
+          const bar = document.querySelector('.pf-find-bar')?.getBoundingClientRect(), c = document.getElementById('profile-left-out-info-card');
+          if (!bar || !c) return { open: false, clearBar: false };
+          const cr = c.getBoundingClientRect();
+          return { open: c.matches(':popover-open'), clearBar: cr.top >= bar.bottom - 1 || cr.bottom <= bar.top + 1 };
+        })()`);
+        same(`at 860×528 with sidebar open in ${modeLabel}, Found (?) card opens clear of the toolbar with nothing cut off`, [card.open, card.clearBar, ...await a.run(CUT_OFF)], [true, true]);
+        await a.press('Escape');
+      }
+    });
+    await a.click('#profile-find-clear'); await a.settle();
+  };
+  await checkFindAtMin('1 of 3', 'Changes');
+  await a.click('#profile-all-items');
+  await checkFindAtMin('1 of 4', 'All');
+  await a.click('#profile-changes');
   await withSidebarOpen(a, ...SMALLEST, async () => {
     const picker = await a.run(`(() => {
       const sel = document.getElementById('profile-picker');
@@ -4238,26 +4281,38 @@ async function practiceFlow() {
   // folders as they were; Undo switch puts it back.
   await a.click('#nav-profiles');
   const toolsBefore = allFolders();
-  same('Incident’s strip, Applies in, ticks each managed tool', [await a.run(`document.querySelector('.pf-tools-label')?.firstChild?.textContent`), await a.all('.pf-tools input', 'e.checked')], ['Applies in', [true, true, true]]);
-  await checkCard(a, 'profile-tools-info', 'Ticks save at once: nothing in your tools changes until Switch. Switching keeps your items out of each unticked tool.', 'the strip says, before a click, when a tick takes effect');
+  same('Incident’s strip, Tools for this profile, ticks each managed tool with no exclusion summary',
+    [await a.run(`document.querySelector('.pf-tools')?.getAttribute('aria-label')`),
+      await a.run(`document.querySelector('.pf-tools-label')?.firstChild?.textContent`),
+      await a.run(`document.getElementById('profile-tools-info')?.getAttribute('aria-label')`),
+      await a.exists('.pf-tools-summary'),
+      await a.all('.pf-tools input', 'e.checked')],
+    ['Tools for Incident', 'Tools for this profile', 'About Tools for this profile', false, [true, true, true]]);
+  await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to this profile at once; nothing in your tools changes until Switch. Switching keeps your items out of each unticked tool.', 'the strip says, before a click, when a tick takes effect');
   await a.click('#pf-tool-copilot-cli');
-  same('unticking Copilot CLI saves at once and changes no tool; the header’s clause counts the change of tools, a row says where, the list says 2 tools',
-    [await a.all('.pf-tools input', 'e.checked'), allFolders(), await a.text('.profile-header p'), await stateShown('notes'), await a.text('.profile-row.selected .list-fraction')],
-    [[true, false, true], toolsBefore, 'Switching turns 3 off · 1 out of Copilot CLI', 'Out of Copilot CLI', '1 item · 2 tools']);
+  same('unticking Copilot CLI saves at once and changes no tool; the strip notes the exclusion on Switch, the header’s clause counts the change of tools, a row says where, the list says 2 tools',
+    [await a.all('.pf-tools input', 'e.checked'), allFolders(), await a.text('.pf-tools-summary'), await a.text('.profile-header p'), await stateShown('notes'), await a.text('.profile-row.selected .list-fraction')],
+    [[true, false, true], toolsBefore, 'Leaves out Copilot CLI on Switch', 'Switching turns 3 off · 1 out of Copilot CLI', 'Out of Copilot CLI', '1 item · 2 tools']);
   await a.click('#profile-changes');
   same('Changes puts notes under Changes tools, saying where', [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
     [['Turns off', 'Changes tools'], ['', '', '', 'Out of Copilot CLI'], 'Changes 4']);
   await a.click('#profile-all-items');
   await a.click('#profile-switch');
-  same('the switch takes notes out of Copilot CLI alone, and the three others out of every tool', [folders('notes'), folders('standup')], [[toolsBefore.notes[0], null, toolsBefore.notes[2]], gone]);
+  same('the switch takes notes out of Copilot CLI alone, and the three others out of every tool; while in use the exclusion omits "on Switch"',
+    [folders('notes'), folders('standup'), await a.text('.pf-tools-summary')],
+    [[toolsBefore.notes[0], null, toolsBefore.notes[2]], gone, 'Leaves out Copilot CLI']);
   check('the result names the tool it left', /^Switched to Incident: 3 items turned off\. 1 item now out of Copilot CLI\./.test(await a.text('.band-done') ?? ''), await a.text('.bands'));
   await a.click('#outcome-undo');
   same('Undo switch puts every folder back, notes in Copilot CLI too', allFolders(), toolsBefore);
   await a.click('#pf-tool-copilot-cli');
-  same('ticking Copilot CLI again puts it back in Incident', [await a.all('.pf-tools input', 'e.checked'), await a.text('.profile-header p')], [[true, true, true], 'Switching turns 3 off']);
+  same('ticking Copilot CLI again puts it back in Incident and clears the exclusion summary', [await a.all('.pf-tools input', 'e.checked'), await a.exists('.pf-tools-summary'), await a.text('.profile-header p')], [[true, true, true], false, 'Switching turns 3 off']);
   // Per-item tool selection: open notes’ own tools, leave out Codex (saves profile alone, no files written), Switch removes Codex alone, Undo puts it back;
   // unticking the last checked tool leaves notes out of the profile while retaining its previous keep-outs and focusing its membership box.
   await a.click('#pf-tools-skill\\:notes');
+  same('open per-item tools panel leads with a visible "Tools for notes" label matching its group name',
+    [await a.run(`document.getElementById('pf-tools-list-skill:notes')?.getAttribute('aria-label')`),
+      await a.text('#pf-tools-list-skill\\:notes .pf-item-tools-label')],
+    ['Tools for notes', 'Tools for notes']);
   await a.click('#pf-tool-skill\\:notes-codex-cli');
   same('unticking Codex on notes alone saves without touching files, marks Not in Codex and Out of Codex',
     [allFolders(), (await a.text('#pf-tools-skill\\:notes'))?.trim(), await stateShown('notes'), await a.text('.profile-header p')],
