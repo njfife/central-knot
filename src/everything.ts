@@ -77,18 +77,19 @@ async function entryItems(context: ShareContext, tools: HarnessId[]): Promise<En
  * Each of these entries' own History action, the click History runs for it alone, one pass per kind (librarypass.ts restoreAll):
  * what they did, and which entry undid which.
  */
-async function ownActions(context: ShareContext, tools: HarnessId[], entries: HistoryEvent[]) {
+async function ownActions(context: ShareContext, tools: HarnessId[], entries: HistoryEvent[], ruleUndo = false) {
   const results: DestinationResult[] = [], undid = new Map<string, string>();
-  let writes = 0;
+  let writes = 0, giveBackFailed = false;
   for (const [page, kind] of [['skills', skillKind], ['mcp', serverKind], ['agents', agentKind]] as const) {
     const ids = entries.filter(about => libraryEntry(about)?.kind === page).map(about => about.id);
     if (!ids.length) continue;
-    const done = await restoreAll(kind as Kind<unknown, Seen>, context, tools, ids);
+    const done = await restoreAll(kind as Kind<unknown, Seen>, context, tools, ids, undefined, undefined, ruleUndo);
     results.push(...done.results.map(entry => ({ ...entry, of: page })));
     writes += done.writes;
+    if (done.giveBackFailed) giveBackFailed = true;
     for (const [id, by] of done.undid) undid.set(id, by);
   }
-  return { results, writes, undid };
+  return { results, writes, undid, giveBackFailed };
 }
 
 /** A Synchronize everything entry's History action: a switch-on's one Undo, or that Undo's Restore (historyactions.ts everythingAction says which). */
@@ -110,10 +111,11 @@ export async function everythingEntryAction(context: ShareContext, tools: Harnes
 async function takeBack(context: ShareContext, tools: HarnessId[], switchOn: HistoryEvent, history: HistoryEvent[], about: EntryItem) {
   const plan = everythingPlan(switchOn, history, about), { record } = await readRecord(context.home);
   if (plan.switchOff && record) await saveRule(context, record, false, false);
-  const { results, writes, undid } = await ownActions(context, tools, plan.takeBack);
+  const { results, writes, undid, giveBackFailed } = await ownActions(context, tools, plan.takeBack, plan.switchOff);
   const itemUndos = plan.takeBack.flatMap(takeIn => (undid.has(takeIn.id) ? [undid.get(takeIn.id)!] : []));
   const left: LeftIn[] = [...plan.left, ...plan.takeBack.filter(takeIn => !undid.has(takeIn.id)).map(takeIn => ({ item: takeIn.item, why: 'changed' as const }))];
-  const undo = entry(context, { ruleOn: (await readRecord(context.home)).record?.syncEverything === true, undo: { switchedOff: plan.switchOff, itemUndos, left, keptIn: plan.keptIn } });
+  const undo = entry(context, { ruleOn: (await readRecord(context.home)).record?.syncEverything === true,
+    undo: { switchedOff: plan.switchOff, itemUndos, left, keptIn: plan.keptIn, ...(giveBackFailed ? { giveBackFailed: true as const } : {}) } });
   await markDone(context, switchOn.id, undo.id, undo);
   return { results, writes, made: [undo.id] };
 }

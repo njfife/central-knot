@@ -313,7 +313,7 @@ export function libraryAction(event: HistoryEvent, item: LibraryItem | undefined
   const name = item.name, now = asItIs(item.key, item), everywhere = item.on ? ', in every tool it is on in' : '';
   if (event.kind === 'deleted') {
     const help = `Put ${name} back in Central Knot as it was${item.on ? ', and in every tool it was on in' : ''}`;
-    return item.deleted ? { label: 'Restore', help, change: { ...now, deleted: false } } : undefined;
+    return item.deleted && event.deletionId === item.deleted.id ? { label: 'Restore', help, change: { ...now, deleted: false } } : undefined;
   }
   if (item.deleted) return undefined;
   if (version) {
@@ -426,7 +426,7 @@ export function takeInHeld(event: HistoryEvent, item: LibraryItem | undefined, n
   return undefined;
 }
 /** The tools a take-in found the item in (types.ts HistoryEvent foundIn); an entry from before it was recorded: where it was taken from, and its own copies. */
-const foundIn = (event: HistoryEvent): HarnessId[] => event.foundIn ?? [...new Set([...(event.winner ? [event.winner.tool] : []), ...(event.tookFrom ?? []).map(copy => copy.tool)])];
+export const foundIn = (event: HistoryEvent): HarnessId[] => event.foundIn ?? [...new Set([...(event.winner ? [event.winner.tool] : []), ...(event.tookFrom ?? []).map(copy => copy.tool)])];
 
 
 
@@ -567,7 +567,8 @@ export function everythingSentence(event: HistoryEvent): { glyph: IconName; text
   if (!undo) return ruleOn ? { glyph: 'refresh-cw', text: `Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. ${oneUndoCovers('Its Undo')}` }
     : { glyph: 'circle-minus', text: 'Switched off: what turns up in a tool waits on its page for Add.' };
   const count = undo.itemUndos.length;
-  const out = count ? `${itemsSaid(count)} it took in ${count === 1 ? 'is' : 'are'} out of Central Knot again, ${keptOwn(count)}` : 'nothing it took in was taken back';
+  const kept = undo.giveBackFailed ? '' : `, ${keptOwn(count)}`;
+  const out = count ? `${itemsSaid(count)} it took in ${count === 1 ? 'is' : 'are'} out of Central Knot again${kept}` : 'nothing it took in was taken back';
   return { glyph: 'undo-2', text: `Undone: ${undo.switchedOff ? `switched off${count ? ', and ' : '; '}` : ''}${out}.${undo.left.length ? ` Left in: ${leftSaid(undo.left)}.` : ''}${undo.keptIn.length ? ` ${keptSaid(undo.keptIn)}.` : ''}` };
 }
 

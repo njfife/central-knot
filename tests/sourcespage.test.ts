@@ -13,7 +13,7 @@ import type { ItemKind } from '../src/library.ts';
 import { libraryEntry } from '../src/historyactions.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { applySkills, restoreSkill, skillsView, skillVersionFile } from '../src/skills.ts';
-import { addSource, checkSource, compareItem, lookItemFile, previewSource, rowClick, sourcesView } from '../src/sources.ts';
+import { addSource, checkSource, compareItem, lookItemFile, previewSource, removeSource, rowClick, sourcesView } from '../src/sources.ts';
 import type { Change, FileRead, HarnessId, HomeView, InstalledPlugin, Profile, SourceCompare, SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import { everywhere, folderOf, put, sandbox, skillText, type Box } from './skillclicks.ts';
@@ -69,6 +69,7 @@ const api = {
   previewSource: async (link: string) => (previewSourceHook ? previewSourceHook(link) : previewSource(boxNow!.context, boxNow!.tools, link)),
   lookItemFile: async (home: string, token: string, kind: string, key: string, file?: string) => (lookFileHook ? lookFileHook(home, token, kind, key, file) : (await lookItemFile(boxNow!.context, token, kind, key, file)) ?? null),
   addSource: async (token: string) => (addSourceHook ? addSourceHook(token) : addSource(boxNow!.context, boxNow!.tools, token)),
+  removeSource: async (id: string) => removeSource(boxNow!.context, boxNow!.tools, id),
   checkSource: async (id: string) => checkSource(boxNow!.context, async () => boxNow!.tools, id, work => work()),
   rowClick: async (id: string, kind: ItemKind, key: string, click: SourceRowClick) => rowClick(boxNow!.context, boxNow!.tools, id, kind, key, click),
   compareSourceItem: async (home: string, id: string, kind: ItemKind, key: string, file?: string) =>
@@ -409,7 +410,11 @@ test('Add of one item leaves Turn it on and Open in the Library to its card, kee
     const loneSwitch = findById(rendered, `source-switch-${loneId}-skill-deslop`);
     assert.equal(loneSwitch?.attrs.role, 'switch');
     assert.equal(loneSwitch?.attrs['aria-checked'], 'false');
-    assert.equal(textOf(findById(rendered, `source-library-${loneId}`)), 'Open in the Library');
+    const openLibBtn = findById(rendered, `source-library-${loneId}`)!;
+    const removeBtn = findById(rendered, `source-remove-${loneId}`)!;
+    assert.equal(textOf(openLibBtn), 'Open in the Library');
+    assert.equal(openLibBtn.classList.contains('link') && openLibBtn.classList.contains('small'), true, 'Open in the Library uses .btn.link.small');
+    assert.equal(removeBtn.classList.contains('outline') && removeBtn.classList.contains('small'), true, 'Remove… uses .btn.outline.small');
 
     await addViaPage(box, 'https://github.com/team/kit-band');
     const kitId = sources.view!.sources.find(source => source.link === 'https://github.com/team/kit-band')!.id;
@@ -807,18 +812,20 @@ test('Look lifecycle: Cancel/Add/replacement Look close only the Look panel, sup
     await flush();
     assert.match(textOf(findById(rendered, 'file-panel-sources')), /\.\/bin\/run/);
 
-    // Cancel clears the Look panel and discards a late lookFile read.
+    // Cancel clears the draft URL, focuses #source-link, closes the Look panel, and discards a late lookFile read.
     let finishLate: ((r: FileRead | null) => void) | undefined;
     lookFileHook = () => new Promise(resolve => { finishLate = resolve; });
     const nextLook = await previewSource(box.context, box.tools, 'https://github.com/team/next-life');
     assert.ok('token' in nextLook);
+    sources.draft = 'https://github.com/team/next-life';
     sources.preview = nextLook;
     draw();
     findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn'))!.click();
     findById(rendered, 'source-cancel')!.click();
     finishLate!({ files: ['SKILL.md'], text: 'late read' });
     await flush();
-    assert.equal(findById(rendered, 'file-panel-sources'), undefined, 'Cancel closes the Look panel and discards late reads');
+    assert.deepEqual([findById(rendered, 'file-panel-sources'), sources.draft, (findById(rendered, 'source-link') as unknown as { value?: string } | undefined)?.value, findById(rendered, 'source-link')?.focused],
+      [undefined, '', '', 1], 'Cancel clears draft URL, focuses input, closes Look panel, and discards late reads');
     lookFileHook = undefined;
 
     // Cancel leaves a saved source row's open file panel untouched!
@@ -862,6 +869,16 @@ test('Look lifecycle: Cancel/Add/replacement Look close only the Look panel, sup
     await flush();
     previewSourceHook = undefined;
     assert.ok(findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn')), 'replacement Look shows new Look marks');
+
+    // Removing a saved source preserves an unrelated typed draft in #source-link.
+    const savedRow = findNode(rendered, el => el.classList.contains('source-row'))!;
+    const savedId = savedRow.dataset.source!;
+    sources.draft = 'https://github.com/team/unrelated-draft';
+    draw();
+    findById(rendered, `source-remove-${savedId}`)!.click();
+    findById(rendered, `source-remove-confirm-${savedId}`)!.click();
+    await flush();
+    assert.equal(sources.draft, 'https://github.com/team/unrelated-draft', 'removing a saved source keeps an unrelated typed draft');
   } finally { await box.cleanup(); }
 });
 
@@ -1099,9 +1116,11 @@ test('Compare draws only the answer to what is asked now: one that lands after i
       'merge note sits between file controls and diff legend');
     const tabs = () => allNodes(findById(rendered, panelId), el => el.attrs.role === 'tab').map(tab => [tab.attrs.id, textOf(tab), tab.attrs['aria-selected'], tab.attrs.title]);
     const same = () => findById(rendered, `${panelId}-same`)!;
-    assert.deepEqual([tabs(), textOf(same()), same().attrs['aria-expanded']], [[
+    const fileHeading = () => findNode(findById(rendered, panelId), el => el.classList.contains('source-compare-file'));
+    const changedCount = () => findNode(findById(rendered, panelId), el => el.classList.contains('source-compare-count'));
+    assert.deepEqual([tabs(), fileHeading(), textOf(changedCount()), textOf(same()), same().attrs['aria-expanded']], [[
       [`${panelId}-file-SKILL.md`, 'SKILL.md', 'true', 'Changed'], [`${panelId}-file-notes.md`, '+ notes.md', 'false', 'Only in the source’s version'],
-    ], '2 files the same', 'false'], 'the files that differ are tabs; the 2 the same are behind their toggle');
+    ], undefined, '2 changed files', '2 files the same', 'false'], 'the files that differ are tabs with a 2 changed files count (including added); the 2 the same are behind their toggle');
     same().click();
     assert.deepEqual(tabs().map(tab => tab[1]), ['SKILL.md', 'more.md', '+ notes.md', 'same.md'], 'the toggle shows them as tabs too, in their order');
     findById(rendered, `${panelId}-file-notes.md`)!.click();
@@ -1114,7 +1133,15 @@ test('Compare draws only the answer to what is asked now: one that lands after i
     await flush();
     assert.deepEqual(tabs().map(tab => tab[1]), ['SKILL.md', 'a.md'], 'the files the same stay shown while their toggle is open');
     same().click();
-    assert.deepEqual([tabs(), textOf(same()), same().attrs['aria-expanded']], [[], '1 file the same', 'false'], 'one file alone that differs has no tab; the one the same is behind its toggle');
+    assert.deepEqual([tabs(), textOf(fileHeading()), textOf(changedCount()), textOf(same()), same().attrs['aria-expanded']], [[], 'SKILL.md', '1 changed file', '1 file the same', 'false'], 'one file alone that differs shows its static filename label and 1 changed file beside the unchanged toggle, with zero tabs');
+
+    // Singleton changed file with ZERO unchanged files still shows the static filename label and 1 changed file (even for added/removed single-sided files).
+    toggle().click();
+    toggle().click();
+    asked.shift()!.answer({ files: [{ name: 'SKILL.md', state: 'changed' }], file: 'SKILL.md', mine: 'Mine.\n', theirs: 'Theirs.\n' });
+    await flush();
+    assert.deepEqual([tabs(), textOf(fileHeading()), textOf(changedCount()), findById(rendered, `${panelId}-same`)], [[], 'SKILL.md', '1 changed file', undefined],
+      'singleton with zero unchanged files still displays static filename and 1 changed file');
 
     toggle().click();
     toggle().click();

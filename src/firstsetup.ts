@@ -15,18 +15,19 @@
 // Undo for the choices that press made (app.ts choiceUndoAct). What Yes does in the engine, and its one Undo, are everything.ts's.
 import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
 import { pluginReloads, reloadsFor } from './reload.ts';
-import { button, closeButton, h, icon, infoMark, type Child } from './dom.ts';
+import { button, closeButton, h, icon, infoMark, scrollIntoBox, type Child } from './dom.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { inLibrary, rowClicks } from './libraryrow.ts';
 import { plural } from './model.ts';
 import { oneUndoCovers } from './historyactions.ts';
 import { succeeded } from './pluginplan.ts';
-import { pluginItemCount } from './pluginrows.ts';
+import { pageRows, pluginItemCount } from './pluginrows.ts';
+import { partOfPage, samePart } from './pluginstatus.ts';
 import { heldKinds } from './presence.ts';
 import { asksNow, bulkUndoNote, KINDS, setupKinds, latestDone, waitingForChoice, walkId, walkPlace, whatYesDoes, type Waiting } from './setupcounts.ts';
 import { turnEvery } from './pluginswitch.ts';
 import type { Change, HomeView, PassResult } from './types.ts';
-import { showRow, throughItemsFor } from './matrix.ts';
+import { openKind, showRow, throughItemsFor } from './matrix.ts';
 import { andList, kindNouns, rowNames } from './words.ts';
 
 
@@ -77,12 +78,19 @@ function question(home: HomeView) {
   const walkOpen = !!(walking() && walk.home === home.home && walkingAt());
   const differing: Child[] = [`${choosing} ${choosing === 1 ? 'needs' : 'need'} a copy choice`,
     ...(walkOpen ? [] : [' ', button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })])];
+  const sharedNames = held.reduce((count, kind) => {
+    const pluginRows = pageRows(home, kind).rows, partKind = partOfPage[kind];
+    if (!pluginRows.length) return count;
+    const foundFacts = kindSource(home, kind).facts.filter(fact => fact.takeInAnswers);
+    return count + foundFacts.filter(fact => pluginRows.some(row => samePart(row, { kind: partKind, name: fact.name || fact.key }))).length;
+  }, 0);
   const parts: Child[][] = found ? [
     [takes ? `${takes} of ${found} ready to add` : `${plural(found, 'item')} found`],
     ...(fromPlugins ? [[`${fromPlugins} from plugins`]] : []),
     ...(choosing ? [differing] : []),
     ...(onHold ? [[`${onHold} on hold`]] : []),
     ...(left ? [[`${left} left as is`]] : []),
+    ...(sharedNames ? [[sharedNames === 1 ? '1 found item shares a name with a plugin item' : `${sharedNames} found items share names with plugin items`]] : []),
   ] : [];
   const breakdown = parts.flatMap((part, at) => (at ? [' · ', ...part] : part));
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
@@ -107,12 +115,30 @@ const resumeFirst = (reason: string) => h('p.overview-line', { id: 'setup-resume
  * No: the rule stored off, refused where the home was answered meanwhile (another window). Its band, on the Overview, names the
  * setting, and its Turn on is the switch Yes is (app.ts switchSyncEverything), the question being answered now.
  */
+const hasPersonalFound = (home: HomeView) => heldKinds(home).some(kind => {
+  const { facts, library } = kindSource(home, kind);
+  return facts.some(fact => !inLibrary(library[fact.key]));
+});
+
+function openFoundItems() {
+  openKind('all');
+  const heading = document.querySelector<HTMLElement>('#table-library-all [data-section="found"]');
+  if (!heading) return;
+  heading.tabIndex = -1;
+  scrollIntoBox(heading, 'start', 12);
+  heading.focus({ preventScroll: true });
+}
+
 const leaveOff = () => busy('Leaving it off…', async () => {
   const set = await window.centralKnot.setSyncEverything(false, state.home!.home, true);
   if (set.view) setHome(set.view);
   if (set.stopped) { tell({ page: 'overview', band: true, warn: true, text: `Nothing changed. ${set.stopped}` }); return; }
-  tell({ page: 'overview', band: true, text: 'Synchronize everything is off.', act: { label: 'Turn on', id: 'setup-turn-on',
-    title: 'Add what is found in your tools to the tools that lack it, and new items as they turn up. You can undo it.', run: () => void switchSyncEverything(true) } });
+  const turnOn = { label: 'Turn on', id: 'setup-turn-on',
+    title: 'Add what is found in your tools to the tools that lack it, and new items as they turn up. You can undo it.', run: () => void switchSyncEverything(true) };
+  const choose = state.home && hasPersonalFound(state.home)
+    ? { label: 'Choose items to add', id: 'setup-choose-items', title: 'Open the Library at the items found in your tools so you can add the ones you want.', run: openFoundItems }
+    : undefined;
+  tell({ page: 'overview', band: true, text: 'Synchronize everything is off.', ...(choose ? { act: choose, next: turnOn } : { act: turnOn }) });
 });
 
 // ---------- The walkthrough ----------
@@ -267,9 +293,13 @@ export function copiesLine(home: HomeView, question: Parameters<typeof walkthrou
   // While the setup question is shown, its breakdown carries the differing count and Choose copies instead of a second line.
   if (asksNow(home) === 'question') return null;
   const waiting = waitingForChoice(home), count = waiting.length, one = count === 1;
-  const cta = one ? `Choose which copy of ${waiting[0]!.name} to use` : 'Choose copies';
-  return count ? h('p.overview-line', { id: 'setup-choosing' }, icon('diff', 14, 'tone-warning'), `${plural(count, 'found item')} ${one ? 'has' : 'have'} copies that differ and ${one ? 'waits' : 'wait'} for your choice. `,
-    button({ variant: 'link', size: 'micro', label: cta, id: 'setup-choose', onclick: openWalkthrough })) : null;
+  const line = one
+    ? [icon('diff', 14, 'tone-warning'), h('strong.item-name', {}, waiting[0]!.name), ' has copies that differ and waits for your choice.']
+    : [icon('diff', 14, 'tone-warning'), `${plural(count, 'found item')} have copies that differ and wait for your choice.`];
+  return count ? h('p.overview-line.overview-choosing', { id: 'setup-choosing' },
+    h('span.overview-choosing-text', {}, ...line), ' ',
+    button({ variant: 'outline', size: 'small', label: one ? 'Choose copy' : 'Choose copies',
+      name: one ? `Choose copy for ${waiting[0]!.name}` : undefined, id: 'setup-choose', onclick: openWalkthrough })) : null;
 }
 
 /** Once none is left: which skipped items still wait for a choice (by name, with its kind where two kinds share it), or that none does. */

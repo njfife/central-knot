@@ -6,19 +6,21 @@
 // is scripts/e2e.mjs firstSetupFlow.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { agentsView, applyAgents } from '../src/agents.ts';
 import { everythingEntryAction, setSyncEverything, undoAdded } from '../src/everything.ts';
-import { readHistory } from '../src/history.ts';
+import { readHistory, replaceHistory } from '../src/history.ts';
 import { entriesNow, everythingAction, everythingDone, everythingPlan, everythingSentence, libraryAction } from '../src/historyactions.ts';
 import { rowClicks } from '../src/libraryrow.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { asksNow, latestDone, takenOutEarlier, waitingForChoice, walkPlace, whatYesDoes, type Waiting } from '../src/setupcounts.ts';
 import { newRecord, readRecord, remember, saveRecord, syncGate, writeAccess, type ShareContext } from '../src/share.ts';
 import { partsRecordPath } from '../src/partsmigrate.ts';
-import { applySkills, restoreSkill, skillsView, takeOver } from '../src/skills.ts';
+import { applySkills, restoreSkill, skillKind, skillsView, takeOver } from '../src/skills.ts';
+import { restoreAll } from '../src/librarypass.ts';
 import { chooseTools } from '../src/toolchoice.ts';
 import { inUse, liveItems } from '../src/profileplan.ts';
 import { readLibraries, readProfiles, saveProfile, switchProfile } from '../src/profiles.ts';
@@ -464,6 +466,9 @@ test('A switch-on’s Undo after Settings switched the rule off and on again tak
     assert.deepEqual([undo.everything?.undo?.switchedOff, everythingSentence(undo).text], [false, 'Undone: 1 item it took in is out of Central Knot again, each tool it was found in keeping its own copy.']);
     // The later switch-on still takes back what it took in since, and switches the rule off.
     assert.equal(everythingAction(again, await history(box), await entryItems(box, tools))?.help, 'Switch Synchronize everything off and take back the 1 item it took in since, each tool it was found in keeping its own copy');
+    // Refresh / background pass while the later switch stays On does NOT silently re-add `first` (its older-interval Undo had switchOff === false).
+    await background(box);
+    assert.equal((await skillsView(box.context, tools)).library.first.deleted !== undefined, true);
   } finally { await box.cleanup(); }
 });
 
@@ -530,7 +535,7 @@ test('The copy deleted by hand in the tool it was found in, not taken in yet (Au
   } finally { await box.cleanup(); }
 });
 
-test('After the one Undo, what Yes would add is nothing, and Settings can say why: the items it took back are taken out earlier, Add taking one at once and asking which copy of one whose copies differ since', async () => {
+test('After the one switch-off Undo, cleanly reversed take-ins return to ordinary Found eligibility: unchanged originals would be added again, differing ones wait for a copy choice, and removed items stay empty', async () => {
   const box = await sandbox();
   try {
     await putSkill(box, skillRoot['claude-cli'], 'notes');
@@ -542,7 +547,7 @@ test('After the one Undo, what Yes would add is nothing, and Settings can say wh
     await everythingEntryAction(box.context, tools, switchOn.id);
     await putSkill(box, skillRoot['codex-cli'], 'plan', 'Plan another way.');
     const view = await homeView(box);
-    assert.deepEqual([whatYesDoes(view).takes, takenOutEarlier(view)], [0, [{ kind: 'skills', key: 'notes', name: 'notes', differs: false }, { kind: 'skills', key: 'plan', name: 'plan', differs: true }]]);
+    assert.deepEqual([whatYesDoes(view).takes, waitingForChoice(view).map(item => item.key), takenOutEarlier(view)], [1, ['plan'], []]);
   } finally { await box.cleanup(); }
 });
 
@@ -819,4 +824,422 @@ test('Yes with a profile in use and a tool left out: the profile’s name drops 
     assert.deepEqual([(await readdir(join(box.home, skillRoot['copilot-cli']))).sort(), undo.everything?.undo?.keptIn], [copilotBefore, ['copilot-cli']]);
     assert.match(everythingSentence(undo).text, /Copilot CLI isn’t managed now, so it keeps Central Knot’s copy until it is\.$/);
   } finally { await box.cleanup(); }
+});
+
+test('Aggregate switch-off Undo keeps Restore working across fresh read, and ties stale deletion entries so re-add → explicit Delete only offers Restore on the current deletion (including deletionsTold repair)', async () => {
+  const box = await sandbox();
+  try {
+    await putSkill(box, skillRoot['claude-cli'], 'notes', 'Original notes.');
+    await setSyncEverything(box.context, true, true);
+    await background(box);
+    const [switchOn] = await switchesOn(box);
+    const undone = await everythingEntryAction(box.context, tools, switchOn.id);
+    const undo = (await history(box)).find(event => event.id === undone.made![0])!;
+    const firstDel = (await history(box)).find(event => event.id === undo.everything?.undo?.itemUndos[0])!;
+    assert.ok(firstDel && firstDel.kind === 'deleted');
+    // Fresh read (simulating Refresh/relaunch): aggregate Restore and per-item Restore both remain offered, while notes is also Found-eligible.
+    const freshAbout = await entryItems(box);
+    assert.equal(everythingAction(undo, await history(box), freshAbout)?.label, 'Restore');
+    assert.equal(libraryAction(firstDel, freshAbout(firstDel).item, freshAbout(firstDel).now)?.label, 'Restore');
+    assert.deepEqual([whatYesDoes(await homeView(box)).takes, takenOutEarlier(await homeView(box))], [1, []]);
+    // Same-name leftover in Codex alone (after removing Claude Code's original) is NOT sufficient for re-entry.
+    await rm(join(box.home, skillRoot['claude-cli'], 'notes'), { recursive: true });
+    await putSkill(box, skillRoot['codex-cli'], 'notes', 'Leftover copy.');
+    assert.deepEqual([whatYesDoes(await homeView(box)).takes, takenOutEarlier(await homeView(box)).map(item => item.key)], [0, ['notes']]);
+    // Put original back in Claude Code and remove leftover in Codex → eligible again → switch On re-adds automatically.
+    await rm(join(box.home, skillRoot['codex-cli'], 'notes'), { recursive: true });
+    await putSkill(box, skillRoot['claude-cli'], 'notes', 'Original notes.');
+    await setSyncEverything(box.context, true);
+    await background(box);
+    const liveView = await skillsView(box.context, tools);
+    assert.equal(liveView.library.notes.deleted, undefined);
+    // Explicit Delete creates a new tombstone: ONLY the new Delete entry offers Restore; the stale aggregate Undo deletion cannot.
+    await applySkills(box.context, tools, [{ ...rowClicks.remove(pageRow(rowOf(liveView, 'notes')), liveView.library.notes) }]);
+    const allEvents = await history(box);
+    const secondDel = allEvents.findLast(event => event.kind === 'deleted' && event.cause !== 'in-line')!;
+    assert.notEqual(secondDel.id, firstDel.id);
+    const afterDelAbout = await entryItems(box);
+    assert.equal(libraryAction(firstDel, afterDelAbout(firstDel).item, afterDelAbout(firstDel).now), undefined, 'stale aggregate deletion must not offer Restore on later explicit Delete');
+    assert.equal(libraryAction(secondDel, afterDelAbout(secondDel).item, afterDelAbout(secondDel).now)?.label, 'Restore', 'current explicit Delete offers Restore');
+    assert.equal(everythingAction(undo, allEvents, afterDelAbout), undefined, 'stale aggregate Undo must not offer Restore after re-add and explicit Delete');
+    // Explicit Delete stays permanently suppressed on Refresh (ordinary tombstone).
+    await putSkill(box, skillRoot['claude-cli'], 'notes', 'Original notes.');
+    assert.deepEqual([whatYesDoes(await homeView(box)).takes, takenOutEarlier(await homeView(box)).map(item => item.key)], [0, ['notes']]);
+    // deletionsTold repair path: if the current Delete entry were missing after a crash, deletionsTold repairs it with the current tombstone's identity even though stale firstDel exists.
+    await replaceHistory(box.context, allEvents.filter(event => event.id !== secondDel.id));
+    await applySkills(box.context, tools, []);
+    const repaired = (await history(box)).findLast(event => event.kind === 'deleted' && event.cause !== 'in-line')!;
+    assert.notEqual(repaired.id, firstDel.id);
+    const repairedAbout = await entryItems(box);
+    assert.equal(libraryAction(firstDel, repairedAbout(firstDel).item, repairedAbout(firstDel).now), undefined);
+    assert.equal(libraryAction(repaired, repairedAbout(repaired).item, repairedAbout(repaired).now)?.label, 'Restore');
+  } finally { await box.cleanup(); }
+});
+
+test('Aggregate switch-off Undo stays blocked across Refresh/restart when removal is held (managed or left-out tool) until cleanup finishes on a fresh pass', async () => {
+  // Part A: held removal in a managed tool (Codex folder read-only during Undo).
+  const box = await sandbox();
+  try {
+    await putSkill(box, skillRoot['claude-cli'], 'notes', 'Original notes.');
+    await setSyncEverything(box.context, true, true);
+    await background(box);
+    const [switchOn] = await switchesOn(box);
+    const codexDir = join(box.home, skillRoot['codex-cli']);
+    await chmod(codexDir, 0o555);
+    try {
+      await everythingEntryAction(box.context, tools, switchOn.id);
+      const blockedView = await homeView(box);
+      assert.deepEqual([whatYesDoes(blockedView).takes, takenOutEarlier(blockedView).map(item => item.key)], [0, ['notes']], 'held removal keeps item blocked across Refresh');
+    } finally {
+      await chmod(codexDir, 0o755);
+    }
+    // Turn rule back On while Codex removal is still owed: first pass runs takeInByRule BEFORE syncItem, so it removes Codex without early re-add!
+    await setSyncEverything(box.context, true);
+    await background(box);
+    assert.equal((await skillsView(box.context, tools)).library.notes.deleted !== undefined, true, 'first pass cleans up Codex without early take-in');
+    assert.deepEqual(Object.keys((await skillsView(box.context, tools)).library.notes.applied), []);
+    // Next fresh pass takes the clean eligible original back in!
+    await background(box);
+    assert.equal((await skillsView(box.context, tools)).library.notes.deleted, undefined, 'next fresh pass re-adds once cleanup is proved');
+  } finally { await box.cleanup(); }
+
+  // Part B: left-out destination tool returning later.
+  const box2 = await sandbox();
+  try {
+    await putSkill(box2, skillRoot['claude-cli'], 'notes', 'Original notes.');
+    await setSyncEverything(box2.context, true, true);
+    await background(box2);
+    await chooseTools(box2.context, 'copilot-cli', false);
+    const managedNow: HarnessId[] = ['claude-cli', 'codex-cli'];
+    const [switchOn] = await switchesOn(box2);
+    await everythingEntryAction(box2.context, managedNow, switchOn.id);
+    // While Copilot CLI is left out and still holds an applied copy, notes stays blocked.
+    const whileOut = await homeView(box2, managedNow);
+    assert.deepEqual([whatYesDoes(whileOut).takes, takenOutEarlier(whileOut).map(item => item.key)], [0, ['notes']]);
+    // Re-manage Copilot CLI with rule back On: first pass removes Copilot CLI's owed copy without early take-in; next fresh pass re-adds.
+    await chooseTools(box2.context, 'copilot-cli', true);
+    await setSyncEverything(box2.context, true);
+    await background(box2, tools);
+    assert.equal((await skillsView(box2.context, tools)).library.notes.deleted !== undefined, true, 'cleanup pass removes returning tool copy before re-entry');
+    await background(box2, tools);
+    assert.equal((await skillsView(box2.context, tools)).library.notes.deleted, undefined, 'eligible again on the next fresh pass');
+  } finally { await box2.cleanup(); }
+});
+
+test('Aggregate switch-off Undo stays blocked across Refresh/restart when give-back fails, does not claim originals were kept, and unlocks only once the expected copy is verified on a fresh read', async () => {
+  const box = await sandbox();
+  try {
+    // Agent found in Claude Code beside an installed plugin of the same content: pass 1 takes over Claude Code's copy (`tookFrom`);
+    // pass 2 removes it since the plugin provides it (`applied` becomes empty after Codex removal on Undo, `tookFrom` drives untouched give-back).
+    const agentText = (body: string) => `---\nname: writer\ndescription: Writes notes.\n---\n\n${body}\n`;
+    const claudeAgents = join(box.home, '.claude/agents');
+    await mkdir(claudeAgents, { recursive: true });
+    await writeFile(join(claudeAgents, 'writer.md'), agentText('Original writer.'));
+    const pluginPath = join(box.home, '.claude/plugins/cache/local-market/kit/1.0.0');
+    await mkdir(join(pluginPath, '.claude-plugin'), { recursive: true });
+    await writeFile(join(pluginPath, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+    await mkdir(join(pluginPath, 'agents'), { recursive: true });
+    await writeFile(join(pluginPath, 'agents/writer.md'), agentText('Original writer.'));
+    await mkdir(join(box.home, '.claude/plugins'), { recursive: true });
+    await writeFile(join(box.home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'kit@local-market': [{ scope: 'user', installPath: pluginPath, version: '1.0.0' }] } }));
+    await setSyncEverything(box.context, true, true);
+    await background(box);
+    await background(box);
+    await chmod(claudeAgents, 0o555);
+    let undo!: HistoryEvent;
+    try {
+      const [switchOn] = await switchesOn(box);
+      const undone = await everythingEntryAction(box.context, tools, switchOn.id);
+      undo = (await history(box)).find(event => event.id === undone.made![0])!;
+      assert.doesNotMatch(everythingSentence(undo).text, /keeping its own/, 'failed give-back must not claim every tool kept its own copy');
+      assert.ok(undone.results.some(r => r.harness === 'claude-cli' && r.outcome === 'held'), 'held feedback is preserved for failed give-back');
+      // Even though item.applied is empty, unresolved give-back keeps writer blocked across Refresh/restart.
+      const lib = (await agentsView(box.context, tools)).library.writer;
+      assert.deepEqual(Object.keys(lib.applied), []);
+      assert.ok(lib.deleted?.ruleUndo?.giveBack?.['claude-cli'], 'durable expected-copy give-back evidence persists on disk');
+      const viewWhileBlocked = await homeView(box);
+      assert.equal(whatYesDoes(viewWhileBlocked).takes, 0);
+    } finally {
+      await chmod(claudeAgents, 0o755);
+    }
+    // Writing a DIFFERENT copy into Claude Code does not satisfy the unresolved give-back expectation.
+    await writeFile(join(claudeAgents, 'writer.md'), agentText('Different content.'));
+    const viewDiff = await homeView(box);
+    assert.deepEqual([whatYesDoes(viewDiff).takes, takenOutEarlier(viewDiff).map(item => item.key)], [0, ['writer']]);
+    // Restoring the expected original copy satisfies the fresh-read verification and unlocks Found eligibility.
+    await writeFile(join(claudeAgents, 'writer.md'), agentText('Original writer.'));
+    const viewFixed = await homeView(box);
+    assert.deepEqual([whatYesDoes(viewFixed).takes, takenOutEarlier(viewFixed)], [1, []]);
+  } finally { await box.cleanup(); }
+
+  // Also cover syncItem's `remove` give-back refusal path (librarypass.ts:867-873): `applied` is released to protect the tool's copy,
+  // yet durable ruleUndo.giveBack keeps the item blocked across Refresh/restart until the expected copy is verified on a fresh read.
+  const box2 = await sandbox();
+  try {
+    await putSkill(box2, skillRoot['claude-cli'], 'notes', 'Original notes.');
+    await setSyncEverything(box2.context, true, true);
+    await background(box2);
+    const view1 = await skillsView(box2.context, tools);
+    const origHash = view1.library.notes.hash;
+    // Simulate a take-in where Claude Code held an earlier own copy (kept as a version) that remove-path give-back must restore,
+    // and where writing that copy back is refused.
+    const takeIn = (await history(box2)).find(event => event.cause === 'sync-everything' && event.key === 'notes')!;
+    const libPath = join(box2.home, '.central-knot/skills.json');
+    const stored = JSON.parse(await readFile(libPath, 'utf8'));
+    const altHash = 'expected-own-copy-hash';
+    stored.items.notes.versions.push({ hash: altHash, at: '2026-11-01T00:00:00Z', from: { how: 'was-in', harness: 'claude-cli' } });
+    await writeFile(libPath, JSON.stringify(stored, null, 2));
+    await replaceHistory(box2.context, (await history(box2)).map(ev => (ev.id === takeIn.id ? { ...ev, tookFrom: [{ tool: 'claude-cli', hash: altHash }] } : ev)));
+    const done = await restoreAll(skillKind, box2.context, tools, [takeIn.id], undefined, undefined, true);
+    assert.equal(done.giveBackFailed, true, 'missing stored give-back version fails the remove-path give-back');
+    const afterRefusal = (await skillsView(box2.context, tools)).library.notes;
+    assert.deepEqual(Object.keys(afterRefusal.applied), [], 'remove-path refusal releases applied to protect the tool copy');
+    assert.equal(afterRefusal.deleted?.ruleUndo?.giveBack?.['claude-cli'], altHash, 'durable expected-copy evidence persists on disk');
+    // Across Refresh/restart: still blocked because Claude Code's copy hash !== altHash.
+    const blocked = await homeView(box2);
+    assert.deepEqual([whatYesDoes(blocked).takes, takenOutEarlier(blocked).map(item => item.key)], [0, ['notes']]);
+    // Once the expected hash matches what Claude Code actually holds on a fresh read, eligibility unlocks.
+    const stored2 = JSON.parse(await readFile(libPath, 'utf8'));
+    stored2.items.notes.deleted.ruleUndo.giveBack['claude-cli'] = origHash;
+    await writeFile(libPath, JSON.stringify(stored2, null, 2));
+    const unlocked = await homeView(box2);
+    assert.deepEqual([whatYesDoes(unlocked).takes, takenOutEarlier(unlocked)], [1, []]);
+  } finally { await box2.cleanup(); }
+});
+
+test('Durable ruleUndo give-back survives unreadable originals (active-applied and plugin untouched), newer user edits, and mid-batch interruptions across Refresh', async () => {
+  // (a) Temporary unreadable (000) Claude Code skill original during Undo -> held result names Claude Code ->
+  // restore 0644 -> Refresh preserves original bytes (never deletes) and restores Found eligibility.
+  const boxA = await sandbox();
+  try {
+    await putSkill(boxA, skillRoot['claude-cli'], 'notes', 'Original notes.');
+    const origPath = join(boxA.home, skillRoot['claude-cli'], 'notes/SKILL.md');
+    const origBytes = await readFile(origPath, 'utf8');
+    await setSyncEverything(boxA.context, true, true);
+    await background(boxA);
+    const [switchOn] = await switchesOn(boxA);
+    await chmod(origPath, 0o000);
+    try {
+      const undone = await everythingEntryAction(boxA.context, tools, switchOn.id);
+      const undo = (await history(boxA)).find(event => event.id === undone.made![0])!;
+      assert.ok(undone.results.some(r => r.harness === 'claude-cli' && r.outcome === 'held'), 'unread active-applied give-back emits held result naming claude-cli');
+      assert.doesNotMatch(everythingSentence(undo).text, /keeping its own/, 'held unread give-back omits keeping its own');
+      const libWhileUnreadable = (await skillsView(boxA.context, tools)).library.notes;
+      assert.ok(libWhileUnreadable.applied['claude-cli'] && libWhileUnreadable.deleted?.ruleUndo?.giveBack?.['claude-cli'], 'applied and durable giveBack stay pending while unread');
+      assert.equal(whatYesDoes(await homeView(boxA)).takes, 0);
+    } finally {
+      await chmod(origPath, 0o644);
+    }
+    await background(boxA);
+    assert.equal(await readFile(origPath, 'utf8'), origBytes, 'Refresh preserves original bytes in Claude Code instead of deleting them');
+    assert.equal(existsSync(join(boxA.home, skillRoot['codex-cli'], 'notes/SKILL.md')), false, 'propagated Codex copy stays removed');
+    const libAfterA = (await skillsView(boxA.context, tools)).library.notes;
+    assert.deepEqual([Object.keys(libAfterA.applied), libAfterA.deleted?.ruleUndo?.giveBack], [[], undefined]);
+    const eligibleA = await homeView(boxA);
+    assert.deepEqual([whatYesDoes(eligibleA).takes, takenOutEarlier(eligibleA)], [1, []]);
+  } finally { await boxA.cleanup(); }
+
+  // (b) Temporary unreadable (000) original during Undo -> restore 0644 AND write a newer user edit before Refresh ->
+  // Refresh preserves newer user edit (never deletes/overwrites, no bogus edit entry) and keeps automatic re-entry blocked.
+  const boxB = await sandbox();
+  try {
+    await putSkill(boxB, skillRoot['claude-cli'], 'notes', 'Original notes.');
+    const origPath = join(boxB.home, skillRoot['claude-cli'], 'notes/SKILL.md');
+    await setSyncEverything(boxB.context, true, true);
+    await background(boxB);
+    const [switchOn] = await switchesOn(boxB);
+    await chmod(origPath, 0o000);
+    try {
+      await everythingEntryAction(boxB.context, tools, switchOn.id);
+    } finally {
+      await chmod(origPath, 0o644);
+    }
+    await putSkill(boxB, skillRoot['claude-cli'], 'notes', 'Newer user edit.');
+    const editedBytes = await readFile(origPath, 'utf8');
+    await background(boxB);
+    assert.equal(await readFile(origPath, 'utf8'), editedBytes, 'Refresh preserves newer user edit in Claude Code');
+    assert.equal((await history(boxB)).some(event => event.kind === 'edit'), false, 'Refresh must not take newer edit into tombstone');
+    const libAfterB = (await skillsView(boxB.context, tools)).library.notes;
+    assert.deepEqual(Object.keys(libAfterB.applied), []);
+    assert.ok(libAfterB.deleted?.ruleUndo?.giveBack?.['claude-cli'], 'ruleUndo.giveBack remains persisted to block automatic re-entry');
+    const blockedB = await homeView(boxB);
+    assert.deepEqual([whatYesDoes(blockedB).takes, takenOutEarlier(blockedB).map(i => i.key)], [0, ['notes']]);
+    await setSyncEverything(boxB.context, true);
+    await background(boxB);
+    assert.equal(await readFile(origPath, 'utf8'), editedBytes, 'switching rule back On still preserves newer user edit');
+    assert.equal(existsSync(join(boxB.home, skillRoot['codex-cli'], 'notes/SKILL.md')), false, 'automatic re-entry stays blocked');
+  } finally { await boxB.cleanup(); }
+
+  // (c) Unreadable plugin-matched agent original (untouched branch) -> Undo emits held result naming claude-cli ->
+  // restoring folder permissions and running Refresh safely writes back the missing original and unlocks eligibility.
+  const boxC = await sandbox();
+  try {
+    const agentText = (body: string) => `---\nname: writer\ndescription: Writes notes.\n---\n\n${body}\n`;
+    const claudeAgents = join(boxC.home, '.claude/agents');
+    await mkdir(claudeAgents, { recursive: true });
+    await writeFile(join(claudeAgents, 'writer.md'), agentText('Original writer.'));
+    const pluginPath = join(boxC.home, '.claude/plugins/cache/local-market/kit/1.0.0');
+    await mkdir(join(pluginPath, '.claude-plugin'), { recursive: true });
+    await writeFile(join(pluginPath, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+    await mkdir(join(pluginPath, 'agents'), { recursive: true });
+    await writeFile(join(pluginPath, 'agents/writer.md'), agentText('Original writer.'));
+    await mkdir(join(boxC.home, '.claude/plugins'), { recursive: true });
+    await writeFile(join(boxC.home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'kit@local-market': [{ scope: 'user', installPath: pluginPath, version: '1.0.0' }] } }));
+    await setSyncEverything(boxC.context, true, true);
+    await background(boxC);
+    await background(boxC);
+    await chmod(claudeAgents, 0o000);
+    try {
+      const [switchOn] = await switchesOn(boxC);
+      const undone = await everythingEntryAction(boxC.context, tools, switchOn.id);
+      const undo = (await history(boxC)).find(event => event.id === undone.made![0])!;
+      assert.ok(undone.results.some(r => r.harness === 'claude-cli' && r.outcome === 'held'), 'unread untouched plugin-matched give-back emits held result naming claude-cli');
+      assert.doesNotMatch(everythingSentence(undo).text, /keeping its own/);
+    } finally {
+      await chmod(claudeAgents, 0o755);
+    }
+    await background(boxC);
+    assert.equal(await readFile(join(claudeAgents, 'writer.md'), 'utf8'), agentText('Original writer.'), 'Refresh safely restores displaced original via checked giveBackCopy');
+    const eligibleC = await homeView(boxC);
+    assert.deepEqual([whatYesDoes(eligibleC).takes, takenOutEarlier(eligibleC)], [1, []]);
+  } finally { await boxC.cleanup(); }
+
+  // (d) Mid-batch interruption (durable tombstone with ruleUndo.giveBack and applied still set across all tools) ->
+  // Refresh removes propagated copies while preserving Claude Code's original and unlocking Found eligibility.
+  const boxD = await sandbox();
+  try {
+    await putSkill(boxD, skillRoot['claude-cli'], 'notes', 'Original notes.');
+    const origPath = join(boxD.home, skillRoot['claude-cli'], 'notes/SKILL.md');
+    const origBytes = await readFile(origPath, 'utf8');
+    await setSyncEverything(boxD.context, true, true);
+    await background(boxD);
+    await setSyncEverything(boxD.context, false);
+    const libPath = join(boxD.home, '.central-knot/skills.json');
+    const stored = JSON.parse(await readFile(libPath, 'utf8'));
+    const origHash = stored.items.notes.hash;
+    stored.items.notes.deleted = { at: '2026-12-01T00:00:00Z', id: 'interrupted-del', ruleUndo: { from: [{ harness: 'claude-cli', where: 'own:.claude/skills/notes' }], giveBack: { 'claude-cli': origHash } } };
+    await writeFile(libPath, JSON.stringify(stored, null, 2));
+    await background(boxD);
+    assert.equal(await readFile(origPath, 'utf8'), origBytes, 'Refresh preserves originating tool copy after mid-batch interruption');
+    assert.deepEqual([existsSync(join(boxD.home, skillRoot['codex-cli'], 'notes/SKILL.md')), existsSync(join(boxD.home, skillRoot['copilot-cli'], 'notes/SKILL.md'))], [false, false], 'Refresh removes propagated copies');
+    const libAfterD = (await skillsView(boxD.context, tools)).library.notes;
+    assert.deepEqual([Object.keys(libAfterD.applied), libAfterD.deleted?.ruleUndo?.giveBack], [[], undefined]);
+    const eligibleD = await homeView(boxD);
+    assert.deepEqual([whatYesDoes(eligibleD).takes, takenOutEarlier(eligibleD)], [1, []]);
+  } finally { await boxD.cleanup(); }
+});
+
+test('Aggregate switch-off Undo records exact take-in location: rejects route swaps before or after Undo and distinct outside locations, while allowing edits at the original location', async () => {
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+
+  // (1) Codex-own deleted + unrelated .agents/skills namesake created after Undo -> blocked in forecast and background take-in;
+  // editing at original Codex-own location -> eligible in both.
+  const box = await sandbox();
+  try {
+    await putSkill(box, skillRoot['codex-cli'], 'notes', 'Codex own original.');
+    await setSyncEverything(box.context, true, true);
+    await background(box);
+    const [switchOn] = await switchesOn(box);
+    await everythingEntryAction(box.context, tools, switchOn.id);
+    assert.deepEqual((await skillsView(box.context, tools)).library.notes.deleted?.ruleUndo?.from, [{ harness: 'codex-cli', where: 'own:.codex/skills/notes' }]);
+    await rm(join(box.home, skillRoot['codex-cli'], 'notes'), { recursive: true });
+    await putSkill(box, '.agents/skills', 'notes', 'Unrelated shared namesake.');
+    const sharedBytes = await readFile(join(box.home, '.agents/skills/notes/SKILL.md'), 'utf8');
+    const forecastBlocked = await homeView(box);
+    assert.deepEqual([whatYesDoes(forecastBlocked).takes, takenOutEarlier(forecastBlocked).map(i => i.key)], [0, ['notes']]);
+    await setSyncEverything(box.context, true);
+    await background(box);
+    assert.equal((await skillsView(box.context, tools)).library.notes.deleted !== undefined, true, 'background take-in must not lift tombstone for route-switched copy');
+    assert.equal(existsSync(join(box.home, skillRoot['claude-cli'], 'notes/SKILL.md')), false, 'route-switched copy must not propagate to Claude Code');
+    assert.equal(await readFile(join(box.home, '.agents/skills/notes/SKILL.md'), 'utf8'), sharedBytes);
+    await setSyncEverything(box.context, false);
+    await rm(join(box.home, '.agents/skills/notes'), { recursive: true });
+    await putSkill(box, skillRoot['codex-cli'], 'notes', 'Edited at original Codex-own location.');
+    const editedBytes = await readFile(join(box.home, skillRoot['codex-cli'], 'notes/SKILL.md'), 'utf8');
+    const forecastEligible = await homeView(box);
+    assert.deepEqual([whatYesDoes(forecastEligible).takes, takenOutEarlier(forecastEligible)], [1, []]);
+    await setSyncEverything(box.context, true);
+    await background(box);
+    assert.equal((await skillsView(box.context, tools)).library.notes.deleted, undefined, 'edited copy at original location is taken in');
+    assert.equal(await readFile(join(box.home, skillRoot['claude-cli'], 'notes/SKILL.md'), 'utf8'), editedBytes);
+  } finally { await box.cleanup(); }
+
+  // (2) Route changed BEFORE Undo: take in through a link in Codex's skills folder, replace the link with different
+  // content in .agents/skills before running aggregate Undo -> Undo preserves take-in link location so .agents/skills stays blocked.
+  const box2 = await sandbox();
+  try {
+    const extTarget = join(box2.base, 'ext-codex/notes');
+    await mkdir(extTarget, { recursive: true });
+    await writeFile(join(extTarget, 'SKILL.md'), skill('notes', 'Linked original.'));
+    const codexLink = join(box2.home, skillRoot['codex-cli'], 'notes');
+    await symlink(extTarget, codexLink, linkType);
+    await setSyncEverything(box2.context, true, true);
+    await background(box2);
+    assert.equal(existsSync(join(box2.home, skillRoot['claude-cli'], 'notes/SKILL.md')), true);
+    // Replace Codex link with an unrelated .agents/skills copy BEFORE running aggregate Undo.
+    await rm(codexLink);
+    await putSkill(box2, '.agents/skills', 'notes', 'Unrelated shared content placed before Undo.');
+    const sharedBytes = await readFile(join(box2.home, '.agents/skills/notes/SKILL.md'), 'utf8');
+    const [switchOn] = await switchesOn(box2);
+    await everythingEntryAction(box2.context, tools, switchOn.id);
+    assert.deepEqual((await skillsView(box2.context, tools)).library.notes.deleted?.ruleUndo?.from,
+      [{ harness: 'codex-cli', where: `outside:.codex/skills/notes->${resolve(extTarget)}` }]);
+    const forecastBlocked = await homeView(box2);
+    assert.deepEqual([whatYesDoes(forecastBlocked).takes, takenOutEarlier(forecastBlocked).map(i => i.key)], [0, ['notes']]);
+    await setSyncEverything(box2.context, true);
+    await background(box2);
+    assert.equal((await skillsView(box2.context, tools)).library.notes.deleted !== undefined, true, 'pre-Undo route swap to .agents/skills must not auto-import');
+    assert.equal(existsSync(join(box2.home, skillRoot['claude-cli'], 'notes/SKILL.md')), false);
+    assert.equal(await readFile(join(box2.home, '.agents/skills/notes/SKILL.md'), 'utf8'), sharedBytes);
+    // Restoring the original link (even with an edited target) matches the recorded take-in location and is eligible.
+    await setSyncEverything(box2.context, false);
+    await rm(join(box2.home, '.agents/skills/notes'), { recursive: true });
+    await writeFile(join(extTarget, 'SKILL.md'), skill('notes', 'Edited linked original.'));
+    await symlink(extTarget, codexLink, linkType);
+    const forecastRestored = await homeView(box2);
+    assert.deepEqual([whatYesDoes(forecastRestored).takes, takenOutEarlier(forecastRestored)], [1, []]);
+  } finally { await box2.cleanup(); }
+
+  // (3) Two distinct outside locations: OpenCode + Codex managed (Claude Code unmanaged); take in via a link in
+  // OpenCode's own skills folder, Undo, remove the link, and place an unrelated namesake in .claude/skills -> blocked.
+  const box3 = await sandbox();
+  try {
+    const ocManaged: HarnessId[] = ['opencode-cli', 'codex-cli'];
+    const ocSkills = join(box3.home, '.config/opencode/skills');
+    await mkdir(ocSkills, { recursive: true });
+    const extTarget = join(box3.base, 'ext-opencode/notes');
+    await mkdir(extTarget, { recursive: true });
+    await writeFile(join(extTarget, 'SKILL.md'), skill('notes', 'OpenCode linked original.'));
+    const ocLink = join(ocSkills, 'notes');
+    await symlink(extTarget, ocLink, linkType);
+    await setSyncEverything(box3.context, true, true);
+    await background(box3, ocManaged);
+    assert.equal(existsSync(join(box3.home, skillRoot['codex-cli'], 'notes/SKILL.md')), true);
+    const [switchOn] = await switchesOn(box3);
+    await everythingEntryAction(box3.context, ocManaged, switchOn.id);
+    assert.deepEqual((await skillsView(box3.context, ocManaged)).library.notes.deleted?.ruleUndo?.from,
+      [{ harness: 'opencode-cli', where: `outside:.config/opencode/skills/notes->${resolve(extTarget)}` }]);
+    // Remove OpenCode's link and place an unrelated namesake in unmanaged Claude Code's skills folder (also read as outside by OpenCode).
+    await rm(ocLink);
+    await putSkill(box3, skillRoot['claude-cli'], 'notes', 'Unrelated Claude Code folder namesake.');
+    const claudeBytes = await readFile(join(box3.home, skillRoot['claude-cli'], 'notes/SKILL.md'), 'utf8');
+    const forecastBlocked = await homeView(box3, ocManaged);
+    assert.deepEqual([whatYesDoes(forecastBlocked).takes, takenOutEarlier(forecastBlocked).map(i => i.key)], [0, ['notes']]);
+    await setSyncEverything(box3.context, true);
+    await background(box3, ocManaged);
+    assert.equal((await skillsView(box3.context, ocManaged)).library.notes.deleted !== undefined, true, 'distinct outside folder (.claude/skills) must not match OpenCode link provenance');
+    assert.equal(existsSync(join(box3.home, skillRoot['codex-cli'], 'notes/SKILL.md')), false);
+    assert.equal(await readFile(join(box3.home, skillRoot['claude-cli'], 'notes/SKILL.md'), 'utf8'), claudeBytes);
+    // Removing the .claude/skills namesake and restoring the original OpenCode link with an edit stays eligible.
+    await setSyncEverything(box3.context, false);
+    await rm(join(box3.home, skillRoot['claude-cli'], 'notes'), { recursive: true });
+    await writeFile(join(extTarget, 'SKILL.md'), skill('notes', 'Edited OpenCode linked original.'));
+    await symlink(extTarget, ocLink, linkType);
+    const forecastEligible = await homeView(box3, ocManaged);
+    assert.deepEqual([whatYesDoes(forecastEligible).takes, takenOutEarlier(forecastEligible)], [1, []]);
+    await setSyncEverything(box3.context, true);
+    await background(box3, ocManaged);
+    assert.equal((await skillsView(box3.context, ocManaged)).library.notes.deleted, undefined);
+    assert.equal(await readFile(join(box3.home, skillRoot['codex-cli'], 'notes/SKILL.md'), 'utf8'), skill('notes', 'Edited OpenCode linked original.'));
+  } finally { await box3.cleanup(); }
 });

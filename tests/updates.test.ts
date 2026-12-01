@@ -170,8 +170,8 @@ test('on Linux a release build checks for updates and says it doesn’t install 
   assert.equal(whyNoUpdate({ ...linux, tag: undefined })?.key, 'untagged');
   const base: UpdateView = { shown: true, version: '0.7.0', tag: 'v0.7.0-alpha.2', checking: false, reason: whyNoUpdate(linux), checked: { at: 1 } };
   const alpha3 = { tag: 'v0.7.0-alpha.3', download: 'https://x/appimage', size: 2000, page: 'https://github.com/njfife/central-knot/releases/tag/v0.7.0-alpha.3' };
-  // Nothing newer: the quiet arrows, and a click checks.
-  assert.equal(updateIndicator(base)?.look, 'check');
+  // Nothing newer: the download-family icon (distinct from Refresh), and a click checks.
+  assert.deepEqual([updateIndicator(base)?.look, updateIndicator(base)?.glyph], ['check', 'arrow-down-to-line']);
   // A newer release: the outlined Update available, whose click opens the release's page. No Update button anywhere.
   const notice = updateIndicator({ ...base, available: alpha3 })!;
   assert.deepEqual([notice.look, notice.label, notice.does, notice.busy], ['elsewhere', 'Update available', 'page', false]);
@@ -214,14 +214,14 @@ test('what the sidebar’s update control shows, from the quiet arrows to the bu
     return it && { look: it.look, label: it.label, does: it.does, busy: it.busy };
   };
   assert.equal(updateIndicator({ ...base, shown: false }), undefined, 'where there are no releases (off a Mac) there is no control');
-  // Nothing newer: the circular arrows, and a click checks. The tooltip says what the last check found.
-  assert.deepEqual(shown({}), { look: 'check', label: 'Check for updates', does: 'check', busy: false });
+  // Nothing newer: the download-family icon, and a click checks. The tooltip says what the last check found.
+  assert.deepEqual([shown({}), updateIndicator(base)!.glyph], [{ look: 'check', label: 'Check for updates', does: 'check', busy: false }, 'arrow-down-to-line']);
   assert.equal(updateIndicator(base)!.title, 'Central Knot checks for a newer release by itself. Click to check now.', 'before the first check');
   assert.equal(updateIndicator({ ...base, checked: { at: 1 } })!.title, 'Up to date. Click to check now.');
   assert.equal(updateIndicator({ ...base, checked: { at: 1, failed: 'Couldn’t check for updates: GitHub couldn’t be reached. Central Knot tries again later.' } })!.title,
     'Couldn’t check for updates: GitHub couldn’t be reached. Central Knot tries again later. Click to check now.', 'a failed check gets no mark of its own: it is tried again by itself');
-  // A check under way spins the arrows, whether main's clock started it or the page did.
-  assert.deepEqual(shown({ checking: true }), { look: 'checking', label: 'Checking…', does: 'check', busy: true });
+  // A check under way spins the circular arrows, whether main's clock started it or the page did.
+  assert.deepEqual([shown({ checking: true }), updateIndicator({ ...base, checking: true })!.glyph], [{ look: 'checking', label: 'Checking…', does: 'check', busy: true }, 'refresh-cw']);
   assert.equal(shown({}, { checking: true })!.look, 'checking');
   // A newer release: the control stands out, and a click updates.
   assert.deepEqual(shown({ available: preview5 }), { look: 'available', label: 'Update available', does: 'update', busy: false });
@@ -249,9 +249,11 @@ test('what the sidebar’s update control shows, from the quiet arrows to the bu
   const elsewhere = updateIndicator({ ...base, available: preview5, reason: { key: 'applications', text: 'Move Central Knot to the Applications folder first.' } })!;
   assert.deepEqual([elsewhere.look, elsewhere.label, elsewhere.does], ['elsewhere', 'Update available', 'settings']);
   assert.equal(elsewhere.title, '0.5.0 preview 5 is available. Move Central Knot to the Applications folder first. Open Settings for the release page.');
-  // A copy that never checks (a development build, or one not made from a release) has a faint control that opens Settings.
+  // A copy that never checks (a development build, or one not made from a release) has a faint control with the download-family icon that opens Settings.
   assert.deepEqual(shown({ tag: undefined, reason: { key: 'untagged', text: 'This build wasn’t made from a release, so it doesn’t update itself.' } }), { look: 'off', label: 'Updates', does: 'settings', busy: false });
-  assert.equal(shown({ reason: { key: 'dev', text: 'This is a development build. It doesn’t update itself.' } })!.look, 'off');
+  assert.equal(updateIndicator({ ...base, tag: undefined, reason: { key: 'untagged', text: 'This build wasn’t made from a release, so it doesn’t update itself.' } })!.glyph, 'arrow-down-to-line');
+  assert.deepEqual([shown({ reason: { key: 'dev', text: 'This is a development build. It doesn’t update itself.' } })!.look,
+    updateIndicator({ ...base, reason: { key: 'dev', text: 'This is a development build. It doesn’t update itself.' } })!.glyph], ['off', 'arrow-down-to-line']);
   assert.equal(shown({ reason: { key: 'unsigned', text: 'This build isn’t signed by its developer, so it can’t update itself.' } })!.look, 'check', 'an unsigned release still checks, and offers what it finds through Settings');
 });
 
