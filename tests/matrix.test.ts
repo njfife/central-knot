@@ -2913,6 +2913,92 @@ test('W12: canonical Put all never adopts another same-named marketplace’s nat
   piAll!.click();
   for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
   assert.deepEqual(turnCalls[0]?.slice(0, 5), ['/market-a', 'kit', 'let-in', 'pi-cli', '/tool-page-unit'], 'dispatches to proven marketplace A, never B');
+
+  // 3) Marketplace A stops listing `kit` while same-named B remains listed & natively installed, canonical row has persisted source `kit-a` -> suppressed, NEVER targets /market-b!
+  const fromA = triagePutInCopilot(bInstall, 98);
+  fromA.skills.library.triage!.source = 'kit-a';
+  state.home = fromA;
+  pluginsView = {
+    home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [
+      { source: '/market-a', name: 'team', origins: ['central-knot'], sourceLabel: 'team A', kind: 'folder', plugins: [], states: {}, switches: {} },
+      { source: '/market-b', name: 'team', origins: ['central-knot'], sourceLabel: 'team B', kind: 'folder',
+        plugins: [{ name: 'kit', description: '', components: mkComps(['b-only', 'b-extra']) }],
+        states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0' } } },
+        switches: { kit: { entry: { id: 'kit-b', source: '/market-b', marketName: 'team', plugin: 'kit', on: true, except: ['pi-cli', 'opencode-cli'] },
+          tools: { 'pi-cli': { wanted: false, has: 'none', takes: true }, 'opencode-cli': { wanted: false, has: 'none', takes: true } } } } },
+    ],
+  } as unknown as PluginsView;
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 98, outcome: undefined });
+  openKind('skills');
+  findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
+  await new Promise(done => setImmediate(done));
+  assert.equal(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli'), undefined, 'A dropping kit never falls back to same-named B');
+
+  // 4) Even if A is removed from marketplaces leaving only B (id `kit-b`), persisted source `kit-a` mismatch still suppresses B!
+  const fromAOnlyB = triagePutInCopilot(bInstall, 99);
+  fromAOnlyB.skills.library.triage!.source = 'kit-a';
+  state.home = fromAOnlyB;
+  pluginsView = { ...(pluginsView as unknown as Record<string, unknown>), marketplaces: [pluginsView.marketplaces[1]!] } as unknown as PluginsView;
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 99, outcome: undefined });
+  openKind('skills');
+  findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
+  await new Promise(done => setImmediate(done));
+  assert.equal(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli'), undefined, 'source record mismatch suppresses sole remaining B');
+  pluginsView = null;
+});
+
+test('W12: rendered canonical row detects independent local v2-only skill conflicts via offered skillNames while ignoring stale v1 names', async () => {
+  const v1Install: HomeView['pluginItems'] = [{ tool: 'claude-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '1.0.0', off: false, listed: true,
+    items: [
+      { kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage', keyName: 'triage' },
+      { kind: 'skill', name: 'old', description: 'Old v1 skill.', path: 'skills/old', keyName: 'old' },
+    ] }];
+  const v2Market = {
+    home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [{ source: '/market', name: 'team', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder',
+      plugins: [{ name: 'kit', description: '', components: { skills: 2, skillNames: ['triage', 'new'], commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } }],
+      states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0' } } },
+      switches: { kit: { entry: { id: 'kit-id', source: '/market', marketName: 'team', plugin: 'kit', on: true, except: ['pi-cli', 'opencode-cli'] },
+        tools: { 'pi-cli': { wanted: false, has: 'none', takes: true }, 'opencode-cli': { wanted: false, has: 'none', takes: true } } } } }],
+  } as unknown as PluginsView;
+  const makeV2Home = (extraPiSkill: string, readId: number) => {
+    const others: HarnessId[] = ['codex-cli', 'pi-cli', 'opencode-cli'];
+    const triageFact = makeFact('triage', { on: true, except: others,
+      copies: { 'copilot-cli': makeCopy('triage'), 'pi-cli': makeCopy('triage', 'h-pi-own-triage') },
+      fromSource: { link: pluginLink('kit', 'team') },
+      plugin: { 'claude-cli': { plugin: 'kit', marketplace: 'team', name: 'triage' } },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['copilot-cli'], ownCopy: ['pi-cli'] } });
+    const localExtra = makeFact(extraPiSkill, { on: false, copies: { 'pi-cli': makeCopy(extraPiSkill) } });
+    return { ...makeFiveToolHome([triageFact, localExtra], {
+      triage: { ...makeItem('triage', true, [...others, 'claude-cli']), applied: { 'copilot-cli': 'h-triage' } },
+    }, v1Install), readId } as HomeView;
+  };
+
+  // 1) Pi has independent local copies of `triage` and v2-offered `new` -> ALL v2 skills conflict -> Put all is suppressed!
+  state.home = makeV2Home('new', 100);
+  pluginsView = v2Market;
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 100, outcome: undefined });
+  openKind('skills');
+  findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
+  await new Promise(done => setImmediate(done));
+  assert.equal(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli'), undefined, 'all offered v2 skills clashing locally in Pi suppresses Put all');
+
+  // 2) Pi has independent local copies of `triage` and stale v1 `old` -> v2 `new` can still go in -> Put all stays available!
+  state.home = makeV2Home('old', 101);
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 101, outcome: undefined });
+  openKind('skills');
+  findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
+  await new Promise(done => setImmediate(done));
+  assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli')), 'Put all of kit here', 'stale v1 skill conflict in Pi does not suppress Put all for v2 `new`');
   pluginsView = null;
 });
 

@@ -155,7 +155,7 @@ export function lineFacts(kind: PartKind, plugin: string, marketName: string, to
   const known = knownSource !== undefined
     ? knownSource ?? undefined
     : through?.install.source ?? installed?.source ?? state.home?.pluginItems?.find(install => install.plugin === plugin && install.marketName === marketName && install.source)?.source;
-  const box = lineBox(plugin, marketName, known, tool), yours = withYours && state.home ? yoursIn(state.home, plugin, marketName, tool) : undefined;
+  const box = lineBox(plugin, marketName, known, tool), yours = withYours && state.home ? yoursIn(state.home, plugin, marketName, tool, box.parts?.skillNames) : undefined;
   return { tool, kind, plugin, marketName, through, installed, box: box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}) };
 }
 /** A tool's line's facts as lineFacts reads them: with the listing's source a turn names, and the listing (`entry`) its Uninstall… acts on. */
@@ -3668,14 +3668,23 @@ function rowPluginFacts(skill: ItemRow, tool: Tool) {
   return typeof facts.box === 'object' && !facts.box.ticked && !facts.box.off ? facts : undefined;
 }
 
-/** Resolves a canonical plugin-linked item's own marketplace source when uniquely proven by market.view's linked lines; null otherwise (never adopting another same-named marketplace's native install). */
-function canonicalPluginSource(skill: ItemRow, plugin: string, marketName: string): string | null {
+/** Resolves a canonical plugin-linked item's own marketplace source when uniquely proven by market.view's linked lines or matching record ID; null otherwise (never adopting another same-named marketplace's native install). */
+function canonicalPluginSource(skill: ItemRow, item: LibraryItem, plugin: string, marketName: string): string | null {
+  const itemKind = toItemKind(skill.kind), listed = (market.view?.marketplaces ?? []).filter(entry => entry.name === marketName && entry.plugins.some(each => each.name === plugin));
+  const linked = listed.filter(entry => entry.items?.[plugin]?.lines.some(line => line.kind === itemKind && line.key === skill.key && (line.state === 'linked' || line.state === 'update' || line.state === 'going')));
+  if (linked.length === 1) return linked[0]!.source;
+  if (linked.length > 1) return null;
+  const byId = item.source ? listed.filter(entry => (entry.switches?.[plugin]?.entry as { id?: string } | undefined)?.id === item.source) : [];
+  return byId.length === 1 ? byId[0]!.source : null;
+}
+
+/** Whether a name-fallback listing `entry` conflicts with a canonical item's provenance (another same-named marketplace exists, `entry.items` doesn't link it, or its plugin record disagrees). */
+function mismatchesCanonical(skill: ItemRow, item: LibraryItem, plugin: string, marketName: string, entry: MarketplaceView): boolean {
   const itemKind = toItemKind(skill.kind);
-  const matches = (market.view?.marketplaces ?? []).filter(entry =>
-    entry.name === marketName
-    && entry.plugins.some(item => item.name === plugin)
-    && entry.items?.[plugin]?.lines.some(line => line.kind === itemKind && line.key === skill.key && (line.state === 'linked' || line.state === 'update' || line.state === 'going')));
-  return matches.length === 1 ? matches[0]!.source : null;
+  if ((market.view?.marketplaces ?? []).filter(each => each.name === marketName).length > 1) return true;
+  if (entry.items?.[plugin] && !entry.items[plugin]!.lines.some(line => line.kind === itemKind && line.key === skill.key && (line.state === 'linked' || line.state === 'update' || line.state === 'going'))) return true;
+  const sw = entry.switches?.[plugin], entryId = (sw?.entry as { id?: string } | undefined)?.id;
+  return !!item.source && ((!!sw && !sw.entry) || (!!entryId && entryId !== item.source));
 }
 
 /** Quiet "Put all of <plugin> here" alternate beside an active canonical plugin-linked row's ordinary switch in an unticked no-native-plugin tool. */
@@ -3684,7 +3693,10 @@ function placeWholeAlt(skill: ItemRow, tool: Tool) {
   if (!item?.on || (at !== 'switch' && at !== 'own-copy')) return undefined;
   const link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
   if (!plugin || !marketName) return undefined;
-  const facts = lineFacts(partOfPage[skill.kind], plugin, marketName, tool as HarnessId, undefined, undefined, true, canonicalPluginSource(skill, plugin, marketName)), whole = placeWhole(facts);
+  const proven = canonicalPluginSource(skill, item, plugin, marketName);
+  const facts = lineFacts(partOfPage[skill.kind], plugin, marketName, tool as HarnessId, undefined, undefined, true, proven);
+  if (!proven && facts.entry && mismatchesCanonical(skill, item, plugin, marketName, facts.entry)) return undefined;
+  const whole = placeWhole(facts);
   if (!whole) return undefined;
   const busy = lineBusy(plugin, marketName, tool as HarnessId);
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
