@@ -2055,25 +2055,26 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   assert.match(nativeAgentsCard, /Codex/);
   assert.doesNotMatch(nativeAgentsCard, /standalone/i, 'installed Codex copy does not claim a standalone column');
 
-  // 4b. Open skill & agent previews include always-visible sticky title + × closeButton and [📄] document mark inside pfile-* trigger.
+  // 4b. Open skill & agent previews include always-visible sticky title + × closeButton (with disjoint pfile-preview-/pfile-close- IDs) and [📄] document mark inside pfile-* trigger.
   market.opened.add('/markets/team\u0000audit-kit\u0000skills\u0000skills/audit-check');
   market.opened.add('/markets/team\u0000audit-kit\u0000agents\u0000agents/reviewer.md');
   const openSkillPage = renderPage({ ...nb, marketplaces: [nsw] }, nsw);
   const skillToggle = findById(openSkillPage, 'pfile-0-skills-audit-check')!;
-  assert.equal(skillToggle.attrs['aria-controls'], 'pfile-0-skills-audit-check-preview');
+  assert.equal(skillToggle.attrs['aria-controls'], 'pfile-preview-0-skills-audit-check');
   assert.ok(findNode(skillToggle, n => n.className.split(/\s+/).includes('plugin-file-mark')), 'skill disclosure carries presentation-only [📄] mark');
   assert.equal(findNode(skillToggle, n => n.className.split(/\s+/).includes('row-file-btn')), undefined, 'offered mark does not reuse Library .row-file-btn selector');
   const stickyTitles = findAll(openSkillPage, n => n.className.split(/\s+/).includes('plugin-file-sticky'));
   assert.equal(stickyTitles.length, 2, 'both skill and agent open previews render sticky title');
   assert.equal(textOf(stickyTitles[0]!), 'audit-check: SKILL.md');
-  assert.equal(findById(stickyTitles[0]!, 'pfile-0-skills-audit-check-close')?.attrs['aria-label'], 'Close audit-check file');
+  assert.equal(findById(stickyTitles[0]!, 'pfile-close-0-skills-audit-check')?.attrs['aria-label'], 'Close audit-check file');
   assert.equal(textOf(stickyTitles[1]!), 'reviewer: Agent file');
-  assert.equal(findById(stickyTitles[1]!, 'pfile-0-agents-reviewer-md-close')?.attrs['aria-label'], 'Close reviewer file');
+  assert.equal(findById(stickyTitles[1]!, 'pfile-close-0-agents-reviewer-md')?.attrs['aria-label'], 'Close reviewer file');
   market.opened.delete('/markets/team\u0000audit-kit\u0000skills\u0000skills/audit-check');
   market.opened.delete('/markets/team\u0000audit-kit\u0000agents\u0000agents/reviewer.md');
   const cssW14 = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(cssW14, /\.plugin-part-actions\s*>\s*\.plugin-part-link\s*\{[^}]*color:\s*var\(--accent-ink\)[^}]*white-space:\s*nowrap/, 'Open in the Library uses accent ink and nowrap');
   assert.match(cssW14, /\.plugin-page\s+\.plugin-file-sticky\s*\{[^}]*display:\s*flex[^}]*position:\s*sticky/, 'sticky preview title with close is visible at all heights');
+  assert.match(cssW14, /\.plugin-parts\s+li\.open:not\(\.plugin-file-doc\)\s+\.plugin-part-what/, 'detail skill/agent preview keeps row description clamped so sticky bar stays in view');
   const shortMedia = cssW14.slice(cssW14.indexOf('@media (max-height: 600px)'));
   assert.doesNotMatch(shortMedia.slice(0, 600), /\.plugin-file-sticky/, 'sticky preview title is no longer restricted to max-height: 600px');
 
@@ -2192,14 +2193,14 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
     ['–', 'not-known', 'Copilot CLI lists it, but its files are not where it records them.']);
   assert.deepEqual([textOf(ag2Cell('codex-cli')), ag2Cell('codex-cli').attrs['data-cell']], ['Ignored', 'ignored']);
 
-  // 3. Unread record guards: installed Claude with unreadable settings (pluginRecordsUnread / ownSettings: 'unknown', while owed.has === 'whole'), unread not-installed Copilot, and unrecorded omitted Codex NEVER claim With plugin or Not installed.
+  // 3. Unread record guards: installed Claude with unreadable settings (pluginRecordsUnread / ownSettings: 'unknown', while owed.has === 'whole'), unread installed+off Copilot (e.g. unreadable config.json with live off folder), and unrecorded omitted Codex NEVER claim With plugin, Plugin off, or Not installed.
   state.home = { ...baseHome(allTools), pluginRecordsUnread: ['claude-cli', 'copilot-cli'] } as unknown as typeof state.home;
   const entry3: MarketplaceView = {
     ...entry1,
     states: {
       rel: {
         'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c', ownSettings: 'unknown' },
-        'copilot-cli': { state: 'not-installed' },
+        'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/g', off: true, skills: ['release-notes', 'changelog-check'] },
         // codex-cli intentionally omitted so stateOf supplies default absence!
       },
     },
@@ -2209,11 +2210,57 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
   assert.equal(sw3.switches!.rel!.tools['claude-cli']!.has, 'whole', 'reproduces owed.has === whole with unreadable Claude settings');
   const p3 = renderPage({ ...b3, marketplaces: [sw3] }, sw3);
   const mcp3 = findAll(p3, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('MCP servers'))!;
+  const ag3 = findAll(p3, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('Individual agents'))!;
   const mcp3Cell = (tool: HarnessId) => findNode(mcp3, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
+  const ag3Cell = (tool: HarnessId) => findNode(ag3, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
   assert.equal(textOf(mcp3Cell('claude-cli')), '–', 'unreadable Claude settings never claims With plugin');
-  assert.equal(textOf(mcp3Cell('copilot-cli')), '–', 'unreadable Copilot record never claims Not installed');
+  assert.deepEqual([textOf(mcp3Cell('copilot-cli')), mcp3Cell('copilot-cli').attrs['data-cell']], ['–', 'not-known'], 'unread installed+off Copilot never claims Plugin off on MCP');
+  assert.deepEqual([textOf(ag3Cell('copilot-cli')), ag3Cell('copilot-cli').attrs['data-cell']], ['–', 'not-known'], 'unread installed+off Copilot never claims Plugin off on Agents');
   assert.equal(textOf(mcp3Cell('codex-cli')), '–', 'omitted unrecorded state never claims Not installed');
+  // Unread absent Copilot also never claims Not installed.
+  const entry3b: MarketplaceView = { ...entry1, states: { rel: { 'copilot-cli': { state: 'not-installed' } } } };
+  const b3b = baseView(allTools, entry3b);
+  const sw3b = withSwitches(b3b, entry3b);
+  const p3b = renderPage({ ...b3b, marketplaces: [sw3b] }, sw3b);
+  const mcp3b = findAll(p3b, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('MCP servers'))!;
+  assert.equal(textOf(findNode(mcp3b, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'copilot-cli')!), '–', 'unreadable absent Copilot never claims Not installed');
   state.home = baseHome(allTools) as unknown as typeof state.home;
+
+  // 3b. Qualify Skills/Agents static-cell title & aria-label as whole-plugin state unless the tool's installed copy actually holds that item (e.g. offered v2 agent absent from installed v1 copy).
+  const v2Detail: PluginDetail = {
+    ...detail,
+    agents: [
+      { name: 'release-reviewer', description: 'Reviews.', text: '# Review', path: 'agents/release-reviewer.md' },
+      { name: 'v2-agent', description: 'New in v2.', text: '# V2', path: 'agents/v2-agent.md' },
+    ],
+    offeredItems: [
+      ...detail.offeredItems!,
+      { kind: 'agent', path: 'agents/v2-agent.md', key: 'v2-agent', name: 'v2-agent' },
+    ],
+    installed: {
+      'claude-cli': { version: '1.0.0', skills: [detail.skills[0]!], commands: [], agents: [detail.agents[0]!], instructions: [] },
+      'copilot-cli': { version: '1.0.0', skills: [detail.skills[0]!], commands: [], agents: [detail.agents[0]!], instructions: [] },
+    },
+  };
+  market.details.set('/markets/team\u0000rel', { reading: false, value: v2Detail });
+  const pv2 = renderPage({ ...b1, marketplaces: [sw1] }, sw1);
+  const skv2 = findAll(pv2, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('Individual skills'))!;
+  const agv2 = findAll(pv2, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('Individual agents'))!;
+  const rowCell = (grp: FakeNode, key: string, tool: HarnessId) => {
+    const li = findNode(grp, n => n.tag === 'li' && n.attrs['data-key'] === key)!;
+    return findNode(li, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
+  };
+  // Held in installed v1 copy -> item-specific phrasing preserved.
+  assert.equal(rowCell(skv2, 'skill:release-notes', 'claude-cli').attrs.title, 'Claude Code: release-notes comes with the installed plugin; turn it on or off in Whole plugin.');
+  assert.equal(rowCell(agv2, 'agent:release-reviewer', 'claude-cli').attrs.title, 'Claude Code: release-reviewer loads with the installed plugin.');
+  assert.equal(rowCell(agv2, 'agent:release-reviewer', 'copilot-cli').attrs.title, 'Copilot CLI: release-reviewer comes with the plugin, currently off in Whole plugin.');
+  // Absent from installed v1 copy (v2-only skill/agent) -> keeps With plugin / Plugin off visible label, qualifies title as whole-plugin state.
+  assert.equal(textOf(rowCell(skv2, 'skill:changelog-check', 'claude-cli')), 'With plugin');
+  assert.equal(rowCell(skv2, 'skill:changelog-check', 'claude-cli').attrs.title, 'Claude Code: rel is installed in Whole plugin.');
+  assert.equal(textOf(rowCell(agv2, 'agent:v2-agent', 'claude-cli')), 'With plugin');
+  assert.equal(rowCell(agv2, 'agent:v2-agent', 'claude-cli').attrs.title, 'Claude Code: rel is installed in Whole plugin.');
+  assert.equal(textOf(rowCell(agv2, 'agent:v2-agent', 'copilot-cli')), 'Plugin off');
+  assert.equal(rowCell(agv2, 'agent:v2-agent', 'copilot-cli').attrs.title, 'Copilot CLI: rel is installed and off in Whole plugin.');
 
   // 4. Absent native skill and Codex agent with NO standalone route (offered: false) show Not installed when recorded absent + known read; missing groups omitted and Hooks falls back to Other hooks when text hooks are absent.
   const otherOnlyDetail: PluginDetail = {
@@ -2240,24 +2287,48 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
     ['pjump-plugin-sec-other-hooks', 'Hooks (1)'],
   ], 'missing groups omitted and Hooks jumps to Other hooks when text hooks are absent');
 
-  // 5. Unavailable detail renders no jump strip; × close on opened preview closes and returns focus to pfile-*.
+  // 5. Unavailable detail renders no jump strip; sibling skills named notes / notes-preview / notes-close keep disjoint preview & close IDs with exact focus return.
   market.details.set('/markets/team\u0000rel', { reading: false, value: null });
   const pNull = renderPage({ ...b4, marketplaces: [sw4] }, sw4);
   assert.equal(findNode(pNull, n => n.className.split(/\s+/).includes('plugin-jumps')), undefined, 'unavailable detail renders no jump strip');
 
-  market.details.set('/markets/team\u0000rel', { reading: false, value: detail });
+  const siblingDetail: PluginDetail = {
+    ...detail,
+    skills: [
+      { name: 'notes', description: 'Base notes.', text: '# Notes', path: 'skills/notes' },
+      { name: 'notes-preview', description: 'Preview notes.', text: '# Notes preview', path: 'skills/notes-preview' },
+      { name: 'notes-close', description: 'Close notes.', text: '# Notes close', path: 'skills/notes-close' },
+    ],
+    offeredItems: [
+      { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' },
+      { kind: 'skill', path: 'skills/notes-preview', key: 'notes-preview', name: 'notes-preview' },
+      { kind: 'skill', path: 'skills/notes-close', key: 'notes-close', name: 'notes-close' },
+    ],
+  };
+  market.details.set('/markets/team\u0000rel', { reading: false, value: siblingDetail });
   const redraw = () => renderPage({ ...b1, marketplaces: [sw1] }, sw1);
   setRenderer(redraw);
   try {
     let p = redraw();
-    findById(p, 'pfile-0-skills-release-notes')!.click();
-    p = renderedRoot!;
-    const closeBtn = findById(p, 'pfile-0-skills-release-notes-close')!;
-    assert.ok(closeBtn, '× close button renders in open skill preview');
-    closeBtn.onclick!({ stopPropagation() {} });
-    p = renderedRoot!;
-    assert.equal(findById(p, 'pfile-0-skills-release-notes-close'), undefined, '× close shuts preview');
-    assert.ok(findById(p, 'pfile-0-skills-release-notes')!.focused > 0, '× close returns focus to pfile-* trigger');
+    for (const slug of ['notes', 'notes-preview', 'notes-close']) {
+      findById(p, `pfile-0-skills-${slug}`)!.click();
+      p = renderedRoot!;
+    }
+    const allIds = findAll(p, n => typeof n.attrs.id === 'string').map(n => n.attrs.id);
+    assert.equal(allIds.length, new Set(allIds).size, 'no duplicate DOM ids across notes / notes-preview / notes-close previews');
+    for (const slug of ['notes', 'notes-preview', 'notes-close']) {
+      assert.equal(findById(p, `pfile-0-skills-${slug}`)?.attrs['aria-controls'], `pfile-preview-0-skills-${slug}`);
+      assert.ok(findById(p, `pfile-preview-0-skills-${slug}`), `preview container uses disjoint prefix for ${slug}`);
+      assert.ok(findById(p, `pfile-close-0-skills-${slug}`), `close button uses disjoint prefix for ${slug}`);
+    }
+    for (const slug of ['notes-preview', 'notes-close', 'notes']) {
+      const closeBtn = findById(p, `pfile-close-0-skills-${slug}`)!;
+      closeBtn.onclick!({ stopPropagation() {} });
+      p = renderedRoot!;
+      assert.equal(findById(p, `pfile-preview-0-skills-${slug}`), undefined, `× close shuts ${slug} preview`);
+      assert.equal(findById(p, `pfile-close-0-skills-${slug}`), undefined, `× close removes ${slug} close button`);
+      assert.ok(findById(p, `pfile-0-skills-${slug}`)!.focused > 0, `× close returns focus to ${slug} trigger`);
+    }
   } finally {
     setRenderer(() => {});
   }

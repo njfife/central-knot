@@ -217,7 +217,7 @@ function nativeWholeBlock(view: PluginsView, entry: MarketplaceView, plugin: str
   return owed.has === 'whole' ? `${names[tool]} already has ${plugin} installed.` : undefined;
 }
 
-/** Static cell for a native tool's whole-plugin state on Skills, Agents and MCP rows: preserves held/not-known/unread first, never claims With plugin or Not installed without a known per-tool read. */
+/** Static cell for a native tool's whole-plugin state on Skills, Agents and MCP rows: preserves held/not-known/unread first, never claims Plugin off, With plugin or Not installed without a known per-tool read, and qualifies title as whole-plugin state unless the tool holds the item. */
 function wholeStaticCell(ctx: PageCtx, kind: ItemKind, part: FilePart, tool: HarnessId): HTMLElement {
   const { entry, plugin } = ctx, where = names[tool];
   const cell = (kindCell: string, word: string, why: string) =>
@@ -226,14 +226,15 @@ function wholeStaticCell(ctx: PageCtx, kind: ItemKind, part: FilePart, tool: Har
   if (st.state === 'held') return cell('held', '–', st.reason);
   if (st.state === 'not-known') return cell('not-known', '–', st.reason);
   const unread = !owed || owed.has === 'unknown' || !!app.home?.pluginRecordsUnread?.includes(tool);
+  const hasCopy = kind !== 'mcp' && part.copies.some(copy => !copy.marketplace && copy.who === where);
   if (st.state === 'installed') {
-    if (st.off) {
-      return cell('plugin-off', 'Plugin off', kind === 'mcp'
-        ? `${where}: ${plugin.name} is installed and off in Whole plugin.`
-        : `${where}: ${part.name} comes with the plugin, currently off in Whole plugin.`);
-    }
     if (unread || st.ownSettings === 'unknown') return cell('not-known', '–', recordUnread(tool));
-    return cell('with-plugin', 'With plugin', kind === 'mcp'
+    if (st.off) {
+      return cell('plugin-off', 'Plugin off', hasCopy
+        ? `${where}: ${part.name} comes with the plugin, currently off in Whole plugin.`
+        : `${where}: ${plugin.name} is installed and off in Whole plugin.`);
+    }
+    return cell('with-plugin', 'With plugin', !hasCopy
       ? `${where}: ${plugin.name} is installed in Whole plugin.`
       : kind === 'skill' ? `${where}: ${part.name} comes with the installed plugin; turn it on or off in Whole plugin.`
         : `${where}: ${part.name} loads with the installed plugin.`);

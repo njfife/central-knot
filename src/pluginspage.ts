@@ -485,7 +485,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     h('div.ov-cell.plugin-row-go', { role: 'columnheader' }));
   // When both native and item-only tools exist, wrap group labels and tool headers in one height-auto .ov-head for unified sticky/scroll measurement.
   const groupCell = (label: string, start: number, span: number, extra = '') => {
-    const cell = h(`div.plugin-head-group${extra}`, { role: 'columnheader', 'aria-colspan': String(span) }, label);
+    const cell = h(`div.plugin-head-group${extra}`, { role: 'columnheader', 'aria-colindex': String(start), 'aria-colspan': String(span) }, label);
     cell.style.setProperty('grid-column', `${start} / span ${span}`);
     return cell;
   };

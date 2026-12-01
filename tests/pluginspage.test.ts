@@ -1102,6 +1102,7 @@ test('Marketplace tool headers show Whole plugin / Plugin items group row with d
     const grpRow = findNode(head, el => el.className.split(/\s+/).includes('plugin-head-groups'));
     const groups = grpRow ? findAll(grpRow, el => el.className.split(/\s+/).includes('plugin-head-group')).map(el => ({
       text: textOf(el),
+      colindex: el.attrs['aria-colindex'],
       colspan: el.attrs['aria-colspan'],
       gridColumn: propsByNode.get(el)?.['grid-column'],
       noInlineStyle: el.attrs.style === undefined,
@@ -1115,8 +1116,8 @@ test('Marketplace tool headers show Whole plugin / Plugin items group row with d
       isWrap: true,
       hasGroupRow: true,
       groups: [
-        { text: 'Whole plugin', colspan: '3', gridColumn: '3 / span 3', noInlineStyle: true, divider: false },
-        { text: 'Plugin items', colspan: '3', gridColumn: '6 / span 3', noInlineStyle: true, divider: true },
+        { text: 'Whole plugin', colindex: '3', colspan: '3', gridColumn: '3 / span 3', noInlineStyle: true, divider: false },
+        { text: 'Plugin items', colindex: '6', colspan: '3', gridColumn: '6 / span 3', noInlineStyle: true, divider: true },
       ],
     }, '6-tool mixed marketplace wraps Whole plugin (3) + Plugin items (3) inside one .ov-head');
     const heads = findAll(page(), el => el.className.split(/\s+/).includes('ov-tool-head'));
@@ -1156,20 +1157,20 @@ test('Marketplace tool headers show Whole plugin / Plugin items group row with d
       isWrap: true,
       hasGroupRow: true,
       groups: [
-        { text: 'Whole plugin', colspan: '3', gridColumn: '3 / span 3', noInlineStyle: true, divider: false },
-        { text: 'Plugin items', colspan: '3', gridColumn: '6 / span 3', noInlineStyle: true, divider: true },
+        { text: 'Whole plugin', colindex: '3', colspan: '3', gridColumn: '3 / span 3', noInlineStyle: true, divider: false },
+        { text: 'Plugin items', colindex: '6', colspan: '3', gridColumn: '6 / span 3', noInlineStyle: true, divider: true },
       ],
     });
     assert.ok(findById(findNode(page2(), el => el.className.split(/\s+/).includes('ov-head'))!, 'plugins-tick-all'));
 
-    // Mixed subsets with a 1-column group (1 native + 2 item; 3 native + 1 item) span dynamically.
+    // Mixed subsets with a 1-column group (1 native + 2 item; 3 native + 1 item) span dynamically with exact aria-colindex.
     const subset1Native = setup(makeView([entry], ['claude-cli', 'pi-cli', 'antigravity-cli']));
     assert.deepEqual(groupSummary(subset1Native()), {
       isWrap: true,
       hasGroupRow: true,
       groups: [
-        { text: 'Whole plugin', colspan: '1', gridColumn: '3 / span 1', noInlineStyle: true, divider: false },
-        { text: 'Plugin items', colspan: '2', gridColumn: '4 / span 2', noInlineStyle: true, divider: true },
+        { text: 'Whole plugin', colindex: '3', colspan: '1', gridColumn: '3 / span 1', noInlineStyle: true, divider: false },
+        { text: 'Plugin items', colindex: '4', colspan: '2', gridColumn: '4 / span 2', noInlineStyle: true, divider: true },
       ],
     });
     const subset1Item = setup(makeView([entry], ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli']));
@@ -1177,8 +1178,8 @@ test('Marketplace tool headers show Whole plugin / Plugin items group row with d
       isWrap: true,
       hasGroupRow: true,
       groups: [
-        { text: 'Whole plugin', colspan: '3', gridColumn: '3 / span 3', noInlineStyle: true, divider: false },
-        { text: 'Plugin items', colspan: '1', gridColumn: '6 / span 1', noInlineStyle: true, divider: true },
+        { text: 'Whole plugin', colindex: '3', colspan: '3', gridColumn: '3 / span 3', noInlineStyle: true, divider: false },
+        { text: 'Plugin items', colindex: '6', colspan: '1', gridColumn: '6 / span 1', noInlineStyle: true, divider: true },
       ],
     });
 

@@ -9296,20 +9296,35 @@ async function pluginRowsFitFlow() {
       if (await a.exists('#plugins-select')) {
         await a.click('#plugins-select');
         await a.click(`#ptick-0-${long}`);
-        const selectAligned = await a.run(`(() => {
+        const checkMixedAlign = rowSel => a.run(`(() => {
           const heads = [...document.querySelectorAll('.plugin-table .ov-tool-head')].map(el => el.getBoundingClientRect());
-          const groups = [...document.querySelectorAll('.plugin-table .plugin-head-group')].map(el => el.getBoundingClientRect());
-          const row = document.querySelector('.plugin-table .plugin-row.row-ticked');
+          const groups = [...document.querySelectorAll('.plugin-table .plugin-head-group')].map(el => ({ r: el.getBoundingClientRect(), ci: el.getAttribute('aria-colindex'), cs: el.getAttribute('aria-colspan') }));
+          const row = document.querySelector(${JSON.stringify(rowSel)});
           const cells = [...(row?.querySelectorAll('.ov-cell:not(.plugin-row-go)') ?? [])].map(el => el.getBoundingClientRect());
           const piCell = row?.querySelector('.plugin-col-items-start');
           const rr = row?.getBoundingClientRect();
           const divOk = !!piCell && !!rr && Math.abs(piCell.getBoundingClientRect().height - rr.height) <= 2
             && parseFloat(getComputedStyle(piCell, '::before').height) >= rr.height - 2;
-          const groupsOk = groups.length === 2 && Math.abs(groups[0].left - heads[0].left) <= 1 && Math.abs(groups[1].left - heads[3].left) <= 1;
+          const groupsOk = groups.length === 2 && groups[0].ci === '3' && groups[0].cs === '3' && groups[1].ci === '6' && groups[1].cs === '3'
+            && Math.abs(groups[0].r.left - heads[0].left) <= 1 && Math.abs(groups[1].r.left - heads[3].left) <= 1;
           return heads.length === 6 && cells.length === 6 && groupsOk && divOk && heads.every((h, i) => Math.abs(h.left - cells[i].left) <= 1 && Math.abs(h.width - cells[i].width) <= 1);
         })()`);
-        same('with 6 tools in Select mode at 860×528, group headers, tool headers, row tracks and full-height ticked-row divider stay in lockstep with nothing cut off', [selectAligned, await a.run(CUT_OFF)], [true, []]);
+        same('with 6 tools in Select mode at 860×528, group headers, tool headers, row tracks and full-height ticked-row divider stay in lockstep with nothing cut off',
+          [await checkMixedAlign('.plugin-table .plugin-row.row-ticked'), await a.run(CUT_OFF)], [true, []]);
         await a.click('#plugins-select');
+        // Result-banner state on the mixed 6-tool Marketplace page: headers, controls, and full-height divider stay aligned while #plugins-result is shown.
+        await a.click(`#pcell-0-${extra}-pi-cli`);
+        for (let tries = 0; tries < 100 && (await a.run(`document.body.dataset.busy`) === 'true' || !(await a.exists('#plugins-result'))); tries++) await wait(100);
+        await a.settle();
+        same('with 6 tools and a visible Marketplace result banner at 860×528, group headers, tool headers, controls and divider stay aligned with nothing cut off',
+          [await a.exists('#plugins-result'), await checkMixedAlign(`.plugin-table .plugin-row[data-plugin="${extra}"]`), await a.run(CUT_OFF)], [true, true, []]);
+        if (await a.exists('#plugins-undo')) {
+          await a.click('#plugins-undo');
+          for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100);
+          await a.settle();
+        }
+        await a.run(`document.getElementById('report-dismiss')?.click()`);
+        await a.settle();
       }
       // Mixed 6-tool table at 860×560: non-sticky two-row .ov-head wrapper and >= 4 complete rows visible after scrolling to row 1.
       await sizeTo(a, 860, 560); await sidebarOpen(false); await parkPointer();
@@ -31987,7 +32002,9 @@ async function pluginItemSwitchesFlow() {
     { name: 'plain-six', source: './plugins/plain-six', version: '1.0.0', description: 'Six-tool skill plugin without a README.' }] }));
   put(join(market6, 'plugins/release-helper/README.md'), '# release-helper\n\nPrepares release notes and reviews changelogs.\n\n## Setup\n\nRun checks before tagging.\n');
   const notesPath = join(market6, 'plugins/release-helper/skills/release-notes/SKILL.md');
-  put(notesPath, md('release-notes', `Builds release notes.\n\n${longLine}`));
+  const longDesc = Array.from({ length: 7 }, (_, i) => `Sentence ${i + 1}: gathers merged pull requests, checks migration flags, verifies changelog groups, and audits breaking notes before cutting the tag.`).join(' ');
+  const longBody = ['Builds release notes.', '', longLine, '', ...Array.from({ length: 55 }, (_, i) => `${i + 1}. Verify release checklist item ${i + 1} across every package and tool integration before shipping.`)].join('\n');
+  put(notesPath, `---\nname: release-notes\ndescription: ${JSON.stringify(longDesc)}\n---\n\n${longBody}\n`);
   put(join(market6, 'plugins/release-helper/skills/changelog-check/SKILL.md'), md('changelog-check', 'Verifies changelog entries.'));
   put(join(market6, 'plugins/release-helper/agents/release-reviewer.md'), '---\nname: release-reviewer\ndescription: Reviews releases.\n---\nReview release.\n');
   put(join(market6, 'plugins/release-helper/.mcp.json'), JSON.stringify({ mcpServers: { 'release-mcp': { command: 'npx', args: ['release-mcp'] } } }));
@@ -32187,10 +32204,10 @@ async function pluginItemSwitchesFlow() {
   same('keyboard jump to MCP servers scrolls #plugins-scroll and focuses #plugin-sec-mcp',
     await b.run(`(() => { const h = document.getElementById('plugin-sec-mcp'), box = document.getElementById('plugins-scroll'); const hr = h.getBoundingClientRect(), br = box.getBoundingClientRect(); return [document.activeElement?.id, hr.top >= br.top - 1 && hr.bottom <= br.bottom + 1]; })()`),
     ['plugin-sec-mcp', true]);
-  // Sticky title + × close visible at regular height (1316×822) AND short height (860×560); opening reveals row + title, and closing from a deep scroll returns focus to visible pfile-*.
+  // Sticky title + × close visible at regular height (1316×822) AND short height (860×560); long description stays bounded on open, deep scroll inside preview keeps × pinned & hit-testable, and real click returns focus to visible pfile-*.
   const readSticky = () => b.run(`(() => {
     const el = document.querySelector('[data-key="skill:release-notes"] > .plugin-file > .plugin-file-sticky');
-    const close = el?.querySelector('#pfile-0-skills-release-notes-close');
+    const close = el?.querySelector('#pfile-close-0-skills-release-notes');
     const cs = el ? getComputedStyle(el) : null;
     return { text: el?.textContent?.trim() ?? null, display: cs?.display ?? null, position: cs?.position ?? null, closeLabel: close?.getAttribute('aria-label') ?? null };
   })()`);
@@ -32198,31 +32215,54 @@ async function pluginItemSwitchesFlow() {
   same('regular-height open skill preview renders always-visible sticky title with named × close button', await readSticky(),
     { text: 'release-notes: SKILL.md', display: 'flex', position: 'sticky', closeLabel: 'Close release-notes file' });
   await sizeTo(b, 860, 560); await setRail(true);
-  // Close, scroll to top, reopen release-notes -> ONE minimal adjustment reveals both row name and sticky title inside #plugins-scroll.
-  await b.click('#pfile-0-skills-release-notes-close');
+  // Close, scroll to top, reopen release-notes -> long description stays bounded and ONE minimal adjustment reveals row name, sticky title, and × inside #plugins-scroll.
+  await b.click('#pfile-close-0-skills-release-notes');
   await b.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
   await b.click('#pfile-0-skills-release-notes');
   await b.settle();
-  same('at 860×560, opening skill preview reveals both row name and sticky title + × close inside #plugins-scroll', await b.run(`(() => {
+  same('at 860×560, opening long-description skill keeps summary bounded and reveals row name + sticky title + × close inside #plugins-scroll', await b.run(`(() => {
     const box = document.getElementById('plugins-scroll').getBoundingClientRect();
-    const btn = document.getElementById('pfile-0-skills-release-notes').getBoundingClientRect();
+    const btn = document.getElementById('pfile-0-skills-release-notes'), br = btn.getBoundingClientRect();
+    const desc = btn.querySelector('.plugin-part-what'), dr = desc?.getBoundingClientRect();
     const sticky = document.querySelector('[data-key="skill:release-notes"] > .plugin-file > .plugin-file-sticky');
-    const sr = sticky?.getBoundingClientRect();
+    const close = sticky?.querySelector('#pfile-close-0-skills-release-notes');
+    const sr = sticky?.getBoundingClientRect(), cr = close?.getBoundingClientRect();
     return {
-      sticky: { text: sticky?.textContent?.trim() ?? null, position: sticky ? getComputedStyle(sticky).position : null, closeLabel: sticky?.querySelector('#pfile-0-skills-release-notes-close')?.getAttribute('aria-label') ?? null },
-      rowVisible: btn.top >= box.top - 1 && btn.top < box.bottom,
+      sticky: { text: sticky?.textContent?.trim() ?? null, position: sticky ? getComputedStyle(sticky).position : null, closeLabel: close?.getAttribute('aria-label') ?? null },
+      summaryBounded: !!dr && dr.height <= 46,
+      rowVisible: br.top >= box.top - 1 && br.top < box.bottom,
       titleVisible: !!sr && sr.top >= box.top - 1 && sr.bottom <= box.bottom + 1,
+      closeVisible: !!cr && cr.top >= box.top - 1 && cr.bottom <= box.bottom + 1,
     };
-  })()`), { sticky: { text: 'release-notes: SKILL.md', position: 'sticky', closeLabel: 'Close release-notes file' }, rowVisible: true, titleVisible: true });
-  // Deeply scroll past the trigger, then click × close -> returns focus to a visible #pfile-0-skills-release-notes.
-  await b.run(`(() => { const box = document.getElementById('plugins-scroll'); box.scrollTop = box.scrollHeight; })()`);
-  await b.click('#pfile-0-skills-release-notes-close');
+  })()`), { sticky: { text: 'release-notes: SKILL.md', position: 'sticky', closeLabel: 'Close release-notes file' }, summaryBounded: true, rowVisible: true, titleVisible: true, closeVisible: true });
+  // Scroll deeply WITHIN the long preview until pfile-* leaves the top of #plugins-scroll: sticky × stays pinned in viewport and hit-testable, and a real pointer click closes and returns focus to a visible trigger.
+  const deepClose = await b.run(`(() => {
+    const box = document.getElementById('plugins-scroll'), btn = document.getElementById('pfile-0-skills-release-notes');
+    box.scrollTop += Math.round(btn.getBoundingClientRect().bottom - box.getBoundingClientRect().top) + 200;
+    const br = box.getBoundingClientRect(), tr = btn.getBoundingClientRect();
+    const file = document.getElementById('pfile-preview-0-skills-release-notes'), fr = file?.getBoundingClientRect();
+    const close = document.getElementById('pfile-close-0-skills-release-notes'), cr = close?.getBoundingClientRect();
+    const cx = cr ? Math.round(cr.left + cr.width / 2) : -1, cy = cr ? Math.round(cr.top + cr.height / 2) : -1;
+    const hit = cr ? document.elementFromPoint(cx, cy) : null;
+    return {
+      triggerOffTop: tr.bottom < br.top,
+      withinPreview: !!fr && fr.top < br.top && fr.bottom > br.bottom,
+      closeInView: !!cr && cr.top >= br.top - 1 && cr.bottom <= br.bottom + 1,
+      closeHitTestable: !!close && !!hit && close.contains(hit),
+      cx, cy,
+    };
+  })()`);
+  same('scrolling deeply within long preview moves trigger off-screen while sticky × remains in viewport and hit-testable',
+    [deepClose.triggerOffTop, deepClose.withinPreview, deepClose.closeInView, deepClose.closeHitTestable], [true, true, true, true]);
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await b.send('Input.dispatchMouseEvent', { type, x: deepClose.cx, y: deepClose.cy, button: 'left', clickCount: 1 });
+  }
   await b.settle();
-  same('closing deeply scrolled skill preview via × returns focus to a visible pfile-* trigger', await b.run(`(() => {
+  same('real click on sticky × from deep preview scroll closes preview and returns focus to a visible pfile-* trigger', await b.run(`(() => {
     const box = document.getElementById('plugins-scroll').getBoundingClientRect();
     const btn = document.getElementById('pfile-0-skills-release-notes');
     const br = btn?.getBoundingClientRect();
-    return { closed: !document.getElementById('pfile-0-skills-release-notes-preview'), focused: document.activeElement?.id ?? null, visible: !!br && br.top >= box.top - 1 && br.bottom <= box.bottom + 1 };
+    return { closed: !document.getElementById('pfile-preview-0-skills-release-notes'), focused: document.activeElement?.id ?? null, visible: !!br && br.top >= box.top - 1 && br.bottom <= box.bottom + 1 };
   })()`), { closed: true, focused: 'pfile-0-skills-release-notes', visible: true });
   await fullSize(b);
   same('no page errors, 6-tool native switches & viewer', b.pageErrors, []);

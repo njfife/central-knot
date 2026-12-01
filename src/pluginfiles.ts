@@ -197,7 +197,9 @@ export function fileGroup(
     h('ul.plugin-parts', {}, parts.map(part => {
       const open = state.isOpen(kind, part.key);
       const id = idFor(part.key);
-      const previewId = `${id}-preview`;
+      const idSuffix = id.replace(/^pfile-/, '');
+      const previewId = `pfile-preview-${idSuffix}`;
+      const closeId = `pfile-close-${idSuffix}`;
       const differs = differsIn(part);
       const label = `${part.name}: ${file}`;
       const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
@@ -244,7 +246,7 @@ export function fileGroup(
               ? h('div.plugin-file-sticky', {},
                 h('span.plugin-file-sticky-title', {}, label),
                 closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, {
-                  id: `${id}-close`,
+                  id: closeId,
                   label: `Close ${part.name} file`,
                   title: `Close ${part.name} file`,
                 }))
