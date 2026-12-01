@@ -481,11 +481,11 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
   const render = (item: LiveItem | PluginLive, dup = dupNames.has(item.name)) =>
     ('copies' in item ? [pluginRow(profile, item, plan, forItem(item.id), false, true, dup)] : itemRow(profile, item, plan, forItem(item.id), true, dup));
   const group = (label: string, ids: string[]) => {
-    const rows = ids.flatMap(id => (byId.has(id) ? render(byId.get(id)!) : []));
-    if (!rows.length) return [];
+    const shown = ids.flatMap(id => (byId.has(id) ? [byId.get(id)!] : []));
+    if (!shown.length) return [];
     const heading = h('div.pf-section', { role: 'row' },
-      h('span.pf-section-label', { role: 'cell' }, h('strong', {}, label), h('span.pf-section-count', {}, String(rows.length))));
-    return [heading, ...rows];
+      h('span.pf-section-label', { role: 'cell' }, h('strong', {}, label), h('span.pf-section-count', {}, String(shown.length))));
+    return [heading, ...shown.flatMap(item => render(item))];
   };
   return h('div.pf-table.pf-changes', { role: 'table', 'aria-label': `What ${profile.name} changes` }, ...CHANGE_GROUPS.flatMap(([key, label]) => group(label, pinned[key])));
 }

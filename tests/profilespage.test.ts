@@ -1634,6 +1634,8 @@ test('W15: Profiles save-vs-apply hint, preview (?) attached to final word with 
     assert.ok(findById(findNode(notesRow, el => el.classList.contains('pf-main')), 'pf-tools-skill:notes'), 'state-free ordinary Tools stays in .pf-main');
     assert.equal(findNode(docsRow, el => el.classList.contains('pf-tail')), undefined, 'partial pill row keeps no .pf-tail');
     assert.ok(findById(findNode(docsRow, el => el.classList.contains('pf-main')), 'pf-tools-mcp:docs'), 'partial pill stays beside name in .pf-main');
+    const skillCount = () => textOf(findNode(findById(rendered, 'pf-section-skill'), el => el.classList.contains('pf-section-count')));
+    assert.equal(skillCount(), '2 of 2 ticked', 'All Skills count before opening Tools');
     findById(rendered, 'pf-tools-skill:bench')!.click();
     const benchToggle = findById(rendered, 'pf-tools-skill:bench')!;
     const benchList = findById(rendered, 'pf-tools-list-skill:bench')!;
@@ -1644,7 +1646,19 @@ test('W15: Profiles save-vs-apply hint, preview (?) attached to final word with 
       ['true', 'pf-tools-list-skill:bench', 'group', 'cell', '2', 'row', true],
       'opened tools group sits inside a spanning table cell in its own detail row with toggle association preserved');
     assert.equal(rowOf('skill:bench').children.some(child => typeof child === 'object' && child !== null && (child as FakeNode).attrs?.role === 'group'), false, 'item row has no bare role="group" direct child');
+    assert.equal(skillCount(), '2 of 2 ticked', 'All Skills count stays exact while Tools is expanded');
     findById(rendered, 'pf-tools-skill:bench')!.click();
+    assert.equal(skillCount(), '2 of 2 ticked', 'All Skills count stays exact after collapsing Tools');
+
+    // Changes view section count counts items, not flattened .pf-tools-row detail rows.
+    const turnsOnCount = () => textOf(findNode(all(rendered, el => el.classList.contains('pf-section')).find(sec => textOf(findNode(sec, el => el.tag === 'strong')) === 'Turns on'), el => el.classList.contains('pf-section-count')));
+    findById(rendered, 'profile-changes')!.click();
+    assert.equal(turnsOnCount(), '1', 'Changes Turns on count before expanding Tools');
+    findById(rendered, 'pf-tools-skill:bench')!.click();
+    assert.equal(turnsOnCount(), '1', 'Changes Turns on count stays 1 while Tools detail row is expanded');
+    findById(rendered, 'pf-tools-skill:bench')!.click();
+    assert.equal(turnsOnCount(), '1', 'Changes Turns on count stays 1 after collapsing Tools');
+    findById(rendered, 'profile-all-items')!.click();
 
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     assert.match(css, /\.pf-tools-toggle:not\(\.pf-tools-partial\)\s*\{[^}]*margin-left:\s*auto/, 'ordinary Tools absorbs spare space when description is hidden');
