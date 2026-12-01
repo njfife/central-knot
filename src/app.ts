@@ -26,7 +26,7 @@ import { itemKey, wantedIn } from './library.ts';
 import { caughtUpNames, groupBy, noticeNames, plural, withSetAside } from './model.ts';
 import { button, h, scrollIntoBox } from './dom.ts';
 import { readFlag, writeFlag } from './flags.ts';
-import { pluginItemCount } from './pluginrows.ts';
+import { pageRows, pluginItemCount } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { clickResults, heldWhole, keptBack } from './clickplan.ts';
 import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
@@ -1213,8 +1213,12 @@ export const startHome = () => busy('Reading skills, MCP servers and agents…',
   const practiceNote = view?.mode === 'fixture' && practiceNoteOpen();
   if (!view) { announce(''); return; }
   const taken = accept(view);
+  const opened = openedText(taken);
+  const quietActual = taken.mode === 'actual' && state.page === 'overview' && !taken.tookOver
+    && (opened === `Opened ${taken.label}.` || opened.startsWith(`Opened ${taken.label}. `));
   if (practiceNote) announce(readFound(taken), true);
-  else tell({ page: state.page, carry: true, text: openedText(taken) });
+  else if (quietActual) announce(opened, true);
+  else tell({ page: state.page, carry: true, text: opened });
 });
 
 /** Refresh: reads the home again, then the open page's own data (marketplaces anew), so all it shows is from this read. */
@@ -2141,6 +2145,16 @@ export async function everythingSwitchedOn(event: string | undefined, home: stri
   return { added: everythingPlan(entry, events, about).added, undo };
 }
 
+/** Prior standalone plugin rows that now fold onto a personal row in `after` (counted per plugin entry). */
+function foldedPluginRows(before: HomeView, after: HomeView): number {
+  return KINDS.reduce((count, kind) => {
+    const standalone = new Set(pageRows(before, kind).rows.map(row => row.key));
+    if (!standalone.size) return count;
+    const nowFolded = new Set([...pageRows(after, kind).folded.values()].flat().map(row => row.key));
+    return count + [...standalone].filter(key => nowFolded.has(key)).length;
+  }, 0);
+}
+
 /**
  * Synchronize everything, the open home's standing rule, on or off: Settings' switch, first setup's Yes (`answering`: refused once
  * the home has an answer, everything.ts setSyncEverything) and the band after its No. Turned on, main's next pass adds what is
@@ -2154,7 +2168,7 @@ export async function switchSyncEverything(on: boolean, answering = false) {
   const visit = state.visit;
   let opened = false;
   await busy(on ? 'Turning on Synchronize everything…' : 'Turning off Synchronize everything…', async page => {
-    const home = state.home!.home;
+    const before = state.home!, home = before.home;
     const set = await api().setSyncEverything(on, home, answering);
     if (set.view) setHome(set.view);
     if (set.stopped) {
@@ -2166,8 +2180,10 @@ export async function switchSyncEverything(on: boolean, answering = false) {
       return;
     }
     const { added, undo } = await everythingSwitchedOn(set.event, home), syncOn = !!state.home?.syncOn;
+    const folded = answering && syncOn && added > 0 && set.view?.home === home ? foldedPluginRows(before, set.view) : 0;
+    const foldedNote = !folded ? '' : folded === 1 ? ' 1 plugin entry now shares a Library row with its matching item.' : ` ${folded} plugin entries now share Library rows with their matching items.`;
     const text = !syncOn ? 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.'
-      : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.`;
+      : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.${foldedNote}`;
     const once = { label: 'Sync once', id: 'outcome-sync-once', title: 'Add what is found now; Automatic sync stays off', run: () => void syncNow() };
     tellWritten({ page, band: true, settingsBand: true, ...(undo && set.event ? { everythingUndo: set.event } : {}), text, ...(syncOn ? { act: undo } : { act: once, next: undo }) }, syncOn ? set.reloads : [], !!set.event);
     if (syncOn && page === 'overview' && state.page === 'overview' && state.home?.home === home) opened = beginWalk(state.home);

@@ -1253,22 +1253,23 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
  * What the usage reading says of the kind (overview.ts cardUsage): room for four lines whatever it holds ("…" while the first
  * reading runs), so the card is as high before a reading lands as after; none where it says nothing (no item, or no figure), so
  * the card is as short as its counts. 4 px apart so the file marks one above another never touch. A line across them
- * (.kind-card-line) sizes none of them, its link (Most used) at its end. The three most used share three columns: flexible
- * ellipsizing name, fixed 20 px file mark, and right-aligned tabular session count.
+ * (.kind-card-line) sizes none of them, its link (Most used) at its end. The three most used share two columns: a shrinking
+ * ellipsizing name beside its fixed 20 px file mark, and a right-aligned tabular session count.
  */
-.kind-card-usage { display: grid; grid-template-columns: minmax(0, 1fr) 20px max-content; grid-template-rows: repeat(4, 20px); gap: 4px 8px; align-content: start;
+.kind-card-usage { display: grid; grid-template-columns: minmax(0, 1fr) max-content; grid-template-rows: repeat(4, 20px); gap: 4px 8px; align-content: start;
   padding: 10px 16px 0; font-size: 12.5px; line-height: 20px; color: var(--ink-soft); }
 .kind-card-usage:empty { display: none; }
 @container content (width >= 780px) { .kind-cards[data-count="3"] .kind-card-usage:not(:empty) { margin-top: auto; } }
 .kind-card-line { display: flex; justify-content: space-between; gap: 8px; grid-column: 1 / -1; margin: 0; white-space: nowrap; }
 .kind-card-top-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; margin: 0; white-space: nowrap; }
+.kind-card-top-item { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .kind-card-link { position: relative; z-index: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--accent-ink); font: inherit; cursor: pointer; text-align: left; }
 .kind-card-link:hover { text-decoration: underline; }
-.kind-card-top-name { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.kind-card-top-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 /* Most used, a link into the Library: its arrow follows its words. */
 .kind-card-sorted { display: inline-flex; align-items: center; gap: 2px; }
 /* A most used item's file mark (filepanel.ts fileButton), over the card's own button and as high as the line. */
-.kind-card-top-row > .row-file-btn { position: relative; z-index: 1; width: 20px; height: 20px; margin-left: 0; }
+.kind-card-top-item > .row-file-btn { position: relative; z-index: 1; flex: none; width: 20px; height: 20px; margin-left: 0; }
 .kind-card-top-sessions { text-align: right; font-variant-numeric: tabular-nums; }
 /* The usage strip: its three sentences in one place (.band-stack), as high in each; boxed only when it failed, from the cards' left edge. */
 .overview-usage { padding: 6px 11px; border: 1px solid transparent; border-radius: 10px; }
@@ -1296,6 +1297,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-table .num { width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* With room, each count's head ("MCP servers") on one line; on a wide window every column takes a share, so a number stays under its head. */
 @container content (width >= 760px) { .tools-table .num { width: 100px; } }
+/* Plugins holds "Items only (?)" for tools that take a plugin's items alone. */
+.tools-table .tools-plugins { width: 112px; }
 .tools-table thead th.num { white-space: normal; }
 .tools-table td.num { color: var(--ink); font-weight: 600; }
 .tools-table td.num.tone-faint { color: var(--ink-soft); font-weight: 400; }
@@ -2117,7 +2120,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .market-list ul { flex-direction: row; }
   .market-item { flex-direction: row; align-items: baseline; gap: 8px; width: auto; max-width: 320px; padding: 4px 10px; }
   .market-add { flex-direction: row; align-items: center; margin: 0; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); }
-  .market-add-label { display: none; }
+  .market-add .market-add-label { display: none; }
   /* The open add box takes a full line under the strip, keeping Close visible beside actions and placing Suggested offers on a full-width line below. */
   .market-list:has(> .market-add-open) { flex-wrap: wrap; row-gap: 6px; }
   .market-list > .market-add-open { order: 2; flex: 1 0 100%; flex-wrap: wrap; row-gap: 6px; border-left: 0; padding: 0; }

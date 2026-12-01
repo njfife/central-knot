@@ -1638,6 +1638,8 @@ export type RepoView =
     access: WriteAccess;
     url: string;
     branch: string;
+    /** This computer's validated local clone folder. */
+    localPath: string;
     /** The commit last pulled or pushed here, and the repo's latest commit as last checked. */
     base?: RepoCommit;
     latest?: RepoCommit;

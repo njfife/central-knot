@@ -258,7 +258,7 @@ const waitingSnaps = (keys: string[]) => [
   { harness: 'codex-cli', skills: keys.map(key => ({ folder: key, directory: `/tmp/ck/.codex/skills/${key}`, realDirectory: `/tmp/ck/.codex/skills/${key}`, rootLabel: '~/.codex/skills' })) },
 ];
 
-const SYNC_SUBTITLE = 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.';
+const SYNC_SUBTITLE = 'Adds new items found in your tools.';
 
 test('Synchronize everything shows its compact subtitle in writable mode, preserves Paused notice and card text, and swaps to the fault line when read-only', () => {
   state.outcome = undefined;
@@ -269,12 +269,20 @@ test('Synchronize everything shows its compact subtitle in writable mode, preser
   });
   draw();
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), SYNC_SUBTITLE);
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), '1 item ready to add.');
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'],
     'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice');
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-info-card')),
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
     + 'Automatic sync in the status bar keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
   assert.equal(textOf(findById(rendered, 'setting-plugin-updates-hint')), 'Updates can’t be undone.');
+
+  // Plural ready count while off.
+  state.home = makeHome({
+    skills: { ...emptyKind(), items: [takeFact('a'), takeFact('b'), takeFact('c'), takeFact('d')] },
+  });
+  draw();
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), '4 items ready to add.');
 
   // Writable with rule on and Automatic sync on (no notice): subtitle stays and aria-describedby omits notice.
   state.home = makeHome({ sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] } });
@@ -387,7 +395,7 @@ test('Synchronize everything lists waiting items above removed rows with marks, 
   state.home = makeHome();
   draw();
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')),
-    'Nothing found in your tools now would be added.');
+    'No items ready to add.');
 });
 
 test('Synchronize everything copy questions read Close while open, close on Close or Escape back to Choose copy, focus the fold toggle after an answer, and Use the latest copy for all 2 works with the rule off', async () => {

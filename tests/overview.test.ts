@@ -21,24 +21,32 @@ let yesHeld: Promise<void> | undefined;
  */
 let choosing: { base: string; making?: boolean; held?: Promise<void> } | undefined;
 let reread: (() => Promise<HomeView>) | undefined;
+let startView: HomeView | null = null;
+let setResult: { view?: HomeView; event?: string; reloads: unknown[]; stopped?: string } | undefined;
+let historyEvents: unknown[] = [];
 const api = {
-  setSyncEverything: async () => { await yesHeld; return { view: answered, reloads: [] }; }, onSyncChanged() {}, onSaid() {}, onNavigate() {},
+  startHome: async () => startView,
+  readUsage: async () => ({ at: new Date().toISOString(), tools: [] }),
+  pluginUpdates: async () => null,
+  repo: async () => null,
+  sources: async () => null,
+  setSyncEverything: async () => { await yesHeld; return setResult ?? { view: answered, reloads: [] }; }, onSyncChanged() {}, onSaid() {}, onNavigate() {},
   applySkills: async (changes: { key: string }[]) => {
     await choosing?.held;
     for (const { key } of changes) if (choosing) await writeFile(skillFile(choosing.base, '.claude/skills', key), await readFile(skillFile(choosing.base, '.codex/skills', key), 'utf8'));
     return { results: changes.map(({ key }) => ({ item: key, harness: 'claude-cli', outcome: 'written', message: '' })), writes: changes.length,
       made: choosing?.making ? changes.map(({ key }) => `chosen-${key}`) : [], reloads: [] };
   },
-  history: async () => ({ events: [], days: 30 }),
+  history: async () => ({ events: historyEvents, days: 30 }),
   refresh: async () => (reread ? reread() : state.home),
   skillFoundFile: async (key: string, tool: string) => ({ files: ['SKILL.md'], text: `Found ${key} in ${tool}` }),
 };
 /** The sidebar's Overview button, which the page doesn't draw: where the focus goes once a walk ends with nothing waiting. */
 const navOverview = makeElement('button');
 navOverview.attrs.id = 'nav-overview';
-const { dispatch } = installDom(api, { byId: id => (id === 'nav-overview' ? navOverview : rendered ? findById(rendered, id) ?? null : null) });
+const { announcement, dispatch } = installDom(api, { byId: id => (id === 'nav-overview' ? navOverview : rendered ? findById(rendered, id) ?? null : null) });
 
-const { closeResult, setRenderer, state } = await import('../src/app.ts');
+const { closeResult, setRenderer, startHome, state, switchSyncEverything } = await import('../src/app.ts');
 const { walkthroughBand } = await import('../src/firstsetup.ts');
 const { overviewPage } = await import('../src/overview.ts');
 
@@ -329,18 +337,24 @@ test('Your tools: a kind a tool doesn’t take is a dash whose (?) says so, with
   }
 });
 
-test('Your tools: with a usage reading, a managed tool whose session history Central Knot doesn’t read (Antigravity) has a dash whose (?) says so, which is no unknown count for the key; with no reading the cell stays empty', async () => {
+test('Your tools: with a usage reading, Antigravity sessions says Not read and non-plugin tools say Items only with their (?) cards, keeping unsupported Agents as a dash and no key', async () => {
   const base = await mkdtemp('/tmp/ck-overview-sessions-');
   try {
     state.page = 'overview';
-    const home = await homeWithNotes(base, true), managed: HarnessId[] = [...tools, 'antigravity-cli'];
-    state.home = { ...home, sync: { ...home.sync, managed, present: managed } } as HomeView;
+    const home = await homeWithNotes(base, true), managed: HarnessId[] = [...tools, 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+    state.home = { ...home, sync: { ...home.sync, managed, present: managed }, agents: { ...home.agents, tools: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] } } as HomeView;
     const read = (tool: HarnessId, unread?: true) => ({ tool, tells: { skill: 'sure' as const }, sessions: 0, recent: 0, used: [], ...(unread ? { unread } : {}) });
-    state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [read('claude-cli'), read('codex-cli')] } };
+    state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [read('claude-cli'), read('codex-cli'), read('pi-cli'), read('opencode-cli')] } };
     draw();
-    const dash = findById(rendered, 'overview-antigravity-cli-sessions-reason')!;
-    assert.deepEqual([textOf(dash), dash.attrs['aria-label'], textOf(findById(rendered, 'overview-antigravity-cli-sessions-reason-card'))],
-      ['—', 'About Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.']);
+    const sessions = findById(rendered, 'overview-antigravity-cli-sessions-reason')!;
+    assert.deepEqual([textOf(sessions), sessions.attrs['aria-label'], textOf(findById(rendered, 'overview-antigravity-cli-sessions-reason-card'))],
+      ['Not read', 'About Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.']);
+    for (const [tool, label] of [['pi-cli', 'Pi'], ['opencode-cli', 'OpenCode'], ['antigravity-cli', 'Antigravity']] as const) {
+      const mark = findById(rendered, `overview-${tool}-plugins-reason`)!;
+      assert.deepEqual([textOf(mark), mark.attrs['aria-label'], textOf(findById(rendered, `overview-${tool}-plugins-reason-card`))],
+        ['Items only', `About ${label} Plugins`, `${label} takes a plugin’s items, not the plugin`]);
+    }
+    assert.equal(textOf(findById(rendered, 'overview-antigravity-cli-agents-reason')), '—', 'unsupported Agents stays an em dash');
     assert.equal(findById(rendered, 'overview-tools-key'), undefined, 'its sentence is no “?”');
     // Codex's history couldn't be read: its "?" still brings the key.
     state.usage = { state: 'ready', gen: 2, data: { at: new Date().toISOString(), tools: [read('claude-cli'), read('codex-cli', true)] } };
@@ -557,7 +571,7 @@ test('usage strip puts the actionable unused link first in DOM order when unused
   }
 });
 
-test('First-launch breakdown appends kind-aware plugin name-overlap note (singular and plural, counting each Found row once) and omits it when no overlap exists', async () => {
+test('First-launch overlap note lives in #setup-question-info-card (singular and plural, counting each Found row once) and stays out of #setup-breakdown', async () => {
   const base = await mkdtemp('/tmp/ck-overview-overlap-');
   try {
     state.page = 'overview';
@@ -566,7 +580,7 @@ test('First-launch breakdown appends kind-aware plugin name-overlap note (singul
       key, name, description: '', on: false, copies: { 'claude-cli': { hash: `h-${key}` } }, except: [], cannot: {}, edited: [],
       takeInAnswers: { click: { take: { harness: 'claude-cli', hash: `h-${key}` }, chosen: false }, rule: { take: { harness: 'claude-cli', hash: `h-${key}` }, chosen: false } },
     });
-    // Non-overlap + MCP case mismatch (Docs vs docs: MCP is exact-case): no overlap note.
+    // Non-overlap + MCP case mismatch (Docs vs docs: MCP is exact-case): no overlap note in breakdown or card.
     state.home = {
       ...home,
       agents: { ...emptyKind, items: [makeFound('local-agent')] },
@@ -575,8 +589,9 @@ test('First-launch breakdown appends kind-aware plugin name-overlap note (singul
     } as unknown as HomeView;
     draw();
     assert.doesNotMatch(textOf(findById(rendered, 'setup-breakdown')), /shares? a? ?names? with/);
+    assert.doesNotMatch(textOf(findById(rendered, 'setup-question-info-card')), /shares? a? ?names? with/);
 
-    // 1 overlapping agent (case-insensitive via samePart), matched in 2 plugins: still counted once!
+    // 1 overlapping agent (case-insensitive via samePart), matched in 2 plugins: still counted once, in card only!
     state.home = {
       ...home,
       agents: { ...emptyKind, items: [makeFound('sql-reviewer', 'SQL-Reviewer')] },
@@ -586,9 +601,10 @@ test('First-launch breakdown appends kind-aware plugin name-overlap note (singul
       ],
     } as unknown as HomeView;
     draw();
-    assert.match(textOf(findById(rendered, 'setup-breakdown')), / · 1 found item shares a name with a plugin item$/);
+    assert.doesNotMatch(textOf(findById(rendered, 'setup-breakdown')), /shares? a? ?names? with/);
+    assert.match(textOf(findById(rendered, 'setup-question-info-card')), / 1 found item shares a name with a plugin item\.$/);
 
-    // 2 overlapping Found items across kinds (1 skill + 1 exact-case MCP server): plural wording.
+    // 2 overlapping Found items across kinds (1 skill + 1 exact-case MCP server): plural wording in card only.
     state.home = {
       ...home,
       skills: { ...home.skills, items: [makeFound('notes')] },
@@ -596,7 +612,8 @@ test('First-launch breakdown appends kind-aware plugin name-overlap note (singul
       pluginItems: [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'Notes' }, { kind: 'mcp', name: 'docs' }] }],
     } as unknown as HomeView;
     draw();
-    assert.match(textOf(findById(rendered, 'setup-breakdown')), / · 2 found items share names with plugin items$/);
+    assert.doesNotMatch(textOf(findById(rendered, 'setup-breakdown')), /shares? a? ?names? with/);
+    assert.match(textOf(findById(rendered, 'setup-question-info-card')), / 2 found items share names with plugin items\.$/);
   } finally {
     await rm(base, { recursive: true, force: true });
   }
@@ -648,7 +665,7 @@ test('Overview Choosing copies notes OpenCode’s Claude Code shared-folder read
   }
 });
 
-test('Overview Most used rows place name button, fixed file mark sibling, and tabular session count in three subgrid columns', async () => {
+test('Overview Most used rows group name button and file mark sibling in column 1 with tabular session count in column 2', async () => {
   const base = await mkdtemp('/tmp/ck-overview-top-cols-');
   try {
     state.page = 'overview';
@@ -659,10 +676,112 @@ test('Overview Most used rows place name button, fixed file mark sibling, and ta
     draw();
     const row = findNode(findById(rendered, 'overview-skills-usage'), el => el.classList.contains('kind-card-top-row'))!;
     const kids = row.children.filter((c): c is FakeNode => typeof c === 'object' && !!c && 'tag' in c);
-    assert.deepEqual([kids.length, kids[0]?.classList.contains('kind-card-top-name'), kids[1]?.classList.contains('row-file-btn'), kids[2]?.classList.contains('kind-card-top-sessions'), textOf(kids[2])],
-      [3, true, true, true, '4 sessions']);
+    const itemKids = kids[0]?.children.filter((c): c is FakeNode => typeof c === 'object' && !!c && 'tag' in c) ?? [];
+    assert.deepEqual([
+      kids.length, kids[0]?.classList.contains('kind-card-top-item'), itemKids.length,
+      itemKids[0]?.classList.contains('kind-card-top-name'), itemKids[1]?.classList.contains('row-file-btn'),
+      kids[1]?.classList.contains('kind-card-top-sessions'), textOf(kids[1]),
+    ], [2, true, 2, true, true, true, '4 sessions']);
   } finally {
     state.usage = { state: 'reading', gen: 0 };
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('startHome quiets ordinary actual-home launch on Overview (both computer and Mac labels) without storing an Outcome, while keeping takeover announcements visible', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-start-');
+  try {
+    const home = await homeWithNotes(base, true);
+    const actualSnaps = home.snapshots.map(s => ({ ...s, probe: {} }));
+    for (const label of ['This computer’s home', 'This Mac’s home']) {
+      for (const empty of [true, false]) {
+        state.page = 'overview';
+        state.outcome = undefined;
+        startView = { ...home, mode: 'actual', label, snapshots: actualSnaps, tookOver: undefined, skills: empty ? emptyKind : home.skills } as unknown as HomeView;
+        await startHome();
+        assert.equal(state.outcome, undefined, `ordinary actual-home launch (${label}, empty=${empty}) stores no Outcome`);
+        assert.equal(state.said.quiet, true, `ordinary actual-home launch (${label}, empty=${empty}) is quiet`);
+        assert.ok(announcement.dataset.text.startsWith(`Opened ${label}.`));
+      }
+    }
+    // Takeover stays visible via tell.
+    state.page = 'overview';
+    state.outcome = undefined;
+    startView = { ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: 'Central Knot syncs this home now.' } as unknown as HomeView;
+    await startHome();
+    assert.ok(state.outcome, 'takeover launch stores an Outcome');
+    assert.equal(state.said.quiet, false, 'takeover launch is announced visibly');
+    assert.match(announcement.dataset.text, /^Central Knot syncs this home now\./);
+  } finally {
+    startView = null;
+    state.outcome = undefined;
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('first-setup Synchronize everything appends verified folded plugin-entry count (1 entry, 2-into-1 entries) and omits it when same-name plugin stays standalone', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-folded-');
+  try {
+    const baseHome = await homeWithNotes(base);
+    const makeAgent = (key: string, plugin?: Record<string, { plugin: string; marketplace: string }>) => ({
+      key, name: key, description: '', on: !!plugin, copies: { 'codex-cli': { hash: 'h1' } }, ...(plugin ? { plugin } : {}), except: [], cannot: {}, edited: [],
+      takeInAnswers: plugin ? undefined : { click: { take: { harness: 'codex-cli', hash: 'h1' }, chosen: false }, rule: { take: { harness: 'codex-cli', hash: 'h1' }, chosen: false } },
+    });
+    const ev = (id: string) => [
+      { id, at: '2026-12-01T10:00:00Z', kind: 'everything', item: '', key: '', tools: [], losers: [], everything: { on: true } },
+      { id: `${id}-add`, at: '2026-12-01T10:00:01Z', kind: 'on', cause: 'sync-everything', itemKind: 'agent', item: 'sql-reviewer', key: 'sql-reviewer', tools: ['codex-cli'], losers: [], kept: { hash: 'h1', tool: 'codex-cli' } },
+    ];
+    const runCase = async (beforePlugins: unknown[], afterAgent: unknown, afterPlugins: unknown[], eventId: string, answering = true) => {
+      state.page = 'overview';
+      state.outcome = undefined;
+      state.home = {
+        ...baseHome, syncOn: true,
+        agents: { ...emptyKind, items: [makeAgent('sql-reviewer')] },
+        pluginItems: beforePlugins,
+      } as unknown as HomeView;
+      const after = {
+        ...state.home,
+        sync: { ...state.home.sync, syncEverything: true },
+        agents: { ...emptyKind, items: [afterAgent], library: { 'sql-reviewer': { key: 'sql-reviewer', name: 'sql-reviewer', on: true, hash: 'h1', versions: [], except: [], applied: {} } } },
+        pluginItems: afterPlugins,
+      } as unknown as HomeView;
+      historyEvents = ev(eventId);
+      setResult = { view: after, event: eventId, reloads: [] };
+      await switchSyncEverything(true, answering);
+      return (state.outcome as { text?: string } | undefined)?.text ?? '';
+    };
+
+    const onePlug = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] }];
+    assert.equal(
+      await runCase(onePlug, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit', marketplace: 'team' } }), onePlug, 'ev-1'),
+      'Synchronize everything is on: it added 1 item. 1 plugin entry now shares a Library row with its matching item.',
+    );
+
+    // Two distinct standalone plugin rows folding onto ONE personal row count as 2 entries!
+    const twoPlugs = [
+      { tool: 'claude-cli', plugin: 'kit-a', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] },
+      { tool: 'copilot-cli', plugin: 'kit-b', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] },
+    ];
+    assert.equal(
+      await runCase(twoPlugs, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit-a', marketplace: 'team' }, 'copilot-cli': { plugin: 'kit-b', marketplace: 'team' } }), twoPlugs, 'ev-2'),
+      'Synchronize everything is on: it added 1 item. 2 plugin entries now share Library rows with their matching items.',
+    );
+
+    // Same-name plugin stays standalone (no fact.plugin link): no folded sentence appended.
+    assert.equal(
+      await runCase(onePlug, { ...makeAgent('sql-reviewer'), on: true }, onePlug, 'ev-3'),
+      'Synchronize everything is on: it added 1 item.',
+    );
+
+    // Non-first-setup switch (answering=false): no folded sentence appended.
+    assert.equal(
+      await runCase(onePlug, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit', marketplace: 'team' } }), onePlug, 'ev-4', false),
+      'Synchronize everything is on: it added 1 item.',
+    );
+  } finally {
+    setResult = undefined;
+    historyEvents = [];
+    state.outcome = undefined;
     await rm(base, { recursive: true, force: true });
   }
 });

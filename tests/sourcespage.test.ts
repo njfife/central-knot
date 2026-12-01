@@ -1254,3 +1254,36 @@ test('Compare on an agent asks for no file, then or when the sources are read ag
     assert.deepEqual([asks, /my way/.test(textOf(findById(rendered, panelId))), /neither version/.test(textOf(findById(rendered, panelId)))], [[undefined, undefined], true, false]);
   } finally { await box.cleanup(); }
 });
+
+test('Library sources labels submit button Preview source, shortens saved switch rows to In Central Knot while keeping preview and leftOut states explicit, and says preview its link again', async () => {
+  const repo = await repository(hosts, 'https://github.com/team/wording-check');
+  await repo.commit({ 'deslop/SKILL.md': skillText('Remove slop.', 'deslop') }, '2026-11-01T10:00:00Z');
+  const box = await sandbox();
+  try {
+    await openOnBox(box);
+    assert.equal(textOf(findById(rendered, 'source-look')), 'Preview source');
+
+    await addViaPage(box, 'https://github.com/team/wording-check');
+    const sid = sources.view!.sources[0]!.id;
+    const savedState = () => textOf(findNode(findById(rendered, `source-${sid}`), el => el.classList.contains('source-name-state')));
+    assert.equal(savedState(), 'In Central Knot', 'Off saved row with inline switch says In Central Knot');
+
+    findById(rendered, `source-switch-${sid}-skill-deslop`)!.click();
+    await flush();
+    assert.equal(savedState(), 'In Central Knot', 'On saved row with inline switch says In Central Knot');
+
+    // Preview row without inline switch still states On/Off in words.
+    const sameOn: SourceName = { kind: 'skill', key: 'deslop', name: 'deslop', state: 'same', on: true, there: { folder: 'deslop', folderName: 'deslop', files: ['SKILL.md'] } };
+    const sameOff: SourceName = { kind: 'skill', key: 'other', name: 'other', state: 'nothing', on: false, there: { folder: 'other', folderName: 'other', files: ['SKILL.md'] } };
+    sources.preview = { link: 'https://github.com/team/wording-check', repository: 'https://github.com/team/wording-check', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'items', names: [sameOn, sameOff], token: 'tok-wording' };
+    draw();
+    assert.deepEqual(allNodes(findById(rendered, 'source-preview'), el => el.classList.contains('source-name-state')).map(textOf), ['In Central Knot, On', 'In Central Knot, Off']);
+
+    // Unread marketplace source prose uses "preview its link again" and leftOut keeps "In Central Knot, On, as it was".
+    const leftOutItem: SourceName = { kind: 'mcp', key: 'srv', name: 'srv', state: 'leftOut', on: true, why: 'it runs local files' };
+    sources.view = { ...sources.view!, sources: [{ ...sourceViewOf('s-mkt', 'https://github.com/team/mkt', [leftOutItem]), holds: 'marketplace', unread: 'This link holds a marketplace.' }] };
+    draw();
+    assert.match(textOf(findById(rendered, 'source-s-mkt')), /Remove this source, then preview its link again, above,/);
+    assert.match(textOf(findNode(findById(rendered, 'source-s-mkt'), el => el.classList.contains('source-name-state'))), /^In Central Knot, On, as it was:/);
+  } finally { await box.cleanup(); }
+});

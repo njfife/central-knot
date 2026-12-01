@@ -8,8 +8,9 @@ import type { ConnectedRepoView, FileRead, HomeView, RepoChange, RepoView } from
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
-const api: { repo: (check?: boolean) => Promise<RepoView | null>; repoItemFile: (commit: string, key: string, file?: string) => Promise<FileRead | null>; instructionBase: () => Promise<unknown> } = {
-  repo: async () => null, repoItemFile: async () => null, instructionBase: async () => null,
+const shownFiles: string[] = [];
+const api: { repo: (check?: boolean) => Promise<RepoView | null>; repoItemFile: (commit: string, key: string, file?: string) => Promise<FileRead | null>; instructionBase: () => Promise<unknown>; showFile: (path: string) => Promise<void> } = {
+  repo: async () => null, repoItemFile: async () => null, instructionBase: async () => null, showFile: async path => { shownFiles.push(path); },
 };
 const { announcement } = installDom(api as unknown as Record<string, unknown>, { byId: id => findById(rendered, id) ?? null });
 
@@ -31,6 +32,7 @@ const connected = (more: Partial<ConnectedRepoView> = {}): ConnectedRepoView => 
   access: { allowed: true, reason: '' },
   url: '/tmp/example.git',
   branch: 'main',
+  localPath: '/tmp/example-home/.central-knot/repo',
   base: commit('1111111111111'),
   latest: commit('1111111111111'),
   checkedAt: '2026-11-27T10:00:00.000Z',
@@ -71,6 +73,7 @@ test('not-connected page keeps sign-in under Repo address, moves clone/SSH into 
   assert.ok(fold.includes(LIBRARY_NOTE), `expected Library scope sentence in What goes where, got: ${fold}`);
   assert.doesNotMatch(textOf(page), /Managed set/, 'not-connected page must use Library, not Managed set');
   assert.equal(findById(page, 'repo-see-library'), undefined, 'See what’s Managed link should be gone');
+  assert.equal(findById(page, 'repo-show-folder'), undefined, 'Show in folder is absent when disconnected');
 });
 
 test('connected page appends folded What goes where inside #repo-scroll and uses Library wording everywhere', () => {
@@ -418,4 +421,27 @@ test('Check again runs loadRepo(true), shows an in-sight quiet note that fades a
   assert.equal(announcement.textContent, 'Checked the repo: up to date.');
   assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Checked just now: nothing new.');
   forgetRepoPrompts(true);
+});
+
+test('connected Git repo shows Show in folder for this computer’s local clone across phases and calls showFile(localPath)', () => {
+  forgetRepoPrompts(true);
+  shownFiles.length = 0;
+  for (const view of [
+    connected(),
+    connected({ outgoing: [change()] }),
+    connected({ held: 'Plugins record has a problem.' }),
+    connected({ problem: 'Couldn’t reach the repo.' }),
+  ]) {
+    repo.view = view;
+    const page = renderRepo();
+    const btn = findById(page, 'repo-show-folder');
+    assert.ok(btn, 'connected view renders #repo-show-folder');
+    assert.equal(textOf(btn), 'Show in folder');
+    assert.match(String(btn.attrs['aria-label'] ?? ''), /Show in folder.*this computer’s copy/i);
+  }
+  const clonePath = '/tmp/custom-home/.central-knot/repo';
+  repo.view = connected({ localPath: clonePath });
+  const page = renderRepo();
+  findById(page, 'repo-show-folder')!.click();
+  assert.deepEqual(shownFiles, [clonePath]);
 });

@@ -621,7 +621,7 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
   // What it leaves for good (the fold) stands in for "nothing would be added".
   const out = takenOutEarlier(home);
   const waiting = waitingForChoice(home);
-  const adds = !on ? (takes ? `Turning it on puts the ${plural(takes, 'item')} found in your tools into every tool Central Knot manages now.` : out.length ? '' : 'Nothing found in your tools now would be added.') : '';
+  const adds = !on ? (takes ? `${plural(takes, 'item')} ready to add.` : out.length ? '' : 'No items ready to add.') : '';
   const later = on && !home.syncOn ? 'Paused: Automatic sync is off.' : '';
   const text = [adds, later].filter(Boolean).join(' ');
   const notice: RowMessage | undefined = text ? { text, tone: later ? 'attention' : 'info' } : undefined;
@@ -658,7 +658,7 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
     return panel ? [line, panel] : [line];
   });
   const described = ['setting-sync-everything-hint', !cannot && infoCardId('setting-sync-everything-info'), notice && 'setting-sync-everything-notice'].filter(Boolean).join(' ');
-  const row = settingRow('sync-everything', 'Synchronize everything', cannot ?? 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.',
+  const row = settingRow('sync-everything', 'Synchronize everything', cannot ?? 'Adds new items found in your tools.',
     toggle({ on, label: 'Synchronize everything', onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file, openQuestion), takenOutFold(home, out, outMarks, file, openQuestion)],
