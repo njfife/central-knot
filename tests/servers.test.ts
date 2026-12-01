@@ -16,15 +16,15 @@ import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setSyncEverything } from '../src/everything.ts';
 import { readHistory } from '../src/history.ts';
-import { libraryAction, librarySentence } from '../src/historyactions.ts';
+import { entriesNow, libraryAction, librarySentence } from '../src/historyactions.ts';
 import { asItIs, libraryWords, sentences, statusLine, writtenEveryWay } from '../src/libraryrow.ts';
 import { readTool, writeEntry } from '../src/mcp.ts';
 import { discover } from '../src/discovery.ts';
 import { homePass, passTells, syncOnceReport } from '../src/homepass.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
-import { applyServers, restoreServer, serverEntry, serversView } from '../src/servers.ts';
+import { applyServers, clearServerSwitch, restoreServer, serverEntry, serversView } from '../src/servers.ts';
 import { storedEntry } from '../src/serverstore.ts';
-import { sha256, type ShareContext } from '../src/share.ts';
+import { libraryGate, sha256, type ShareContext } from '../src/share.ts';
 import { readTomlTables } from '../src/textedit.ts';
 import type { Change, HarnessId, HomeView, LibraryFacts } from '../src/types.ts';
 
@@ -1034,4 +1034,255 @@ test('serversView populates per-tool unreadReasons beside unread for malformed M
   const fixed = await box.view();
   assert.deepEqual(fixed.unread, []);
   assert.equal(fixed.unreadReasons, undefined);
+}));
+
+// ---------- Copilot CLI inline MCP switch clear & rule-only Undo (W15-COPILOT-MCP-ENABLE) ----------
+
+/** Writes a Copilot CLI installed plugin declaring an MCP server with exact `serverName` and `command` under `root`. */
+async function writeCopilotPlugin(root: string, plugins: { name: string; enabled: boolean; serverName: string; command: string }[]) {
+  const listed = [];
+  for (const plugin of plugins) {
+    const cache = join(root, 'installed-plugins', 'team', plugin.name);
+    await mkdir(join(cache, '.claude-plugin'), { recursive: true });
+    await writeFile(join(cache, '.claude-plugin/plugin.json'), JSON.stringify({ name: plugin.name, version: '1.0.0' }));
+    await writeFile(join(cache, '.mcp.json'), JSON.stringify({ mcpServers: { [plugin.serverName]: { type: 'local', command: plugin.command } } }));
+    listed.push({ name: plugin.name, marketplace: 'team', version: '1.0.0', cache_path: cache, enabled: plugin.enabled });
+  }
+  await writeFile(join(root, 'config.json'), JSON.stringify({ installedPlugins: listed }, null, 2));
+}
+
+/** Recursively snapshots every regular file under `dir` as relative path -> exact UTF-8 bytes. */
+async function snapshotFiles(dir: string, prefix = ''): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const entry of (await fs.readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+    const full = join(dir, entry.name), rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) Object.assign(out, await snapshotFiles(full, rel));
+    else if (entry.isFile()) out[rel] = await readFile(full, 'utf8');
+  }
+  return out;
+}
+
+test('Copilot CLI MCP clear & Undo honor exact mixed-case Docs-API + COPILOT_HOME override, preserve non-strings, remaining entries & unrelated edits, and drop/recreate disabledMcpServers', () => inBox(async box => {
+  const customRoot = join(box.home, 'custom-copilot');
+  await mkdir(customRoot, { recursive: true });
+  const ctx: ShareContext = { ...box.context, overrides: { 'copilot-cli': customRoot } };
+  const mcpPath = join(customRoot, 'mcp-config.json'), settingsPath = join(customRoot, 'settings.json');
+  await writeFile(mcpPath, JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv', tools: ['search'] } } }, null, 2));
+  await writeFile(settingsPath, `${JSON.stringify({ theme: 'dark', disabledMcpServers: [42, { keep: true }, 'docs', 'Docs-API', 'other'] }, null, 2)}\n`);
+
+  const cleared = await clearServerSwitch(ctx, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.equal(cleared.stopped, undefined);
+  assert.equal(cleared.writes, 1);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), {
+    theme: 'dark',
+    disabledMcpServers: [42, { keep: true }, 'docs', 'other'],
+  });
+  const clearEvent = (await readHistory(ctx)).find(event => event.id === cleared.made?.[0])!;
+  assert.deepEqual([clearEvent.of, clearEvent.key, clearEvent.only, clearEvent.kind, clearEvent.switched], [
+    'mcp', 'mcp:docs-api', 'copilot-cli', 'switched', [{ tool: 'copilot-cli', disabled: false, serverName: 'Docs-API' }],
+  ]);
+
+  // Edit an unrelated setting between clear and Undo, then Undo: Docs-API returns alongside preserved entries and new setting.
+  await writeFile(settingsPath, `${JSON.stringify({ theme: 'light', model: 'gpt-5', disabledMcpServers: [42, { keep: true }, 'docs', 'other'] }, null, 2)}\n`);
+  const undone = await restoreServer(ctx, all, clearEvent.id);
+  assert.equal(undone.stopped, undefined);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), {
+    theme: 'light',
+    model: 'gpt-5',
+    disabledMcpServers: [42, { keep: true }, 'docs', 'other', 'Docs-API'],
+  });
+  const history = await readHistory(ctx);
+  const linked = history.find(event => event.id === clearEvent.id)!;
+  const reversal = history.find(event => event.id === linked.undoneBy)!;
+  assert.deepEqual([reversal.of, reversal.key, reversal.only, reversal.kind, reversal.cause, reversal.switched], [
+    'mcp', 'mcp:docs-api', 'copilot-cli', 'switched', 'switch', [{ tool: 'copilot-cli', disabled: true, serverName: 'Docs-API' }],
+  ]);
+
+  // Last-entry drop & recreate: clearing the sole disabledMcpServers member removes the key; Undo recreates it keeping unrelated edits.
+  await writeFile(settingsPath, `${JSON.stringify({ theme: 'dark', disabledMcpServers: ['Docs-API'] }, null, 2)}\n`);
+  const clearedLast = await clearServerSwitch(ctx, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.equal(clearedLast.stopped, undefined);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), { theme: 'dark' });
+  await writeFile(settingsPath, `${JSON.stringify({ theme: 'solarized', accent: 'blue' }, null, 2)}\n`);
+  const undoneLast = await restoreServer(ctx, all, clearedLast.made![0]!);
+  assert.equal(undoneLast.stopped, undefined);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), { theme: 'solarized', accent: 'blue', disabledMcpServers: ['Docs-API'] });
+}));
+
+test('Copilot CLI MCP clear & Undo surface fresh enabled Copilot plugins sharing exact bare name (even with different content), including one enabled between clear and Undo', () => inBox(async box => {
+  const copilotRoot = join(box.home, '.copilot');
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'mine' } } }));
+  await writeFile(join(copilotRoot, 'settings.json'), JSON.stringify({ disabledMcpServers: ['Docs-API'] }));
+  // alpha-kit enabled with exact bare name (different command/hash); beta-kit disabled; case-kit wrong case.
+  await writeCopilotPlugin(copilotRoot, [
+    { name: 'alpha-kit', enabled: true, serverName: 'Docs-API', command: 'plugin-different' },
+    { name: 'beta-kit', enabled: false, serverName: 'Docs-API', command: 'plugin-later' },
+    { name: 'case-kit', enabled: true, serverName: 'docs-api', command: 'plugin-lower' },
+  ]);
+  // Claude Code plugin with the same name must never appear in Copilot CLI's notice.
+  await claudePluginWith(box, { command: 'claude-other' });
+
+  const cleared = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.equal(cleared.stopped, undefined);
+  assert.match(cleared.results[0]?.message ?? '', /alpha-kit/);
+  assert.doesNotMatch(cleared.results[0]?.message ?? '', /beta-kit|case-kit|issue-kit/);
+  const clearEvent = (await readHistory(box.context)).find(event => event.id === cleared.made?.[0])!;
+  assert.match(clearEvent.settingsChanged?.join(' ') ?? '', /alpha-kit/);
+
+  // Enable beta-kit and disable alpha-kit BETWEEN clear and Undo: Undo must read fresh inventory and name beta-kit alone.
+  await writeCopilotPlugin(copilotRoot, [
+    { name: 'alpha-kit', enabled: false, serverName: 'Docs-API', command: 'plugin-different' },
+    { name: 'beta-kit', enabled: true, serverName: 'Docs-API', command: 'plugin-later' },
+    { name: 'case-kit', enabled: true, serverName: 'docs-api', command: 'plugin-lower' },
+  ]);
+  const undone = await restoreServer(box.context, all, clearEvent.id);
+  assert.equal(undone.stopped, undefined);
+  assert.match(undone.results[0]?.message ?? '', /beta-kit/);
+  assert.match(undone.results[0]?.settingsChanged ?? '', /beta-kit/);
+  assert.doesNotMatch(undone.results[0]?.message ?? '', /alpha-kit|case-kit|issue-kit/);
+  const reversal = (await readHistory(box.context)).find(event => event.id === undone.made?.[0])!;
+  assert.match(reversal.settingsChanged?.join(' ') ?? '', /beta-kit/);
+  assert.doesNotMatch(reversal.settingsChanged?.join(' ') ?? '', /alpha-kit/);
+}));
+
+test('Copilot CLI MCP clear & Undo refuse missing, blank, invalid JSON, non-object JSON, wrong-shaped disabledMcpServers, stale/renamed/unmanaged/non-Copilot targets, and CK_CHANGED / readback mismatch', () => inBox(async box => {
+  const settingsPath = mcpSwitchPath(box.context, 'copilot-cli');
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }));
+
+  // Missing settings.json refused on clear (and never created) + copilotCleared is undefined.
+  assert.match((await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API')).stopped ?? '', /missing/i);
+  assert.equal(await readFile(settingsPath, 'utf8').catch(() => undefined), undefined);
+  assert.equal((await box.row('docs-api'))?.copilotCleared, undefined);
+
+  // Blank, invalid JSON, non-object JSON, wrong-shaped disabledMcpServers refused on clear + copilotCleared undefined.
+  for (const [label, bad] of [
+    ['blank', '   \n\t '],
+    ['invalid JSON', '{ broken'],
+    ['non-object array', '[]'],
+    ['non-object null', 'null'],
+    ['wrong-shaped string', '{"disabledMcpServers":"Docs-API"}'],
+    ['wrong-shaped null', '{"disabledMcpServers":null}'],
+    ['wrong-shaped object', '{"disabledMcpServers":{}}'],
+  ] as const) {
+    await writeFile(settingsPath, bad);
+    const res = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+    assert.ok(res.stopped, `clear refused on ${label}`);
+    assert.equal(await readFile(settingsPath, 'utf8'), bad, `disk bytes untouched on ${label}`);
+    assert.equal((await box.row('docs-api'))?.copilotCleared, undefined, `copilotCleared absent on ${label}`);
+  }
+
+  // Valid file with Docs-API already cleared: refused on clear, copilotCleared === 'Docs-API'.
+  await writeFile(settingsPath, '{"theme":"dark"}\n');
+  assert.match((await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API')).stopped ?? '', /doesn’t turn/i);
+  assert.equal((await box.row('docs-api'))?.copilotCleared, 'Docs-API');
+
+  // Non-Copilot tool, unmanaged Copilot CLI, renamed expectedName, missing standalone copy: all refused.
+  await writeFile(settingsPath, '{"disabledMcpServers":["Docs-API"]}\n');
+  assert.ok((await clearServerSwitch(box.context, all, 'docs-api', 'claude-cli', false, 'Docs-API')).stopped);
+  assert.ok((await clearServerSwitch(box.context, ['claude-cli', 'codex-cli'], 'docs-api', 'copilot-cli', false, 'Docs-API')).stopped);
+  assert.ok((await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'docs-api')).stopped, 'wrong case expectedName refused');
+  assert.ok((await clearServerSwitch(box.context, all, 'missing-srv', 'copilot-cli', false, 'missing-srv')).stopped, 'missing standalone copy refused');
+
+  // Competing save between read and write (CK_CHANGED): competing bytes and History stay intact.
+  const beforeHistory = await readHistory(box.context);
+  const competing = '{"theme":"external-save","disabledMcpServers":["Docs-API","other"]}\n';
+  const origRead = fs.readFile; let hit = 0;
+  fs.readFile = (async (path: unknown, ...rest: unknown[]) => {
+    const out = await (origRead as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+    if (String(path) === settingsPath && ++hit === 1) await fs.writeFile(settingsPath, competing);
+    return out;
+  }) as typeof fs.readFile; syncBuiltinESMExports();
+  let raced;
+  try { raced = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API'); }
+  finally { fs.readFile = origRead; syncBuiltinESMExports(); }
+  assert.match(raced.stopped ?? '', /changed while updating/i);
+  assert.equal(await readFile(settingsPath, 'utf8'), competing);
+  assert.deepEqual(await readHistory(box.context), beforeHistory);
+
+  // Readback mismatch after checked write refuses before recording History.
+  await writeFile(settingsPath, '{"theme":"dark","disabledMcpServers":["Docs-API"]}\n');
+  const origRead2 = fs.readFile; let readCount = 0;
+  fs.readFile = (async (path: unknown, ...rest: unknown[]) => {
+    const out = await (origRead2 as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+    if (String(path) === settingsPath && ++readCount === 2) return '{"theme":"dark","disabledMcpServers":["Docs-API"]}\n';
+    return out;
+  }) as typeof fs.readFile; syncBuiltinESMExports();
+  let badReadback;
+  try { badReadback = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API'); }
+  finally { fs.readFile = origRead2; syncBuiltinESMExports(); }
+  assert.match(badReadback.stopped ?? '', /did not take the change/i);
+  assert.deepEqual(await readHistory(box.context), beforeHistory);
+
+  // Valid clear followed by bad settings states at Undo: refused on every bad state (and missing file never recreated!).
+  await writeFile(settingsPath, '{"theme":"dark","disabledMcpServers":["Docs-API"]}\n');
+  const cleared = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  const eventId = cleared.made![0]!;
+  await fs.rm(settingsPath);
+  assert.match((await restoreServer(box.context, all, eventId)).stopped ?? '', /missing/i);
+  assert.equal(await readFile(settingsPath, 'utf8').catch(() => undefined), undefined, 'Undo never recreates a missing settings.json');
+  for (const [label, bad] of [
+    ['blank', '  \n'],
+    ['invalid JSON', '{bad'],
+    ['non-object', '123'],
+    ['wrong-shaped', '{"disabledMcpServers":"Docs-API"}'],
+    ['already disabled', '{"disabledMcpServers":["Docs-API"]}'],
+  ] as const) {
+    await writeFile(settingsPath, bad);
+    const res = await restoreServer(box.context, all, eventId);
+    assert.ok(res.stopped, `Undo refused on ${label}`);
+    assert.equal(await readFile(settingsPath, 'utf8'), bad, `Undo left bytes intact on ${label}`);
+  }
+  // Unmanaged Copilot CLI and renamed standalone copy refused on Undo.
+  await writeFile(settingsPath, '{"theme":"dark"}\n');
+  assert.ok((await restoreServer(box.context, ['claude-cli'], eventId)).stopped);
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { 'docs-api': { type: 'local', command: 'docs-srv' } } }));
+  assert.ok((await restoreServer(box.context, all, eventId)).stopped, 'renamed standalone copy refused on Undo');
+}));
+
+test('Found Copilot CLI MCP row clears and Undoes via History without taking the server into Central Knot; quiet current-format fixture writes only settings.json and history.json', () => inBox(async box => {
+  // Initialize current-format home cleanly (no legacy migration, no expired History) with Automatic sync off.
+  const entered = await libraryGate(box.context, { start: true });
+  assert.equal('refused' in entered, false);
+  const settingsPath = mcpSwitchPath(box.context, 'copilot-cli');
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { 'Docs-API': { type: 'local', command: 'docs-srv' } } }, null, 2));
+  await writeFile(box.path('claude-cli'), JSON.stringify({ mcpServers: {} }, null, 2));
+  await writeFile(box.path('codex-cli'), 'model = "gpt-5"\n');
+  await writeFile(settingsPath, `${JSON.stringify({ theme: 'dark', disabledMcpServers: ['Docs-API'] }, null, 2)}\n`);
+
+  // With Automatic sync off, homePass touches nothing.
+  await homePass(box.context, all, false);
+  const beforeClear = await snapshotFiles(box.home);
+  const cleared = await clearServerSwitch(box.context, all, 'docs-api', 'copilot-cli', false, 'Docs-API');
+  assert.equal(cleared.stopped, undefined);
+  const afterClear = await snapshotFiles(box.home);
+  const changedOnClear = [...new Set([...Object.keys(beforeClear), ...Object.keys(afterClear)])]
+    .filter(file => beforeClear[file] !== afterClear[file]).sort();
+  assert.deepEqual(changedOnClear, ['.central-knot/history.json', '.copilot/settings.json']);
+
+  // Still a Found row (never taken into Central Knot), and History offers Undo via entriesNow + libraryAction.
+  const viewAfterClear = await box.view();
+  assert.equal(viewAfterClear.library['docs-api'], undefined, 'Found server was not taken into Central Knot');
+  assert.equal(viewAfterClear.items.find(row => row.key === 'docs-api')?.copilotCleared, 'Docs-API');
+  const clearEvent = (await readHistory(box.context)).find(event => event.id === cleared.made?.[0])!;
+  const homeSlice: Pick<HomeView, 'skills' | 'mcp' | 'agents' | 'sync'> = {
+    sync: { managed: all, present: all, writes: {}, access: viewAfterClear.access, gate: viewAfterClear.gate, caughtUp: [], arrived: [] },
+    skills: { ...viewAfterClear, items: [], library: {} },
+    agents: { ...viewAfterClear, items: [], library: {} },
+    mcp: viewAfterClear,
+  };
+  const { item: libItem, now } = entriesNow(homeSlice)(clearEvent);
+  assert.equal(libItem, undefined);
+  assert.equal(libraryAction(clearEvent, libItem, now)?.label, 'Undo');
+
+  // Unrelated settings edit between clear and Undo, then Undo: writes ONLY settings.json and history.json.
+  await writeFile(settingsPath, `${JSON.stringify({ theme: 'light', extra: 1 }, null, 2)}\n`);
+  const beforeUndo = await snapshotFiles(box.home);
+  const undone = await restoreServer(box.context, all, clearEvent.id);
+  assert.equal(undone.stopped, undefined);
+  const afterUndo = await snapshotFiles(box.home);
+  const changedOnUndo = [...new Set([...Object.keys(beforeUndo), ...Object.keys(afterUndo)])]
+    .filter(file => beforeUndo[file] !== afterUndo[file]).sort();
+  assert.deepEqual(changedOnUndo, ['.central-knot/history.json', '.copilot/settings.json']);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), { theme: 'light', extra: 1, disabledMcpServers: ['Docs-API'] });
+  assert.equal((await box.view()).library['docs-api'], undefined, 'still Found after Undo');
 }));

@@ -240,10 +240,10 @@ export function librarySentence(
       // Clear the switch's Undo turns the tool's switch off again (`cause` 'switch'); any other that turned a switch off is
       // from before the library (Disable): the general sentence says it.
       const again = event.cause === 'switch' && event.switched?.every(entry => entry.disabled) ? event.switched.map(entry => toolName(entry.tool)) : [];
-      if (again.length) return { glyph: 'undo-2', text: `Undone: ${andList(again)}’s own switch has it off again.` };
+      if (again.length) return { glyph: 'undo-2', text: `Undone: ${andList(again)}’s own switch has it off again.${away}` };
       const cleared = event.switched?.filter(entry => !entry.disabled).map(entry => toolName(entry.tool)) ?? [];
       if (event.switched?.some(entry => entry.disabled) || !cleared.length) return undefined;
-      return { glyph: 'circle-check', text: `${andList(cleared)}’s own switch for it was cleared: ${cleared.length > 1 ? 'they load' : `${cleared[0]} loads`} it again.` };
+      return { glyph: 'circle-check', text: `${andList(cleared)}’s own switch for it was cleared: ${cleared.length > 1 ? 'they load' : `${cleared[0]} loads`} it again.${away}` };
     }
     case 'took-over': {
       // One with `tookOver` is from before the library (Replace with managed copies): the general sentence says it.
@@ -306,7 +306,14 @@ const isVersion = (item: LibraryItem, hash: string | undefined): hash is string 
  * is not offered once each tool has it off again.
  */
 export function libraryAction(event: HistoryEvent, item: LibraryItem | undefined, itemNow: ItemNow, version?: string, loads?: LibraryFacts['loads']): EntryAction | undefined {
-  if (!item || event.undoneBy) return undefined;
+  if (event.undoneBy) return undefined;
+  // Copilot CLI MCP rule cleared: rule-only Undo works on Found rows too while managed, exact copy and verified cleared-rule state hold.
+  if (entryKind(event) === 'mcp' && isClearedSwitch(event)) {
+    const serverName = event.switched?.find(entry => entry.tool === 'copilot-cli')?.serverName;
+    if (version || !serverName || !itemNow.managed.includes('copilot-cli') || itemNow.copilotCleared !== serverName) return undefined;
+    return { label: 'Undo', help: `Turn ${serverName} off again in Copilot CLI’s own settings`, change: item ? asItIs(item.key, item) : { key: libraryKey('mcp', event.key).key, on: false, except: [] } };
+  }
+  if (!item) return undefined;
   // A pass no click asked brought tools into line: nothing was asked, so nothing is undone here (a deleted item's Restore is
   // its Delete's entry's); but a copy it put in one tool (`only`) can be taken out of that tool, as its switch there would.
   if (event.cause === 'in-line' && !event.only) return undefined;
@@ -394,7 +401,7 @@ function takeBack(event: HistoryEvent, took: NonNullable<HistoryEvent['took']>, 
  * copy deleted by hand (library.ts pendingChanges). A take-in's Undo is decided on it (takeInHeld), not on the library's record alone.
  * `linked`: the item is linked to a source the home records (library.ts linkedSource), which Keep mine's Undo needs.
  */
-export interface ItemNow { managed: readonly HarnessId[]; pending: readonly HarnessId[]; linked?: true }
+export interface ItemNow { managed: readonly HarnessId[]; pending: readonly HarnessId[]; linked?: true; copilotCleared?: string }
 /** An entry's item as History decides its action: the library's record (deleted or not), and what the tools hold of it now. */
 export type EntryItem = (entry: HistoryEvent) => { item: LibraryItem | undefined; now: ItemNow };
 
@@ -402,7 +409,8 @@ export type EntryItem = (entry: HistoryEvent) => { item: LibraryItem | undefined
 export const entriesNow = (home: Pick<HomeView, 'skills' | 'mcp' | 'agents' | 'sync'>): EntryItem => entry => {
   const at = libraryEntry(entry), row = at && home[at.kind].items.find(fact => fact.key === at.key);
   const linked = !!row?.fromSource && !row.fromSource.removed ? { linked: true as const } : {};
-  return { item: at && home[at.kind].library[at.key], now: { managed: home.sync.managed, pending: row?.plan ? pendingChanges(row.plan) : [], ...linked } };
+  const copilotCleared = at?.kind === 'mcp' && row?.copilotCleared && row.copies['copilot-cli']?.folder === row.copilotCleared ? { copilotCleared: row.copilotCleared } : {};
+  return { item: at && home[at.kind].library[at.key], now: { managed: home.sync.managed, pending: row?.plan ? pendingChanges(row.plan) : [], ...linked, ...copilotCleared } };
 };
 
 /**

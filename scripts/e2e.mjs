@@ -4956,9 +4956,10 @@ async function practiceFlow() {
   await a.click('#outcome-undo');
   same('Undo puts files back in each tool, Claude Code’s too, every file as it was but for the entry’s place', [mcpFiles.map(readNow).map(entriesSorted), await switchOn(a, 'mcp', 'files')], [mcpBefore.map(entriesSorted), true]);
   // A server turned off in one tool, outside Central Knot (as `copilot mcp disable` writes it), is marked so; Central Knot leaves
-  // that switch as it is, and its line says so. The opened row keeps a server out of one tool.
-  const copilotMcpSwitch = join(practice, '.copilot/settings.json');
-  writeFileSync(copilotMcpSwitch, `${JSON.stringify({ ...JSON.parse(readNow(copilotMcpSwitch) || '{}'), disabledMcpServers: ['docs'] }, null, 2)}\n`);
+  // that switch as it is on ordinary Off/On, and Copilot CLI's opened line offers inline Let Copilot CLI load it with rule-only Undo.
+  const copilotMcpSwitch = join(practice, '.copilot/settings.json'), copilotMcpSwitchHad = existsSync(copilotMcpSwitch);
+  const copilotMcpSwitchBefore = copilotMcpSwitchHad ? readFileSync(copilotMcpSwitch, 'utf8') : null;
+  writeFileSync(copilotMcpSwitch, `${JSON.stringify({ ...JSON.parse(copilotMcpSwitchBefore || '{}'), disabledMcpServers: ['docs'] }, null, 2)}\n`);
   await a.click('#header-refresh');
   same('a server off in Copilot CLI is marked there', await offMarks(a, 'mcp', 'docs'), ['copilot-cli']);
   await a.click(`#${rowPart('open', 'mcp', 'docs')}`);
@@ -4970,21 +4971,82 @@ async function practiceFlow() {
   await sizeTo(a, 1728, 1117);
   same('docked at full screen, a closed row’s line is shortened only when it has no room', await a.all('.ov-row[data-key] .ov-name-about', 'e.scrollWidth <= e.clientWidth'), [true]);
   await fullSize(a);
+  const copilotCfgPath = join(practice, '.copilot/config.json'), copilotCfgBefore = existsSync(copilotCfgPath) ? readFileSync(copilotCfgPath, 'utf8') : null;
+  const writeCopilotPlugins = items => {
+    const listed = items.map(({ name, enabled, serverName, command }) => {
+      const cache = join(practice, '.copilot/installed-plugins/team', name);
+      mkdirSync(join(cache, '.claude-plugin'), { recursive: true });
+      writeFileSync(join(cache, '.claude-plugin/plugin.json'), JSON.stringify({ name, version: '1.0.0' }));
+      writeFileSync(join(cache, '.mcp.json'), JSON.stringify({ mcpServers: { [serverName]: { type: 'local', command } } }));
+      return { name, marketplace: 'team', version: '1.0.0', cache_path: cache, enabled };
+    });
+    writeFileSync(copilotCfgPath, `${JSON.stringify({ installedPlugins: listed }, null, 2)}\n`);
+  };
+  writeCopilotPlugins([
+    { name: 'shared-docs', enabled: true, serverName: 'docs', command: 'plugin-docs-alt' },
+    { name: 'case-docs', enabled: true, serverName: 'Docs', command: 'plugin-docs-upper' },
+    { name: 'later-docs', enabled: false, serverName: 'docs', command: 'plugin-docs-later' },
+  ]);
+  writeFileSync(copilotMcpSwitch, `${JSON.stringify({ ...JSON.parse(copilotMcpSwitchBefore || '{}'), keepNote: 'preserve-me', disabledMcpServers: ['Docs', 'docs'] }, null, 2)}\n`);
+  await a.click('#header-refresh');
+  if (!(await a.exists(`#${rowPart('enable', 'mcp', 'docs', 'codex-cli')}`))) await a.click(`#${rowPart('open', 'mcp', 'docs')}`);
   const mcpOffMark = rowPart('line-info', 'mcp', 'docs', 'copilot-cli');
   const mcpOffNote = rowPart('copilot-off-note', 'mcp', 'docs', 'copilot-cli');
-  same('its line says Off in Copilot CLI’s settings with a card saying Central Knot leaves the switch and how to turn it back on',
+  const mcpClearBtn = `#${rowPart('clear-switch', 'mcp', 'docs', 'copilot-cli')}`;
+  same('its line says Off in Copilot CLI’s settings with a card naming Let Copilot CLI load it while noting ordinary Off/On leaves the switch',
     await a.run(`[document.querySelector('#${mcpOffMark}')?.closest('.details-tool-line')?.innerText?.replace(/\\s+/g, ' ').trim() ?? '', document.querySelector('#${mcpOffMark}-card')?.textContent?.trim() ?? '']`),
-    ['Off in Copilot CLI’s settings · Own settings kept: tools', 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Copilot CLI’s own settings.']);
+    ['Off in Copilot CLI’s settings · Own settings kept: tools', 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it (History can undo it), or turn it back on in Copilot CLI’s own settings.']);
   const offNoteText = (await a.text(`#${mcpOffNote}`))?.trim() ?? '';
   check('Copilot CLI switched-off MCP line also shows the visible external-ownership note naming settings.json and disabledMcpServers',
     offNoteText.startsWith('Externally switched off in ') && offNoteText.endsWith('.copilot/settings.json — remove "docs" from disabledMcpServers to turn it on.'),
     offNoteText);
+  const preClearScope = await a.run(`[document.querySelector(${JSON.stringify(mcpClearBtn)})?.textContent?.trim() ?? '', document.querySelector(${JSON.stringify(mcpClearBtn)})?.getAttribute('title') ?? '', document.querySelector('#${rowPart('copilot-off-shared', 'mcp', 'docs', 'copilot-cli')}')?.textContent?.trim() ?? '', !!document.querySelector('#${rowPart('clear-switch', 'mcp', 'docs', 'claude-cli')}'), !!document.querySelector('#${rowPart('clear-switch', 'mcp', 'docs', 'codex-cli')}')]`);
+  check('inline Let Copilot CLI load it names exact bare copy and enabled shared Copilot plugin (not case-differing or disabled plugins, nor other tools)',
+    preClearScope[0] === 'Let Copilot CLI load it' && preClearScope[1].includes('“docs”') && preClearScope[1].includes('shared-docs') && !/case-docs|later-docs/.test(preClearScope[1])
+      && preClearScope[2].includes('shared-docs') && preClearScope[3] === false && preClearScope[4] === false,
+    preClearScope);
   const codexBefore = readNow(mcpFiles[2]);
   await a.click(`#${rowPart('enable', 'mcp', 'docs', 'codex-cli')}`);
   same('its Codex switch keeps it out of Codex at once', [readNow(mcpFiles[2]).includes('[mcp_servers.docs]'), /docs is kept out of Codex/.test(await a.text('.band-done') ?? '')], [false, true]);
   await a.click('#outcome-undo');
   same('Undo puts it back in Codex, every table byte for byte', entriesSorted(readNow(mcpFiles[2])), entriesSorted(codexBefore));
-  writeFileSync(copilotMcpSwitch, readNow(copilotMcpSwitch).replace(/,?\n\s*"disabledMcpServers": \[\s*"docs"\s*\]/, ''));
+  // Inline Let Copilot CLI load it clears exact "docs" only (preserving "Docs", unrelated settings and server definitions), shows shared plugin notice and offers outcome Undo.
+  const defsBeforeClear = mcpFiles.map(readNow);
+  await a.click(mcpClearBtn);
+  const clearBand = (await a.text('.band-done')) ?? '';
+  same('inline Let Copilot CLI load it clears exact docs only, preserves Docs and unrelated settings, leaves server definitions untouched, and clears the off note',
+    [jsonOrNothing(copilotMcpSwitch)?.disabledMcpServers, jsonOrNothing(copilotMcpSwitch)?.keepNote, mcpFiles.map(readNow), await a.exists(mcpClearBtn), await a.exists(`#${mcpOffNote}`)],
+    [['Docs'], 'preserve-me', defsBeforeClear, false, false]);
+  check('inline clear outcome band names affected enabled Copilot plugin and offers Undo',
+    clearBand.includes('shared-docs') && !/case-docs|later-docs/.test(clearBand) && await a.exists('#outcome-undo'), clearBand);
+  await a.click('#outcome-undo');
+  const undoBand = (await a.text('.band-done')) ?? '';
+  same('outcome Undo puts exact docs back in disabledMcpServers, leaves Docs, unrelated settings and server definitions untouched, and restores the inline action',
+    [jsonOrNothing(copilotMcpSwitch)?.disabledMcpServers, jsonOrNothing(copilotMcpSwitch)?.keepNote, mcpFiles.map(readNow), await a.exists(mcpClearBtn), await a.exists(`#${mcpOffNote}`)],
+    [['Docs', 'docs'], 'preserve-me', defsBeforeClear, true, true]);
+  check('outcome Undo surfaces fresh enabled shared plugin notice', undoBand.includes('shared-docs') && !/case-docs|later-docs/.test(undoBand), undoBand);
+  // Separate clear followed by plugin change & unrelated settings edit, then History Undo proving fresh inventory and preserved unrelated edits.
+  await a.click(mcpClearBtn);
+  writeFileSync(copilotMcpSwitch, `${JSON.stringify({ ...jsonOrNothing(copilotMcpSwitch), keepNote: 'edited-between' }, null, 2)}\n`);
+  writeCopilotPlugins([
+    { name: 'shared-docs', enabled: false, serverName: 'docs', command: 'plugin-docs-alt' },
+    { name: 'case-docs', enabled: true, serverName: 'Docs', command: 'plugin-docs-upper' },
+    { name: 'later-docs', enabled: true, serverName: 'docs', command: 'plugin-docs-later' },
+  ]);
+  await a.click('#nav-history');
+  await a.click('li.history-row[data-kind="switched"]:not(.history-undone) .history-actions button');
+  const histUndoBand = (await a.text('.band-done')) ?? '';
+  same('History Undo puts exact docs back while preserving Docs, mid-flight unrelated settings edit and server definitions',
+    [jsonOrNothing(copilotMcpSwitch)?.disabledMcpServers, jsonOrNothing(copilotMcpSwitch)?.keepNote, mcpFiles.map(readNow)],
+    [['Docs', 'docs'], 'edited-between', defsBeforeClear]);
+  check('History Undo band surfaces newly enabled plugin from fresh inventory',
+    histUndoBand.includes('later-docs') && !/shared-docs|case-docs/.test(histUndoBand), histUndoBand);
+  // Clean up temporary Copilot switch & plugins so the rest of practiceFlow continues from the baseline state.
+  if (copilotMcpSwitchBefore === null) rmSync(copilotMcpSwitch, { force: true }); else writeFileSync(copilotMcpSwitch, copilotMcpSwitchBefore);
+  if (copilotCfgBefore === null) rmSync(copilotCfgPath, { force: true }); else writeFileSync(copilotCfgPath, copilotCfgBefore);
+  rmSync(join(practice, '.copilot/installed-plugins/team'), { recursive: true, force: true });
+  await openKind(a, 'mcp');
+  await a.click('#header-refresh');
   if (await a.exists(`#${rowPart('enable', 'mcp', 'docs', 'codex-cli')}`)) await a.click(`#${rowPart('open', 'mcp', 'docs')}`);
   // An MCP edit spreads on its own without a click (staleFlow proves .copilot/mcp-config.json is watched with Sync off): wait for
   // files's own edit notice in the header, then check Codex's file.
