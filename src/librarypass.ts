@@ -792,6 +792,40 @@ export async function forgetFolders<C, E extends Seen, D extends Disk<E>>(kind: 
   if (JSON.stringify(library.folders) !== before) await kind.save(context.home, library);
 }
 
+/**
+ * Guarded Library record removal for fresh inline catalog Install Undo (pluginlibrary.ts cleanupFreshItems):
+ * runs behind libraryGate, opens and recovers managed tools via lookAt, removes only keys whose live row and
+ * disk state pass `allow`, and saves through `kind.save`, leaving version storage and History intact.
+ */
+export async function dropFreshItems<C, E extends Seen, D extends Disk<E>>(
+  kind: Kind<C, E, D>, context: ShareContext, tools: readonly HarnessId[], keys: readonly string[],
+  allow: (item: LibraryItem | undefined, look: Look<C, E, D>, managed: HarnessId[]) => boolean,
+): Promise<{ stopped?: string; failed?: string; removed: string[]; blocked: string[] }> {
+  if (!keys.length) return { removed: [], blocked: [] };
+  if (process.platform === 'win32' && !context.reads) context = { ...context, reads: new Map() };
+  const gate = await libraryGate(context, { start: false });
+  if ('refused' in gate) return { stopped: gate.refused, removed: [], blocked: [] };
+  if (!gate.record) return { removed: [], blocked: [...keys] };
+  const { library, problem } = await kind.open(context, true);
+  if (problem) return { failed: problem, removed: [], blocked: [] };
+  const managed = kind.harnesses(tools);
+  for (const tool of managed) await kind.recover(context, tool);
+  const settle = { clock: Date.now(), ms: context.settleMs ?? SETTLE_MS, settling: false, settled: new Set<string>() };
+  const look = await lookAt(kind, context, managed, library, settle);
+  const removed: string[] = [], blocked: string[] = [];
+  for (const key of keys) {
+    if (allow(library.items[key], look, managed)) {
+      delete library.items[key];
+      removed.push(key);
+    } else blocked.push(key);
+  }
+  if (removed.length) {
+    try { await kind.save(context.home, library); }
+    catch { return { failed: `Central Knot couldn’t save the ${kind.words.item} record right now.`, removed: [], blocked: [] }; }
+  }
+  return { removed, blocked };
+}
+
 /** Saves the record when it is not as last saved: before any harness file changes (syncItem), and when the pass ends. */
 async function saveIfChanged(pass: Pass) {
   const text = JSON.stringify(pass.library);

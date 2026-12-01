@@ -213,10 +213,11 @@ export const itemsIn = (entry: MarketplaceView, plugin: string, tool: HarnessId)
 /** Whether every one of a plugin's items is on in a tool, as it loads them, or the same as his: the tool's box is ticked in full. */
 export const itemsAllIn = (entry: MarketplaceView, plugin: string, tool: HarnessId) => { const items = entry.items?.[plugin];
   return !!items && (items.on[tool] ?? 0) - (items.keptOut?.[tool] ?? 0) >= (items.of[tool] ?? 0); };
-/** "2 of its 3 items are on", in one tool (`where`: " there"), as the tool loads them: those its own settings keep out said apart. */
+/** "2 of its 3 items are on" (or "Its item is on" for 1 of 1), in one tool (`where`: " there"), as the tool loads them: those its own settings keep out said apart. */
 export const itemsOnWords = (entry: MarketplaceView, plugin: string, tool: HarnessId, where = '') => {
-  const items = entry.items?.[plugin], out = items?.keptOut?.[tool] ?? 0, on = (items?.on[tool] ?? 0) - out;
-  return `${on} of its ${items?.of[tool] ?? 0} items ${on === 1 ? 'is' : 'are'} on${where}${out ? ` (${names[tool]}’s own settings keep ${out} out)` : ''}`;
+  const items = entry.items?.[plugin], out = items?.keptOut?.[tool] ?? 0, on = (items?.on[tool] ?? 0) - out, of = items?.of[tool] ?? 0;
+  const lead = on === 1 && of === 1 ? 'Its item is on' : `${on} of its ${of} items ${on === 1 ? 'is' : 'are'} on`;
+  return `${lead}${where}${out ? ` (${names[tool]}’s own settings keep ${out} out)` : ''}`;
 };
 
 /**
@@ -551,8 +552,21 @@ const offHere = (view: PluginsView, entry: MarketplaceView, plugin: string) => {
   return sw?.entry?.on ? view.tools.filter(tool => (sw.entry!.except.includes(tool) && !!sw.tools[tool]?.takes) || copyOff(entry, plugin, tool)) : [];
 };
 
-/** Whether a plugin's switch shows partial: On, and off in some tool here (offHere). */
-export const switchPartial = (view: PluginsView, entry: MarketplaceView, plugin: string) => offHere(view, entry, plugin).length > 0;
+/**
+ * Whether a plugin's master switch displays On (pluginparts.ts pluginSwitch, switchPartial, switchWords):
+ * requires managed On intent and at least one real placement in a managed tool — a known whole install
+ * (including a kept-installed copy turned off by its tool's switch) or an active item in an item-only tool
+ * after subtracting items kept out by that tool's own settings.
+ */
+export function switchOn(view: PluginsView, entry: MarketplaceView, plugin: string): boolean {
+  if (!entry.switches?.[plugin]?.entry?.on) return false;
+  const itemView = entry.items?.[plugin];
+  return view.tools.some(tool => stateOf(entry, plugin, tool).state === 'installed'
+    || (!takesPlugins(tool) && (itemView?.on[tool] ?? 0) > (itemView?.keptOut?.[tool] ?? 0)));
+}
+
+/** Whether a plugin's switch shows partial: displays On (switchOn), and off in some tool here (offHere). */
+export const switchPartial = (view: PluginsView, entry: MarketplaceView, plugin: string) => switchOn(view, entry, plugin) && offHere(view, entry, plugin).length > 0;
 
 /**
  * The tools Select's Turn on lets an On plugin into, one tool's tick each (pluginstate.ts turnPluginsBulk): each it is off in
@@ -573,7 +587,7 @@ export const foundIn = (view: PluginsView, entry: MarketplaceView, plugin: strin
 /** What a plugin's switch says it is and what a click does, for its label and tooltip. */
 export function switchWords(view: PluginsView, entry: MarketplaceView, plugin: string): string {
   const sw = entry.switches?.[plugin];
-  if (sw?.entry?.on) {
+  if (switchOn(view, entry, plugin)) {
     const out = offHere(view, entry, plugin);
     const off = out.filter(tool => copyOff(entry, plugin, tool));
     const kept = out.filter(tool => !copyOff(entry, plugin, tool));

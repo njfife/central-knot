@@ -9,7 +9,7 @@ import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
 import { applyPluginOps, clickOn, market, onlyInstructionsNow, openLink, pluginBusy, readAgainNow, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
-import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type ToolMark } from './pluginstatus.ts';
+import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type ToolMark } from './pluginstatus.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
 import type { Components, HarnessId, MarketplaceView, NamedPart, PluginTurn, PluginView, PluginsView } from './types.ts';
 import { takesPlugins } from './presence.ts';
@@ -189,6 +189,7 @@ export function boxDoes(view: PluginsView, entry: MarketplaceView, plugin: strin
   if (on && mark !== 'kept-off') return `Click to put ${what} in ${where}. Undo takes it out again.`;
   // A tick on an Off plugin turns it On where another tool has it in use too (marketplaces.ts turnedEntry): "alone" only where none does.
   const alone = on || view.tools.some(other => other !== tool && inUseIn(entry, plugin, other)) ? '' : ' alone';
+  if (!takesPlugins(tool)) return `Click to put ${named}’s items in ${where}${alone}. Undo takes them out again.`;
   return `Click to turn ${named} on in ${where}${alone}. Undo ${mark === 'kept-off' ? 'turns it off' : 'takes it out'} again.`;
 }
 
@@ -197,7 +198,6 @@ export function boxDoes(view: PluginsView, entry: MarketplaceView, plugin: strin
  * found in a tool with no entry here, Add in its place. A click joins the page's list (pluginstate.ts turnPlugin).
  */
 export function pluginSwitch(view: PluginsView, entry: MarketplaceView, plugin: PluginView, id: string) {
-  const sw = entry.switches?.[plugin.name];
   const found = foundIn(view, entry, plugin.name);
   const stopped = viewStopped(view);
   const onlyIns = onlyInstructionsNow(entry, plugin);
@@ -209,10 +209,10 @@ export function pluginSwitch(view: PluginsView, entry: MarketplaceView, plugin: 
     return h('button.btn.outline.small.add-item', { type: 'button', id: id.replace(/^pswitch/, 'padd'), title: label, 'aria-label': label, disabled: !!stopped, ...waits,
       onclick: (event: Event) => { event.stopPropagation(); if (!busy) turnPlugin(entry, plugin.name, 'add'); } }, 'Add');
   }
-  const on = !!sw?.entry?.on;
+  const on = switchOn(view, entry, plugin.name);
   const cant = stopped ?? (onlyIns && !on ? ONLY_INSTRUCTIONS : undefined);
   const words = switchWords(view, entry, plugin.name);
-  return toggle({ on, partial: switchPartial(view, entry, plugin.name), label: cant ? `${words.slice(0, words.indexOf('.') + 1)} ${cant}` : words, disabled: !!cant, id, attrs: waits,
+  return toggle({ on, partial: on && switchPartial(view, entry, plugin.name), label: cant ? `${words.slice(0, words.indexOf('.') + 1)} ${cant}` : words, disabled: !!cant, id, attrs: waits,
     onchange: next => { if (!busy && !cant) turnPlugin(entry, plugin.name, next ? 'on' : 'off'); } });
 }
 

@@ -1714,6 +1714,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .market-suggestion-name { font-size: 13px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 .market-suggestion-meta { font-size: 11.5px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: break-word; }
 .market-suggested-first { width: 360px; max-width: 100%; margin: 4px 0 10px; text-align: left; }
+.market-suggested-narrow { display: none; }
 .market-empty { color: var(--ink-soft); font-size: 13px; }
 .empty-aside { margin: 10px 0 0; font-size: 12px; color: var(--ink-soft); }
 .market-hint { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 8px; font-size: 12px; color: var(--ink-soft); }
@@ -1818,7 +1819,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-table .ov-tool-head:focus-visible::after { background: color-mix(in oklab, var(--surface) 84%, white); border-color: var(--cell-line); }
 }
 .plugin-tool-short { font-size: 10px; line-height: 12px; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
-.plugin-tool-compact, .plugin-icons-only-note, .plugin-columns-only-icons { display: none; }
+.plugin-icons-only-note, .plugin-columns-only-icons { display: none; }
 .market-hint > span { max-width: 110ch; }
 .plugin-row { cursor: pointer; }
 /* A plugin's one switch heads its row; actionable tool boxes act for that tool, while held or off marks stay plain with no box. */
@@ -1862,17 +1863,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-row-update > .btn { padding-inline: 0; }
 .plugin-row-update-btn > .icon,
 .plugin-page .plugin-panel-head > button[id^="pupdate-"] > .icon { color: var(--warning); }
-/* Compact 40px tool columns where wide names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
+/* Compact per-tool column tracks where wide names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
 @container market (width < 480px) { .plugin-table { --icons-only: 1; } }
 @container market (width < 540px) { .plugin-table[data-tools="3"] { --icons-only: 1; } }
 @container market (width < 600px) { .plugin-table[data-tools="4"] { --icons-only: 1; } }
 @container market (width < 700px) { .plugin-table[data-tools="5"] { --icons-only: 1; } }
 @container market (width < 780px) { .plugin-table[data-tools="6"] { --icons-only: 1; } }
 @container style(--icons-only: 1) {
-  .plugin-table .ov-row { --tool-width: 40px; }
+  .plugin-table .ov-row { grid-template-columns: var(--switch-width) minmax(0, 1fr) var(--compact-tool-tracks, repeat(var(--tool-count, 3), 40px)) var(--chevron-width); }
   .plugin-table .ov-head { min-height: 40px; }
-  .plugin-tool-wide { display: none; }
-  .plugin-tool-compact { display: inline; }
   .plugin-icons-only-note { display: inline; }
   .plugin-columns-only-icons { display: inline-flex; align-items: center; }
 }
@@ -1981,7 +1980,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-part-actions > .btn { padding-inline: 0; }
 .plugin-part-actions > .plugin-part-link { font-size: 11.5px; color: var(--ink-soft); }
 .plugin-part-actions > .plugin-part-link:hover, .plugin-part-actions > .plugin-part-link:focus-visible { color: var(--ink); }
-.plugin-part-actions > .row-file-btn { width: 18px; height: 18px; margin-left: 0; border-color: var(--control-line); box-shadow: none; color: var(--ink-soft); }
+.plugin-part-actions > .row-file-btn { width: auto; height: 20px; grid-auto-flow: column; gap: 4px; margin-left: 0; padding: 0 6px 0 5px; border-color: var(--control-line); box-shadow: none; color: var(--ink-soft); font: 500 11px/1 var(--sans); white-space: nowrap; }
 .plugin-part-actions > .row-file-btn:hover, .plugin-part-actions > .row-file-btn[aria-pressed="true"] { border-color: color-mix(in oklab, var(--accent-ink) 55%, transparent); color: var(--accent-ink); }
 .plugin-parts li > .plugin-item-file { grid-column: 1 / -1; margin-top: 6px; padding: 4px 8px 8px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); min-width: 0; }
 .plugin-part-note code { white-space: nowrap; }
@@ -2105,12 +2104,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .market-list ul { flex-direction: row; }
   .market-item { flex-direction: row; align-items: baseline; gap: 8px; width: auto; max-width: 320px; padding: 4px 10px; }
   .market-add { flex-direction: row; align-items: center; margin: 0; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); }
-  /* Suggestions take a line of their own under the strip, each its name and Add side by side; whose default it is stays in its tooltip. */
-  .market-list:has(> .market-suggested) { flex-wrap: wrap; row-gap: 6px; }
-  .market-list > .market-suggested { order: 1; flex: 1 0 100%; flex-direction: row; align-items: center; margin: 0; padding: 0; border-top: 0; }
-  .market-list > .market-suggested > .market-suggested-title { margin: 0 2px 0 0; }
-  .market-list > .market-suggested .market-suggestion { padding: 0 0 0 4px; }
-  .market-list > .market-suggested .market-suggestion-meta { display: none; }
+  /* Desktop sidebar suggestions hide below 880px; the scrollable narrow strip in #plugins-scroll takes their place. */
+  .market-list > .market-suggested-sidebar { display: none; }
+  .market-suggested-narrow { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: 8px 0; border-top: 0; border-bottom: 1px solid var(--line); }
+  .market-suggested-narrow > .market-suggested-title { margin: 0 2px 0 0; }
+  .market-suggested-narrow > ul { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; list-style: none; margin: 0; padding: 0; }
+  .market-suggested-narrow .market-suggestion { padding: 0 0 0 4px; }
+  .market-suggested-narrow .market-suggestion-meta { display: none; }
   .market-add-head { display: none; }
   /* The open add box takes a line of its own under the strip so the input, (?) mark and buttons never scroll out of view. */
   .market-list:has(> .market-add-open) { flex-wrap: wrap; row-gap: 6px; }
@@ -2304,6 +2304,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-hook-as { margin-left: auto; }
 .session-run-warn { font-size: 12px; color: var(--ink-soft); font-weight: 400; }
 .session-cant-run { color: var(--ink); font-weight: 500; }
+.plugin-page .session-cant-run { color: var(--ink-soft); font-weight: 400; }
 .session-groups { display: flex; flex-direction: column; gap: 8px; }
 .session-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .session-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding-left: 16px; min-width: 0; font-size: 12.5px; color: var(--ink-soft); }

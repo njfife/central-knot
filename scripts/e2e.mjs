@@ -8487,7 +8487,7 @@ async function fewToolsFlow() {
   check('with only Claude desktop, the plugin box names its route, its Code tab', box.includes('Claude CodeNot installedThrough Claude desktop’s Code tab 2.1.317') && !box.includes('Only Claude desktop'), box);
   same('Your tools card carries the Cowork note with no standing line and no box for Cowork',
     [await a.exists('#plugin-cowork-note'), await a.text('#plugin-tools-info-card'), (await a.all('.plugin-tool-name')).every(name => !name.includes('Cowork'))],
-    [false, 'Tick to turn the plugin or its items on in that tool. Untick to turn them off. Cowork: add plugins in Claude desktop, under Customize › Plugins.', true]);
+    [false, 'In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out. Cowork: add plugins in Claude desktop, under Customize › Plugins.', true]);
   same('no page errors, few tools', a.pageErrors, []);
   await a.quit();
   // In the Practice copy (so it writes on every platform: a real home is preview only on Windows) the install runs through
@@ -8860,11 +8860,11 @@ async function pluginRowsFitFlow() {
     return new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 4))).size; })()`);
   const theme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
   const expectedTools = {
-    2: [['Claude Code', 'Claude', 'Claude'], ['Copilot CLI', 'Copilot', 'Copilot']],
-    3: [['Claude Code', 'Claude', 'Claude'], ['Copilot CLI', 'Copilot', 'Copilot'], ['Codex', 'Codex', 'Codex']],
-    4: [['Claude Code', 'Claude', 'Claude'], ['Copilot CLI', 'Copilot', 'Copilot'], ['Codex', 'Codex', 'Codex'], ['OpenCode', 'OpenCode', 'Open']],
-    5: [['Claude Code', 'Claude', 'Claude'], ['Copilot CLI', 'Copilot', 'Copilot'], ['Codex', 'Codex', 'Codex'], ['Pi', 'Pi', 'Pi'], ['OpenCode', 'OpenCode', 'Open']],
-    6: [['Claude Code', 'Claude', 'Claude'], ['Copilot CLI', 'Copilot', 'Copilot'], ['Codex', 'Codex', 'Codex'], ['Pi', 'Pi', 'Pi'], ['OpenCode', 'OpenCode', 'Open'], ['Antigravity', 'Antigravity', 'Anti']],
+    2: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35]],
+    3: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35], ['Codex', 'Codex', 'Codex', 32]],
+    4: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35], ['Codex', 'Codex', 'Codex', 32], ['OpenCode', 'OpenCode', 'OpenCode', 56]],
+    5: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35], ['Codex', 'Codex', 'Codex', 32], ['Pi', 'Pi', 'Pi', 30], ['OpenCode', 'OpenCode', 'OpenCode', 56]],
+    6: [['Claude Code', 'Claude', 'Claude', 35], ['Copilot CLI', 'Copilot', 'Copilot', 35], ['Codex', 'Codex', 'Codex', 32], ['Pi', 'Pi', 'Pi', 30], ['OpenCode', 'OpenCode', 'OpenCode', 56], ['Antigravity', 'Antigravity', 'Antigravity', 56]],
   };
   const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
   const EVERY_CARD_BASE = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. ${TOOL_BOX_HELP}`;
@@ -8923,9 +8923,11 @@ async function pluginRowsFitFlow() {
       }
       if (tools === 6 && height !== 600) {
         const compact = width < 1280;
+        const compactWidths = expectedTools[6].map(([, , , w]) => w);
         const measured = await a.run(`(() => {
           const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-          const heads = [...document.querySelectorAll('.plugin-table .ov-tool-head')].map(el => {
+          const expectedWidths = ${JSON.stringify(compactWidths)};
+          const heads = [...document.querySelectorAll('.plugin-table .ov-tool-head')].map((el, index) => {
             const r = el.getBoundingClientRect();
             const mark = el.querySelector('svg.brand-mark, .mono-mark');
             const mr = mark?.getBoundingClientRect();
@@ -8945,7 +8947,7 @@ async function pluginRowsFitFlow() {
               title: el.title,
               label: el.getAttribute('aria-label'),
               tabIndex: el.tabIndex,
-              okSize: ${compact} ? (r.width >= 39 && r.width <= 42) : (r.width >= 62 && r.width <= 74),
+              okSize: ${compact} ? Math.abs(r.width - expectedWidths[index]) <= 1 : (r.width >= 62 && r.width <= 74),
             };
           });
           const wholeRow = (name, hasAbout, hasHolds, hasLibrary) => {
@@ -8991,7 +8993,7 @@ async function pluginRowsFitFlow() {
           const lastTwoGap = shorts.length >= 2 ? Math.round(shorts.at(-1).left - shorts.at(-2).right) : null;
           const goneTitle = document.querySelector(\`.plugin-row[data-plugin="${gone}"] .plugin-chip-gone\`)?.title ?? '';
           const suggestedWhole = [...document.querySelectorAll('.market-suggestion-meta')].filter(shown).every(el => el.scrollWidth <= el.clientWidth + 1);
-          const suggestedTooltips = [...document.querySelectorAll('.market-suggestion')].map(el => [el.querySelector('.market-suggestion-name')?.textContent ?? '', el.title ?? '', shown(el.querySelector('.market-suggestion-meta'))]);
+          const suggestedTooltips = [...document.querySelectorAll('.market-suggestion')].filter(shown).map(el => [el.querySelector('.market-suggestion-name')?.textContent ?? '', el.title ?? '', shown(el.querySelector('.market-suggestion-meta'))]);
           return {
             nameWidth,
             everyLabel: everyHead ? everyHead.getAttribute('aria-label') : null,
@@ -9064,6 +9066,17 @@ async function pluginRowsFitFlow() {
     }
     if (tools === 6 && canWriteRealHome) {
       await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
+      if (await a.exists('#plugins-select')) {
+        await a.click('#plugins-select');
+        const selectAligned = await a.run(`(() => {
+          const heads = [...document.querySelectorAll('.plugin-table .ov-tool-head')].map(el => el.getBoundingClientRect());
+          const row = document.querySelector('.plugin-table .plugin-row');
+          const cells = [...(row?.querySelectorAll('.ov-cell:not(.plugin-row-go)') ?? [])].map(el => el.getBoundingClientRect());
+          return heads.length === 6 && cells.length === 6 && heads.every((h, i) => Math.abs(h.left - cells[i].left) <= 1 && Math.abs(h.width - cells[i].width) <= 1);
+        })()`);
+        same('with 6 tools in Select mode at 860×528, header and row tool tracks stay in lockstep with nothing cut off', [selectAligned, await a.run(CUT_OFF)], [true, []]);
+        await a.click('#plugins-select');
+      }
       if (await a.exists('#plugin-switch-info')) {
         // Tab from Every tool (?) reaches the first compact tool header and shows its full name via :focus-visible::after.
         await a.run(`document.getElementById('plugin-switch-info').focus()`);
@@ -9208,6 +9221,21 @@ async function pluginRowsFitFlow() {
   await a.click('#header-refresh');
   await a.click('#nav-plugins');
   await rowsWhole(6);
+  // Non-prefix 5-tool subset with Antigravity present (drop Pi): tracks map by rendered tool order [35, 35, 32, 56, 56] and focused Antigravity header surfaces its full name.
+  rmSync(join(home, '.local/bin/pi'), { force: true });
+  rmSync(join(home, '.pi'), { recursive: true, force: true });
+  await a.click('#nav-harnesses');
+  await a.click('#header-refresh');
+  await a.click('#nav-plugins');
+  for (let tries = 0; tries < 50 && await a.run(`document.querySelector('.plugin-table')?.dataset.tools`) !== '5'; tries++) await wait(100);
+  await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
+  const subset = await readHeaders();
+  same('non-prefix 5-tool subset with Antigravity maps compact tracks by rendered tool order with zero clipping',
+    [subset.nameWidth >= 300, subset.heads.map(h => [h.short, h.shortFits, Math.abs(h.width - ({ Claude: 35, Copilot: 35, Codex: 32, OpenCode: 56, Antigravity: 56 }[h.short] ?? 0)) <= 1]), await a.run(CUT_OFF)],
+    [true, [['Claude', true, true], ['Copilot', true, true], ['Codex', true, true], ['OpenCode', true, true], ['Antigravity', true, true]], []]);
+  await a.run(`document.querySelectorAll('.plugin-table .ov-tool-head')[4]?.focus()`);
+  same('focused Antigravity header surfaces its full name', await a.run(`(() => { const el = document.activeElement; return [el?.title, el?.getAttribute('aria-label')]; })()`), ['Antigravity', 'Antigravity']);
+  await fullSize(a);
   same('no page errors, the plugin rows', a.pageErrors, []);
   await a.quit();
 }
@@ -9337,7 +9365,7 @@ async function suggestedFlow() {
   const data = join(scratch, 'suggested-data');
   const a = await launch(data, flag('--electron') ? ['--as-released'] : [], home, onlyHere);
   const pictures = async name => { if (!shots) return; for (const [width, height] of [SMALLEST, [1280, 800], [1728, 1117], [2560, 1440]]) { await sizeTo(a, width, height); await a.shot(`${name}-${width}`); } await fullSize(a); };
-  const offered = page => page.all('.market-suggestion', `e.querySelector('.market-suggestion-name').textContent + ' · ' + e.querySelector('.market-suggestion-meta').textContent`);
+  const offered = page => page.run(`(() => [...document.querySelectorAll('.market-suggestion')].filter(e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map(e => e.querySelector('.market-suggestion-name').textContent + ' · ' + e.querySelector('.market-suggestion-meta').textContent))()`);
   await a.click('#nav-plugins');
   same('with Claude Code alone, its own marketplace is suggested, and no other tool’s', await offered(a), ['claude-plugins-official · For Claude Code']);
   check('a suggestion has Add and a way to say no', await a.exists('#suggested-add-anthropics-claude-plugins-official') && await a.exists('#suggested-no-anthropics-claude-plugins-official'));
@@ -9364,6 +9392,28 @@ async function suggestedFlow() {
   same('beside a marketplace on the list, the suggestions are under the list', await offered(a), ['claude-plugins-official · For Claude Code', 'copilot-plugins · For Copilot CLI']);
   await fitsAtMinimum(a, 'Plugins with a marketplace and two suggestions');
   await pictures('suggested-under-list');
+  // Narrow layout (< 880px): desktop sidebar suggestions hide; narrow strip sits inside #plugins-scroll above .market-page, scrolls with content, and dismiss/Undo works with result banner.
+  await sizeTo(a, 860, 560);
+  same('at 860×560, SUGGESTED renders inside #plugins-scroll above .market-page while sidebar copy is hidden', await a.run(`(() => {
+    const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const sidebar = document.querySelector('.market-list > .market-suggested-sidebar');
+    const narrow = document.querySelector('#plugins-scroll > .market-suggested-narrow');
+    const scroll = document.getElementById('plugins-scroll');
+    const page = scroll?.querySelector(':scope > .market-page');
+    return {
+      sidebarHidden: !!sidebar && !shown(sidebar),
+      narrowShown: !!narrow && shown(narrow),
+      beforeMarketPage: !!narrow && !!page && !!(narrow.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING),
+      visibleNames: [...document.querySelectorAll('.market-suggestion')].filter(shown).map(e => e.querySelector('.market-suggestion-name')?.textContent),
+    };
+  })()`), { sidebarHidden: true, narrowShown: true, beforeMarketPage: true, visibleNames: ['claude-plugins-official', 'copilot-plugins'] });
+  await a.click('#suggested-narrow-no-github-copilot-plugins');
+  for (let tries = 0; tries < 50 && (await offered(a)).length !== 1; tries++) await wait(100);
+  check('at 860×560, declining from narrow SUGGESTED shows result banner and Undo', /copilot-plugins won’t be suggested again\./.test(await a.text('#header') ?? '') && await a.exists('#outcome-suggest-again'), await a.text('#header'));
+  await a.click('#outcome-suggest-again');
+  for (let tries = 0; tries < 50 && (await offered(a)).length !== 2; tries++) await wait(100);
+  same('at 860×560, Undo restores both narrow suggestions', (await offered(a)).length, 2);
+  await fullSize(a);
   // Said no to: gone at once, and not offered again after a restart.
   await a.click('#suggested-no-github-copilot-plugins');
   for (let tries = 0; tries < 50 && (await offered(a)).length !== 1; tries++) await wait(100);
@@ -13140,21 +13190,28 @@ async function foundOwnCopyPage() {
   await a.click('#nav-plugins');
   for (let tries = 0; tries < 50 && !(await a.exists(ownBtn)); tries++) await wait(100);
   await a.click('#plugin-back');
-  // Worked example 1b (one tool alone, none placed): normal act + Undo, then all four stale-clash refusals (copy gone, turned Off, no longer kept out, no longer from source).
+  // Worked example 1b (one tool alone, none placed): zero-placement clash keeps Your tools switch Off & unstriped (Undo works cleanly), then Use the plugin's turns it On with singular count, Undo restores Off, plus stale-clash refusals.
   await openAndTick('kit-only', 'pi-cli');
   const soloBtn = '#pclash-0-kit-only-pi-cli-skill-solo';
-  same('solo own copy: said once, on solo’s row with Use the plugin’s, nothing of it under Pi’s box',
-    [readNow(piSoloPath), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn)],
-    [piSoloMine, [], [], true]);
+  const kitOnlySwitch = () => a.run(`(() => { const s = document.querySelector('#pswitch-page-0-kit-only'); return [s?.getAttribute('aria-checked'), s?.classList.contains('switch-partial'), s?.title ?? '']; })()`);
+  same('solo own copy: said once, on solo’s row with Use the plugin’s, nothing of it under Pi’s box, and Your tools master switch stays Off and unstriped',
+    [readNow(piSoloPath), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2)],
+    [piSoloMine, [], [], true, ['false', false]]);
+  await a.click('#plugins-undo');
+  await done();
+  await a.click('#pbox-0-kit-only-pi-cli');
+  await done();
+  for (let tries = 0; tries < 50 && !(await a.exists(soloBtn)); tries++) await wait(100);
+  same('after Undo and re-tick, zero-placement Pi clash keeps Your tools switch Off and unstriped', (await kitOnlySwitch()).slice(0, 2), ['false', false]);
   await a.click(soloBtn);
   await done();
-  same('solo Use the plugin’s solo puts the plugin’s solo in Pi and refreshes the box',
-    [readNow(piSoloPath), await stateOf('pi-cli'), await buttonsOf('pi-cli'), await a.text('#header [data-outcome] .band-text')],
-    [pluginSolo, '1 of its 1 items is on.', [], 'solo: turned on in Pi. Pi’s own copy was written over and kept as a version.']);
+  same('solo Use the plugin’s solo puts the plugin’s solo in Pi, uses singular count, turns Your tools switch On, and refreshes the box',
+    [readNow(piSoloPath), await stateOf('pi-cli'), await buttonsOf('pi-cli'), (await kitOnlySwitch())[0], await a.text('#header [data-outcome] .band-text')],
+    [pluginSolo, 'Its item is on.', [], 'true', 'solo: turned on in Pi. Pi’s own copy was written over and kept as a version.']);
   await a.click('#outcome-undo');
   await done();
-  same('solo Undo restores Pi’s solo copy byte for byte and shows the clash button again',
-    [readNow(piSoloPath), await a.exists(soloBtn)], [piSoloMine, true]);
+  same('solo Undo restores Pi’s solo copy byte for byte, turns Your tools switch Off, and shows the clash button again',
+    [readNow(piSoloPath), (await kitOnlySwitch())[0], await a.exists(soloBtn)], [piSoloMine, 'false', true]);
   // Refusal 1: move Pi's own folder away while the page is open -> clicking refuses without clearing except or writing the plugin's copy.
   const soloAside = join(scratch, 'solo-aside');
   renameSync(dirname(piSoloPath), soloAside);
@@ -14411,7 +14468,14 @@ esac
   same('Enter on it opens its plugin’s page', (await opened())[1], 'devkit');
   if (await a.exists('.crumb-here')) await mouseBack(); else await a.click('#nav-library');
 
-  // Inline Install on a catalog row installs devkit directly from Library Find, moves changelog-writer into Library results, and Undo reverses it cleanly.
+  // Inline Install on a catalog row installs devkit directly from Library Find (including an item destination, Pi), moves changelog-writer into Library results, and Undo reverses it cleanly with zero ghost Off Library row and restored Library count.
+  mkdirSync(join(H.home, '.pi/agent'), { recursive: true });
+  writeFileSync(join(H.home, '.local/bin/pi'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "0.70.2" && exit 0\nexit 9\n', { mode: 0o755 });
+  await a.click('#header-refresh');
+  await done();
+  await until(async () => await a.run(`(async () => (await window.centralKnot.plugins()).tools.includes('pi-cli'))()`));
+  const libCountBefore = await a.text('#nav-library .nav-count');
+  const agentsRecord = join(H.home, '.central-knot/agents.json');
   await findText('changelog-writer');
   const marketInstallId = await a.run(`(() => {
     const row = [...document.querySelectorAll('.ov-catalog-row')].find(r => r.querySelector('.row-tag')?.textContent?.includes('catalog-market'));
@@ -14421,15 +14485,25 @@ esac
     !!marketInstallId && await until(async () => await a.run(`document.getElementById(${JSON.stringify(marketInstallId)})?.disabled === false`)), marketInstallId);
   await a.click(`[id=${JSON.stringify(marketInstallId)}]`);
   await done();
-  const inlineInstalledRow = rowPart('', 'skills', 'devkit@catalog-market/changelog-writer');
-  check('inline Install installs devkit, moves changelog-writer into Library results, and focuses header Undo',
-    await until(async () => (await own()).includes(inlineInstalledRow) && await a.exists('#outcome-undo'))
-    && await a.run(`document.activeElement?.id`) === 'outcome-undo', [await own(), await a.text('#header [data-outcome]'), await a.run(`document.activeElement?.id`)]);
+  const plainInstalledRow = rowPart('', 'skills', 'changelog-writer');
+  const pluginInstalledRow = rowPart('', 'skills', 'devkit@catalog-market/changelog-writer');
+  check('inline Install installs devkit in Claude Code and Pi, moves changelog-writer into plain Library results, raises Library count, and focuses header Undo',
+    await until(async () => (await own()).includes(plainInstalledRow) && await a.exists('#outcome-undo'))
+    && (await a.text('#nav-library .nav-count')) !== libCountBefore
+    && !!jsonOrNothing(skillsRecord)?.items?.['changelog-writer']
+    && await a.run(`document.activeElement?.id`) === 'outcome-undo', [await own(), await a.text('#nav-library .nav-count'), libCountBefore, await a.text('#header [data-outcome]'), await a.run(`document.activeElement?.id`)]);
   await a.click('#outcome-undo');
   await done();
-  check('Undo of inline Install uninstalls devkit, returns changelog-writer to catalog hits, and focuses surviving #find',
-    await until(async () => !(await own()).includes(inlineInstalledRow) && (await group()).length === 2)
-    && await a.run(`document.activeElement?.id`) === 'find', [await own(), await group(), await a.run(`document.activeElement?.id`)]);
+  check('Undo of inline Install uninstalls devkit, removes created plain Library items (no ghost Off row), restores exact Library count, returns both catalog hits, and focuses surviving #find',
+    await until(async () => !(await own()).includes(plainInstalledRow) && !(await own()).includes(pluginInstalledRow) && (await group()).length === 2 && (await a.text('#nav-library .nav-count')) === libCountBefore)
+    && !jsonOrNothing(skillsRecord)?.items?.['changelog-writer']
+    && !jsonOrNothing(agentsRecord)?.items?.['triager']
+    && !existsSync(join(H.home, '.pi/agent/skills/changelog-writer'))
+    && await a.run(`document.activeElement?.id`) === 'find', [await own(), await group(), await a.text('#nav-library .nav-count'), libCountBefore, jsonOrNothing(skillsRecord)?.items?.['changelog-writer'], await a.run(`document.activeElement?.id`)]);
+  rmSync(join(H.home, '.pi'), { recursive: true, force: true });
+  rmSync(join(H.home, '.local/bin/pi'), { force: true });
+  await a.click('#header-refresh');
+  await done();
 
   // Only catalog hits: "rounds" is in no row of the Library's.
   await findText('rounds');
@@ -30413,9 +30487,9 @@ async function pluginPageSaysLessFlow() {
 
   // 1 & 3. Your tools (?) card wording (no Cowork when Claude desktop is absent); clears every pbox-* and #status at 860 and 1316;
   // under 880 px the marketplace strip hides on a plugin's page and returns on the list; wrapped tool boxes line up on a CSS grid.
-  same('Your tools has an infoMark whose card explains ticking and unticking without Cowork when Claude desktop is absent',
+  same('Your tools has an infoMark whose card explains whole-plugin vs item boxes without Cowork when Claude desktop is absent',
     [await a.exists('#plugin-cowork-note'), await openCard('plugin-tools-info')],
-    [false, [true, 'Tick to turn the plugin or its items on in that tool. Untick to turn them off.']]);
+    [false, [true, 'In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.']]);
   for (const [width, height, stripHidden] of [[...SMALLEST, true], [1316, 819, true]]) {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
@@ -30566,10 +30640,11 @@ async function pluginPageSaysLessFlow() {
       await a.exists('.plugin-items-section'),
       await a.run(`['alpha', 'beta'].map(k => [document.querySelectorAll(\`[data-key="skill:\${k}"]\`).length, !!document.querySelector(\`.plugin-parts [data-key="skill:\${k}"] .plugin-part-link\`), document.querySelector(\`#pitem-0-plain-kit-pi-cli-skill-\${k}\`)?.getAttribute('aria-checked'), document.querySelector(\`#pitem-0-plain-kit-opencode-cli-skill-\${k}\`)?.getAttribute('aria-checked')])`)],
     [false, false, false, false, false, false, [[1, true, 'true', 'true'], [1, true, 'true', 'true']]]);
-  same('Skills (2) has Claude Code’s whole-plugin rule on its infoMark card',
+  same('Skills (2) has Claude Code’s whole-plugin rule and installed state on its infoMark card, and unified Library file buttons are labelled Library copy',
     [await a.run(`[...document.querySelectorAll('.plugin-group h4')].some(h => h.textContent === 'Skills (2)')`),
-      await openCard('plugin-skills-info')],
-    [true, [true, 'Claude Code takes a plugin whole: its skills are on or off together there.']]);
+      await openCard('plugin-skills-info'),
+      await a.text('.plugin-parts [data-key="skill:alpha"] .row-file-btn')],
+    [true, [true, 'Claude Code takes a plugin whole: its skills are on or off together there. It is installed in Claude Code; use Your tools above to turn it on or off.'], 'Library copy']);
 
   // Leaving and reopening plain-kit resets folds to their initial closed state.
   await openPluginPage('plain-kit');
@@ -30624,11 +30699,12 @@ async function pluginPageSaysLessFlow() {
   // Ignored-only outcome (agent in Codex): In each tool starts shut and names Codex from the same limitsIn predicate as Codex's box;
   // Codex's limit note sits in .plugin-tool-parts (no orphan dot on wrap), opens In each tool (limited tools first), lands Codex in sight and flashes it, with the fold's toggle still working.
   await openPluginPage('agent-kit');
-  same('agent-kit (ignored in Codex) keeps In each tool shut and names Codex in its summary matching Codex’s box parts',
+  same('agent-kit (ignored in Codex) keeps In each tool shut, names Codex in its summary matching Codex’s box parts, and shows Agents (?) explaining Claude Code and Codex',
     [await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`), await a.text('#plugin-outcomes-toggle'),
       await a.run(`[...document.querySelectorAll('.plugin-tool[data-tool="codex-cli"] .plugin-tool-part')].map(el => el.textContent)`),
-      await a.run(`document.getElementById('plugin-readme')?.open ?? null`)],
-    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false]);
+      await a.run(`document.getElementById('plugin-readme')?.open ?? null`),
+      await openCard('plugin-agents-info')],
+    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false, [true, 'Claude Code loads plugin agents when installed in Your tools. Codex ignores plugin agents, so its column places a standalone copy there.']]);
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.click('#plimit-0-agent-kit-codex-cli');

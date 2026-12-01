@@ -18,7 +18,7 @@ import { andList, byToolOrder, leftOutSentence, toolNames as names } from './wor
  * (isItems) are a plugin's items in Pi, OpenCode and Antigravity (pluginlibrary.ts).
  */
 export type PluginAction = 'install' | 'update' | 'remove' | 'skill-off' | 'skill-on' | 'part-off' | 'part-on' | 'plugin-off' | 'plugin-on'
-  | 'install-items' | 'remove-items' | 'update-items' | 'items-back';
+  | 'install-items' | 'remove-items' | 'update-items' | 'items-back' | 'cleanup-items';
 /** A run on a plugin's items in Pi, OpenCode and Antigravity (pluginlibrary.ts), which an Undo reverses by their states (items-back), never by an opposite step. */
 export const isItems = (action: PluginAction) => action === 'install-items' || action === 'remove-items' || action === 'update-items' || action === 'items-back';
 /** One tool's change for one plugin from one marketplace. */
@@ -49,6 +49,10 @@ export interface PluginOp {
   alone?: true;
   /** For items-back: the tools its turn reported on (marketplaces.ts turn), which its Undo reports on; none: every tool with no installer. */
   tools?: HarnessId[];
+  /** On a fresh whole-On items-back op: inert main-issued handle for created Library items; only the catalog Undo closure activates it via cleanup-items. */
+  created?: string;
+  /** On a cleanup-items op: opaque main-issued handle requesting guarded removal of fresh Library items created by that turn. */
+  cleanup?: string;
 }
 /** One line of a run's result: a plugin and what happened to it ("installed in Codex"), or one tool's failure. */
 export interface ResultLine {
@@ -81,11 +85,13 @@ export const pluginKey = (source: string, plugin: string) => `${source}\u0000${p
 /** What names one choice among a tool's for a plugin: the plugin's own change by nothing, a switch by its skill, MCP server or agent. */
 type OpSlot = Pick<PluginOp, 'source' | 'plugin' | 'tool' | 'skill' | 'part'> & { action?: PluginAction };
 /** A plugin's own change in a tool, and the switch of each of its skills, MCP servers and agents there, are separate choices. */
-const opKey = (op: OpSlot) => `${pluginKey(op.source, op.plugin)}\u0000${op.tool}\u0000${isWhole(op.action) ? WHOLE_SLOT : switchSlot(op)}`;
+const opKey = (op: OpSlot) => `${pluginKey(op.source, op.plugin)}\u0000${op.tool}\u0000${op.action === 'cleanup-items' ? CLEANUP_SLOT : isWhole(op.action) ? WHOLE_SLOT : switchSlot(op)}`;
 /** An item's switch's place among a tool's choices: a skill's name, or for an MCP server or agent its kind and name (no skill's name starts so). */
 const switchSlot = (op: Pick<PluginOp, 'skill' | 'part'>) => (op.part ? `\u0001${op.part.kind}\u0000${op.part.name}` : op.skill ?? '');
 /** The whole plugin's switch's place among a tool's choices: no skill has this name. */
 const WHOLE_SLOT = '\u0001whole';
+/** Guarded Library-record cleanup slot, kept distinct from same-tool item ops so completion never collides. */
+const CLEANUP_SLOT = '\u0001cleanup';
 /** Whether an action is the whole plugin's own switch. */
 export const isWhole = (action?: PluginAction) => action === 'plugin-on' || action === 'plugin-off';
 /** Whether a plugin key (or a key made from one) belongs to this marketplace. */
@@ -185,7 +191,7 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     const named = { ...(skill ? { skill } : {}), ...(part ? { part } : {}) };
     // Tools in the page's column order, so "Codex and Pi" never reads "Pi and Codex" the next time.
     const tools = (outcome: ActionReport['outcome'], changed: boolean) => mine
-      .filter(entry => entry.report.outcome === outcome && !!entry.report.changed === changed && !isItems(entry.action))
+      .filter(entry => entry.report.outcome === outcome && !!entry.report.changed === changed && !isItems(entry.action) && entry.action !== 'cleanup-items')
       .sort((first, second) => byToolOrder(first.tool, second.tool)).map(entry => names[entry.tool]);
     const [off, on] = part ? ['part-off', 'part-on'] as const : ['skill-off', 'skill-on'] as const;
     const onWith = undo ? [] : mine.filter(entry => heldWith(entry).length);
@@ -216,8 +222,9 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     const said = (counted: boolean) => groups.filter(([list]) => list.length).map(([list, verb, after = '']) => `${verb} ${counted && !item && list.length > 2 ? `${list.length} tools` : andList(list)}${after}`).join('; ');
     if (said(false)) lines.push({ source, plugin, ...named, ok: true, text: said(false), short: said(true) });
     for (const entry of mine.filter(candidate => !succeeded(candidate.report))) {
-      const text = item ? `${names[entry.tool]}, ${item}: ${entry.report.message}` : toolSaid(entry.tool, entry.report.message);
-      lines.push({ source, plugin, ...named, tool: entry.tool, ok: false, text, short: text });
+      const text = entry.action === 'cleanup-items' ? entry.report.message
+        : item ? `${names[entry.tool]}, ${item}: ${entry.report.message}` : toolSaid(entry.tool, entry.report.message);
+      lines.push({ source, plugin, ...named, ...(entry.action === 'cleanup-items' ? {} : { tool: entry.tool }), ok: false, text, short: text });
     }
     // A note on a step that worked (an update that couldn't turn a server off again, plugins.ts) needs reading, like a failure.
     for (const entry of mine.filter(candidate => succeeded(candidate.report) && candidate.report.notes?.length && !isItems(candidate.action))) {
@@ -351,7 +358,10 @@ export function undoTitle(back: PluginOp[], { plugin, updated = false }: { plugi
  * names; what is left of it names only those it isn't settled in yet.
  */
 export const notUndone = (ops: PluginOp[], done: PluginDone[]): PluginOp[] => ops.flatMap(op => {
-  const settled = (tool: HarnessId) => done.some(entry => (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey({ ...op, tool }));
+  if (op.action === 'cleanup-items') {
+    return done.some(entry => entry.action === 'cleanup-items' && succeeded(entry.report) && entry.source === op.source && entry.plugin === op.plugin && entry.cleanup === op.cleanup) ? [] : [op];
+  }
+  const settled = (tool: HarnessId) => done.some(entry => entry.action !== 'cleanup-items' && (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey({ ...op, tool }));
   const left = (op.tools ?? [op.tool]).filter(tool => !settled(tool));
   return !left.length ? [] : op.tools ? [{ ...op, tool: left[0]!, tools: left }] : [op];
 });

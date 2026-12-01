@@ -26,7 +26,7 @@ import { pluginItems, wasRead, type PluginKindRead } from './atlink.ts';
 import type { PluginFiles } from './catalogdetail.ts';
 import { keptBack } from './clickplan.ts';
 import { aloneIn, earlierRootName, fromLinkSinceTakeIn, itemKey, linkedTo, sourceAnswers, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
-import { copiesOf, firstPlacedOut, lookFor, restoreAll, takeHeld, type KindLibrary, type SourceRead } from './librarypass.ts';
+import { copiesOf, dropFreshItems, firstPlacedOut, lookFor, restoreAll, takeHeld, unseenIn, type KindLibrary, type SourceRead } from './librarypass.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import { pluginItemId, pluginItemKey } from './profileplan.ts';
@@ -50,6 +50,33 @@ export const itemTools = (tools: readonly HarnessId[]) => tools.filter(tool => !
  * where the click placed it alone: its Undo takes that copy out whatever its flags were (itemsBack), then sets them back (placedBack).
  */
 export interface ItemState { kind: ItemKind; key: string; on: boolean; except: HarnessId[]; unplaced?: true; entry?: string; placedIn?: HarnessId }
+
+/** Full post-install fingerprint of a Library item genuinely created by a fresh whole On turn, for guarded catalog-Install Undo cleanup. */
+export interface FreshItem {
+  kind: ItemKind; key: string; name: string; pluginId: string;
+  source?: string; seen?: string; hash: string; versions: LibraryItem['versions'];
+  on: boolean; except: HarnessId[]; deleted?: LibraryItem['deleted'];
+  unplaced?: true; stagedByPutOnly?: true;
+  applied: LibraryItem['applied']; own: LibraryItem['own']; throughShared?: LibraryItem['throughShared'];
+}
+/** Per-candidate two-phase verification state retained by main behind an opaque handle across Undo retries. */
+export interface FreshCandidate { initial: FreshItem; phase: 'pending' | 'eligible' | 'disqualified' | 'removed'; expectedExcept?: HarnessId[] }
+
+const snapshotFresh = (kind: ItemKind, pluginId: string, item: LibraryItem): FreshItem => structuredClone({
+  kind, key: item.key, name: item.name, pluginId, source: item.source, seen: item.seen, hash: item.hash, versions: item.versions,
+  on: item.on, except: item.except, deleted: item.deleted, unplaced: item.unplaced, stagedByPutOnly: item.stagedByPutOnly,
+  applied: item.applied, own: item.own, throughShared: item.throughShared,
+});
+const sameJson = (first: unknown, second: unknown) => JSON.stringify(first ?? null) === JSON.stringify(second ?? null);
+const sameIdentity = (item: LibraryItem | undefined, initial: FreshItem): item is LibraryItem =>
+  !!item && !item.deleted && item.key === initial.key && item.name === initial.name && item.source === initial.pluginId && item.source === initial.source
+  && item.seen === initial.seen && item.hash === initial.hash && sameJson(item.versions, initial.versions)
+  && item.stagedByPutOnly === initial.stagedByPutOnly && sameJson(item.own, initial.own);
+const exactFresh = (item: LibraryItem | undefined, initial: FreshItem) =>
+  sameIdentity(item, initial) && item.on === initial.on && item.unplaced === initial.unplaced && sameJson(item.deleted, initial.deleted)
+  && sameJson(item.except, initial.except) && sameJson(item.applied, initial.applied) && sameJson(item.throughShared, initial.throughShared);
+const subsetMap = (now: Partial<Record<HarnessId, string>> | undefined, initial: Partial<Record<HarnessId, string>> | undefined) =>
+  Object.entries(now ?? {}).every(([tool, value]) => initial?.[tool as HarnessId] === value);
 
 // ---------- The read ----------
 
@@ -150,9 +177,11 @@ export type ItemsAsk = { into: HarnessId[]; on?: true; letIn?: true; take?: Pick
  * read first where the ask has one, then each item linked to it after that read clicked (clickOn), taken only while it is still
  * linked (types.ts Change forPlugin). Answers one report per tool named, and the items' states before, for the Undo.
  */
-export async function runItems(context: ShareContext, tools: HarnessId[], entry: PluginEntry, ask: ItemsAsk, files: ItemFiles, op: Op): Promise<Ran & { back?: ItemState[] }> {
-  // Every item before the run, linked or not: one its read links again is no item it made, and its Undo puts it back as it was.
-  const existed = (await libraries(context)).flatMap(({ kind, library }) => Object.values(library.items).filter(item => !item.deleted).map(item => ({ kind, item })));
+export async function runItems(context: ShareContext, tools: HarnessId[], entry: PluginEntry, ask: ItemsAsk, files: ItemFiles, op: Op): Promise<Ran & { back?: ItemState[]; created?: FreshItem[] }> {
+  // Per-kind pre-source read preserving open problems and deleted tombstones (to prove genuine creation) alongside the live-only snapshot for ordinary reversal.
+  const openedBefore = await Promise.all(sourceKinds().map(async kind => ({ kind: kind.kind.kind, ...await kind.kind.open(context) })));
+  const preKeys = new Map(openedBefore.filter(({ problem }) => !problem).map(({ kind, library }) => [kind, new Set(Object.keys(library.items))]));
+  const existed = openedBefore.flatMap(({ kind, library }) => Object.values(library.items).filter(item => !item.deleted).map(item => ({ kind, item })));
   const before = existed.filter(({ item }) => item.source === entry.id), named = 'into' in ask ? ask.into : 'outOf' in ask ? ask.outOf : ask.read;
   const brought = 'into' in ask || ('read' in ask && ask.bring) ? named : [], only = 'into' in ask ? ask.only : undefined;
   const recorded = (await recordedIds(context.home)).ids, plain = files.files && !('outOf' in ask) ? await readPlugin(files.files, entry, files.commitAt, recorded, [], brought, files.parsed) : [];
@@ -197,9 +226,16 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     if (read && !passed(kind.kind.kind, await kind.apply(ctx, tools, [], { source: read }))) break;
     if (!('read' in ask) && !taken && !(await clickIn(kind))) break;
   }
-  const after = await linkedItems(ctx, entry.id);
+  const openedAfter = await Promise.all(sourceKinds().map(async kind => ({ kind: kind.kind.kind, ...await kind.kind.open(ctx) })));
+  const after = linkedIn(openedAfter, entry.id);
   const sourced = results.flatMap(({ kind, result }) => (result.sourced ?? []).map(said => ({ kind, said }))), made = new Set(sourced.filter(({ said }) => said.answer === 'make').map(({ kind, said }) => `${kind}:${said.name}`));
+  const madeKeys = new Set(sourced.filter(({ said }) => said.answer === 'make' && !!said.key).map(({ kind, said }) => `${kind}:${said.key!}`));
   const took = new Map(sourced.flatMap(({ kind, said }) => (said.answer === 'take' && said.history ? [[`${kind}:${itemKey(said.name)}`, said.history] as const] : [])));
+  const created = !only && !taken ? after.flatMap(({ kind, item }) => {
+    const beforeKind = preKeys.get(kind), afterKind = openedAfter.find(each => each.kind === kind);
+    if (!beforeKind || beforeKind.has(item.key) || afterKind?.problem || !madeKeys.has(`${kind}:${item.key}`) || took.has(`${kind}:${item.key}`)) return [];
+    return [snapshotFresh(kind, entry.id, item)];
+  }) : [];
   // Put only in a tool that takes plugins, where its item had no copy before: recorded even where its flags didn't change (On, and
   // wanted there but held), so its Undo takes out the copy it placed, and only that one.
   const into = only && 'into' in ask ? ask.into[0] : undefined, placedIn = into && takesPlugins(into) && !found?.there ? into : undefined;
@@ -235,7 +271,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const done = named.map((tool): PluginDone => ({ ...op, tool, report: refused ? { tool, outcome: 'held', message: `${refused.name}: ${refused.held}`, runs: [], changed: false }
     : only && !landed(tool) ? { tool, outcome: 'held', message: onlyWhy(tool), runs: [], changed: wroteIn(results, tool) }
     : reportIn(tool, ask, before, after, results, why(tool), !!files.problem, on(tool), of(tool), [left(tool), ticks].filter(Boolean).join(' ')) }));
-  return { ...ran(done, results), ...(undo.length ? { back: undo } : {}) };
+  return { ...ran(done, results), ...(undo.length ? { back: undo } : {}), ...(created.length ? { created } : {}) };
 }
 /** Whether a linked item is Put only's one item (ItemsAsk `only`), by its kind and key. */
 const isOnly = (only: Pick<YourName, 'kind' | 'key'>, { kind, item }: { kind: ItemKind; item: Pick<LibraryItem, 'key'> }) => kind === only.kind && item.key === only.key;
@@ -416,6 +452,65 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
     return { ...op, tool, report: { tool, outcome, message, runs: [], changed, ...(reloads.length ? { reloads } : {}) } };
   });
   return ran(done, results);
+}
+
+/**
+ * Phase 1 of guarded catalog-Install Undo cleanup, run BEFORE itemsBack mutates flags: verifies every pending candidate
+ * still matches its exact post-install fingerprint (and its items-back reversal state), and on retry checks each
+ * already-eligible candidate is still in either its initial or expected intermediate reversed state.
+ */
+export async function verifyFreshBeforeUndo(context: ShareContext, candidates: FreshCandidate[], states?: ItemState[]): Promise<{ problem?: string }> {
+  for (const kind of sourceKinds()) {
+    const mine = candidates.filter(each => each.initial.kind === kind.kind.kind && (each.phase === 'pending' || each.phase === 'eligible'));
+    if (!mine.length) continue;
+    const { library, problem } = await kind.kind.open(context);
+    if (problem) return { problem };
+    for (const candidate of mine) {
+      const now = library.items[candidate.initial.key];
+      if (candidate.phase === 'pending') {
+        const state = states?.find(each => each.kind === candidate.initial.kind && each.key === candidate.initial.key);
+        if (state && !state.entry && !state.placedIn && !state.on && state.unplaced && exactFresh(now, candidate.initial)) {
+          candidate.phase = 'eligible';
+          candidate.expectedExcept = [...state.except];
+        } else candidate.phase = 'disqualified';
+      } else {
+        const reversed = sameIdentity(now, candidate.initial) && !now.on && now.unplaced === true
+          && sameJson(now.except, candidate.expectedExcept) && subsetMap(now.applied, candidate.initial.applied) && subsetMap(now.throughShared, candidate.initial.throughShared);
+        if (!exactFresh(now, candidate.initial) && !reversed) candidate.phase = 'disqualified';
+      }
+    }
+  }
+  return {};
+}
+
+/**
+ * Phase 2 of guarded catalog-Install Undo cleanup, run AFTER reversal settles: re-verifies identity, versions, reversed flags,
+ * zero remaining owned placements, and clean disk reads (blocking on any edited/let-go copy, unreadable destination,
+ * uncertain ownership, or replaced row) before deleting verified records via librarypass.ts dropFreshItems.
+ */
+export async function cleanupFreshItems(context: ShareContext, tools: HarnessId[], candidates: FreshCandidate[]): Promise<{ stopped?: string; failed?: string; removed: number; settled: boolean }> {
+  let removed = 0;
+  for (const kind of sourceKinds()) {
+    const mine = candidates.filter(each => each.initial.kind === kind.kind.kind && each.phase === 'eligible');
+    if (!mine.length) continue;
+    const byKey = new Map(mine.map(each => [each.initial.key, each]));
+    const res = await dropFreshItems(kind.kind, context, tools, [...byKey.keys()], (item, look, managed) => {
+      const candidate = item ? byKey.get(item.key) : undefined;
+      if (!candidate || !sameIdentity(item, candidate.initial)) return false;
+      if (item.on || item.unplaced !== true || !sameJson(item.except, candidate.expectedExcept)) return false;
+      if (Object.keys(item.applied).length > 0 || Object.keys(item.throughShared ?? {}).length > 0) return false;
+      const copies = copiesOf(look, item);
+      const wasPlaced = (tool: HarnessId) => candidate.initial.applied[tool] !== undefined || candidate.initial.throughShared?.[tool] !== undefined;
+      if (managed.some(tool => unseenIn(look.disk, tool, item.key) || copies[tool]?.is === 'unseen' || copies[tool]?.is === 'held')) return false;
+      if (managed.some(tool => (wasPlaced(tool) || !candidate.expectedExcept?.includes(tool)) && (!!look.disk.byKey.get(item.key)?.[tool] || copies[tool]?.is !== 'absent'))) return false;
+      return true;
+    });
+    if (res.stopped) return { stopped: res.stopped, removed, settled: false };
+    if (res.failed) return { failed: res.failed, removed, settled: false };
+    for (const key of res.removed) { byKey.get(key)!.phase = 'removed'; removed++; }
+    for (const key of res.blocked) byKey.get(key)!.phase = 'disqualified';
+  }
+  return { removed, settled: candidates.every(each => each.phase === 'removed' || each.phase === 'disqualified') };
 }
 
 /**

@@ -49,26 +49,27 @@ function addBox(first: boolean) {
 
 /**
  * Marketplaces offered without being looked for (suggested.ts): each named with the tools here it is the default of, an
- * Add button and a way to say no for good. Nothing is fetched or listed until Add. `first`: on the empty page, where they
- * sit under the add box.
+ * Add button and a way to say no for good. Nothing is fetched or listed until Add. `place`: `'sidebar'` (desktop list),
+ * `'narrow'` (scrollable strip inside `#plugins-scroll` below 880px, distinct IDs), or `'first'` (empty page).
  */
-function suggestions(view: PluginsView, first = false) {
+function suggestions(view: PluginsView, place: 'sidebar' | 'narrow' | 'first' = 'sidebar') {
   const offers = view.suggested ?? [];
   if (!offers.length) return null;
   const id = (source: string) => source.replace(/[^A-Za-z0-9]+/g, '-');
+  const prefix = place === 'narrow' ? 'suggested-narrow' : 'suggested';
   // Off, like Add, while something else is being read or added: one piece of work on the page at a time.
   const no = (offer: { source: string; name: string }) => {
-    const made = closeButton(() => void declineMarketplace(offer.source, offer.name), { id: `suggested-no-${id(offer.source)}`, label: `Don’t suggest ${offer.name}` });
+    const made = closeButton(() => void declineMarketplace(offer.source, offer.name), { id: `${prefix}-no-${id(offer.source)}`, label: `Don’t suggest ${offer.name}` });
     if (acting()) { made.setAttribute('disabled', ''); made.title = acting()!; }
     return made;
   };
-  return h(`div.market-suggested${first ? '.market-suggested-first' : ''}`, { role: 'group', 'aria-label': 'Suggested marketplaces' },
+  return h(`div.market-suggested.market-suggested-${place}`, { role: 'group', 'aria-label': 'Suggested marketplaces' },
     h('h3.market-suggested-title', {}, 'Suggested'),
     h('ul', {}, offers.map(offer => {
       const forTools = `For ${andList(offer.tools.map(tool => names[tool]))}`;
       return h('li.market-suggestion', { title: `${forTools}. ${offer.source}. Adding it lists its plugins here and installs nothing.` },
         h('span.market-suggestion-text', {}, h('span.market-suggestion-name', {}, offer.name), h('span.market-suggestion-meta', {}, forTools)),
-        button({ variant: 'outline', size: 'small', label: 'Add', name: `Add ${offer.name}`, id: `suggested-add-${id(offer.source)}`, disabled: acting(), onclick: () => void addMarketplace(offer.source) }),
+        button({ variant: 'outline', size: 'small', label: 'Add', name: `Add ${offer.name}`, id: `${prefix}-add-${id(offer.source)}`, disabled: acting(), onclick: () => void addMarketplace(offer.source) }),
         no(offer));
     })));
 }
@@ -76,8 +77,8 @@ function suggestions(view: PluginsView, first = false) {
 /** The picture a bundled build gave its marketplace, drawn small before its name; nothing for any other marketplace. */
 const marketLogo = (entry: MarketplaceView) => (entry.bundled?.logo ? h('img.market-logo', { src: entry.bundled.logo, alt: '', 'aria-hidden': 'true' }) : null);
 
-/** Every marketplace, with how many plugins it lists and how many are installed; the add box below. */
-function marketList(view: PluginsView, shown: MarketplaceView) {
+/** Every marketplace, with how many plugins it lists and how many are installed; desktop suggestions (on list view only) and the add box below. */
+function marketList(view: PluginsView, shown: MarketplaceView, showSuggested: boolean) {
   const item = (entry: MarketplaceView) => {
     const installedCount = installedFrom(view, entry);
     const meta = entry.problem && !entry.plugins.length ? 'Couldn’t be read' : [entry.bundled ? 'Built in' : '', plural(entry.plugins.length, 'plugin'), installedCount ? `${installedCount} installed` : ''].filter(Boolean).join(' · ');
@@ -85,7 +86,7 @@ function marketList(view: PluginsView, shown: MarketplaceView) {
       h('span.market-item-name', {}, marketLogo(entry), marketTitle(entry)), h('span.market-item-meta', {}, meta)));
   };
   return h('nav.market-list', { id: 'market-list', 'aria-label': 'Marketplaces' },
-    h('h2.market-list-title', {}, 'Marketplaces'), h('ul', {}, view.marketplaces.map(item)), suggestions(view), addBox(false));
+    h('h2.market-list-title', {}, 'Marketplaces'), h('ul', {}, view.marketplaces.map(item)), showSuggested ? suggestions(view, 'sidebar') : null, addBox(false));
 }
 
 interface DetailParts {
@@ -421,8 +422,10 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
 const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
 const EVERY_TOOL_CARD = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. ${TOOL_BOX_HELP}`;
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
-/** Marketplace-local 1-line micro labels for narrow 40px tracks where ordinary short names would overflow. */
-const COMPACT_NAMES: Partial<Record<HarnessId, string>> = { 'opencode-cli': 'Open', 'antigravity-cli': 'Anti' };
+/** Per-tool compact track widths at 10px/500 (244px total for 6 tools, keeping 300px open / 452px rail name floor at 860×528). */
+const COMPACT_TRACKS: Record<HarnessId, string> = {
+  'claude-cli': '35px', 'copilot-cli': '35px', 'codex-cli': '32px', 'pi-cli': '30px', 'opencode-cli': '56px', 'antigravity-cli': '56px',
+};
 
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
   const shown = shownPlugins(entry);
@@ -461,30 +464,25 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
         : [h('div.ov-managed', { role: 'columnheader', 'aria-label': 'On or off' }),
           h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
             'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', `${TOOL_BOX_HELP} ${colsText}`)))],
-    view.tools.map(tool => {
-      const compact = COMPACT_NAMES[tool];
-      const labels = compact
-        ? [h('span.plugin-tool-short.plugin-tool-wide', { 'aria-hidden': 'true' }, shortNames[tool]),
-          h('span.plugin-tool-short.plugin-tool-compact', { 'aria-hidden': 'true' }, compact)]
-        : [h('span.plugin-tool-short', { 'aria-hidden': 'true' }, shortNames[tool])];
-      return h('div.ov-cell.ov-tool-head', { role: 'columnheader', tabindex: '0', title: names[tool], 'aria-label': names[tool], 'data-tool-name': names[tool] },
-        brandMark(tool, 16), ...labels);
-    }),
+    view.tools.map(tool => h('div.ov-cell.ov-tool-head', { role: 'columnheader', tabindex: '0', title: names[tool], 'aria-label': names[tool], 'data-tool-name': names[tool] },
+      brandMark(tool, 16), h('span.plugin-tool-short', { 'aria-hidden': 'true' }, shortNames[tool]))),
     h('div.ov-cell.plugin-row-go', { role: 'columnheader' }));
   // With more than one plugin behind, one button runs every update in this marketplace at once, those the filter hides too.
   const behind = view.canWrite ? entry.plugins.filter(plugin => updateOps(view, entry, plugin).length) : [];
   const updateAll = behind.length > 1 ? h('p.market-hint', {}, icon('refresh-cw', 13, 'tone-warning'), h('span', {}, `${behind.length} plugins have an update. `,
     button({ variant: 'link', size: 'micro', id: `market-update-all-${marketIndex}`, label: 'Update all', disabled: acting() || !!sel, attrs: { title: updateAllTitle(view, entry, behind, shown) },
       onclick: () => void applyPluginOps(behind.flatMap(plugin => updateOps(view, entry, plugin))) }))) : null;
+  const table = shown.length
+    ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, sel ? { sel, eligible, state: states!.get(plugin.name)! } : undefined))), view.tools.length)
+    : null;
+  table?.style.setProperty('--compact-tool-tracks', view.tools.map(tool => COMPACT_TRACKS[tool]).join(' '));
   return [
     sel ? selectBar(entry, shown, states!, sel) : null,
     reasons.length && someCan ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, `${reasons.join(' ')} `,
       button({ variant: 'link', size: 'micro', label: 'See Harnesses', id: `market-tools-${marketIndex}`, onclick: () => showPage('harnesses') }))) : null,
     view.switchProblem ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, view.switchProblem)) : null,
     updateAll,
-    shown.length
-      ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, sel ? { sel, eligible, state: states!.get(plugin.name)! } : undefined))), view.tools.length)
-      : h('p.market-empty', {}, entry.plugins.length ? 'No plugin matches.' : entry.problem ? '' : 'This marketplace lists no plugins.'),
+    table ?? h('p.market-empty', {}, entry.plugins.length ? 'No plugin matches.' : entry.problem ? '' : 'This marketplace lists no plugins.'),
     shown.length ? legend(view, entry, !!sel) : null,
   ];
 }
@@ -809,7 +807,7 @@ export function pluginsPage() {
   const empty = emptyState('puzzle', emptyTitle, 'A marketplace is a Git repository or folder that lists plugins. Adding one installs nothing.',
     h('div.market-empty-add', {},
       addBox(true),
-      suggestions(view, true)));
+      suggestions(view, 'first')));
   const open = shown && openPlugin(shown.entry);
   return h('div.page.plugins-page', {},
     h('div.bands', {},
@@ -817,10 +815,10 @@ export function pluginsPage() {
       market.activity ? h('div.band', { role: 'status' }, icon('refresh-cw', 14, 'spin tone-muted'), h('span.band-text', {}, ACTIVITIES[market.activity].band))
         // Reading the marketplaces again (Git can take seconds) while the last read stays on screen, or that it failed.
         : rereadBand(market.read, 'Reading marketplaces… Nothing is installed by this.')),
-    // The note of what was updated by itself scrolls with the page, so however long it is, the list is never squeezed. It
-    // heads a marketplace's list, not a plugin's own page.
+    // The note of what was updated by itself (and narrow Suggested strip) scroll with the page, so the list is never squeezed;
+    // both head a marketplace's list, never a plugin's own page.
     shown
-      ? h(`div.market-layout${open ? '.market-plugin-open' : ''}`, {}, marketList(view, shown.entry),
-        h('div.market-pane', {}, toolbar(shown), h('div.scroll.market-main', { id: 'plugins-scroll' }, open ? null : pluginUpdateNotes(), marketPage(view, shown.entry, shown.index))))
+      ? h(`div.market-layout${open ? '.market-plugin-open' : ''}`, {}, marketList(view, shown.entry, !open),
+        h('div.market-pane', {}, toolbar(shown), h('div.scroll.market-main', { id: 'plugins-scroll' }, open ? null : suggestions(view, 'narrow'), open ? null : pluginUpdateNotes(), marketPage(view, shown.entry, shown.index))))
       : h('div.scroll.market-main', { id: 'plugins-scroll' }, pluginUpdateNotes(), empty));
 }

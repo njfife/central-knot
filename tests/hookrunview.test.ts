@@ -1281,7 +1281,7 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   const offNoTextEntry = makeEntry({ 'off-no-text': { 'claude-cli': { state: 'installed', version: '0.4.0', path: '/p', off: true } } }, 'off-no-text');
   const offNoTextPage = pluginPage(view, offNoTextEntry, 0, offNoTextEntry.plugins[0]);
   assert.doesNotMatch(dom.textOf(offNoTextPage), /Off in Claude Code/);
-  assert.match(dom.textOf(offNoTextPage), /known only when they run/);
+  assert.match(dom.textOf(offNoTextPage), /Only in the marketplace’s copy, so these can’t be run here\./);
 
   const offEntry = makeEntry({ 'off-one': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p', off: true } } }, 'off-one');
   const offPage = pluginPage(view, offEntry, 0, offEntry.plugins[0]);
@@ -1648,4 +1648,93 @@ test('Kept results in hooksourceview: remember flag, single batch across harness
     assert.match(panelText(returnedRow), /line 10/);
     assert.equal(dom.findAll(returnedRow, n => n.id?.endsWith('-more'))[0].getAttribute('aria-expanded'), 'true');
   });
+});
+
+test('Plugin page hook fallback uses Copilot-specific wording ONLY when Claude Code and Codex are confirmed absent and Copilot CLI is confirmed installed; otherwise factual marketplace-only reason, with plugin-scoped muted CSS', async () => {
+  const { readFileSync } = await import('node:fs');
+  const dom = makeDom();
+  await import('../src/settingspage.ts');
+  const { state } = await import('../src/app.ts');
+  const { market } = await import('../src/pluginstate.ts');
+  const { pluginPage } = await import('../src/pluginpage.ts');
+  const { resetHookSources } = await import('../src/hooksourceview.ts');
+  resetHookSources();
+
+  const promptHook = { declaredIn: '/markets/team/plugins/prompt-kit/hooks/hooks.json', event: 'UserPromptSubmit', at: 0, launch: { shell: 'echo prompt' } };
+  const startHook = { declaredIn: '/markets/team/plugins/start-kit/hooks/hooks.json', event: 'sessionStart', at: 0, launch: { shell: 'echo start' } };
+  const snap = (harness: string) => ({
+    harness, harnessName: harness, surface: 'CLI', mode: 'actual', label: 'Home', root: '/tmp/h',
+    detection: 'Installed', probe: { state: 'ok', detail: '' }, discovery: 'ready', skills: [], issues: [],
+  });
+  const baseHome = {
+    home: '/tmp/h', mode: 'actual', label: 'Home',
+    snapshots: [snap('claude-cli'), snap('codex-cli'), snap('copilot-cli')],
+    sync: { managed: ['claude-cli', 'codex-cli', 'copilot-cli'], writes: {}, access: { allowed: true, reason: '' } },
+    skills: { tools: [], items: [], found: [], issues: [] },
+    mcp: { tools: [], items: [], found: [], issues: [] },
+    agents: { tools: [], items: [], found: [], issues: [] },
+    pluginItems: [
+      { tool: 'copilot-cli', plugin: 'prompt-kit', marketName: 'team', version: '1.0.0', items: [], listed: true, source: '/markets/team', hooks: [promptHook] },
+      { tool: 'copilot-cli', plugin: 'start-kit', marketName: 'team', version: '0.9.0', items: [], listed: true, source: '/markets/team', hooks: [] },
+    ],
+  };
+  state.home = { ...baseHome } as any;
+  const view: any = {
+    home: '/tmp/h', tools: ['claude-cli', 'copilot-cli', 'codex-cli'], clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true },
+    canWrite: true, marketplaces: [],
+  };
+  const makeEntry = (pluginName: string, states: any): any => ({
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: pluginName, version: '1.0.0', description: 'Hooks.', folder: `plugins/${pluginName}` }],
+    states,
+  });
+  market.details.set('/markets/team\u0000prompt-kit', {
+    reading: false,
+    value: {
+      skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false,
+      hooks: [promptHook], hooksByTool: { 'claude-cli': [promptHook], 'codex-cli': [promptHook], 'copilot-cli': [promptHook] },
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+    },
+  });
+  market.details.set('/markets/team\u0000start-kit', {
+    reading: false,
+    value: {
+      skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false,
+      hooks: [startHook], hooksByTool: { 'claude-cli': [startHook], 'codex-cli': [startHook], 'copilot-cli': [startHook] },
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+    },
+  });
+
+  // 1. 13b-05 exact case: Copilot CLI confirmed installed, Claude Code and Codex confirmed absent, prompt-only hook (adds no text in Copilot CLI).
+  const copPromptEntry = makeEntry('prompt-kit', { 'prompt-kit': { 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/c' } } });
+  const p1 = pluginPage(view, copPromptEntry, 0, copPromptEntry.plugins[0]);
+  assert.match(dom.textOf(p1), /Not installed in Claude Code or Codex, so these can’t be run here\. In Copilot CLI, none of them adds text\./);
+  assert.equal(dom.findAll(p1, n => 'data-hook-source' in (n.attrs ?? {})).length, 1, 'View source stays present');
+  assert.equal(dom.findAll(p1, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
+
+  // 2. Unread gate: if Claude Code's record is unread (not-known or pluginRecordsUnread), never claim "Not installed in Claude Code or Codex".
+  const claudeNotKnown = makeEntry('prompt-kit', { 'prompt-kit': { 'claude-cli': { state: 'not-known', reason: 'Unreadable' }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/c' } } });
+  const p2 = pluginPage(view, claudeNotKnown, 0, claudeNotKnown.plugins[0]);
+  assert.doesNotMatch(dom.textOf(p2), /so these can’t be run here/);
+  state.home = { ...baseHome, pluginRecordsUnread: ['claude-cli'] } as any;
+  const p2b = pluginPage(view, copPromptEntry, 0, copPromptEntry.plugins[0]);
+  assert.doesNotMatch(dom.textOf(p2b), /so these can’t be run here/);
+  state.home = { ...baseHome } as any;
+
+  // 3. When marketplace hook WOULD add text in Copilot CLI (sessionStart), Copilot's older empty copy does NOT falsely claim "In Copilot CLI, none of them adds text."
+  const copStartEntry = makeEntry('start-kit', { 'start-kit': { 'copilot-cli': { state: 'installed', version: '0.9.0', path: '/c' } } });
+  const p3 = pluginPage(view, copStartEntry, 0, copStartEntry.plugins[0]);
+  assert.doesNotMatch(dom.textOf(p3), /In Copilot CLI, none of them adds text\./);
+  assert.match(dom.textOf(p3), /Only in the marketplace’s copy, so these can’t be run here\./);
+
+  // 4. Practice copy preserves non-actual gate (falls back to sessionHooksAbout).
+  state.home = { ...baseHome, mode: 'fixture' } as any;
+  const p4 = pluginPage(view, copPromptEntry, 0, copPromptEntry.plugins[0]);
+  assert.doesNotMatch(dom.textOf(p4), /so these can’t be run here/);
+  assert.match(dom.textOf(p4), /known only when they run/);
+
+  // 5. CSS lightens .session-cant-run ONLY inside .plugin-page while keeping Instructions' .session-cant-run intact.
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.session-cant-run\s*\{\s*color:\s*var\(--ink\);\s*font-weight:\s*500;\s*\}/, 'Instructions .session-cant-run stays intact');
+  assert.match(css, /\.plugin-page\s+\.session-cant-run\s*\{\s*color:\s*var\(--ink-soft\);\s*font-weight:\s*400;\s*\}/, 'plugin page .session-cant-run uses muted ink and regular weight');
 });

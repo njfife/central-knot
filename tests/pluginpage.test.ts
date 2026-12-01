@@ -525,12 +525,17 @@ test('Instructions-only plugin hides live checkboxes when uninstalled, keeps off
   assert.ok(findById(page4, 'puninstall-0-only-notes-claude-cli'), 'kept-off instructions-only copy STILL offers Uninstall…');
   assert.equal(findById(page4, 'pswitch-page-0-only-notes')?.hasAttribute('disabled'), true, 'master Off switch disabled for instructions-only plugin');
 
-  // 5. On record with no active copies: keeps master On switch enabled so user can turn off the record.
+  // 5. On record with no active copies shows honest Off (disabled for instructions-only), while kept-off installed copy with On record stays On/partial and enabled so user can turn it off.
   setup(tools);
   const sw5 = withSwitches(base1, uninstalledEntry, { on: true, except: [] });
   const page5 = renderPage({ ...base1, marketplaces: [sw5] }, sw5);
-  assert.equal(findById(page5, 'pswitch-page-0-only-notes')?.hasAttribute('disabled'), false, 'On record can still be turned off');
-  assert.equal(findById(page5, 'pswitch-page-0-only-notes')?.attrs['aria-checked'], 'true');
+  assert.equal(findById(page5, 'pswitch-page-0-only-notes')?.attrs['aria-checked'], 'false', 'zero-placement On record shows honest Off');
+  assert.equal(findById(page5, 'pswitch-page-0-only-notes')?.hasAttribute('disabled'), true, 'Off switch stays disabled for instructions-only plugin');
+  const sw5Installed = withSwitches(base4, keptOffEntry, { on: true, except: [] });
+  const page5Installed = renderPage({ ...base4, marketplaces: [sw5Installed] }, sw5Installed);
+  assert.equal(findById(page5Installed, 'pswitch-page-0-only-notes')?.hasAttribute('disabled'), false, 'On record with kept-off install can still be turned off');
+  assert.equal(findById(page5Installed, 'pswitch-page-0-only-notes')?.attrs['aria-checked'], 'true');
+  assert.equal(findById(page5Installed, 'pswitch-page-0-only-notes')?.className.includes('switch-partial'), true);
 });
 
 test('CSS hides .market-list on plugin detail at all widths while keeping narrow grid-template-rows and splits .uninstall-ask panel margin', () => {
@@ -1817,4 +1822,222 @@ test('Its items loading fallback hides live Library name link and [file] mark fo
   assert.equal(hasLink('del-sib'), false);
   assert.equal(hasFileBtn('del-sib'), true, 'loading fallback keeps deleted kept-file button');
   assert.ok(findById(rowOf('del-sib'), 'file-kept-skills-del-sib-h-del-sib'), 'loading fallback renders kept-file mark for deleted item');
+});
+
+test('Honest master switch stays Off/unstriped on zero-placement Pi clash, unknown whole state, all-excluded items, unmanaged placement, and Put-only Off record; stays On/striped on kept-off whole copy and one real item beside exclusions', async () => {
+  const { switchPartial, switchWords } = await import('../src/pluginstatus.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  const turnCalls: unknown[][] = [];
+  api.turnPlugin = async (...args: unknown[]) => { turnCalls.push(args); return { done: [] }; };
+  api.plugins = async () => null;
+  api.look = async () => state.home;
+  setRenderer(() => {});
+  try {
+    // 1. Zero-placement Pi clash: master switch Off/unstriped, spoken Off, clicking asks for On, clash action still offered.
+    setup(tools);
+    const clashEntry: MarketplaceView = {
+      source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }],
+      states: { 'audit-kit': {} },
+      items: {
+        'audit-kit': {
+          lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'not-brought', why: 'you keep your own' }],
+          on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 },
+          yours: { 'pi-cli': [{ kind: 'skill', key: 'audit-check', name: 'audit-check' }] },
+        },
+      },
+    };
+    const b1 = baseView(tools, clashEntry);
+    const sw1 = withSwitches(b1, clashEntry, { on: true, except: ['claude-cli'] });
+    const v1 = { ...b1, marketplaces: [sw1] };
+    const p1 = renderPage(v1, sw1);
+    const m1 = findById(p1, 'pswitch-page-0-audit-kit')!;
+    assert.equal(m1.attrs['aria-checked'], 'false', 'zero-placement Pi clash shows master switch Off');
+    assert.equal(m1.className.includes('switch-partial'), false, 'zero-placement Pi clash is unstriped');
+    assert.equal(switchPartial(v1, sw1, 'audit-kit'), false);
+    assert.match(switchWords(v1, sw1, 'audit-kit'), /^audit-kit: off\. /);
+    assert.ok(findById(p1, 'ptake-0-audit-kit-pi-cli-skill-audit-check'), 'clash resolution button stays available');
+    m1.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(turnCalls.at(-1)?.[2], 'on', 'clicking Off master switch asks for On');
+
+    // 2. Unknown whole state with On record -> Off/unstriped.
+    setup(tools);
+    const unknownEntry: MarketplaceView = {
+      ...clashEntry,
+      states: { 'audit-kit': { 'claude-cli': { state: 'not-known', reason: 'Files missing.' } } },
+      items: undefined,
+    };
+    const b2 = baseView(tools, unknownEntry);
+    const sw2 = withSwitches(b2, unknownEntry, { on: true, except: [] });
+    const v2 = { ...b2, marketplaces: [sw2] };
+    const m2 = findById(renderPage(v2, sw2), 'pswitch-page-0-audit-kit')!;
+    assert.deepEqual([m2.attrs['aria-checked'], m2.className.includes('switch-partial'), switchPartial(v2, sw2, 'audit-kit')], ['false', false, false]);
+
+    // 3. Items all excluded by Pi settings vs one real item beside exclusions.
+    setup(tools);
+    const allExcluded: MarketplaceView = { ...clashEntry, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 2 }, of: { 'pi-cli': 2 } } } };
+    const b3 = baseView(tools, allExcluded);
+    const sw3 = withSwitches(b3, allExcluded, { on: true, except: ['claude-cli'] });
+    const v3 = { ...b3, marketplaces: [sw3] };
+    assert.equal(findById(renderPage(v3, sw3), 'pswitch-page-0-audit-kit')!.attrs['aria-checked'], 'false', 'all items kept out by tool settings -> Off');
+
+    const oneReal: MarketplaceView = { ...clashEntry, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } } };
+    const b3b = baseView(tools, oneReal);
+    const sw3b = withSwitches(b3b, oneReal, { on: true, except: ['claude-cli'] });
+    const v3b = { ...b3b, marketplaces: [sw3b] };
+    assert.equal(findById(renderPage(v3b, sw3b), 'pswitch-page-0-audit-kit')!.attrs['aria-checked'], 'true', 'one real item beside exclusion -> On');
+
+    // 4. Unmanaged placement (Codex installed, Codex not in view.tools) -> Off.
+    setup(tools);
+    const unmanaged: MarketplaceView = { ...clashEntry, states: { 'audit-kit': { 'codex-cli': { state: 'installed', path: '/tmp/x' } } }, items: undefined };
+    const b4 = baseView(tools, unmanaged);
+    const sw4 = withSwitches(b4, unmanaged, { on: true, except: [] });
+    const v4 = { ...b4, marketplaces: [sw4] };
+    assert.equal(findById(renderPage(v4, sw4), 'pswitch-page-0-audit-kit')!.attrs['aria-checked'], 'false', 'unmanaged placement does not turn master switch On');
+
+    // 5. On record with ONLY a kept-off whole install -> On + striped.
+    setup(tools);
+    const keptOffWhole: MarketplaceView = { ...clashEntry, states: { 'audit-kit': { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true } } }, items: undefined };
+    const b5 = baseView(tools, keptOffWhole);
+    const sw5 = withSwitches(b5, keptOffWhole, { on: true, except: ['pi-cli'] });
+    const v5 = { ...b5, marketplaces: [sw5] };
+    const m5 = findById(renderPage(v5, sw5), 'pswitch-page-0-audit-kit')!;
+    assert.deepEqual([m5.attrs['aria-checked'], m5.className.includes('switch-partial'), switchPartial(v5, sw5, 'audit-kit')], ['true', true, true]);
+
+    // 6. Put-only Off record with a placed item -> Off.
+    setup(tools);
+    const putOnlyOff: MarketplaceView = { ...clashEntry, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } } };
+    const b6 = baseView(tools, putOnlyOff);
+    const sw6 = withSwitches(b6, putOnlyOff, { on: false, except: ['claude-cli', 'pi-cli'] });
+    const v6 = { ...b6, marketplaces: [sw6] };
+    assert.equal(findById(renderPage(v6, sw6), 'pswitch-page-0-audit-kit')!.attrs['aria-checked'], 'false', 'Put-only Off record stays Off');
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin;
+    delete api.plugins;
+    delete api.look;
+  }
+});
+
+test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off state, Agents (?) across zero columns and routes, singular Its item is on., labelled Library copy mark, and item-tool Off boxDoes', async () => {
+  const { boxDoes } = await import('../src/pluginparts.ts');
+  const { itemsOnWords } = await import('../src/pluginstatus.ts');
+  const allTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(allTools);
+  const fromPlugin = { link: 'plugin:audit-kit@team', label: 'plugin audit-kit', removed: false };
+  state.home = {
+    ...baseHome(allTools),
+    readId: 7,
+    skills: {
+      tools: allTools,
+      items: [{ key: 'audit-check', name: 'audit-check', copies: {}, paths: {}, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] } }],
+      notices: [],
+      library: { 'audit-check': { key: 'audit-check', name: 'audit-check', hash: 'h1', on: true, except: ['opencode-cli', 'antigravity-cli'], applied: { 'pi-cli': 'h1' }, own: {}, source: 'p-1', versions: [{ hash: 'h1', at: '2026-12-01T00:00:00Z' }] } },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }],
+    states: { 'audit-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c', off: true } } },
+    items: {
+      'audit-kit': {
+        lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'linked', on: true, except: ['opencode-cli', 'antigravity-cli'] }],
+        on: { 'pi-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
+      },
+    },
+  };
+  market.details.set('/markets/team\u0000audit-kit', {
+    reading: false,
+    value: {
+      skills: [{ name: 'audit-check', description: 'Checks.', text: '# Check', path: 'skills/audit-check' }],
+      commands: [],
+      agents: [{ name: 'reviewer', description: 'Reviews.', text: '# Reviewer', path: 'agents/reviewer.md' }],
+      instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: [
+        { kind: 'skill', path: 'skills/audit-check', key: 'audit-check', name: 'audit-check' },
+        { kind: 'agent', path: 'agents/reviewer.md', key: 'reviewer', name: 'reviewer' },
+      ],
+    } as unknown as PluginDetail,
+  });
+  const base = baseView(allTools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: [] });
+  const view = { ...base, marketplaces: [switched] };
+  const page = renderPage(view, switched);
+
+  // 1. Your tools (?) clarifies whole-plugin tools vs item tools.
+  const toolsCard = textOf(findById(page, 'plugin-tools-info-card'));
+  assert.match(toolsCard, /Claude Code, Copilot CLI, and Codex.*whole plugin/i);
+  assert.match(toolsCard, /Pi, OpenCode, and Antigravity.*items/i);
+
+  // 2. Skills (?) notes Claude Code's kept-off whole install state and points to Your tools.
+  const skillsCard = textOf(findById(page, 'plugin-skills-info-card'));
+  assert.match(skillsCard, /Claude Code takes a plugin whole/);
+  assert.match(skillsCard, /installed and off in Claude Code/i);
+  assert.match(skillsCard, /Your tools/);
+
+  // 3. Agents (?) explains omitted routes including Claude Code plugin agents, Copilot CLI whole plugin, and Codex standalone copy.
+  const agentsCard = textOf(findById(page, 'plugin-agents-info-card'));
+  assert.match(agentsCard, /Claude Code/);
+  assert.match(agentsCard, /Copilot CLI/);
+  assert.match(agentsCard, /Codex.*standalone/i);
+
+  // 4. Agents (?) survives ZERO switch columns when only native tools are installed!
+  const nativeOnly: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  setup(nativeOnly);
+  const nativeInstalledEntry: MarketplaceView = {
+    ...entry,
+    states: {
+      'audit-kit': {
+        'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' },
+        'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/g' },
+        'codex-cli': { state: 'installed', version: '1.0.0', path: '/tmp/x' },
+      },
+    },
+    items: undefined,
+  };
+  market.details.set('/markets/team\u0000audit-kit', {
+    reading: false,
+    value: {
+      skills: [{ name: 'audit-check', description: 'Checks.', text: '# Check', path: 'skills/audit-check' }],
+      commands: [],
+      agents: [{ name: 'reviewer', description: 'Reviews.', text: '# Reviewer', path: 'agents/reviewer.md' }],
+      instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: [{ kind: 'skill', path: 'skills/audit-check', key: 'audit-check', name: 'audit-check' }, { kind: 'agent', path: 'agents/reviewer.md', key: 'reviewer', name: 'reviewer' }],
+    } as unknown as PluginDetail,
+  });
+  const nb = baseView(nativeOnly, nativeInstalledEntry);
+  const nsw = withSwitches(nb, nativeInstalledEntry, { on: true, except: [] });
+  const npage = renderPage({ ...nb, marketplaces: [nsw] }, nsw);
+  const nativeAgentsCard = textOf(findById(npage, 'plugin-agents-info-card'));
+  assert.ok(nativeAgentsCard.length > 0, 'Agents (?) survives zero switch columns when Agent rows exist');
+  assert.match(nativeAgentsCard, /Codex/);
+  assert.doesNotMatch(nativeAgentsCard, /standalone/i, 'installed Codex copy does not claim a standalone column');
+
+  // 5. Singular 1-of-1 count ("Its item is on.") while keeping 1-of-2 and tooltip location suffix + keep-out wording.
+  const piToolRow = findNode(page, n => n.attrs['data-tool'] === 'pi-cli')!;
+  assert.match(textOf(piToolRow), /Its item is on\./);
+  assert.doesNotMatch(textOf(piToolRow), /1 of its 1 items/);
+  assert.equal(itemsOnWords(switched, 'audit-kit', 'pi-cli', ' there'), 'Its item is on there');
+  const twoItemsEntry: MarketplaceView = { ...switched, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } } };
+  assert.equal(itemsOnWords(twoItemsEntry, 'audit-kit', 'pi-cli'), '1 of its 2 items is on (Pi’s own settings keep 1 out)');
+
+  // 6. Unified .row-file-btn carries visible "Library copy" label in place without breaking child order.
+  const skillRow = findNode(page, el => el.attrs['data-key'] === 'skill:audit-check')!;
+  const fileBtn = findNode(skillRow, el => el.className.split(/\s+/).includes('row-file-btn'))!;
+  assert.equal(textOf(fileBtn).trim(), 'Library copy');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.plugin-part-actions\s*>\s*\.row-file-btn\s*\{[^}]*width:\s*auto;/, 'unified .row-file-btn sized locally for text label');
+
+  // 7. boxDoes on unticked item-tool cell of an Off plugin uses honest placement wording, retaining alone condition.
+  const offEntry: MarketplaceView = { ...entry, states: { 'audit-kit': {} }, items: undefined };
+  const ob = baseView(allTools, offEntry);
+  const osw = withSwitches(ob, offEntry);
+  assert.equal(boxDoes({ ...ob, marketplaces: [osw] }, osw, 'audit-kit', 'pi-cli', 'absent', false), 'Click to put audit-kit’s items in Pi alone. Undo takes them out again.');
+  const offElsewhere: MarketplaceView = { ...entry, states: { 'audit-kit': { 'claude-cli': { state: 'installed', path: '/tmp/c' } } }, items: undefined };
+  const ob2 = baseView(allTools, offElsewhere);
+  const osw2 = withSwitches(ob2, offElsewhere, { on: false, except: [] });
+  assert.equal(boxDoes({ ...ob2, marketplaces: [osw2] }, osw2, 'audit-kit', 'pi-cli', 'absent', false), 'Click to put audit-kit’s items in Pi. Undo takes them out again.');
 });

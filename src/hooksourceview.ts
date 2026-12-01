@@ -54,8 +54,8 @@ export function canRun(ref: HookSourceRef, mode: HomeMode | undefined = state.ho
 export const stripCantRunReason = (refs: readonly HookSourceRef[], mode: HomeMode | undefined = state.home?.mode, platform = pagePlatform(navigator.userAgent)): string | undefined =>
   refs.map(ref => hookGate(ref, mode, platform)).find((why): why is string => !!why && why !== 'silent');
 
-/** Why text hooks can't run in an actual home on Mac/Linux (missing CLI, not installed or off): a plugin page's standing line, an Instructions strip's (?) card; another home's reason comes from stripCantRunReason above. */
-export function hookCantRunReason(target: HarnessId | { inAnyTool: boolean; installs: InstalledPlugin[]; fingerprints: string[] },
+/** Why text hooks can't run in an actual home on Mac/Linux (missing CLI, not installed, off, or no installed copy supplying them): a plugin page's standing line, an Instructions strip's (?) card; another home's reason comes from stripCantRunReason above. */
+export function hookCantRunReason(target: HarnessId | { inAnyTool: boolean; installs: InstalledPlugin[]; fingerprints: string[]; absentTools?: HarnessId[]; copilotAddsText?: boolean; noRunnableFallback?: boolean },
   mode: HomeMode | undefined = state.home?.mode, platform = pagePlatform(navigator.userAgent), home: Pick<HomeView, 'snapshots'> | undefined = state.home): string | undefined {
   if (mode !== 'actual' || platform === 'win32') return undefined;
   const noCli = (tool: HarnessId) => `${toolNames[tool]}’s command line isn’t on this computer, so these can’t be run here.`;
@@ -63,7 +63,13 @@ export function hookCantRunReason(target: HarnessId | { inAnyTool: boolean; inst
   if (!target.inAnyTool && !target.installs.length) return 'Not installed, so these can’t be run here.';
   if (!target.installs.length || target.installs.some(item => item.problem || item.hooksUnread?.length)) return undefined;
   const withText = target.installs.filter(item => item.hooks?.some(hook => addsText(item.tool, hook)));
-  if (!withText.length || withText.some(item => !takesPlugins(item.tool))) return undefined;
+  if (!withText.length) {
+    if (target.installs.every(item => item.tool === 'copilot-cli') && target.absentTools?.includes('claude-cli') && target.absentTools.includes('codex-cli') && !target.copilotAddsText) {
+      return 'Not installed in Claude Code or Codex, so these can’t be run here. In Copilot CLI, none of them adds text.';
+    }
+    return target.noRunnableFallback && target.installs.every(item => takesPlugins(item.tool)) ? 'Only in the marketplace’s copy, so these can’t be run here.' : undefined;
+  }
+  if (withText.some(item => !takesPlugins(item.tool))) return undefined;
   const covered = new Set(withText.flatMap(item => (item.hooks ?? []).filter(hook => addsText(item.tool, hook)).map(hookFingerprint)));
   if (target.fingerprints.some(fp => !covered.has(fp))) return undefined;
   if (withText.every(item => item.off)) return `Off in ${andList(withText.map(item => toolNames[item.tool]))}, so these can’t be run here.`;
