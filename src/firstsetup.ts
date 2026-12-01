@@ -235,13 +235,16 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
   if (!kinds.includes(at.kind)) return band(false, head(`${number} of ${of}`), h('span.band-text', {}, `Next: ${at.name} (${kindNouns[at.kind].one}).`),
     button({ variant: 'outline', size: 'small', label: 'Go on', name: `Go on to ${at.name} in the Library`, id: 'walk-go-on', onclick: () => goOn() }), close);
   const dated = left.filter(item => item.latest).length, passed = walk.passed, visit = state.visit;
+  const canSkip = !(state.page === 'overview' && of === 1);
   const latestTitle = `For each of the ${plural(left.length, 'item')} left, use the copy changed last${dated < left.length ? `; ${left.length - dated} with no dates to go by ${left.length - dated === 1 ? 'is' : 'are'} skipped` : ''}.${bulkUndoNote(dated)}`;
-  const note = `${at.latest ? '' : 'No dates to go by: choose one, or skip it. '}Skip changes no copy.`;
-  return band(true, h('div.walk-top', {}, head(`${number} of ${of}`), h('span.walk-note', { id: 'walk-note' }, note),
+  const note = canSkip
+    ? `${at.latest ? '' : 'No dates to go by: choose one, or skip it. '}Skip changes no copy.`
+    : at.latest ? '' : 'No dates to go by.';
+  return band(true, h('div.walk-top', {}, head(`${number} of ${of}`), note ? h('span.walk-note', { id: 'walk-note' }, note) : null,
     h('span.band-actions', {},
       // With one item left, its own latest copy is the question's main button: there is no rest.
       left.length > 1 ? button({ variant: 'outline', size: 'small', label: 'Use the latest for the rest', id: 'walk-use-latest', disabled: !dated || acting(), attrs: { title: latestTitle }, onclick: () => void useLatest(left) }) : null,
-      button({ variant: 'outline', size: 'small', label: 'Skip', id: 'walk-skip', disabled: acting(), attrs: { title: `Leave ${at.name} found, its copies as they are`, 'aria-describedby': 'walk-note' }, onclick: () => skip(at) }),
+      canSkip ? button({ variant: 'outline', size: 'small', label: 'Skip', id: 'walk-skip', disabled: acting(), attrs: { title: `Leave ${at.name} found, its copies as they are`, 'aria-describedby': 'walk-note' }, onclick: () => skip(at) }) : null,
       close)),
     // A choice's click ends after its busy draw (which may have ended a walk it finished: copiesLine): it moves this walk on, and the
     // page and its focus only on this visit.
@@ -263,9 +266,10 @@ export function copiesLine(home: HomeView, question: Parameters<typeof walkthrou
   if (walkingAt()) return walkthroughBand(KINDS, question);
   // While the setup question is shown, its breakdown carries the differing count and Choose copies instead of a second line.
   if (asksNow(home) === 'question') return null;
-  const count = waitingForChoice(home).length, one = count === 1;
+  const waiting = waitingForChoice(home), count = waiting.length, one = count === 1;
+  const cta = one ? `Choose which copy of ${waiting[0]!.name} to use` : 'Choose copies';
   return count ? h('p.overview-line', { id: 'setup-choosing' }, icon('diff', 14, 'tone-warning'), `${plural(count, 'found item')} ${one ? 'has' : 'have'} copies that differ and ${one ? 'waits' : 'wait'} for your choice. `,
-    button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })) : null;
+    button({ variant: 'link', size: 'micro', label: cta, id: 'setup-choose', onclick: openWalkthrough })) : null;
 }
 
 /** Once none is left: which skipped items still wait for a choice (by name, with its kind where two kinds share it), or that none does. */

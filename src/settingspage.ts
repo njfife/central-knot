@@ -658,7 +658,7 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
     return panel ? [line, panel] : [line];
   });
   const described = ['setting-sync-everything-hint', !cannot && infoCardId('setting-sync-everything-info'), notice && 'setting-sync-everything-notice'].filter(Boolean).join(' ');
-  const row = settingRow('sync-everything', 'Synchronize everything', cannot ?? 'Automatically add new items found in your tools',
+  const row = settingRow('sync-everything', 'Synchronize everything', cannot ?? 'Add newly found items. Automatic sync keeps synced items current.',
     toggle({ on, label: 'Synchronize everything', onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file, openQuestion), takenOutFold(home, out, outMarks, file, openQuestion)],

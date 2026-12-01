@@ -39,6 +39,7 @@ navOverview.attrs.id = 'nav-overview';
 const { dispatch } = installDom(api, { byId: id => (id === 'nav-overview' ? navOverview : rendered ? findById(rendered, id) ?? null : null) });
 
 const { closeResult, setRenderer, state } = await import('../src/app.ts');
+const { walkthroughBand } = await import('../src/firstsetup.ts');
 const { overviewPage } = await import('../src/overview.ts');
 
 const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
@@ -448,15 +449,22 @@ test('Overview kind card sync state reports N not synced when On and Found rows 
     draw();
     assert.deepEqual(stateInfo(), { text: 'All in sync', classes: ['kind-card-state', 'tone-success'], hasIcon: true });
 
-    // Pending change (including Off item with pending removal) takes precedence over Found.
+    // Pending change (including Off item with pending removal) takes precedence over Found and copy choices.
     const pendingOff = makeFact('kept-off', { on: false, plan: { write: [], remove: ['claude-cli'], ownCopy: [], current: [] } });
-    state.home = { ...home, skills: { ...home.skills, items: [onFact, pendingOff, foundOne], library: { alpha: liveOn, 'kept-off': liveOff } } } as unknown as HomeView;
+    const copyChoice = makeFact('clash', { takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } } });
+    state.home = { ...home, skills: { ...home.skills, items: [onFact, pendingOff, foundOne, copyChoice], library: { alpha: liveOn, 'kept-off': liveOff } } } as unknown as HomeView;
     draw();
     assert.deepEqual(stateInfo(), { text: '1 change waiting to sync', classes: ['kind-card-state', 'tone-warning'], hasIcon: true });
 
-    // Copy choice takes precedence over pending and Found: returns no status.
-    const copyChoice = makeFact('clash', { takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } } });
-    state.home = { ...home, skills: { ...home.skills, items: [onFact, pendingOff, foundOne, copyChoice], library: { alpha: liveOn, 'kept-off': liveOff } } } as unknown as HomeView;
+    // On + 4 Found items including a differing copy: reports "4 not synced" (quiet muted, no glyph).
+    const foundThree = makeFact('local-three', { takeInAnswers: { click: { take: { harness: 'claude-cli', hash: 'h-local-three' } }, rule: { take: { harness: 'claude-cli', hash: 'h-local-three' } } } });
+    state.home = { ...home, syncOn: true, skills: { ...home.skills, items: [onFact, foundOne, foundTwo, foundThree, copyChoice], library: { alpha: liveOn, 'local-two': tombstone } } } as unknown as HomeView;
+    draw();
+    assert.deepEqual(stateInfo(), { text: '4 not synced', classes: ['kind-card-state', 'tone-muted'], hasIcon: false });
+
+    // Defensive: On + zero Found facts with a copy-choice fact never claims All in sync.
+    const libChoice = makeFact('clash', { takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } } });
+    state.home = { ...home, skills: { ...home.skills, items: [onFact, libChoice], library: { alpha: liveOn, clash: liveOff } } } as unknown as HomeView;
     draw();
     assert.equal(stateInfo(), null);
 
@@ -466,10 +474,53 @@ test('Overview kind card sync state reports N not synced when On and Found rows 
     draw();
     assert.equal(stateInfo(), null);
 
-    // Zero On facts + Found: no status.
-    state.home = { ...home, skills: { ...home.skills, items: [foundOne], library: {} } } as unknown as HomeView;
+    // Zero On facts + Found (including differing): no status.
+    state.home = { ...home, skills: { ...home.skills, items: [foundOne, copyChoice], library: {} } } as unknown as HomeView;
     draw();
     assert.equal(stateInfo(), null);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('Overview standalone copiesLine names a sole differing item, and Overview 1-of-1 walkthrough suppresses Skip while preserving undated note and Close focus restore', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-single-walk-');
+  try {
+    await putSkill(base, '.claude/skills', 'style-check', 'Claude copy.', 1_000_000);
+    await putSkill(base, '.codex/skills', 'style-check', 'Codex copy.', 2_000_000);
+    state.page = 'overview';
+    state.home = await homeView(base, false);
+    draw();
+
+    // Standalone launcher names the sole item while keeping #setup-choose ID.
+    assert.equal(textOf(findById(rendered, 'setup-choosing')), '1 found item has copies that differ and waits for your choice. Choose which copy of style-check to use');
+    assert.equal(textOf(findById(rendered, 'setup-choose')), 'Choose which copy of style-check to use');
+
+    // Overview 1 of 1 (dated): hides Skip and its explanatory note; Close ends walk and restores focus to #setup-choose.
+    press('setup-choose');
+    assert.deepEqual([walkAt(), findById(band(), 'walk-skip'), findById(band(), 'walk-note'), !!findById(band(), 'walk-leave')],
+      [' · 1 of 1', undefined, undefined, true]);
+    press('walk-leave');
+    assert.deepEqual([band(), textOf(findById(rendered, 'setup-choose')), focused()],
+      [undefined, 'Choose which copy of style-check to use', 'setup-choose']);
+
+    // Overview 1 of 1 (undated): still hides Skip, keeps concise "No dates to go by.", and Close restores focus.
+    await putSkill(base, '.claude/skills', 'style-check', 'Claude copy.', 5_000_000);
+    await putSkill(base, '.codex/skills', 'style-check', 'Codex copy.', 5_000_000);
+    state.home = await homeView(base, false);
+    draw();
+    press('setup-choose');
+    assert.deepEqual([walkAt(), findById(band(), 'walk-skip'), textOf(findById(band(), 'walk-note'))],
+      [' · 1 of 1', undefined, 'No dates to go by.']);
+    // Non-Overview caller (e.g. Library) at 1 of 1 retains Skip and full note.
+    state.page = 'library';
+    const libBand = walkthroughBand(['skills'], () => null) as unknown as FakeNode;
+    assert.deepEqual([!!findById(libBand, 'walk-skip'), textOf(findById(libBand, 'walk-note'))],
+      [true, 'No dates to go by: choose one, or skip it. Skip changes no copy.']);
+    state.page = 'overview';
+    draw();
+    press('walk-leave');
+    assert.deepEqual([band(), focused()], [undefined, 'setup-choose']);
   } finally {
     await rm(base, { recursive: true, force: true });
   }

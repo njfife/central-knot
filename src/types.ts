@@ -1194,6 +1194,8 @@ export interface LibraryView {
   problems: string[];
   /** The managed tools whose whole file or folder of this kind couldn't be read, or isn't there just now: what they hold of it isn't known (librarypass.ts unreadIn). */
   unread: HarnessId[];
+  /** Per-tool reasons for entries in `unread` where the underlying whole-file read failed (servers.ts). */
+  unreadReasons?: Partial<Record<HarnessId, string>>;
   /** What a pass did on its own since the page last read. */
   notices: SyncNotice[];
   /** Skills: each managed tool that reads another managed tool's skills folder, by the tool it reads (skills.ts SkillDisk readsFrom). */
