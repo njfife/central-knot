@@ -197,37 +197,32 @@ function dropChooser(dismiss = true, redraw = false, refocus = false) {
   const open = chooser;
   if (dismiss && open) open.closed = true;
   chooser = undefined;
-  chooserFiles.view.openFile = undefined;
-  chooserFiles.occurrenceId = undefined;
+  Object.assign(chooserFiles, { view: {}, occurrenceId: undefined });
   if (redraw && open) rerender();
   if (refocus && open) focusChooserBack(open);
 }
 function toggleChooser(tool: HarnessId, kind: PageKind, key: string, home: string) {
   const same = chooser?.tool === tool && chooser.kind === kind && chooser.key === key && chooser.home === home && chooser.visit === state.visit;
   dropChooser();
-  if (!same) {
-    forgetManageQuestion();
-    chooser = { tool, kind, key, home, visit: state.visit };
-  }
+  if (same) return rerender();
+  forgetManageQuestion();
+  chooser = { tool, kind, key, home, visit: state.visit };
   rerender();
-  if (!same) requestAnimationFrame(() => document.getElementById('harness-chooser')?.scrollIntoView({ block: 'nearest' }));
+  requestAnimationFrame(() => document.getElementById('harness-chooser')?.scrollIntoView({ block: 'nearest' }));
 }
 function finishChooser(open: CopyChooser) {
   if (open.closed || state.page !== 'harnesses' || state.harness || state.home?.home !== open.home || state.visit !== open.visit || (chooser && chooser !== open)) return;
-  if (tally(state.home, open.kind, open.tool).differingSingle?.key === open.key
-    && state.home[open.kind].items.some(item => item.key === open.key && asksWhichCopy(item))) return;
+  if (tally(state.home, open.kind, open.tool).differingSingle?.key === open.key) return;
   const active = document.activeElement;
   const focus = !active || active === document.body || active.id === `harness-${open.tool}-differ-${open.kind}` || !!active.closest?.('#harness-chooser');
   if (chooser === open) dropChooser(true, true);
   if (focus) focusChooserBack(open);
 }
-if (typeof document !== 'undefined') {
-  document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || state.page !== 'harnesses' || state.harness || !chooser || chooserFiles.view.openFile) return;
-    event.preventDefault();
-    dropChooser(true, true, true);
-  });
-}
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || state.page !== 'harnesses' || state.harness || !chooser || chooserFiles.view.openFile) return;
+  event.preventDefault();
+  dropChooser(true, true, true);
+});
 
 /** What needs a look on a card: a singleton differing copy opens inline, plural differing copies navigate to that kind's tab, and read problems open About. */
 function attentionLinks(snapshot: Snapshot, kinds: ReturnType<typeof tally>[], home: string, openKind?: PageKind) {
@@ -241,11 +236,10 @@ function attentionLinks(snapshot: Snapshot, kinds: ReturnType<typeof tally>[], h
     h('button.harness-card-attention', { type: 'button', id, disabled: !!state.busy, ...(expand !== undefined ? { 'aria-expanded': String(expand), ...(expand ? { 'aria-controls': 'harness-chooser' } : {}) } : {}), onclick: open },
       icon(glyph, 13), trail(text, expand === undefined ? 'arrow-right' : expand ? 'chevron-down' : 'chevron-right'));
   const links = [
-    ...kinds.filter(({ differing }) => differing).map(({ kind, differing, differingSingle }) => (differingSingle
-      ? link(`harness-${tool}-differ-${kind}`, 'diff', `${differingSingle.name} has different copies${differingSingle.via ? ` (via ${names[differingSingle.via]})` : ''}`,
-        () => toggleChooser(tool, kind, differingSingle.key, home), openKind === kind)
-      : link(`harness-${tool}-differ-${kind}`, 'diff', `${differing} ${kindNouns[kind].many} with different copies`,
-        () => goHarness(tool, kind, { showOnly: kind })))),
+    ...kinds.filter(({ differing }) => differing).map(({ kind, differing, differingSingle }) => link(`harness-${tool}-differ-${kind}`, 'diff',
+      differingSingle ? `${differingSingle.name} has different copies${differingSingle.via ? ` (via ${names[differingSingle.via]})` : ''}` : `${differing} ${kindNouns[kind].many} with different copies`,
+      differingSingle ? () => toggleChooser(tool, kind, differingSingle.key, home) : () => goHarness(tool, kind, { showOnly: kind }),
+      differingSingle ? openKind === kind : undefined)),
     ...(issues.length ? [link(`harness-${tool}-problems`, 'triangle-alert', plural(issues.length, 'read problem'), () => goHarness(tool, 'about'))] : []),
   ];
   return links.length ? h('div.harness-card-links', {}, links) : null;
@@ -342,10 +336,9 @@ function everyHarness(home: HomeView, file: ReturnType<typeof manageCardFile>) {
     const looked = home.mode === 'actual' ? `Not found on ${thisMachine}: ${andList(home.snapshots.map(snapshot => names[snapshot.harness]))}. Central Knot looks for them again each time it reads this home.` : undefined;
     return h('div.page', {}, noToolsState('harnesses', looked));
   }
-  const openHere = built && open ? open : undefined;
-  const chooserPanel = openHere ? h('div.card.details.details-differs.harness-chooser', { id: 'harness-chooser', role: 'region', 'aria-label': `Choose copy for ${single!.name}` },
+  const chooserPanel = chooser && built ? h('div.card.details.details-differs.harness-chooser', { id: 'harness-chooser', role: 'region', 'aria-label': `Choose copy for ${single!.name}` },
     h('button.details-close', { type: 'button', id: 'harness-chooser-close', 'aria-label': 'Close', title: 'Close', onclick: () => dropChooser(true, true, true) }, icon('x', 14)),
-    built!.block) : null;
+    built.block) : null;
   const locked = manageLocked(home), modeNote = home.mode !== 'actual';
   const modeInfo = `Installed apps aren’t checked here. Switch to ${realHomeName} in the sidebar to see their versions.`;
   const notes: Child[][] = [
@@ -358,9 +351,9 @@ function everyHarness(home: HomeView, file: ReturnType<typeof manageCardFile>) {
     h('div.scroll.harness-scroll', { id: 'harnesses-scroll' },
       notes.length ? h('p.tools-note', {}, !modeNote || locked ? icon('info', 14, 'tone-muted') : null, h('span', {}, notes.flatMap((part, index) => (index ? [' ', ...part] : part)))) : null,
       withToolCount(h('div.harness-cards', { 'data-count': String(cards.length) }, cards.flatMap(snapshot => [
-        summaryCard(snapshot, home, file.tool === snapshot.harness ? file : undefined, openHere?.tool === snapshot.harness ? openHere.kind : undefined),
+        summaryCard(snapshot, home, file.tool === snapshot.harness ? file : undefined, chooser?.tool === snapshot.harness ? chooser.kind : undefined),
         file.tool === snapshot.harness ? file.panel ?? null : null,
-        openHere?.tool === snapshot.harness ? chooserPanel : null])), cards.length),
+        chooser?.tool === snapshot.harness ? chooserPanel : null])), cards.length),
       otherApps(home)));
 }
 

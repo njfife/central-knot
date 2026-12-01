@@ -104,11 +104,10 @@ function takeOverNote(row: ItemRow, tool: HarnessId): HTMLElement | null {
 
 /** External-ownership note under Copilot CLI's MCP line when its own settings.json keeps the server off. */
 function copilotMcpOffNote(row: ItemRow, tool: HarnessId): HTMLElement | null {
-  const home = state.home;
-  const root = tool === 'copilot-cli' && row.switchedOff?.includes('copilot-cli') ? home?.snapshots.find(snapshot => snapshot.harness === 'copilot-cli')?.root : undefined;
+  const root = tool === 'copilot-cli' && row.switchedOff?.includes('copilot-cli') ? state.home?.snapshots.find(snapshot => snapshot.harness === 'copilot-cli')?.root : undefined;
   if (!root) return null;
   const sep = /^[A-Za-z]:\\|^\\\\/.test(root) || (!root.includes('/') && root.includes('\\')) ? '\\' : '/';
-  const copyName = copilotServerName(home!.mcp.items.find(item => item.key === row.key), row.name ?? row.key);
+  const copyName = copilotServerName(state.home!.mcp.items.find(item => item.key === row.key), row.name ?? row.key);
   return h('p.details-limits.details-tool-note', { id: partId('copilot-off-note', rowId(row.kind, row.key), tool) },
     `Externally switched off in ${shownPath(`${root.replace(/[/\\]+$/, '')}${sep}settings.json`)} — remove "${copyName}" from disabledMcpServers to turn it on.`);
 }

@@ -188,9 +188,16 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   let offeredItems: LineFacts['offeredItems'];
   if (uninstallOffered && facts.tool === 'claude-cli' && facts.kind === 'skill' && facts.through && !facts.through.install.off
     && !state.home?.[kindOf(row)].unread?.includes(facts.tool)) {
-    const detailKey = pluginKey(entry!.source, facts.plugin);
-    if (!hasCurrentDetail(detailKey) && typeof window.centralKnot?.pluginDetail === 'function') readPluginDetail(entry!.source, facts.plugin, false);
-    const detail = hasCurrentDetail(detailKey) ? shownDetail(detailKey) : undefined;
+    const detailKey = pluginKey(entry!.source, facts.plugin), ready = hasCurrentDetail(detailKey);
+    const reveal = handoffReveal?.to === idOf(row) ? handoffReveal : undefined;
+    if (!ready && typeof window.centralKnot?.pluginDetail === 'function') {
+      readPluginDetail(entry!.source, facts.plugin, false);
+      if (reveal) reveal.waitingDetail = detailKey;
+    } else if (ready && reveal?.waitingDetail === detailKey) {
+      reveal.waitingDetail = undefined;
+      requestAnimationFrame(() => revealHandoff(reveal));
+    }
+    const detail = ready ? shownDetail(detailKey) : undefined;
     if (detail && detail.offered && !detail.problem) offeredItems = detail.offeredItems;
   }
   const control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(offeredItems ? { offeredItems } : {}) });
@@ -225,27 +232,36 @@ function currentTableFor(t: Table): Table | undefined {
   if (!t.tool) return state.page === 'library' && state.libraryView === 'list' ? { ...t, kinds: segmentKinds() } : undefined;
   return state.page === 'harnesses' && state.harness === t.tool && harnessKindShown() === t.kinds[0] ? t : undefined;
 }
+/** One-shot placement scroll handoff: aligns row + result on frame 1, and re-aligns once if an async plugin detail expands above it without user scroll. */
+let handoffReveal: { view: View; to: string; result: string; visit: number; home: string; scrollTop?: number; waitingDetail?: string } | undefined;
+function revealHandoff(pending: NonNullable<typeof handoffReveal>) {
+  if (handoffReveal !== pending) return;
+  const rowEl = pending.view.comparing === pending.to && state.visit === pending.visit && state.home?.home === pending.home
+    ? document.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(pending.to)}"]`) : null;
+  const list = rowEl?.closest<HTMLElement>('.scroll');
+  if (!rowEl || !list) { handoffReveal = undefined; return; }
+  const resEl = document.querySelector<HTMLElement>(`[data-result="${CSS.escape(pending.result)}"]`), resBox = resEl?.closest<HTMLElement>('.details-tool-results') ?? resEl;
+  const resScroller = resBox?.closest<HTMLElement>('.scroll'), track = resScroller ?? list;
+  if (pending.scrollTop !== undefined && Math.abs(track.scrollTop - pending.scrollTop) > 1) { handoffReveal = undefined; return; }
+  const margin = parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0, lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect();
+  const pullUp = rr.top - margin < lr.top ? lr.top - (rr.top - margin) : 0;
+  if (resBox && resScroller === list) {
+    const resRect = resBox.getBoundingClientRect();
+    if (resRect.bottom > lr.bottom) list.scrollTop += Math.ceil(Math.min(resRect.bottom - lr.bottom, Math.max(0, resRect.top - lr.top)));
+    else if (pullUp > 0) list.scrollTop -= Math.min(Math.ceil(pullUp), Math.floor(lr.bottom - resRect.bottom));
+  } else {
+    if (pullUp > 0) list.scrollTop -= Math.ceil(pullUp);
+    scrollIntoBox(resBox, 'nearest');
+  }
+  pending.scrollTop = track.scrollTop;
+  if (!pending.waitingDetail) handoffReveal = undefined;
+}
 /** Completes a verified Put only handoff onto `to`, transferring focus and bringing the canonical row and its line result into view. */
 function completeHandoff(cur: Table, to: string, part: PartKind, name: string, tool: HarnessId, fromBtnId: string, allowBody = false) {
   cur.view.comparing = to;
-  const visit = state.visit;
   passFocus([fromBtnId, 'outcome-undo'], [partId('line-undo', to, tool), partId('enable', to, tool), partId('line', to, tool), partId('line-close', to, tool), partId('open', to)], allowBody);
-  const result = resultKey({ tool, item: { kind: part, name } });
-  // Reveal the union of the canonical row header and its line result when both fit in the scroller; else maximize visible row while keeping the result + Undo in view.
-  requestAnimationFrame(() => {
-    if (cur.view.comparing !== to || state.visit !== visit) return;
-    const rowEl = document.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(to)}"]`), list = rowEl?.closest<HTMLElement>('.scroll');
-    if (!rowEl || !list) return;
-    const margin = parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0, lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect();
-    const resEl = document.querySelector<HTMLElement>(`[data-result="${CSS.escape(result)}"]`);
-    const resBox = resEl?.closest<HTMLElement>('.details-tool-results') ?? resEl;
-    const resRect = resBox?.closest('.scroll') === list ? resBox.getBoundingClientRect() : undefined;
-    const pullUp = rr.top - margin < lr.top ? lr.top - (rr.top - margin) : 0;
-    if (resRect) {
-      if (resRect.bottom > lr.bottom) list.scrollTop += Math.min(resRect.bottom - lr.bottom, Math.max(0, resRect.top - lr.top));
-      else if (pullUp > 0) list.scrollTop -= Math.min(pullUp, lr.bottom - resRect.bottom);
-    } else if (pullUp > 0) list.scrollTop -= pullUp;
-  });
+  const pending = handoffReveal = { view: cur.view, to, result: resultKey({ tool, item: { kind: part, name } }), visit: state.visit, home: state.home?.home ?? '' };
+  requestAnimationFrame(() => revealHandoff(pending));
 }
 /** Whether a Find-deferred handoff still matches the current home read, visit, open source row and folded replacement. */
 const holdsPending = (p: PendingOpen, view: View) =>
@@ -1288,9 +1304,10 @@ function libraryTag(t: Table, skill: ItemRow, heading: Role) {
 function sourceTag(skill: ItemRow, shortPlugin = false) {
   const tag = skill.fromSource && fromSourceWords(skill.fromSource).tag, plugin = skill.fromSource && pluginOf(skill.fromSource.link);
   if (!tag) return null;
-  const compact = shortPlugin && !!plugin;
+  const compact = shortPlugin && !!plugin && tag.text === `from the plugin ${plugin}`;
   return h(`span.row-tag.row-tag-source${plugin ? '.row-tag-plugin' : ''}${compact ? '.row-tag-short' : ''}`, { title: compact ? `${tag.text}. ${tag.title}` : tag.title },
-    icon('link-2', 12, plugin ? 'tone-muted' : 'tone-warning'), h('span.row-tag-text', {}, compact ? `from ${plugin}` : tag.text));
+    icon('link-2', 12, plugin ? 'tone-muted' : 'tone-warning'),
+    h('span.row-tag-text', {}, ...(compact ? ['from ', h('span.row-tag-long', {}, 'the plugin '), plugin] : [tag.text])));
 }
 /** The opened row's line saying which Git source an item is from, and whether a version waits there or it removed the item (a plugin's: its strip and In each tool card). */
 function fromSourceLine(skill: ItemRow, from: NonNullable<ItemRow['fromSource']>) {
@@ -1323,7 +1340,8 @@ function movedTag(t: Table, skill: ItemRow, heading: Role) {
   return text ? h(`span.row-now${live === 'on' ? '.row-now-on' : '.row-now-off'}`, {}, text) : null;
 }
 function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
-  const name = skill.name ?? skill.key, open = t.view.comparing === idOf(skill) && !fileInDetails(t.view, idOf(skill));
+  const id = idOf(skill), name = skill.name ?? skill.key, open = t.view.comparing === id && !fileInDetails(t.view, id);
+  const closed = t.view.comparing !== id && !(t.view.openFile?.id === id && !t.view.openFile.occurrenceId);
   const libTag = libraryTag(t, skill, heading);
   const awayFound = heading === 'away' && drawnAsAdd(skill) && canAdd(skill);
   const through = t.tool && !drawnAsAdd(skill) && inLibrary(itemOf(skill)) ? itemThrough(state.home, skill.kind, skill, t.tool) : undefined;
@@ -1334,7 +1352,7 @@ function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
       attention ? h('span.row-tag.row-tag-differs', { id: elId('decide', skill) }, 'copies differ') : null),
     libTag,
     awayFound ? h('span.row-tag.row-tag-scope', { title: 'Add brings it into Central Knot and turns it on in eligible managed tools.' }, 'Not in Central Knot') : null,
-    sourceTag(skill, heading === 'results' && !open && !!libTag),
+    sourceTag(skill, heading === 'results' && closed && !!libTag),
     wholePlugin ? wholePluginTag() : null,
     // While the row is open, its details show the description whole, except for differing copies (which show the chooser alone)
     // and while its file is in their place.
@@ -2646,8 +2664,7 @@ function selectBar(t: Table, rows: (ItemRow | PluginRow)[]) {
     whyShown() && leaves.length ? h('div.select-why', { id: 'select-why-list' }, whyLines(leaves).map(line => h('p', {}, line))) : null);
 }
 /** Replaces the abbreviated success-name segment in Select bulk results with every successful name literally. */
-const withAllNames = (names: string[], make: (names: string[]) => string) =>
-  make(names).replace(`: ${fewNames(names)}.`, () => `: ${andList(names)}.`);
+const withAllNames = (names: string[], make: (names: string[]) => string) => make(names).replace(`: ${fewNames(names)}.`, () => `: ${andList(names)}.`);
 /**
  * Delete N in the question: the clicks of the rows it counted (selectBar), each deleted as its own Delete would (rowClicks.remove), one click per kind with
  * one Undo (app.ts applyByKind), its result saying "deleted" and staying until closed. `left`: the ticked rows it leaves. The mode ends.
@@ -3420,12 +3437,11 @@ function endsMark(ending: ReturnType<typeof endsOf>, act: string, id: string, sh
 /** Action-bound profile forecast for Select's toolbar so Turn on / Turn off never implies Delete changes the profile in use. */
 function selectEndsMark(endsOn: Ending | undefined, endsOff: Ending | undefined) {
   if (!endsOn && !endsOff) return null;
-  const one = endsOn ?? endsOff!, both = !!endsOn && !!endsOff;
-  const lead = both ? 'Turning on or off' : endsOn ? 'Turning on' : 'Turning off';
+  const one = endsOn ?? endsOff!, both = !!endsOn && !!endsOff, act = both ? 'on or off' : endsOn ? 'on' : 'off';
   const same = !both || profileStops(endsOn) === profileStops(endsOff);
-  const text = same ? `${lead} ${profileStops(one, true)}` : `${lead} ${endsOn!.may || endsOff!.may ? 'might' : 'would'} change the profile in use`;
+  const text = same ? `Turning ${act} ${profileStops(one, true)}` : `Turning ${act} ${endsOn!.may || endsOff!.may ? 'might' : 'would'} change the profile in use`;
   const back = same || profileBack(endsOn!) === profileBack(endsOff!) ? profileBack(one) : 'Undo puts the previous profile back in use.';
-  const title = same ? `If ${both ? 'on or off' : endsOn ? 'on' : 'off'}, ${profileStops(one)}. ${back}` : `If on, ${profileStops(endsOn!)}. If off, ${profileStops(endsOff!)}. ${back}`;
+  const title = `${same ? `If ${act}, ${profileStops(one)}.` : `If on, ${profileStops(endsOn!)}. If off, ${profileStops(endsOff!)}.`} ${back}`;
   return h('span.profile-stop', { id: 'select-profile', title }, icon('sliders-horizontal', 12), h('span', {}, text));
 }
 /**

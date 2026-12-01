@@ -3656,7 +3656,7 @@ test('W14: folded narrow Library plugin warning result adds .result-plugin-warn,
   const row2 = headerBands.find(node => node.classList.contains('result-row2'));
   assert.ok(row2?.classList.contains('result-plugin-warn'), 'folded Library plugin warning with reason and reload chips gets .result-plugin-warn');
 
-  // Collapsed Library Find row with both tool-state tag and plugin-source tag shortens to "from audit-kit" with full text in title; opened row restores full tag.
+  // Collapsed Library Find row with both tool-state tag and plugin-source tag marks "the plugin " collapsible via .row-tag-short/.row-tag-long (narrow table hides it, wide table shows full text); opening details OR file view removes .row-tag-short completely.
   nextSearch = async () => ({ ready: true, home: '/tool-page-unit', rows: [{ id: 'skills-audit-check' }] });
   try {
     let tree = libraryTable() as unknown as FakeNode;
@@ -3667,16 +3667,30 @@ test('W14: folded narrow Library plugin warning result adds .result-plugin-warn,
     tree = libraryTable() as unknown as FakeNode;
     const closedRow = findNode(tree, el => el.attrs['data-key'] === 'skills-audit-check')!;
     const closedTag = findNode(closedRow, el => el.classList.contains('row-tag-plugin'))!;
-    assert.equal(textOf(closedTag), 'from audit-kit');
+    assert.equal(textOf(closedTag), 'from the plugin audit-kit');
     assert.equal(closedTag.classList.contains('row-tag-short'), true);
+    assert.equal(textOf(findNode(closedTag, el => el.classList.contains('row-tag-long'))), 'the plugin ');
     assert.match(closedTag.attrs.title ?? '', /from the plugin audit-kit/);
-    // Opening the row restores the full visible "from the plugin audit-kit" tag.
+    // Opening row details removes .row-tag-short so full text always renders.
     findById(tree, 'open-skills-audit-check')!.click();
     tree = libraryTable() as unknown as FakeNode;
     const openRow = findNode(tree, el => el.attrs['data-key'] === 'skills-audit-check')!;
     const openTag = findNode(openRow, el => el.classList.contains('row-tag-plugin'))!;
     assert.equal(textOf(openTag), 'from the plugin audit-kit');
     assert.equal(openTag.classList.contains('row-tag-short'), false);
+    assert.equal(findNode(openTag, el => el.classList.contains('row-tag-long')), undefined);
+    // Closing details and opening the row's file view also keeps full text (no .row-tag-short).
+    findById(tree, 'open-skills-audit-check')!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    findById(tree, 'file-skills-audit-check')!.click();
+    await new Promise(done => setImmediate(done));
+    tree = libraryTable() as unknown as FakeNode;
+    const fileRow = findNode(tree, el => el.attrs['data-key'] === 'skills-audit-check')!;
+    const fileTag = findNode(fileRow, el => el.classList.contains('row-tag-plugin'))!;
+    assert.equal(textOf(fileTag), 'from the plugin audit-kit');
+    assert.equal(fileTag.classList.contains('row-tag-short'), false);
+    assert.equal(findNode(fileTag, el => el.classList.contains('row-tag-long')), undefined);
+    findById(tree, 'file-skills-audit-check')!.click();
     findEl.value = '';
     findEl.oninput?.({ target: findEl });
   } finally {

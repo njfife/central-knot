@@ -3049,6 +3049,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .ov-name-fit.ov-name-bare { padding: 0; }
 @container table (width < 840px) {
   .ov-row.ov-switch-row { column-gap: 8px; padding-right: 6px; }
+  .ov-row .row-tag-short .row-tag-long { display: none; }
   .ov-usage:not(.ov-dated):has(> .ov-used:not(:empty)):has(.row-tag-short) .ov-name-about { padding-right: 0; }
 }
 /* Find's group "In plugins you don't have" (matrix.ts catalogGroup): its name in line with the rows' above (past a switch's

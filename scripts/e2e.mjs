@@ -28896,6 +28896,26 @@ async function pluginAloneFlow() {
     };
   })()`);
   same('closed canonical release-notes row at 860×560 sidebar open keeps 40px height and both tags visibly inside row bounds', closedAt860, { rowH: 40, statusInBounds: true, sourceInBounds: true });
+  // Compact "from <plugin>" under Library Find is gated strictly on collapsed narrow rows: full at 1316×822, short at 860×560 collapsed, full when details OR file view is open.
+  const srcVisible = () => a.run(`document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}] .row-tag-source')?.innerText?.trim() ?? null`);
+  await a.run(`(() => { const i = document.querySelector('#find'); i.value = 'release-notes'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(() => a.exists(`.ov-section[data-section="results"]`));
+  await a.settle();
+  const shortAt860 = await srcVisible();
+  await a.click(byId(rowPart('open', 'skills', 'release-notes')));
+  const fullWhenDetailsOpen = await srcVisible();
+  await a.click(byId(rowPart('open', 'skills', 'release-notes')));
+  await a.click(byId(rowPart('file', 'skills', 'release-notes')));
+  await until(() => a.exists('.details-file-only .file-open-box'));
+  const fullWhenFileOpen = await srcVisible();
+  await a.click(byId(rowPart('file', 'skills', 'release-notes')));
+  await sizeTo(a, 1316, 822);
+  const fullAt1316 = await srcVisible();
+  same('Find provenance tag shortens strictly on collapsed narrow rows and stays full at 1316×822 and when details or file view is open',
+    [fullAt1316, shortAt860, fullWhenDetailsOpen, fullWhenFileOpen],
+    ['from the plugin release-helper', 'from release-helper', 'from the plugin release-helper', 'from the plugin release-helper']);
+  await a.run(`(() => { const i = document.querySelector('#find'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await a.settle();
   await fullSize(a);
   if (shots) await openedRowShots(a, 'alone-copilot-closed', `.ov-row[data-key="${rowPart('', 'skills', 'release-notes')}"]`);
   // Reopen and exercise line Undo by keyboard: removes standalone copy, restores plugins.json, and returns focus to a surviving enabled control in the canonical row.
@@ -28973,6 +28993,61 @@ async function pluginAloneFlow() {
   await until(() => existsSync(join(home, '.codex/agents/release-reviewer.toml')));
   await idle();
   same('the agent alone in Codex’s own agents folder, marked there', [existsSync(join(home, '.codex/agents/release-reviewer.toml')), entry().alone], [true, { 'codex-cli': ['agent:release-reviewer'] }]);
+
+  // W14 settled handoff reveal: Pi Put only on changelog-check at 860×560, 860×528 (short native), and wide docked 1728×520 (no test scrolling after click).
+  const piChange = `${plugin}@ck-test-market/changelog-check`, piChangeFile = join(home, '.pi/agent/skills/changelog-check/SKILL.md');
+  const piChangeUndo = rowPart('line-undo', 'skills', 'changelog-check', 'pi-cli');
+  const resetToPluginRow = async () => {
+    await openKind(a, 'skills');
+    if (await a.exists(byId(rowPart('open', 'skills', 'changelog-check')))) {
+      await open('skills', 'changelog-check');
+      await a.click(byId(rowPart('delete', 'skills', 'changelog-check')));
+      await a.click(byId(rowPart('delete-confirm', 'skills', 'changelog-check')));
+      await until(() => a.exists(byId(rowPart('open', 'skills', piChange))));
+      await idle();
+    }
+  };
+  await resetToPluginRow();
+  const measurePiHandoff = async (width, height, expectDock = false) => {
+    await sizeTo(a, width, height);
+    if (width <= 900 && !(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    await open('skills', piChange);
+    await until(() => a.exists(act('skills', piChange, 'pi-cli')));
+    await a.run(`document.querySelector(${JSON.stringify(act('skills', piChange, 'pi-cli'))}).focus()`);
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await until(() => existsSync(piChangeFile));
+    await idle();
+    await until(() => a.exists(byId(piChangeUndo)));
+    await until(() => a.run(`/uninstall it to place just this skill here/.test(document.querySelector('.details')?.textContent ?? '')`), 60);
+    await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const geom = await a.run(`(() => {
+      const row = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'changelog-check'))}]');
+      const undo = document.getElementById(${JSON.stringify(piChangeUndo)});
+      const dock = document.getElementById('dock-scroll');
+      const list = row?.closest('.scroll');
+      const scroller = ${expectDock ? 'dock' : 'list'};
+      const sr = scroller?.getBoundingClientRect(), rr = row?.getBoundingClientRect(), ur = undo?.getBoundingClientRect();
+      const unionFits = !!(sr && rr && ur && (ur.bottom - rr.top) <= sr.height);
+      return {
+        docked: !!dock,
+        focused: document.activeElement?.id ?? null,
+        undoInView: !!(sr && ur && ur.height > 0 && ur.top >= sr.top - 1 && ur.bottom <= sr.bottom + 1),
+        rowInViewWhenUnionFits: !unionFits || !!(sr && rr && rr.top >= sr.top - 1),
+      };
+    })()`);
+    await a.click(byId(piChangeUndo));
+    await until(() => !existsSync(piChangeFile));
+    await idle();
+    await resetToPluginRow();
+    return geom;
+  };
+  same('Pi Put only at 860×560 settles with focused Undo (and row header when union fits) completely inside scroller',
+    await measurePiHandoff(860, 560, false), { docked: false, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
+  same('Pi Put only at 860×528 keeps settled focused Undo completely inside short scroller',
+    await measurePiHandoff(860, 528, false), { docked: false, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
+  same('Pi Put only at wide 1728×520 reveals settled focused Undo inside independent #dock-scroll',
+    await measurePiHandoff(1728, 520, true), { docked: true, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
+  await fullSize(a);
   same('no page errors, putting one item alone in Copilot CLI and Codex', a.pageErrors, []);
   await a.quit();
 }
