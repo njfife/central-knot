@@ -408,12 +408,16 @@ test('The Profiles page says what the Library lists that no profile can tick, it
     'plugin:skill:document-tools@team-tools/pdf', 'plugin:skill:pi-pack@team-tools/papa'], 'the plugins’ items, each listed as its plugin’s');
   assert.deepEqual(leftOut(home), { skill: 1, mcp: 1, agent: 0 });
   assert.deepEqual(leftOutWords(leftOut(home)), {
-    line: '1 skill and 1 MCP server in your tools aren’t in Central Knot',
-    card: 'They are under Found in the Library, with Add on each that can be taken in.',
+    line: '2 items under Found',
+    card: '1 skill and 1 MCP server in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.',
   });
   assert.deepEqual(leftOutWords({ skill: 1, mcp: 0, agent: 0 }), {
-    line: '1 skill in your tools isn’t in Central Knot',
-    card: 'It is under Found in the Library, with Add if it can be taken in.',
+    line: '1 item under Found',
+    card: '1 skill in your tools isn’t in Central Knot. It is under Found in the Library, with Add if it can be taken in.',
+  });
+  assert.deepEqual(leftOutWords({ skill: 4, mcp: 0, agent: 1 }), {
+    line: '5 items under Found',
+    card: '4 skills and 1 agent in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.',
   });
 
   // Everything in Central Knot; gone, deleted, still linked to pi-pack (no row anywhere); and a plugin's item only on a row of the

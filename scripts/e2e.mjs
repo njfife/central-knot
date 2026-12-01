@@ -974,10 +974,10 @@ async function harnessFlow() {
   await manageAgain(a, 'codex-cli');
   const managedBack = await a.exists('.harness-cards') && !(await a.exists('#harness-back')) && await a.exists('button#harness-codex-cli.harness-card-head');
   same('Manage and an unmanaged card never navigate, and re-enabling restores the heading button', [codexOut, outStayed, managedBack], [true, true, true]);
-  // The card's count and the tab it opens agree; another harness starts with the filter off.
-  const cardDiffer = parseInt(await a.text('#harness-claude-cli-differ-skills') ?? '', 10);
+  // The card's singleton differing link names the skill and opens its Copies differ filter; another harness starts with the filter off.
+  const cardDiffer = (await a.text('#harness-claude-cli-differ-skills'))?.trim();
   await a.click('#harness-claude-cli-differ-skills');
-  same('a card’s different-copies count is the Copies differ count on the tab it opens', [cardDiffer, parseInt(await a.text('.chip-warn .chip-count') ?? '', 10), (await rowKeys(a, 'skills')).length], [1, 1, 1]);
+  same('a card’s singleton different-copies link names the skill and opens its Copies differ filter', [cardDiffer, parseInt(await a.text('.chip-warn .chip-count') ?? '', 10), await rowKeys(a, 'skills')], ['review has different copies', 1, ['review']]);
   await pickHarness(a, 'codex-cli');
   check('the breadcrumb’s picker opens another harness with every row, not an empty filter', (await harnessOpen(a)) === 'Codex' && ((await a.text('.chip-on')) ?? 'All') === 'All' && (await rowKeys(a, 'skills')).length > 0, `${await a.text('#header')} ${await a.text('.chips')}`);
   await a.click('#harness-back');
@@ -1007,10 +1007,10 @@ async function harnessFlow() {
     [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add · 1 needs a copy choice Choose copies$/.test(await a.text('#setup-breakdown') ?? ''), await a.run('document.querySelectorAll("#setup-choose").length')],
     [true, false, true, 1]);
   await a.click('#setup-no');
-  same('answered No, the line says it waits for a choice', await a.text('#setup-choosing'), '1 found item has copies that differ and waits for your choice. Choose copies');
+  same('answered No, the line names the sole waiting item in its CTA', await a.text('#setup-choosing'), '1 found item has copies that differ and waits for your choice. Choose which copy of review to use');
   await a.click('#setup-choose');
-  same('after a harness’s Skills tab, the Overview’s Choose copies asks which copy on the Overview itself',
-    [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough .compare-block'), await a.text('#walkthrough .walk-place')], ['page', true, ' · 1 of 1']);
+  same('after a harness’s Skills tab, the Overview’s Choose copies asks which copy on the Overview itself without redundant Skip at 1 of 1',
+    [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough .compare-block'), await a.text('#walkthrough .walk-place'), await a.exists('#walk-skip')], ['page', true, ' · 1 of 1', false]);
   await a.click('#walk-leave');
   await a.click('#nav-harnesses');
   await a.click('button#harness-copilot-cli.harness-card-head');
@@ -1162,29 +1162,77 @@ async function harnessFlow() {
     same('at 860×560 with rail, the first four harness cards fit above the scrollport bottom at scrollTop 0',
       await s.run(`(() => { const sc = document.getElementById('harnesses-scroll'); sc.scrollTop = 0; const sb = sc.getBoundingClientRect().bottom; const cards = [...document.querySelectorAll('.harness-card')].slice(0, 4); return [document.body.classList.contains('rail'), cards.length, cards.every(c => c.getBoundingClientRect().bottom <= sb + 1)]; })()`),
       [true, 4, true]);
-    // 1316×822 with sidebar open: 3-part Skills breakdown ("10 synced · 2 not synced · 3 from plugins") stays whole on one baseline inside its note track, and unread rows carry passive warning spans.
+    // 1316×822 with sidebar open: 3-part Skills breakdown ("10 synced · 2 not synced · 3 from plugins") stays whole on one baseline inside its note track, unread rows carry passive warning spans with a separate unread-reason mark, and at 860×560 (rail and open sidebar) every phrase stays whole and unclipped inside its note track.
     for (let i = 1; i <= 8; i++) skill(join(sHome, '.claude/skills'), `sync-${i}`, text(`sync-${i}`, `Sync ${i}.`));
     await s.run(`window.centralKnot.applySkills([${Array.from({ length: 8 }, (_, i) => `{ key: 'sync-${i + 1}', on: true, except: [] }`).join(', ')}], false, ${JSON.stringify(sHome)})`);
     writeClaudeInstall(sHome, 'team', 'kit', '1.0.0', { 'skills/p1/SKILL.md': text('p1'), 'skills/p2/SKILL.md': text('p2'), 'skills/p3/SKILL.md': text('p3') });
     writeFileSync(join(sHome, '.copilot/mcp-config.json'), '{ "mcpServers": { "broken": ');
     await s.click('#header-refresh');
     await sizeTo(s, 1316, 822);
-    same('at 1316×822 with sidebar open, a 3-part Skills breakdown fits on one baseline within its note track and unread rows use passive warning spans',
-      await s.run(`(() => {
-        const row = (tool, label) => [...document.querySelectorAll('#harness-card-' + tool + ' .harness-count')].find(r => r.querySelector('.harness-count-label')?.textContent === label);
-        const note = row('claude-cli', 'Skills')?.querySelector('.harness-count-note');
+    if (await s.run(`document.body.classList.contains('rail')`)) await s.click('#sidebar-toggle');
+    const rich1316 = await s.run(`(() => {
+      const row = (tool, label) => [...document.querySelectorAll('#harness-card-' + tool + ' .harness-count')].find(r => r.querySelector('.harness-count-label')?.textContent === label);
+      const note = row('claude-cli', 'Skills')?.querySelector('.harness-count-note');
+      const parts = [...(note?.querySelectorAll('.harness-count-part') ?? [])];
+      const nr = note?.getBoundingClientRect();
+      const rects = parts.map(p => {
+        const r = document.createRange(); r.selectNodeContents(p);
+        return [...r.getClientRects()].map(b => ({ left: Math.round(b.left * 10) / 10, right: Math.round(b.right * 10) / 10, top: Math.round(b.top * 10) / 10, width: Math.round(b.width * 10) / 10 }));
+      });
+      const tops = rects.map(list => [...new Set(list.map(b => Math.round(b.top)))]);
+      const singleBaseline = tops.every(t => t.length === 1) && new Set(tops.flat()).size === 1;
+      const inside = !!nr && parts.every(p => { const b = p.getBoundingClientRect(); return b.left >= nr.left - 1 && b.right <= nr.right + 1; });
+      const interLoaded = [...document.fonts].filter(f => /inter/i.test(f.family)).map(f => ({ family: f.family, status: f.status, weight: f.weight }));
+      const unread = row('copilot-cli', 'MCP servers');
+      const uv = unread?.querySelector('.harness-count-value'), un = unread?.querySelector('.harness-count-note');
+      const um = unread?.querySelector('#harness-copilot-cli-mcp-unread-reason');
+      return {
+        sidebarOpen: !document.body.classList.contains('rail'),
+        texts: parts.map(p => p.textContent),
+        singleBaseline,
+        inside,
+        noteWidth: nr ? Math.round(nr.width * 10) / 10 : null,
+        rects,
+        interLoaded,
+        unread: [uv?.tagName, uv?.classList.contains('harness-count-warn'), un?.tagName, un?.classList.contains('harness-count-warn'), un?.textContent, un ? getComputedStyle(un).cursor : null, um?.tagName, um?.classList.contains('info-mark')],
+      };
+    })()`);
+    check('at 1316×822 with sidebar open, a 3-part Skills breakdown fits on one baseline within its note track and unread rows keep passive warning spans with a separate unread-reason mark',
+      rich1316.sidebarOpen === true
+        && JSON.stringify(rich1316.texts) === JSON.stringify(['10 synced', '2 not synced', '3 from plugins'])
+        && rich1316.singleBaseline === true
+        && rich1316.inside === true
+        && JSON.stringify(rich1316.unread) === JSON.stringify(['SPAN', true, 'SPAN', true, 'couldn’t be read', 'default', 'BUTTON', true]),
+      rich1316);
+    await checkCard(s, 'harness-copilot-cli-mcp-unread-reason', /mcp-config\.json could not be read as JSON/, 'Copilot CLI MCP unread reason card at 1316×822');
+    await s.run(`document.getElementById('harness-copilot-cli-mcp-unread-reason').focus()`);
+    await pressKeySix('Enter', 'Enter', 13, { text: '\r' });
+    const unreadKeyOpen = await s.run(`!!document.getElementById('harness-copilot-cli-mcp-unread-reason-card')?.matches(':popover-open')`);
+    await pressKeySix('Escape', 'Escape', 27);
+    const unreadKeyClose = await s.run(`[!document.getElementById('harness-copilot-cli-mcp-unread-reason-card')?.matches(':popover-open'), document.activeElement?.id]`);
+    same('keyboard Enter opens the MCP unread-reason card and Escape closes it keeping focus', [unreadKeyOpen, unreadKeyClose], [true, [true, 'harness-copilot-cli-mcp-unread-reason']]);
+    for (const openSidebar of [false, true]) {
+      await sizeTo(s, 860, 560);
+      const railNow = await s.run(`document.body.classList.contains('rail')`);
+      if (openSidebar ? railNow : !railNow) await s.click('#sidebar-toggle');
+      const narrowRich = await s.run(`(() => {
+        const row = [...document.querySelectorAll('#harness-card-claude-cli .harness-count')].find(r => r.querySelector('.harness-count-label')?.textContent === 'Skills');
+        const note = row?.querySelector('.harness-count-note');
         const parts = [...(note?.querySelectorAll('.harness-count-part') ?? [])];
         const nr = note?.getBoundingClientRect();
-        const tops = parts.map(p => { const r = document.createRange(); r.selectNodeContents(p); return [...r.getClientRects()].map(b => Math.round(b.top)); });
+        const rects = parts.map(p => { const r = document.createRange(); r.selectNodeContents(p); return [...r.getClientRects()].map(b => ({ left: Math.round(b.left * 10) / 10, right: Math.round(b.right * 10) / 10, top: Math.round(b.top * 10) / 10 })); });
+        const whole = rects.every(list => new Set(list.map(b => Math.round(b.top))).size === 1);
         const inside = !!nr && parts.every(p => { const b = p.getBoundingClientRect(); return b.left >= nr.left - 1 && b.right <= nr.right + 1; });
-        const unread = row('copilot-cli', 'MCP servers');
-        const uv = unread?.querySelector('.harness-count-value'), un = unread?.querySelector('.harness-count-note');
-        return [!document.body.classList.contains('rail'), parts.map(p => p.textContent), tops.every(t => t.length === 1) && new Set(tops.flat()).size === 1, inside,
-          uv?.tagName, uv?.classList.contains('harness-count-warn'), un?.tagName, un?.classList.contains('harness-count-warn'), getComputedStyle(un).cursor];
-      })()`),
-      [true, ['10 synced', '2 not synced', '3 from plugins'], true, true, 'SPAN', true, 'SPAN', true, 'default']);
+        return { rail: document.body.classList.contains('rail'), texts: parts.map(p => p.textContent), whole, inside, noteWidth: nr ? Math.round(nr.width * 10) / 10 : null, rects };
+      })()`);
+      check(`at 860×560 (${openSidebar ? 'open sidebar' : 'rail'}), every 3-part Skills phrase stays whole and unclipped within its note track`,
+        narrowRich.rail === !openSidebar && JSON.stringify(narrowRich.texts) === JSON.stringify(['10 synced', '2 not synced', '3 from plugins']) && narrowRich.whole && narrowRich.inside,
+        narrowRich);
+      if (openSidebar ? railNow : !railNow) await s.click('#sidebar-toggle');
+    }
     writeFileSync(join(sHome, '.copilot/mcp-config.json'), sMcp);
     await s.click('#header-refresh');
+    same('restoring Copilot CLI’s MCP file clears the unread-reason mark after refresh', await s.exists('#harness-copilot-cli-mcp-unread-reason'), false);
     await shotAt(s, 'harnesses-860-light', [860, 560], 'light');
     await shotAt(s, 'harnesses-1316-dark', [1316, 822], 'dark');
     await sizeTo(s, ...SMALLEST);
@@ -3532,10 +3580,12 @@ async function practiceFlow() {
     (await a.text('.empty-body'))?.includes(`from the status bar or from the ${trayIcon},`), await a.text('.empty-body'));
   await newProfile(a, 'Incident');
   same('an empty profile offers no switch: it would turn everything off', [await a.exists('#profile-switch'), await a.exists('#profile-from-now')], [false, true]);
-  same('the profile lists the four skills, and under Find says in one short line (no leading info icon) what the Library lists beside them, with a sentence in its (?) card',
-    [(await a.all('.pf-row[data-item]', 'e.dataset.item')).sort(), await a.text('#profile-left-out .band-text'), await a.run(`!!document.querySelector('#profile-left-out > svg')`)],
-    [['skill:notes', 'skill:release-notes', 'skill:review', 'skill:standup'], '2 MCP servers and 2 agents in your tools aren’t in Central Knot', false]);
-  if (await a.exists('#profile-left-out-info')) await checkCard(a, 'profile-left-out-info', 'They are under Found in the Library, with Add on each that can be taken in.', 'left-out (?) card holds a full sentence');
+  same('the profile lists the four skills, and beside Find says in one compact note (outside label.find, no leading info icon) how many items sit under Found',
+    [(await a.all('.pf-row[data-item]', 'e.dataset.item')).sort(), await a.text('#profile-left-out .pf-left-out-text'),
+      await a.run(`!!document.querySelector('.pf-find-bar #profile-left-out') && !document.querySelector('.pf-find-bar label.find #profile-left-out')`),
+      await a.run(`!!document.querySelector('#profile-left-out > svg')`)],
+    [['skill:notes', 'skill:release-notes', 'skill:review', 'skill:standup'], '4 items under Found', true, false]);
+  if (await a.exists('#profile-left-out-info')) await checkCard(a, 'profile-left-out-info', '2 MCP servers and 2 agents in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.', 'left-out (?) card leads with exact per-kind breakdown and Add guidance');
   else check('left-out (?) mark exists', false);
   await a.click('#pf-skill\\:notes');
   same('ticking only edits the profile', allFolders(), allOn);
@@ -3545,19 +3595,19 @@ async function practiceFlow() {
   const stateShown = key => a.text(`.pf-row[data-item="skill:${key}"] .pf-state`);
   const wordCount = text => (text ?? '').trim().split(/\s+/).filter(token => /[\p{L}\p{N}]/u.test(token)).length;
   const previewLine = await a.text('.profile-header p');
-  same('before the click the page shows a short header line with no redundant (?) or title, blank unchanged rows, Turns off, description after the name and on hover, and save (?) beside In profile',
+  same('before the click the page shows a short header line with no redundant (?) or title, blank unchanged rows, Turns off, description after the name and on hover, Delete… ellipsis, and no retired #profile-save-info',
     [await stateShown('notes'), await stateShown('standup'), previewLine, wordCount(previewLine) <= 10,
       await a.exists('#profile-preview-info'), await a.run(`document.querySelector('#profile-preview')?.getAttribute('title')`),
       await a.exists('.pf-save-note'), await a.text('.pf-row[data-item="skill:notes"] .pf-desc'),
-      await a.run(`!!document.querySelector('.pf-head .pf-name #profile-save-info')`),
+      await a.exists('#profile-save-info'), await a.text('#profile-delete'),
       await a.run(`document.querySelector('.pf-row[data-item="skill:notes"] .pf-name-text')?.title`),
       await a.run(`document.querySelector('.pf-row[data-item="skill:notes"] .pf-tick')?.title?.includes('notes is on now.')`)],
-    ['', 'Turns off', 'Switching turns 3 off', true, false, null, false, 'Turn rough notes into a short, useful handoff.', true, 'Turn rough notes into a short, useful handoff.', true]);
+    ['', 'Turns off', 'Switching turns 3 off', true, false, null, false, 'Turn rough notes into a short, useful handoff.', false, 'Delete…', 'Turn rough notes into a short, useful handoff.', true]);
   await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'handoff'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
   same('Find finds a row by the words of its description', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:notes']);
   await a.click('#profile-find-clear'); await a.settle();
-  if (await a.exists('#profile-save-info')) await checkCard(a, 'profile-save-info', 'Ticks save to the profile at once. Nothing in your tools changes until Switch.', 'In profile (?) card holds the save note');
-  else check('In profile (?) mark exists', false);
+  if (await a.exists('#profile-tools-info')) await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to this profile at once; nothing in your tools changes until Switch. Switching keeps your items out of each unticked tool.', 'Tools for this profile (?) card holds the consolidated save note');
+  else check('Tools for this profile (?) mark exists', false);
   await a.click('#profile-switch');
   same('the switch takes what Incident leaves out out of every tool, and leaves notes', [folders('standup'), folders('release-notes'), folders('review'), folders('notes')], [gone, gone, gone, allOn.notes]);
   const inUseLine = await a.text('.profile-header p');
@@ -3586,14 +3636,13 @@ async function practiceFlow() {
     ['Switching turns 2 on, 1 off', false, true, true, '', 'Turns on', 'Turns off', 'Changes 3', 'All 4']);
   if (await a.exists('#profile-changes')) {
     await a.click('#profile-changes');
-    same('pressing Changes shows only the changing rows under Turns on then Turns off without repeating headings or Switching head over blank cells, with kind titles',
+    same('pressing Changes shows only the changing rows under Turns on then Turns off without repeating headings, Switching head, or retired #profile-save-info, with kind titles',
       [await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`),
         await a.run(`document.querySelector('#profile-all-items')?.getAttribute('aria-pressed')`),
         await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item]', 'e.dataset.item'),
-        await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.exists('.pf-head'), await a.exists('.profile-subtitle .pf-view-group #profile-save-info'),
-        await a.exists('.pf-view-switch #profile-save-info'),
+        await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.exists('.pf-head'), await a.exists('#profile-save-info'),
         await a.all('.pf-row[data-item] .kind-mark', 'e.title')],
-      ['true', 'false', ['Turns on', 'Turns off'], ['skill:standup', 'skill:review', 'skill:notes'], ['', '', ''], false, true, false, ['skill', 'skill', 'skill']]);
+      ['true', 'false', ['Turns on', 'Turns off'], ['skill:standup', 'skill:review', 'skill:notes'], ['', '', ''], false, false, ['skill', 'skill', 'skill']]);
     await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'stand'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
     same('Find works inside Changes', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:standup']);
     await a.click('#profile-find-clear'); await a.settle();
@@ -3630,6 +3679,48 @@ async function practiceFlow() {
     await a.settle();
     return pfFile();
   };
+  // Minimum-width active Find in both Changes and All: count, usable Find width, no overlap/clip with Found note, and Found card clear of the toolbar.
+  const checkFindAtMin = async (expectedCount, modeLabel) => {
+    await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'stand'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await a.settle();
+    await fitsAtMinimum(a, `Profiles ${modeLabel} active Find`, async () => {
+      const box = await a.run(`(() => {
+        const bar = document.querySelector('.pf-find-bar'), find = bar?.querySelector('label.find'), input = document.getElementById('profile-find');
+        const count = bar?.querySelector('.result-count'), note = document.getElementById('profile-left-out');
+        if (!bar || !find || !input || !count || !note) return { ok: false };
+        const br = bar.getBoundingClientRect(), fr = find.getBoundingClientRect(), ir = input.getBoundingClientRect(), cr = count.getBoundingClientRect(), nr = note.getBoundingClientRect();
+        const overlap = (x, y) => x.left < y.right - 0.5 && x.right > y.left + 0.5 && x.top < y.bottom - 0.5 && x.bottom > y.top + 0.5;
+        const within = r => r.left >= br.left - 1 && r.right <= br.right + 1 && r.top >= br.top - 1 && r.bottom <= br.bottom + 1;
+        return {
+          ok: true,
+          count: count.textContent,
+          findWidthOk: fr.width >= 140 && ir.width >= 90,
+          visible: cr.width > 0 && cr.height > 0 && nr.width > 0 && nr.height > 0,
+          noOverlap: !overlap(fr, cr) && !overlap(fr, nr) && !overlap(cr, nr),
+          noClip: within(fr) && within(cr) && within(nr) && bar.scrollWidth <= bar.clientWidth + 1 && count.scrollWidth <= count.clientWidth + 1 && note.scrollWidth <= note.clientWidth + 1,
+          sidebarOpen: !document.body.classList.contains('rail'),
+        };
+      })()`);
+      same(`at 860×528 (${box.sidebarOpen ? 'sidebar open' : 'rail'}) in ${modeLabel}, active Find keeps usable width, count, and Found note without overlap or clip`,
+        [box.ok, box.count, box.findWidthOk, box.visible, box.noOverlap, box.noClip], [true, expectedCount, true, true, true, true]);
+      if (box.sidebarOpen) {
+        await a.click('#profile-left-out-info');
+        const card = await a.run(`(() => {
+          const bar = document.querySelector('.pf-find-bar')?.getBoundingClientRect(), c = document.getElementById('profile-left-out-info-card');
+          if (!bar || !c) return { open: false, clearBar: false };
+          const cr = c.getBoundingClientRect();
+          return { open: c.matches(':popover-open'), clearBar: cr.top >= bar.bottom - 1 || cr.bottom <= bar.top + 1 };
+        })()`);
+        same(`at 860×528 with sidebar open in ${modeLabel}, Found (?) card opens clear of the toolbar with nothing cut off`, [card.open, card.clearBar, ...await a.run(CUT_OFF)], [true, true]);
+        await a.press('Escape');
+      }
+    });
+    await a.click('#profile-find-clear'); await a.settle();
+  };
+  await checkFindAtMin('1 of 3', 'Changes');
+  await a.click('#profile-all-items');
+  await checkFindAtMin('1 of 4', 'All');
+  await a.click('#profile-changes');
   await withSidebarOpen(a, ...SMALLEST, async () => {
     const picker = await a.run(`(() => {
       const sel = document.getElementById('profile-picker');
@@ -4238,26 +4329,38 @@ async function practiceFlow() {
   // folders as they were; Undo switch puts it back.
   await a.click('#nav-profiles');
   const toolsBefore = allFolders();
-  same('Incident’s strip, Applies in, ticks each managed tool', [await a.run(`document.querySelector('.pf-tools-label')?.firstChild?.textContent`), await a.all('.pf-tools input', 'e.checked')], ['Applies in', [true, true, true]]);
-  await checkCard(a, 'profile-tools-info', 'Ticks save at once: nothing in your tools changes until Switch. Switching keeps your items out of each unticked tool.', 'the strip says, before a click, when a tick takes effect');
+  same('Incident’s strip, Tools for this profile, ticks each managed tool with no exclusion summary',
+    [await a.run(`document.querySelector('.pf-tools')?.getAttribute('aria-label')`),
+      await a.run(`document.querySelector('.pf-tools-label')?.firstChild?.textContent`),
+      await a.run(`document.getElementById('profile-tools-info')?.getAttribute('aria-label')`),
+      await a.exists('.pf-tools-summary'),
+      await a.all('.pf-tools input', 'e.checked')],
+    ['Tools for Incident', 'Tools for this profile', 'About Tools for this profile', false, [true, true, true]]);
+  await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to this profile at once; nothing in your tools changes until Switch. Switching keeps your items out of each unticked tool.', 'the strip says, before a click, when a tick takes effect');
   await a.click('#pf-tool-copilot-cli');
-  same('unticking Copilot CLI saves at once and changes no tool; the header’s clause counts the change of tools, a row says where, the list says 2 tools',
-    [await a.all('.pf-tools input', 'e.checked'), allFolders(), await a.text('.profile-header p'), await stateShown('notes'), await a.text('.profile-row.selected .list-fraction')],
-    [[true, false, true], toolsBefore, 'Switching turns 3 off · 1 out of Copilot CLI', 'Out of Copilot CLI', '1 item · 2 tools']);
+  same('unticking Copilot CLI saves at once and changes no tool; the strip notes the exclusion on Switch, the header’s clause counts the change of tools, a row says where, the list says 2 tools',
+    [await a.all('.pf-tools input', 'e.checked'), allFolders(), await a.text('.pf-tools-summary'), await a.text('.profile-header p'), await stateShown('notes'), await a.text('.profile-row.selected .list-fraction')],
+    [[true, false, true], toolsBefore, 'Leaves out Copilot CLI on Switch', 'Switching turns 3 off · 1 out of Copilot CLI', 'Out of Copilot CLI', '1 item · 2 tools']);
   await a.click('#profile-changes');
   same('Changes puts notes under Changes tools, saying where', [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
     [['Turns off', 'Changes tools'], ['', '', '', 'Out of Copilot CLI'], 'Changes 4']);
   await a.click('#profile-all-items');
   await a.click('#profile-switch');
-  same('the switch takes notes out of Copilot CLI alone, and the three others out of every tool', [folders('notes'), folders('standup')], [[toolsBefore.notes[0], null, toolsBefore.notes[2]], gone]);
+  same('the switch takes notes out of Copilot CLI alone, and the three others out of every tool; while in use the exclusion omits "on Switch"',
+    [folders('notes'), folders('standup'), await a.text('.pf-tools-summary')],
+    [[toolsBefore.notes[0], null, toolsBefore.notes[2]], gone, 'Leaves out Copilot CLI']);
   check('the result names the tool it left', /^Switched to Incident: 3 items turned off\. 1 item now out of Copilot CLI\./.test(await a.text('.band-done') ?? ''), await a.text('.bands'));
   await a.click('#outcome-undo');
   same('Undo switch puts every folder back, notes in Copilot CLI too', allFolders(), toolsBefore);
   await a.click('#pf-tool-copilot-cli');
-  same('ticking Copilot CLI again puts it back in Incident', [await a.all('.pf-tools input', 'e.checked'), await a.text('.profile-header p')], [[true, true, true], 'Switching turns 3 off']);
+  same('ticking Copilot CLI again puts it back in Incident and clears the exclusion summary', [await a.all('.pf-tools input', 'e.checked'), await a.exists('.pf-tools-summary'), await a.text('.profile-header p')], [[true, true, true], false, 'Switching turns 3 off']);
   // Per-item tool selection: open notes’ own tools, leave out Codex (saves profile alone, no files written), Switch removes Codex alone, Undo puts it back;
   // unticking the last checked tool leaves notes out of the profile while retaining its previous keep-outs and focusing its membership box.
   await a.click('#pf-tools-skill\\:notes');
+  same('open per-item tools panel leads with a visible "Tools for notes" label matching its group name',
+    [await a.run(`document.getElementById('pf-tools-list-skill:notes')?.getAttribute('aria-label')`),
+      await a.text('#pf-tools-list-skill\\:notes .pf-item-tools-label')],
+    ['Tools for notes', 'Tools for notes']);
   await a.click('#pf-tool-skill\\:notes-codex-cli');
   same('unticking Codex on notes alone saves without touching files, marks Not in Codex and Out of Codex',
     [allFolders(), (await a.text('#pf-tools-skill\\:notes'))?.trim(), await stateShown('notes'), await a.text('.profile-header p')],
@@ -6181,7 +6284,7 @@ async function practiceFlow() {
     return [!document.body.classList.contains('rail'), Math.round(sb.width), Math.round(sb.width - box.width),
       Math.round(box.right - parseFloat(getComputedStyle(row).paddingRight) - document.querySelector('#open-log-folder').getBoundingClientRect().right),
       Math.round(document.querySelector('#setting-log-title').getBoundingClientRect().left - pb.left),
-      app.height <= 38, !!hb && hb.height <= 18 && hint.scrollWidth <= hint.clientWidth + 1, box.bottom <= pb.bottom + 1];
+      app.height <= 38, hint?.textContent === 'Add newly found items. Automatic sync keeps synced items current.' && !!hb && hb.height <= 18 && hint.scrollWidth <= hint.clientWidth + 1, box.bottom <= pb.bottom + 1];
   })()`), [true, 800, 0, 0, 16, true, true, true]);
   // At 860×560 (both rail and open sidebar), both This home rows fit completely above the scrollport bottom at scrollTop 0, and the subtitle stays on one unclipped line.
   for (const openSidebar of [false, true]) {
@@ -7636,12 +7739,14 @@ async function sourcesFlow() {
   await shotAt(a, 's5-waiting-860-light', [860, 560], 'light', inView(`${deslopLine}`));
   await a.click(compare);
   await until(() => a.exists(`${compared} .ins-diff`));
-  same('Compare opens yours beside the source’s under deslop’s line, − my way and + firmly marked, its toggle expanded; SKILL.md, the one file that differs, '
+  same('Compare opens yours beside the source’s under deslop’s line with the Merge explanation between file controls and legend, − my way and + firmly marked, its toggle expanded; SKILL.md, the one file that differs, '
     + 'has no tab, and the 7 the same are behind their toggle',
     await a.run(`(() => { const d = document.querySelector('${compared}'), t = kind => [...d.querySelectorAll('.ins-' + kind + ' .ins-code')].map(e => e.textContent.trim());
-      return [document.querySelector('${compare}').getAttribute('aria-expanded'), d.parentElement.matches('${deslopLine}'), d.querySelector('.base-legend').textContent, t('removed'), t('added'),
+      const files = d.querySelector('.source-compare-files'), note = d.querySelector('.source-compare-note'), legend = d.querySelector('.base-legend');
+      const ordered = !!files && !!note && !!legend && !!(files.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(note.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return [document.querySelector('${compare}').getAttribute('aria-expanded'), d.parentElement.matches('${deslopLine}'), note?.textContent, ordered, legend.textContent, t('removed'), t('added'),
         d.querySelectorAll('[role="tab"]').length, d.querySelector('.source-compare-same')?.textContent]; })()`),
-    ['true', true, '− Yours+ Source’s', ['Remove slop, my way.'], ['Remove slop, firmly.'], 0, '7 files the same']);
+    ['true', true, 'Merge combines your changes with the source’s. If they clash, it leaves your version as it is.', true, '− Yours+ Source’s', ['Remove slop, my way.'], ['Remove slop, firmly.'], 0, '7 files the same']);
   for (const [w, h] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, w, h, async () => { same(`Compare open has nothing cut off at ${w}×${h}`, await a.run(CUT_OFF), []); });
   }
@@ -10042,11 +10147,11 @@ async function sharedCopiesFlow() {
   skill(pi, 'clash', text('clash', 'From Pi.'));
   await a.click('#header-refresh');
   await a.click('#nav-harnesses');
-  const differ = await a.text('#harness-opencode-cli-differ-skills');
+  const differ = (await a.text('#harness-opencode-cli-differ-skills'))?.trim();
   await a.click('#harness-opencode-cli');
   await a.click('#harness-tab-skills');
-  same('OpenCode reads Claude Code’s copy of clash, so its card and Copies differ chip both count it',
-    [parseInt(differ ?? '', 10), await a.text('.chip-warn .chip-count')], [1, '1']);
+  same('OpenCode reads Claude Code’s copy of clash, so its card names clash (via Claude Code) and its Copies differ chip counts it',
+    [differ, await a.text('.chip-warn .chip-count')], ['clash has different copies (via Claude Code)', '1']);
   await sharedDeletionChecks(a, home);
   same('no page errors, shared copies', a.pageErrors, []);
   await a.quit();
@@ -10201,7 +10306,7 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 30 && !(await a.exists('#setting-sync-everything')); tries++) await wait(100);
   same('Settings › This home: Synchronize everything is off, shows its compact subtitle, keeps live aria-describedby, says what it would add now, and lists waiting items in a fold',
     [await ruleOn(), await ruleSays(), await a.text('#setting-sync-everything-hint'), await a.text('#setting-waiting-toggle'), await a.run(`document.getElementById('setting-sync-everything-info')?.getAttribute('aria-label')`), await a.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`)],
-    ['false', 'Turning it on puts the 2 items found in your tools into every tool Central Knot manages now.', 'Automatically add new items found in your tools', '1 found item waits for your choice of copy.', 'About Synchronize everything', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice']);
+    ['false', 'Turning it on puts the 2 items found in your tools into every tool Central Knot manages now.', 'Add newly found items. Automatic sync keeps synced items current.', '1 found item waits for your choice of copy.', 'About Synchronize everything', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice']);
   await checkCard(a, 'setting-sync-everything-info', /Automatic sync in the status bar keeps what’s already in Central Knot in step\./, 'Synchronize everything card');
   await fitsAtMinimum(a, 'Settings with Synchronize everything off');
   await a.shot('everything-off');
@@ -10429,7 +10534,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('with Automatic sync off, the band shows its second sentence and Undo without reloads, the row keeps its subtitle beside the Paused notice, and no dead added line or Undo shows',
     [await uBand(), await b.text('#setting-sync-everything-hint'), await b.text('#setting-sync-everything-notice .setting-message-text'), await b.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], 'Automatically add new items found in your tools', 'Paused: Automatic sync is off.', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice', [], []]);
+    [['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], 'Add newly found items. Automatic sync keeps synced items current.', 'Paused: Automatic sync is off.', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice', [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -11118,17 +11223,22 @@ async function firstSetupFlow() {
     [['Codex’s copy'], true]);
   await a.click('#walk-skip');
   same('Skip clears the open walkthrough copy panel', await a.exists('.file-open-box'), false);
-  same('skipped, the last: the walk ends, the Overview’s line counts what waits, the focus on its Choose copies', [await a.exists('#walkthrough'), await a.text('#setup-choosing'), await a.exists('#setup-question'), await a.run('document.activeElement?.id')],
-    [false, '1 found item has copies that differ and waits for your choice. Choose copies', false, 'setup-choose']);
+  same('skipped, the last: the walk ends, the Overview’s line names the sole waiting item, the focus on its CTA', [await a.exists('#walkthrough'), await a.text('#setup-choosing'), await a.exists('#setup-question'), await a.run('document.activeElement?.id')],
+    [false, '1 found item has copies that differ and waits for your choice. Choose which copy of docs to use', false, 'setup-choose']);
   await openKind(a, 'mcp');
   same('docs stays found, its entries as they were', (await sectionsNow(a, 'mcp')).find(([place]) => place === 'found')?.[1], ['docs']);
+  const docsBefore = [readNow(join(home, '.claude.json')), readNow(join(home, '.codex/config.toml'))];
   await a.click('#nav-overview');
   await a.click('#setup-choose');
-  same('which opens the walkthrough at docs again', [await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'mcp', 'docs', 'codex-cli')}`)], [' · 1 of 1', true]);
+  same('which opens the walkthrough at docs again, suppressing Skip at 1 of 1 while keeping the undated note',
+    [await a.text('#walkthrough .walk-place'), await a.exists(`#${rowPart('walk-use', 'mcp', 'docs', 'codex-cli')}`), await a.exists('#walk-skip'), await a.text('#walk-note')],
+    [' · 1 of 1', true, false, 'No dates to go by.']);
   await a.click(`#${rowPart('file', 'mcp', 'docs', 'walk-codex-cli')}`);
   for (let tries = 0; tries < 40 && !(await a.exists('#walkthrough .file-open-box')); tries++) await wait(100);
   await a.click('#walk-leave');
-  same('Leave clears the open walkthrough copy panel', await a.exists('.file-open-box'), false);
+  same('Leave clears the open walkthrough copy panel, ends the walk, restores focus to #setup-choose, and leaves copies unchanged',
+    [await a.exists('.file-open-box'), await a.exists('#walkthrough'), await a.run('document.activeElement?.id'), [readNow(join(home, '.claude.json')), readNow(join(home, '.codex/config.toml'))]],
+    [false, false, 'setup-choose', docsBefore]);
   await a.click('#nav-history');
   for (let tries = 0; tries < 30 && !(await a.exists('.history-row[data-kind="everything"]')); tries++) await wait(100);
   const ruleRow = '.history-row[data-kind="everything"]';
@@ -12804,12 +12914,27 @@ echo "$@" >> "$HOME/copilot.calls"
     await fullSize(a);
   }
 
-  // stale-kit is behind in Claude Code and in Copilot CLI: Claude Code's tab offers its Update in Claude Code alone, right after
-  // Uninstall…; a click updates Claude Code's copy and asks nothing of Copilot CLI, whose own tab still offers its own.
+  // stale-kit is behind in Claude Code and in Copilot CLI: Claude Code's tab offers its Update in Claude Code alone, left of
+  // Uninstall… so Uninstall… and Its page align vertically across rows sharing a line; a click updates Claude Code's copy and asks nothing of Copilot CLI, whose own tab still offers its own.
   const updateIn = `document.getElementById('harness-plugin-update-stale-kit@alpha-market')`;
-  same('Claude Code’s Plugins tab offers stale-kit’s Update to 2.0.0 in Claude Code alone, right after Uninstall…',
-    await a.run(`(button => [button?.textContent?.trim() ?? null, button?.title ?? null, button?.previousElementSibling?.id ?? null])(${updateIn})`),
-    ['Update to 2.0.0 in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.', 'harness-plugin-uninstall-alpha-market-stale-kit']);
+  same('Claude Code’s Plugins tab offers stale-kit’s Update to 2.0.0 in Claude Code alone, left of Uninstall…, aligning Uninstall… and Its page vertically across normal rows',
+    await a.run(`(() => {
+      const button = ${updateIn};
+      const u1 = document.getElementById('harness-plugin-uninstall-alpha-market-stale-kit')?.getBoundingClientRect();
+      const u2 = document.getElementById('harness-plugin-uninstall-alpha-market-solo-kit')?.getBoundingClientRect();
+      const p1 = document.getElementById('harness-plugin-alpha-market-stale-kit')?.getBoundingClientRect();
+      const p2 = document.getElementById('harness-plugin-alpha-market-solo-kit')?.getBoundingClientRect();
+      const s1 = document.getElementById('harness-plugin-switch-alpha-market-stale-kit')?.getBoundingClientRect();
+      const s2 = document.getElementById('harness-plugin-switch-alpha-market-solo-kit')?.getBoundingClientRect();
+      const sameLine = !!u1 && !!u2 && !!p1 && !!p2 && !!s1 && !!s2
+        && Math.abs(u1.top - p1.top) <= 6 && Math.abs(p1.top - s1.top) <= 6
+        && Math.abs(u2.top - p2.top) <= 6 && Math.abs(p2.top - s2.top) <= 6;
+      const aligned = sameLine
+        && Math.abs(u1.left - u2.left) <= 1 && Math.abs(u1.right - u2.right) <= 1
+        && Math.abs(p1.left - p2.left) <= 1 && Math.abs(p1.right - p2.right) <= 1;
+      return [button?.textContent?.trim() ?? null, button?.title ?? null, button?.nextElementSibling?.id ?? null, aligned];
+    })()`),
+    ['Update to 2.0.0 in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.', 'harness-plugin-uninstall-alpha-market-stale-kit', true]);
   // At 860×560 with the sidebar open and its Uninstall… question open, the row's Update is whole and nothing is cut off.
   await sizeTo(a, 860, 560);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
@@ -15101,17 +15226,52 @@ async function overviewFlow() {
   await a.click('#header-refresh');
   same('one copy that can’t be read: the Skills card says nothing of sync', unreadCopy, null);
   await a.click('#sync-switch');
-  // Copies that differ: said once at the top, and the card says no "All in sync".
+  // Copies that differ: said once at the top naming the sole item, and the Skills card counts it as not synced rather than blank or All in sync.
   skill(claude, 'clash', text('clash', 'Claude Code’s way.'));
   skill(codex, 'clash', text('clash', 'Codex’s way.'));
   await a.click('#header-refresh');
-  same('a found skill whose copies differ: the line of copies that differ at the top, and the Skills card says nothing of sync', [await a.exists('#setup-choosing'), await cardSays('skills')], [true, null]);
+  same('a found skill whose copies differ: the line names clash at the top, and the Skills card shows 1 not synced',
+    [await a.text('#setup-choosing'), await cardStateInfo('skills')],
+    ['1 found item has copies that differ and waits for your choice. Choose which copy of clash to use', ['1 not synced', true, false]]);
   rmSync(join(codex, 'clash'), { recursive: true, force: true });
   await a.click('#header-refresh');
   same('removing one differing copy leaves one ordinary Found skill: Skills shows 1 not synced', await cardStateInfo('skills'), ['1 not synced', true, false]);
   rmSync(join(claude, 'clash'), { recursive: true, force: true });
   await a.click('#header-refresh');
   same('removing the Found copy recovers Skills to All in sync', await cardSays('skills'), 'All in sync');
+  // A valid 64-character unbroken name inside Overview's singleton launcher wraps cleanly at 860×560 with sidebar open, stays within the scrollport, and still opens the copy choice.
+  const wideName = 'w'.repeat(64);
+  skill(claude, wideName, text(wideName, 'Claude Code’s wide copy.'));
+  skill(codex, wideName, text(wideName, 'Codex’s wide copy.'));
+  await a.click('#header-refresh');
+  await withSidebarOpen(a, 860, 560, async () => {
+    const wide = await a.run(`(() => {
+      const sc = document.getElementById('overview-scroll'), btn = document.getElementById('setup-choose'), lbl = btn?.querySelector('.btn-label');
+      if (!sc || !btn || !lbl) return null;
+      const sr = sc.getBoundingClientRect(), br = btn.getBoundingClientRect(), lr = lbl.getBoundingClientRect();
+      return {
+        sidebarOpen: !document.body.classList.contains('rail'),
+        text: btn.textContent?.trim() ?? null,
+        inScrollport: br.left >= sr.left - 1 && br.right <= sr.right + 1 && lr.right <= sr.right + 1,
+        noBtnOverflow: btn.scrollWidth <= btn.clientWidth + 1,
+        noScrollOverflow: sc.scrollWidth <= sc.clientWidth + 1,
+        cutOff: ${CUT_OFF},
+      };
+    })()`);
+    same('at 860×560 with sidebar open, a 64-char unbroken name in #setup-choose wraps inside the Overview scrollport without overflow',
+      wide,
+      { sidebarOpen: true, text: `Choose which copy of ${wideName} to use`, inScrollport: true, noBtnOverflow: true, noScrollOverflow: true, cutOff: [] });
+    await a.click('#setup-choose');
+    same('clicking the wrapped wide-name #setup-choose opens its 1-of-1 copy choice without Skip',
+      [await a.exists('#walkthrough .compare-block'), (await a.text('#walkthrough .compare-title'))?.includes(wideName) ?? false, await a.exists('#walk-skip')],
+      [true, true, false]);
+    await a.click('#walk-leave');
+    same('Close restores focus to the wrapped #setup-choose', [await a.exists('#walkthrough'), await a.run('document.activeElement?.id')], [false, 'setup-choose']);
+  });
+  await fullSize(a);
+  rmSync(join(claude, wideName), { recursive: true, force: true });
+  rmSync(join(codex, wideName), { recursive: true, force: true });
+  await a.click('#header-refresh');
   // A tool's MCP file that can't be read: its problem at the top, "?" for its MCP servers, and no "All in sync" on MCP servers.
   const claudeJson = readNow(join(home, '.claude.json'));
   writeFileSync(join(home, '.claude.json'), '{ "mcpServers": ');

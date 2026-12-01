@@ -195,20 +195,21 @@ function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, to
 }
 
 /**
- * Whether a kind is in step, by what its page shows: nothing where something of it differs, can't be read (a tool's whole file, or
- * one copy: LibraryFacts unseen) or can't be written (what needs you says it at the top); else its changes waiting to sync
- * (libraryrow.ts waitsForSync); once something is on, any ordinary found rows not in Central Knot ("N not synced"), else "All in sync".
+ * Whether a kind is in step, by what its page shows: nothing where something of it can't be read (a tool's whole file, or one
+ * copy: LibraryFacts unseen) or can't be written (what needs you says it at the top); else its changes waiting to sync
+ * (libraryrow.ts waitsForSync); once something is on, any found rows not in Central Knot including differing copies ("N not synced"),
+ * else "All in sync" when nothing still needs a copy choice.
  */
 function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
   const view = home[kind], { facts, library } = kindSource(home, kind);
-  const unsure = facts.some(fact => asksWhichCopy(fact) || Object.keys(fact.unseen ?? {}).length > 0) || view.problems.length || view.unread.length;
+  const unsure = facts.some(fact => Object.keys(fact.unseen ?? {}).length > 0) || view.problems.length || view.unread.length;
   if (unsure || !view.access.allowed || view.gate.state === 'stopped' || view.gate.state === 'needs-resume') return null;
   const waiting = facts.filter(waitsForSync).length;
   if (waiting) return h('span.kind-card-state.tone-warning', {}, icon('clock', 13), `${plural(waiting, 'change')} waiting to sync`);
   if (!facts.some(fact => fact.on)) return null;
   const found = facts.filter(fact => !inLibrary(library[fact.key])).length;
-  return found ? h('span.kind-card-state.tone-muted', {}, `${found} not synced`)
-    : h('span.kind-card-state.tone-success', {}, icon('check', 13), 'All in sync');
+  if (found) return h('span.kind-card-state.tone-muted', {}, `${found} not synced`);
+  return facts.some(asksWhichCopy) ? null : h('span.kind-card-state.tone-success', {}, icon('check', 13), 'All in sync');
 }
 
 /**

@@ -1310,7 +1310,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* An icon, then a sentence that wraps under itself rather than under the icon. */
 .overview-line, .tools-note { display: block; max-width: var(--measure); padding-left: 22px; text-indent: -22px; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
 .overview-line > svg.icon:first-child, .tools-note > svg.icon:first-child { display: inline-block; vertical-align: -2px; margin-right: 8px; }
-.overview-line .btn, .tools-note .btn { height: auto; padding: 0 2px; margin: 0 -2px; text-indent: 0; }
+.overview-line .btn, .tools-note .btn { height: auto; max-width: 100%; min-width: 0; padding: 0 2px; margin: 0 -2px; text-indent: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.overview-line .btn > .btn-label, .tools-note .btn > .btn-label { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- Instructions: the tools' cards first, then the base card across the page ---------- */
 .cards-scroll { container: cards / inline-size; display: flex; flex-direction: column; gap: 16px; padding: 12px var(--pad-end) 16px 16px; }
@@ -2493,7 +2494,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profiles-split .toolbar-end { border-left: 0; padding-left: 0; gap: 8px; }
 .profile-subtitle { display: flex; align-items: center; gap: 4px 6px; min-width: 0; flex-wrap: wrap; }
 .profile-subtitle > .info-wrap { flex: none; margin-left: -2px; }
-.pf-view-group { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+/* Profiles Find toolbar: input stays usable while the result count and compact Found summary share the line or wrap cleanly */
+.pf-find-bar { flex-wrap: wrap; gap: 4px 12px; }
+.pf-find-bar .find { flex: 1 1 180px; min-width: 140px; }
+.pf-find-bar .result-count { flex: none; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pf-left-out { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 12px; line-height: 16px; color: var(--ink-soft); white-space: nowrap; }
 .profile-header .pane-title h2, .profile-header .pane-title p { overflow-wrap: anywhere; }
 .profile-changed-word { font-weight: 400; color: var(--ink-soft); }
 /* What a switch will do is said whole: it wraps rather than being cut */
@@ -2512,11 +2517,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) > svg { margin-top: 1px; }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) > .band-text { max-width: calc(100% - 20px); }
 /* A profile's Tools strip: one tick box a managed tool, wrapping onto a second line in a narrow window */
-.pf-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
-.pf-tools-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
-:is(.pf-tools, .pf-item-tools) .tick { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; cursor: pointer; }
+.pf-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.pf-tools-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+.pf-tools-summary { font-size: 12px; color: var(--ink-soft); }
+:is(.pf-tools, .pf-item-tools) .tick { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; cursor: pointer; }
 :is(.pf-tools, .pf-item-tools) .tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-:is(.pf-tools, .pf-item-tools) .tick-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+:is(.pf-tools, .pf-item-tools) .tick-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 /* The result of a switch spans the pane, like the table under it */
 .page.profiles-page > .bands > .band { padding-right: 16px; }
 /* Narrow-window profile picker bar (shown under 880 px in place of the stacked list; Profiles-only, leaving shared .split unchanged) */
@@ -2531,9 +2537,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .profiles-split .profiles-list .toolbar-title, .profiles-split .list-scroll { display: none; }
   .profiles-split .pf-picker { display: inline-flex; }
   .profiles-split .detail-column, .profiles-split .pf-scroll { flex: none; min-height: auto; overflow: visible; }
-  /* Changes keeps more of its rows in view: its header and Applies in strip draw closer (All keeps its spacing) */
-  .profiles-split .pf-changes-view .profile-header { min-height: 0; padding-block: 6px; row-gap: 4px; }
-  .profiles-split .pf-changes-view .pf-tools { padding-block: 4px; }
+  /* Compact narrow header and tools strip keep more rows in view in both All and Changes */
+  .profiles-split .profile-header { min-height: 0; padding-block: 6px; row-gap: 4px; }
+  .profiles-split .pf-tools { padding-block: 4px; }
 }
 
 /* Profiles table: each library item with its box, and what a switch does to it */
@@ -2574,7 +2580,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-row:hover .pf-tools-toggle, .pf-row:focus-within .pf-tools-toggle { opacity: 1; }
 .pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { opacity: 1; background: var(--press); color: var(--ink); }
 .pf-tools-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 2px 0 4px 28px; font-size: 12.5px; }
+.pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0 4px 28px; font-size: 12.5px; }
+.pf-item-tools-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); max-width: 100%; overflow-wrap: anywhere; }
 /* A skill that comes on in Claude Code with the ticked row above it, its plugin being whole there (profilespage.ts withBrought). */
 .pf-row.pf-beneath .pf-name { padding-left: 40px; }
 /* What a switch turns whole in Claude Code, under Find, with the whole-plugin rule behind (?) (profilespage.ts claudeBand) */
@@ -2679,7 +2686,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-cards > .details-file-only > .file-open-box { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); border-left: 3px solid var(--accent); }
 .harness-card { container-type: inline-size; display: flex; flex-direction: column; color: var(--ink); }
 .harness-card.file-anchored { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--accent), var(--lift); }
-.harness-card-main { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+.harness-card-main { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 8px; }
 .harness-card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 8px 8px; margin-top: -4px; }
 .harness-card-missing { color: var(--ink-soft); }
 .harness-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2689,7 +2696,7 @@ button.harness-card-head:focus-visible { outline: 2px solid var(--focus); outlin
 button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-name { font-size: 14px; line-height: 20px; font-weight: 600; }
 .harness-card-status { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
+.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 4px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
 .harness-count, .harness-count-group { display: contents; }
 .harness-count-label { color: var(--ink-soft); font-size: 12px; }
 .harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
@@ -2698,6 +2705,8 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-count-note { color: color-mix(in oklab, var(--ink-soft) 78%, var(--ink-faint)); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
 .harness-count-warn { color: color-mix(in oklab, var(--warning) 84%, var(--ink-soft)); cursor: default; }
 .harness-count-note.harness-count-warn { font-weight: 500; }
+.harness-count-note-line { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 2px; min-width: 0; }
+.harness-count-note-line > .info-wrap { margin: -2px 0; }
 .harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; overflow-x: clip; }
 .harness-count-part { white-space: nowrap; }
 .harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 6px; margin-left: -6px; text-align: center; }
@@ -2706,8 +2715,10 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-count-link:hover:not(:disabled) { text-decoration: underline; }
 .harness-count-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .harness-count-link:disabled { opacity: 0.5; cursor: default; }
-.harness-card-attention { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--warning); cursor: pointer; }
+.harness-card-attention { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; min-height: 24px; padding: 2px 6px; border-radius: 6px; font-size: 12px; color: var(--warning); cursor: pointer; }
+.harness-card-attention-label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .harness-card-attention:hover:not(:disabled) { background: var(--hover); text-decoration: underline; }
+.harness-card-attention:hover:not(:disabled) .harness-card-attention-label { text-decoration: underline; }
 .harness-card-attention:disabled { opacity: 0.5; cursor: default; }
 .harness-card-attention:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .harness-card-path { display: flex; min-width: 0; font-size: 12px; color: var(--ink-soft); margin-top: auto; padding: 0 14px 10px; }

@@ -147,15 +147,16 @@ export function leftOut(home: HomeView): Record<ItemKind, number> {
 }
 
 /**
- * The Profiles page's short line and `(?)` card on what its list leaves out, with leftOut's counts (`line`, and `card` for
- * Found in the Library with Add); undefined when it leaves nothing out.
+ * The Profiles page's short Found summary and `(?)` card on what its list leaves out, with leftOut's counts (`line` as total
+ * items under Found, and `card` with the per-kind breakdown plus Library and Add guidance); undefined when it leaves nothing out.
  */
 export function leftOutWords(counts: Record<ItemKind, number>): { line: string; card: string } | undefined {
+  const total = KINDS.reduce((sum, kind) => sum + counts[kind], 0);
+  if (!total) return undefined;
   const counted = andList(KINDS.filter(kind => counts[kind]).map(kind => plural(counts[kind], kindNouns[pageOfPart[kind]].one, kindNouns[pageOfPart[kind]].many)));
-  if (!counted) return undefined;
-  const one = KINDS.reduce((sum, kind) => sum + counts[kind], 0) === 1;
-  return { line: `${counted} in your tools ${one ? 'isn’t' : 'aren’t'} in Central Knot`,
-    card: `${one ? 'It is' : 'They are'} under Found in the Library, with Add ${one ? 'if it' : 'on each that'} can be taken in.` };
+  const one = total === 1;
+  return { line: `${plural(total, 'item')} under Found`,
+    card: `${counted} in your tools ${one ? 'isn’t' : 'aren’t'} in Central Knot. ${one ? 'It is' : 'They are'} under Found in the Library, with Add ${one ? 'if it' : 'on each that'} can be taken in.` };
 }
 
 /** The tools `profile` itself keeps item `id` out of, any tool: outside its `tools`, and its `out` for it; undefined with neither. */

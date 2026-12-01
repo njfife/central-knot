@@ -266,7 +266,7 @@ test('Synchronize everything shows its compact subtitle in writable mode, preser
     skills: { ...emptyKind(), items: [takeFact('new-one'), deletedFact('old-one'), waitingFact('review')] },
   });
   draw();
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Automatically add new items found in your tools');
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Add newly found items. Automatic sync keeps synced items current.');
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'],
     'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice');
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-info-card')),
@@ -277,14 +277,14 @@ test('Synchronize everything shows its compact subtitle in writable mode, preser
   // Writable with rule on and Automatic sync on (no notice): subtitle stays and aria-describedby omits notice.
   state.home = makeHome({ sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] } });
   draw();
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Automatically add new items found in your tools');
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Add newly found items. Automatic sync keeps synced items current.');
   assert.equal(findById(rendered, 'setting-sync-everything-notice'), undefined);
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-hint setting-sync-everything-info-card');
 
   // Writable with rule on and Automatic sync off: keeps subtitle and separate attention notice together.
   state.home = makeHome({ syncOn: false, sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] } });
   draw();
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Automatically add new items found in your tools');
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Add newly found items. Automatic sync keeps synced items current.');
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), 'Paused: Automatic sync is off.');
   assert.equal(findById(rendered, 'setting-sync-everything-notice')?.classList.contains('setting-attention'), true);
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice');
@@ -293,7 +293,7 @@ test('Synchronize everything shows its compact subtitle in writable mode, preser
   state.busy = 'Working…';
   try {
     draw();
-    assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Automatically add new items found in your tools');
+    assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Add newly found items. Automatic sync keeps synced items current.');
   } finally {
     state.busy = undefined;
   }
