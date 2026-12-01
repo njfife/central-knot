@@ -1047,3 +1047,210 @@ test('Launched with Everyday in use and no switch since, a hand change names it 
   rendered = profilesPage() as unknown as FakeNode;
   assert.equal(textOf(findById(rendered, 'profile-changed-title-info-card')), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
 });
+
+test('W12: inferred wholly-held Everyday · changed shows truthful card without switch promise, Turn on + See changes opening All cleared of Find and old Changes pin, and skips blocked first hold to pick a later recoverable one', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  const { loadPlugins } = await import('../src/pluginstate.ts');
+  const apiObj = window.centralKnot as unknown as Record<string, unknown>;
+  const prevPlugins = apiObj.plugins;
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
+  setRenderer(() => { drawStatus(); });
+  try {
+    const held = homeWith([['codex-cli', { off: true, keptOff: true }]]);
+    held.readId = 19;
+    held.profiles.profiles[0]!.name = 'Everyday';
+    held.profiles.inferred = 'work';
+    app.home = held;
+    app.page = 'overview';
+    resetMarket();
+    apiObj.plugins = async () => viewWith(['codex-cli']);
+    await loadPlugins(false);
+
+    // Status bar shows Everyday · changed without switch promise in hover card, and menu shows Turn on (with clear item-dependency subtitle) + See changes…
+    drawStatus();
+    const bar = findById(statusNode, 'status-profile')!;
+    assert.equal(textOf(bar), 'Everyday · changed');
+    assert.ok(bar.attrs.title?.includes('Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it.'), bar.attrs.title);
+    assert.equal(bar.attrs.title?.includes('switching to it'), false, 'must not promise Switch back when wholly held');
+    bar.click();
+    const singleTurnBtn = findById(statusNode, `status-profile-turn-on-${triage}-codex-cli`);
+    assert.equal(textOf(findNode(singleTurnBtn, el => el.classList.contains('pf-menu-name'))), 'Turn on alpha in Codex');
+    assert.equal(textOf(findNode(singleTurnBtn, el => el.classList.contains('pf-menu-preview'))), '1 item in Everyday depends on this plugin', 'singular recovery subtitle for 1 held item');
+    assert.ok(findById(statusNode, 'status-profile-see-changes'), 'See changes… is offered for inferred wholly-held profile');
+
+    // Seed a Find query that hides the held row AND an old Changes pin, then click See changes…: opens Everyday in All with Find and Changes cleared and the held row visible!
+    profileState.open = 'work';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    const findInputEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
+    findInputEl.value = 'zzz-no-match';
+    findInputEl.oninput?.({ target: findInputEl });
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(findNode(rendered, el => el.dataset?.item === triage), undefined, 'Find query hides the held row before See changes…');
+    profileState.changes = { home: held.home, profileId: 'work', on: ['skill:stale'], off: [], retooled: [] };
+    findById(statusNode, 'status-profile-see-changes')!.click();
+    assert.equal(app.page, 'profiles');
+    assert.equal(profileState.open, 'work');
+    assert.equal(profileState.changes, undefined, 'See changes… on wholly-held profile clears old Changes pin and opens All');
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal((findById(rendered, 'profile-find') as unknown as { value?: string })?.value, '', 'See changes… clears Find query');
+    assert.ok(findNode(rendered, el => el.dataset?.item === triage), 'held row is visible after See changes… clears Find');
+    assert.ok(findById(rendered, 'profile-turn-on'), 'header recovery button visible on Profiles All');
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-table'))?.classList.contains('pf-changes'), false, 'opened in All, not empty Changes');
+    assert.equal(textOf(findById(rendered, 'profile-changed-title-info-card')),
+      'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it.');
+
+    // Multi-item plural subtitle check: alpha holding 2 items in Everyday says "2 items in Everyday depend on this plugin".
+    const multiHeld = homeWith([['codex-cli', { off: true, keptOff: true }]]);
+    const triage2 = 'plugin:skill:alpha@team/review';
+    multiHeld.readId = 20;
+    multiHeld.pluginItems![0]!.items.push({ kind: 'skill', name: 'review', description: '' });
+    multiHeld.profiles.profiles = [{ id: 'work', name: 'Everyday', items: [triage, triage2], switchesPluginItems: true }];
+    multiHeld.profiles.inferred = 'work';
+    app.home = multiHeld;
+    apiObj.plugins = async () => viewWith(['codex-cli']);
+    await loadPlugins(false);
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    const multiTurnBtn = findById(statusNode, `status-profile-turn-on-${triage}-codex-cli`);
+    assert.equal(textOf(findNode(multiTurnBtn, el => el.classList.contains('pf-menu-preview'))), '2 items in Everyday depend on this plugin', 'plural recovery subtitle for 2 held items');
+    findById(statusNode, 'status-profile')!.click();
+
+    // First hold blocked (missing Claude CLI), second hold recoverable: BOTH header and status menu pick the second hold!
+    const betaTriage = 'plugin:skill:beta@team/deploy';
+    const twoHeld = homeWith([['claude-cli', { off: true, keptOff: true }]]);
+    twoHeld.readId = 21;
+    twoHeld.sync.managed = ['claude-cli', 'codex-cli'];
+    twoHeld.skills.tools = ['claude-cli', 'codex-cli'];
+    twoHeld.pluginItems!.push({ tool: 'codex-cli', plugin: 'beta', marketName: 'team', source: '/market', listed: true, off: true, keptOff: true, items: [{ kind: 'skill', name: 'deploy', description: '' }] });
+    twoHeld.profiles.profiles = [{ id: 'work', name: 'Everyday', items: [triage, betaTriage], switchesPluginItems: true }];
+    twoHeld.profiles.inferred = 'work';
+    app.home = twoHeld;
+    apiObj.plugins = async () => ({
+      home: '/home', canWrite: true, tools: ['claude-cli', 'codex-cli'], clis: { 'claude-cli': false, 'codex-cli': true },
+      marketplaces: [{
+        source: '/market', name: 'team', kind: 'folder', plugins: [{ name: 'alpha' }, { name: 'beta' }],
+        states: { alpha: { 'claude-cli': { state: 'installed', off: true } }, beta: { 'codex-cli': { state: 'installed', off: true } } },
+        switches: {
+          alpha: { entry: { id: 'e1', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: ['claude-cli'] }, tools: { 'claude-cli': { wanted: false, has: 'whole', takes: true } } },
+          beta: { entry: { id: 'e2', source: '/market', marketName: 'team', plugin: 'beta', on: true, except: ['codex-cli'] }, tools: { 'codex-cli': { wanted: false, has: 'whole', takes: true } } },
+        },
+      }],
+    } as unknown as PluginsView);
+    await loadPlugins(false);
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'profile-turn-on')), 'Turn on beta in Codex', 'header skips blocked first hold to pick recoverable second hold');
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    assert.ok(findById(statusNode, `status-profile-turn-on-${betaTriage}-codex-cli`), 'status menu resolves the same recoverable second hold');
+    findById(statusNode, 'status-profile')!.click();
+
+    // Unlisted first hold (alpha) + listed second hold (beta) with NO direct Turn on (missing CLI, and then marketplace read failure):
+    // BOTH header and status menu fall back to Open beta (the preferred listed candidate), never Open alpha!
+    const unlistedFirst = homeWith([['claude-cli', { off: true, keptOff: true, listed: false, source: undefined }]]);
+    unlistedFirst.readId = 22;
+    unlistedFirst.sync.managed = ['claude-cli', 'codex-cli'];
+    unlistedFirst.skills.tools = ['claude-cli', 'codex-cli'];
+    unlistedFirst.pluginItems!.push({ tool: 'codex-cli', plugin: 'beta', marketName: 'team', source: '/market', listed: true, off: true, keptOff: true, items: [{ kind: 'skill', name: 'deploy', description: '' }] });
+    unlistedFirst.profiles.profiles = [{ id: 'work', name: 'Everyday', items: [triage, betaTriage], switchesPluginItems: true }];
+    unlistedFirst.profiles.inferred = 'work';
+    app.home = unlistedFirst;
+    apiObj.plugins = async () => ({
+      home: '/home', canWrite: true, tools: ['claude-cli', 'codex-cli'], clis: { 'claude-cli': false, 'codex-cli': false },
+      marketplaces: [{
+        source: '/market', name: 'team', kind: 'folder', plugins: [{ name: 'beta' }],
+        states: { beta: { 'codex-cli': { state: 'installed', off: true } } },
+        switches: { beta: { entry: { id: 'e2', source: '/market', marketName: 'team', plugin: 'beta', on: true, except: ['codex-cli'] }, tools: { 'codex-cli': { wanted: false, has: 'whole', takes: true } } } },
+      }],
+    } as unknown as PluginsView);
+    await loadPlugins(false);
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'profile-open-plugin')), 'Open beta', 'header prefers listed beta over unlisted alpha when neither allows Turn on (CLI unavailable)');
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    assert.equal(textOf(findNode(findById(statusNode, `status-profile-open-plugin-${betaTriage}-codex-cli`), el => el.classList.contains('pf-menu-name'))), 'Open beta', 'status menu prefers listed beta over unlisted alpha when CLI unavailable');
+    assert.equal(findById(statusNode, `status-profile-open-plugin-${triage}-claude-cli`), undefined);
+    findById(statusNode, 'status-profile')!.click();
+
+    // Marketplace read failure: still prefers listed beta over unlisted alpha on BOTH header and status menu!
+    resetMarket();
+    apiObj.plugins = async () => { throw new Error('marketplace offline'); };
+    await loadPlugins(false);
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'profile-open-plugin')), 'Open beta', 'header prefers listed beta over unlisted alpha after marketplace read failure');
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    assert.equal(textOf(findNode(findById(statusNode, `status-profile-open-plugin-${betaTriage}-codex-cli`), el => el.classList.contains('pf-menu-name'))), 'Open beta', 'status menu prefers listed beta over unlisted alpha after marketplace read failure');
+    assert.equal(findById(statusNode, `status-profile-open-plugin-${triage}-claude-cli`), undefined);
+    findById(statusNode, 'status-profile')!.click();
+
+    // Negative: no current eligible box (only held copy's box is blocked by missing CLI) -> falls back honestly to Open plugin with Can’t switch preview, never Turn on.
+    app.home = held;
+    apiObj.plugins = async () => viewWith(['codex-cli'], { clis: { 'codex-cli': false } });
+    await loadPlugins(false);
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'profile-open-plugin')), 'Open alpha', 'header falls back to Open alpha when box is blocked');
+    assert.equal(findById(rendered, 'profile-turn-on'), undefined);
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    const blockedOpenBtn = findById(statusNode, `status-profile-open-plugin-${triage}-codex-cli`);
+    assert.ok(blockedOpenBtn, 'status menu falls back to Open alpha when box is blocked');
+    assert.match(textOf(findNode(blockedOpenBtn, el => el.classList.contains('pf-menu-preview'))), /^Can’t switch · /);
+    assert.equal(findById(statusNode, `status-profile-turn-on-${triage}-codex-cli`), undefined);
+    findById(statusNode, 'status-profile')!.click();
+  } finally {
+    apiObj.plugins = prevPlugins;
+    profileState.open = undefined;
+    profileState.changes = undefined;
+    setRenderer(() => {});
+    resetMarket();
+  }
+});
+
+test('W12: Profiles All collapses empty state track (.pf-no-state) on In use without Off · on in … tags, keeps 2 tracks with Off · on in Claude Code, and updates dynamically as Find filters stateful rows', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    // 1. In use profile with no stateful cells -> .pf-table.pf-no-state.
+    app.home = toolsHome();
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-table'))?.classList.contains('pf-no-state'), true, 'In use without state cells marks .pf-no-state');
+
+    // 2. Switching preview profile (draft is On by hand, so draft says Turns off) -> keeps 2 tracks until Find hides draft, then collapses and reopens when cleared!
+    const switching = toolsHome();
+    switching.skills.library.draft = { ...switching.skills.library.draft!, on: true };
+    app.home = switching;
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-table'))?.classList.contains('pf-no-state'), false, 'All with changing row keeps 2 tracks');
+    const findEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'notes';
+    findEl.oninput?.({ target: findEl });
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-table'))?.classList.contains('pf-no-state'), true, 'filtering away the only stateful row collapses the visible All table');
+    findById(rendered, 'profile-find-clear')!.click();
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-table'))?.classList.contains('pf-no-state'), false, 'clearing Find restores the stateful row and reopens the state track');
+
+    // 3. In use profile with a plugin row showing Off · on in Claude Code -> keeps 2 tracks!
+    const issuesId = 'plugin:skill:alpha@team/issues';
+    const quiet = toolsHome({ id: 'quiet', name: 'Quiet', items: ['skill:notes', 'skill:pager', issuesId] }, {
+      pluginItems: [
+        { tool: 'claude-cli', plugin: 'alpha', marketName: 'team', source: '/market', listed: true, items: [{ kind: 'skill', name: 'issues', description: '' }, { kind: 'skill', name: 'triage', description: '' }] },
+        { tool: 'codex-cli', plugin: 'alpha', marketName: 'team', source: '/market', listed: true, skillsOff: ['triage'], items: [{ kind: 'skill', name: 'issues', description: '' }, { kind: 'skill', name: 'triage', description: '' }] },
+      ],
+    });
+    app.home = quiet;
+    profileState.open = 'quiet';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    const triageState = findNode(findNode(rendered, el => el.dataset?.item === triage), el => el.classList.contains('pf-state'));
+    assert.equal(textOf(triageState), 'Off · on in Claude Code');
+    assert.equal(findNode(rendered, el => el.classList.contains('pf-table'))?.classList.contains('pf-no-state'), false, 'in-use Off · on in Claude Code keeps 2 tracks');
+  } finally {
+    profileState.open = undefined;
+    profileState.changes = undefined;
+    setRenderer(() => {});
+  }
+});

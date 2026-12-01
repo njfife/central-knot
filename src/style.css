@@ -735,9 +735,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .excerpt-mark { color: var(--ink-faint); }
 :is(.row-tag, .ov-name-main:has(.row-tag, .row-now)) ~ .ov-name-about::before { content: "·"; margin-right: 8px; }
 /*
- * A row's name cell gives way in order. The description shortens (and, table-wide, steps aside; see above); the
- * tag after the name wraps onto a line below its 40px, out of sight, whole. The name and its state pills (.ov-name-main) are
- * the first line, so only when they alone are too wide does the name shorten; the pills never do.
+ * A row's name cell gives way in order. The description shortens (and steps aside when cramped; see above). On collapsed
+ * switch rows (and fixed-height file-anchored rows), .ov-name-fit stays on one 40px line so .ov-name-main keeps priority and
+ * direct .row-tag chips shorten with ellipsis; unanchored open rows wrap so full tags stay visible.
  */
 .ov-name-fit { flex-wrap: wrap; align-content: flex-start; height: 40px; padding-left: 36px; position: relative; }
 .ov-name-fit .row-open { position: absolute; left: 10px; margin: 0; top: 11px; }
@@ -748,6 +748,13 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-name-fit.name-cut > .ov-name-main { max-width: max(50%, 280px); }
 .ov-name-fit.name-cut:not(:has(.row-tag, .row-now)) > .ov-name-main { max-width: max(50%, 380px); }
 .ov-name-fit > .row-tag, .ov-name-fit > .ov-name-about { line-height: 40px; }
+/* Collapsed switch rows (including fixed-height file-anchored rows) keep .ov-name-fit on one 40px line: the name group stays intact,
+   direct status/source tags shrink with ellipsis (full text stays in title), and never wrap below the 40px clip edge. */
+:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit { flex-wrap: nowrap; }
+:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 0 auto; max-width: 100%; }
+:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > svg { flex: none; }
+:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > .row-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An opened row lets its name cell wrap so a plugin origin tag is never clipped out of view at 860. */
 .ov-row.open:not(.ov-file-anchored) { height: auto; min-height: 40px; }
 .ov-row.open:not(.ov-file-anchored) .ov-name-fit { height: auto; min-height: 40px; padding-block: 6px; row-gap: 2px; }
@@ -2530,6 +2537,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-scroll { display: flex; flex-direction: column; container-type: inline-size; }
 .pf-table { display: flex; flex-direction: column; }
 .pf-row { display: grid; grid-template-columns: minmax(0, 1fr) clamp(208px, 26cqi, 280px); align-items: center; min-height: 37px; box-shadow: inset 0 -1px 0 var(--control-line); }
+/* When every visible All row has an empty state cell, collapse the second track so descriptions span the full width. */
+.pf-table.pf-no-state .pf-row { grid-template-columns: minmax(0, 1fr); }
+.pf-table.pf-no-state .pf-row > .pf-state { display: none; }
 .pf-row:not(.pf-head):hover { background: var(--hover); }
 .pf-row:not(.pf-head):focus-within { background: var(--hover); }
 /* The Profiles row an item's file is open under (profilespage.ts), tinted with its panel as one block. */
@@ -2976,7 +2986,8 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .ov-usage:not(.ov-dated):has(> .ov-used:not(:empty)) .ov-name-about { padding-right: 16px; }
 .ov-dated .ov-used, .ov-used-pending { width: 16em; }
 .ov-used-faint { color: var(--ink-faint); }
-.ov-used-skip { color: var(--ink); font-weight: 500; }
+.ov-used-skip { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; max-width: none; color: var(--ink); font-weight: 500; }
+.ov-used-open { flex: none; font-size: 12px; font-weight: 500; }
 /* The chip's band (matrix.ts unusedBand): one line beside its button; limits unfold full width under it. */
 .usage-band { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .usage-band > .band-text { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; overflow-x: clip; color: var(--ink); }

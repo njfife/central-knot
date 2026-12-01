@@ -527,12 +527,19 @@ export function pluginLiveState(item: PluginLive): string {
 export const itemRowState = (item: Pick<LiveItem, 'on' | 'copilotOff'>): 'on' | 'off' | 'off in Copilot CLI' =>
   (!item.on ? 'off' : item.copilotOff ? 'off in Copilot CLI' : 'on');
 
+/** Whether a held copy is an installed whole Off copy with a listed marketplace source (eligible for direct recovery UI). */
+const recoverableCopy = (copy: PluginCopy) =>
+  copy.way === 'plugin-off' && 'install' in copy.target && !!copy.target.install.off && copy.target.install.listed && !!copy.target.install.source;
+
+/** One held off-plugin candidate for profile recovery (`heldWords` / `statusMenuRows`), with how many items in the profile it holds. */
+export interface HeldOff { item: PluginLive; copy: PluginCopy; count: number }
+
 /**
  * Why a switch to a profile can't turn what it holds (pluginPlan `held`), in the words the page's header (`short`) and card /
  * menus (`text`) share, without a full stop: each plugin off in a tool, with how many of its items that stops, then how many
- * items are held otherwise; '' when nothing is held. `off`: the first plugin off in a tool, for the way to its page.
+ * items are held otherwise; '' when nothing is held. `off`: the first recoverable (else first) plugin off in a tool; `offs`: all deduplicated plugin-off candidates in plan order.
  */
-export function heldWords(plan: PluginTurn[], items: PluginLive[]): { text: string; short: string; off?: { item: PluginLive; copy: PluginCopy } } {
+export function heldWords(plan: PluginTurn[], items: PluginLive[]): { text: string; short: string; off?: HeldOff; offs: HeldOff[] } {
   const off = new Map<string, { item: PluginLive; copy: PluginCopy; ids: Set<string> }>(), other = new Set<string>();
   for (const { id, held } of plan) for (const { tool } of held) {
     const item = items.find(each => each.id === id)!, copy = item.copies.find(each => each.tool === tool)!, key = `${item.plugin}@${item.marketName}\u0000${tool}`;
@@ -542,7 +549,8 @@ export function heldWords(plan: PluginTurn[], items: PluginLive[]): { text: stri
   const parts = [...offList.map(({ item, copy, ids }) => `${item.plugin} is off in ${toolNames[copy.tool]}, so ${ids.size} of its items can’t be switched from here`),
     ...(other.size ? [`${plural(other.size, 'item')} can’t be switched in a tool, as ${other.size === 1 ? 'its row says' : 'their rows say'}`] : [])];
   const shortParts = [...offList.map(({ item, copy }) => `${item.plugin} is off in ${toolNames[copy.tool]}`), ...(other.size ? [`${plural(other.size, 'item')} can’t be switched`] : [])];
-  return { text: parts.join('; '), short: shortParts.length > 1 ? `${shortParts[0]} and ${shortParts.length - 1} more` : shortParts[0] ?? '', off: offList[0] };
+  const offs: HeldOff[] = offList.map(({ item, copy, ids }) => ({ item, copy, count: ids.size }));
+  return { text: parts.join('; '), short: shortParts.length > 1 ? `${shortParts[0]} and ${shortParts.length - 1} more` : shortParts[0] ?? '', off: offs.find(({ copy }) => recoverableCopy(copy)) ?? offs[0], offs };
 }
 
 /** Plugin items' copies counted as items, one per item, toward `on`: a copy turned in two tools is one item; one that came on only with its whole plugin (`along`) is none. */
@@ -666,18 +674,20 @@ export interface ProfileNow { inUse: Profile[]; changed?: Profile; canSwitchBack
 export function profileNow(view: Pick<ProfilesView, 'profiles' | 'last' | 'inferred'>, live: LiveItem[], plugins: PluginLive[]): ProfileNow {
   const now = inUse(view.profiles, live, plugins), find = (id?: string) => (now.length ? undefined : view.profiles.find(profile => profile.id === id));
   const last = find(view.last), before = last ? undefined : find(view.inferred);
-  const changed = last ?? (before && switchOffer(before, live, plugins, true).offered ? before : undefined);
+  const canRecover = (profile: Profile) => switchable(profile, live, plugins)
+    && heldWords(pluginPlan(profile, plugins), plugins).offs.some(({ copy }) => recoverableCopy(copy));
+  const changed = last ?? (before && (switchOffer(before, live, plugins, true).offered || canRecover(before)) ? before : undefined);
   const name = now.length ? andList(now.map(profile => profile.name)) : changed ? changedName(changed.name) : NO_PROFILE;
-  return { inUse: now, ...(changed ? { changed, canSwitchBack: switchable(changed, live, plugins), ...(changed === before ? { inferred: true as const } : {}) } : {}), name };
+  return { inUse: now, ...(changed ? { changed, canSwitchBack: switchOffer(changed, live, plugins, true).offered, ...(changed === before ? { inferred: true as const } : {}) } : {}), name };
 }
 /** One profile's name where profiles are listed (both menus, the picker): `Everyday · changed` for profileNow's `changed`. */
 export const nameNow = (now: ProfileNow, profile: Profile) => (profile.id === now.changed?.id ? changedName(profile.name) : profile.name);
 /** What leads profileNow's name where a sentence says it (the status bar's hover, Harnesses' line): "Profile in use", or for `Everyday · changed` "Profile". */
 export const nowLead = (now: ProfileNow) => (now.changed ? 'Profile' : 'Profile in use');
-/** Status bar profile menu rows in order (profilespage.ts): each profile, with a heading, Switch back (switchOffer), way-past (when wholly held by an off plugin: heldWords) and See changes… (listedChangeCount) when `now.changed` has actions. */
+/** Status bar profile menu rows in order (profilespage.ts): each profile, with a heading, Switch back (switchOffer), way-past (when wholly held by an off plugin: heldWords) and See changes… (listedChangeCount, or inferred wholly-held recovery) when `now.changed` has actions. */
 export type MenuRow =
   | { kind: 'profile' | 'changed-heading' | 'switch-back' | 'see-changes'; profile: Profile }
-  | { kind: 'way-past'; profile: Profile; off: { item: PluginLive; copy: PluginCopy }; text: string };
+  | { kind: 'way-past'; profile: Profile; off: HeldOff; offs: HeldOff[]; text: string };
 export function statusMenuRows(profiles: readonly Profile[], now: ProfileNow, live: LiveItem[], plugins: PluginLive[], canEdit: boolean): MenuRow[] {
   return profiles.flatMap((profile): MenuRow[] => {
     if (profile.id !== now.changed?.id || !switchable(profile, live, plugins)) return [{ kind: 'profile', profile }];
@@ -685,8 +695,8 @@ export function statusMenuRows(profiles: readonly Profile[], now: ProfileNow, li
     const held = !offer.offered ? heldWords(pluginPlan(profile, plugins), plugins) : undefined;
     const actions: MenuRow[] = [
       ...(offer.enabled ? [{ kind: 'switch-back' as const, profile }] : []),
-      ...(held?.off ? [{ kind: 'way-past' as const, profile, off: held.off, text: held.text }] : []),
-      ...(listedChangeCount(listedChanges(profile, live, plugins)) > 0 ? [{ kind: 'see-changes' as const, profile }] : []),
+      ...(held?.off ? [{ kind: 'way-past' as const, profile, off: held.off, offs: held.offs, text: held.text }] : []),
+      ...(listedChangeCount(listedChanges(profile, live, plugins)) > 0 || (held?.off && !!now.inferred) ? [{ kind: 'see-changes' as const, profile }] : []),
     ];
     return actions.length ? [{ kind: 'changed-heading', profile }, ...actions] : [{ kind: 'profile', profile }];
   });

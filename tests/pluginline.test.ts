@@ -5,7 +5,7 @@
 // OpenCode or Antigravity, On, kept out, Off ("No copy while it is off."), held, or there another way (libraryrow.ts hasLine).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineControl, type LineFacts } from '../src/pluginline.ts';
+import { lineControl, placeWhole, type LineFacts } from '../src/pluginline.ts';
 import { DIRECTORY, FROM_DIRECTORY } from '../src/pluginstatus.ts';
 import type { Components, HarnessId, InstalledPlugin, PartKind } from '../src/types.ts';
 
@@ -85,9 +85,13 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     lacks('copilot-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' } }),
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: '', title: 'Puts only handoff into Copilot CLI, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
       alt: { act: 'install', label: 'Install varo-risk', title: 'Comes whole, with 1 agent and 1 command. Installs varo-risk in Copilot CLI. Its skills and MCP servers can then be switched off one by one.' } }],
-  ['Claude Code, the item known, with OpenCode reading its skills folder: Put only <item> here says OpenCode reads it too; Install’s hover counts what comes whole',
+  ['Claude Code, the item known, with OpenCode reading its skills folder: Put only <item> here says prospectively If placed here, OpenCode reads it too; Install’s hover counts what comes whole',
     lacks('claude-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, readers: ['opencode-cli'] }),
-    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'OpenCode reads it too', title: 'Puts only handoff into Claude Code, following varo-risk. OpenCode reads it too.', only: { kind: 'skill', key: 'handoff' },
+    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'If placed here, OpenCode reads it too', title: 'Puts only handoff into Claude Code, following varo-risk. If placed here, OpenCode reads it too.', only: { kind: 'skill', key: 'handoff' },
+      alt: { act: 'install', label: 'Install varo-risk', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
+  ['Claude Code, the item known, with two tools reading its skills folder: plural prospective reader sentence',
+    lacks('claude-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, readers: ['opencode-cli', 'pi-cli'] }),
+    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'If placed here, OpenCode and Pi read it too', title: 'Puts only handoff into Claude Code, following varo-risk. If placed here, OpenCode and Pi read it too.', only: { kind: 'skill', key: 'handoff' },
       alt: { act: 'install', label: 'Install varo-risk', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
   ['Codex, an agent, the item known: Put only <item> here, where the plugin itself can’t give Codex an agent; no Install beside it',
     lacks('codex-cli', 'agent', { ticked: false }, { item: { name: 'lead', key: 'lead' } }),
@@ -171,4 +175,26 @@ for (const [name, facts, expected] of cases) test(`a tool’s line: ${name}`, ()
 
 test('no line offers the way to another page to act: no sentence says to go to the plugin’s page', () => {
   for (const [name, facts] of cases) { const said = lineControl(facts); assert.ok(!('sentence' in said) || !/plugin’s page|Plugin marketplaces|Uninstall it on/.test(said.sentence), name); }
+});
+
+test('placeWhole evaluates whole-plugin placement for no-native-plugin tools independently of putOnly', () => {
+  const piWhole = placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, yours: [{ kind: 'skill', name: 'handoff' }] }));
+  assert.deepEqual(piWhole?.alt, {
+    label: 'Put all of varo-risk here',
+    title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Your own handoff stays as it is. Hooks and commands can’t.',
+  }, 'still offers whole placement even when the row item itself clashes with his own name');
+  assert.equal(placeWhole(lacks('claude-cli', 'skill', { ticked: false })), undefined, 'native plugin tool returns undefined');
+  assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: true })), undefined, 'ticked box returns undefined');
+  assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false, off: 'Preview only.' })), undefined, 'blocked box returns undefined');
+  assert.equal(placeWhole(lacks('pi-cli', 'skill', 'unlisted')), undefined, 'unlisted returns undefined');
+  assert.equal(placeWhole(lacks('pi-cli', 'skill', 'ambiguous')), undefined, 'ambiguous returns undefined');
+  assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { yours: [
+    { kind: 'skill', name: 'handoff' }, { kind: 'skill', name: 'review' }, { kind: 'skill', name: 'notes' }, { kind: 'agent', name: 'lead' }, { kind: 'mcp', name: 'jira' }] })), undefined, 'all supported parts clashed returns undefined');
+
+  // Skill conflict matching uses parts.skillNames when present so stale names from an older installed version don't hide a valid Put all.
+  const v2Parts: Components = { skills: 2, skillNames: ['triage', 'new'], commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const staleClash = placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'triage' }, { kind: 'skill', name: 'old' }] }));
+  assert.equal(staleClash?.alt.label, 'Put all of varo-risk here', 'stale skill name from v1 does not block offered v2 skill `new`');
+  assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'triage' }, { kind: 'skill', name: 'new' }] })), undefined, 'clashing both offered v2 skills suppresses Put all');
+  assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'Triage' }, { kind: 'skill', name: 'NEW' }] })), undefined, 'case-insensitive samePart match on offered v2 skills suppresses Put all');
 });

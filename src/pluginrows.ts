@@ -225,14 +225,15 @@ export const pluginKindNotLoaded = (page: Page, row: PluginRowRef, tool: string)
 
 /**
  * The names of a plugin's items a tool has of his own (any copy there but Central Knot's current copy of an item from the plugin),
- * which an install or a placement leaves his (library.ts TAKE). Its names: its items as any tool has it installed, and its items in
- * the library. A line's sentence names them before its act (pluginline.ts yoursStay).
+ * which an install or a placement leaves his (library.ts TAKE). Its names: its items as any tool has it installed, any skill names
+ * offered by its current marketplace catalog (`offeredSkills`), and its items in the library. A line's sentence names them before its act (pluginline.ts yoursStay).
  */
-export function yoursIn(home: HomeView, plugin: string, marketName: string, tool: HarnessId): PartRef[] {
+export function yoursIn(home: HomeView, plugin: string, marketName: string, tool: HarnessId, offeredSkills?: readonly string[]): PartRef[] {
   const link = pluginLink(plugin, marketName);
   const installed = (home.pluginItems ?? []).filter(install => install.plugin === plugin && install.marketName === marketName).flatMap(install => install.items);
   return (['skills', 'mcp', 'agents'] as const).flatMap(page => (home[page].tools.includes(tool) ? home[page].items : []).flatMap(fact => {
     const copy = fact.copies[tool], linked = fact.fromSource?.link === link, part = { kind: partOfPage[page], name: fact.name };
-    return copy && (linked ? copy.hash !== home[page].library[fact.key]?.hash : installed.some(item => samePart(item, part))) ? [part] : [];
+    const offered = page === 'skills' && !!offeredSkills?.some(name => samePart({ kind: 'skill', name }, part));
+    return copy && (linked ? copy.hash !== home[page].library[fact.key]?.hash : offered || installed.some(item => samePart(item, part))) ? [part] : [];
   }));
 }
