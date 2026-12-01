@@ -50,44 +50,45 @@ export function setupLead(home: HomeView): HTMLElement | null {
 const yesInfo = (takes: number, choosing: boolean) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it. ${oneUndoCovers('Undo', choosing)}`;
 
 /**
- * The question, one line: what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row new to Central
- * Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one Central Knot holds
- * already; to the tools that can take them. Under it, where Yes adds fewer than are found, what the others are (`breakdown`,
- * including the differing count and its inline Choose copies while the walkthrough is closed), then the found kinds whose record
- * stops them. Beside its buttons, that Yes can be undone. No's words are its hover; what is on is said to stay on only where
- * something is. Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: an open
- * walkthrough (copiesLine, under it in overview.ts needsYou) and Automatic sync off (needsYou's, with Sync once).
+ * The first-launch question: a plain heading with its (?), one short explanation (`#setup-explanation`), a compact breakdown
+ * when anything was found — counting what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row
+ * new to Central Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one
+ * Central Knot holds already — leading with `T of F ready to add` or `F item(s) found`, followed by nonzero exceptions including
+ * the differing count and its inline Choose copies while the walkthrough is closed; then any stopped-kind reason (`.setup-text`),
+ * and the two actions with `You can undo this.`. No's words are its hover; what is on is said to stay on only where something is.
+ * Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: an open walkthrough
+ * (copiesLine, under it in overview.ts needsYou) and Automatic sync off (needsYou's, with Sync once).
  */
 function question(home: HomeView) {
-  const { takes, choosing } = whatYesDoes(home), ready = setupKinds(home), { managed, present } = home.sync;
+  const { takes, choosing } = whatYesDoes(home), ready = setupKinds(home);
   const foundIn = (kinds: PageKind[]) => kinds.reduce((count, kind) => count + kindSource(home, kind).facts.filter(fact => fact.takeInAnswers).length, 0);
   const held = heldKinds(home), fromPlugins = held.reduce((count, kind) => count + pluginItemCount(home, kind), 0);
   const found = foundIn(held) + fromPlugins;
   const stopped = KINDS.filter(kind => !ready.includes(kind) && home[kind].items.some(item => item.takeInAnswers)).map(kind => kindNouns[kind].many);
-  const tools = (them: string) => `${managed.length < present.length ? `the ${plural(managed.length, 'tool')} Central Knot manages` : 'every tool'} that can take ${them}`;
-  const some = takes < found ? `${takes} of the ${plural(found, 'item')}` : `the ${plural(takes, 'item')}`;
-  const ask = takes ? `Add ${some} found in your tools to ${tools(takes === 1 ? 'it' : 'them')}, and new ones as they turn up?`
-    : `${found ? 'None of the items found is ready to add' : 'Nothing new in your tools now'}. Add new items to ${tools('them')} as they turn up?`;
+  const ask = takes ? 'Add the items you already have to your other tools?' : 'Add new items to your tools as they turn up?';
+  const explanation = takes ? 'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.'
+    : found ? 'None of the items found is ready to add now. You can add items yourself.'
+    : 'Nothing new in your tools now. You can add items yourself.';
   const waits = stopped.length ? `Found ${andList(stopped)} wait until their record can be used.` : '';
-  // What of the found items Yes doesn't add now, so the count in the question adds up: a plugin's parts, those whose copies
-  // differ, those of a kind whose record stops it, and what is left: a ready kind's found items the rule leaves found (library.ts
-  // takeInAnswer's `leave`, such as deleted earlier or switched off). Each found item is one of these or one Yes adds, so where
-  // Yes adds them all there is no line.
+  // Each found item is ready to add or in one of these buckets: a plugin's parts, those whose copies differ, those of a stopped
+  // kind, and what is left (library.ts takeInAnswer's `leave`, such as deleted earlier or switched off).
   const onHold = foundIn(held.filter(kind => !ready.includes(kind))), left = found - takes - choosing - fromPlugins - onHold;
   // While the question is shown, its breakdown owns the differing count and Choose copies (suppressed while #walkthrough is open).
   const walkOpen = !!(walking() && walk.home === home.home && walkingAt());
-  const differing: Child[] = [`${choosing} differing (kept as is until you choose)`,
+  const differing: Child[] = [`${choosing} ${choosing === 1 ? 'needs' : 'need'} a copy choice`,
     ...(walkOpen ? [] : [' ', button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })])];
-  const parts: Child[][] = [
+  const parts: Child[][] = found ? [
+    [takes ? `${takes} of ${found} ready to add` : `${plural(found, 'item')} found`],
     ...(fromPlugins ? [[`${fromPlugins} from plugins`]] : []),
     ...(choosing ? [differing] : []),
     ...(onHold ? [[`${onHold} on hold`]] : []),
     ...(left ? [[`${left} left as is`]] : []),
-  ];
+  ] : [];
   const breakdown = parts.flatMap((part, at) => (at ? [' · ', ...part] : part));
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
     h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0))),
+    h('p.setup-explanation', { id: 'setup-explanation' }, explanation),
     breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,
     h('div.setup-actions', {},

@@ -3645,7 +3645,7 @@ test('First setup’s Yes is Settings’ switch, answering: on the Overview, wha
   assert.deepEqual(restore.mock.calls.map(call => call.arguments[0]), [switchedOn.id]);
 });
 
-test('First setup’s question counts as found only what is found in his tools: 2 ready to add, beside 2 in Central Knot, Off and in no tool, is "the 2 items"', async t => {
+test('First setup’s question counts as found only what is found in his tools: 2 ready to add, beside 2 in Central Knot, Off and in no tool, is "2 of 2 ready to add"', async t => {
   const { viewWith } = profileActWorld(t, { beforeOn: { notes: false, standup: false }, profiles: [] });
   const home = viewWith({ notes: false, standup: false });
   Object.assign(home.sync, { syncEverything: undefined, present: home.sync.managed });
@@ -3653,13 +3653,17 @@ test('First setup’s question counts as found only what is found in his tools: 
   const ready = (key: string) => ({ key, name: key, description: '', on: false, copies: { 'claude-cli': { hash: key } }, except: [], cannot: {}, edited: [],
     takeInAnswers: { click: { take: { harness: 'claude-cli', hash: key } }, rule: { take: { harness: 'claude-cli', hash: key } } } });
   home.skills.items.push(ready('alpha') as never, ready('beta') as never);
-  assert.equal(textOf(findById(setupLead(home)!, 'setup-question-title')), 'Add the 2 items found in your tools to every tool that can take them, and new ones as they turn up?');
-  // One item: the tools that can take it.
+  const lead2 = setupLead(home)!;
+  assert.deepEqual([textOf(findById(lead2, 'setup-question-title')), textOf(findById(lead2, 'setup-explanation')), textOf(findById(lead2, 'setup-breakdown'))],
+    ['Add the items you already have to your other tools?', 'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.', '2 of 2 ready to add']);
+  // One item: still leads with 1 of 1 ready to add.
   home.skills.items.pop();
-  assert.equal(textOf(findById(setupLead(home)!, 'setup-question-title')), 'Add the 1 item found in your tools to every tool that can take it, and new ones as they turn up?');
+  const lead1 = setupLead(home)!;
+  assert.deepEqual([textOf(findById(lead1, 'setup-question-title')), textOf(findById(lead1, 'setup-breakdown'))],
+    ['Add the items you already have to your other tools?', '1 of 1 ready to add']);
 });
 
-test('First setup’s question says under it what of the found items Yes doesn’t add now: from plugins, differing, on hold and left as is, each only where there are some', async t => {
+test('First setup’s question says under it what of the found items Yes doesn’t add now: from plugins, copy choice, on hold and left as is, each only where there are some', async t => {
   const { viewWith } = profileActWorld(t, { beforeOn: { notes: false, standup: false }, profiles: [] });
   const home = viewWith({ notes: false, standup: false });
   Object.assign(home.sync, { syncEverything: undefined, present: home.sync.managed });
@@ -3667,20 +3671,43 @@ test('First setup’s question says under it what of the found items Yes doesn�
   const found = (key: string, rule: object) => ({ key, name: key, description: '', on: false, copies: { 'claude-cli': { hash: key } }, except: [], cannot: {}, edited: [], takeInAnswers: { click: rule, rule } });
   home.skills.items.push(found('alpha', { take: { harness: 'claude-cli', hash: 'alpha' } }) as never, found('clash', { wait: 'copies-differ' }) as never, found('gone', { leave: 'deleted' }) as never);
   home.pluginItems = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'yankee' }, { kind: 'skill', name: 'zulu' }] }] as HomeView['pluginItems'];
-  const said = (view: HomeView) => [textOf(findById(setupLead(view)!, 'setup-question-title')), textOf(classed(setupLead(view)!, 'setup-breakdown')[0])];
-  assert.deepEqual(said(home), ['Add 1 of the 5 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing (kept as is until you choose) Choose copies · 1 left as is']);
+  const said = (view: HomeView) => {
+    const lead = setupLead(view)!;
+    return [textOf(findById(lead, 'setup-question-title')), textOf(findById(lead, 'setup-explanation')), textOf(findById(lead, 'setup-breakdown'))];
+  };
+  assert.deepEqual(said(home), [
+    'Add the items you already have to your other tools?',
+    'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.',
+    '1 of 5 ready to add · 2 from plugins · 1 needs a copy choice Choose copies · 1 left as is',
+  ]);
   // A kind whose record stops it: its found items are on hold, and the line under the breakdown says why.
   const stopped = structuredClone(home);
   // Two found agents: counted as items, not as the one kind they are.
   stopped.agents = { ...stopped.agents, gate: { state: 'stopped', reason: 'The agents record is damaged.' },
     items: [found('scout', { take: { harness: 'claude-cli', hash: 'scout' } }) as never, found('ranger', { take: { harness: 'claude-cli', hash: 'ranger' } }) as never] } as HomeView['agents'];
-  assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])],
-    ['Add 1 of the 7 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing (kept as is until you choose) Choose copies · 2 on hold · 1 left as is', 'Found agents wait until their record can be used.']);
-  // Every found item ready to add (a new view, as main sends one: the page reads a plugin's rows once per view): no breakdown.
+  assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])], [
+    'Add the items you already have to your other tools?',
+    'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.',
+    '1 of 7 ready to add · 2 from plugins · 1 needs a copy choice Choose copies · 2 on hold · 1 left as is',
+    'Found agents wait until their record can be used.',
+  ]);
+  // Every found item ready to add: leading count with zero exception fragments.
   const ready = structuredClone(home);
   ready.skills.items = ready.skills.items.filter(item => item.key !== 'clash' && item.key !== 'gone');
   ready.pluginItems = [];
-  assert.deepEqual(said(ready), ['Add the 1 item found in your tools to every tool that can take it, and new ones as they turn up?', '']);
+  assert.deepEqual(said(ready), [
+    'Add the items you already have to your other tools?',
+    'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.',
+    '1 of 1 ready to add',
+  ]);
+  // Nothing new found: leads with future-item question, explains nothing new, and omits breakdown.
+  const empty = structuredClone(ready);
+  empty.skills.items = empty.skills.items.filter(item => item.key !== 'alpha');
+  assert.deepEqual([textOf(findById(setupLead(empty)!, 'setup-question-title')), textOf(findById(setupLead(empty)!, 'setup-explanation')), findById(setupLead(empty)!, 'setup-breakdown')], [
+    'Add new items to your tools as they turn up?',
+    'Nothing new in your tools now. You can add items yourself.',
+    undefined,
+  ]);
 });
 
 test('First setup’s No: its hover says what is on stays on only where something is; its band names the setting, and its Turn on is the same switch as Yes, with the same result', async t => {
