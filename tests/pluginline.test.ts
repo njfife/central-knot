@@ -190,4 +190,11 @@ test('placeWhole evaluates whole-plugin placement for no-native-plugin tools ind
   assert.equal(placeWhole(lacks('pi-cli', 'skill', 'ambiguous')), undefined, 'ambiguous returns undefined');
   assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { yours: [
     { kind: 'skill', name: 'handoff' }, { kind: 'skill', name: 'review' }, { kind: 'skill', name: 'notes' }, { kind: 'agent', name: 'lead' }, { kind: 'mcp', name: 'jira' }] })), undefined, 'all supported parts clashed returns undefined');
+
+  // Skill conflict matching uses parts.skillNames when present so stale names from an older installed version don't hide a valid Put all.
+  const v2Parts: Components = { skills: 2, skillNames: ['triage', 'new'], commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const staleClash = placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'triage' }, { kind: 'skill', name: 'old' }] }));
+  assert.equal(staleClash?.alt.label, 'Put all of varo-risk here', 'stale skill name from v1 does not block offered v2 skill `new`');
+  assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'triage' }, { kind: 'skill', name: 'new' }] })), undefined, 'clashing both offered v2 skills suppresses Put all');
+  assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'Triage' }, { kind: 'skill', name: 'NEW' }] })), undefined, 'case-insensitive samePart match on offered v2 skills suppresses Put all');
 });

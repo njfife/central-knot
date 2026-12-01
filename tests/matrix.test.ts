@@ -2864,3 +2864,94 @@ test('W12: active canonical plugin-linked row keeps quiet Put all of <plugin> he
   assert.equal(turnCalls[0]?.[5], undefined, 'whole placement sends no `only` item');
   pluginsView = null;
 });
+
+test('W12: canonical Put all never adopts another same-named marketplace’s native install — resolves unique provenance or suppresses as ambiguous', async () => {
+  const bInstall: HomeView['pluginItems'] = [{ tool: 'claude-cli', plugin: 'kit', source: '/market-b', marketName: 'team', version: '1.0.0', off: false, listed: true,
+    items: [{ kind: 'skill', name: 'b-only', description: 'From B.', path: 'skills/b-only', keyName: 'b-only' }] }];
+  const mkComps = (skillNames: string[]) => ({ skills: skillNames.length, skillNames, commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] });
+  const twoMarkets = (withProvenance: boolean) => ({
+    home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [
+      { source: '/market-a', name: 'team', origins: ['central-knot'], sourceLabel: 'team A', kind: 'folder',
+        plugins: [{ name: 'kit', description: '', components: mkComps(['triage', 'a-extra']) }],
+        states: { kit: {} },
+        switches: { kit: { entry: { id: 'kit-a', source: '/market-a', marketName: 'team', plugin: 'kit', on: true, except: ['pi-cli', 'opencode-cli'] },
+          tools: { 'pi-cli': { wanted: false, has: 'none', takes: true }, 'opencode-cli': { wanted: false, has: 'none', takes: true } } } },
+        ...(withProvenance ? { items: { kit: { lines: [{ kind: 'skill', key: 'triage', name: 'triage', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli'] }], on: {}, of: { 'pi-cli': 2 } } } } : {}) },
+      { source: '/market-b', name: 'team', origins: ['central-knot'], sourceLabel: 'team B', kind: 'folder',
+        plugins: [{ name: 'kit', description: '', components: mkComps(['b-only', 'b-extra']) }],
+        states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0' } } },
+        switches: { kit: { entry: { id: 'kit-b', source: '/market-b', marketName: 'team', plugin: 'kit', on: true, except: ['pi-cli', 'opencode-cli'] },
+          tools: { 'pi-cli': { wanted: false, has: 'none', takes: true }, 'opencode-cli': { wanted: false, has: 'none', takes: true } } } },
+        ...(withProvenance ? { items: { kit: { lines: [{ kind: 'skill', key: 'triage', name: 'triage', state: 'not-brought', why: 'another source has it' }], on: {}, of: { 'pi-cli': 2 } } } } : {}) },
+    ],
+  }) as unknown as PluginsView;
+
+  // 1) Without provenance lines proving A: ambiguous across both `team` marketplaces -> Put all is suppressed, NEVER targets /market-b!
+  state.home = triagePutInCopilot(bInstall, 96);
+  pluginsView = twoMarkets(false);
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 96, outcome: undefined });
+  openKind('skills');
+  findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
+  await new Promise(done => setImmediate(done));
+  assert.equal(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli'), undefined, 'ambiguous same-named marketplaces suppress canonical Put all rather than targeting B’s native install');
+
+  // 2) With provenance lines proving A owns canonical skills-triage: Put all targets /market-a, NEVER /market-b!
+  state.home = triagePutInCopilot(bInstall, 97);
+  pluginsView = twoMarkets(true);
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 97, outcome: undefined });
+  openKind('skills');
+  findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
+  await new Promise(done => setImmediate(done));
+  const piAll = findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli');
+  assert.equal(textOf(piAll), 'Put all of kit here', 'proven marketplace A enables canonical Put all');
+  turnCalls.length = 0;
+  piAll!.click();
+  for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
+  assert.deepEqual(turnCalls[0]?.slice(0, 5), ['/market-a', 'kit', 'let-in', 'pi-cli', '/tool-page-unit'], 'dispatches to proven marketplace A, never B');
+  pluginsView = null;
+});
+
+test('W12: unused-row hover keeps source plugin and overlap plugin distinct across overlap-only, source-only, and mixed rows', () => {
+  const mkItem = (key: string) => ({ key, name: key, on: true, hash: `h-${key}`, versions: [{ hash: `h-${key}`, at: OLD_AT, from: { how: 'found' as const, harness: 'claude-cli' as const } }], except: [], applied: { 'claude-cli': `h-${key}` }, own: {} });
+  const overlapOnly = makeFact('overlap-only', { on: true, copies: { 'claude-cli': makeCopy('overlap-only') }, plugin: { 'copilot-cli': { plugin: 'doc-kit', marketplace: 'team' } } });
+  const sourceOnly = makeFact('source-only', { on: true, copies: { 'claude-cli': makeCopy('source-only') }, fromSource: { link: 'plugin:original@team' } });
+  const mixed = makeFact('mixed-row', { on: true, copies: { 'claude-cli': makeCopy('mixed-row') }, fromSource: { link: 'plugin:original@team' }, plugin: { 'copilot-cli': { plugin: 'other', marketplace: 'team' } } });
+  const mixedOwn = makeFact('mixed-own', { on: true, copies: { 'claude-cli': makeCopy('mixed-own') }, fromSource: { link: 'plugin:original@team' }, plugin: { 'claude-cli': { plugin: 'original', marketplace: 'team' }, 'copilot-cli': { plugin: 'other', marketplace: 'team' } } });
+  const plain = makeFact('plain-old', { on: true, copies: { 'claude-cli': makeCopy('plain-old') } });
+  const home = makeFiveToolHome([overlapOnly, sourceOnly, mixed, mixedOwn, plain], {
+    'overlap-only': mkItem('overlap-only'), 'source-only': mkItem('source-only'), 'mixed-row': mkItem('mixed-row'), 'mixed-own': mkItem('mixed-own'), 'plain-old': mkItem('plain-old'),
+  });
+  const prevUsage = app.usage;
+  let currentTree: FakeNode | undefined;
+  setRenderer(() => { currentTree = libraryTable() as unknown as FakeNode; });
+  app.home = home;
+  app.usage = { state: 'ready', gen: 1, data: { at: '2026-11-28T08:44:00.000Z', tools: [{ tool: 'claude-cli', sessions: 3, recent: 3, from: OLD_AT, tells: { skill: 'sure', mcp: 'sure', agent: 'sure' }, used: [] }] } };
+  Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 98 });
+  openKind('skills');
+  try {
+    currentTree = libraryTable() as unknown as FakeNode;
+    findById(currentTree, 'library-filter')!.click();
+    findById(currentTree!, 'chip-unused')!.click();
+    const skipCell = (key: string) => {
+      const row = findAll(currentTree!, el => el.attrs['data-key'] === `skills-${key}`)[0]!;
+      return findNode(row, el => el.classList.contains('ov-used-skip'))!;
+    };
+    const skipText = (key: string) => textOf(findNode(skipCell(key), el => el.classList.contains('ov-used-skip-text')));
+    assert.equal(skipText('overlap-only'), 'Also in a plugin');
+    assert.ok(skipCell('overlap-only').attrs.title?.includes('Also in doc-kit in Copilot CLI. Review it on its own row.'), skipCell('overlap-only').attrs.title);
+    assert.equal(skipText('source-only'), 'From a plugin');
+    assert.ok(skipCell('source-only').attrs.title?.includes('From original. Review it on its own row.'), skipCell('source-only').attrs.title);
+    assert.equal(skipText('mixed-row'), 'From a plugin');
+    assert.ok(skipCell('mixed-row').attrs.title?.includes('From original. Also in other in Copilot CLI. Review it on its own row.'), skipCell('mixed-row').attrs.title);
+    assert.equal(skipText('mixed-own'), 'From a plugin');
+    assert.ok(skipCell('mixed-own').attrs.title?.includes('From original in Claude Code. Also in other in Copilot CLI. Review it on its own row.'), skipCell('mixed-own').attrs.title);
+  } finally {
+    app.usage = prevUsage;
+    setRenderer(() => {});
+  }
+});

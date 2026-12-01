@@ -27,7 +27,7 @@ import { pluginRowKey } from './pluginrows.ts';
 import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './pluginstate.ts';
 import { button, checkbox, emptyState, findInput, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel } from './filepanel.ts';
-import { claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOut, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, statusMenuRows, switchable, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsEdit, toolsOf, wholeTurns, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
+import { claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOut, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, statusMenuRows, switchable, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsEdit, toolsOf, wholeTurns, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
 import { DIRECTORY, noSingleSwitch, pageOfPart, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, toolList, toolNames } from './words.ts';
@@ -332,10 +332,12 @@ function wayPast(item: PluginLive, copy: PluginCopy, holds = true): { aim?: Line
     : box === 'ambiguous' ? `two marketplaces here list ${item.plugin}` : off, sentence: control?.control === 'none' ? control.sentence : undefined };
 }
 
-/** Picks the first held off-plugin candidate whose current marketplace view allows direct Turn on, else the first candidate (header and status menu share this order). */
-function pickWayPast(offs: readonly { item: PluginLive; copy: PluginCopy }[]) {
+/** Picks the first held off-plugin candidate whose current marketplace view allows direct Turn on, else the model's preferred listed candidate (`preferred`), else the first candidate (header and status menu share this order). */
+function pickWayPast(offs: readonly HeldOff[], preferred?: HeldOff) {
   const resolved = offs.map(entry => ({ ...entry, way: wayPast(entry.item, entry.copy) }));
-  return resolved.find(entry => !!entry.way.aim) ?? resolved[0];
+  return resolved.find(entry => !!entry.way.aim)
+    ?? (preferred ? resolved.find(entry => entry.item.id === preferred.item.id && entry.copy.tool === preferred.copy.tool) ?? { ...preferred, way: wayPast(preferred.item, preferred.copy) } : undefined)
+    ?? resolved[0];
 }
 
 /** Shared turn-on vs open-plugin decision for Profiles' header/row controls and the status-bar menu's way-past row. */
@@ -624,7 +626,7 @@ const saveMark = () => infoMark('profile-save-info', 'Saving ticks', SAVE_NOTE_C
 function profileDetail(profile: Profile) {
   const all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged), basePlan = planOf(profile, all, plugged);
   if (profileState.changes && (profileState.changes.profileId !== profile.id || profileState.changes.home !== state.home!.home)) profileState.changes = undefined;
-  const picked = pickWayPast(basePlan.offs), plan = picked ? { ...basePlan, off: { item: picked.item, copy: picked.copy } } : basePlan;
+  const picked = pickWayPast(basePlan.offs, basePlan.off), plan = picked ? { ...basePlan, off: { item: picked.item, copy: picked.copy, count: picked.count } } : basePlan;
   const way = picked?.way, primary = switchButton(profile, plan, all, plugged, way), shown = all.filter(item => matches(`${item.name} ${descriptionOf(item)}`));
   const pluggedShown = visiblePlugins.filter(item => matches(`${item.name} ${item.plugin} ${pluginDescription(item)}`));
   const changeCount = listedChangeCount(plan.changes), pinned = profileState.changes;
@@ -843,9 +845,11 @@ function menuRow(row: MenuRow, named: ProfileNow, all: LiveItem[], plugged: Plug
       return changes ? wrapExpandable('switch-back', row.profile, btn, changes, all, plugged) : btn;
     }
     case 'way-past': {
-      const picked = pickWayPast(row.offs) ?? { ...row.off, way: wayPast(row.off.item, row.off.copy) };
-      const { item, copy, way } = picked, act = wayAction(item, copy, way);
-      const preview = !act.turn && way.why ? `Can’t switch · ${way.why}` : row.text;
+      const picked = pickWayPast(row.offs, row.off)!;
+      const { item, copy, count, way } = picked, act = wayAction(item, copy, way);
+      const preview = act.turn
+        ? `${plural(count, 'item')} in ${row.profile.name} ${count === 1 ? 'depends' : 'depend'} on this plugin`
+        : way.why ? `Can’t switch · ${way.why}` : row.text;
       return h('button.pf-menu-item', { type: 'button', role: 'menuitem',
         id: `${act.turn ? 'status-profile-turn-on' : 'status-profile-open-plugin'}-${item.id}-${copy.tool}`,
         disabled: !!act.disabled, title: act.title,

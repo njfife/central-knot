@@ -167,7 +167,10 @@ export function placeWhole(facts: LineFacts): { label: string; alt: LineAlt; tit
   const { tool, plugin, box, parts, yours = [] } = facts;
   if (takesPlugins(tool) || typeof box !== 'object' || box.off || box.ticked) return undefined;
   const kinds = (['skill', 'agent', 'mcp'] as const).filter(kind => holds(tool, kind) && (!parts || listed(parts, kind) > 0));
-  if (parts && (!kinds.length || (yours.length && kinds.every(kind => yours.filter(part => part.kind === kind).length >= listed(parts, kind))))) return undefined;
+  const clashed = (kind: 'skill' | 'agent' | 'mcp') => (kind === 'skill' && parts?.skillNames
+    ? parts.skillNames.filter(name => yours.some(part => samePart(part, { kind: 'skill', name }))).length
+    : yours.filter(part => part.kind === kind).length);
+  if (parts && (!kinds.length || (yours.length && kinds.every(kind => clashed(kind) >= listed(parts, kind))))) return undefined;
   const cannot = [parts?.hooks ? 'hooks' : '', parts?.commands ? 'commands' : ''].filter(Boolean);
   const kindsList = andList(kinds.map(kind => partWords[kind][1]));
   const title = [`Puts ${plugin}’s ${kindsList} into ${names[tool]}, following the plugin.`, yours.length ? yoursStay(yours) : '',

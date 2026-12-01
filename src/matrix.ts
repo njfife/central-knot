@@ -148,10 +148,13 @@ function pluginStrip(plugin: string, marketName: string, installs: InstalledPlug
  * read for it while such a row is open (pluginstate.ts wantView, lineBox), with the listing's source a turn names, and his own names
  * there (`withYours`). Profiles asks them too, without his names, for a held profile's plugin off in a tool (profilespage.ts wayPast).
  */
-export function lineFacts(kind: PartKind, plugin: string, marketName: string, tool: HarnessId, through?: PluginItemAt, installed?: InstalledPlugin, withYours = true): LineFact {
+export function lineFacts(kind: PartKind, plugin: string, marketName: string, tool: HarnessId, through?: PluginItemAt, installed?: InstalledPlugin, withYours = true, knownSource?: string | null): LineFact {
   wantView(state.home?.readId);
   // Its source as a tool that has it registered spells it, so the listing is this one's where two of one name list the plugin.
-  const known = through?.install.source ?? installed?.source ?? state.home?.pluginItems?.find(install => install.plugin === plugin && install.marketName === marketName && install.source)?.source;
+  // Passing knownSource === null skips the name-only pluginItems fallback so a canonical row never adopts another same-named marketplace's native install.
+  const known = knownSource !== undefined
+    ? knownSource ?? undefined
+    : through?.install.source ?? installed?.source ?? state.home?.pluginItems?.find(install => install.plugin === plugin && install.marketName === marketName && install.source)?.source;
   const box = lineBox(plugin, marketName, known, tool), yours = withYours && state.home ? yoursIn(state.home, plugin, marketName, tool) : undefined;
   return { tool, kind, plugin, marketName, through, installed, box: box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}) };
 }
@@ -3192,8 +3195,8 @@ function unusedPluginSkip(row: ItemRow): { label: string; note: string } {
   const copies = [...byPlugin.entries()].map(([plugin, tools]) => `${plugin} in ${toolsInWords(tools)}`);
   if (!fromPlugin) return { label: 'Also in a plugin', note: `${copies.length ? `Also in ${andList(copies)}` : 'Also in a plugin'}. Review it on its own row.` };
   const ownTools = byPlugin.get(fromPlugin), extra = [...byPlugin.entries()].filter(([plugin]) => plugin !== fromPlugin).map(([plugin, tools]) => `${plugin} in ${toolsInWords(tools)}`);
-  const where = [ownTools ? `${fromPlugin} in ${toolsInWords(ownTools)}` : fromPlugin, ...extra].join(' and ');
-  return { label: 'From a plugin', note: `From ${where}. Review it on its own row.` };
+  const from = `From ${ownTools ? `${fromPlugin} in ${toolsInWords(ownTools)}` : fromPlugin}.`;
+  return { label: 'From a plugin', note: `${from}${extra.length ? ` Also in ${andList(extra)}.` : ''} Review it on its own row.` };
 }
 function usedCell(t: Table, row: ItemRow | PluginRow) {
   if (!reading(t)) return h('div.ov-used.ov-used-pending', { role: 'cell' });
@@ -3665,19 +3668,23 @@ function rowPluginFacts(skill: ItemRow, tool: Tool) {
   return typeof facts.box === 'object' && !facts.box.ticked && !facts.box.off ? facts : undefined;
 }
 
-/**
- * One tool's line in an item's details: its short labels and optional `(?)` cards from `libraryrow.ts detailLine` (or a plugin's
- * line from `pluginLine`, plus any reload step from the active click result), and its own controls, each applied at once: the item's
- * switch for that harness and what its kind adds there (libraryHarnessSwitch), or nothing where the tool has it through a plugin
- * whose copy isn't read.
- */
+/** Resolves a canonical plugin-linked item's own marketplace source when uniquely proven by market.view's linked lines; null otherwise (never adopting another same-named marketplace's native install). */
+function canonicalPluginSource(skill: ItemRow, plugin: string, marketName: string): string | null {
+  const itemKind = toItemKind(skill.kind);
+  const matches = (market.view?.marketplaces ?? []).filter(entry =>
+    entry.name === marketName
+    && entry.plugins.some(item => item.name === plugin)
+    && entry.items?.[plugin]?.lines.some(line => line.kind === itemKind && line.key === skill.key && (line.state === 'linked' || line.state === 'update' || line.state === 'going')));
+  return matches.length === 1 ? matches[0]!.source : null;
+}
+
 /** Quiet "Put all of <plugin> here" alternate beside an active canonical plugin-linked row's ordinary switch in an unticked no-native-plugin tool. */
 function placeWholeAlt(skill: ItemRow, tool: Tool) {
   const item = inLibrary(itemOf(skill)), at = item && !takesPlugins(tool) && !throughPluginHere(skill, tool) ? toolSwitch(skill, item, tool) : 'none';
   if (!item?.on || (at !== 'switch' && at !== 'own-copy')) return undefined;
   const link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
   if (!plugin || !marketName) return undefined;
-  const facts = lineFacts(partOfPage[skill.kind], plugin, marketName, tool as HarnessId), whole = placeWhole(facts);
+  const facts = lineFacts(partOfPage[skill.kind], plugin, marketName, tool as HarnessId, undefined, undefined, true, canonicalPluginSource(skill, plugin, marketName)), whole = placeWhole(facts);
   if (!whole) return undefined;
   const busy = lineBusy(plugin, marketName, tool as HarnessId);
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
@@ -3688,6 +3695,12 @@ function placeWholeAlt(skill: ItemRow, tool: Tool) {
   return { alt, busy, follows: { plugin, marketName } };
 }
 
+/**
+ * One tool's line in an item's details: its short labels and optional `(?)` cards from `libraryrow.ts detailLine` (or a plugin's
+ * line from `pluginLine`, plus any reload step from the active click result), and its own controls, each applied at once: the item's
+ * switch for that harness and what its kind adds there (libraryHarnessSwitch), or nothing where the tool has it through a plugin
+ * whose copy isn't read.
+ */
 function detailToolLine(t: Table, skill: ItemRow, tool: Tool): { text?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null; question?: HTMLElement | null; alt?: HTMLElement | null; absentPlugin?: boolean; follows?: { plugin: string; marketName: string } } {
   const plugged = rowPluginFacts(skill, tool), through = plugged?.through;
   const reload = state.outcome && outcomeShown(state.outcome, useTableShown())

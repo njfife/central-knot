@@ -25922,10 +25922,18 @@ async function profilePluginsFlow() {
     const inf = await launch(infData, [], infTools, { CK_TEST_HOME_ONLY: 'claude,copilot' });
     const infDone = async () => { for (let tries = 0; tries < 200 && await inf.run(`document.body.dataset.busy === 'true' || /(Waiting to|Turning|Putting|Installing) /.test(document.body.textContent ?? '')`); tries++) await wait(100); await inf.settle(); };
     const infWaitEnabled = async sel => { for (let tries = 0; tries < 80 && !(await inf.exists(`${sel}:not([disabled])`)); tries++) await wait(100); };
+    const infRecord = () => JSON.parse(readNow(join(infHome, '.central-knot/plugins.json')) || '{}').plugins?.find(p => p.plugin === relPlugin);
+    const infKeptOut = () => (infRecord()?.except ?? []).filter(t => t === 'claude-cli' || t === 'copilot-cli');
+    const infClaudeEnabled = () => JSON.parse(readNow(join(infHome, '.claude/settings.json')) || '{}').enabledPlugins?.[relId];
+    const infClaudeInstalled = () => !!JSON.parse(readNow(join(infHome, '.claude/plugins/installed_plugins.json')) || '{}').plugins?.[relId]?.length;
+    const infCopilotEnabled = () => JSON.parse(readNow(join(infHome, '.copilot/settings.json')) || '{}').enabledPlugins?.[relId];
+    const infHistoryEvents = async () => (await inf.run('window.centralKnot.history()')).events;
     try {
       await inf.click('#nav-overview');
       await infDone();
-      same('sole inferred Everyday starts in use with no prior profile switch in History', (await inf.text('#status-profile'))?.trim(), 'Everyday');
+      same('sole inferred Everyday starts in use with no prior profile switch in History',
+        [(await inf.text('#status-profile'))?.trim(), (await infHistoryEvents()).length, infKeptOut()],
+        ['Everyday', 0, []]);
       // 05f: Turn release-helper Off in Claude Code from the Plugins page.
       await inf.click('#nav-plugins');
       for (let tries = 0; tries < 50 && !(await inf.exists('#popen-0-release-helper') || await inf.exists('#pbox-0-release-helper-claude-cli')); tries++) await wait(100);
@@ -25934,10 +25942,11 @@ async function profilePluginsFlow() {
       await inf.click('#pbox-0-release-helper-claude-cli');
       await infDone();
       const statusAfter05f = await inf.run(`(() => { const b = document.getElementById('status-profile'); return { text: b?.textContent?.trim(), title: b?.getAttribute('title') ?? '' }; })()`);
-      same('05f: Plugins page Off keeps inferred Everyday · changed with truthful card (no switch promise) and result row 2',
+      same('05f: Plugins page Off keeps copy installed Off, updates plugins record without writing a profile History switch, and retains Everyday · changed',
         [statusAfter05f.text, statusAfter05f.title.includes('Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it.'), !statusAfter05f.title.includes('switching to it'),
-          await inf.run(`${PROFILE_WORDS}(document.querySelector('#header .band-profile')) ?? ''`)],
-        ['Everyday · changed', true, true, 'Everyday · changed']);
+          await inf.run(`${PROFILE_WORDS}(document.querySelector('#header .band-profile')) ?? ''`),
+          infClaudeEnabled(), infClaudeInstalled(), infKeptOut(), (await infHistoryEvents()).length],
+        ['Everyday · changed', true, true, 'Everyday · changed', false, true, ['claude-cli'], 0]);
       if (inf.inspect) {
         const menu = await mainHelpers(inf.inspect);
         try {
@@ -25945,55 +25954,80 @@ async function profilePluginsFlow() {
             await menu.menuProfileState('Everyday · changed'), { found: true, enabled: false, editEnabled: true });
         } finally { menu.close(); }
       }
-      // Status bar menu: Turn on release-helper in Claude Code + See changes… (no Switch back); See changes… opens Everyday in All.
+      // Status bar menu: Turn on release-helper in Claude Code (with item-dependency subtitle) + See changes… (no Switch back); See changes… opens Everyday in All.
       await inf.click('#status-profile');
       await infWaitEnabled('[id^="status-profile-turn-on-"]');
-      same('05f: status bar menu offers Turn on release-helper in Claude Code and See changes…, with no Switch back',
-        [await inf.all('.pf-menu-head', 'e.textContent'), await inf.text('[id^="status-profile-turn-on-"] .pf-menu-name'), await inf.exists('#status-profile-switch-back'), await inf.exists('#status-profile-see-changes')],
-        [['Everyday · changed'], 'Turn on release-helper in Claude Code', false, true]);
+      same('05f: status bar menu offers Turn on release-helper in Claude Code with clear dependency subtitle and See changes…, with no Switch back',
+        [await inf.all('.pf-menu-head', 'e.textContent'), await inf.text('[id^="status-profile-turn-on-"] .pf-menu-name'),
+          await inf.text('[id^="status-profile-turn-on-"] .pf-menu-preview'), await inf.exists('#status-profile-switch-back'), await inf.exists('#status-profile-see-changes')],
+        [['Everyday · changed'], 'Turn on release-helper in Claude Code', '2 items in Everyday depend on this plugin', false, true]);
       await inf.click('#status-profile-see-changes');
       await infDone();
       same('05f: See changes… on wholly-held inferred profile opens Everyday in All (not empty Changes) with recovery button visible',
         [await inf.exists('.pf-table.pf-changes'), await inf.exists('#profile-turn-on'), (await inf.text('#profile-turn-on'))?.trim()],
         [false, true, 'Turn on release-helper in Claude Code']);
-      // Direct recovery from status menu returns status bar to Everyday (without · changed).
+      // Direct recovery from status menu returns status bar to Everyday, re-enables Claude Code plugin, clears record keep-out, and keeps History free of profile switches.
       await inf.click('#status-profile');
       await infWaitEnabled('[id^="status-profile-turn-on-"]');
       await inf.click('[id^="status-profile-turn-on-"]');
       await infDone();
-      same('05f: direct status-menu Turn on restores Everyday cleanly without suffix', (await inf.text('#status-profile'))?.trim(), 'Everyday');
-      // Undo of original Plugins page Off also restores Everyday without suffix.
+      same('05f: direct status-menu Turn on restores Everyday, Claude Code setting, and plugin record cleanly',
+        [(await inf.text('#status-profile'))?.trim(), infClaudeEnabled(), infRecord()?.on, infKeptOut(), (await infHistoryEvents()).length],
+        ['Everyday', true, true, [], 0]);
+      // Undo of original Plugins page Off also restores Everyday, Claude Code setting, and plugin record without suffix.
       await inf.click('#nav-plugins');
       await infWaitEnabled('#pbox-0-release-helper-claude-cli');
       await inf.click('#pbox-0-release-helper-claude-cli');
       await infDone();
-      same('05f: second Off again retains Everyday · changed', (await inf.text('#status-profile'))?.trim(), 'Everyday · changed');
+      same('05f: second Off again retains Everyday · changed and records claude-cli keep-out',
+        [(await inf.text('#status-profile'))?.trim(), infClaudeEnabled(), infKeptOut()],
+        ['Everyday · changed', false, ['claude-cli']]);
       await inf.click('#plugins-undo');
       await infDone();
-      same('05f: Undo of Plugins page Off returns status bar to Everyday', (await inf.text('#status-profile'))?.trim(), 'Everyday');
+      same('05f: Undo of Plugins page Off returns status bar to Everyday, re-enables plugin, and clears record keep-out',
+        [(await inf.text('#status-profile'))?.trim(), infClaudeEnabled(), infRecord()?.on, infKeptOut(), (await infHistoryEvents()).length],
+        ['Everyday', true, true, [], 0]);
 
-      // 05g: Turn release-helper Off in Copilot CLI from the Library agent line (keeping installed live copy), then recover via Undo.
+      // 05g: Turn release-helper Off in Copilot CLI from the Library agent line (keeping installed live copy), exercise direct Library-line recovery separately from Undo, then verify Undo.
       const relAgentKey = `${relPlugin}@ck-test-market/release-reviewer`;
+      const relOpen = byId(rowPart('open', 'agents', relAgentKey));
+      const copilotLineBtn = byId(rowPart('line', 'agents', relAgentKey, 'copilot-cli'));
       await openKind(inf, 'agents');
-      for (let tries = 0; tries < 50 && !(await inf.exists(byId(rowPart('open', 'agents', relAgentKey)))); tries++) await wait(100);
-      await inf.click(byId(rowPart('open', 'agents', relAgentKey)));
-      const copilotLineOff = byId(rowPart('line', 'agents', relAgentKey, 'copilot-cli'));
-      await infWaitEnabled(copilotLineOff);
-      await inf.click(copilotLineOff);
+      for (let tries = 0; tries < 50 && !(await inf.exists(relOpen)); tries++) await wait(100);
+      await inf.click(relOpen);
+      await infWaitEnabled(copilotLineBtn);
+      await inf.click(copilotLineBtn);
       await infDone();
       const lineResultProfile = await inf.run(`${PROFILE_WORDS}(document.querySelector('[data-result="copilot-cli:agent:release-reviewer"] ~ .band-profile, .details-tool-results .band-profile')) ?? ''`);
-      same('05g: Library line Off keeps Copilot CLI copy installed Off and retains Everyday · changed in line result and status bar',
-        [(await inf.text('#status-profile'))?.trim(), lineResultProfile, JSON.parse(readNow(join(infHome, '.copilot/settings.json'))).enabledPlugins?.[relId]],
-        ['Everyday · changed', 'Everyday · changed', false]);
+      same('05g: Library line Off keeps Copilot CLI copy installed Off, updates plugin record without spurious History switch, and retains Everyday · changed',
+        [(await inf.text('#status-profile'))?.trim(), lineResultProfile, infCopilotEnabled(), await inf.exists(relOpen), infKeptOut(), (await infHistoryEvents()).length],
+        ['Everyday · changed', 'Everyday · changed', false, true, ['copilot-cli'], 0]);
       await inf.click('#status-profile');
       await infWaitEnabled('[id^="status-profile-turn-on-"]');
-      same('05g: status bar menu offers Turn on release-helper in Copilot CLI and See changes…',
-        [await inf.text('[id^="status-profile-turn-on-"] .pf-menu-name'), await inf.exists('#status-profile-see-changes')],
-        ['Turn on release-helper in Copilot CLI', true]);
+      same('05g: status bar menu offers Turn on release-helper in Copilot CLI with clear dependency subtitle and See changes…',
+        [await inf.text('[id^="status-profile-turn-on-"] .pf-menu-name'), await inf.text('[id^="status-profile-turn-on-"] .pf-menu-preview'), await inf.exists('#status-profile-see-changes')],
+        ['Turn on release-helper in Copilot CLI', '2 items in Everyday depend on this plugin', true]);
       await inf.press('Escape');
+      // Direct Library-line recovery control ("Turn the plugin on") exercised separately from Undo.
+      await infWaitEnabled(copilotLineBtn);
+      same('05g: Copilot CLI Library line offers Turn the plugin on while kept installed Off', (await inf.text(copilotLineBtn))?.trim(), 'Turn the plugin on');
+      await inf.click(copilotLineBtn);
+      await infDone();
+      same('05g: Library-line Turn the plugin on restores Everyday, Copilot CLI setting, and plugin record cleanly',
+        [(await inf.text('#status-profile'))?.trim(), infCopilotEnabled(), infRecord()?.on, infKeptOut(), (await infHistoryEvents()).length],
+        ['Everyday', true, true, [], 0]);
+      // Second Library-line Off -> Library-line Undo also restores Everyday, Copilot CLI setting, and plugin record cleanly.
+      await infWaitEnabled(copilotLineBtn);
+      await inf.click(copilotLineBtn);
+      await infDone();
+      same('05g: second Library-line Off retains Everyday · changed and records copilot-cli keep-out',
+        [(await inf.text('#status-profile'))?.trim(), infCopilotEnabled(), infKeptOut()],
+        ['Everyday · changed', false, ['copilot-cli']]);
       await inf.click(byId(rowPart('line-undo', 'agents', relAgentKey, 'copilot-cli')));
       await infDone();
-      same('05g: Library line Undo restores Everyday without suffix', (await inf.text('#status-profile'))?.trim(), 'Everyday');
+      same('05g: Library-line Undo restores Everyday, Copilot CLI setting, and plugin record without suffix',
+        [(await inf.text('#status-profile'))?.trim(), infCopilotEnabled(), infRecord()?.on, infKeptOut(), (await infHistoryEvents()).length],
+        ['Everyday', true, true, [], 0]);
       same('no page errors, inferred held recovery 05f/05g', inf.pageErrors, []);
     } finally { await inf.quit(); }
   }
