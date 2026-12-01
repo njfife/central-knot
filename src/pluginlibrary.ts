@@ -85,14 +85,26 @@ const exactFresh = (item: LibraryItem | undefined, initial: FreshItem) =>
 const subsetMap = (now: Partial<Record<HarnessId, string>> | undefined, initial: Partial<Record<HarnessId, string>> | undefined) =>
   Object.entries(now ?? {}).every(([tool, value]) => initial?.[tool as HarnessId] === value);
 
-/** Raw History read (unfiltered by retention days) so delete/restore or same-content replacement events are never missed. */
-export async function readUndoHistory(context: ShareContext): Promise<{ events: HistoryEvent[] } | { problem: string }> {
-  try {
-    const parsed = JSON.parse(await readFile(join(storeDirectory(context.home), 'history.json'), 'utf8'));
-    return Array.isArray(parsed?.events) ? { events: parsed.events as HistoryEvent[] } : { problem: 'Central Knot couldn’t read History cleanly.' };
-  } catch (error) {
-    return errorCode(error) === 'ENOENT' ? { events: [] } : { problem: 'Central Knot couldn’t read History cleanly.' };
-  }
+type UndoHistory = { events: HistoryEvent[] } | { invalid: true } | { unreadable: string };
+const validHistoryEvent = (value: unknown): value is HistoryEvent => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const ev = value as Record<string, unknown>;
+  return typeof ev.id === 'string' && ev.id.length > 0
+    && typeof ev.kind === 'string' && ev.kind.length > 0
+    && typeof ev.key === 'string' && ev.key.length > 0
+    && (ev.of === undefined || ev.of === 'skill' || ev.of === 'agent' || ev.of === 'mcp');
+};
+/** Raw History read (unfiltered by retention days); fails closed on invalid JSON or any event missing reliable identity fields. */
+export async function readUndoHistory(context: ShareContext): Promise<UndoHistory> {
+  let text: string;
+  try { text = await readFile(join(storeDirectory(context.home), 'history.json'), 'utf8'); }
+  catch (error) { return errorCode(error) === 'ENOENT' ? { events: [] } : { unreadable: 'Central Knot couldn’t read History cleanly.' }; }
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return { invalid: true }; }
+  const events = parsed && typeof parsed === 'object' ? (parsed as { events?: unknown }).events : undefined;
+  if (!Array.isArray(events)) return { invalid: true };
+  for (let at = 0; at < events.length; at++) if (!(at in events) || !validHistoryEvent(events[at])) return { invalid: true };
+  return { events: events as HistoryEvent[] };
 }
 const historyEventsFor = (events: HistoryEvent[], kind: SourceKind, key: string) =>
   events.filter(event => (event.of ?? 'skill') === kind.kind.kind && event.key === `${kind.kind.historyPrefix}${key}`);
@@ -477,13 +489,33 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
     if (clicks.length) results.push({ kind: kind.kind.kind, result: await kind.apply(context, tools, clicks, { only: new Set(), writeIn }) });
   }
   const after = await linkedItems(context, id), alone = context.extraPlugin?.alone, left = writeIn ? await leftIn(context, tools, id, states, writeIn) : undefined;
+  // When an owned destination was unreadable as Undo ran, syncItem preserved `applied` without writing a failed result: check those still-applied items so item reversal stays pending for retry.
+  const owed = after.filter(({ kind, item }) => states.some(st => !st.entry && st.kind === kind && st.key === item.key)
+    && named.some(tool => tools.includes(tool) && !wantedIn(item, tool) && (item.applied[tool] !== undefined || item.throughShared?.[tool] !== undefined)));
+  const unseenByTool = new Map<HarnessId, string[]>();
+  if (owed.length) {
+    for (const kind of sourceKinds()) {
+      const mine = owed.filter(each => each.kind === kind.kind.kind);
+      if (!mine.length) continue;
+      const { look } = await lookFor(kind.kind, context, tools);
+      for (const { item } of mine) {
+        for (const tool of named) {
+          if (!kind.kind.harnesses(tools).includes(tool) || wantedIn(item, tool) || (item.applied[tool] === undefined && item.throughShared?.[tool] === undefined)) continue;
+          const copy = copiesOf(look, item)[tool];
+          const why = unseenIn(look.disk, tool, item.key) ?? (copy?.is === 'unseen' ? copy.why : undefined);
+          if (why) unseenByTool.set(tool, [...(unseenByTool.get(tool) ?? []), `${item.name}: ${why}`]);
+        }
+      }
+    }
+  }
   const done = named.map((tool): PluginDone => {
     const has = onIn(after, tool, alone) > 0, changed = has !== onIn(before, tool, alone) > 0 || wroteIn(results, tool), reloads = reloadsIn(results, tool);
     // A write or removal there that failed leaves its step for Undo the rest (`failed`); one held back is said as held.
     const said = (outcome: 'held' | 'failed') => results.flatMap(({ result }) => result.results)
       .filter(each => each.harness === tool && each.outcome === outcome).map(each => `${each.item}: ${each.message}`);
     const mine = tool === writeIn ? left : undefined, failedHere = said('failed');
-    const failed = failedHere.length ? failedHere : mine?.stuck ?? [], kept = [...said('held'), ...(mine?.kept ?? [])];
+    const failed = failedHere.length ? failedHere : [...(mine?.stuck ?? []), ...(unseenByTool.get(tool) ?? [])];
+    const kept = [...said('held'), ...(mine?.kept ?? [])];
     const outcome = failed.length ? 'failed' : kept.length ? 'held' : has ? 'installed' : 'uninstalled';
     const message = [...failed, ...kept].join(' ') || `Its items are as they were in ${toolNames[tool]}.`;
     return { ...op, tool, report: { tool, outcome, message, runs: [], changed, ...(reloads.length ? { reloads } : {}) } };
@@ -498,7 +530,11 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
  */
 export async function verifyFreshBeforeUndo(context: ShareContext, candidates: FreshCandidate[], states?: ItemState[]): Promise<{ problem?: string }> {
   const history = await readUndoHistory(context);
-  if ('problem' in history) return { problem: history.problem };
+  if ('unreadable' in history) return { problem: history.unreadable };
+  if ('invalid' in history) {
+    for (const candidate of candidates) if (candidate.phase === 'pending' || candidate.phase === 'eligible') candidate.phase = 'disqualified';
+    return {};
+  }
   for (const kind of sourceKinds()) {
     const mine = candidates.filter(each => each.initial.kind === kind.kind.kind && (each.phase === 'pending' || each.phase === 'eligible'));
     if (!mine.length) continue;
@@ -528,10 +564,10 @@ export async function verifyFreshBeforeUndo(context: ShareContext, candidates: F
  * Records History event IDs written by itemsBack itself (`off` with `switch`/`in-line` cause) on eligible candidates
  * so Phase 2 and retries accept only itemsBack's own reversal events and disqualify any intervening delete/restore/remake.
  */
-export async function noteUndoHistory(context: ShareContext, candidates: FreshCandidate[], before: { events: HistoryEvent[] } | { problem: string } | undefined) {
-  if (!before || 'problem' in before) return;
+export async function noteUndoHistory(context: ShareContext, candidates: FreshCandidate[], before: UndoHistory | undefined) {
+  if (!before || !('events' in before)) return;
   const after = await readUndoHistory(context);
-  if ('problem' in after) return;
+  if (!('events' in after)) return;
   for (const kind of sourceKinds()) {
     for (const candidate of candidates) {
       if (candidate.initial.kind !== kind.kind.kind || candidate.phase !== 'eligible' || !candidate.allowedHistoryIds) continue;
@@ -555,7 +591,11 @@ export async function noteUndoHistory(context: ShareContext, candidates: FreshCa
 export async function cleanupFreshItems(context: ShareContext, tools: HarnessId[], candidates: FreshCandidate[]): Promise<{ stopped?: string; failed?: string; removed: number; settled: boolean }> {
   let removed = 0, pending = 0;
   const history = await readUndoHistory(context);
-  if ('problem' in history) return { failed: history.problem, removed, settled: false };
+  if ('unreadable' in history) return { failed: history.unreadable, removed, settled: false };
+  if ('invalid' in history) {
+    for (const candidate of candidates) if (candidate.phase === 'eligible') candidate.phase = 'disqualified';
+    return { removed, settled: true };
+  }
   for (const kind of sourceKinds()) {
     const mine = candidates.filter(each => each.initial.kind === kind.kind.kind && each.phase === 'eligible');
     if (!mine.length) continue;

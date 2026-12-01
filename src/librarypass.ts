@@ -409,11 +409,12 @@ export async function guardFolders(look: AnyLook, items: LibraryItem[], shelf?: 
       for (const item of had.filter(item => !wantedIn(item, tool) && item.applied[tool] !== undefined)) look.disk.unseen.set(`${tool}:${item.key}`, owed);
       continue;
     }
+    if (look.disk.unseen.has(`${tool}:*`)) { absenceEnds(look, path); continue; }
     look.foldersNow[tool] = here;
     absenceEnds(look, path);
     if (!was) await cameBack(look, tool, shelf);
     else if (was.path !== path) forget(items);
-    else if ('away' in was || was.ino !== here.ino || was.birth !== here.birth) forget(items.filter(item => !look.disk.byKey.get(item.key)?.[tool]));
+    else if ('away' in was || was.ino !== here.ino || was.birth !== here.birth) forget(items.filter(item => !look.disk.byKey.get(item.key)?.[tool] && !unseenIn(look.disk, tool, item.key)));
   }
 }
 

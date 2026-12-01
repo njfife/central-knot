@@ -3317,6 +3317,86 @@ test('Catalog Install Undo preserves preexisting rows, revived tombstones, takes
       assert.deepEqual([Object.keys((await box5.library()).skill), Object.keys((await box5.library()).agent), Object.keys((await box5.library()).mcp)], [[], [], []], 'untouched fresh rows removed once access returns');
     } finally { await box5.cleanup(); }
   }
+
+  // 6. Destination already unreadable BEFORE Undo starts: items-back stays pending with `applied` intact, and retry removes both Pi files and Library rows (or preserves externally edited Pi copy).
+  if (!lockSkip) {
+    const { chmod } = await import('node:fs/promises');
+    const box6a = await kitHome({ tools: ['pi-cli'] });
+    try {
+      const on = await box6a.turn('on');
+      const cleanupOp = cleanupOpOf(box6a.root, on.back! as never);
+      const back = [...on.back!, cleanupOp as never];
+      const piSkills = box6a.pi('skills');
+      let first: Awaited<ReturnType<typeof box6a.markets.undoTurn>>;
+      await chmod(piSkills, 0o000);
+      try {
+        first = await box6a.markets.undoTurn(box6a.root, 'kit', on.before!, back, box6a.home);
+      } finally {
+        await chmod(piSkills, 0o755);
+      }
+      const left = notUndone(back, first.done);
+      assert.deepEqual(left.map(op => op.action), ['items-back', 'cleanup-items'], 'unreadable Pi dir before Undo leaves items-back and cleanup-items pending');
+      assert.ok((await box6a.library()).skill.notes?.applied['pi-cli'], 'applied placement preserved for unreadable Pi');
+      assert.equal(await exists(box6a.pi('skills/notes/SKILL.md')), true, 'Pi file still exists before retry');
+
+      const retry = await box6a.markets.undoTurn(box6a.root, 'kit', on.before!, left, box6a.home);
+      assert.equal(retry.stopped, undefined);
+      assert.deepEqual(notUndone(left, retry.done), [], 'retry settles both items-back and cleanup-items');
+      assert.equal(await exists(box6a.pi('skills/notes/SKILL.md')), false, 'retry removes Pi skill file');
+      assert.equal(await exists(box6a.pi('skills/helper.md')), false, 'retry removes Pi agent file');
+      assert.deepEqual([Object.keys((await box6a.library()).skill), Object.keys((await box6a.library()).agent), Object.keys((await box6a.library()).mcp)], [[], [], []], 'retry cleans up all fresh Library rows');
+    } finally { await box6a.cleanup(); }
+
+    // Same early lock, then user edits notes in Pi after permissions return: retry preserves edited Pi copy and Library row while cleaning up untouched siblings.
+    const box6b = await kitHome({ tools: ['pi-cli'] });
+    try {
+      const on = await box6b.turn('on');
+      const cleanupOp = cleanupOpOf(box6b.root, on.back! as never);
+      const back = [...on.back!, cleanupOp as never];
+      const piSkills = box6b.pi('skills');
+      let first: Awaited<ReturnType<typeof box6b.markets.undoTurn>>;
+      await chmod(piSkills, 0o000);
+      try {
+        first = await box6b.markets.undoTurn(box6b.root, 'kit', on.before!, back, box6b.home);
+      } finally {
+        await chmod(piSkills, 0o755);
+      }
+      const initialHash = (await box6b.library()).skill.notes!.hash;
+      const left = notUndone(back, first.done);
+      await put(box6b.pi('skills/notes/SKILL.md'), skill('notes', 'edited after unlock'));
+      const retry = await box6b.markets.undoTurn(box6b.root, 'kit', on.before!, left, box6b.home);
+      assert.equal(retry.stopped, undefined);
+      assert.deepEqual(notUndone(left, retry.done), []);
+      const notesAfter = (await box6b.library()).skill.notes;
+      assert.ok(notesAfter && notesAfter.hash !== initialHash, 'edited notes row is preserved in Library with updated hash');
+      const storedEdited = await readFile(join(box6b.home, '.central-knot/items/skills/notes/versions', notesAfter.hash, 'SKILL.md'), 'utf8');
+      assert.match(storedEdited, /edited after unlock/, 'edited content was taken in as current Library version and not lost');
+      assert.equal((await box6b.library()).skill.review, undefined, 'untouched sibling review cleaned up on retry');
+      assert.equal(await exists(box6b.pi('skills/review/SKILL.md')), false, 'untouched sibling Pi file removed on retry');
+    } finally { await box6b.cleanup(); }
+  }
+
+  // 7. Malformed {} events or invalid JSON in history.json fail closed (decline cleanup) so delete + restore is never deleted.
+  for (const mode of ['empty-objects', 'invalid-json'] as const) {
+    const box7 = await kitHome({ tools: ['pi-cli'] });
+    try {
+      const on = await box7.turn('on');
+      const cleanupOp = cleanupOpOf(box7.root, on.back! as never);
+      const historyFile = join(box7.home, '.central-knot/history.json');
+      const installHistory = JSON.parse(await readFile(historyFile, 'utf8')) as { events: unknown[] };
+      await applySkills(box7.share, box7.tools, [{ key: 'notes', on: false, except: [], deleted: true }]);
+      await applySkills(box7.share, box7.tools, [{ key: 'notes', on: true, except: [], deleted: false }]);
+      if (mode === 'empty-objects') {
+        await writeFile(historyFile, JSON.stringify({ events: [...installHistory.events, {}, {}] }, null, 2));
+      } else {
+        await writeFile(historyFile, '{not-json');
+      }
+      const undone = await box7.markets.undoTurn(box7.root, 'kit', on.before!, [...on.back!, cleanupOp as never], box7.home);
+      assert.equal(undone.stopped, undefined, `${mode}: normal Undo reversal still completes cleanly`);
+      assert.deepEqual(notUndone([...on.back!, cleanupOp as never], undone.done), [], `${mode}: Undo settles without getting stuck`);
+      assert.ok((await box7.library()).skill.notes, `${mode}: restored notes row preserved when History events cannot be validated`);
+    } finally { await box7.cleanup(); }
+  }
 });
 
 test('Failed pre-source read stops before mutating that kind while keeping reversal for already-completed kinds', async () => {
