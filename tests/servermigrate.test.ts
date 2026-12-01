@@ -24,6 +24,7 @@ const FILES: Record<HarnessId, string> = {
 };
 const server = (command: string): NeutralServer => ({ transport: 'stdio', command });
 const H = (command: string) => serverHash(server(command));
+const RECENT_AT = new Date(Date.now() - 2 * 86_400_000).toISOString();
 
 async function fixture() {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'ck-servermigrate-')));
@@ -52,7 +53,7 @@ async function fixture() {
     leftout: { state: 'shared', off: ['codex-cli'], hash: H('L'), copies: [copy('claude-cli', 'L'), copy('pi-cli', 'L'), away('L')] },
     // Pi's entry differs and was never on record: the earlier engine held for a choice of copy.
     collide: { state: 'shared', off: [], hash: H('C'), copies: [copy('claude-cli', 'C'), copy('codex-cli', 'C'), away('C')] },
-    gone: { state: 'dont-share', off: [], hash: H('G'), copies: [copy('claude-cli', 'G', { status: 'removing' })], deleted: { at: '2026-11-01T00:00:00.000Z', tool: 'copilot-cli', hash: H('G') } },
+    gone: { state: 'dont-share', off: [], hash: H('G'), copies: [copy('claude-cli', 'G', { status: 'removing' })], deleted: { at: RECENT_AT, tool: 'copilot-cli', hash: H('G') } },
     separate: { state: 'dont-share', off: [], hash: '', copies: [], separate: true },
   };
   await writeFile(join(home, '.central-knot', 'mcp.json'), JSON.stringify({ formatVersion: 1, items }));
@@ -138,7 +139,7 @@ test('A crash while the migration writes leaves the old record and every setting
 test('History’s MCP entries from before the library stay listed and offer only what the library can still do: Undo write is Make current, Undo add is nothing', async () => {
   const box = await fixture();
   try {
-    const event = (fields: Partial<HistoryEvent>): HistoryEvent => ({ id: fields.kind!, at: '2026-11-01T00:00:00.000Z', key: 'mcp:behind', item: 'behind', losers: [], orderProved: true, ...fields }) as HistoryEvent;
+    const event = (fields: Partial<HistoryEvent>): HistoryEvent => ({ id: fields.kind!, at: RECENT_AT, key: 'mcp:behind', item: 'behind', losers: [], orderProved: true, ...fields }) as HistoryEvent;
     await appendHistory(box.context, [
       event({ kind: 'written', winner: { tool: 'claude-cli', hash: H('NEW') }, previous: H('OLD'), losers: [{ tool: 'claude-cli', hash: H('OLD') }] }),
       event({ kind: 'added', losers: [{ tool: 'codex-cli', hash: H('NEW') }] }),
@@ -180,7 +181,7 @@ test('An edit not spread yet is taken in by the first pass; a removal owed for a
     // pending: synced at P everywhere, then edited in Codex (P2) before the earlier engine's next pass.
     record.items.pending = { state: 'shared', off: [], hash: H('P'), copies: [copy('claude-cli', 'P'), copy('codex-cli', 'P'), copy('pi-cli', 'P'), copy('copilot-cli', 'P', { away: true })] };
     // changed: deleted, its removal owed in Claude Code, whose entry was edited since (the earlier engine let it be).
-    record.items.changed = { state: 'dont-share', off: [], hash: H('K'), copies: [copy('claude-cli', 'K', { status: 'removing' })], deleted: { at: '2026-11-01T00:00:00.000Z', tool: 'pi-cli', hash: H('K') } };
+    record.items.changed = { state: 'dont-share', off: [], hash: H('K'), copies: [copy('claude-cli', 'K', { status: 'removing' })], deleted: { at: RECENT_AT, tool: 'pi-cli', hash: H('K') } };
     // moved: Claude Code's copy recorded in a settings file it no longer uses; its entry in the one it uses differs.
     record.items.moved = { state: 'shared', off: [], hash: H('M'), copies: [{ tool: 'claude-cli', hash: H('M'), file: '/elsewhere/.claude.json' }, copy('codex-cli', 'M'), copy('pi-cli', 'M'), copy('copilot-cli', 'M', { away: true })] };
     await writeFile(join(box.home, '.central-knot/mcp.json'), JSON.stringify(record));
