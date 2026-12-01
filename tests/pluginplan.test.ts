@@ -39,7 +39,7 @@ test('Undo reverses only what really changed, and the report names each plugin o
   assert.deepEqual(reverse(done).map(entry => [entry.plugin, entry.tool, entry.action]), [['docx', 'copilot-cli', 'install'], ['pdf', 'claude-cli', 'remove']], 'last first');
   assert.deepEqual(resultLines(done), [
     { source: 'anthropics/skills', plugin: 'pdf', ok: true, text: 'installed in Claude Code', short: 'installed in Claude Code' },
-    { source: 'anthropics/skills', plugin: 'pdf', ok: false, text: 'Codex: It stopped with exit code 1.', short: 'Codex: It stopped with exit code 1.' },
+    { source: 'anthropics/skills', plugin: 'pdf', tool: 'codex-cli', ok: false, text: 'Codex: It stopped with exit code 1.', short: 'Codex: It stopped with exit code 1.' },
     { source: 'anthropics/skills', plugin: 'docx', ok: true, text: 'uninstalled from Copilot CLI', short: 'uninstalled from Copilot CLI' },
     { source: 'other/market', plugin: 'pdf', ok: true, text: 'already in Claude Code', short: 'already in Claude Code' },
   ]);
@@ -62,6 +62,12 @@ test('A run goes on past a step that throws, and a refusal stops it there: the r
   assert.deepEqual(seen, ['pdf', 'docx', 'xlsx']);
   assert.deepEqual(result.done.map(entry => [entry.plugin, entry.report.outcome]), [['pdf', 'failed'], ['docx', 'installed']]);
   assert.equal(result.stopped, 'Writing isn’t allowed here.');
+  assert.equal(result.stoppedStep?.plugin, 'xlsx');
+  assert.deepEqual(result.stoppedStep?.tools, ['claude-cli']);
+  const { stoppedTool } = await import('../src/pluginplan.ts');
+  const { leftOutSentence } = await import('../src/words.ts');
+  assert.equal(stoppedTool(leftOutSentence('claude-cli'), ['claude-cli', 'codex-cli']), 'claude-cli');
+  assert.equal(stoppedTool('Writing isn’t allowed here.', ['claude-cli']), undefined);
 });
 
 test('An uninstall’s Undo says it installs the marketplace’s copy again, and where the uninstall deleted settings, that it comes back without them', () => {

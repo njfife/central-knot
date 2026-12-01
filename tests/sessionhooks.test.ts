@@ -189,8 +189,27 @@ test('Pi’s packages and OpenCode’s plugins are named as their settings list 
     // A package told to load no extensions (`"extensions": []`) can't add text, so it isn't named.
     assert.deepEqual(shown(piStrip), [['npm:@example/pi-tools@1.0.0', []], ['git:github.com/example/pi-style@v1', []]]);
     assert.deepEqual([piStrip.heading, 'about' in piStrip, piStrip.note], ['Packages that can add text', false, undefined]);
-    const openCodeStrip = sessionStrip('opencode-cli', [], await sessionSettings('opencode-cli', opencode))!;
+    const openCodeSettings = await sessionSettings('opencode-cli', opencode);
+    const openCodeStrip = sessionStrip('opencode-cli', [], openCodeSettings)!;
     assert.deepEqual([shown(openCodeStrip)!.map(([name]) => name), openCodeStrip.heading, 'about' in openCodeStrip], [['opencode-wakatime', 'file:///home/example/pkgs/plug-one'], 'Plugins that can add text', false]);
+    assert.deepEqual(
+      [openCodeSettings.extensionsSettings, openCodeStrip.groups.map(group => group.settings), piStrip.groups.map(group => group.settings)],
+      [join(opencode, 'opencode.json'), [join(opencode, 'opencode.json'), join(opencode, 'opencode.json')], [undefined, undefined]],
+    );
+    // When both opencode.json and opencode.jsonc exist, opencode.jsonc wins for both the entries and their provenance.
+    await put(join(opencode, 'opencode.jsonc'), '{\n  // jsonc wins\n  "plugin": ["opencode-context", "opencode-notes"],\n}\n');
+    const jsoncSettings = await sessionSettings('opencode-cli', opencode);
+    const jsoncStrip = sessionStrip('opencode-cli', [], jsoncSettings)!;
+    assert.deepEqual(
+      [jsoncSettings.extensionsSettings, jsoncStrip.groups.map(group => [group.name, group.settings])],
+      [join(opencode, 'opencode.jsonc'), [['opencode-context', join(opencode, 'opencode.jsonc')], ['opencode-notes', join(opencode, 'opencode.jsonc')]]],
+    );
+    // Missing or no valid plugin entries: no extension group and no declaring settings path.
+    const emptyOpenCode = join(base, '.config/opencode-empty');
+    await put(join(emptyOpenCode, 'opencode.json'), JSON.stringify({ plugin: ['', 42, null] }));
+    const emptySettings = await sessionSettings('opencode-cli', emptyOpenCode);
+    assert.deepEqual([emptySettings, sessionStrip('opencode-cli', [], emptySettings)], [{ extensions: [] }, undefined]);
+    assert.equal(sessionStrip('opencode-cli', [], await sessionSettings('opencode-cli', join(base, 'nowhere'))), undefined);
     assert.equal(sessionStrip('pi-cli', [], await sessionSettings('pi-cli', join(base, 'nowhere'))), undefined);
   } finally { await rm(base, { recursive: true, force: true }); }
 });

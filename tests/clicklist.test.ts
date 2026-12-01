@@ -2751,10 +2751,10 @@ test('On another plugin’s page (or after Refresh), the header omits "Last chan
   start();
   market.lastRun = { done: refused('alpha').done, undo: false, home: '/home' };
   market.nav = { source: '/market', tab: 'plugins', find: '', plugin: 'beta' };
-  assert.equal(resultText(), '1 of 1 didn’t go through in every tool: alpha. ');
+  assert.equal(resultText(), 'alpha didn’t go through in Claude Code. ');
   market.nav.plugin = undefined;
   market.lastRun.reread = true;
-  assert.equal(resultText(), '1 of 1 didn’t go through in every tool: alpha. ');
+  assert.equal(resultText(), 'alpha didn’t go through in Claude Code. ');
   // One thing changed, viewed on another plugin's page: "Last change: alpha.".
   start();
   market.lastRun = { done: installed('alpha').done, undo: false, home: '/home' };
@@ -2771,7 +2771,7 @@ test('On another plugin’s page (or after Refresh), the header omits "Last chan
   start();
   market.lastRun = { done: refused('alpha').done, undo: true, home: '/home', rest: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove' }] };
   market.nav = { source: '/market', tab: 'plugins', find: '', plugin: 'beta' };
-  assert.equal(resultText(), '1 of 1 didn’t go through in every tool: alpha. ');
+  assert.equal(resultText(), 'alpha didn’t go through in Claude Code. ');
 });
 
 /** Builds a History-page restore fixture with `notes` and `standup`, mocked restore/refresh replies, and profiles. */
@@ -2810,6 +2810,32 @@ test('History Undo that ends Everyday, the profile last switched to, says Everyd
   await restoreEvent('off-1');
   assert.match(app.outcome?.text ?? '', /\. Everyday · changed$/);
   assert.equal(app.outcome?.profileLine, 'Everyday · changed');
+});
+
+test('An inferred Everyday · changed result card keeps inferred provenance after a background refresh returns Everyday to an exact match while dropping the live switch promise', async t => {
+  const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'], switchesPluginItems: true };
+  historyRestoreWorld(t, HISTORY_STANDUP_OFF, { beforeOn: { notes: true, standup: false }, afterOn: { notes: true, standup: true }, profiles: [everyday], reply: STANDUP_WRITTEN });
+  const exactBefore = structuredClone(app.home!);
+  exactBefore.profiles = { profiles: [everyday], plugins: [], inferred: 'p-1' };
+  const driftedAfter = structuredClone(exactBefore);
+  driftedAfter.skills.library.standup!.on = true;
+  app.home = exactBefore;
+  app.page = 'library';
+  t.mock.method(api, 'refresh', async () => driftedAfter);
+  await restoreEvent('off-1');
+  assert.deepEqual([app.outcome?.profileLine, app.outcome?.profileInferred], ['Everyday · changed', true]);
+  const cardNow = () => {
+    const bands = listResult();
+    return textOf(bands.map(node => findById(node, 'profile-changed-info-card')).find(Boolean));
+  };
+  assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
+  // A background refresh brings the home back to matching Everyday: `now.changed` is gone, so the switch promise drops,
+  // and the card uses past tense (inferred) instead of claiming what is on now still differs or that it was "the profile you last switched to".
+  app.home = exactBefore;
+  assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
+  // Even without stored `profileInferred` (e.g. plugin result card), profileSpan stays in past tense and never claims "the profile you last switched to" when `profiles.last` does not name it.
+  app.outcome = { ...app.outcome!, profileInferred: undefined };
+  assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
 });
 
 test('History Undo that ends Everyday, the one last switched to, while Focus comes into use says it stopped being in use, as before', async t => {
@@ -3642,14 +3668,14 @@ test('First setup’s question says under it what of the found items Yes doesn�
   home.skills.items.push(found('alpha', { take: { harness: 'claude-cli', hash: 'alpha' } }) as never, found('clash', { wait: 'copies-differ' }) as never, found('gone', { leave: 'deleted' }) as never);
   home.pluginItems = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'yankee' }, { kind: 'skill', name: 'zulu' }] }] as HomeView['pluginItems'];
   const said = (view: HomeView) => [textOf(findById(setupLead(view)!, 'setup-question-title')), textOf(classed(setupLead(view)!, 'setup-breakdown')[0])];
-  assert.deepEqual(said(home), ['Add 1 of the 5 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing · 1 left as is']);
+  assert.deepEqual(said(home), ['Add 1 of the 5 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing (kept as is until you choose) Choose copies · 1 left as is']);
   // A kind whose record stops it: its found items are on hold, and the line under the breakdown says why.
   const stopped = structuredClone(home);
   // Two found agents: counted as items, not as the one kind they are.
   stopped.agents = { ...stopped.agents, gate: { state: 'stopped', reason: 'The agents record is damaged.' },
     items: [found('scout', { take: { harness: 'claude-cli', hash: 'scout' } }) as never, found('ranger', { take: { harness: 'claude-cli', hash: 'ranger' } }) as never] } as HomeView['agents'];
   assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])],
-    ['Add 1 of the 7 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing · 2 on hold · 1 left as is', 'Found agents wait until their record can be used.']);
+    ['Add 1 of the 7 items found in your tools to every tool that can take it, and new ones as they turn up?', '2 from plugins · 1 differing (kept as is until you choose) Choose copies · 2 on hold · 1 left as is', 'Found agents wait until their record can be used.']);
   // Every found item ready to add (a new view, as main sends one: the page reads a plugin's rows once per view): no breakdown.
   const ready = structuredClone(home);
   ready.skills.items = ready.skills.items.filter(item => item.key !== 'clash' && item.key !== 'gone');

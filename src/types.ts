@@ -794,6 +794,10 @@ export interface CatalogPlugin {
   /** Its folder is the marketplace's own root ("source": "./"), whose entry may list the plugin's skills. */
   isMarketplaceRoot?: boolean;
   components?: Components;
+  /** Total offered parts counted when local catalog contents were read (skills, commands, agents, instructions, hooks, MCP, LSP, bin), omitted if hooks were unreadable or contents weren't read. */
+  partCount?: number;
+  /** True when local catalog contents were only partly readable (e.g. unreadable hooks), so pre-open Parts stays unnumbered. */
+  partsIncomplete?: true;
   /** True when local catalog files hold instruction files alone (catalogdetail.ts holdsOnlyInstructions), so installing writes nothing any tool reads. */
   onlyInstructions?: boolean;
   displayName?: string;
@@ -993,9 +997,10 @@ export interface YourName { kind: ItemKind; key: string; name: string; same?: tr
 
 /**
  * One named part of a plugin (a skill, command, agent or instruction file): what it says it does, its whole file (SKILL.md,
- * NAME.md, CLAUDE.md…) as written, and where it sits in the plugin (`path`, the same in every copy of the plugin).
+ * NAME.md, CLAUDE.md…) as written, where it sits in the plugin (`path`, the same in every copy of the plugin), and its local
+ * file path on disk (`file`, when read from a local file).
  */
-export interface NamedPart { name: string; description: string; text: string; path: string }
+export interface NamedPart { name: string; description: string; text: string; path: string; file?: string }
 /** One hook event a plugin listens to, such as PreToolUse, with each command its hooks run then, as written (never run here). */
 /**
  * One hook as a file declares it (catalogdetail.ts readHooks), for a plugin's copy and the person's own settings alike. Nothing
@@ -1341,6 +1346,8 @@ export interface InstructionFile {
   ownHooksDisabled?: string;
   /** Pi's packages and OpenCode's plugins, each as its settings list it (pluginitems.ts sessionSettings): code that can add to its sessions. */
   extensions?: string[];
+  /** The settings file that declared OpenCode's `extensions`, when any were found (opencode.jsonc or opencode.json). */
+  extensionsSettings?: string;
   /** Set when this tool gets the base instructions (`chosen`) or its file holds a base block: its own text, its copy of the base,
    *  and how that copy compares (see BaseHeld.state). */
   base?: BaseHeld;
@@ -1672,6 +1679,12 @@ export interface ProfilesView {
    * days, or it is gone.
    */
   last?: string;
+  /**
+   * With no `last`, the profile that was the one in use before what is on stopped matching it, by id (profileplan.ts inferredNow):
+   * kept in memory by main.ts followProfiles from one view of the open home to the next, given with every view of it, and never
+   * stored; named `<Profile> · changed` like `last` (profileplan.ts profileNow). Unset for a home just opened until a view finds one.
+   */
+  inferred?: string;
 }
 
 /**

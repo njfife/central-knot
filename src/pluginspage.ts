@@ -14,7 +14,7 @@ import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
 import { pluginPage } from './pluginpage.ts';
-import { clickNote, dotted, libraryLink, markOf, pluginSwitch, pluginTitle, readme, markCell, updateButton, updateOps, versionNote } from './pluginparts.ts';
+import { clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, updateButton, updateOps, versionNote } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
 import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, lastLines, market, onlyInstructionsNow, openLink, overRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
@@ -24,7 +24,7 @@ import { listResult, problemLines, profileSpan, reloadChips, reloadLines, wholeT
 import { hookEventLabel } from './pluginoutcomes.ts';
 import { pluginUpdateNotes } from './pluginupdateview.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginView, PluginsView } from './types.ts';
-import { andList, notAllThrough, orList, pageNames, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
+import { andList, byToolOrder, notAllThrough, orList, pageNames, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
 
 /** The add box: open with no marketplaces yet, otherwise one "Add marketplace" button that opens it. */
 function addBox(first: boolean) {
@@ -128,15 +128,20 @@ function partsDisclosure(
   if (left && !hasInstalled) return null;
   if (detail && parsed) {
     const unreadHooks = detail.hooksUnread ?? [];
-    if (parsed.count) return { label: plural(parsed.count, 'part'), title: parsed.summary };
-    if (detail.problem || unreadHooks.length) {
-      return { label: 'Parts', title: detail.problem || `${andList(unreadHooks)} couldn’t be read` };
+    if (detail.problem || unreadHooks.length || plugin.partsIncomplete) {
+      return { label: 'Parts', title: detail.problem || parsed.summary || (unreadHooks.length ? `${andList(unreadHooks)} couldn’t be read` : 'Show parts') };
     }
+    if (parsed.count) return { label: plural(parsed.count, 'part'), title: parsed.summary };
     // Only a current completed read may suppress disclosure as confirmed-empty; a stale previous read falls through.
     if (currentRead) return null;
   }
   const c = plugin.components;
   const known = c ? c.skills + c.commands + c.agents + c.mcp + (c.bin ? 1 : 0) : 0;
+  if (plugin.partsIncomplete) return { label: 'Parts', title: (c && summaryOf(c)) || 'Show parts' };
+  if (plugin.partCount && plugin.partCount > 0) {
+    const completeSummary = c && !c.hooks && known === plugin.partCount ? summaryOf(c) : '';
+    return { label: plural(plugin.partCount, 'part'), title: completeSummary || `Show ${plural(plugin.partCount, 'part')}` };
+  }
   return c && !c.hooks && known > 0
     ? { label: plural(known, 'part'), title: summaryOf(c) }
     : { label: 'Parts', title: (c && summaryOf(c)) || 'Show parts' };
@@ -327,7 +332,7 @@ function pluginRow(
       // A tool on another version or with another copy, on its own line under that, with Update for every tool that is behind.
       behind || updates.length ? h('span.plugin-row-update', {},
         behind ? versionNote(h('span', {}, behind.charAt(0).toUpperCase() + behind.slice(1)), '.plugin-row-warning') : null,
-        updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`, { row: true, disabled: !!select }) : null) : null),
+        updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`, { row: true, disabled: !!select, icon: true }) : null) : null),
     view.tools.map(tool => markCell(view, entry, plugin, tool, marketIndex, compareTo, !!select)),
     h('div.ov-cell.plugin-row-go', { role: 'cell', 'aria-hidden': 'true' }, icon('chevron-right', 14, 'tone-faint')));
   return [row, foldOpen ? partsRow(view, entry, marketIndex, plugin, detail, parsed, panelId, left) : null];
@@ -605,7 +610,7 @@ function marketPage(view: PluginsView, entry: MarketplaceView, marketIndex: numb
  * with their tooltips, and an out-of-date row already carries Update in <tool>, so the key names the rest.
  */
 function legend(view: PluginsView, entry: MarketplaceView, selecting = false) {
-  const marks = new Set<ToolMark>(entry.plugins.flatMap(plugin => view.tools.map(tool => markOf(view, entry, plugin, tool, versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name)))).mark)));
+  const marks = new Set<ToolMark>(entry.plugins.flatMap(plugin => view.tools.map(tool => gridMarkOf(view, entry, plugin, tool, versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name)))).mark)));
   const keyed: [ToolMark[], string, string, Parameters<typeof icon>[0]][] = [
     [['waits'], 'Goes in at the next automatic check', 'cell-waiting', 'clock'],
     [['parts-waiting'], 'Waits to be moved: parts from an earlier version', 'cell-waiting', 'clock'],
@@ -691,6 +696,16 @@ export function runBand(): HTMLElement | null {
     h('span.band-actions', {}, undo), dismiss(closeRun, 'report-dismiss'), last ? reloadLines(runReloads(), last) : null);
 }
 
+/** Lead sentence for a plugin run with failures: names exact failed tool(s) for a single plugin when every failure has a known tool, else shared batch wording. */
+function failureLead(last: LastRun, lines: ResultLine[], short: { names: string[]; of: number }): string {
+  const failed = lines.filter(line => !line.ok);
+  if (short.of === 1 && short.names.length === 1 && !last.unreached?.length && failed.length && failed.every(line => !!line.tool)) {
+    const tools = [...new Set(failed.map(line => line.tool!))].sort(byToolOrder).map(tool => names[tool]);
+    return `${short.names[0]} didn’t go through in ${andList(tools)}.`;
+  }
+  return notAllThrough(short.names, short.of);
+}
+
 /** What just happened (each plugin named a link to its page, with Undo), or else the last notice ("… added"), with whether it carries a warning icon. */
 function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[], shown: boolean, elsewhere: boolean, whole = false): { el: HTMLElement; warned: boolean } | null {
   // Visibility follows pluginstate.ts runDisplay so the header and status-bar quiet check always agree.
@@ -714,7 +729,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
     const sentence = elsewhere
       ? changed.length ? [last.undo ? 'Undone: ' : 'Last change: ', ...changed.flatMap((part, at) => [at ? ', ' : '', link(part, at)]), '.'] : []
       : parts.map((part, at) => (typeof part === 'string' ? part : link(part, at)));
-    const lead = failed.length ? `${notAllThrough(failed, short.of)} ` : '';
+    const lead = failed.length ? `${failureLead(last, lines, short)} ` : '';
     const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${whole && last.profileLine ? ` ${last.profileLine}` : ''}`;
     return { warned: failed.length > 0, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, failed.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
       h('span.toolbar-result-text', { title: `${lead}${resultSentence(lines, last.undo, label)}${tail}` }, lead, sentence, tail || null), back, dismiss(closeRun, 'report-dismiss')) };

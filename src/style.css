@@ -782,6 +782,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .switch:disabled, .switch[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 /* On in some tools only (kept out of others by the person, or switched off in a tool's own settings): on, its track striped, so it never reads as on everywhere nor as halfway. */
 .switch.switch-partial[aria-checked="true"] { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, color-mix(in oklab, var(--switch-on) 52%, var(--switch-off)) 4px 7px); }
+@media (prefers-color-scheme: dark) {
+  .switch.switch-partial[aria-checked="true"] { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, #064e3b 4px 7px); }
+}
 /* Draw the focus ring outside the track so an off switch never looks filled in with the focus colour. */
 .switch:focus-visible { outline-offset: 2px; }
 
@@ -1065,6 +1068,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
 /* What of the found items Yes doesn't add, under the question: a quiet line, close under the title it explains. */
 .setup-breakdown { margin-top: -6px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
+.setup-breakdown .btn { height: auto; padding: 0 2px; margin: 0 -2px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
@@ -1239,6 +1243,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .kind-card-usage { display: grid; grid-template-columns: minmax(0, max-content) 1fr; grid-template-rows: repeat(4, 20px); gap: 4px 8px; align-content: start;
   padding: 10px 16px 0; font-size: 12.5px; line-height: 20px; color: var(--ink-soft); }
 .kind-card-usage:empty { display: none; }
+@container content (width >= 780px) { .kind-cards[data-count="3"] .kind-card-usage:not(:empty) { margin-top: auto; } }
 .kind-card-line { display: flex; justify-content: space-between; gap: 8px; grid-column: 1 / -1; margin: 0; white-space: nowrap; }
 .kind-card-top-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; margin: 0; white-space: nowrap; }
 .kind-card-link { position: relative; z-index: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--accent-ink); font: inherit; cursor: pointer; text-align: left; }
@@ -1252,9 +1257,17 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* The usage strip: its three sentences in one place (.band-stack), as high in each; boxed only when it failed, from the cards' left edge. */
 .overview-usage { padding: 6px 11px; border: 1px solid transparent; border-radius: 10px; }
 .overview-usage-failed { border-color: var(--line); background: var(--surface); }
-.overview-usage-text { display: block; padding-left: 22px; text-indent: -22px; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
+.overview-usage-text { display: block; min-height: 24px; padding-left: 22px; text-indent: -22px; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
 .overview-usage-text > svg.icon:first-child { display: inline-block; vertical-align: -2px; margin-right: 8px; }
-.overview-usage-text .btn { height: auto; padding: 0 2px; margin: 0 -2px; text-indent: 0; }
+.overview-usage-text .btn.link { height: auto; padding: 0 2px; margin: 0 -2px; text-indent: 0; }
+.overview-usage-collected { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-left: 0; text-indent: 0; }
+.overview-usage-text .overview-unused-btn { flex: none; gap: 4px; height: 24px; padding: 0 9px; border-radius: 999px; border-color: color-mix(in oklab, var(--accent) 42%, var(--control-line)); color: var(--accent-ink); font-size: 12.5px; font-weight: 600; }
+.overview-usage-text .overview-unused-btn:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); border-color: color-mix(in oklab, var(--accent) 60%, var(--control-line)); }
+.overview-usage-meta { display: block; min-width: 0; padding-left: 22px; text-indent: -22px; }
+.overview-usage-meta > svg.icon:first-child { display: inline-block; vertical-align: -2px; margin-right: 8px; }
+.overview-usage-meta .btn.link { color: var(--ink-soft); text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 45%, transparent); text-underline-offset: 2px; }
+.overview-usage-meta .btn.link:hover:not(:disabled), .overview-usage-meta .btn.link:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
+@container content (width < 680px) { .overview-usage-text { min-height: 48px; } }
 /*
  * A row per managed tool. The columns' widths are fixed and the sessions cell keeps to one line, so no column or row moves when
  * the sessions land; the room left goes to the Tool column, where a tool's version goes under its name when it is narrow.
@@ -1315,6 +1328,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
  * Unsaved changes) never moves the title or the path; a narrow card's path takes a line of its own, the same height.
  */
 .ins-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* On a tool's card, keep resting Edit right-aligned on the header row and wrap actions cleanly when editing or narrow. */
+.ins-card:not(.base-card) > .ins-head { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.ins-card:not(.base-card) > .ins-head > .ins-title { flex: 1 1 auto; }
+.ins-card:not(.base-card) > .ins-head > .ins-actions { margin-inline-start: auto; }
 .ins-head > .ins-actions { margin-top: 0; }
 .ins-title { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .ins-title > :not(svg, [hidden], .ins-missing) { flex-shrink: 0; height: 24px; display: inline-flex; align-items: center; }
@@ -1405,7 +1422,8 @@ span.ins-confirm { margin-top: 0; }
 /* Inline tool-list fold inside a History row sentence (historypage.ts rowAbout): names open below the sentence. */
 .history-about > .fold { display: inline; }
 .history-about > .fold::details-content { display: none; }
-.history-about > .fold > summary { margin: -2px -4px; padding: 2px 4px; gap: 1px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
+.history-about > .fold > summary { margin: -2px 0; padding: 2px 4px; gap: 1px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
+.history-about > .fold > summary:focus-visible { outline-offset: -1px; }
 .history-about > .fold > summary > .fold-chevron { margin-inline: -2px -2px; }
 .history-tools-names { font-size: 12px; color: var(--ink-soft); }
 .history-undone .history-tools-names { color: var(--ink-faint); }
@@ -1418,6 +1436,14 @@ span.ins-confirm { margin-top: 0; }
   .history-row > .history-actions .btn.link { text-align: left; }
   .history-row > .history-versions { grid-column: 2 / -1; margin: 6px 0 0 22px; }
   .history-row > .change-panel, .history-row > .manage-question, .history-row > .details-file-only { margin-top: 10px; }
+}
+/* Single-action and muted-status rows share row 2 with the sentence from 540 px up; multi-action/fold rows stay stacked. */
+@container content (width >= 540px) and (width < 880px) {
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) { grid-template-columns: minmax(80px, max-content) minmax(0, 1fr) fit-content(180px); }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-what { grid-column: 2 / -1; }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-about { grid-column: 2; min-width: 0; overflow-wrap: break-word; }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-actions { grid-column: 3; grid-row: 2; justify-content: flex-end; align-self: start; margin: 0; min-width: 0; text-align: right; }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-actions .btn.link { text-align: right; }
 }
 .history-row > .history-when { padding-top: 2px; }
 .history-when { font-size: 12px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1826,6 +1852,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A tool behind the marketplace: the note, then Update for every such tool, wrapping under it when the name column is narrow. */
 .plugin-row-update { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
 .plugin-row-update > .btn { padding-inline: 0; }
+.plugin-row-update-btn > .icon { color: var(--warning); }
 /* Icon-only tool columns only where names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
 @container market (width < 480px) { .plugin-table { --icons-only: 1; } }
 @container market (width < 540px) { .plugin-table[data-tools="3"] { --icons-only: 1; } }
@@ -1983,10 +2010,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container plugin-col (width < 540px) { .plugin-skills { --stack: 1; } }
 @container plugin-col (width < 660px) { .plugin-section:has(.plugin-skills[data-cols="4"]) .plugin-skills { --stack: 1; } }
 @container plugin-col (width < 740px) { .plugin-section:has(.plugin-skills[data-cols="5"]) .plugin-skills { --stack: 1; } }
+@container plugin-col (width < 760px) { .plugin-section:has(.plugin-skills[data-cols="6"]) .plugin-skills { --stack: 1; } }
 @container plugin-col (width < 760px) { .plugin-skills { --compact: 1; } }
 @container plugin-col (width < 840px) { .plugin-section:has(.plugin-skills:is([data-cols="4"], [data-cols="5"])) .plugin-skills { --compact: 1; } }
+@container plugin-col (width < 920px) { .plugin-section:has(.plugin-skills[data-cols="6"]) .plugin-skills { --compact: 1; } }
 @container style(--compact: 1) {
   .plugin-skills :is(.skill-switch, .skill-switch-head, .skill-switch-spacer) { width: 84px; }
+  .plugin-skills .skill-switch-head { font-size: 10.5px; }
   .plugin-skills .skill-switch-tool { gap: 3px; }
   .plugin-skills .skill-switch-lock { right: 6px; }
   .plugin-skills .plugin-parts li.with-end { grid-template-columns: minmax(0, 1fr) auto; }
@@ -2023,6 +2053,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-file-name > .plugin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-file-name .icon { flex: none; color: var(--ink-soft); }
 .plugin-file { grid-column: 1 / -1; margin: 6px 0 4px 17px; min-width: 0; }
+.plugin-page .plugin-file pre.content { max-width: none; }
+.plugin-file .content-block:has(> .plugin-file-paths) > pre.content { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.plugin-file-paths { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; background: var(--chrome); overflow: hidden; }
+.plugin-file-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 12px; font-size: 11.5px; color: var(--ink-soft); }
+.plugin-file-foot + .plugin-file-foot { border-top: 1px solid var(--line); }
+.plugin-file-who { flex: none; font-weight: 500; color: var(--ink); }
+.plugin-file-foot > .path-text { flex: 1 1 160px; min-width: 0; }
+.plugin-file-foot > .path-text > .middle-tail { flex: none; max-width: 100%; }
 /* In an item's details the file sits under each tool's switch, in its own scrolling box, so a long file never fills the page. */
 .details-plugin .plugin-file { max-height: 40vh; overflow: auto; overscroll-behavior: contain; }
 .details-file > .details-actions { margin-top: 0; }
@@ -2107,12 +2145,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .md-link:focus-visible { outline: 2px solid var(--focus); border-radius: 3px; }
 .md-image { color: var(--ink-faint); font-style: italic; }
 
-/* Settings: Central Knot's own preferences, one full-width row each; only the hints keep a reading measure */
+/* Settings: Central Knot's own preferences, left-aligned at a readable measure; only the hints keep a tighter prose cap */
 /* Text starts 16px in, as on every other page; the rows reach 8px further each side so their hover fill has room. */
-.settings-scroll { padding: 22px max(0px, calc(8px - var(--scrollbar))) 32px 8px; display: flex; flex-direction: column; gap: 24px; }
-.settings-section { container-type: inline-size; }
+.settings-scroll { padding: 14px max(0px, calc(8px - var(--scrollbar))) 14px 8px; display: flex; flex-direction: column; gap: 14px; }
+.settings-section { container-type: inline-size; max-width: 800px; }
+.settings-scroll > #settings-kept { max-width: 800px; }
 .settings-section > .eyebrow { padding: 0 8px 4px; border-bottom: 1px solid var(--line); }
-.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; padding: 12px 8px; border-bottom: 1px solid var(--line); }
+.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; padding: 9px 8px; border-bottom: 1px solid var(--line); }
 /* As on the app's list rows: pointing anywhere on a wide row, or focus inside it, lights it all, tying its text to a control far to the right. */
 .setting-row:hover, .setting-row:focus-within { background: var(--hover); }
 .setting-title { display: flex; align-items: center; gap: 4px; font-weight: 500; }
@@ -2184,11 +2223,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @media (prefers-color-scheme: dark) { .setting-control .switch:disabled { opacity: 0.35; } }
 /* The sidebar takes width, so the row's own width decides when the control moves under its text. */
 @container (max-width: 511px) { .setting-row { grid-template-columns: minmax(0, 1fr); } .setting-control { justify-self: start; } }
-.appearance-choices { display: flex; gap: 10px; flex-wrap: wrap; }
-.appearance-choice { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 112px; padding: 14px 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-soft); font-size: 13px; cursor: pointer; }
-.appearance-choice:hover { border-color: var(--control-line); color: var(--ink); }
-.appearance-choice.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink); font-weight: 600; }
-.appearance-choice:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.appearance-choices { display: inline-flex; flex-wrap: wrap; border-radius: 8px; box-shadow: var(--lift); }
+.appearance-choice { all: unset; box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--control-line); background: var(--surface); color: var(--ink-soft); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.appearance-choice:first-child { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
+.appearance-choice:last-child { border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+.appearance-choice + .appearance-choice { margin-left: -1px; }
+.appearance-choice:hover { z-index: 1; background: var(--hover); border-color: var(--cell-line); color: var(--ink); }
+.appearance-choice.selected { z-index: 2; background: var(--picked); border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.appearance-choice.selected .icon { color: var(--accent-ink); }
+.appearance-choice:focus-visible { z-index: 3; outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
 
 .details-part .inline-link { white-space: nowrap; }
 .details .details-limits.details-part { margin-left: 0; }
@@ -2265,12 +2308,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .session-warning { display: flex; align-items: flex-start; gap: 4px; padding-left: 16px; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
 .session-hooks { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 2px 16px; }
 .session-hooks.plugin-session-hooks { padding-left: 4px; }
+/* On a tool's card, drop the right list inset so hook actions and open result/source panels align flush with the strip edge. */
+.ins-card .session-hooks { padding-right: 0; }
 .session-hook { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; min-width: 0; }
-/* On a tool's card, a strip's rows share one grid (subgrids down to each row): the commands' column is as wide as the longest
-   command that fits, so every row's actions line up just after it, and the rest of the line, a source or a result span the strip. */
-.ins-card .session-groups { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); }
-.ins-card :is(.session-group, .session-hooks, .session-hook) { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: 8px; }
-.ins-card .session-group > :not(.session-hooks) { grid-column: 1 / -1; }
 .session-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .session-when { font-size: 12px; color: var(--ink-soft); }
 .session-command { min-width: 0; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
@@ -2321,6 +2361,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ins-parts-head { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-soft); }
 .ins-parts-head strong { color: var(--ink); font-weight: 600; }
 .ins-part { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* Expanded imported/rule text fills the part box rather than stopping at generic .content's 120ch cap. */
+.ins-part > pre.content { max-width: none; }
 .ins-part-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; font-size: 12.5px; }
 .ins-part-line > .path-text { flex: 0 1 auto; min-width: 8ch; max-width: 100%; }
 .ins-part-says { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; color: var(--ink-soft); }
@@ -2438,6 +2480,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profiles-split .toolbar-end { border-left: 0; padding-left: 0; gap: 8px; }
 .profile-subtitle { display: flex; align-items: center; gap: 4px 6px; min-width: 0; flex-wrap: wrap; }
 .profile-subtitle > .info-wrap { flex: none; margin-left: -2px; }
+.pf-view-group { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .profile-header .pane-title h2, .profile-header .pane-title p { overflow-wrap: anywhere; }
 .profile-changed-word { font-weight: 400; color: var(--ink-soft); }
 /* What a switch will do is said whole: it wraps rather than being cut */
@@ -2458,9 +2501,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A profile's Tools strip: one tick box a managed tool, wrapping onto a second line in a narrow window */
 .pf-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .pf-tools-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
-.pf-tools .tick { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; cursor: pointer; }
-.pf-tools .tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.pf-tools .tick-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+:is(.pf-tools, .pf-item-tools) .tick { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; cursor: pointer; }
+:is(.pf-tools, .pf-item-tools) .tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+:is(.pf-tools, .pf-item-tools) .tick-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 /* The result of a switch spans the pane, like the table under it */
 .page.profiles-page > .bands > .band { padding-right: 16px; }
 /* Narrow-window profile picker bar (shown under 880 px in place of the stacked list; Profiles-only, leaving shared .split unchanged) */
@@ -2475,6 +2518,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .profiles-split .profiles-list .toolbar-title, .profiles-split .list-scroll { display: none; }
   .profiles-split .pf-picker { display: inline-flex; }
   .profiles-split .detail-column, .profiles-split .pf-scroll { flex: none; min-height: auto; overflow: visible; }
+  /* Changes keeps more of its rows in view: its header and Applies in strip draw closer (All keeps its spacing) */
+  .profiles-split .pf-changes-view .profile-header { min-height: 0; padding-block: 6px; row-gap: 4px; }
+  .profiles-split .pf-changes-view .pf-tools { padding-block: 4px; }
 }
 
 /* Profiles table: each library item with its box, and what a switch does to it */
@@ -2499,6 +2545,20 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-mark-keep > .row-file-btn { margin-left: 6px; vertical-align: middle; }
 .pf-main > .row-tag { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: break-word; align-items: flex-start; }
 .pf-main > .row-tag > svg { flex: none; margin-top: 2px; }
+/* A row's description after its name (profilespage.ts descLine), muted and cut with … in the room the name, its own tools' button
+   and its plugin's tag leave: no width of its own (its margin takes back the gap before it, its indent gives it back), so it never
+   adds a line; left out in a narrow table, whole on the name's hover. */
+.pf-desc { flex: 1 1 0; min-width: 0; margin-left: -8px; text-indent: 8px; font-size: 12px; line-height: 22px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (width < 560px) { .pf-desc { display: none; } }
+/* A ticked row's own tools (profilespage.ts ownTools): a pill beside the name where it isn't in every tool, else a quiet "Tools"
+   button at the end of the row with a fixed footprint (no width or height jump on hover, focus or open); open, a box a tool under the name */
+.pf-tools-toggle { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 4px 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-soft); opacity: 0.75; font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+.pf-tools-toggle:not(.pf-tools-partial) { order: 1; }
+.pf-tools-toggle.pf-tools-partial { opacity: 1; background: var(--chrome); box-shadow: inset 0 0 0 1px var(--control-line); }
+.pf-row:hover .pf-tools-toggle, .pf-row:focus-within .pf-tools-toggle { opacity: 1; }
+.pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { opacity: 1; background: var(--press); color: var(--ink); }
+.pf-tools-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 2px 0 4px 28px; font-size: 12.5px; }
 /* A skill that comes on in Claude Code with the ticked row above it, its plugin being whole there (profilespage.ts withBrought). */
 .pf-row.pf-beneath .pf-name { padding-left: 40px; }
 /* What a switch turns whole in Claude Code, under Find, with the whole-plugin rule behind (?) (profilespage.ts claudeBand) */
@@ -2508,7 +2568,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* What the profile leaves out reads quieter, so its set reads as a set at any width */
 .pf-row:not(.pf-included):not(.pf-head) .pf-name-text { color: var(--ink-soft); font-weight: 400; }
 /* A plugin's item: under its name, each tool that doesn't switch it, and why, wrapped at any width */
-.pf-name:has(> .pf-notes) { flex-wrap: wrap; row-gap: 2px; }
+.pf-name:has(> .pf-notes, > .pf-item-tools) { flex-wrap: wrap; row-gap: 2px; }
 .pf-notes { flex: 1 0 100%; display: flex; flex-direction: column; padding-left: 28px; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .pf-note .info-wrap { margin-left: 2px; vertical-align: middle; }
 .pf-note .info-mark { width: 18px; height: 16px; }
@@ -2522,6 +2582,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-state { padding: 6px 16px; font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
 .pf-state-moves { color: var(--ink); font-weight: 500; }
 .pf-section { display: flex; align-items: center; height: 33px; padding: 0 16px; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); position: sticky; top: 40px; z-index: 1; }
+/* Changes has no head row (profilespage.ts table): its sections stick at the top */
+.pf-table.pf-changes .pf-section { top: 0; }
 .pf-section-label { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
 .pf-section-label > .info-wrap { margin-left: -4px; flex: none; }
 .pf-section-count { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
@@ -2611,15 +2673,18 @@ button.harness-card-head:focus-visible { outline: 2px solid var(--focus); outlin
 button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-name { font-size: 14px; line-height: 20px; font-weight: 600; }
 .harness-card-status { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
+.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
 .harness-count, .harness-count-group { display: contents; }
-.harness-count-label { color: var(--ink-soft); font-size: 12.5px; }
-.harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
+.harness-count-label { color: var(--ink-soft); font-size: 12px; }
+.harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
 .harness-count-dash { justify-content: flex-start; gap: 4px; width: auto; min-width: 20px; height: 20px; padding: 0 5px 0 4px; margin: -2px 0 -2px -4px; font: inherit; font-weight: 600; }
-.harness-count-note { color: var(--ink-soft); font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
-.harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; overflow-x: clip; }
+/* Routine count notes stay softer than labels so unread warnings and attention links stand out cleanly in both themes. */
+.harness-count-note { color: color-mix(in oklab, var(--ink-soft) 78%, var(--ink-faint)); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
+.harness-count-warn { color: color-mix(in oklab, var(--warning) 84%, var(--ink-soft)); cursor: default; }
+.harness-count-note.harness-count-warn { font-weight: 500; }
+.harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; overflow-x: clip; }
 .harness-count-part { white-space: nowrap; }
-.harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 12px; margin-left: -12px; text-align: center; }
+.harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 6px; margin-left: -6px; text-align: center; }
 .harness-count-span { grid-column: 2 / -1; }
 .harness-count-link { all: unset; cursor: pointer; color: var(--accent-ink); font: inherit; overflow-wrap: anywhere; }
 .harness-count-link:hover:not(:disabled) { text-decoration: underline; }
@@ -2663,17 +2728,17 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-tab-count { font-size: 12px; font-weight: 500; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .harness-page .harness-tab-body { flex: 1; min-height: 0; }
 .harness-plugins { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
-.harness-plugin { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); min-height: 52px; }
+.harness-plugin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); min-height: 52px; }
 .harness-plugin:not(:has(> .uninstall-ask)):hover { background: var(--hover); }
 .harness-plugin:last-child { border-bottom: 0; }
-.harness-plugin-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.harness-plugin-text { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.harness-plugin > .btn.link.micro { flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; min-height: 24px; padding-block: 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .harness-plugin-version, .harness-plugin-market { font-weight: 400; color: var(--ink-soft); }
 .harness-plugin-version { font-variant-numeric: tabular-nums; }
 .harness-plugin-state { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .harness-plugin-state-line { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 /* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and below the
    tool rows on a plugin's page; its words, then its two buttons side by side. */
-.harness-plugin:has(> .uninstall-ask) { flex-wrap: wrap; }
 .harness-plugin > .uninstall-ask { flex-basis: 100%; }
 .plugin-panel > .uninstall-ask { margin-top: 10px; }
 .plugin-uninstall { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; font-size: 12px; line-height: 16px; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink-soft) 45%, transparent); text-underline-offset: 3px; }

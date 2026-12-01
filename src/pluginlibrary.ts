@@ -531,9 +531,12 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
   const on = Object.fromEntries(itemTools(tools).map(tool => [tool, onThere(looks, [...linked, ...(wanted.includes(tool) ? alike : [])], tool)]));
   const ownIn = (tool: HarnessId) => (item: LibraryItem, kind: ItemKind) => !!look(kind).disk.byKey.get(item.key)?.[tool] && item.applied[tool] === undefined;
   const toolOuts = new Map(wanted.map(tool => [tool, outsIn(tool, lines, linked, ownIn(tool), heldByShared(looks, tool))]));
-  // Structured own/shared clashes worked out before names are grouped by notInWhy (never stored).
-  const clashes: PluginItemClash[] = wanted.flatMap(tool => (toolOuts.get(tool) ?? [])
-    .flatMap(({ key, name, kind, out }): PluginItemClash[] => (out === 'own' || out === 'shared' ? [{ tool, kind, key, name, clash: out }] : [])));
+  // Structured own/shared clashes worked out before names are grouped by notInWhy (never stored); also project direct local-copy clashes for owned standalone native items.
+  const nativeOwnClashes: PluginItemClash[] = linked.flatMap(({ kind, item }) => (!item.on ? [] : aloneIn(entry.alone, kind, item.key)
+    .filter(tool => takesPlugins(tool) && tools.includes(tool) && item.except.includes(tool) && ownIn(tool)(item, kind) && !heldByShared(looks, tool)(item, kind))
+    .map(tool => ({ tool, kind, key: item.key, name: item.name, clash: 'own' as const }))));
+  const clashes: PluginItemClash[] = [...wanted.flatMap(tool => (toolOuts.get(tool) ?? [])
+    .flatMap(({ key, name, kind, out }): PluginItemClash[] => (out === 'own' || out === 'shared' ? [{ tool, kind, key, name, clash: out }] : []))), ...nativeOwnClashes];
   // A name of his is said apart, under each tool's box (`yours`, below), so not among these.
   const away = reads && !lines.some(line => line.state === 'new') ? wanted.filter(tool => !on[tool]).flatMap(tool => {
     const why = (toolOuts.get(tool) ?? []).filter(({ out }) => out !== 'yours');

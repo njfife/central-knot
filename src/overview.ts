@@ -21,7 +21,7 @@ import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { copiesLine, setupLead } from './firstsetup.ts';
 import { goHarness, kindNotUsed, tally } from './harnesspage.ts';
 import { anyOn, kindSource } from './itemrow.ts';
-import { asksWhichCopy, waitsForSync } from './libraryrow.ts';
+import { asksWhichCopy, inLibrary, waitsForSync } from './libraryrow.ts';
 import { firstReadingRuns, kindGlyph, libraryCopyQuestion, openKind, outcomeBand, problemsBesideStop, unusedCount, usageOnShow, usageSums } from './matrix.ts';
 import { dayAndTime, dayWords, plural } from './model.ts';
 import { noToolsLead, notRead, previewReason } from './pages.ts';
@@ -211,9 +211,10 @@ function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
  * (syncState); its usage (cardUsage), its three most used given (`top`: kindCards); `.file-anchored` while its file panel is open.
  */
 function kindCard(kind: PageKind, home: HomeView, top: TopRow[], anchored: boolean) {
-  const { title, short: noun } = kindNouns[kind], facts = kindSource(home, kind).facts;
+  const { title, short: noun } = kindNouns[kind], { facts, library } = kindSource(home, kind);
   const total = rowCount(home, kind), on = facts.filter(fact => fact.on).length, fromPlugins = fromAnyPlugin(home, kind);
-  const counts = total ? `${plural(total, noun[0], noun[1])} · ${on ? `${on} on` : 'none on'}${fromPlugins ? ` · ${fromPlugins} from plugins` : ''}` : `No ${noun[1]}`;
+  const noneLabel = asksNow(home) === 'question' && !Object.values(library).some(inLibrary) ? 'none synced yet' : 'none on';
+  const counts = total ? `${plural(total, noun[0], noun[1])} · ${on ? `${on} on` : noneLabel}${fromPlugins ? ` · ${fromPlugins} from plugins` : ''}` : `No ${noun[1]}`;
   return h(`div.kind-card${anchored ? '.file-anchored' : ''}`, {},
     h('div.kind-card-about', {},
       h('button.kind-card-main', { type: 'button', id: `overview-${kind}`, onclick: () => openKind(kind) },
@@ -257,19 +258,20 @@ function usageStrip(kinds: readonly PageKind[]) {
   const now = state.usage.state === 'reading' ? 0 : state.usage.state === 'failed' || !read ? 2 : 1;
   const unused = unusedCount(kinds);
   const again = (label: string, id: string, shown: boolean) => button({ variant: 'link', size: 'micro', label, id: shown ? id : undefined, onclick: () => void collectUsage() });
-  const unusedLink = unused ? h('button.btn.link.micro', {
+  const unusedLink = unused ? h('button.btn.outline.micro.overview-unused-btn', {
     type: 'button',
     id: now === 1 ? 'overview-unused' : undefined,
     onclick: () => openKind('all', { filter: 'unused' }),
   }, h('span.btn-label', {}, `No use seen in ${USAGE_DAYS} days: ${unused}`), icon('arrow-right', 13)) : null;
+  const meta = h('span.overview-usage-meta', {}, icon('history', 14, 'tone-muted'), `Usage collected ${dayAndTime(read?.at ?? new Date().toISOString())}. `,
+    again('Update usage statistics', 'overview-collect-usage', now === 1));
   const sentences = [
     [icon('refresh-cw', 14, 'spin tone-muted'), 'Collecting usage statistics: reading your tools’ session history on this computer. Nothing leaves it.'],
-    [icon('history', 14, 'tone-muted'), `Usage collected ${dayAndTime(read?.at ?? new Date().toISOString())}. `,
-      again('Update usage statistics', 'overview-collect-usage', now === 1), ...(unusedLink ? [' · ', unusedLink] : [])],
+    [...(unusedLink ? [unusedLink, ' '] : []), meta],
     [icon('triangle-alert', 14, 'tone-warning'), 'Your tools’ session history couldn’t be read. ', again('Try again', 'overview-collect-again', now === 2)],
   ];
   return h(`div.overview-usage${now === 2 ? '.overview-usage-failed' : ''}`, { id: 'overview-usage', role: 'status' },
-    h('span.band-stack', {}, sentences.map((parts, at) => h(`span.overview-usage-text${at === now ? '' : '.band-unshown'}`, {}, ...parts))));
+    h('span.band-stack', {}, sentences.map((parts, at) => h(`span.overview-usage-text${at === 1 ? '.overview-usage-collected' : ''}${at === now ? '' : '.band-unshown'}`, {}, ...parts))));
 }
 
 // ---------- A row per managed tool ----------

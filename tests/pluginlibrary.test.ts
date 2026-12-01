@@ -2885,3 +2885,23 @@ test('The page’s Undo with an entry whose marks for a tool aren’t a list (nu
     assert.equal(said.stopped, 'That request was malformed, so nothing ran.');
   } finally { await box.cleanup(); }
 });
+
+test('Owned standalone native item On elsewhere, kept out of Copilot CLI with a direct local copy there projects clash: own (and omits it when Off or unowned)', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    // Put notes alone in Copilot CLI and in Pi, then keep it out of Copilot CLI and place a personal local copy in Copilot CLI.
+    await box.only('notes', 'skill', 'copilot-cli');
+    await box.only('notes', 'skill', 'pi-cli');
+    const before = (await box.library()).skill.notes!;
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: true, except: [...new Set([...before.except, 'copilot-cli' as const])] }]);
+    await put(join(box.home, '.copilot/skills/notes/SKILL.md'), skill('notes', 'his personal copy in copilot'));
+    const clashes = (await box.view()).items?.kit?.clashes ?? [];
+    assert.ok(clashes.some(c => c.tool === 'copilot-cli' && c.kind === 'skill' && c.key === 'notes' && c.clash === 'own'), 'owned standalone native clash projects clash: own');
+    assert.equal(clashes.some(c => c.tool === 'claude-cli'), false, 'unowned native tool never projects clash: own');
+    // Globally Off omits the native own-copy clash so no implicit takeover is offered.
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: false, except: [] }]);
+    const offClashes = (await box.view()).items?.kit?.clashes ?? [];
+    assert.equal(offClashes.some(c => c.tool === 'copilot-cli' && c.key === 'notes'), false, 'globally Off omits native own-copy clash');
+  } finally { await box.cleanup(); }
+});

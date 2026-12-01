@@ -300,7 +300,7 @@ function sessionStripView(file: InstructionFile, hookInfo?: HookStripPage) {
   const mark = card ? infoMark(first ? 'session-hooks-info' : `session-hooks-info-${file.tool}`, `${toolNames[file.tool]}: ${strip.heading}`, card,
     cantRun ? { face: ['Can’t be run here', icon('circle-question-mark', 14)], look: 'session-cant-cue' } : {}) : null;
   const controlOf = ({ plugin, settings }: SessionGroup): { head: Node | null; why?: string; detail?: string; whyId?: string; warn?: true } => {
-    if (!plugin) return { head: settings ? h('span.session-in', {}, 'in ', pathText(shownPath(settings), settings)) : null };
+    if (!plugin) return { head: settings ? h('span.session-in', {}, isHooks ? 'in ' : 'listed in ', pathText(shownPath(settings), settings)) : null };
     const { box, source, entry } = plugin.listed ? lineBox(plugin.plugin, plugin.marketName, plugin.source, file.tool) : { box: undefined, source: undefined, entry: undefined };
     const off = pluginOffButton(plugin, { current: viewCurrent(), readState: market.read.state, box, canWrite: savingOff() ? false : market.view?.canWrite, hasCli: market.view?.clis[file.tool], click: entry ? clickOn(entry.source, plugin.plugin) : undefined, hooksOff: !!file.ownHooksDisabled });
     const id = sessionOffId(file.tool, source ?? plugin.source ?? plugin.marketName, plugin.plugin);
@@ -322,7 +322,7 @@ function sessionStripView(file: InstructionFile, hookInfo?: HookStripPage) {
     strip.groups.length ? h('ul.session-groups', {}, strip.groups.map((group, at) => {
       const { head, why, detail, whyId, warn } = controlOf(group);
       return h('li.session-group', {},
-        h('p.session-head', {}, h(`span.origin-mark.${group.mark}`, { 'aria-hidden': 'true' }), h('strong.session-name', {}, group.settings ? `${group.name},` : group.name), head),
+        h('p.session-head', {}, h(`span.origin-mark.${group.mark}`, { 'aria-hidden': 'true' }), h('strong.session-name', {}, isHooks && group.settings ? `${group.name},` : group.name), head),
         why ? (warn ? warning(why) : whyLine(why, detail, whyId, group.name)) : null,
         !warn && group.problem ? warning(group.problem) : null,
         ...group.unread.map(path => (path === group.settings ? warning('Its hooks couldn’t be read.') : warning('Its hooks couldn’t be read: ', path))),

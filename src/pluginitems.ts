@@ -65,7 +65,7 @@ export async function readPluginItems(context: PluginContext, tools: HarnessId[]
  * a hooks file that is there but can't be read, or doesn't parse, is named (`ownHooksUnread`), so it never reads as no hooks.
  * Read with the tool's instruction file (instructions.ts instructionsView); its lines are sessionhooks.ts's.
  */
-export async function sessionSettings(tool: HarnessId, root: string): Promise<Pick<InstructionFile, 'ownHooks' | 'ownHooksUnread' | 'ownHooksDisabled' | 'extensions'>> {
+export async function sessionSettings(tool: HarnessId, root: string): Promise<Pick<InstructionFile, 'ownHooks' | 'ownHooksUnread' | 'ownHooksDisabled' | 'extensions' | 'extensionsSettings'>> {
   const unread: string[] = [];
   /** A file's text: '' where there is none; undefined, and named in `unread`, where it is there but can't be read. */
   const textOf = (file: string) => readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : void unread.push(file)));
@@ -123,8 +123,10 @@ export async function sessionSettings(tool: HarnessId, root: string): Promise<Pi
       return { extensions: (Array.isArray(packages) ? packages : []).map(loading).filter(Boolean) };
     }
     case 'opencode-cli': {
-      const plugins = (await json(openCodeSettings(root)))?.plugin;
-      return { extensions: (Array.isArray(plugins) ? plugins : []).map(text).filter(Boolean) };
+      const settings = openCodeSettings(root);
+      const plugins = (await json(settings))?.plugin;
+      const extensions = (Array.isArray(plugins) ? plugins : []).map(text).filter(Boolean);
+      return extensions.length ? { extensions, extensionsSettings: settings } : { extensions };
     }
     // Antigravity's own hooks (its hooks.json) are not read yet.
     case 'antigravity-cli': return {};

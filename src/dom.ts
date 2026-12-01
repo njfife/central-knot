@@ -373,7 +373,7 @@ export const closeButton = (onclick: (event: Event) => void, { id, label = 'Dism
  * copies differ, or always with `named`. `warn` marks a block whose holders are the odd ones out. Ids are `${id}-0`, `-1`….
  */
 export function fileBlocks<Copy extends { text: string }>(id: string, label: string, copies: Copy[], name: (holders: Copy[], distinct: number) => string,
-  { named = false, warn, same = text => text }: { named?: boolean; warn?: (holders: Copy[]) => boolean; same?: (text: string) => string } = {}): HTMLElement[] {
+  { named = false, warn, same = text => text, footer }: { named?: boolean; warn?: (holders: Copy[]) => boolean; same?: (text: string) => string; footer?: (holders: Copy[], index: number) => Child | Child[] } = {}): HTMLElement[] {
   const distinct = groupBy(copies, copy => same(copy.text));
   return [...distinct].map(([, holders], index) => {
     const text = holders[0]!.text;
@@ -381,7 +381,8 @@ export function fileBlocks<Copy extends { text: string }>(id: string, label: str
     const odd = warn?.(holders) ?? false;
     return h('div.content-block', {},
       (named || distinct.size > 1) && h(`p.content-owner${odd ? '.tone-warning' : ''}`, {}, odd ? icon('circle-alert', 12) : null, who),
-      h('pre.content.mono', { tabindex: '0', id: `${id}-${index}`, 'aria-label': `${label}, ${who}` }, text));
+      h('pre.content.mono', { tabindex: '0', id: `${id}-${index}`, 'aria-label': `${label}, ${who}` }, text),
+      footer?.(holders, index));
   });
 }
 

@@ -68,6 +68,12 @@ export function markOf(view: PluginsView, entry: MarketplaceView, plugin: Plugin
     { outdated: outdated(entry, plugin.name, tool, offered, detail) && !cantUninstall(view, entry, plugin.name, tool), stale: copyStale(entry, plugin.name, tool, offered, detail), auto: updatesRun() });
 }
 
+/** One tool's effective mark on the marketplace list: converts confirmed instructions-only `absent` cells to `cannot` across all tools, shared by markCell and legend. */
+export function gridMarkOf(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, offered: string | undefined): { mark: ToolMark; words: string } {
+  const raw = markOf(view, entry, plugin, tool, offered);
+  return raw.mark === 'absent' && onlyInstructionsNow(entry, plugin) ? { mark: 'cannot', words: `${raw.words} ${ONLY_INSTRUCTIONS}` } : raw;
+}
+
 const stopClick = (event: Event) => event.stopPropagation();
 
 /** A tool's cell while a command runs there for the plugin, or undefined. */
@@ -94,13 +100,13 @@ export function markCell(view: PluginsView, entry: MarketplaceView, plugin: Plug
   const id = `pcell-${marketIndex}-${plugin.name}-${tool}`;
   const live = workingCell(entry, plugin, tool, id) ?? waitingCell(entry, plugin, tool, id);
   if (live) return live;
-  const { mark, words } = markOf(view, entry, plugin, tool, offered);
+  const { mark, words } = gridMarkOf(view, entry, plugin, tool, offered);
   const box = boxOf(view, entry, plugin.name, tool, { mark, words });
-  const off = box.off ?? (onlyInstructionsNow(entry, plugin) && !box.ticked ? ONLY_INSTRUCTIONS : undefined);
+  const off = box.off ?? (onlyInstructionsNow(entry, plugin) && !box.ticked && mark !== 'kept-off' ? ONLY_INSTRUCTIONS : undefined);
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
   const { look, glyph } = some
     ? { ...(mark === 'stays' ? MARK_LOOKS.stays : MARK_LOOKS.items), glyph: () => icon('minus', 16) }
-    : MARK_LOOKS[mark];
+    : MARK_LOOKS[mark === 'outdated' ? 'installed' : mark];
   if (box.held || off) {
     const label = box.held ? words : `${words} ${off}`;
     return h('div.ov-cell', { role: 'cell' }, h(`span.cell-button.cell-mark.cell-plain.${look}`, { id, role: 'img', title: label, 'aria-label': label, 'data-state': mark }, glyph()));
@@ -130,7 +136,7 @@ export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: Plugi
   // Ticked with its items in full only where each is on there or the same as his (pluginstatus.ts itemsAllIn); else a dash, mixed.
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
   const shown = some ? { ...MARK_LOOKS.items, glyph: () => icon('minus', 16) } : MARK_LOOKS[items ? 'items' : mark];
-  const { look, glyph } = box.ticked || box.held ? shown : { look: 'cell-absent', glyph: () => null };
+  const { look, glyph } = box.ticked || box.held || mark === 'kept-off' ? shown : { look: 'cell-absent', glyph: () => null };
   return workingCell(entry, plugin, tool, id) ?? waitingCell(entry, plugin, tool, id) ?? h('div.ov-cell', { role: 'cell' }, h(`button.cell-button.cell-box.${look}`, { type: 'button', id, role: 'checkbox', 'aria-checked': some ? 'mixed' : String(box.ticked),
     'aria-label': label, title: label, 'data-state': mark, disabled: !!off || pluginBusy(entry.source, plugin.name),
     onclick: () => { if (!off) turnPlugin(entry, plugin.name, box.ticked ? 'keep-out' : 'let-in', tool); } }, glyph()));
@@ -259,16 +265,18 @@ export function updateOps(view: PluginsView, entry: MarketplaceView, plugin: Plu
   return [...tools.map(tool => op(tool, 'update')), ...items.map(tool => op(tool, 'update-items'))];
 }
 
-/** "Update in Claude Code and Codex" (or in 3 tools) for these ops; a click runs them at once. `row`: on a list row. */
-export function updateButton(ops: PluginOp[], id: string, { row = false, disabled = false } = {}) {
+/** "Update in Claude Code and Codex" (or in 3 tools) for these ops; a click runs them at once. `row`: on a list row; `icon`: show warning refresh icon inside the row link. */
+export function updateButton(ops: PluginOp[], id: string, { row = false, disabled = false, icon: showIcon = !row }: { row?: boolean; disabled?: boolean; icon?: boolean } = {}) {
   const tools = [...new Set(ops.map(op => op.tool))];
   const named = (action: PluginOp['action']) => andList(ops.filter(op => op.action === action).map(op => names[op.tool]));
   const title = [named('update') && `Updates it in ${named('update')} now. An update can’t be undone.`,
     named('update-items') && `Brings its items up to date from the plugin now, in ${named('update-items')}; History can undo each.`];
   // On a list row it is a link, so the row keeps its height, and a click on it doesn't open the plugin.
-  return button({ variant: row ? 'link' : 'outline', size: row ? 'micro' : 'small', icon: row ? undefined : 'refresh-cw', id, disabled: disabled || acting(),
+  const control = button({ variant: row ? 'link' : 'outline', size: row ? 'micro' : 'small', icon: showIcon ? 'refresh-cw' : undefined, id, disabled: disabled || acting(),
     label: `Update in ${tools.length > 2 ? `${tools.length} tools` : andList(tools.map(tool => names[tool]))}`, attrs: { title: title.filter(Boolean).join(' ') },
     onclick: (event: Event) => { if (row) event.stopPropagation(); void applyPluginOps(ops); } });
+  if (row && showIcon) control.className = `${control.className} plugin-row-update-btn`;
+  return control;
 }
 
 /** Rendered READMEs by text and context: a redraw (every click) reuses the built nodes instead of parsing again. */

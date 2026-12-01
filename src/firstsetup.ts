@@ -15,7 +15,7 @@
 // Undo for the choices that press made (app.ts choiceUndoAct). What Yes does in the engine, and its one Undo, are everything.ts's.
 import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
 import { pluginReloads, reloadsFor } from './reload.ts';
-import { button, closeButton, h, icon, infoMark } from './dom.ts';
+import { button, closeButton, h, icon, infoMark, type Child } from './dom.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { inLibrary, rowClicks } from './libraryrow.ts';
 import { plural } from './model.ts';
@@ -33,8 +33,9 @@ import { andList, kindNouns, rowNames } from './words.ts';
 // ---------- The question ----------
 
 /**
- * The Overview's one place for first setup: the question, in a home never asked (Resume first, in one that waits for it). Nothing
- * else: the found items whose copies differ are copiesLine's.
+ * The Overview's one place for first setup: the question, in a home never asked (Resume first, in one that waits for it). While
+ * the question is shown, its breakdown carries the differing count and Choose copies; copiesLine owns the walkthrough band and
+ * the standalone line once answered.
  */
 export function setupLead(home: HomeView): HTMLElement | null {
   const asks = asksNow(home), { gate } = home.sync;
@@ -51,11 +52,11 @@ const yesInfo = (takes: number, choosing: boolean) => `${takes === 1 ? 'It goes'
 /**
  * The question, one line: what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row new to Central
  * Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one Central Knot holds
- * already; to the tools that can take them. Under it, where Yes adds fewer than are found, what the others are (`breakdown`),
- * then the found kinds whose record stops them. Beside its buttons, that Yes can be undone. No's words are its hover; what is
- * on is said to stay on only where something is. Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear
- * of the buttons. Not here: the found items whose copies differ (copiesLine, under it in overview.ts needsYou) and Automatic
- * sync off (needsYou's, with Sync once).
+ * already; to the tools that can take them. Under it, where Yes adds fewer than are found, what the others are (`breakdown`,
+ * including the differing count and its inline Choose copies while the walkthrough is closed), then the found kinds whose record
+ * stops them. Beside its buttons, that Yes can be undone. No's words are its hover; what is on is said to stay on only where
+ * something is. Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: an open
+ * walkthrough (copiesLine, under it in overview.ts needsYou) and Automatic sync off (needsYou's, with Sync once).
  */
 function question(home: HomeView) {
   const { takes, choosing } = whatYesDoes(home), ready = setupKinds(home), { managed, present } = home.sync;
@@ -73,12 +74,21 @@ function question(home: HomeView) {
   // takeInAnswer's `leave`, such as deleted earlier or switched off). Each found item is one of these or one Yes adds, so where
   // Yes adds them all there is no line.
   const onHold = foundIn(held.filter(kind => !ready.includes(kind))), left = found - takes - choosing - fromPlugins - onHold;
-  const parts = [[fromPlugins, 'from plugins'], [choosing, 'differing'], [onHold, 'on hold'], [left, 'left as is']] as const;
-  const breakdown = parts.filter(([count]) => count > 0).map(([count, what]) => `${count} ${what}`).join(' · ');
+  // While the question is shown, its breakdown owns the differing count and Choose copies (suppressed while #walkthrough is open).
+  const walkOpen = !!(walking() && walk.home === home.home && walkingAt());
+  const differing: Child[] = [`${choosing} differing (kept as is until you choose)`,
+    ...(walkOpen ? [] : [' ', button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })])];
+  const parts: Child[][] = [
+    ...(fromPlugins ? [[`${fromPlugins} from plugins`]] : []),
+    ...(choosing ? [differing] : []),
+    ...(onHold ? [[`${onHold} on hold`]] : []),
+    ...(left ? [[`${left} left as is`]] : []),
+  ];
+  const breakdown = parts.flatMap((part, at) => (at ? [' · ', ...part] : part));
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
     h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0))),
-    breakdown ? h('p.setup-breakdown', { id: 'setup-breakdown' }, breakdown) : null,
+    breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,
     h('div.setup-actions', {},
       button({ variant: 'primary', label: 'Synchronize everything', id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
@@ -239,10 +249,10 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
 
 /**
  * The Overview's line for the found items whose copies differ, counted as the walkthrough walks them (waitingForChoice: "1 of N"
- * is that N): they stay as they are until a copy is chosen while the question asks, else wait for a choice; with Choose copies.
- * While the walk is open the band stands in its place, its copy question `question`'s (overview.ts: the Library's, its file marks
- * in the Overview's one file place). A walk with no item left, or in a home with no tool managed or that can't be written, ends
- * here, so none comes back by itself; nothing is drawn in those last two.
+ * is that N): once the setup question is answered, they wait for a choice with Choose copies (while the question asks, question()
+ * folds Choose copies into its breakdown). While the walk is open the band stands in its place, its copy question `question`'s
+ * (overview.ts: the Library's, its file marks in the Overview's one file place). A walk with no item left, or in a home with no
+ * tool managed or that can't be written, ends here, so none comes back by itself; nothing is drawn in those last two.
  */
 export function copiesLine(home: HomeView, question: Parameters<typeof walkthroughBand>[1]): HTMLElement | null {
   const can = !noToolManaged() && !whyReadOnly(home);
@@ -250,9 +260,10 @@ export function copiesLine(home: HomeView, question: Parameters<typeof walkthrou
   if (walking() && (!can || !walkingAt())) walk.home = undefined;
   if (!can) return null;
   if (walkingAt()) return walkthroughBand(KINDS, question);
+  // While the setup question is shown, its breakdown carries the differing count and Choose copies instead of a second line.
+  if (asksNow(home) === 'question') return null;
   const count = waitingForChoice(home).length, one = count === 1;
-  const rest = asksNow(home) === 'question' ? (one ? 'stays as it is until you choose' : 'stay as they are until you choose') : one ? 'waits for your choice' : 'wait for your choice';
-  return count ? h('p.overview-line', { id: 'setup-choosing' }, icon('diff', 14, 'tone-warning'), `${plural(count, 'found item')} ${one ? 'has' : 'have'} copies that differ and ${rest}. `,
+  return count ? h('p.overview-line', { id: 'setup-choosing' }, icon('diff', 14, 'tone-warning'), `${plural(count, 'found item')} ${one ? 'has' : 'have'} copies that differ and ${one ? 'waits' : 'wait'} for your choice. `,
     button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })) : null;
 }
 

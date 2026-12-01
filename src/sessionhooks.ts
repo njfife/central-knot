@@ -55,7 +55,7 @@ export interface SessionGroup {
   mark: string;
   /** The plugin it comes with, whose page holds its switch when its marketplace is listed (InstalledPlugin listed). */
   plugin?: InstalledPlugin;
-  /** The person's own settings file that declares its hooks. */
+  /** The person's own settings file that declares its hooks or extensions. */
   settings?: string;
   /** Why its hooks aren't known: its installed copy couldn't be read. */
   problem?: string;
@@ -75,7 +75,7 @@ const EXTENSIONS: Partial<Record<HarnessId, string>> = { 'pi-cli': 'packages', '
  * Pi's or OpenCode's extensions. Undefined with nothing to show; a tool whose note says why its hooks have no rows (Copilot
  * CLI's prompt hooks) shows the note alone.
  */
-export function sessionStrip(tool: HarnessId, items: InstalledPlugin[], file: Pick<InstructionFile, 'ownHooks' | 'ownHooksUnread' | 'extensions'>): SessionStrip | undefined {
+export function sessionStrip(tool: HarnessId, items: InstalledPlugin[], file: Pick<InstructionFile, 'ownHooks' | 'ownHooksUnread' | 'extensions' | 'extensionsSettings'>): SessionStrip | undefined {
   const plugins = items.filter(install => install.tool === tool && !install.off)
     .sort((first, second) => first.plugin.localeCompare(second.plugin) || first.marketName.localeCompare(second.marketName));
   // One plugin name in two marketplaces is told apart by its marketplace.
@@ -88,7 +88,7 @@ export function sessionStrip(tool: HarnessId, items: InstalledPlugin[], file: Pi
       ...(install.problem ? { problem: `${install.problem} What its hooks add isn’t known.` } : {}), unread: install.hooksUnread ?? [],
       hooks: textHookRows(tool, install.hooks, { from: 'installed', tool, plugin: install.plugin, marketName: install.marketName }) }))
       .filter(group => group.problem || group.unread.length || group.hooks.length),
-    ...(file.extensions ?? []).map(name => ({ name, mark: originMark(name), unread: [], hooks: [] })),
+    ...(file.extensions ?? []).map(name => ({ name, mark: originMark(name), ...(file.extensionsSettings ? { settings: file.extensionsSettings } : {}), unread: [], hooks: [] })),
   ];
   const note = sessionTextCardNote(tool, groups.length > 0), word = EXTENSIONS[tool];
   if (!groups.length && ![...own, ...plugins.flatMap(install => install.hooks ?? [])].some(hook => ignoresText(tool, hook))) return undefined;

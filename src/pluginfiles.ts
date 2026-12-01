@@ -1,7 +1,9 @@
 // Shared rendering of a plugin's readable parts (skills, commands, agents, instruction files and MCP entries), used by both
 // a plugin's page (pluginpage.ts) and the inline parts fold on the Plugins page (pluginspage.ts).
-import { fileBlocks, h, icon, infoMark } from './dom.ts';
+import { shownPath } from './app.ts';
+import { fileBlocks, h, icon, infoMark, pathText } from './dom.ts';
 import { inlineMarkdown } from './markdown.ts';
+import { reloadButton, showInFolder } from './matrix.ts';
 import { versionNote } from './pluginparts.ts';
 import { openLink } from './pluginstate.ts';
 import { comparableText, prettyJson } from './pluginstatus.ts';
@@ -20,12 +22,13 @@ export interface RowExtras {
   note: (part: FilePart) => string | undefined;
 }
 
-/** One copy of a part's file: who holds it (the marketplace or a tool), at which version, and its text. */
+/** One copy of a part's file: who holds it (the marketplace or a tool), at which version, its text, and its real local file path when on disk. */
 export interface FileCopy {
   who: string;
   version?: string;
   text: string;
   marketplace: boolean;
+  file?: string;
 }
 
 /**
@@ -81,7 +84,7 @@ export function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: 
       if (!byKey.has(part.path)) {
         byKey.set(part.path, { key: part.path, name: part.name, description: part.description, copies: [] });
       }
-      byKey.get(part.path)!.copies.push({ ...holder, text: part.text });
+      byKey.get(part.path)!.copies.push({ ...holder, text: part.text, ...(part.file ? { file: part.file } : {}) });
     }
   }
   return [...byKey.values()].sort((first, second) => first.name.localeCompare(second.name) || first.key.localeCompare(second.key));
@@ -127,6 +130,22 @@ function differsNote(part: FilePart, differs: FileCopy[], offeredRead: boolean) 
     return versionNote(`${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy`);
   }
   return offeredRead && !part.copies.some(copy => copy.marketplace) ? versionNote(`Only in ${holdersLine(part.copies)}`) : null;
+}
+
+/** Holder-labelled path footer with Show in folder and Copy path for each real local file sharing one text block. */
+function fileFooter(id: string, holders: FileCopy[], blockIndex: number): HTMLElement | null {
+  const paths = holders.filter((copy): copy is FileCopy & { file: string } => !!copy.file);
+  if (!paths.length) return null;
+  return h('div.plugin-file-paths', {}, paths.map((copy, at) => {
+    const who = copy.version ? `${copy.who} (${copy.version})` : copy.who;
+    const show = showInFolder(copy.file);
+    show.setAttribute('aria-label', `Show in folder (${who})`);
+    const copyBtn = reloadButton({ command: copy.file, title: `Copy path (${who})` }, `${id}-copy-${blockIndex}-${at}`);
+    return h('div.plugin-file-foot', {},
+      h('span.plugin-file-who', {}, who),
+      pathText(shownPath(copy.file), copy.file),
+      h('span.file-open-foot-actions', {}, show, copyBtn));
+  }));
 }
 
 /**
@@ -210,7 +229,7 @@ export function fileGroup(
         end ?? null,
         meta,
         open
-          ? h('div.plugin-file', {}, fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText }))
+          ? h('div.plugin-file', {}, fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText, footer: (holders, blockIndex) => fileFooter(id, holders, blockIndex) }))
           : null,
         panel ? h('div.plugin-item-file', {}, panel) : null,
       );
