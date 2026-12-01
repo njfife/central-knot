@@ -7,8 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { agentsView, applyAgents } from '../src/agents.ts';
 import { everythingEntryAction, setSyncEverything, undoAdded } from '../src/everything.ts';
@@ -1117,7 +1117,7 @@ test('Durable ruleUndo give-back survives unreadable originals (active-applied a
     const libPath = join(boxD.home, '.central-knot/skills.json');
     const stored = JSON.parse(await readFile(libPath, 'utf8'));
     const origHash = stored.items.notes.hash;
-    stored.items.notes.deleted = { at: '2026-12-01T00:00:00Z', id: 'interrupted-del', ruleUndo: { from: [{ harness: 'claude-cli', route: 'own' }], giveBack: { 'claude-cli': origHash } } };
+    stored.items.notes.deleted = { at: '2026-12-01T00:00:00Z', id: 'interrupted-del', ruleUndo: { from: [{ harness: 'claude-cli', where: 'own:.claude/skills/notes' }], giveBack: { 'claude-cli': origHash } } };
     await writeFile(libPath, JSON.stringify(stored, null, 2));
     await background(boxD);
     assert.equal(await readFile(origPath, 'utf8'), origBytes, 'Refresh preserves originating tool copy after mid-batch interruption');
@@ -1129,7 +1129,11 @@ test('Durable ruleUndo give-back survives unreadable originals (active-applied a
   } finally { await boxD.cleanup(); }
 });
 
-test('Aggregate switch-off Undo qualifies provenance by read route: switching Codex-own to .agents/skills stays blocked in Settings forecast and background take-in, while editing at original location stays eligible', async () => {
+test('Aggregate switch-off Undo records exact take-in location: rejects route swaps before or after Undo and distinct outside locations, while allowing edits at the original location', async () => {
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+
+  // (1) Codex-own deleted + unrelated .agents/skills namesake created after Undo -> blocked in forecast and background take-in;
+  // editing at original Codex-own location -> eligible in both.
   const box = await sandbox();
   try {
     await putSkill(box, skillRoot['codex-cli'], 'notes', 'Codex own original.');
@@ -1137,12 +1141,10 @@ test('Aggregate switch-off Undo qualifies provenance by read route: switching Co
     await background(box);
     const [switchOn] = await switchesOn(box);
     await everythingEntryAction(box.context, tools, switchOn.id);
-    assert.deepEqual((await skillsView(box.context, tools)).library.notes.deleted?.ruleUndo?.from, [{ harness: 'codex-cli', route: 'own' }]);
-    // Delete Codex's own copy and create an unrelated namesake in the shared ~/.agents/skills folder.
+    assert.deepEqual((await skillsView(box.context, tools)).library.notes.deleted?.ruleUndo?.from, [{ harness: 'codex-cli', where: 'own:.codex/skills/notes' }]);
     await rm(join(box.home, skillRoot['codex-cli'], 'notes'), { recursive: true });
     await putSkill(box, '.agents/skills', 'notes', 'Unrelated shared namesake.');
     const sharedBytes = await readFile(join(box.home, '.agents/skills/notes/SKILL.md'), 'utf8');
-    // Both Settings forecast and background take-in must reject the route-switched copy.
     const forecastBlocked = await homeView(box);
     assert.deepEqual([whatYesDoes(forecastBlocked).takes, takenOutEarlier(forecastBlocked).map(i => i.key)], [0, ['notes']]);
     await setSyncEverything(box.context, true);
@@ -1150,7 +1152,6 @@ test('Aggregate switch-off Undo qualifies provenance by read route: switching Co
     assert.equal((await skillsView(box.context, tools)).library.notes.deleted !== undefined, true, 'background take-in must not lift tombstone for route-switched copy');
     assert.equal(existsSync(join(box.home, skillRoot['claude-cli'], 'notes/SKILL.md')), false, 'route-switched copy must not propagate to Claude Code');
     assert.equal(await readFile(join(box.home, '.agents/skills/notes/SKILL.md'), 'utf8'), sharedBytes);
-    // Removing the shared namesake and editing the skill at its original Codex-own location restores eligibility in both forecast and background take-in.
     await setSyncEverything(box.context, false);
     await rm(join(box.home, '.agents/skills/notes'), { recursive: true });
     await putSkill(box, skillRoot['codex-cli'], 'notes', 'Edited at original Codex-own location.');
@@ -1159,7 +1160,86 @@ test('Aggregate switch-off Undo qualifies provenance by read route: switching Co
     assert.deepEqual([whatYesDoes(forecastEligible).takes, takenOutEarlier(forecastEligible)], [1, []]);
     await setSyncEverything(box.context, true);
     await background(box);
-    assert.equal((await skillsView(box.context, tools)).library.notes.deleted, undefined, 'edited copy at original route is taken in');
+    assert.equal((await skillsView(box.context, tools)).library.notes.deleted, undefined, 'edited copy at original location is taken in');
     assert.equal(await readFile(join(box.home, skillRoot['claude-cli'], 'notes/SKILL.md'), 'utf8'), editedBytes);
   } finally { await box.cleanup(); }
+
+  // (2) Route changed BEFORE Undo: take in through a link in Codex's skills folder, replace the link with different
+  // content in .agents/skills before running aggregate Undo -> Undo preserves take-in link location so .agents/skills stays blocked.
+  const box2 = await sandbox();
+  try {
+    const extTarget = join(box2.base, 'ext-codex/notes');
+    await mkdir(extTarget, { recursive: true });
+    await writeFile(join(extTarget, 'SKILL.md'), skill('notes', 'Linked original.'));
+    const codexLink = join(box2.home, skillRoot['codex-cli'], 'notes');
+    await symlink(extTarget, codexLink, linkType);
+    await setSyncEverything(box2.context, true, true);
+    await background(box2);
+    assert.equal(existsSync(join(box2.home, skillRoot['claude-cli'], 'notes/SKILL.md')), true);
+    // Replace Codex link with an unrelated .agents/skills copy BEFORE running aggregate Undo.
+    await rm(codexLink);
+    await putSkill(box2, '.agents/skills', 'notes', 'Unrelated shared content placed before Undo.');
+    const sharedBytes = await readFile(join(box2.home, '.agents/skills/notes/SKILL.md'), 'utf8');
+    const [switchOn] = await switchesOn(box2);
+    await everythingEntryAction(box2.context, tools, switchOn.id);
+    assert.deepEqual((await skillsView(box2.context, tools)).library.notes.deleted?.ruleUndo?.from,
+      [{ harness: 'codex-cli', where: `outside:.codex/skills/notes->${resolve(extTarget)}` }]);
+    const forecastBlocked = await homeView(box2);
+    assert.deepEqual([whatYesDoes(forecastBlocked).takes, takenOutEarlier(forecastBlocked).map(i => i.key)], [0, ['notes']]);
+    await setSyncEverything(box2.context, true);
+    await background(box2);
+    assert.equal((await skillsView(box2.context, tools)).library.notes.deleted !== undefined, true, 'pre-Undo route swap to .agents/skills must not auto-import');
+    assert.equal(existsSync(join(box2.home, skillRoot['claude-cli'], 'notes/SKILL.md')), false);
+    assert.equal(await readFile(join(box2.home, '.agents/skills/notes/SKILL.md'), 'utf8'), sharedBytes);
+    // Restoring the original link (even with an edited target) matches the recorded take-in location and is eligible.
+    await setSyncEverything(box2.context, false);
+    await rm(join(box2.home, '.agents/skills/notes'), { recursive: true });
+    await writeFile(join(extTarget, 'SKILL.md'), skill('notes', 'Edited linked original.'));
+    await symlink(extTarget, codexLink, linkType);
+    const forecastRestored = await homeView(box2);
+    assert.deepEqual([whatYesDoes(forecastRestored).takes, takenOutEarlier(forecastRestored)], [1, []]);
+  } finally { await box2.cleanup(); }
+
+  // (3) Two distinct outside locations: OpenCode + Codex managed (Claude Code unmanaged); take in via a link in
+  // OpenCode's own skills folder, Undo, remove the link, and place an unrelated namesake in .claude/skills -> blocked.
+  const box3 = await sandbox();
+  try {
+    const ocManaged: HarnessId[] = ['opencode-cli', 'codex-cli'];
+    const ocSkills = join(box3.home, '.config/opencode/skills');
+    await mkdir(ocSkills, { recursive: true });
+    const extTarget = join(box3.base, 'ext-opencode/notes');
+    await mkdir(extTarget, { recursive: true });
+    await writeFile(join(extTarget, 'SKILL.md'), skill('notes', 'OpenCode linked original.'));
+    const ocLink = join(ocSkills, 'notes');
+    await symlink(extTarget, ocLink, linkType);
+    await setSyncEverything(box3.context, true, true);
+    await background(box3, ocManaged);
+    assert.equal(existsSync(join(box3.home, skillRoot['codex-cli'], 'notes/SKILL.md')), true);
+    const [switchOn] = await switchesOn(box3);
+    await everythingEntryAction(box3.context, ocManaged, switchOn.id);
+    assert.deepEqual((await skillsView(box3.context, ocManaged)).library.notes.deleted?.ruleUndo?.from,
+      [{ harness: 'opencode-cli', where: `outside:.config/opencode/skills/notes->${resolve(extTarget)}` }]);
+    // Remove OpenCode's link and place an unrelated namesake in unmanaged Claude Code's skills folder (also read as outside by OpenCode).
+    await rm(ocLink);
+    await putSkill(box3, skillRoot['claude-cli'], 'notes', 'Unrelated Claude Code folder namesake.');
+    const claudeBytes = await readFile(join(box3.home, skillRoot['claude-cli'], 'notes/SKILL.md'), 'utf8');
+    const forecastBlocked = await homeView(box3, ocManaged);
+    assert.deepEqual([whatYesDoes(forecastBlocked).takes, takenOutEarlier(forecastBlocked).map(i => i.key)], [0, ['notes']]);
+    await setSyncEverything(box3.context, true);
+    await background(box3, ocManaged);
+    assert.equal((await skillsView(box3.context, ocManaged)).library.notes.deleted !== undefined, true, 'distinct outside folder (.claude/skills) must not match OpenCode link provenance');
+    assert.equal(existsSync(join(box3.home, skillRoot['codex-cli'], 'notes/SKILL.md')), false);
+    assert.equal(await readFile(join(box3.home, skillRoot['claude-cli'], 'notes/SKILL.md'), 'utf8'), claudeBytes);
+    // Removing the .claude/skills namesake and restoring the original OpenCode link with an edit stays eligible.
+    await setSyncEverything(box3.context, false);
+    await rm(join(box3.home, skillRoot['claude-cli'], 'notes'), { recursive: true });
+    await writeFile(join(extTarget, 'SKILL.md'), skill('notes', 'Edited OpenCode linked original.'));
+    await symlink(extTarget, ocLink, linkType);
+    const forecastEligible = await homeView(box3, ocManaged);
+    assert.deepEqual([whatYesDoes(forecastEligible).takes, takenOutEarlier(forecastEligible)], [1, []]);
+    await setSyncEverything(box3.context, true);
+    await background(box3, ocManaged);
+    assert.equal((await skillsView(box3.context, ocManaged)).library.notes.deleted, undefined);
+    assert.equal(await readFile(join(box3.home, skillRoot['codex-cli'], 'notes/SKILL.md'), 'utf8'), skill('notes', 'Edited OpenCode linked original.'));
+  } finally { await box3.cleanup(); }
 });

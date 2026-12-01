@@ -72,9 +72,10 @@
 // - to come from a source too: its entry in sources.ts's table (that module's header has the recipe), with `merge`.
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, planIn, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn } from './library.ts';
 import { foundIn, type ItemNow } from './historyactions.ts';
-import type { Copies, FoundCopy, FoundKey, FoundRoute, HarnessCopy, ItemKind, LeftFound, LibraryItem, Plan, Origin, RuleUndoOrigin, Shelf, SourceSeen, TakenBy, Version } from './library.ts';
+import type { Copies, FoundCopy, FoundKey, HarnessCopy, ItemKind, LeftFound, LibraryItem, Plan, Origin, RuleUndoOrigin, Shelf, SourceSeen, TakenBy, Version } from './library.ts';
 import { appendHistory, historyCutoff, readHistory, replaceHistory } from './history.ts';
 import { errorCode, libraryGate } from './share.ts';
 import { hideParts } from './partsmigrate.ts';
@@ -102,6 +103,8 @@ export interface Seen {
   at?: number;
   /** When its files alone were last changed (ms): every skill copy's (skillfiles.ts SkillCopy filesAt); absent for the other kinds. */
   filesAt?: number;
+  /** Where this copy was read on disk (skills: `directory` and `skill.realDirectory`; agents and MCP servers: `file`). */
+  directory?: string; file?: string; skill?: { realDirectory: string };
 }
 
 /** The managed harnesses' copies of one kind now, read once (Kind.read) for a pass, or for a look of the page. */
@@ -577,21 +580,28 @@ export function foundCopies<E extends Seen>(look: Look<unknown, E, Disk<E>>, key
  * off by its tool's own switch or not: Disk.switchedOff), and whether the record holds it deleted. The one place both a click and
  * Synchronize everything, and each kind's view, learn it.
  */
-/** Where a found copy is read from: the tool's own folder/file, the shared skills folder, or another outside path/link. */
-const copyRoute = (look: AnyLook, key: string, tool: HarnessId, name: string): FoundRoute =>
-  look.disk.byKey.get(key)?.[tool] ? 'own' : look.disk.held({ key, name, on: true, except: [], applied: {} }, tool)?.throughShared ? 'shared' : 'outside';
+/** Normalized on-disk location of a found copy (home-relative inside the home, plus resolved target for links), so provenance rejects route switches. */
+function copyWhere(look: AnyLook, key: string, entry: Seen): string {
+  const kind = look.disk.byKey.get(key)?.[entry.tool] ? 'own' : 'outside', at = entry.directory ?? entry.file;
+  if (!at) return kind;
+  const norm = (path: string) => {
+    const abs = resolve(path), rel = relative(resolve(look.context.home), abs);
+    return rel && !/^\.\.(?:[\\/]|$)/.test(rel) && !isAbsolute(rel) ? rel.replaceAll('\\', '/') : abs;
+  };
+  const shown = norm(at), real = entry.skill?.realDirectory ? norm(entry.skill.realDirectory) : shown;
+  return real === shown ? `${kind}:${shown}` : `${kind}:${shown}->${real}`;
+}
 /** Provenance origins allowed to re-enter from a switch-off aggregate Undo tombstone once zero applied copies remain and every unresolved give-back matches a fresh read. */
 function ruleUndoReady(look: AnyLook, key: string, item: LibraryItem | undefined): RuleUndoOrigin[] | undefined {
   const undo = item?.deleted?.ruleUndo;
   if (!undo || Object.keys(item!.applied).length > 0) return undefined;
-  const ok = (Object.entries(undo.giveBack ?? {}) as [HarnessId, string][]).every(([tool, hash]) =>
-    look.managed.includes(tool) && !unseenIn(look.disk, tool, key) && look.disk.byKey.get(key)?.[tool]?.hash === hash);
-  return ok ? undo.from : undefined;
+  return (Object.entries(undo.giveBack ?? {}) as [HarnessId, string][]).every(([tool, hash]) =>
+    look.managed.includes(tool) && !unseenIn(look.disk, tool, key) && look.disk.byKey.get(key)?.[tool]?.hash === hash) ? undo.from : undefined;
 }
 
 export function foundKey(look: AnyLook, key: string, except: readonly HarnessId[] = []): FoundKey {
   const switchedOff = look.disk.switchedOff?.get(key) ?? [];
-  const copies = foundCopies(look, key, except).map((copy): FoundCopy => ({ harness: copy.tool, hash: copy.hash, route: copyRoute(look, key, copy.tool, copy.name), at: copy.at,
+  const copies = foundCopies(look, key, except).map((copy): FoundCopy => ({ harness: copy.tool, hash: copy.hash, where: copyWhere(look, key, copy), at: copy.at,
     ...(copy.filesAt === undefined ? {} : { filesAt: copy.filesAt }),
     ...(switchedOff.includes(copy.tool) ? { switchedOff: true } : {}) }));
   const heldBack = look.managed.map(tool => (except.includes(tool) ? undefined : look.disk.holdsBack?.get(`${tool}:${key}`))).find(Boolean);
@@ -634,7 +644,7 @@ function choiceWrites(look: AnyLook, key: string): Record<string, HarnessId[]> {
  * What was asked of a pass for one item (a click, what Pull brings, or what a source holds), as the History entry it becomes:
  * begun when it is recorded, finished with the harnesses its plan writes or removes (`fill`: which of them it names).
  */
-type Asked = Pick<HistoryEvent, 'kind' | 'cause' | 'winner' | 'only' | 'wasExcept' | 'nowExcept' | 'exceptOnly' | 'alsoRead' | 'version' | 'previous' | 'foundIn' | 'tookFrom' | 'link' | 'seen' | 'took' | 'deletionId'>
+type Asked = Pick<HistoryEvent, 'kind' | 'cause' | 'winner' | 'only' | 'wasExcept' | 'nowExcept' | 'exceptOnly' | 'alsoRead' | 'version' | 'previous' | 'foundIn' | 'foundFrom' | 'tookFrom' | 'link' | 'seen' | 'took' | 'deletionId'>
   & { losers?: HistoryEvent['losers']; fill?: 'written' | 'removed' };
 /**
  * What Pull brings for one item (gitrepo.ts): its name and content, and where the repo holds one harness's own part, that
@@ -854,8 +864,7 @@ async function saveIfChanged(pass: Pass) {
 }
 
 /** Active-pass and durable switch-off Undo give-backs pending for `item`, never deleted as Central Knot copies. */
-const pendingGiveBack = (pass: Pass, item: LibraryItem): Partial<Record<HarnessId, string>> =>
-  ({ ...item.deleted?.ruleUndo?.giveBack, ...pass.giveBack.get(item.key) });
+const pendingGiveBack = (pass: Pass, item: LibraryItem) => ({ ...item.deleted?.ruleUndo?.giveBack, ...pass.giveBack.get(item.key) });
 
 /**
  * Brings one item into line with its harnesses: the library's plan, carried out in the library's order (carryOut), and History
@@ -1191,10 +1200,9 @@ export async function restoreAll<C, E extends Seen, D extends Disk<E>>(
   const asked = found.flatMap(past => {
     const { item, now } = about.of(past), action = kind.historyAction(past, item, now, version);
     if (!action || !wanted(past, action.change)) return [];
-    const took = new Set((past.tookFrom ?? []).map(copy => copy.tool));
-    const origin = (harness: HarnessId): RuleUndoOrigin => ({ harness, route: took.has(harness) ? 'own' : item?.throughShared?.[harness] ? 'shared' : copyRoute(about.look, action.change.key, harness, past.item) });
+    const from = past.foundFrom?.length ? past.foundFrom : foundCopies(about.look, action.change.key, []).filter(copy => foundIn(past).includes(copy.tool)).map(copy => ({ harness: copy.tool, where: copyWhere(about.look, action.change.key, copy) }));
     const change = ruleUndo && action.change.deleted === true
-      ? { ...action.change, ruleUndo: { from: foundIn(past).map(origin), ...(action.change.giveBack ? { giveBack: { ...action.change.giveBack } } : {}) } }
+      ? { ...action.change, ruleUndo: { from, ...(action.change.giveBack ? { giveBack: { ...action.change.giveBack } } : {}) } }
       : action.change;
     return [{ past, change }];
   });
@@ -1368,7 +1376,7 @@ async function takeIn(pass: Pass, key: string, answer: { take: FoundCopy; chosen
   await setCurrent(pass.shelf, item, { hash: source.hash, at: versionAt(source.at), from }, pass.kind.contentOf(source));
   const winner = { tool: source.tool, hash: source.hash };
   const gaveWay = found.filter(entry => entry.hash !== source.hash).map(entry => ({ tool: entry.tool, hash: entry.hash }));
-  const foundIn = found.map(entry => entry.tool);
+  const foundIn = found.map(entry => entry.tool), foundFrom: RuleUndoOrigin[] = found.map(entry => ({ harness: entry.tool, where: copyWhere(pass, key, entry) }));
   // A copy found in a tool that has the item through a plugin too (Disk.viaPlugin) is taken over, kept as a version where it differs
   // from the one taken in; syncItem puts it on record, and the next pass removes it, so that tool keeps the plugin's alone.
   const beside = found.filter(entry => pass.disk.viaPlugin?.(item, entry.tool));
@@ -1377,7 +1385,7 @@ async function takeIn(pass: Pass, key: string, answer: { take: FoundCopy; chosen
   }
   const tookFrom = beside.length ? { tookFrom: beside.map(entry => ({ tool: entry.tool, hash: entry.hash })) } : {};
   if (answer.chosen) pass.asked.set(key, { kind: 'chosen', winner, losers: gaveWay, foundIn, ...tookFrom });
-  else pass.asked.set(key, { kind: 'on', cause: by === 'click' ? 'found' : 'sync-everything', winner, fill: 'written', foundIn, ...tookFrom });
+  else pass.asked.set(key, { kind: 'on', cause: by === 'click' ? 'found' : 'sync-everything', winner, fill: 'written', foundIn, ...(by === 'rule' ? { foundFrom } : {}), ...tookFrom });
 }
 
 /** Synchronize everything's one notice for a pass: how many it took in, by name and key, and the tools they were found in. */

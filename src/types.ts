@@ -4,7 +4,7 @@
 // here decides anything. Not here: the library's own shapes (library.ts LibraryItem, Plan), the pass's (librarypass.ts Kind,
 // Disk), and each store's record (kindstore.ts, sourcestore.ts, share.ts SyncRecord).
 import type { AddedPassed, BatchUndo, LeftIn } from './historyactions.ts';
-import type { ItemKind, LibraryItem, Plan, RuleUndoTombstone, SourceAnswer, TakeInAnswer, VersionChange } from './library.ts';
+import type { ItemKind, LibraryItem, Plan, RuleUndoOrigin, RuleUndoTombstone, SourceAnswer, TakeInAnswer, VersionChange } from './library.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry, PluginSwitch } from './pluginrecord.ts';
@@ -664,6 +664,8 @@ export interface HistoryEvent {
    * (historyactions.ts takeInHeld); an entry from before it was recorded counts where it was taken from and its own copies.
    */
   foundIn?: HarnessId[];
+  /** Normalized take-in source locations matching `foundIn`, captured at take-in so switch-off Undo provenance stays exact. */
+  foundFrom?: RuleUndoOrigin[];
   /** 'managing': the tool, and whether Central Knot manages it from then on (toolchoice.ts chooseTools). */
   managing?: { tool: HarnessId; on: boolean };
   /** 'on' / 'off': the one harness it was turned on or off in, or (`cause` 'in-line') put in. */
