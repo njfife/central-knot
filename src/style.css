@@ -1065,9 +1065,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .setup-question { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 /* Balanced, so a question that wraps never leaves its (?) alone on the last line. */
 .setup-title { max-width: var(--measure); font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
-.setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
-/* What of the found items Yes doesn't add, under the question: a quiet line, close under the title it explains. */
-.setup-breakdown { margin-top: -6px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
+.setup-explanation, .setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
+/* Kept close under the heading and explanation it summarizes, clear of the actions below. */
+.setup-explanation { margin-top: -4px; }
+.setup-breakdown { margin-top: -4px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
 .setup-breakdown .btn { height: auto; padding: 0 2px; margin: 0 -2px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }

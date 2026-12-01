@@ -608,10 +608,10 @@ function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | unde
 }
 
 /**
- * Synchronize everything, for the open home: what it does (in its card), and, while it is off, how many found items it would
+ * Synchronize everything, for the open home: its subtitle and card, and, while it is off, how many found items it would
  * add now (counted by setupcounts.ts whatYesDoes). Under the row: what it added (a line per notice with its own Undo), the found
  * items waiting for a choice of copy (waitingFold, with firstsetup.ts useLatest), and the items taken out earlier (takenOutFold).
- * Unchangeable where a pass may not write.
+ * Unchangeable where a pass may not write (the reason replaces the subtitle in the hint slot).
  */
 function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel: HTMLElement | null } | null {
   const home = state.home;
@@ -657,8 +657,8 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
     const line = messageLine({ text, tone: 'done', action: undo }, { id: `setting-sync-everything-added-${kind}-${id}`, anchored: !!panel, outline: true });
     return panel ? [line, panel] : [line];
   });
-  const described = [cannot ? 'setting-sync-everything-hint' : infoCardId('setting-sync-everything-info'), notice && 'setting-sync-everything-notice'].filter(Boolean).join(' ');
-  const row = settingRow('sync-everything', 'Synchronize everything', cannot,
+  const described = ['setting-sync-everything-hint', !cannot && infoCardId('setting-sync-everything-info'), notice && 'setting-sync-everything-notice'].filter(Boolean).join(' ');
+  const row = settingRow('sync-everything', 'Synchronize everything', cannot ?? 'Automatically add new items found in your tools',
     toggle({ on, label: 'Synchronize everything', onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file, openQuestion), takenOutFold(home, out, outMarks, file, openQuestion)],

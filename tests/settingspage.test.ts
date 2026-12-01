@@ -258,7 +258,7 @@ const waitingSnaps = (keys: string[]) => [
   { harness: 'codex-cli', skills: keys.map(key => ({ folder: key, directory: `/tmp/ck/.codex/skills/${key}`, realDirectory: `/tmp/ck/.codex/skills/${key}`, rootLabel: '~/.codex/skills' })) },
 ];
 
-test('Synchronize everything moves the Automatic sync sentence into its card, drops the repeated hint, and keeps Update plugins automatically’s warning', () => {
+test('Synchronize everything shows its compact subtitle in writable mode, preserves Paused notice and card text, and swaps to the fault line when read-only', () => {
   state.outcome = undefined;
   resetPageData(state.history);
   state.dismissed.clear();
@@ -266,15 +266,39 @@ test('Synchronize everything moves the Automatic sync sentence into its card, dr
     skills: { ...emptyKind(), items: [takeFact('new-one'), deletedFact('old-one'), waitingFact('review')] },
   });
   draw();
-  assert.equal(findById(rendered, 'setting-sync-everything-hint'), undefined);
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Automatically add new items found in your tools');
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'],
-    'setting-sync-everything-info-card setting-sync-everything-notice');
+    'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice');
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-info-card')),
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
     + 'Automatic sync in the status bar keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
   assert.equal(textOf(findById(rendered, 'setting-plugin-updates-hint')), 'Updates can’t be undone.');
 
-  // When read-only, the fault line still shows in the hint slot and aria-describedby points at it with no dangling id.
+  // Writable with rule on and Automatic sync on (no notice): subtitle stays and aria-describedby omits notice.
+  state.home = makeHome({ sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] } });
+  draw();
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Automatically add new items found in your tools');
+  assert.equal(findById(rendered, 'setting-sync-everything-notice'), undefined);
+  assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-hint setting-sync-everything-info-card');
+
+  // Writable with rule on and Automatic sync off: keeps subtitle and separate attention notice together.
+  state.home = makeHome({ syncOn: false, sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] } });
+  draw();
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Automatically add new items found in your tools');
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), 'Paused: Automatic sync is off.');
+  assert.equal(findById(rendered, 'setting-sync-everything-notice')?.classList.contains('setting-attention'), true);
+  assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice');
+
+  // Busy while otherwise writable still shows the subtitle.
+  state.busy = 'Working…';
+  try {
+    draw();
+    assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Automatically add new items found in your tools');
+  } finally {
+    state.busy = undefined;
+  }
+
+  // When read-only, the fault line replaces the subtitle in the hint slot and aria-describedby omits the info card.
   state.home = makeHome({ sync: { managed: ['claude-cli'], present: ['claude-cli'], leftOut: [], access: { allowed: false, reason: 'Preview only.' }, gate: { state: 'ready' }, syncEverything: false, caughtUp: [] } });
   draw();
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Preview only.');
