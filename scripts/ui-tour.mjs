@@ -411,9 +411,11 @@ if (wanted('skills')) {
   await shot(a, 'deleted', 'Clicked "Delete it now": shared-notes is out of every tool and off the page; History can restore it.');
   // The Files view.
   await openRow('skills', 'standup');
+  await a.click(`#${rowPart('file', 'skills', 'standup')}`); await a.settle();
   await a.click(`#${rowPart('files', 'skills', 'standup')}`); await a.settle();
-  await atEverySize('files-view', 'Clicked "Files and contents" in standup’s details: the list of skills beside standup’s switch; stacked, its SKILL.md comes first, then each tool’s line and where each copy is ("← Skills" goes back)', true);
+  await atEverySize('files-view', 'Clicked "Open in Files" in standup’s file reader: the list of skills beside standup’s switch; stacked, its SKILL.md comes first, then each tool’s line and where each copy is ("← Skills" goes back)', true);
   await a.click('#files-back');
+  if (await a.has(`#${rowPart('file-details', 'skills', 'standup')}`)) await a.click(`#${rowPart('file-details', 'skills', 'standup')}`);
   // For History's switch actions (the owner asked what its "Turn on" means): the first skill that is on is kept out of Codex in
   // its opened row, and the second turned off, so History offers "Turn it on in Codex" and "Turn it on".
   const [outOfCodex, turnedOff] = await a.run(`[...document.querySelectorAll('[id^="${rowPart('switch', 'skills', '')}"][aria-checked="true"]')].map(each => each.id.slice(${rowPart('switch', 'skills', '').length}))`);
@@ -1617,15 +1619,20 @@ async function everyPage(tag) {
   const at = `at ${a.viewport.width}×${a.viewport.height}`;
   await a.click('#nav-overview'); await shot(a, `${tag}-overview`, `The Overview ${at}.`);
   await openKind(a, 'skills'); await shot(a, `${tag}-skills`, `Skills ${at}.`);
-  // notes, when there: a skill whose copies agree, so its details offer Files and contents.
+  // notes, when there: a skill whose copies agree, so its file reader offers Open in Files.
   const first = await a.run(`(document.querySelector('#${rowPart('open', 'skills', 'notes')}') ?? document.querySelector('.ov-row[data-key] .row-open'))?.id ?? ''`);
   if (first) {
     if (!(await a.has('.ov-row.open, .dock'))) await a.click(`#${first}`);
     if (!(await waitFor(a, `!!document.querySelector('.ov-row.open, .dock')`))) throw new Error(`The skill's details did not open ${at}.`);
     await shot(a, `${tag}-skills-details`, `Opened notes's details ${at} (beside the table from 1200px of content).`);
+    const fileBtn = await a.run(`(document.querySelector('#${rowPart('file', 'skills', 'notes')}') ?? document.querySelector('.ov-row.open .row-file-btn'))?.id ?? ''`);
+    if (fileBtn) {
+      await a.click(`#${fileBtn}`);
+      await waitFor(a, `!!document.querySelector('[id^="files-"]')`);
+    }
     const files = await a.run(`document.querySelector('[id^="files-"]')?.id ?? ''`);
     if (files) {
-      await a.click(`#${files}`); await shot(a, `${tag}-skills-files`, `Clicked "Files and contents": the list and one skill's files ${at}.`);
+      await a.click(`#${files}`); await shot(a, `${tag}-skills-files`, `Clicked "Open in Files": the list and one skill's files ${at}.`);
       // Where each copy is: open from the start in a wide pane, in its column beside the file; stacked, below the file.
       if (await a.has('.details-paths:not([open]) summary')) { await a.click('.details-paths:not([open]) summary'); await shot(a, `${tag}-skills-files-where`, `Clicked "Where each copy is", below the file, ${at}: then Delete from Central Knot….`); }
       else if (await a.has('.details-paths[open]')) { await a.run(`document.querySelector('.details-paths').scrollIntoView({ block: 'nearest' })`); await shot(a, `${tag}-skills-files-where`, `"Where each copy is" is open from the start ${at}: the skill's details in their column at the right, the status first and Delete everywhere… last.`); }
@@ -1633,6 +1640,7 @@ async function everyPage(tag) {
       if (toggle) { await a.click(`#${toggle}`); await shot(a, `${tag}-skills-files-switched`, `Turned its switch in the Files view: it applies at once; the result and Undo are in the header ${at}.`); if (await a.has('#outcome-undo')) await a.click('#outcome-undo'); }
       await a.click('#files-back');
     }
+    if (await a.has('.file-to-details')) await a.click('.file-to-details');
     if (await a.has('.ov-row.open')) await a.click(`#${first}`);
   }
   // draft's copies differ: its switch opens the copy question under its row, and a second click closes it.
@@ -3028,8 +3036,9 @@ if (wanted('sort')) {
   await a.theme('dark'); await a.size(1440, 900);
   await openRow('skills', 'notes');
   await shot(a, 'skills-docked-1440', 'Opened notes at 1440×900, about the narrowest window that docks a row’s details: beside them the table is at its narrowest, and its rows still say when');
+  await a.click(`#${rowPart('file', 'skills', 'notes')}`);
   await a.click(`#${rowPart('files', 'skills', 'notes')}`);
-  await shot(a, 'skills-files-1440', 'Clicked Files and contents: the list beside the skill keeps the table’s headings and its order under each, without the times');
+  await shot(a, 'skills-files-1440', 'Clicked Open in Files: the list beside the skill keeps the table’s headings and its order under each, without the times');
   await a.size(1280, 800);
   await openKind(a, 'mcp'); await shot(a, 'mcp', 'MCP servers, sorted the same way (one choice for the three pages): every server is found, and an MCP entry has no time of its own, so none says when and they go by name');
   await openKind(a, 'agents'); await shot(a, 'agents', 'Agents, sorted the same way: every agent is found, each saying when its newest copy changed');

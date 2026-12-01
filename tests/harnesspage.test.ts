@@ -452,7 +452,7 @@ test('Plugins tab deduplicates real installed identities and filters the unliste
   } finally { resetMarket(); }
 });
 
-test('Plugins tab styles Its page as an accent link (.btn.link.small) placed between Uninstall… and the switch', () => {
+test('Plugins tab places the switch first in DOM order and styles Its page as an accent link (.btn.link.small) grouped right after Uninstall…', () => {
   const { draw } = pluginsTabFixture();
   try {
     const { rowOf } = draw();
@@ -463,7 +463,11 @@ test('Plugins tab styles Its page as an accent link (.btn.link.small) placed bet
     assert.ok(pageBtn.className.split(/\s+/).includes('link'), `Its page should use link variant, got: ${pageBtn.className}`);
     assert.equal(pageBtn.className.split(/\s+/).includes('ghost'), false);
     const direct = sharedRow.children as FakeNode[];
-    assert.ok(direct.indexOf(uninstallBtn) < direct.indexOf(pageBtn) && direct.indexOf(pageBtn) < direct.indexOf(onSw), 'order must be uninstall, Its page, switch');
+    assert.equal(direct[0]?.classList.contains('harness-plugin-switch'), true, 'switch slot comes first');
+    assert.ok(direct[0]?.contains(onSw), 'switch lives in leading switch slot');
+    const actions = direct.find(el => el.classList.contains('harness-plugin-actions'))!;
+    const actionKids = actions.children as FakeNode[];
+    assert.ok(actionKids.indexOf(uninstallBtn) < actionKids.indexOf(pageBtn), 'order inside actions must be uninstall, Its page');
   } finally { resetMarket(); }
 });
 
@@ -539,8 +543,8 @@ test('a tool’s Plugins tab offers a plugin’s pending Update in that tool alo
     const staleRow = rows.find(row => !!findById(row, 'harness-plugin-team-stale'))!;
     const update = findById(staleRow, 'harness-plugin-update-stale@team')!;
     assert.deepEqual([textOf(update), update.attrs.title], ['Update to 2.0.0 in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.']);
-    const direct = staleRow.children as FakeNode[];
-    assert.equal(direct.indexOf(update) + 1, direct.indexOf(findById(staleRow, 'harness-plugin-uninstall-team-stale')!), 'Update sits right before Uninstall…');
+    const actions = findNode(staleRow, el => el.classList.contains('harness-plugin-actions'))!.children as FakeNode[];
+    assert.equal(actions.indexOf(update) + 1, actions.indexOf(findById(staleRow, 'harness-plugin-uninstall-team-stale')!), 'Update sits right before Uninstall…');
     assert.equal(findById(rows.find(row => !!findById(row, 'harness-plugin-team-fresh'))!, 'harness-plugin-update-fresh@team'), undefined, 'an up-to-date plugin offers none');
     update.onclick!({ stopPropagation() {} });
     for (let round = 0; round < 20; round++) await new Promise(done => setImmediate(done));
@@ -1128,6 +1132,92 @@ test('W14: Harnesses inline singleton copy chooser owns one panel, clears file a
     nextRefresh = undefined;
     nextApplySkills = undefined;
     nextJoining = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('W15 PR3B: Harnesses inline chooser builds header from actual copyGroups, verifies OpenCode shared-folder note with all route guards, and Plugins tab puts switches first with placeholder slot', () => {
+  const OLD = '2026-09-01T00:00:00.000Z';
+  const copy = (tool: HarnessId, hash: string) => ({
+    hash, directory: `/home/.${tool}/skills/style-check`, rootLabel: '', folder: 'style-check', lines: 5, modified: OLD, summary: `Copy in ${tool}`, writable: true,
+  });
+  const baseLoad = { folder: 'style-check', name: 'style-check', skillFile: '/home/.claude/skills/style-check/SKILL.md', in: 'claude-cli' as HarnessId, switchedOff: false };
+  const mkDiff = (extra: Record<string, unknown> = {}) => ({
+    key: 'style-check', name: 'style-check', description: 'Style check.', on: false, except: [], cannot: {}, edited: [],
+    copies: { 'claude-cli': copy('claude-cli', 'h-c'), 'copilot-cli': copy('copilot-cli', 'h-p') },
+    takeInAnswers: { click: { wait: 'choice' as const, latest: 'h-c' }, rule: { wait: 'choice' as const, latest: 'h-c' } },
+    choiceWrites: { 'h-c': ['copilot-cli', 'pi-cli'], 'h-p': ['claude-cli', 'pi-cli'] },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': baseLoad },
+    ...extra,
+  });
+  let nextVisit = 300;
+  const openChooserWith = (skill: Record<string, unknown>, opts: { managed?: HarnessId[]; unread?: HarnessId[] } = {}) => {
+    const managed = opts.managed ?? ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli'];
+    app.home = { ...makeHome({ managed, skills: [skill] }), skills: { ...makeHome({ managed, skills: [skill] }).skills, unread: opts.unread ?? [] } } as unknown as HomeView;
+    Object.assign(app, { page: 'harnesses', harness: undefined, visit: ++nextVisit, busy: undefined, outcome: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+    rendered = harnessesPage() as unknown as FakeNode;
+    findById(rendered, 'harness-claude-cli-differ-skills')!.click();
+    return findById(harnessesPage() as unknown as FakeNode, 'harness-chooser')!;
+  };
+  setRenderer(() => { rendered = harnessesPage() as unknown as FakeNode; });
+  try {
+    // Verified OpenCode route: header uses copyGroups tools and note includes destination forecast + OpenCode shared-folder note.
+    const verified = openChooserWith(mkDiff());
+    assert.equal(textOf(findNode(verified, el => el.classList.contains('compare-title'))!), 'style-check · Claude Code & Copilot CLI');
+    const verifiedNote = textOf(findNode(verified, el => el.classList.contains('compare-note'))!);
+    assert.ok(verifiedNote.includes('Pi'), `keeps destination forecast: ${verifiedNote}`);
+    assert.ok(verifiedNote.includes('OpenCode reads this skill from Claude Code’s skills folder.'), verifiedNote);
+
+    // 3 tools in copyGroups lists all 3 in inline header.
+    const three = openChooserWith(mkDiff({
+      copies: { 'claude-cli': copy('claude-cli', 'h-c'), 'copilot-cli': copy('copilot-cli', 'h-p'), 'codex-cli': copy('codex-cli', 'h-x') },
+      choiceWrites: { 'h-c': ['copilot-cli', 'codex-cli'], 'h-p': ['claude-cli', 'codex-cli'], 'h-x': ['claude-cli', 'copilot-cli'] },
+    }), { managed: ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli'] });
+    assert.equal(textOf(findNode(three, el => el.classList.contains('compare-title'))!), 'style-check · Claude Code, Copilot CLI & Codex');
+
+    // Negative route checks: own copy, left-out OpenCode, unread OpenCode, unseen Claude, cannot, switchedOff, switchProblem, missing readsFrom -> NO OpenCode note.
+    const negatives: [string, Record<string, unknown>, { managed?: HarnessId[]; unread?: HarnessId[] }?][] = [
+      ['own copy', mkDiff({ copies: { 'claude-cli': copy('claude-cli', 'h-c'), 'copilot-cli': copy('copilot-cli', 'h-p'), 'opencode-cli': copy('opencode-cli', 'h-o') } })],
+      ['left-out OpenCode', mkDiff(), { managed: ['claude-cli', 'copilot-cli', 'pi-cli'] }],
+      ['unread OpenCode', mkDiff(), { unread: ['opencode-cli'] }],
+      ['unseen Claude', mkDiff({ unseen: { 'claude-cli': 'Unreadable' } })],
+      ['cannot OpenCode', mkDiff({ cannot: { 'opencode-cli': 'Locked' } })],
+      ['load switchedOff', mkDiff({ loads: { 'opencode-cli': { ...baseLoad, switchedOff: true } } })],
+      ['fact switchedOff', mkDiff({ switchedOff: ['opencode-cli'] })],
+      ['switchProblem', mkDiff({ switchProblem: { 'opencode-cli': 'Bad config' } })],
+      ['missing readsFrom', mkDiff({ readsFrom: {} })],
+    ];
+    for (const [label, fact, opts] of negatives) {
+      const panel = openChooserWith(fact, opts);
+      const note = textOf(findNode(panel, el => el.classList.contains('compare-note'))!);
+      assert.equal(note.includes('OpenCode reads this skill from Claude Code’s skills folder.'), false, `${label}: must omit OpenCode note, got: ${note}`);
+    }
+
+    // Claude Code Plugins tab: switch slot first in DOM order, then text, then right-grouped actions; row without switch keeps leading placeholder slot.
+    const { draw } = pluginsTabFixture();
+    try {
+      const { rowOf } = draw();
+      const sharedRow = rowOf('harness-plugin-team-one-shared-tool');
+      const direct = sharedRow.children as FakeNode[];
+      assert.equal(direct[0]?.classList.contains('harness-plugin-switch'), true, 'switch slot first in DOM order');
+      assert.equal(findById(direct[0]!, 'harness-plugin-switch-team-one-shared-tool')?.attrs.role, 'switch');
+      assert.equal(direct[1]?.classList.contains('harness-plugin-text'), true, 'plugin name adjacent to switch');
+      assert.equal(direct[2]?.classList.contains('harness-plugin-actions'), true, 'actions grouped at the right end');
+      const actionKids = direct[2]!.children as FakeNode[];
+      assert.deepEqual(actionKids.map(el => el.attrs.id), ['harness-plugin-uninstall-team-one-shared-tool', 'harness-plugin-team-one-shared-tool']);
+      // A row with no controllable switch (lineBox returns 'unlisted' -> own undefined) keeps a leading aria-hidden placeholder slot.
+      const m1 = market.view!.marketplaces[0]!;
+      let seq = 0;
+      m1.name = '';
+      Object.defineProperty(m1, 'source', { configurable: true, get: () => `/unlisted-${++seq}` });
+      const noSwitchRow = draw().rowOf('harness-plugin--shared-tool');
+      const noSwitchSlot = (noSwitchRow.children as FakeNode[])[0]!;
+      assert.equal(noSwitchSlot.classList.contains('harness-plugin-switch'), true, 'row without switch keeps leading slot');
+      assert.equal(noSwitchSlot.attrs['aria-hidden'], 'true', 'empty switch placeholder slot is aria-hidden');
+      assert.equal(noSwitchSlot.children.length, 0, 'empty switch placeholder has no switch child');
+    } finally { resetMarket(); }
+  } finally {
     setRenderer(() => {});
   }
 });

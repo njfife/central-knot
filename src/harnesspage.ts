@@ -319,12 +319,27 @@ function otherApps(home: HomeView) {
     h('ul', {}, apps.map(app => h('li.other-app', {}, h('strong.other-app-name', {}, app.name, app.version ? h('span.other-app-version', {}, ` ${shortBuild(app.version)}`) : null), h('span.other-app-says', {}, app.says)))));
 }
 
+const OPENCODE_SHARED_NOTE = 'OpenCode reads this skill from Claude Code’s skills folder.';
+
+/** Whether OpenCode has a verified, enabled shared-folder read route from Claude Code for `key` (mirroring Overview's route checks). */
+function openCodeReadsFromClaude(home: HomeView, kind: PageKind, key: string): boolean {
+  if (kind !== 'skills' || !managed(home, 'opencode-cli') || !managed(home, 'claude-cli')) return false;
+  if (!home.skills.tools.includes('opencode-cli') || !home.skills.tools.includes('claude-cli')) return false;
+  if (home.skills.unread.includes('opencode-cli') || home.skills.unread.includes('claude-cli')) return false;
+  const fact = home.skills.items.find(item => item.key === key);
+  const load = fact?.loads?.['opencode-cli'];
+  if (!fact || !load || load.in !== 'claude-cli' || fact.readsFrom?.['opencode-cli'] !== 'claude-cli') return false;
+  if (fact.copies['opencode-cli'] || fact.cannot['opencode-cli'] || fact.unseen?.['opencode-cli'] || fact.unseen?.['claude-cli']) return false;
+  return !load.switchedOff && !fact.switchedOff?.includes('opencode-cli') && !fact.switchProblem?.['opencode-cli'];
+}
+
 function everyHarness(home: HomeView, file: ReturnType<typeof manageCardFile>) {
   const cards = listed(home);
   if (chooser && (chooser.home !== home.home || chooser.visit !== state.visit || !managed(home, chooser.tool))) dropChooser();
   const open = chooser;
   const single = open && home.sync.present.length ? tally(home, open.kind, open.tool).differingSingle : undefined;
   const built = open && single?.key === open.key ? libraryCopyQuestion(open.kind, open.key, () => finishChooser(open), chooserFiles, 'harness') : null;
+  if (built && open && openCodeReadsFromClaude(home, open.kind, open.key)) built.block.querySelector('.compare-note')?.append(' ', OPENCODE_SHARED_NOTE);
   const openFile = placePanel(chooserFiles, built?.marks ?? []);
   if (built && openFile && built.marks.includes(openFile.mark)) built.block.append(openFile.panel);
   if (open && !built) dropChooser(false);
@@ -438,11 +453,15 @@ function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin,
   const target = updates.some(op => op.action === 'update') ? versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name))) : undefined;
   const updateLabel = update && versionDiffers(version, target) ? update.querySelector('.btn-label') : null;
   if (updateLabel) updateLabel.textContent = `Update to ${target} in ${names[tool]}`;
+  const switchSlot = h('span.harness-plugin-switch', control ? {} : { 'aria-hidden': 'true' }, control);
+  const actions = [update, uninstall, pageLink].filter(Boolean);
   return h('div.harness-plugin', { role: 'listitem', title: note || undefined },
+    switchSlot,
     h('div.harness-plugin-text', {},
       h('strong', {}, pluginTitle(plugin), version ? h('span.harness-plugin-version', {}, ` ${version}`) : null, showMarket ? h('span.harness-plugin-market', {}, ` · ${marketTitle(entry)}`) : null),
       liveRow ?? stateRow),
-    update, uninstall, pageLink, control, question);
+    actions.length ? h('div.harness-plugin-actions', {}, actions) : null,
+    question);
 }
 
 function pluginsTab(tool: HarnessId) {
