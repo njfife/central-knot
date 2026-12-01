@@ -123,6 +123,7 @@ function makeHome({
   missing = [] as HarnessId[],
   allowed = true,
   mcpUnread = [] as HarnessId[],
+  mcpUnreadReasons = undefined as Partial<Record<HarnessId, string>> | undefined,
   pluginItems = [] as unknown[],
   pluginRecordsUnread = [] as HarnessId[],
   skills = [] as unknown[],
@@ -135,6 +136,7 @@ function makeHome({
   missing?: HarnessId[];
   allowed?: boolean;
   mcpUnread?: HarnessId[];
+  mcpUnreadReasons?: Partial<Record<HarnessId, string>>;
   pluginItems?: unknown[];
   pluginRecordsUnread?: HarnessId[];
   skills?: unknown[];
@@ -144,8 +146,8 @@ function makeHome({
 } = {}): HomeView {
   const present = [...managed, ...leftOut];
   const all = [...present, ...missing];
-  const lib = (tools: HarnessId[], items: unknown[] = [], unread: HarnessId[] = [], library: Record<string, unknown> = {}) => ({
-    tools, items, notices: [], problems: [], unread, access: { allowed }, gate: { state: 'ready' }, library,
+  const lib = (tools: HarnessId[], items: unknown[] = [], unread: HarnessId[] = [], library: Record<string, unknown> = {}, unreadReasons?: Partial<Record<HarnessId, string>>) => ({
+    tools, items, notices: [], problems: [], unread, ...(unreadReasons ? { unreadReasons } : {}), access: { allowed }, gate: { state: 'ready' }, library,
   });
   return {
     home: '/home',
@@ -165,7 +167,7 @@ function makeHome({
       gate: { state: 'ready' },
     },
     skills: lib(present, skills, [], skillsLibrary),
-    mcp: lib(present, mcp, mcpUnread),
+    mcp: lib(present, mcp, mcpUnread, {}, mcpUnreadReasons),
     agents: lib(present.filter(tool => tool !== 'antigravity-cli')),
     pluginItems,
     pluginRecordsUnread,
@@ -530,7 +532,7 @@ test('a tool’s Plugins tab offers a plugin’s pending Update in that tool alo
     const update = findById(staleRow, 'harness-plugin-update-stale@team')!;
     assert.deepEqual([textOf(update), update.attrs.title], ['Update to 2.0.0 in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.']);
     const direct = staleRow.children as FakeNode[];
-    assert.equal(direct.indexOf(update), direct.indexOf(findById(staleRow, 'harness-plugin-uninstall-team-stale')!) + 1, 'Update sits right after Uninstall…');
+    assert.equal(direct.indexOf(update) + 1, direct.indexOf(findById(staleRow, 'harness-plugin-uninstall-team-stale')!), 'Update sits right before Uninstall…');
     assert.equal(findById(rows.find(row => !!findById(row, 'harness-plugin-team-fresh'))!, 'harness-plugin-update-fresh@team'), undefined, 'an up-to-date plugin offers none');
     update.onclick!({ stopPropagation() {} });
     for (let round = 0; round < 20; round++) await new Promise(done => setImmediate(done));
@@ -912,4 +914,72 @@ test('Harnesses cards apply warning class to plain unread spans across kinds, fa
   rendered = harnessesPage() as unknown as FakeNode;
   const pendingIns = rowIn(findById(rendered, 'harness-card-claude-cli')!, 'Instructions');
   assert.equal(findNode(pendingIns, el => el.classList.contains('harness-count-warn')), undefined, 'pending ellipsis stays non-warning');
+});
+
+test('Harnesses differing-copies links name a singleton item (with via owner when loaded from another tool) inside a wrapping label span, keep plural copy for 2+, and render a separate unread-reason infoMark when unreadReasons is provided', () => {
+  const differing = (key: string, name: string, extra: Record<string, unknown> = {}) => ({
+    key, name, description: '', on: false, except: [], cannot: {}, edited: [],
+    copies: { 'claude-cli': { hash: `h-c-${key}` }, 'copilot-cli': { hash: `h-p-${key}` } },
+    takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } },
+    ...extra,
+  });
+  const styleCheck = differing('style-check', 'style-check', {
+    loads: { 'opencode-cli': { folder: 'style-check', name: 'style-check', skillFile: '/home/.claude/skills/style-check/SKILL.md', in: 'claude-cli', switchedOff: false } },
+  });
+  const reason = '/home/.copilot/mcp-config.json could not be read as JSON, so its servers are not offered and it is never written.';
+  app.home = makeHome({
+    managed: ['claude-cli', 'copilot-cli', 'opencode-cli'],
+    skills: [styleCheck],
+    mcpUnread: ['copilot-cli', 'claude-cli'],
+    mcpUnreadReasons: { 'copilot-cli': reason },
+  });
+  Object.assign(app, { page: 'harnesses', harness: undefined, busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  rendered = harnessesPage() as unknown as FakeNode;
+
+  // Singleton with own copy -> "<name> has different copies" inside a wrapping label span between icons.
+  const claudeDiffer = findById(rendered, 'harness-claude-cli-differ-skills')!;
+  const claudeLabel = findNode(claudeDiffer, el => el.classList.contains('harness-card-attention-label'))!;
+  assert.equal(textOf(claudeLabel), 'style-check has different copies');
+  assert.equal(claudeDiffer.children[1], claudeLabel, 'label sits between the two fixed icons');
+
+  // Singleton loaded via another tool (no own copy, no plugin placement) -> adds "(via Claude Code)".
+  const ocDiffer = findById(rendered, 'harness-opencode-cli-differ-skills')!;
+  assert.equal(textOf(findNode(ocDiffer, el => el.classList.contains('harness-card-attention-label'))), 'style-check has different copies (via Claude Code)');
+
+  // When OpenCode also has its own copy or a plugin placement, omit "(via ...)".
+  const ownAndLoaded = differing('own-clash', 'own-clash', {
+    copies: { 'claude-cli': { hash: 'h1' }, 'copilot-cli': { hash: 'h2' }, 'opencode-cli': { hash: 'h1' } },
+    loads: { 'opencode-cli': { folder: 'own-clash', name: 'own-clash', skillFile: '/home/.claude/skills/own-clash/SKILL.md', in: 'claude-cli', switchedOff: false } },
+  });
+  app.home = makeHome({ managed: ['claude-cli', 'copilot-cli', 'opencode-cli'], skills: [ownAndLoaded] });
+  rendered = harnessesPage() as unknown as FakeNode;
+  assert.equal(textOf(findById(rendered, 'harness-opencode-cli-differ-skills')), 'own-clash has different copies');
+
+  // 2+ differing items -> keeps plural wording.
+  const second = differing('lint-check', 'lint-check');
+  app.home = makeHome({
+    managed: ['claude-cli', 'copilot-cli', 'opencode-cli'],
+    skills: [styleCheck, second],
+    mcpUnread: ['copilot-cli', 'claude-cli'],
+    mcpUnreadReasons: { 'copilot-cli': reason },
+  });
+  rendered = harnessesPage() as unknown as FakeNode;
+  assert.equal(textOf(findById(rendered, 'harness-claude-cli-differ-skills')), '2 skills with different copies');
+
+  // Unread MCP row with unreadReasons renders passive warning spans AND a separate keyboard-accessible infoMark beside the note.
+  const rowIn = (card: FakeNode, label: string) => findAll(card, el => el.classList.contains('harness-count')).find(row => textOf(row.children[0]) === label)!;
+  const copilotMcp = rowIn(findById(rendered, 'harness-card-copilot-cli')!, 'MCP servers');
+  const copilotVal = findNode(copilotMcp, el => el.classList.contains('harness-count-value'))!;
+  const copilotNote = findNode(copilotMcp, el => el.classList.contains('harness-count-note'))!;
+  const unreadMark = findById(copilotMcp, 'harness-copilot-cli-mcp-unread-reason')!;
+  const unreadCard = findById(copilotMcp, 'harness-copilot-cli-mcp-unread-reason-card')!;
+  assert.deepEqual([copilotVal.tag, copilotVal.classList.contains('harness-count-warn'), copilotNote.tag, copilotNote.classList.contains('harness-count-warn'), textOf(copilotNote)],
+    ['span', true, 'span', true, 'couldn’t be read']);
+  assert.equal(unreadMark.tag, 'button');
+  assert.equal(unreadMark.classList.contains('info-mark'), true);
+  assert.equal(unreadMark.attrs['aria-describedby'], 'harness-copilot-cli-mcp-unread-reason-card');
+  assert.equal(textOf(unreadCard), reason);
+  // Tool unread without a keyed reason renders no unread-reason mark.
+  const claudeMcp = rowIn(findById(rendered, 'harness-card-claude-cli')!, 'MCP servers');
+  assert.equal(findById(claudeMcp, 'harness-claude-cli-mcp-unread-reason'), undefined);
 });

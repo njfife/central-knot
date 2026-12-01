@@ -1019,3 +1019,19 @@ test('A server named in a tool’s settings but never taken in (not a server, wr
   assert.deepEqual(await storedEntry(box.context, 'docs', hash), { files: [], text: await readFile(join(box.home, '.central-knot/items/mcp/docs/versions', `${hash}.json`), 'utf8') });
   assert.equal(await storedEntry(box.context, 'docs', 'no-such-version'), undefined);
 }));
+
+test('serversView populates per-tool unreadReasons beside unread for malformed MCP files and clears them once restored', () => inBox(async box => {
+  await writeFile(box.path('copilot-cli'), '{ "mcpServers": { "broken": ');
+  await writeFile(box.path('codex-cli'), '[mcp_servers.broken\ncommand = "x"\n');
+  const broken = await box.view();
+  assert.deepEqual(broken.unread, ['copilot-cli', 'codex-cli']);
+  const reasons = broken.unreadReasons;
+  assert.match(reasons?.['copilot-cli'] ?? '', /mcp-config\.json could not be read as JSON/);
+  assert.match(reasons?.['codex-cli'] ?? '', /config\.toml could not be read as TOML/);
+  assert.equal(reasons?.['claude-cli'], undefined);
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: {} }));
+  await writeFile(box.path('codex-cli'), '');
+  const fixed = await box.view();
+  assert.deepEqual(fixed.unread, []);
+  assert.equal(fixed.unreadReasons, undefined);
+}));

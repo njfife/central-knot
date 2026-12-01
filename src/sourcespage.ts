@@ -266,6 +266,7 @@ function comparePanel(open: Comparing, called: string) {
   const read = open.read, id = lineId('diff', open.id, open), reading = h('p.source-note', {}, 'Reading…');
   const body = read === undefined ? [reading] : !read || 'unavailable' in read ? [sayLine('circle-alert', 'tone-warning', read?.unavailable ?? 'Couldn’t compare it just now.')] : [
     compareFiles(open, read.files, id, called),
+    h('p.source-note.source-compare-note', {}, 'Merge combines your changes with the source’s. If they clash, it leaves your version as it is.'),
     legend('Yours', 'Source’s'),
     open.file !== undefined && open.file !== read.file ? reading : 'note' in read ? sayLine('info', 'tone-muted', read.note)
       : diffView(`${id}-lines`, open.lines ?? [], !!open.full, () => { open.full = true; rerender(); }, `${called}: yours compared with the source’s`)];

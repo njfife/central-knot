@@ -284,7 +284,12 @@ export async function serversView(context: ShareContext, tools: HarnessId[], not
   for (const key of keys) items.push(await rowFacts(look, key, live.find(item => item.key === key), fromSource.get(key)));
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread: unreadIn(look.disk, managed), notices };
+  const unread = unreadIn(look.disk, managed);
+  const unreadReasons = Object.fromEntries(unread.flatMap(tool => {
+    const why = look.disk.unseen.get(`${tool}:*`);
+    return why ? [[tool, why]] : [];
+  })) as Partial<Record<HarnessId, string>>;
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread, ...(Object.keys(unreadReasons).length ? { unreadReasons } : {}), notices };
 }
 
 /** One entry as the page shows it (types.ts ToolCopy): the copy question quotes its summary; `ownPart` names its own fields. */

@@ -1029,7 +1029,11 @@ test('Compare on an Update waiting line: first beside Merge, it opens yours agai
     for (let tries = 0; tries < 200 && /Reading…/.test(textOf(findById(rendered, panelId))); tries++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.deepEqual(open(), [true, 'true']);
     const panel = findById(line(), panelId)!;
-    assert.match(textOf(panel), /^− Yours\+ Source’s/, 'the legend names each side');
+    const mergeNote = findNode(panel, el => el.className.split(/\s+/).includes('source-compare-note'));
+    const baseLegend = findNode(panel, el => el.className.split(/\s+/).includes('base-legend'));
+    assert.equal(textOf(mergeNote), 'Merge combines your changes with the source’s. If they clash, it leaves your version as it is.');
+    assert.ok(panel.children.indexOf(mergeNote!) >= 0 && panel.children.indexOf(mergeNote!) < panel.children.indexOf(baseLegend!), 'merge note sits directly before the diff legend');
+    assert.equal(textOf(baseLegend), '− Yours+ Source’s', 'the legend names each side');
     const marked = (kind: string) => allNodes(panel, el => el.className.includes(`ins-${kind}`)).map(el => textOf(el).trim());
     assert.deepEqual([marked('removed'), marked('added')], [['−My notes.'], ['+Their notes.']], 'only the changed line is marked; the rest folds');
     assert.equal(findNode(line(), el => el.className.includes('source-name-main'))?.parent, panel.parent, 'drawn under the line, beside its words');
@@ -1078,6 +1082,7 @@ test('Compare draws only the answer to what is asked now: one that lands after i
 
     toggle().click();
     assert.match(textOf(findById(rendered, panelId)), /Reading…/);
+    assert.equal(findNode(findById(rendered, panelId), el => el.className.split(/\s+/).includes('source-compare-note')), undefined, 'merge note is omitted while Reading…');
     toggle().click();
     asked.shift()!.answer(two('SKILL.md', 'Mine.\n', 'Theirs.\n'));
     await flush();
@@ -1086,6 +1091,12 @@ test('Compare draws only the answer to what is asked now: one that lands after i
     toggle().click();
     asked.shift()!.answer(two('SKILL.md', 'Mine.\n', 'Theirs.\n'));
     await flush();
+    const multiPanel = findById(rendered, panelId)!;
+    const filesBar = findNode(multiPanel, el => el.className.split(/\s+/).includes('source-compare-files'))!;
+    const multiNote = findNode(multiPanel, el => el.className.split(/\s+/).includes('source-compare-note'))!;
+    const multiLegend = findNode(multiPanel, el => el.className.split(/\s+/).includes('base-legend'))!;
+    assert.ok(multiPanel.children.indexOf(filesBar) < multiPanel.children.indexOf(multiNote) && multiPanel.children.indexOf(multiNote) < multiPanel.children.indexOf(multiLegend),
+      'merge note sits between file controls and diff legend');
     const tabs = () => allNodes(findById(rendered, panelId), el => el.attrs.role === 'tab').map(tab => [tab.attrs.id, textOf(tab), tab.attrs['aria-selected'], tab.attrs.title]);
     const same = () => findById(rendered, `${panelId}-same`)!;
     assert.deepEqual([tabs(), textOf(same()), same().attrs['aria-expanded']], [[
@@ -1110,6 +1121,7 @@ test('Compare draws only the answer to what is asked now: one that lands after i
     asked.shift()!.answer({ unavailable: 'Its update no longer waits.' });
     await flush();
     assert.match(textOf(findById(rendered, panelId)), /Its update no longer waits\./, 'why nothing can be compared, in its place');
+    assert.equal(findNode(findById(rendered, panelId), el => el.className.split(/\s+/).includes('source-compare-note')), undefined, 'merge note is omitted when unavailable');
   } finally { await box.cleanup(); }
 });
 

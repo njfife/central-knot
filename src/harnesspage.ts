@@ -17,8 +17,9 @@ import { agentsKeptIn, hasCowork, takesPlugins, type AgentTool } from './presenc
 import { brandMark } from './brand.ts';
 import { shortBuild } from './values.ts';
 import type { DesktopApp, HarnessId, HomeView, InstructionFile, Snapshot } from './types.ts';
-import { caughtUpBand, resetTablesForHarness, itemsTable, differingIn, emptyList, showFiltered } from './matrix.ts';
+import { caughtUpBand, resetTablesForHarness, itemsTable, emptyList, showFiltered } from './matrix.ts';
 import { kindSource } from './itemrow.ts';
+import { asksWhichCopy } from './libraryrow.ts';
 import { aboutInstructions, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
 import { browse, clickOn, lineBox, loadPlugins, market, pluginBusy, shownDetail, titleShared, turnPlugin } from './pluginstate.ts';
 import { copyButton, fact, kindEmpty, noToolsState, notRead } from './pages.ts';
@@ -51,14 +52,17 @@ export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
   const plugins = pluginItemCount(home, kind, tool);
   const on = here.filter(item => item.on && (kind !== 'skills' ||
     (item.copies[tool] && !item.except.includes(tool) && source.library[item.key]?.applied[tool] !== undefined))).length;
-  const viaItems = kind === 'skills' ? here.filter(item => {
+  const viaOwner = (item: typeof here[number]) => {
     const from = item.loads?.[tool]?.in;
-    return !item.copies[tool] && !item.plugin?.[tool] && !!from && from !== tool;
-  }) : [];
-  const via = viaItems.length;
-  const viaIn = viaItems.map(item => item.loads![tool]!.in!);
+    return !item.copies[tool] && !item.plugin?.[tool] && from && from !== tool ? from : undefined;
+  };
+  const viaIn = kind === 'skills' ? here.map(viaOwner).filter((from): from is HarnessId => !!from) : [];
+  const via = viaIn.length;
   const viaFrom = via > 0 && viaIn.every(from => from === viaIn[0]) ? viaIn[0] : undefined;
-  return { kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on, via, viaFrom, differing: differingIn(source, tool) };
+  const differingItems = here.filter(asksWhichCopy);
+  const only = differingItems.length === 1 ? differingItems[0]! : undefined;
+  const differingSingle = only ? { name: only.name, via: viaOwner(only) } : undefined;
+  return { kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on, via, viaFrom, differing: differingItems.length, differingSingle };
 }
 
 const instructionOf = (tool: HarnessId): InstructionFile | undefined => state.instructions.data?.find(file => file.tool === tool);
@@ -104,6 +108,7 @@ type Count = {
   faint?: boolean;
   warn?: boolean;
   reason?: { id: string; text: string };
+  noteInfo?: { id: string; text: string };
   link?: { id: string; label: string; title: string; open: () => void };
   describe?: string;
 };
@@ -116,7 +121,7 @@ type Count = {
  */
 function countRow(label: string, count: Count | null, tool: HarnessId) {
   if (!count) return null;
-  const { value, note, parts, faint = false, warn = false, reason, link, describe } = count;
+  const { value, note, parts, faint = false, warn = false, reason, noteInfo, link, describe } = count;
   if (!value) {
     return h('div.harness-count', {},
       h('span.harness-count-label', {}, label),
@@ -130,9 +135,10 @@ function countRow(label: string, count: Count | null, tool: HarnessId) {
       h('span.harness-count-value.harness-count-span', {},
         infoMark(reason.id, `${names[tool]} ${label}`, reason.text, { face: [value, icon('circle-question-mark', 14)], look: 'harness-count-dash' })));
   }
-  const tail = parts && parts.length > 1
+  const noteSpan = parts && parts.length > 1
     ? h('span.harness-count-note.harness-count-parts', {}, parts.map(part => h('span.harness-count-part', {}, part)))
     : h(`span.harness-count-note${warn ? '.harness-count-warn' : ''}`, {}, parts?.[0] ?? note ?? '');
+  const tail = noteInfo ? h('span.harness-count-note-line', {}, noteSpan, infoMark(noteInfo.id, `${names[tool]} ${label}`, noteInfo.text)) : noteSpan;
   return h('div.harness-count', {},
     h('span.harness-count-label', {}, label),
     h(`span.harness-count-value${warn ? '.harness-count-warn' : faint ? '.tone-faint' : ''}`, { 'aria-description': describe }, value),
@@ -142,7 +148,10 @@ function countRow(label: string, count: Count | null, tool: HarnessId) {
 function kindCount(home: HomeView, { kind, supported, total, plugins, on, via, viaFrom }: ReturnType<typeof tally>, tool: HarnessId): Count | null {
   if (!supported) return { value: '—', reason: { id: `harness-${tool}-${kind}-reason`, text: kindNotUsed(tool, kind) } };
   // Unread comes before any total, as on the Overview; known zero is omitted.
-  if (home[kind]?.unread?.includes(tool)) return { value: '?', note: 'couldn’t be read', warn: true };
+  if (home[kind]?.unread?.includes(tool)) {
+    const why = home[kind].unreadReasons?.[tool];
+    return { value: '?', note: 'couldn’t be read', warn: true, ...(why ? { noteInfo: { id: `harness-${tool}-${kind}-unread-reason`, text: why } } : {}) };
+  }
   if (!total) return null;
   // A plugin's items are counted and said apart: they are never synced; skills read via another tool's folder are shown apart from unsynced own copies.
   const own = total - plugins;
@@ -183,9 +192,11 @@ function attentionLinks(snapshot: Snapshot, kinds: ReturnType<typeof tally>[]) {
   const tool = snapshot.harness;
   const issues = readProblems(snapshot);
   const link = (id: string, glyph: 'diff' | 'triangle-alert', text: string, open: () => void) =>
-    h('button.harness-card-attention', { type: 'button', id, disabled: !!state.busy, onclick: open }, icon(glyph, 13), text, icon('arrow-right', 12));
+    h('button.harness-card-attention', { type: 'button', id, disabled: !!state.busy, onclick: open }, icon(glyph, 13), h('span.harness-card-attention-label', {}, text), icon('arrow-right', 12));
   const links = [
-    ...kinds.filter(({ differing }) => differing).map(({ kind, differing }) => link(`harness-${tool}-differ-${kind}`, 'diff', `${differing} ${(differing === 1 ? kindNouns[kind].one : kindNouns[kind].many)} with different copies`,
+    ...kinds.filter(({ differing }) => differing).map(({ kind, differing, differingSingle }) => link(`harness-${tool}-differ-${kind}`, 'diff',
+      differingSingle ? `${differingSingle.name} has different copies${differingSingle.via ? ` (via ${names[differingSingle.via]})` : ''}`
+        : `${differing} ${kindNouns[kind].many} with different copies`,
       () => goHarness(tool, kind, { showOnly: kind }))),
     ...(issues.length ? [link(`harness-${tool}-problems`, 'triangle-alert', plural(issues.length, 'read problem'), () => goHarness(tool, 'about'))] : []),
   ];
@@ -339,8 +350,8 @@ function instructionsTab(tool: HarnessId) {
 
 /**
  * One installed plugin: its name (with marketplace whenever another listed catalog shares its title), recorded version, live click or
- * state line (with an accessible info mark when held/stuck), Uninstall…, its Update where this tool's copy is behind (pluginparts.ts
- * updateOps, this tool's alone), quiet Its page, and that tool's switch (pluginstate.ts lineBox).
+ * state line (with an accessible info mark when held/stuck), its Update where this tool's copy is behind (pluginparts.ts
+ * updateOps, this tool's alone), Uninstall…, quiet Its page, and that tool's switch (pluginstate.ts lineBox).
  */
 function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin, tool: HarnessId) {
   const showMarket = titleShared(entry.source, plugin.name);
@@ -373,7 +384,7 @@ function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin,
     h('div.harness-plugin-text', {},
       h('strong', {}, pluginTitle(plugin), version ? h('span.harness-plugin-version', {}, ` ${version}`) : null, showMarket ? h('span.harness-plugin-market', {}, ` · ${marketTitle(entry)}`) : null),
       liveRow ?? stateRow),
-    uninstall, update, pageLink, control, question);
+    update, uninstall, pageLink, control, question);
 }
 
 function pluginsTab(tool: HarnessId) {

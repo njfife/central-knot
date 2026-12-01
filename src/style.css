@@ -1310,7 +1310,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* An icon, then a sentence that wraps under itself rather than under the icon. */
 .overview-line, .tools-note { display: block; max-width: var(--measure); padding-left: 22px; text-indent: -22px; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
 .overview-line > svg.icon:first-child, .tools-note > svg.icon:first-child { display: inline-block; vertical-align: -2px; margin-right: 8px; }
-.overview-line .btn, .tools-note .btn { height: auto; padding: 0 2px; margin: 0 -2px; text-indent: 0; }
+.overview-line .btn, .tools-note .btn { height: auto; max-width: 100%; min-width: 0; padding: 0 2px; margin: 0 -2px; text-indent: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.overview-line .btn > .btn-label, .tools-note .btn > .btn-label { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- Instructions: the tools' cards first, then the base card across the page ---------- */
 .cards-scroll { container: cards / inline-size; display: flex; flex-direction: column; gap: 16px; padding: 12px var(--pad-end) 16px 16px; }
@@ -2682,7 +2683,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-cards > .details-file-only > .file-open-box { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); border-left: 3px solid var(--accent); }
 .harness-card { container-type: inline-size; display: flex; flex-direction: column; color: var(--ink); }
 .harness-card.file-anchored { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--accent), var(--lift); }
-.harness-card-main { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+.harness-card-main { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 8px; }
 .harness-card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 8px 8px; margin-top: -4px; }
 .harness-card-missing { color: var(--ink-soft); }
 .harness-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2692,7 +2693,7 @@ button.harness-card-head:focus-visible { outline: 2px solid var(--focus); outlin
 button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-name { font-size: 14px; line-height: 20px; font-weight: 600; }
 .harness-card-status { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
+.harness-counts { display: grid; grid-template-columns: max-content minmax(2ch, max-content) minmax(0, 1fr); column-gap: 4px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
 .harness-count, .harness-count-group { display: contents; }
 .harness-count-label { color: var(--ink-soft); font-size: 12px; }
 .harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
@@ -2701,6 +2702,8 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-count-note { color: color-mix(in oklab, var(--ink-soft) 78%, var(--ink-faint)); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
 .harness-count-warn { color: color-mix(in oklab, var(--warning) 84%, var(--ink-soft)); cursor: default; }
 .harness-count-note.harness-count-warn { font-weight: 500; }
+.harness-count-note-line { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 2px; min-width: 0; }
+.harness-count-note-line > .info-wrap { margin: -2px 0; }
 .harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; overflow-x: clip; }
 .harness-count-part { white-space: nowrap; }
 .harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 6px; margin-left: -6px; text-align: center; }
@@ -2709,8 +2712,10 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-count-link:hover:not(:disabled) { text-decoration: underline; }
 .harness-count-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .harness-count-link:disabled { opacity: 0.5; cursor: default; }
-.harness-card-attention { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--warning); cursor: pointer; }
+.harness-card-attention { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; min-height: 24px; padding: 2px 6px; border-radius: 6px; font-size: 12px; color: var(--warning); cursor: pointer; }
+.harness-card-attention-label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .harness-card-attention:hover:not(:disabled) { background: var(--hover); text-decoration: underline; }
+.harness-card-attention:hover:not(:disabled) .harness-card-attention-label { text-decoration: underline; }
 .harness-card-attention:disabled { opacity: 0.5; cursor: default; }
 .harness-card-attention:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .harness-card-path { display: flex; min-width: 0; font-size: 12px; color: var(--ink-soft); margin-top: auto; padding: 0 14px 10px; }
