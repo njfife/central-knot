@@ -545,13 +545,13 @@ test('Refresh beside a notice an earlier read drew says what it read and stops t
   const noticeDrawn = () => textOf(headerNotices(false)?.lines).includes('notes was deleted in Copilot CLI');
   assert.equal(noticeDrawn(), true);
   await readAgain();
-  assert.deepEqual([app.said.text, noticeDrawn(), Boolean(app.said.routine)], ['Read 1 skill, 0 MCP servers and 0 agents.', true, false]);
+  assert.deepEqual([app.said.text, noticeDrawn(), app.said.quiet], ['Read 1 skill, 0 MCP servers and 0 agents.', true, false]);
   // Dismissed by its ×, or by its Undo, which History offers too, where the list isn't drawn again before the next Refresh.
   // (The tests after this one bring the same notice again.)
   app.dismissed.add('deletion');
   t.after(() => app.dismissed.delete('deletion'));
   await readAgain();
-  assert.deepEqual([app.said.text, noticeDrawn(), Boolean(app.said.routine)], ['Read 1 skill, 0 MCP servers and 0 agents. Nothing changed.', false, true]);
+  assert.deepEqual([app.said.text, noticeDrawn(), app.said.quiet], ['Read 1 skill, 0 MCP servers and 0 agents. Nothing changed.', false, true]);
 });
 
 test('Another home opened from beside the last home’s notice says "Nothing changed": that notice goes with its home', async t => {
@@ -562,7 +562,14 @@ test('Another home opened from beside the last home’s notice says "Nothing cha
   t.mock.method(api, 'selectHome', async () => ({ ...home, home: '/other', label: 'Other' }));
   await loadHome('custom');
   assert.match(app.said.text, /^Opened Other\. Read 1 skill, 0 MCP servers and 0 agents\. Nothing changed\./);
-  assert.equal(Boolean(app.said.routine), false, 'switching away from a home with On items is not routine because it warns that the previous home stopped syncing');
+  assert.equal(app.outcome?.act?.label?.startsWith('Go back to '), true, 'switching away from a home with On items keeps a visible outcome band');
+  // Switching from a home with no On items and nothing changed is screen-reader-only on every page and width.
+  for (const item of app.home!.skills.items) item.on = false;
+  for (const item of Object.values(app.home!.skills.library)) item.on = false;
+  t.mock.method(api, 'selectHome', async () => ({ ...home, home: '/quiet', label: 'Quiet' }));
+  await loadHome('custom');
+  assert.equal(app.said.text, 'Opened Quiet. Read 1 skill, 0 MCP servers and 0 agents. Nothing changed.');
+  assert.deepEqual([app.outcome, app.said.quiet], [undefined, true], 'routine home switch with nothing changed and no syncing home left is screen-reader-only');
 });
 
 test('A deletion notice held during Delete leaves the finished result and its Undo in the header: the notice is only counted', async t => {
@@ -2910,7 +2917,6 @@ test('An inferred Everyday · changed result card keeps inferred provenance afte
   await restoreEvent('off-1');
   assert.equal(app.outcome?.profileLine, 'Everyday · changed');
   assert.equal('profileInferred' in (app.outcome ?? {}), false, 'dead Outcome.profileInferred removed');
-  assert.equal(profileSpan.length <= 2, true, 'dead profileSpan inferred parameter removed');
   // listResult omits folded Row-2 profileSpan (status bar already shows Everyday · changed); profileSpan itself (used by matrix.ts resultLine) works out inferred provenance from state.home.
   assert.equal(listResult().map(node => findById(node, 'profile-changed-info-card')).find(Boolean), undefined);
   const cardNow = () => textOf(findById(profileSpan(app.outcome?.profileLine, 'profile-changed-info'), 'profile-changed-info-card'));
@@ -4750,6 +4756,7 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
     assert.ok(btn && btn.attrs?.['aria-label'] === 'About status message', 'keyboard-readable mark button rendered');
     assert.equal(textOf(byClass(btn, 'message-mark-label')), 'Message', 'cut mark carries visible Message label');
     assert.equal(textOf(card), full, 'mark card holds full message including History retention');
+    assert.equal(card.attrs?.role, 'tooltip', 'text-only card keeps role="tooltip"');
     const first = byClass(announcement, 'said-first');
     const appMod = await import('../src/app.ts') as { fitStatusMessage?: () => void };
     // 1. Everything fits -> neither .message-cut nor .message-more.
@@ -4766,13 +4773,15 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
     Object.assign(announcement, { scrollHeight: 32, clientHeight: 16 });
     appMod.fitStatusMessage!();
     assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [false, true]);
-    // 4. Release-notes link overflows box -> .message-cut, and link stays reachable inside #message-mark-btn-card.
+    // 4. Release-notes link overflows box -> .message-cut, and link stays reachable inside #message-mark-btn-card as a labelled region.
     let ranLink = 0;
     announce('Central Knot is now on 0.7.0.', false, { label: 'Release notes', run: () => { ranLink++; } });
     link.hidden = false;
     Object.assign(statusBox, { scrollWidth: 210, clientWidth: 180 });
     appMod.fitStatusMessage!();
     assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [true, false]);
+    const linkCard = findById(mark, 'message-mark-btn-card');
+    assert.deepEqual([linkCard?.attrs?.role, linkCard?.attrs?.['aria-label']], ['region', 'Status message']);
     const cardLink = findById(mark, 'message-mark-link');
     assert.equal(textOf(cardLink), 'Release notes');
     cardLink?.onclick?.();

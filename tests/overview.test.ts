@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import type { ShareContext } from '../src/share.ts';
 import { skillsView } from '../src/skills.ts';
 import type { HarnessId, HomeView } from '../src/types.ts';
@@ -48,6 +48,7 @@ const extraIds = new Map<string, FakeNode>();
 const { announcement, dispatch } = installDom(api, { byId: id => extraIds.get(id) ?? (id === 'nav-overview' ? navOverview : rendered ? findById(rendered, id) ?? null : null) });
 
 const { announce, closeResult, fitStatusMessage, setRenderer, startHome, state, switchSyncEverything } = await import('../src/app.ts');
+const { closeInfoCard, h, infoMark } = await import('../src/dom.ts');
 const { walkthroughBand } = await import('../src/firstsetup.ts');
 const { overviewPage } = await import('../src/overview.ts');
 
@@ -741,19 +742,22 @@ test('startHome quiets only empty or benign no-change actual-home launches on Ov
     assert.equal(state.said.quiet, false, 'launch with no managed tools stays visible');
     assert.match(announcement.dataset.text, /manages none of the tools here/);
 
-    // Non-Overview routine launch with nothing changed stays visible in the bar when it fits, but marks itself routine so no mark shows when cut.
+    // Non-Overview routine launch with nothing changed is screen-reader-only on every page and at every width (no mark, no visible bar sentence).
     const markEl = makeElement('span') as FakeNode & { hidden: boolean };
     extraIds.set('message-mark', markEl);
     try {
-      state.page = 'library';
-      state.outcome = undefined;
-      startView = { ...home, mode: 'actual', label: 'This computer’s home', snapshots: actualSnaps, tookOver: undefined } as unknown as HomeView;
-      await startHome();
-      assert.equal(state.said.quiet, false, 'non-Overview routine launch stays visible when room allows');
-      assert.equal(state.said.routine, true, 'non-Overview routine launch marks routine=true');
-      assert.equal(markEl.hidden, true, 'routine launch with nothing changed leaves no status-bar mark');
+      for (const mode of ['actual', 'custom'] as const) {
+        state.page = 'library';
+        state.outcome = undefined;
+        startView = { ...home, mode, label: mode === 'actual' ? 'This computer’s home' : 'Backup home', snapshots: actualSnaps, tookOver: undefined } as unknown as HomeView;
+        await startHome();
+        assert.equal(state.outcome, undefined, `non-Overview routine launch (${mode}) stores no Outcome`);
+        assert.equal(state.said.quiet, true, `non-Overview routine launch (${mode}) is screen-reader-only`);
+        assert.equal(markEl.hidden, true, `routine launch (${mode}) leaves no status-bar mark`);
+        assert.match(announcement.dataset.text, /Nothing changed\.$/);
+      }
 
-      // Takeover stays visible via tell, splitting the short first sentence from retention details and exposing a keyboard-readable mark.
+      // Takeover with a routine read says only the take-over sentences (no "Opened ... Nothing changed." tail).
       state.page = 'overview';
       state.outcome = undefined;
       const takeOverMsg = 'Central Knot Alpha manages this home now, with its own settings. Central Knot’s settings folder wasn’t found, so History is kept for as many days as Central Knot Alpha keeps it, and anything older is dropped at its next change.';
@@ -761,13 +765,23 @@ test('startHome quiets only empty or benign no-change actual-home launches on Ov
       await startHome();
       assert.ok(state.outcome, 'takeover launch stores an Outcome');
       assert.equal(state.said.quiet, false, 'takeover launch is announced visibly');
-      assert.equal(Boolean(state.said.routine), false, 'takeover launch is never routine');
       assert.equal(markEl.hidden, false, 'takeover launch keeps the status-bar mark');
-      assert.ok(announcement.dataset.text.startsWith(takeOverMsg), announcement.dataset.text);
+      assert.equal(announcement.dataset.text, takeOverMsg, 'routine takeover omits "Opened ... Nothing changed." tail');
       const firstSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-first'));
       const restSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-rest'));
       assert.equal(textOf(firstSpan), 'Central Knot Alpha manages this home now, with its own settings.');
       assert.match(textOf(restSpan), /History is kept for as many days/);
+      assert.doesNotMatch(textOf(restSpan), /Nothing changed|Opened This Mac/);
+
+      // Takeover with a non-routine read (sync notice) still keeps the read summary after the take-over sentences.
+      state.outcome = undefined;
+      startView = {
+        ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: takeOverMsg,
+        skills: { ...home.skills, notices: [{ kind: 'taken-in', history: 'h-takeover', item: 'notes', tool: 'claude-cli' }] },
+      } as unknown as HomeView;
+      await startHome();
+      assert.match(announcement.dataset.text, /Opened This Mac’s home\. Read /);
+      assert.doesNotMatch(announcement.dataset.text, /Nothing changed\.$/);
     } finally {
       extraIds.delete('message-mark');
     }
@@ -879,6 +893,7 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
     assert.equal(textOf(markWord), 'Message', 'cut mark carries visible Message label');
     assert.equal(markWord?.attrs['aria-hidden'], 'true', 'visible Message label stays aria-hidden so aria-label stays About status message');
     assert.equal(textOf(card), full);
+    assert.equal(card!.attrs.role, 'tooltip', 'text-only status card keeps role="tooltip"');
 
     const first = findNode(announcement, el => el.className.split(/\s+/).includes('said-first')) as FakeNode & { scrollWidth: number; clientWidth: number };
     // Fits whole: neither .message-more nor .message-cut.
@@ -897,17 +912,16 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
     fitStatusMessage();
     assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [false, true]);
 
-    // A message with a link (e.g. Release notes) keeps that link reachable inside #message-mark-btn-card when cut.
+    // A message with a link (e.g. Release notes) keeps that link reachable inside #message-mark-btn-card as a labelled region (not a tooltip).
     let openedNotes = 0;
     announce('Central Knot is now on 0.7.0.', false, { label: 'Release notes', run: () => { openedNotes++; } });
+    const linkCard = findById(mark, 'message-mark-btn-card');
+    assert.equal(linkCard?.attrs.role, 'region', 'card holding a link uses role="region" instead of tooltip');
+    assert.equal(linkCard?.attrs['aria-label'], 'Status message', 'region card is labelled');
     const cardLink = findById(mark, 'message-mark-link') as (FakeNode & { onclick?: () => void }) | undefined;
     assert.equal(textOf(cardLink), 'Release notes', 'link stays reachable in the mark card when cut');
     cardLink?.onclick?.();
     assert.equal(openedNotes, 1, 'clicking the card link invokes the message link handler');
-
-    // Routine read with nothing changed hides the mark even when not quiet.
-    announce('Read 63 skills, 7 MCP servers and 13 agents. Nothing changed.', false, undefined, undefined, undefined, true);
-    assert.equal(mark.hidden, true, 'routine read leaves no status-bar mark');
 
     // Quiet announcement hides both text and mark and clears overflow classes.
     announce(full, true);
@@ -917,5 +931,66 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
     extraIds.clear();
     announcement.classList = origAnnClassList;
     announcement.className = '';
+  }
+});
+
+test('infoMark pointer-leave timer stays open while focus is inside an interactive card, and still closes text-only cards', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const wirePopover = (node: FakeNode) => {
+    let open = false;
+    Object.assign(node, {
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 40, top: 40, right: 140, bottom: 60, width: 100, height: 20 }),
+      matches: (sel: string) => sel === ':popover-open' && open,
+      showPopover: () => { open = true; },
+      hidePopover: () => { open = false; },
+    });
+    return () => open;
+  };
+  try {
+    // 1. Card with a link: Tab onto mark -> Tab onto link -> mouse pointerleave -> after >200ms card stays open while link keeps focus.
+    const linkEl = h('button.inline-link', { type: 'button', id: 'test-card-link' }, 'Release notes') as unknown as FakeNode;
+    const interactiveWrap = infoMark('test-link-mark', 'status message', ['Updated.', ' ', linkEl as unknown as HTMLElement]) as unknown as FakeNode;
+    const interactiveMark = findById(interactiveWrap, 'test-link-mark') as FakeNode & { onfocus?: (e: unknown) => void; onblur?: (e: unknown) => void };
+    const interactiveCard = findById(interactiveWrap, 'test-link-mark-card') as FakeNode & { onpointerenter?: (e: unknown) => void; onpointerleave?: (e: unknown) => void; onfocusout?: (e: unknown) => void };
+    wirePopover(interactiveMark);
+    const interactiveOpen = wirePopover(interactiveCard);
+    extraIds.set('test-link-mark', interactiveMark);
+    extraIds.set('test-link-mark-card', interactiveCard);
+    interactiveMark.focus();
+    interactiveMark.onfocus?.({ relatedTarget: navOverview });
+    assert.equal(interactiveOpen(), true, 'Tab onto mark opens card unpinned');
+    linkEl.focus();
+    interactiveMark.onblur?.({ relatedTarget: linkEl });
+    assert.equal(interactiveOpen(), true, 'Tab into card link keeps card open');
+    interactiveCard.onpointerenter?.({ pointerType: 'mouse' });
+    interactiveCard.onpointerleave?.({ pointerType: 'mouse' });
+    mock.timers.tick(300);
+    assert.equal(interactiveOpen(), true, 'pointer-leave timer does not close card while focus is inside it');
+    interactiveCard.onfocusout?.({ relatedTarget: navOverview });
+    assert.equal(interactiveOpen(), false, 'Tabbing out of unpinned card still closes it');
+    assert.equal(interactiveCard.attrs.role, 'region');
+    assert.equal(interactiveCard.attrs['aria-label'], 'Status message');
+
+    // 2. Plain text-only card (no control): hover opens after 300ms and pointerleave closes after 200ms as before.
+    const plainWrap = infoMark('test-plain-mark', 'Start at sign-in', 'Only the installed app can start at sign-in.') as unknown as FakeNode;
+    const plainMark = findById(plainWrap, 'test-plain-mark') as FakeNode & { onpointerenter?: (e: unknown) => void; onpointerleave?: (e: unknown) => void };
+    const plainCard = findById(plainWrap, 'test-plain-mark-card') as FakeNode & { onpointerleave?: (e: unknown) => void };
+    wirePopover(plainMark);
+    const plainOpen = wirePopover(plainCard);
+    extraIds.set('test-plain-mark', plainMark);
+    extraIds.set('test-plain-mark-card', plainCard);
+    assert.equal(plainCard.attrs.role, 'tooltip');
+    navOverview.focus();
+    plainMark.onpointerenter?.({ pointerType: 'mouse' });
+    mock.timers.tick(350);
+    assert.equal(plainOpen(), true, 'hover opens text-only card after 300ms');
+    plainCard.onpointerleave?.({ pointerType: 'mouse' });
+    mock.timers.tick(250);
+    assert.equal(plainOpen(), false, 'pointer-leave timer still closes text-only card after 200ms');
+  } finally {
+    closeInfoCard();
+    extraIds.clear();
+    mock.timers.reset();
   }
 });

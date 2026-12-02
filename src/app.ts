@@ -140,7 +140,7 @@ export const state = {
    * What the status bar says (announce): the newest message, whether it is for screen readers only, and its place in
    * the order messages were said, so the newest always wins.
    */
-  said: { text: '', quiet: false, seq: 0 } as { text: string; quiet: boolean; seq: number; link?: { label: string; run: () => void }; notices?: string[]; shown?: string; routine?: boolean },
+  said: { text: '', quiet: false, seq: 0 } as { text: string; quiet: boolean; seq: number; link?: { label: string; run: () => void }; notices?: string[]; shown?: string },
   /** What the last action did, said on the page it happened on until the next action or page (Outcome). */
   outcome: undefined as Outcome | undefined,
   /**
@@ -274,8 +274,8 @@ export const setPracticeNote = (open: boolean): void => writeFlag(PRACTICE_NOTE,
  * sayResult, where the Library line already draws the ended-profile sentence), it must be a prefix of `text`: the bar
  * shows and tooltips `shown`, while the rest of `text` stays visually hidden so screen readers still hear the whole string.
  */
-export function announce(text: string, quiet = false, link?: { label: string; run: () => void }, notices?: string[], shown?: string, routine = false) {
-  state.said = { text, quiet, seq: state.said.seq + 1, link, notices, shown, ...(routine ? { routine: true } : {}) };
+export function announce(text: string, quiet = false, link?: { label: string; run: () => void }, notices?: string[], shown?: string) {
+  state.said = { text, quiet, seq: state.said.seq + 1, link, notices, shown };
   paintStatusMessage();
 }
 
@@ -315,7 +315,7 @@ export function tell(outcome: Outcome | undefined, otherwise = '', options?: { c
   // uncovers nothing older (pluginstate.ts overRun). A refused click (nothing changed) keeps any surviving plugin run Undo intact.
   if (overRun(told) && !told?.refused) closeRun();
   if (!told) announce(otherwise);
-  else { announce(spoken(told), !saidInStatusBar(told), undefined, undefined, undefined, told.routine); told.said = state.said.seq; }
+  else { announce(spoken(told), !saidInStatusBar(told)); told.said = state.said.seq; }
   fadeLater();
 }
 
@@ -372,10 +372,10 @@ export function paintStatusMessage() {
   // sync notice not seen yet (matrix.ts noticeUnseen): one the header only counts, or of a kind not on show.
   const quiet = told.quiet && !(state.outcome && told.text === spoken(state.outcome) && !document.querySelector('[data-outcome]')) && !told.notices?.some(noticeUnseen);
   region.classList.toggle('visually-hidden', quiet);
-  // A narrow status bar keeps sentence 1 whole beside a keyboard-readable mark when sentence 2 wraps, or swaps to `Message` + mark if sentence 1 or its link would clip; routine no-change reads leave no mark.
+  // A narrow status bar keeps sentence 1 whole beside a keyboard-readable mark when sentence 2 wraps, or swaps to `Message` + mark if sentence 1 or its link would clip.
   const mark = document.getElementById('message-mark'), reopened = markOpen();
   if (mark) {
-    mark.hidden = !shown || quiet || !!told.routine;
+    mark.hidden = !shown || quiet;
     const cardKey = `${shown}\0${told.link?.label ?? ''}`;
     if (shown && mark.dataset.shown !== cardKey) {
       mark.dataset.shown = cardKey;
@@ -497,7 +497,7 @@ export async function busy(message: string, work: (page: Page) => Promise<void>)
   catch { announce(couldNotFinish()); }
   finally { actBefore = previousBefore; }
   // When the work said nothing since its "Reading…", what was said before comes back.
-  if (state.said.seq === working) announce(before.text, before.quiet, before.link, before.notices, before.shown, before.routine);
+  if (state.said.seq === working) announce(before.text, before.quiet, before.link, before.notices, before.shown);
   // If the person moved focus elsewhere while the work ran, preserve that focus across the final redraw instead of stealing it back.
   const active = document.activeElement;
   const moved = !focusOnBody() && active !== started && (!focused || active?.id !== focused) ? active : undefined;
@@ -1174,6 +1174,7 @@ export async function runSwitches(ops: PluginOp[], undo = false, turnsIn: TurnUn
 
 const readNothingChanged = (view: HomeView) => view.sync.managed.length > 0 && !caughtUpNames(view).items.length && ![view.skills.notices, view.mcp.notices, view.agents.notices].some(notices => notices.length > 0) && !noticesKept();
 const emptyHome = (view: HomeView) => !view.skills.items.length && !view.mcp.items.length && !view.agents.items.length;
+const routineRead = (view: HomeView) => emptyHome(view) || readNothingChanged(view);
 /**
  * What a read found, naming only the kinds a tool in that home can hold ("Read 1 skill and 0 MCP servers."),
  * or that it found no tools at all. "Nothing changed" means nothing was written.
@@ -1190,11 +1191,11 @@ function readFound(view: HomeView): string {
 }
 
 /**
- * A home just opened, as its band says it: first a record taken over at its look (HomeView tookOver), so the band doesn't hide
- * it; an empty home (no tools, or nothing in them) says only that it opened; the page says the rest.
+ * A home just opened, as its band says it: first a record taken over at its look (HomeView tookOver), alone where the read
+ * would otherwise be routine; an empty home (no tools, or nothing in them) says only that it opened; the page says the rest.
  */
-const openedText = (view: HomeView) => [view.tookOver,
-  emptyHome(view) ? `Opened ${view.label}.` : `Opened ${view.label}. ${readFound(view)}`].filter(Boolean).join(' ');
+const openedText = (view: HomeView) => (view.tookOver && routineRead(view) ? view.tookOver
+  : [view.tookOver, emptyHome(view) ? `Opened ${view.label}.` : `Opened ${view.label}. ${readFound(view)}`].filter(Boolean).join(' '));
 
 /**
  * The kinds the open home's tools can hold, as a sentence names them: "skills, MCP servers and agents", or, for `one` of
@@ -1225,9 +1226,9 @@ const openHome = (mode: HomeMode) => (state.lastMode = mode, busy(`Reading ${mod
   const left = previous && view && previous.home !== view.home && anyOn(previous) ? previous : undefined;
   const leftText = left ? ` ${left.label} is not syncing while another home is open.` : '';
   if (!view) { announce(''); return; }
-  const taken = accept(view);
-  const routine = !taken.tookOver && !left && (emptyHome(taken) || readNothingChanged(taken));
-  tell({ page: state.page, carry: true, text: openedText(taken) + leftText, routine,
+  const taken = accept(view), opened = openedText(taken);
+  if (!taken.tookOver && !left && routineRead(taken)) announce(opened, true);
+  else tell({ page: state.page, carry: true, text: opened + leftText,
     act: left && left.mode !== 'custom' ? { label: `Go back to ${left.label}`, id: 'outcome-go-back', run: () => void loadHome(left.mode), whyOff: acting } : undefined });
 }));
 
@@ -1237,12 +1238,10 @@ export const startHome = () => busy('Reading skills, MCP servers and agents…',
   // The first read is said the same way as a home switch: a band, not a passing status line.
   const practiceNote = view?.mode === 'fixture' && practiceNoteOpen();
   if (!view) { announce(''); return; }
-  const taken = accept(view);
-  const opened = openedText(taken);
-  const routine = !taken.tookOver && (emptyHome(taken) || readNothingChanged(taken));
+  const taken = accept(view), opened = openedText(taken);
   if (practiceNote) announce(readFound(taken), true);
-  else if (taken.mode === 'actual' && state.page === 'overview' && routine) announce(opened, true);
-  else tell({ page: state.page, carry: true, text: opened, routine });
+  else if (!taken.tookOver && routineRead(taken)) announce(opened, true);
+  else tell({ page: state.page, carry: true, text: opened });
 });
 
 /** Refresh: reads the home again, then the open page's own data (marketplaces anew), so all it shows is from this read. */
@@ -1261,7 +1260,7 @@ export async function readAgain() {
     resetHookSources(true);
     state.skillsResult = undefined;
     // Said first, so a page that leaves (setHome) adds its reason after what was read.
-    setHome(view, { reload: false, say: taken => announce(readFound(taken), false, undefined, undefined, undefined, !taken.tookOver && readNothingChanged(taken)), refresh: true });
+    setHome(view, { reload: false, say: taken => announce(readFound(taken), !taken.tookOver && readNothingChanged(taken)), refresh: true });
     read = true;
   });
   // Only a new read goes on to the page's own data: after a failure its message stays, and the page keeps what it showed.
@@ -1715,7 +1714,6 @@ export interface Outcome {
   historyBand?: boolean;
   /** Appended profileEndedLine words (`Everyday · changed`, or profileLeftUse's sentence) when an act ended every profile in use; keeps the result in a band (saidInStatusBar), shown in Show all or Row 1 departures (matrix.ts listResult). */
   profileLine?: string;
-  routine?: boolean;
   unusedLeft?: RowKey[];
   /** The band goes after a few seconds: an Undo's confirmation. */
   fade?: boolean;

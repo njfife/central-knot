@@ -8296,6 +8296,41 @@ async function updateFlow() {
     if (label.getBoundingClientRect().width > 0 && label.scrollWidth > label.clientWidth + 1) out.push('its words are cut: ' + label.textContent);
     return out;
   })()`);
+  /** Tabs from #status-facts onto Message + mark and then Release notes inside the card, moves pointer off the card past the 200ms hover timer, and presses Enter to activate the link. */
+  const checkNarrowCardLink = async (app, expectedUrl, browser) => {
+    const pressKey = async (key, code, vk, text) => {
+      for (const type of ['keyDown', 'keyUp']) {
+        await app.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && text ? { text } : {}) });
+      }
+      await app.settle();
+    };
+    const roleAndLabel = await app.run(`(() => { const c = document.getElementById('message-mark-btn-card'); return [c?.getAttribute('role'), c?.getAttribute('aria-label')]; })()`);
+    same('status card holding a link is a labelled region rather than a tooltip', roleAndLabel, ['region', 'Status message']);
+    await app.run(`[...document.querySelectorAll('#status-facts button:not([disabled])')].at(-1)?.focus()`);
+    await pressKey('Tab', 'Tab', 9);
+    const onMark = await app.run(`[document.activeElement?.id, !!document.getElementById('message-mark-btn-card')?.matches(':popover-open')]`);
+    await pressKey('Tab', 'Tab', 9);
+    const onLink = await app.run(`[document.activeElement?.id, !!document.getElementById('message-mark-btn-card')?.matches(':popover-open'), document.getElementById('message-mark-link')?.textContent]`);
+    const cardMid = await app.run(`(() => { const r = document.getElementById('message-mark-btn-card')?.getBoundingClientRect(); return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null; })()`);
+    if (cardMid) {
+      await mouse(app, 'mouseMoved', cardMid, 0);
+      await wait(50);
+      await mouse(app, 'mouseMoved', { x: 0, y: 0 }, 0);
+      await wait(320);
+    }
+    const afterLeave = await app.run(`[document.activeElement?.id, !!document.getElementById('message-mark-btn-card')?.matches(':popover-open')]`);
+    same('Tab onto Message then Release notes keeps the card open even after moving the pointer away past 200ms',
+      [onMark, onLink, afterLeave], [['message-mark-btn', true], ['message-mark-link', true, 'Release notes'], ['message-mark-link', true]]);
+    const beforeOpen = browser ? browser().length : 0;
+    await pressKey('Enter', 'Enter', 13, '\r');
+    const closedAfterEnter = await app.run(`!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`);
+    if (browser) {
+      for (let i = 0; i < 40 && browser().length <= beforeOpen; i++) await wait(100);
+      same('pressing Enter on Release notes inside the card closes it and opens the release notes URL', [closedAfterEnter, browser().slice(beforeOpen)], [true, [expectedUrl]]);
+    } else {
+      same('pressing Enter on Release notes inside the card closes it', closedAfterEnter, true);
+    }
+  };
   /**
    * On Linux, where an AppImage doesn't install updates itself yet (updates.ts whyNoUpdate), this instead: a newer release with
    * Mac files alone is no update; one with an AppImage turns the control into the outlined Update available, whose click opens
@@ -8475,6 +8510,21 @@ async function updateFlow() {
       main.close();
     } else console.log('updateFlow: skipped in-process Mac reason, retained-offer failure, and race status-bar checks on packaged Linux run');
     same('no page errors on Linux beta offer', a.pageErrors, []);
+    await a.quit();
+    // Narrow 860×560 post-update status bar: Release notes lives in the labelled region card, survives pointer-leave while focused, and activates via Enter.
+    const narrowHome = join(scratch, 'this-computers-home-narrow'), narrowData = join(scratch, 'update-linux-narrow-link');
+    const notesUrl = 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6';
+    cpSync(join(root, 'fixtures/home'), narrowHome, { recursive: true });
+    mkdirSync(narrowData, { recursive: true });
+    writeFileSync(join(narrowData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: narrowHome }, update: { tag: 'v0.5.0-preview.6', page: notesUrl, from: 'v0.5.0-preview.5' } }));
+    a = await launch(narrowData, [], HOME, { ...as('v0.5.0-preview.6'), PATH: `${bin}:${join(scratch, 'bin')}:/usr/bin:/bin` });
+    await sizeTo(a, ...SMALLEST);
+    for (let i = 0; i < 40 && !/now on/.test(await a.text('#announcement') ?? ''); i++) await wait(250);
+    same('narrow post-update status bar hides #said-link and shows Message + mark',
+      [await a.run(`document.getElementById('status-message')?.classList.contains('message-cut')`), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.text('#message-mark-btn .message-mark-label')],
+      [true, 'none', 'Message']);
+    await checkNarrowCardLink(a, notesUrl, browser);
+    same('no page errors in narrow post-update link check', a.pageErrors, []);
     await a.quit();
     a = await launch(join(scratch, 'update-untagged'), ['--practice-copy'], HOME, { CK_UPDATE_RELEASES: fixture.releasesUrl });
     await a.click('#nav-settings');
@@ -8676,11 +8726,7 @@ async function updateFlow() {
     same('nor after the restart, where Message + mark stand in and #said-link hides without crowding',
       [await a.exists('#status-profile'), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.text('#message-mark-btn .message-mark-label'), await a.run(`getComputedStyle(document.querySelector('#message-mark-btn .message-mark-label')).display !== 'none'`), await crowding()],
       [true, 'none', 'Message', true, []]);
-    await a.click('#message-mark-btn');
-    same('opening Message + mark exposes the Release notes link inside its card',
-      [await a.run(`!!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`), await a.text('#message-mark-link')],
-      [true, 'Release notes']);
-    await a.press('Escape');
+    await checkNarrowCardLink(a, 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6');
     same('no page errors in the narrow window', a.pageErrors, []);
     await a.quit();
     // A build with no release tag never offers updates, and Settings says why (on macOS; on Windows nothing is shown).
@@ -16313,6 +16359,13 @@ async function overviewFlow() {
         spokenStartsWithOpened: (said?.dataset.text ?? '').startsWith('Opened '),
       };
     })()`), { homeText: process.platform === 'darwin' ? 'This Mac’s home' : 'This computer’s home', homeVisible: true, quiet: true, markHidden: true, spokenStartsWithOpened: true });
+    // Routine Refresh on Library at wide 1316×822 is also screen-reader-only (same rule at every width and on every page).
+    await q.click('#nav-library');
+    await q.click('#header-refresh');
+    same('routine Library Refresh with nothing changed stays screen-reader-only at 1316 with no mark', await q.run(`(() => {
+      const said = document.getElementById('announcement'), mark = document.getElementById('message-mark');
+      return [!!said?.classList.contains('visually-hidden'), !mark || mark.hidden === true, /Nothing changed\.$/.test(said?.dataset.text ?? '')];
+    })()`), [true, true, true]);
     same('no page errors, quiet actual-home launch', q.pageErrors, []);
   } finally { await q.quit(); }
 }

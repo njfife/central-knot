@@ -481,7 +481,7 @@ const hoverInfo = (id: string, enter: boolean) => (event: PointerEvent) => {
     if (openCard?.id !== id) infoTimers.set(id, setTimeout(() => openInfoCard(id, false), INFO_OPEN_MS));
   } else if (openCard?.id === id && !openCard.pinned) {
     infoTimers.set(id, setTimeout(() => {
-      if (openCard?.id === id && !openCard.pinned) closeInfoCard();
+      if (openCard?.id === id && !openCard.pinned && !document.getElementById(infoCardId(id))?.contains(document.activeElement)) closeInfoCard();
     }, INFO_CLOSE_MS));
   }
 };
@@ -499,7 +499,7 @@ if (typeof document !== 'undefined') {
   window.addEventListener('resize', () => syncInfoCard(true));
 }
 /**
- * A small circled-`?` button (`icon('circle-question-mark', 14)`, or custom `face` with optional extra class `look`) with a top-layer detail card beside it (text only, ≤2 sentences).
+ * A small circled-`?` button (`icon('circle-question-mark', 14)`, or custom `face` with optional extra class `look`) with a top-layer detail card beside it (text, ≤2 sentences; a card holding a control uses a labelled region instead of a tooltip).
  * - `id` must be unique on the page and stable across redraws (redraws reopen the card and keep focus by it).
  * - The card's id is `infoCardId(id)` (`<id>-card`); use it for `aria-describedby` on related controls too.
  * - Do not place the mark inside a `<button>` or `<label>`.
@@ -533,7 +533,9 @@ export function infoMark(id: string, label: string, text: Child | readonly Child
   const body: Child[] = Array.isArray(text) && text.every((line): line is string => typeof line === 'string')
     ? text.flatMap((line, at) => (at ? ['\n', h('span.info-line', {}, line)] : [h('span.info-line', {}, line)]))
     : Array.isArray(text) ? [...text] : [text as Child];
-  const card = h('span.info-card', { id: infoCardId(id), role: 'tooltip', popover: 'manual', onpointerenter: enter, onpointerleave: leave,
+  const hasControl = (node: unknown): boolean => !!node && typeof node === 'object' && (/^(a|button|input|select|textarea)$/i.test(String((node as { tagName?: string; tag?: string }).tagName ?? (node as { tag?: string }).tag ?? '')) || !!(node as Element).querySelector?.('a, button, input, select, textarea') || ((node as { children?: unknown[] }).children ?? []).some(hasControl));
+  const cardRole = body.some(hasControl) ? { role: 'region', 'aria-label': label.replace(/^./, first => first.toUpperCase()) } : { role: 'tooltip' };
+  const card = h('span.info-card', { id: infoCardId(id), ...cardRole, popover: 'manual', onpointerenter: enter, onpointerleave: leave,
     onfocusout: (event: FocusEvent) => { if (openCard?.id === id && !openCard.pinned && !mark.contains(event.relatedTarget as Node | null) && !card.contains(event.relatedTarget as Node | null)) closeInfoCard(); } }, ...body);
   return h('span.info-wrap', {}, mark, card);
 }
