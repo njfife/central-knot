@@ -379,7 +379,7 @@ ul { list-style: none; }
 .btn.primary > .notices-unseen { position: absolute; top: 4px; right: 4px; background: currentColor; }
 /* Their card: anchored popover below #notices (renderer.ts placeNoticesCard), clamped inside #header's width and above #status,
    scrolling under its sticky top line; See change's panel opens in that one scroll, pushing the next notice down. */
-.notices-card { position: absolute; top: 100%; right: 8px; z-index: 5; width: min(720px, calc(100% - 16px)); margin: 0; border-top: 1px solid var(--control-line); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px; }
+.notices-card { position: absolute; top: 100%; right: 8px; z-index: 5; width: min(540px, calc(100% - 16px)); margin: 0; border-top: 1px solid var(--control-line); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 16px; }
 .notices-head { display: flex; align-items: center; gap: 12px; padding-bottom: 4px; border-bottom: 1px solid var(--line); color: var(--ink-soft); }
 .notices-head > .band-dismiss { margin-left: auto; }
 .notices-card .sync-notice-lines { gap: 10px; }
@@ -387,8 +387,9 @@ ul { list-style: none; }
 /* What an Undo or Turn it on in the card did, in its notice's place and at least as tall (matrix.ts noticeLines): the result's
    band, set as a notice is; under a notice that stays (a taken-in notice some of whose items are left), a line of its own. */
 .sync-notice > .notice-done { flex-basis: 100%; min-width: 0; margin-top: 4px; }
-.notice-done > .band { flex-wrap: wrap; gap: 2px 8px; padding: 0 26px 0 0; border: 0; background: none; }
-.notice-done .band-text { max-width: calc(100% - 22px); }
+.notice-done > .band { position: relative; display: block; padding: 0 0 0 22px; border: 0; background: none; }
+.notice-done > .band > svg { position: absolute; left: 0; top: 2px; }
+.result-whole .notice-done > .band > .band-text { display: inline; max-width: none; margin-right: 8px; }
 .header-end { display: flex; gap: 8px; }
 
 #status { container: status / inline-size; height: 28px; flex: none; display: flex; align-items: center; gap: 26px; padding: 0 16px 0 24px; background: var(--chrome); border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 12px; line-height: 16px; white-space: nowrap; }
@@ -650,10 +651,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .notice-name { all: unset; cursor: pointer; font-weight: 600; color: var(--ink); }
 .notice-name:hover { text-decoration: underline; }
 .notice-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
-/* Narrow content: a notice's actions, and those of what was done in its place, take their own line under its sentence, so no button is squeezed or cut. */
+/* Narrow content: a notice's actions take their own line under its sentence, so no button is squeezed or cut. */
 @container content (width < 880px) {
   .notices-card .sync-notice .notice-actions { display: flex; margin-top: 2px; }
-  .notice-done .band-actions { flex-basis: 100%; padding-left: 22px; }
 }
 /* So too, at any width, for a notice in the card whose words run to several lines (Synchronize everything's names) or whose file
    is open under it: its actions start under its words, not under its mark. */
@@ -870,6 +870,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-head { display: flex; flex-direction: column; gap: 2px; padding-right: var(--close-room); }
 .details-head:empty { display: none; }
 .details-status { font-size: 12px; font-weight: 500; color: var(--ink); }
+.details-status-quiet { font-weight: 400; color: var(--ink-soft); }
 .details-description { max-width: var(--measure); font-size: 12px; color: var(--ink-soft); }
 .details-definition { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 2px 10px; font-size: 12.5px; }
 .details-definition dt { color: var(--ink-faint); }
@@ -889,7 +890,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-tool-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
 .details-tool-says > .details-tool-line:empty { display: none; }
 .details-tool-says > .details-usage { flex: 1 1 33em; min-width: min(33em, 100%); }
-.details-tool-says > .details-tool-alt { padding: 0; height: auto; font-size: 12px; text-align: start; }
+.details-tool-reads .details-tool-says > .details-usage { flex: 0 1 auto; min-width: 0; }
+.details-tool-links { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.details-tool-says .details-tool-alt, .details-tool-says .plugin-uninstall { padding: 0; height: auto; font-size: 12px; color: var(--ink-soft); text-align: start; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink-soft) 45%, transparent); text-underline-offset: 3px; }
+.details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
 .details-tool-line .info-wrap { margin-left: 2px; vertical-align: middle; }
 .details-tool-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; }
 .details-tool-actions .btn { height: 26px; font-size: 12px; }
@@ -926,6 +930,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .file-open-head, .file-open-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 12px; background: var(--chrome); font-size: 12px; color: var(--ink); }
 .file-open-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; line-height: 22px; border-bottom: 1px solid var(--line); }
 .file-open-controls { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 100%; }
+.details-row-file .file-open-controls { flex-wrap: wrap; justify-content: flex-end; }
+.file-open-full { padding: 0 2px; height: 22px; font-size: 12px; white-space: nowrap; }
 .select.file-copy-select select {
   height: 24px; min-width: 0; max-width: 260px; padding: 0 24px 0 8px; border-radius: 6px; font-size: 12px; line-height: 18px;
   text-overflow: ellipsis; white-space: nowrap;
@@ -2482,12 +2488,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container (max-width: 560px) {
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
-  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> .details-usage)) { display: none; }
+  .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
 }
 @container (max-width: 440px) {
   .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
-  .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> .details-usage)) { display: none; }
+  .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
 }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; }
@@ -2762,8 +2768,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-counts { display: grid; grid-template-columns: max-content minmax(3ch, max-content) minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
 .harness-count, .harness-count-group { display: contents; }
 .harness-count-label { color: var(--ink-soft); font-size: 12px; }
-.harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; justify-self: end; text-align: right; }
-.harness-count-value.harness-count-span { justify-self: start; text-align: left; }
+.harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; justify-self: start; text-align: left; }
 .harness-count-dash { justify-content: flex-start; gap: 4px; width: auto; min-width: 20px; height: 20px; padding: 0 5px 0 4px; margin: -2px 0 -2px -4px; font: inherit; font-weight: 600; }
 /* Routine count notes stay softer than labels so unread warnings and attention links stand out cleanly in both themes. */
 .harness-count-note { color: color-mix(in oklab, var(--ink-soft) 78%, var(--ink-faint)); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
@@ -2771,9 +2776,9 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-count-note.harness-count-warn { font-weight: 500; }
 .harness-count-note-line { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 2px; min-width: 0; }
 .harness-count-note-line > .info-wrap { margin: -2px 0; }
-.harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; overflow-x: clip; }
+.harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; overflow-x: clip; }
 .harness-count-part { white-space: nowrap; }
-.harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 6px; margin-left: -6px; text-align: center; }
+.harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 9px; margin-left: -9px; text-align: center; color: var(--ink-faint); }
 .harness-count-span { grid-column: 2 / -1; }
 .harness-count-link { all: unset; cursor: pointer; color: var(--accent-ink); font: inherit; overflow-wrap: anywhere; }
 .harness-count-link:hover:not(:disabled) { text-decoration: underline; }
@@ -2825,8 +2830,10 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-plugin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); min-height: 52px; }
 .harness-plugin:not(:has(> .uninstall-ask)):hover { background: var(--hover); }
 .harness-plugin:last-child { border-bottom: 0; }
+.harness-plugin-switch { flex: none; width: 32px; display: flex; align-items: center; justify-content: center; }
 .harness-plugin-text { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-.harness-plugin > .btn.link.micro { flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; min-height: 24px; padding-block: 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.harness-plugin-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; }
+.harness-plugin-actions > .btn.link.micro { flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; min-height: 24px; padding-block: 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .harness-plugin-version, .harness-plugin-market { font-weight: 400; color: var(--ink-soft); }
 .harness-plugin-version { font-variant-numeric: tabular-nums; }
 .harness-plugin-state { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
@@ -2909,12 +2916,18 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
   .harness-card-foot { padding: 6px 0 8px; }
 }
 @media (max-height: 600px) {
+  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) { gap: 6px; padding-top: 8px; }
+  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tools-head { margin-bottom: -4px; }
+  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tool { padding-block: 5px; }
+  .details-row-file .file-open-head, .details-row-file .file-open-foot { padding-block: 4px; }
+  .details-row-file .file-open-box .content { padding-block: 6px; line-height: 16px; }
   .harness-page:has(.harness-tab-body.ov-page) > .harness-bar { min-height: 38px; }
   .harness-page:has(.harness-tab-body.ov-page) > .harness-bar .harness-tab { padding-block: 5px; }
   .harness-page:has(.harness-tab-body.ov-page) .section-jump { padding-block: 3px; }
 }
 @container (min-width: 960px) and (max-width: 1920px) { .harness-cards[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* "Not in <harness>" and Off: quieter headings than On and Not synced. */
+.ov-section-away .ov-section-label { flex-wrap: wrap; row-gap: 2px; }
 .ov-section-away .ov-section-label > strong { font-weight: 500; color: var(--ink-soft); }
 /* About: every fact row is as tall as one with a copy button, so the two groups' rows line up. */
 .harness-about .facts > dt, .harness-about .facts > dd { min-height: 24px; display: flex; align-items: center; }
