@@ -5,7 +5,7 @@
 // its plugin or tool isn't the header's.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { HarnessId, HomeView, InstalledPlugin, PluginsView } from '../src/types.ts';
+import type { HarnessId, HomeView, InstalledPlugin, PluginsView, Profile } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 let rendered: FakeNode | undefined;
@@ -1027,7 +1027,7 @@ test('Each row shows its description muted after its name (a plugin’s from its
     assert.ok(head(), 'All keeps its In profile head row');
     assert.equal(findById(rendered, 'profile-save-info'), undefined, 'All omits retired #profile-save-info');
     assert.deepEqual([findById(rendered, 'profile-tools-info')?.attrs['aria-label'], textOf(findById(rendered, 'profile-tools-info-card'))],
-      ['About Tools for this profile', 'Profile and item ticks save to this profile at once. Saving leaves your tools as they are. Switching keeps your items out of each unticked tool.']);
+      ['About Tools for this profile', 'Profile and item ticks save to Everyday at once; your tools change when you switch to it. Switching keeps your items out of each unticked tool.']);
     // Changes lists draft, with no head row and no floating #profile-save-info beside the view switch.
     findById(rendered, 'profile-changes')!.click();
     const subtitle = findNode(rendered, el => el.classList.contains('profile-subtitle'));
@@ -1379,7 +1379,7 @@ test('W13: Profiles distinguishes profile-wide vs per-item tool scope, appends "
     assert.equal(findById(findBarEl, 'profile-left-out'), undefined, 'Find bar has no Found note');
     assert.ok(headEl && 'data-info-block' in headEl.attrs && !!findById(headEl, 'profile-left-out-info'), '.pf-head anchors the Found (?) mark');
     assert.equal(textOf(findById(rendered, 'profile-left-out-info-card')),
-      '4 skills and 1 agent in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.');
+      'Items in Central Knot can be ticked here. 4 skills and 1 agent in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.');
 
     // Active Find with hits retains input + Clear inside label.find and result-count in toolbar; empty Find shows #profile-left-out in .pf-none.
     const findEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
@@ -1394,7 +1394,7 @@ test('W13: Profiles distinguishes profile-wide vs per-item tool scope, appends "
     findEl.oninput?.({ target: findEl });
     const noneEl = findNode(rendered, el => el.classList.contains('pf-none'));
     assert.deepEqual([textOf(findNode(noneEl, el => el.classList.contains('pf-left-out-text'))), textOf(findById(noneEl, 'profile-left-out-info-card'))],
-      ['5 items under Found', '4 skills and 1 agent in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.']);
+      ['5 items in your tools aren’t in Central Knot yet', '4 skills and 1 agent in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.']);
     findById(rendered, 'profile-find-clear')!.click();
 
     // Zero Found items omits #profile-left-out-info.
@@ -1751,7 +1751,7 @@ test('Profiles moves save timing and configured tool omissions into Tools (?), h
     assert.equal(findNode(rendered, el => el.classList.contains('pf-edit-hint')), undefined, 'standing edit hint removed from header');
     assert.equal(findNode(rendered, el => el.classList.contains('pf-tools-summary')), undefined, 'inline Tools exclusion summary removed');
     assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
-      'Profile and item ticks save to this profile at once. Saving leaves your tools as they are. Switching keeps your items out of each unticked tool. Leaves out Codex.');
+      'Profile and item ticks save to Focused coding at once; your tools change when you switch to it. Switching keeps your items out of each unticked tool. Leaves out Codex.');
 
     // 2. Bulk untick of Codex: notes (only out of Codex) is suppressed from All cell, Changes count and Changes pins; draft (turns on) and pager (turns off) stay.
     const stateOf = (id: string) => textOf(findNode(findNode(rendered, el => el.dataset?.item === id), el => el.classList.contains('pf-state')));
@@ -1796,7 +1796,7 @@ test('Profiles moves save timing and configured tool omissions into Tools (?), h
     assert.equal(findById(findBarEl, 'profile-left-out-info'), undefined);
     assert.ok(findById(headEl, 'profile-left-out-info'), 'All list head holds the Found (?) mark');
     assert.equal(textOf(findById(rendered, 'profile-left-out-info-card')),
-      '1 skill in your tools isn’t in Central Knot. It is under Found in the Library, with Add if it can be taken in.');
+      'Items in Central Knot can be ticked here. 1 skill in your tools isn’t in Central Knot. It is under Found in the Library, with Add if it can be taken in.');
     const findEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
     findEl.value = 'zzz-no-match';
     findEl.oninput?.({ target: findEl });
@@ -1806,11 +1806,153 @@ test('Profiles moves save timing and configured tool omissions into Tools (?), h
       '1 skill in your tools isn’t in Central Knot. It is under Found in the Library, with Add if it can be taken in.');
     findById(rendered, 'profile-find-clear')!.click();
 
-    // 4. Claude Code companion skill note names the plugin and companion skills dynamically.
+    // 4. Claude Code companion skill note clarifies switching turns it on and carries companion file mark.
     const trackerRow = findNode(rendered, el => el.dataset?.item === 'plugin:mcp:issue-tracker@team/tracker-api');
     assert.deepEqual(all(trackerRow, el => el.classList.contains('pf-note')).map(textOf),
-      ['In Claude Code, issue-tracker also includes triage.']);
+      ['Also turns triage on in Claude Code.']);
   } finally {
+    profileState.open = undefined;
+    profileState.changes = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('See changes… from status menu lands on pinned Changes with profile-wide rows, Tools (?) and save band say how edits apply, rows without Tools show quiet dash, companion note opens companion file, and In profile (?) / empty Find read as sentences', async () => {
+  const { profileState, saveProfileDef, setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | null = null;
+  setRenderer(() => {
+    rendered = profilesPage() as unknown as FakeNode;
+    statusNode = profileStatus() as unknown as FakeNode;
+  });
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+  const libItem = (key: string, on: boolean, except: HarnessId[] = []) => ({ key, name: key, description: '', on, hash: 'h', versions: [], except, applied: {}, own: {} });
+  const fact = (key: string) => ({ key, name: key, description: '', copies: {}, on: true, except: [], cannot: {}, edited: [] });
+  const kind = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
+  const manySkills = Array.from({ length: 35 }, (_, i) => `skill-${String(i + 1).padStart(2, '0')}`);
+  const mkHome = (profiles: Profile[], extra: Partial<HomeView['profiles']> = {}, skillNames = ['notes', 'draft', 'pager']): HomeView => ({
+    home: '/home-r1', label: 'Home', mode: 'custom',
+    sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+    skills: kind(
+      Object.fromEntries(skillNames.map(k => [k, libItem(k, k !== 'draft', k === 'pager' ? ['pi-cli'] : [])])),
+      [...skillNames.map(fact), fact('found-one')],
+    ),
+    mcp: kind({}),
+    agents: kind({}),
+    pluginItems: [{
+      tool: 'claude-cli', plugin: 'issue-tracker', marketName: 'team', source: '/m', listed: true,
+      items: [
+        { kind: 'mcp', name: 'tracker-api', description: 'Tracks issues.' },
+        { kind: 'skill', name: 'triage', description: 'Triages issues.', path: 'skills/triage' },
+      ],
+    }],
+    profiles: { profiles, plugins: [], ...extra },
+  } as unknown as HomeView);
+  try {
+    // 1a. Clicking See changes… from status menu on tool-only Everyday · changed lands in Changes showing Changes tools and Out of Codex.
+    const everydayOut: Profile = { id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:pager', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true, tools: ['claude-cli', 'pi-cli'], out: { 'skill:pager': ['pi-cli'] } };
+    app.home = mkHome([everydayOut], { last: 'everyday' });
+    app.page = 'overview';
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    statusNode = profileStatus() as unknown as FakeNode;
+    findById(statusNode, 'status-profile')!.click();
+    findById(statusNode, 'status-profile-see-changes')!.click();
+    assert.equal(app.page, 'profiles');
+    assert.ok(findNode(rendered, el => el.classList.contains('pf-changes')), 'See changes… opens Profiles in Changes view');
+    assert.deepEqual(all(rendered, el => el.classList.contains('pf-section')).map(el => textOf(findNode(el, c => c.tag === 'strong'))), ['Changes tools']);
+    assert.equal(textOf(findNode(findNode(rendered, el => el.dataset?.item === 'skill:notes'), el => el.classList.contains('pf-state'))), 'Out of Codex');
+
+    // 1b. Clicking "and N more · See changes…" for >30 profile-wide affected items lands in Changes with all 35 rows.
+    const bulkProfile: Profile = { id: 'bulk', name: 'Bulk', items: [...manySkills.map(k => `skill:${k}`), 'plugin:mcp:issue-tracker@team/tracker-api', 'plugin:skill:issue-tracker@team/triage'], switchesPluginItems: true, tools: ['claude-cli', 'pi-cli'], out: {} };
+    app.home = mkHome([bulkProfile], { last: 'bulk' }, manySkills);
+    app.page = 'overview';
+    profileState.open = 'bulk';
+    profileState.changes = undefined;
+    statusNode = profileStatus() as unknown as FakeNode;
+    findById(statusNode, 'status-profile')!.click();
+    findById(statusNode, 'status-profile-more-bulk')!.click();
+    findById(statusNode, 'status-profile-changes-more-bulk')!.click();
+    assert.ok(findNode(rendered, el => el.classList.contains('pf-changes')), 'more · See changes… opens Changes view');
+    assert.equal(all(rendered, el => el.classList.contains('pf-row') && !!el.dataset?.item).length, 35, 'all 35 profile-wide rows are pinned');
+
+    // 2a. Tools (?) card explains how edits take effect for switched-to in-use, inferred-only in-use, and not-in-use profiles.
+    const everydayInUse: Profile = { id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:pager', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true };
+    const focus: Profile = { id: 'focus', name: 'Focused coding', items: ['skill:notes', 'skill:draft', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true };
+    app.home = mkHome([everydayInUse, focus], { last: 'everyday' });
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
+      'Profile and item ticks save to Everyday at once; your tools stay as they are, and the status bar shows “Everyday · changed” with the way back. Switching keeps your items out of each unticked tool.');
+    app.home = mkHome([everydayInUse, focus]);
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
+      'Profile and item ticks save to Everyday at once; your tools stay as they are until you switch to it. Switching keeps your items out of each unticked tool.');
+    app.home = mkHome([everydayInUse, focus], { last: 'everyday' });
+    profileState.open = 'focus';
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
+      'Profile and item ticks save to Focused coding at once; your tools change when you switch to it. Switching keeps your items out of each unticked tool.');
+
+    // 2b. Editing a switched-to in-use profile shows the save band without migration copy; migration adds "Other profiles keep their tool choices."; ordinary edit on a not-in-use profile stays quiet.
+    const outcome = () => app.outcome;
+    app.page = 'profiles';
+    app.outcome = undefined;
+    saveReply = () => ({ id: 'everyday', profiles: { ...app.home!.profiles, profiles: [everydayOut, focus] } });
+    await saveProfileDef({ id: 'everyday', tools: ['claude-cli', 'pi-cli'] });
+    assert.equal(outcome()?.band, true);
+    assert.equal(outcome()?.text, 'Saved to Everyday. Your tools stay as they are; the status bar shows “Everyday · changed” with the way back.');
+    app.home = mkHome([everydayInUse, focus], { last: 'everyday' });
+    app.outcome = undefined;
+    saveReply = () => ({ id: 'focus', filled: ['Everyday'], profiles: { ...app.home!.profiles, profiles: [everydayInUse, { ...focus, tools: ['claude-cli', 'pi-cli'] }] } });
+    await saveProfileDef({ id: 'focus', tools: ['claude-cli', 'pi-cli'] });
+    assert.equal(outcome()?.band, true);
+    assert.equal(outcome()?.text, 'Saved to Focused coding. Your tools change when you switch to it. Other profiles keep their tool choices.');
+    app.home = mkHome([everydayInUse, focus], { last: 'everyday' });
+    app.outcome = undefined;
+    saveReply = () => ({ id: 'focus', profiles: { ...app.home!.profiles, profiles: [everydayInUse, { ...focus, tools: ['claude-cli', 'pi-cli'] }] } });
+    await saveProfileDef({ id: 'focus', tools: ['claude-cli', 'pi-cli'] });
+    assert.equal(outcome(), undefined, 'ordinary edit on a not-in-use profile stays quiet');
+    saveReply = undefined;
+
+    // 4. Unticked personal rows and plugin rows show quiet "—" in the Tools slot with explanatory hover/aria-label.
+    app.home = mkHome([everydayInUse, focus], { last: 'everyday' });
+    profileState.open = 'focus';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    const pagerRow = findNode(rendered, el => el.dataset?.item === 'skill:pager');
+    const trackerRow = findNode(rendered, el => el.dataset?.item === 'plugin:mcp:issue-tracker@team/tracker-api');
+    const pagerDash = findNode(pagerRow, el => el.classList.contains('pf-tools-none'));
+    const trackerDash = findNode(trackerRow, el => el.classList.contains('pf-tools-none'));
+    assert.deepEqual([textOf(pagerDash), pagerDash?.attrs.title, pagerDash?.attrs['aria-label']],
+      ['—', 'Tick it to choose its tools', 'Tick it to choose its tools']);
+    assert.deepEqual([textOf(trackerDash), trackerDash?.attrs.title, trackerDash?.attrs['aria-label']],
+      ['—', 'Follows issue-tracker', 'Follows issue-tracker']);
+
+    // 5. Companion note reads "Also turns triage on in Claude Code." and carries a file mark for triage (not tracker-api).
+    const noteEl = findNode(trackerRow, el => el.classList.contains('pf-note'))!;
+    assert.equal(textOf(noteEl), 'Also turns triage on in Claude Code.');
+    const compFileBtn = findNode(noteEl, el => el.classList.contains('row-file-btn'));
+    assert.ok(compFileBtn, 'companion skill name carries its own file mark');
+    assert.match(compFileBtn.attrs['aria-label'] ?? compFileBtn.attrs.title ?? '', /triage/i);
+    compFileBtn.click();
+    assert.ok(findById(rendered, 'file-panel-profiles'), 'clicking companion file mark opens triage panel under tracker-api row');
+    assert.match(textOf(findById(rendered, 'file-panel-profiles')), /triage/i);
+    compFileBtn.click();
+
+    // 6. In profile (?) leads with what the head means; empty Find reads as one flowing sentence.
+    assert.equal(textOf(findById(rendered, 'profile-left-out-info-card')),
+      'Items in Central Knot can be ticked here. 1 skill in your tools isn’t in Central Knot. It is under Found in the Library, with Add if it can be taken in.');
+    const findEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'zzz-none';
+    findEl.oninput?.({ target: findEl });
+    const noneEl = findNode(rendered, el => el.classList.contains('pf-none'))!;
+    assert.equal(textOf(noneEl).includes('Nothing matches “zzz-none” in this profile.'), true);
+    assert.equal(textOf(noneEl).includes('1 item in your tools isn’t in Central Knot yet'), true);
+    findById(rendered, 'profile-find-clear')!.click();
+  } finally {
+    saveReply = undefined;
+    app.outcome = undefined;
     profileState.open = undefined;
     profileState.changes = undefined;
     setRenderer(() => {});

@@ -195,17 +195,12 @@ const keepHyphen = (words: string) => words.split(/(sign-in)/i).filter(Boolean).
 /** A mark kept on one line with the last word before it, the words before still wrapping (keepHyphen): a (?) never stands alone on a line. */
 const keep = (words = '', mark: HTMLElement | null) => (mark ? [...keepHyphen(words.replace(/\S+$/, '')), h('span.signin-keep', {}, words.match(/\S+$/)?.[0], '\u00a0', mark)] : keepHyphen(words));
 
-/** The page's two once-only marks, each with its card on the first place it fits and nowhere after: Connected's and Local's (Local servers' own, where they fold). */
-function marksOnce(tools: HarnessId[]) {
-  const cards = { connected: { label: 'Connected', text: connectedCard(tools) }, local: { label: 'Local', text: LOCAL_CARD } };
-  const placed = new Set<keyof typeof cards>();
-  return (which: keyof typeof cards) => {
-    if (placed.has(which)) return null;
-    placed.add(which);
-    return infoMark(`signin-${which}-mark`, cards[which].label, cards[which].text);
-  };
+/** Local's once-only (?) mark: on the Local servers fold when shown, else on the first Local sublabel. */
+function localMark() {
+  let placed = false;
+  return () => (placed ? null : (placed = true, infoMark('signin-local-mark', 'Local', LOCAL_CARD)));
 }
-type Mark = ReturnType<typeof marksOnce>;
+type LocalMark = ReturnType<typeof localMark>;
 
 /**
  * A column's head: the tool's name at the top, then at the bottom its Check/Checking… button (hover: last checked time and what
@@ -227,13 +222,13 @@ function columnHead(tool: HarnessId, checkable: boolean, does: string | undefine
 /** MCP sign-in as a file panel's place (filepanel.ts pagePlace): each server (your own, found or a plugin's) opens its entry under its row. */
 const signinFiles = pagePlace('mcpsignin', { foundAndPlugins: true });
 
-/** A row's first cell: the server's name with its file mark bound to its last few letters (or short last segment) so wrapping never orphans it or widens the column, Local, and the plugin it comes in. */
-const nameCell = (row: SigninRow, mark: Mark, file?: FileMark) => {
+/** A row's first cell: the server's name with its file mark bound to its last few letters (or short last segment) so wrapping never orphans it or widens the column, Local (omitted inside Local servers), and the plugin it comes in. */
+const nameCell = (row: SigninRow, mark: LocalMark, file?: FileMark, inLocal = false) => {
   const seg = file ? /(?:^|[\s-])([^\s-]+-*)$/.exec(row.name)?.[1] ?? row.name : '';
   const tail = seg.length <= 5 ? seg : [...seg].slice(-3).join('');
   return h('th.signin-name', { scope: 'row' },
     h('span.signin-server', {}, ...(file ? [row.name.slice(0, row.name.length - tail.length), h('span.signin-keep', {}, tail, file.mark)] : [row.name])),
-    row.transport === 'stdio' ? h('span.signin-local', {}, 'Local', mark('local')) : null,
+    !inLocal && row.transport === 'stdio' ? h('span.signin-local', {}, 'Local', mark()) : null,
     row.plugin ? pluginTag(row.plugin, `From the plugin ${row.plugin}`) : null);
 };
 
@@ -250,7 +245,7 @@ function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['a
 }
 
 /** A cell, its id and its buttons' by its row's id, so none follows a place in the list. */
-function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, checkable: boolean, summaryAt?: string, onUnchecked?: () => void) {
+function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean, summaryAt?: string, onUnchecked?: () => void, onSession?: () => void) {
   if (!cellTools(state.mcpSignin, row).includes(tool)) return h('td.signin-cell', { title: `Not in ${toolNames[tool]}`, 'aria-label': `Not in ${toolNames[tool]}` });
   const says = cellNow(state.mcpSignin, tool, row, offers, checkable, summaryAt);
   // Under the words, with the cell's whole width: an unread line, or the command to copy where no sign-in's button holds it.
@@ -260,16 +255,18 @@ function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, 
   // A sign-in's button, with Copy where it has one, on a line of their own under the words; else Copy beside the words. A card
   // opens below the words (dom.ts infoMark data-info-block), a reason's below the whole cell, clear of its Try again.
   const block = { 'data-info-block': '' }, plain = !says.why && !says.act;
-  const unchecked = plain && says.words === 'Not checked', session = plain && says.words === '•', ok = plain && Object.values(SAID).includes(says.words);
+  const unchecked = plain && says.words === 'Not checked', session = plain && says.words === '•';
+  const local = plain && says.words === 'Local', ok = plain && (Object.values(SAID).includes(says.words) || local);
   if (unchecked) onUnchecked?.();
-  const okMark = ok ? h('span.signin-ok', { role: 'img', 'aria-label': says.words }, icon('check', 14)) : null;
-  const connMark = ok && says.words === SAID.connected ? mark('connected') : null;
-  return h(`td.signin-cell${says.tone ? `.tone-${says.tone}` : ''}`, { id: `signin-cell-${id}`, title: says.title ?? (unchecked || ok ? says.words : undefined), ...(says.why ? block : {}) },
+  if (session) onSession?.();
+  const okWord = local ? 'Local server' : says.words;
+  const okMark = ok ? infoMark(`signin-ok-${id}`, okWord, okWord, { face: icon('check', 14), look: 'signin-ok' }) : null;
+  if (okMark) { const btn = okMark.querySelector('.info-mark')!; btn.setAttribute('aria-label', okWord); btn.setAttribute('title', ''); }
+  return h(`td.signin-cell${says.tone ? `.tone-${says.tone}` : ''}`, { id: `signin-cell-${id}`, title: says.title ?? (unchecked || ok ? okWord : undefined), ...(says.why ? block : {}) },
     h('span.signin-words', says.why ? {} : block,
       unchecked ? h('span.signin-unchecked', { role: 'img', 'aria-label': 'Not checked' }, '•')
         : session ? h('span.signin-session-mark', { role: 'img', 'aria-label': says.title ?? `In ${toolNames[tool]}` }, '•')
-          : okMark ? (connMark ? h('span.signin-keep', {}, okMark, '\u00a0', connMark) : okMark)
-            : keep(says.words, says.why ? infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why) : null),
+          : okMark ?? keep(says.words, says.why ? infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why) : null),
     says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
     says.act ? h('span.signin-acts', {}, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
     shown ? h('code.signin-command', {}, shown) : null);
@@ -278,7 +275,7 @@ function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, 
 /** The filter, a switch: pressed, only the rows with a sign-in in hand (toggleNeeded); its (?) beside it, never inside it. */
 const neededFilter = (needed: NonNullable<ReturnType<typeof signinsNeeded>>, pressed: boolean) => h('span.signin-need.tone-warning', { id: 'signin-needed' },
   h('button.signin-need-btn', { type: 'button', id: 'signin-needed-filter', 'aria-pressed': String(pressed), onclick: toggleNeeded,
-    title: pressed ? 'Show every server' : 'Show only the servers with a sign-in to make' }, `Filter sign-ins (${needed.count})`),
+    title: pressed ? 'Show every server' : 'Show only the servers with a sign-in to make' }, `Needs sign-in only (${needed.count})`),
   needed.stillToCheck ? infoMark('signin-needed-mark', 'the columns still to check', needed.stillToCheck) : null);
 
 /** Local servers' bar, a body of its own in the table: its fold (its rows drawn in the next body while open) and Local's card. */
@@ -302,8 +299,9 @@ export function mcpSigninPage() {
   const marks = visible.map(row => itemFile(signinFiles, 'mcp', row.id));
   const file = placePanel(signinFiles, marks);
   if (!rows.length) return h('div.page', {}, bands, emptyState('plug', 'No MCP servers in your tools.', undefined));
-  const mark = marksOnce(checked), localCard = groups.local ? mark('local') : null;
+  const mark = localMark(), localCard = groups.local ? mark() : null;
   const openCode = home.snapshots.find(snapshot => snapshot.harness === 'opencode-cli')?.probe.version, line = checkLine(rows, runs, openCode);
+  const lineCard = line && checked.some(tool => tool !== 'codex-cli' && tool !== 'antigravity-cli') ? [line, `Connected: ${connectedCard(checked)}`] : line;
   const needed = signinsNeeded(rows, state.mcpSignin, runs, checked);
   const summary = summaryCheckedAt(state.mcpSignin, checked, needed?.savedAt);
   const checkedLabel = summary ? `${summary.kind === 'all' ? 'Checked' : 'Last checked'} ${timeOrDay(summary.at)}` : undefined;
@@ -313,27 +311,28 @@ export function mcpSigninPage() {
   const focused = document.activeElement?.id;
   focusShowAll = now.neededOnly && (focused === 'signin-needed-filter' ? !needed : focused === 'signin-needed-mark' && !needed?.stillToCheck);
   const offers = Object.fromEntries(tools.map(tool => [tool, offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform, { version: snapshotVersion(home, tool), checks: state.mcpSignin })]));
-  let hasUnchecked = false;
-  const noteUnchecked = () => { hasUnchecked = true; };
-  const drawRows = (list: SigninRow[]) => list.flatMap(row => {
+  let hasUnchecked = false, hasSession = false;
+  const noteUnchecked = () => { hasUnchecked = true; }, noteSession = () => { hasSession = true; };
+  const drawRows = (list: SigninRow[], inLocal = false) => list.flatMap(row => {
     const at = visible.indexOf(row), panel = file && file.mark === marks[at] ? file.panel : null;
     return [
-      h(`tr${panel ? '.file-anchored' : ''}`, { 'data-row': row.id }, nameCell(row, mark, marks[at]), ...tools.map(tool => cellView(tool, row, mark, offers[tool]!, checked.includes(tool), summary?.at, noteUnchecked))),
+      h(`tr${panel ? '.file-anchored' : ''}`, { 'data-row': row.id }, nameCell(row, mark, marks[at], inLocal), ...tools.map(tool => cellView(tool, row, offers[tool]!, checked.includes(tool), summary?.at, noteUnchecked, noteSession))),
       panel ? h('tr.signin-file', {}, h('td', { colspan: tools.length + 1 }, panel)) : null,
     ];
   });
   const mainRows = drawRows(groups.main);
-  const localRows = groups.local && now.localOpen ? drawRows(groups.local) : null;
+  const localRows = groups.local && now.localOpen ? drawRows(groups.local, true) : null;
   const anyChecked = !!summary || tools.some(tool => !!columnCheckedAt(state.mcpSignin, tool));
   const uncheckedNote = hasUnchecked
-    ? h('span.signin-when', { id: 'signin-unchecked-note' }, ...(anyChecked ? [h('span.signin-unchecked', { 'aria-hidden': 'true' }, '•'), ' Not checked'] : ['Not checked yet']))
+    ? h('span.signin-when', { id: 'signin-unchecked-note' }, ...(anyChecked
+      ? [h('span.signin-unchecked', { 'aria-hidden': 'true' }, '•'), hasSession ? ' Not checked · or checked only inside a session' : ' Not checked'] : ['Not checked yet']))
     : null;
   return h('div.page', {}, pageBands, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
     // The count shows whenever a cell needs a sign-in, as the sidebar's does, though no column can be checked now (a sign-in under way in a column that just lost its Check).
     checked.length || now.neededOnly || needed ? h('div.signin-top', {},
       checked.length ? h('span.signin-check-all', {},
         button({ label: 'Check all', name: 'Check all: run each tool’s own command, one after another', id: 'signin-check-all', disabled: waitsFor(), onclick: () => void checkColumns(checked, true) }),
-        line ? infoMark('signin-line-mark', 'what Check does', line) : null) : null,
+        lineCard ? infoMark('signin-line-mark', 'what Check does', lineCard) : null) : null,
       checkedLabel ? h('span.signin-when', { id: 'signin-checked' }, checkedLabel) : null,
       uncheckedNote,
       // While only the needed rows show and none is left to make: the rows stay, said so, until Show all.

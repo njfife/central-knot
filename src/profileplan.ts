@@ -27,9 +27,10 @@
 //   the profile in use asks; `switchSaid`, `switchOffer` and `listedChangeCount` are the shared rules for switch eligibility and listed changes, and `statusMenuRows` orders the status bar's profile menu (a heading, Switch back and See changes… under `changed`). `endedByChanges` says before a Library click which in use it would end (its changes projected over the
 //   live and plugin items: projected), by the rule its result says after it (`endedProfiles`), and the name every place would then give;
 //   `listedPlugins` is the one rule for which plugin rows
-//   a profile lists and `listedChanges` gives each listed changing row once with its cell words (read by the header's short line,
-//   `Changes N`, its headings and every row's cell; with `hideWide`, the Profiles page omits rows covered solely by profile-wide tool omissions); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
-//   `{ line, card, tip? }` (short header line, full menu sentence, and `(?)` card only when `card` says more than its plain form),
+//   a profile lists, `listedChanges` gives each listed changing row once with its cell words (read by the status bar menu and
+//   `switchPreview`), and `pageChanges` omits `retooled` rows covered solely by profile-wide tool omissions (read by the Profiles
+//   page's `Changes N` and row cells); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
+//   `{ line, card, tip? }` (short header line, full menu sentence, and `(?)` card — naming 1–3 items still loading elsewhere — only when `card` says more than its plain form),
 //   counting apart the items it turns off that still load from a copy Central Knot doesn't
 //   write (a plugin's among them, while the switch turns that plugin's item nowhere), and how (`keptOn`, `stillLoadWords`,
 //   `loadWords`; a switch's result asks the view after it: `stillLoadAfter`); `undoPlan`, `pluginUndo` and `copilotUndo` revert items still as left, never re-disabling a
@@ -76,13 +77,13 @@ export const pluginItemId = (kind: ItemKind, key: string) => `plugin:${itemId(ki
  */
 export interface LiveItem { id: string; kind: ItemKind; key: string; name: string; on: boolean; except: LibraryItem['except']; copilotOff?: string; loadsElsewhere?: LoadsThere[];
   /** The tools its kind is managed in here, where the caller knows them: only those are a profile's to decide (effectiveOut). */ managed?: HarnessId[] }
-/** One tool that still loads an item of his once Off, and how; `through`, for a plugin's copy (way `plugin`), that plugin's item (its pluginItemId), which keptOn asks the switch about. */
-export interface LoadsThere { tool: HarnessId; way?: LoadWay; through?: string }
+/** One tool that still loads an item of his once Off, and how; `through` and `plugin`, for a plugin's copy (way `plugin`), that plugin's item and name. */
+export interface LoadsThere { tool: HarnessId; way?: LoadWay; through?: string; plugin?: string }
 /**
  * The tools that keep an item on once a switch turns it off (keptOn): for his item, `how`, the one way all of them share
- * (libraryrow.ts LoadWay); for a plugin's, `turnsOn` where the switch itself turns one of them on (Copilot CLI's, by its shared name).
+ * (libraryrow.ts LoadWay), and `plugin` when all load through one plugin; for a plugin's, `turnsOn` where the switch itself turns one of them on (Copilot CLI's, by its shared name).
  */
-export interface KeptOn { tools: HarnessId[]; how?: LoadWay; turnsOn?: true }
+export interface KeptOn { tools: HarnessId[]; how?: LoadWay; turnsOn?: true; plugin?: string }
 
 /** Each kind's items as the library holds them, deleted ones too (types.ts LibraryView `library`, or a kind's record). */
 export type Libraries = Record<ItemKind, Record<string, LibraryItem>>;
@@ -124,15 +125,15 @@ function withLoads(home: PluginHome, item: LiveItem): LiveItem {
   if (!facts) return item;
   const row = { ...facts, hashes: hashesOf(facts.copies), pluginOn: pluginOnIn(home, page, facts) };
   const kept = view.tools.flatMap((tool): LoadsThere[] => {
-    const left = keptByOff(row, view.library[item.key], tool), through = left?.way === 'plugin' ? pluginItemThrough(home, item.kind, facts, tool) : undefined;
-    return left ? [{ tool, ...left, ...(through ? { through } : {}) }] : [];
+    const left = keptByOff(row, view.library[item.key], tool), via = left?.way === 'plugin' ? pluginItemThrough(home, item.kind, facts, tool) : undefined;
+    return left ? [{ tool, ...left, ...via }] : [];
   });
   return kept.length ? { ...item, loadsElsewhere: kept } : item;
 }
-/** The plugin's item (its pluginItemId) whose copy a tool has a row of his through (pluginrows.ts itemThrough), where the tool has that plugin installed. */
-function pluginItemThrough(home: PluginHome, kind: ItemKind, facts: LibraryFacts, tool: HarnessId): string | undefined {
+/** The plugin's item (`through`: pluginItemId) and plugin name whose copy a tool has a row of his through (pluginrows.ts itemThrough), where the tool has that plugin installed. */
+function pluginItemThrough(home: PluginHome, kind: ItemKind, facts: LibraryFacts, tool: HarnessId): { through: string; plugin: string } | undefined {
   const at = itemThrough(home, pageOfPart[kind], facts, tool), part = at?.install.items.find(each => samePart(each, at));
-  return part && pluginItemId(kind, pluginItemKey(at!.install, part));
+  return part && { through: pluginItemId(kind, pluginItemKey(at!.install, part)), plugin: at!.install.plugin };
 }
 /** The ids of the plugins the home records. */
 const recordedPlugins = (home: Pick<HomeView, 'profiles'>) => new Set(home.profiles.plugins?.map(entry => entry.id));
@@ -155,7 +156,7 @@ export function leftOutWords(counts: Record<ItemKind, number>): { line: string; 
   if (!total) return undefined;
   const counted = andList(KINDS.filter(kind => counts[kind]).map(kind => plural(counts[kind], kindNouns[pageOfPart[kind]].one, kindNouns[pageOfPart[kind]].many)));
   const one = total === 1;
-  return { line: `${plural(total, 'item')} under Found`,
+  return { line: `${plural(total, 'item')} in your tools ${one ? 'isn’t' : 'aren’t'} in Central Knot yet`,
     card: `${counted} in your tools ${one ? 'isn’t' : 'aren’t'} in Central Knot. ${one ? 'It is' : 'They are'} under Found in the Library, with Add ${one ? 'if it' : 'on each that'} can be taken in.` };
 }
 
@@ -776,7 +777,8 @@ export function keptOn(item: LiveItem | PluginLive, plugs: readonly Pick<PluginT
   if (!('copies' in item)) {
     const turned = new Set(plugs.filter(turn => turn.on.length || turn.off.length).map(turn => turn.id));
     const kept = (item.loadsElsewhere ?? []).filter(each => !each.through || !turned.has(each.through)), ways = new Set(kept.map(each => each.way));
-    return { tools: kept.map(each => each.tool), ...(ways.size === 1 && kept[0]!.way ? { how: kept[0]!.way } : {}) };
+    const via = kept.every(each => each.plugin) ? new Set(kept.map(each => each.plugin!)) : undefined;
+    return { tools: kept.map(each => each.tool), ...(ways.size === 1 && kept[0]!.way ? { how: kept[0]!.way } : {}), ...(via?.size === 1 ? { plugin: [...via][0]! } : {}) };
   }
   const turn = plugs.find(each => each.id === item.id);
   const comingOn = (tool: HarnessId) => !!turn?.on.includes(tool) || !!turn?.along?.includes(tool);
@@ -889,10 +891,10 @@ const isProfileWideOut = (profile: Pick<Profile, 'tools'>, { item, to }: ExceptT
  * Each listed row a switch changes, once, in `on` then `off` then `retooled` (`on` before `off`; skills coming on with a plugin
  * in Claude Code turn on; plugin rows follow `listedPlugins`; `retooled`, his items it leaves On kept out elsewhere:
  * toolsChanged) with its cell words (`said`; one of his turning On kept out of a managed tool, by the profile or the Library, says where it won't be). The one rule
- * read by `switchPreview`'s short line, `Changes N`, its headings and every row's state cell; with `hideWide`, omits `retooled` rows covered solely by profile-wide tool omissions.
+ * read by the status bar menu and `switchPreview`; the Profiles page reads `pageChanges`.
  */
 export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
-  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins), hideWide = false) {
+  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)) {
   const words = (lead: string, was: HarnessId[], now: HarnessId[]) => {
     const said = keptOutWords(was, now, lead, true), full = keptOutWords(was, now, lead);
     return { said, ...(full !== said ? { full } : {}) };
@@ -902,9 +904,7 @@ export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginIt
     return { id: item.id, ...(notIn.length ? words('Turns on, not in', [], notIn) : { said: 'Turns on' }) };
   });
   const off: RowChange[] = turns.off.map(item => ({ id: item.id, said: 'Turns off' }));
-  const retooled: RowChange[] = toolsChanged(turns)
-    .filter(turn => !hideWide || !isProfileWideOut(profile, turn))
-    .map(({ item, to }) => ({ id: item.id, ...words('Out of', item.except, to) }));
+  const retooled: RowChange[] = toolsChanged(turns).map(({ item, to }) => ({ id: item.id, ...words('Out of', item.except, to) }));
   for (const item of listedPlugins(profile, plugins)) {
     const turn = plugs.find(each => each.id === item.id);
     const up = [...turn?.on ?? [], ...turn?.along ?? []], down = turn?.off ?? [];
@@ -914,6 +914,16 @@ export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginIt
     (up.length ? on : off).push({ id: item.id, said: `${text.charAt(0).toUpperCase()}${text.slice(1)}` });
   }
   return { on, off, retooled, byId: new Map([...on, ...off, ...retooled].map(change => [change.id, change])) };
+}
+
+/** Listed changes for the Profiles page (`listedChanges` minus `retooled` rows covered solely by profile-wide tool omissions). */
+export function pageChanges(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
+  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)) {
+  const all = listedChanges(profile, live, plugins, turns, plugs);
+  const wide = new Set(toolsChanged(turns).filter(turn => isProfileWideOut(profile, turn)).map(turn => turn.item.id));
+  if (!wide.size) return all;
+  const retooled = all.retooled.filter(row => !wide.has(row.id));
+  return { ...all, retooled, byId: new Map([...all.on, ...all.off, ...retooled].map(change => [change.id, change])) };
 }
 
 /** What the Profiles page's header (`line`, with `tip` in its `(?)` only when `card` says more than its plain form) and both profile menus (`card`) say for `profile`. */
@@ -939,8 +949,9 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
     return pack(`In use · ${parts.join(', ')}`, `In use · ${plural(count, 'item')} on${more}${rest}${keep}`, `In use · ${plural(count, 'item')} on${rest}`);
   }
   if (!count) return pack('0 items', `0 items${keep}`);
-  const ownKept = turns.off.map(item => keptOn(item, plugs)).filter(each => each.tools.length);
-  const plugKept = plugs.filter(turn => turn.off.length).map(turn => keptOn(plugins.find(item => item.id === turn.id)!, plugs)).filter(each => each.tools.length);
+  const ownEntries = turns.off.map(item => ({ item, kept: keptOn(item, plugs) })).filter(each => each.kept.tools.length);
+  const plugEntries = plugs.filter(turn => turn.off.length).map(turn => { const item = plugins.find(each => each.id === turn.id)!; return { item, kept: keptOn(item, plugs) }; }).filter(each => each.kept.tools.length);
+  const ownKept = ownEntries.map(each => each.kept), plugKept = plugEntries.map(each => each.kept);
   const kept = stillLoadWords(ownKept, plugKept);
   const wholeCount = wholeCounts({ installs: whole });
   const said = changeWords(counted, wholeCount, 'will', kept);
@@ -955,7 +966,16 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
     ? (keptCount === 1 ? '1 loads via a plugin' : `${keptCount} load via plugins`)
     : `${keptCount} still ${keptCount === 1 ? 'loads' : 'load'} elsewhere`;
   const line = [turned.length ? `Switching turns ${turned.join(', ')}` : 'Switching', loadClause, retoolWords(counted.retooled, 'line')].filter(Boolean).join(' · ');
-  return pack(line, `Switching ${said}${keep}`, `Switching ${changeWords({ ...listed, retooled: counted.retooled }, { on: 0, off: 0 }, 'will')}`);
+  const card = `Switching ${said}${keep}`, plain = `Switching ${changeWords({ ...listed, retooled: counted.retooled }, { on: 0, off: 0 }, 'will')}`;
+  if (keptCount < 1 || keptCount > 3) return pack(line, card, plain);
+  const where = (tools: readonly HarnessId[]) => andList([...new Set(tools)].sort(byToolOrder).map(tool => toolNames[tool]));
+  const named = [
+    ...ownEntries.map(({ item, kept: each }) => `${item.name} still loads ${each.how === 'plugin' ? `through ${each.plugin ?? 'a plugin'} in ${where(each.tools)}` : `${loadWords([each])}, in ${where(each.tools)}`}`),
+    ...plugEntries.map(({ item, kept: each }) => `${item.name} ${each.turnsOn ? 'is' : 'stays'} on in ${where(each.tools)} through ${item.plugin}`),
+  ].join('; ');
+  const extra = [changeWords({ on: [], off: [] }, wholeCount, 'will'), keep.replace(/^\.\s*/, '')].filter(Boolean)
+    .map(part => `${part.charAt(0).toUpperCase()}${part.slice(1).replace(/\.$/, '')}.`).join(' ');
+  return { line, card, tip: `${named}.${extra ? ` ${extra}` : ''}` };
 }
 
 /** How many plugins a switch turns on and off whole in Claude Code: before it, those wholeTurns finds (`installs`); after it, its entry's `wholeSteps` (`steps`). */
@@ -963,8 +983,12 @@ export const wholeCounts = ({ installs = [], steps = [] }: { installs?: Installe
   on: installs.filter(install => install.off).length + steps.filter(op => op.action === 'plugin-on').length,
   off: installs.filter(install => !install.off).length + steps.filter(op => op.action === 'plugin-off').length });
 
-/** What the save that moves profiles to holding their keep-outs says of the others it filled in (profiles.ts saveProfile `filled`). */
-export const filledWords = (_names: string[]) => 'Saved. Your tools are unchanged. Other profiles keep their tool choices.';
+/** What saving a profile says: names the profile and how the edit takes effect; appends the migration note only when older profiles were filled in. */
+export function saveProfileWords(name: string, mode: 'changed' | 'in-use' | 'other', migrated = false): string {
+  const how = mode === 'changed' ? `Your tools stay as they are; the status bar shows “${changedName(name)}” with the way back.`
+    : mode === 'in-use' ? 'Your tools stay as they are.' : 'Your tools change when you switch to it.';
+  return `Saved to ${name}. ${how}${migrated ? ' Other profiles keep their tool choices.' : ''}`;
+}
 
 /** A keep-out change, before and after (an ExceptSwitched's, as retools makes it). */
 type Retool = Pick<ExceptSwitched, 'wasExcept' | 'nowExcept'>;

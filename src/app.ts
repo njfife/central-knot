@@ -41,7 +41,7 @@ import type { PluginEntry } from './pluginrecord.ts';
 import { nextDraft, unsaved, type InstructionDraft } from './drafts.ts';
 import { absentKindsIn, heldKinds, type HomeKind } from './presence.ts';
 import { pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
-import { changeWords, endedProfiles, filledWords, leftLoadingAfter, profileNowIn, stillLoadAfter, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
+import { changeWords, endedProfiles, leftLoadingAfter, profileNowIn, saveProfileWords, stillLoadAfter, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
 import { hasReloadAdvice, pluginReloads, reloadAdvice, reloadsFor, settleReloads, waysFrom, type ReloadChange } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Run, type Turn } from './clicklist.ts';
 import { followView, readSavedSignin, type SigninChecks } from './mcpsignin.ts';
@@ -2453,15 +2453,18 @@ api().onProfileSwitched(result => void applyMenuSwitch(result));
  * edit leaves the page where it is. Quiet by default; `band` shows `said` visibly on the page it was started on.
  */
 export const saveProfileDef = (profile: ProfileEdit, said?: string, band = false) => busy('Saving profile…', async page => {
+  const wasInUse = !!profile.id && profileNowIn(state.home!).inUse.some(each => each.id === profile.id);
   const result = await api().saveProfile(profile, state.home!.home);
   if (result.profiles) state.home = { ...state.home!, profiles: result.profiles };
   if (result.problem) { announce(result.problem); return; }
   if (result.id && (!profile.id || profile.restore || !profileState.open || !state.home!.profiles.profiles.some(each => each.id === profileState.open))) profileState.open = result.id;
   if (result.id && !profile.id) profileState.renaming = result.id;
-  // The save that moved the file to profiles that hold their tools (profiles.ts saveProfile): which others it filled in, once.
-  if (result.filled) tell({ page, band: true, text: filledWords(result.filled) }, '', { checkProfile: false });
+  const saved = state.home!.profiles.profiles.find(each => each.id === (result.id ?? profile.id));
+  const afterNow = saved ? profileNowIn(state.home!) : undefined;
+  const mode = !saved || !afterNow ? 'other' : afterNow.changed?.id === saved.id ? 'changed' : afterNow.inUse.some(each => each.id === saved.id) ? 'in-use' : 'other';
+  if (result.filled || (wasInUse && mode !== 'in-use' && !said)) tell({ page, band: true, text: saved ? saveProfileWords(saved.name, mode, !!result.filled) : 'Profile saved.' }, '', { checkProfile: false });
   else if (band && said) tell({ page, band: true, text: said }, '', { checkProfile: false });
-  else announce(said ?? 'Profile saved.', true);
+  else announce(said ?? (saved ? saveProfileWords(saved.name, mode) : 'Profile saved.'), true);
 });
 
 /** Deletes a profile's definition; one click on Undo saves it again. */
