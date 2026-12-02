@@ -158,7 +158,7 @@ function kindCount(home: HomeView, { kind, supported, total, plugins, on, via, v
   const unsynced = Math.max(0, own - on - via);
   const parts = [
     ...(own && on && (on < own || plugins) ? [`${on} synced`] : []),
-    ...(unsynced ? [`${unsynced} found, not added`] : []),
+    ...(unsynced ? [`${unsynced} not synced`] : []),
     ...(via ? [viaFrom ? `${via} via ${names[viaFrom]}` : `${via} read from other tools`] : []),
     ...(plugins ? [`${plugins} from plugins`] : []),
   ];

@@ -479,7 +479,7 @@ function stateWords(name: SourceName, preview: boolean, hasSwitch = false): { te
     // first two are a click's own and the last three a plugin's (library.ts A PLUGIN), never a Git source's row.
     case 'wait': case 'merge': case 'keep': case 'let-go': case 'take': case 'alike': return { warns: true, text: 'Update waiting', info: WAIT_INFO };
     case 'drop': return { text: `No longer at the source: ${next} turns it off`, warns: true };
-    case 'differs': return { text: `Not brought in: Central Knot already has a different ${called}. To take this one instead, delete yours from Central Knot on ${nouns(name.kind).title} (that also takes it out of every tool it is on in), then ${preview ? 'once the source is added, Add on its row' : 'Add on this row'}.`, warns: true };
+    case 'differs': return { text: `Not brought in: Central Knot already has a different ${called}. To take this one instead, delete yours in the Library (that also takes it out of every tool it is on in), then ${preview ? 'once the source is added, press Add on its row' : 'press Add on this row'}.`, warns: true };
     case 'another': return { text: `Not brought in: Central Knot has ${called} from ${name.why ? linkLabel(name.why) : 'another source'}`, warns: true };
     case 'deleted': return { text: `Not brought in: deleted from Central Knot.${preview ? ' Once the source is added, Add on its row brings it back, or Restore in History.' : ''}`, warns: true };
     case 'unreadable': return { text: `Can’t be read: ${name.why}. ${preview ? 'Add can’t bring it in.' : `Until it can, this source turns no ${nouns(name.kind).one} off.`}`, warns: true };
@@ -637,9 +637,7 @@ function previewPanel(preview: SourcePreview) {
   return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': `What ${label} holds` },
     h('div.source-preview-head', {}, h('strong.source-link', { title: preview.link }, label), h('span.source-where.tone-muted', {}, whereWords(preview))),
     preview.refused ? sayLine('circle-alert', 'tone-danger', preview.refused) : null,
-    preview.holds === 'plugin' ? sayLine('puzzle', 'tone-muted', !preview.refused && preview.names.length
-      ? `This link holds a plugin: its ${broughtNames()} come in as separate items.`
-      : `This link holds a plugin: only ${broughtNames()} can come in as separate items.`) : null,
+    preview.holds === 'plugin' ? sayLine('puzzle', 'tone-muted', 'This link holds a plugin. Each item below comes in separately, or says why not.') : null,
     notComingLine(preview.notComing, 'source-preview-not-coming-info'),
     preview.names.length ? h('ul.source-names', {}, preview.names.map(name => nameRow(name, true, 'look', undefined, undefined, preview.token))) : null,
     h('div.source-preview-actions', { 'data-info-block': true },

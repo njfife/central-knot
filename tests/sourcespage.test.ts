@@ -1286,22 +1286,43 @@ test('Library sources labels submit button Preview source, labels saved switch r
     draw();
     assert.deepEqual(allNodes(findById(rendered, 'source-preview'), el => el.classList.contains('source-name-state')).map(textOf), ['In Central Knot, On', 'In Central Knot, Off']);
 
-    // Plugin source preview says its kinds come in as separate items when addable, and qualifies "only ... can come in" when nothing can be added.
+    // Plugin source preview uses one unconditional sentence across addable, colliding (differs without refusal), empty and all-refused previews;
+    // colliding rows point to the Library rather than removed kind pages.
+    const pluginSentence = /This link holds a plugin\. Each item below comes in separately, or says why not\./;
     const pluginItem: SourceName = { kind: 'skill', key: 'pdf', name: 'pdf', state: 'make', there: { folder: 'pdf', folderName: 'pdf', files: ['SKILL.md'] } };
     sources.preview = { link: 'https://github.com/team/plugin-ok', repository: 'https://github.com/team/plugin-ok', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [pluginItem], notComing: { commands: 0, hooks: true, lspServers: 0, bin: false }, token: 'tok-plugin-ok' };
     draw();
-    assert.match(textOf(findById(rendered, 'source-preview')), /This link holds a plugin: its skills, agents and MCP servers come in as separate items\./);
+    assert.match(textOf(findById(rendered, 'source-preview')), pluginSentence);
+
+    const pluginCollision: SourceName = { kind: 'skill', key: 'pdf', name: 'pdf', state: 'differs', there: { folder: 'pdf', folderName: 'pdf', files: ['SKILL.md'] } };
+    sources.preview = { link: 'https://github.com/team/plugin-differs', repository: 'https://github.com/team/plugin-differs', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [pluginCollision], token: 'tok-plugin-differs' };
+    draw();
+    const collisionPreview = textOf(findById(rendered, 'source-preview'));
+    assert.match(collisionPreview, pluginSentence);
+    assert.doesNotMatch(collisionPreview, /come in as separate items/);
+    assert.equal(textOf(findNode(findById(rendered, 'source-preview'), el => el.classList.contains('source-name-state'))),
+      'Not brought in: Central Knot already has a different pdf. To take this one instead, delete yours in the Library (that also takes it out of every tool it is on in), then once the source is added, press Add on its row.');
 
     const pluginEmpty: SourcePreview = { link: 'https://github.com/team/hooks-only', repository: 'https://github.com/team/hooks-only', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [], notComing: { commands: 0, hooks: true, lspServers: 0, bin: false }, refused: 'The plugin at its root holds no skill, agent or MCP server.', token: 'tok-plugin' };
     sources.preview = pluginEmpty;
     draw();
-    assert.match(textOf(findById(rendered, 'source-preview')), /This link holds a plugin: only skills, agents and MCP servers can come in as separate items\./);
+    assert.match(textOf(findById(rendered, 'source-preview')), pluginSentence);
 
     const pluginAllRefused: SourcePreview = { link: 'https://github.com/team/local-only', repository: 'https://github.com/team/local-only', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [{ kind: 'mcp', key: 'srv', name: 'srv', state: 'leftOut', why: 'it runs local files' }], refused: 'No skill, agent or MCP server there can be brought in: each one’s line says why.', token: 'tok-plugin-refused' };
     sources.preview = pluginAllRefused;
     draw();
-    assert.match(textOf(findById(rendered, 'source-preview')), /This link holds a plugin: only skills, agents and MCP servers can come in as separate items\./);
+    assert.match(textOf(findById(rendered, 'source-preview')), pluginSentence);
     sources.preview = undefined;
+
+    // Saved colliding row points to the Library and "press Add on this row", never removed kind pages.
+    const differsSaved: SourceName = { kind: 'mcp', key: 'docs', name: 'docs', state: 'differs', there: { folder: '', folderName: '.mcp.json', files: ['.mcp.json'] } };
+    const savedSourcesBefore = sources.view!;
+    sources.view = { ...savedSourcesBefore, sources: [sourceViewOf('s-differs', 'https://github.com/team/differs', [differsSaved])] };
+    draw();
+    assert.equal(textOf(findNode(findById(rendered, 'source-s-differs'), el => el.classList.contains('source-name-state'))),
+      'Not brought in: Central Knot already has a different docs. To take this one instead, delete yours in the Library (that also takes it out of every tool it is on in), then press Add on this row.');
+    sources.view = savedSourcesBefore;
+    draw();
 
     // Remove confirmation keeps full explanation; remove result band is shortened.
     findById(rendered, `source-remove-${sid}`)!.click();

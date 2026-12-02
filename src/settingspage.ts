@@ -695,7 +695,7 @@ function sessionCostsRow(): HTMLElement {
   return settingRow('session-costs', 'Keep session costs', undefined,
     toggle({ on: !!costs?.on, label: 'Keep session costs', onchange: chosen => void chooseSessionCosts(chosen), disabled: keepingBusy(), id: 'keep-session-costs',
       attrs: { 'aria-describedby': notice ? `${infoCardId('setting-session-costs-info')} setting-session-costs-notice` : infoCardId('setting-session-costs-info'), title: null } }),
-    notice, undefined, `Keeps ${sessionCostsKept('Turning this off')}`);
+    notice, undefined, `Keeps ${sessionCostsKept('turning this off')}`);
 }
 
 /** What a settings file that couldn't be read at launch led to (types.ts HomeView settingsUnread), said first on the Overview (overview.ts needsYou) and here. */

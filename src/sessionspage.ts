@@ -7,7 +7,7 @@
 // sessionkeep.ts sweepNow) and, while in view, are read again whenever an attempt of the keeper's ends (keeperNews), and once
 // when the window is shown again (windowBack); such a read asks for none. Beside the choice sits
 // "Keep costs for a 7-day view" while off, "Collecting…" while sweeping, or "Stop keeping costs" once kept, both buttons sharing one
-// infoMark (sessionkeep.ts); any refusal shows verbatim inline. This module makes the period's local midnights from the calendar
+// infoMark (keepControl, settingspage.ts sessionCostsKept); any refusal shows verbatim inline. This module makes the period's local midnights from the calendar
 // (boundsOf) and says the rows: every dollar figure, token sum and session total is sessionrow.ts's (nested agent counts are
 // summed from row.children), and the tools read are presence.ts SESSION_TOOLS. What a person needs is on the page; the heading's
 // price dates, lower-bound reasons, unpriced reasons (carrying session count and price dates when no estimate exists) and model
@@ -326,7 +326,7 @@ function keepControl(home: HomeView): HTMLElement {
   const on = !!costs?.on, label = on ? 'Stop keeping costs' : 'Keep costs for a 7-day view';
   return h('span.sessions-keep', { 'data-info-block': true },
     button({ variant: 'outline', label, id: on ? 'sessions-keep-stop' : 'sessions-keep-start', disabled: keepingBusy(), onclick: () => void changeKeeping(!on), attrs: { 'aria-describedby': infoCardId('sessions-keep-info') } }),
-    infoMark('sessions-keep-info', label, `${on ? 'Keeps' : 'Adds a 7-day view here, keeping'} ${sessionCostsKept('Stop keeping costs')}`));
+    infoMark('sessions-keep-info', label, `${on ? 'Keeps' : 'Adds a 7-day view here, keeping'} ${sessionCostsKept('“Stop keeping costs”')}`));
 }
 
 /** Verbatim refusal or settings save failure shown inline beneath the top bar. */

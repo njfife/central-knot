@@ -46,17 +46,17 @@ export function setupLead(home: HomeView): HTMLElement | null {
 
 /**
  * What the question's (?) says: where Yes puts what it adds ("It" where Yes adds one item), that future additions are added too
- * while differing copies wait when Yes adds existing items now, and what its one Undo covers, a chosen copy only where one may be chosen.
+ * when Yes adds existing items now and differing copies always wait for a choice, and what its one Undo covers (a chosen copy only where one may be chosen).
  */
-const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it.${takes ? ' Items found later are added too; copies that differ wait for your choice.' : ''} ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
+const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it.${takes ? ' Items found later are added too; copies that differ wait for your choice.' : ' Copies that differ wait for your choice.'} ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
 
 /**
  * The first-launch question: a plain heading with its (?), a short explanation (`#setup-explanation`) only when nothing is ready
  * to add now, a compact breakdown when anything was found — counting what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row
  * new to Central Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one
  * Central Knot holds already — leading with `T of F ready to add` or `F item(s) found`, followed by nonzero exceptions including
- * the differing count and its inline Choose copies while the walkthrough is closed; then any stopped-kind reason (`.setup-text`),
- * and the two actions with `You can undo this.`. No's words are its hover; what is on is said to stay on only where something is.
+ * the differing count and its inline Choose copy / Choose copies while the walkthrough is closed; then any stopped-kind reason (`.setup-text`),
+ * and the two actions with `New items are added too. You can undo this.` (or `You can undo this.` when `takes === 0`). No's words are its hover; what is on is said to stay on only where something is.
  * Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: an open walkthrough
  * (copiesLine, under it in overview.ts needsYou) and Automatic sync off (needsYou's, with Sync once).
  */
@@ -77,7 +77,7 @@ function question(home: HomeView) {
   // While the question is shown, its breakdown owns the differing count and Choose copies (suppressed while #walkthrough is open).
   const walkOpen = !!(walking() && walk.home === home.home && walkingAt());
   const differing: Child[] = [`${choosing} ${choosing === 1 ? 'needs' : 'need'} a copy choice`,
-    ...(walkOpen ? [] : [' ', button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })])];
+    ...(walkOpen ? [] : [' ', button({ variant: 'link', size: 'micro', label: choosing === 1 ? 'Choose copy' : 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })])];
   const sharedNames = held.reduce((count, kind) => {
     const pluginRows = pageRows(home, kind).rows, partKind = partOfPage[kind];
     if (!pluginRows.length) return count;
@@ -102,7 +102,7 @@ function question(home: HomeView) {
       button({ variant: 'primary', label: 'Synchronize everything', id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
       button({ variant: 'outline', label: 'No, I’ll add items myself', id: 'setup-no', disabled: acting(), attrs: { title: no, 'aria-description': no },
         onclick: () => void leaveOff() }),
-      h('span.setup-undo', { id: 'setup-undo-note' }, 'You can undo this.')));
+      h('span.setup-undo', { id: 'setup-undo-note' }, takes ? 'New items are added too. You can undo this.' : 'You can undo this.')));
 }
 
 /** A home that waits for Resume: Resume comes first (any click resumes, as on the item lists), and the question after it. */

@@ -2216,11 +2216,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .md-link:focus-visible { outline: 2px solid var(--focus); border-radius: 3px; }
 .md-image { color: var(--ink-faint); font-style: italic; }
 
-/* Settings: Central Knot's own preferences, left-aligned at a readable measure; only the hints keep a tighter prose cap */
+/* Settings: Central Knot's own preferences, using the window's width; only the prose keeps a reading measure. */
 /* Text starts 16px in, as on every other page; the rows reach 8px further each side so their hover fill has room. */
 .settings-scroll { padding: 14px max(0px, calc(8px - var(--scrollbar))) 14px 8px; display: flex; flex-direction: column; gap: 14px; }
-.settings-section { container-type: inline-size; max-width: 800px; }
-.settings-scroll > #settings-kept { max-width: 800px; }
+.settings-section { container-type: inline-size; }
 .settings-section > .eyebrow { padding: 0 8px 4px; border-bottom: 1px solid var(--line); }
 .setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; padding: 9px 8px; border-bottom: 1px solid var(--line); }
 /* As on the app's list rows: pointing anywhere on a wide row, or focus inside it, lights it all, tying its text to a control far to the right. */

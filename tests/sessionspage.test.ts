@@ -236,7 +236,7 @@ test('keep control updates its button and card opening between off and on, shari
   state.sessionsDay = 'today';
   state.sessions = { state: 'ready', data: undefined, gen: 0 };
 
-  const sessionsTail = sessionCostsKept('Stop keeping costs');
+  const sessionsTail = sessionCostsKept('“Stop keeping costs”');
   const off = sessionsPage(fakeHome(false, 6)) as unknown as FakeNode;
   assert.equal(textOf(findById(off, 'sessions-keep-start')), 'Keep costs for a 7-day view');
   assert.equal(findById(off, 'sessions-keep-start')!.attrs['aria-describedby'], 'sessions-keep-info-card');
@@ -248,8 +248,8 @@ test('keep control updates its button and card opening between off and on, shari
   assert.ok(findById(on, 'sessions-keep-info'));
   assert.equal(textOf(findById(on, 'sessions-keep-info-card')), `Keeps ${sessionsTail}`);
   assert.match(sessionsTail, /token counts and costs in this home’s Central Knot folder\./);
-  assert.match(sessionsTail, /Stop keeping costs saves nothing more, hides the 7-day view and leaves the saved costs in that folder\./);
-  assert.match(sessionCostsKept('Turning this off'), /Turning this off saves nothing more, hides the 7-day view and leaves the saved costs in that folder\./);
+  assert.match(sessionsTail, /“Stop keeping costs” saves nothing more, hides the 7-day view and leaves the saved costs in that folder\./);
+  assert.match(sessionCostsKept('turning this off'), /turning this off saves nothing more, hides the 7-day view and leaves the saved costs in that folder\./);
   assert.doesNotMatch(sessionsTail, /collection|estimated prices|saved figures/i);
 });
 

@@ -573,7 +573,7 @@ const keptSaid = (tools: HarnessId[]) => (tools.length === 1 ? `${toolName(tools
 export function everythingSentence(event: HistoryEvent): { glyph: IconName; text: string } {
   const { ruleOn, undo } = event.everything ?? { ruleOn: false };
   if (!undo) return ruleOn ? { glyph: 'refresh-cw', text: `Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. ${oneUndoCovers('Its Undo')}` }
-    : { glyph: 'circle-minus', text: 'Switched off: what turns up in a tool waits on its page for Add.' };
+    : { glyph: 'circle-minus', text: 'Switched off: what turns up in a tool waits in the Library for Add.' };
   const count = undo.itemUndos.length;
   const out = count ? `${itemsSaid(count)} ${count === 1 ? 'is' : 'are'} out of Central Knot${undo.giveBackFailed ? '' : `; ${keptOwn(count, true)}`}` : 'nothing was taken back';
   const body = undo.switchedOff ? (count ? `switched off. ${out}` : `switched off; ${out}`) : out;

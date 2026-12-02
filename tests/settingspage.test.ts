@@ -1201,13 +1201,13 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
   }
 });
 
-test('Settings Keep session costs (?) uses Turning this off instead of Sessions’ Stop keeping costs', async () => {
+test('Settings Keep session costs (?) uses lowercase turning this off after the semicolon', async () => {
   settings = { ...settings, pluginText: true };
   await loadSettings();
   draw();
   assert.equal(textOf(findById(rendered, 'setting-session-costs-info-card')),
     'Keeps each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. '
-    + 'No message text is kept; Turning this off saves nothing more, hides the 7-day view and leaves the saved costs in that folder.');
+    + 'No message text is kept; turning this off saves nothing more, hides the 7-day view and leaves the saved costs in that folder.');
 });
 
 test('Read plugin items for Find announcements and failure fallback name plugin items for Find', async () => {
