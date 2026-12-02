@@ -1292,8 +1292,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .overview-usage-meta .btn.link:hover:not(:disabled), .overview-usage-meta .btn.link:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
 @container content (width < 680px) { .overview-usage-text { min-height: 48px; } }
 /*
- * A row per managed tool. The columns' widths are fixed and the sessions cell keeps to one line, so no column or row moves when
- * the sessions land; the room left goes to the Tool column, where a tool's version goes under its name when it is narrow.
+ * A row per installed tool (left-out tools dimmed in place, with a sub-row when Manage opens). The columns' widths are fixed
+ * and the sessions cell keeps to one line, so no column or row moves when the sessions land; the room left goes to the Tool
+ * column, where a tool's version goes under its name when it is narrow.
  */
 .overview-tools { display: flex; flex-direction: column; gap: 8px; }
 .tools-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; }
@@ -1316,6 +1317,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-count-link:disabled { opacity: 0.5; cursor: default; }
 /* A "—" or "?" with its (?) (overview.ts dash / unreadMark): takes no more height than a figure's line, so every row stays one height. */
 .tools-table .tools-dash { gap: 3px; width: auto; height: 20px; margin: -2px -3px -2px 0; padding: 0 3px 0 4px; font: inherit; }
+.tools-table .info-card { text-align: left; }
 .tools-table .tools-unread { color: var(--warning); font-weight: 600; }
 .tools-table .tools-sessions-unread { color: var(--ink-soft); font-weight: 400; }
 .tools-table .tools-sessions { width: 190px; padding-left: 20px; white-space: nowrap; }
@@ -1343,8 +1345,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
   font: inherit; white-space: nowrap; cursor: pointer; text-align: left; }
 .tools-tool:hover:not(:disabled) > .tools-tool-name { text-decoration: underline; }
 .tools-tool:disabled { opacity: 0.5; cursor: default; }
+.tools-meta { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: middle; }
 .tools-version { display: inline-block; color: var(--ink-soft); white-space: nowrap; }
-.tools-problem { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin: -2px 0 -2px 4px; border-radius: 4px; vertical-align: middle; cursor: pointer; }
+.tools-problem { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin: -2px 0; border-radius: 4px; vertical-align: middle; cursor: pointer; }
 .tools-problem:hover:not(:disabled) { background: var(--hover); }
 .tools-problem:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .tools-problem:disabled { opacity: 0.5; cursor: default; }

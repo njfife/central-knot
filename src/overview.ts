@@ -406,18 +406,20 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
     const snap = snapOf(tool), ver = versionTag(snap);
     if (managedSet.has(tool)) {
       const issues = snap ? readProblems(snap) : [];
+      const meta = ver || issues.length ? h('span.tools-meta', {},
+        ver ? h('span.tools-version', { title: ver[1] }, ver[0]) : null,
+        issues.length ? h('button.tools-problem', {
+          type: 'button', id: `overview-${tool}-problems`, disabled: !!state.busy,
+          title: `${plural(issues.length, 'read problem')}. Opens ${toolNames[tool]}’s About.`,
+          'aria-label': `${toolNames[tool]}: ${plural(issues.length, 'read problem')}. Opens ${toolNames[tool]}’s About.`,
+          onclick: () => { showPage('harnesses'); goHarness(tool, 'about'); },
+        }, icon('triangle-alert', 14, 'tone-warning')) : null) : null;
       return [h('tr', { 'data-tool': tool },
         h('th', { scope: 'row' },
           h('button.tools-tool', { type: 'button', id: `overview-tool-${tool}`, disabled: !!state.busy, title: `Open ${toolNames[tool]}`,
             onclick: () => { showPage('harnesses'); goHarness(tool); } },
             brandMark(tool, 14), h('span.tools-tool-name', {}, toolNames[tool])),
-          ver ? h('span.tools-version', { title: ver[1] }, ver[0]) : null,
-          issues.length ? h('button.tools-problem', {
-            type: 'button', id: `overview-${tool}-problems`, disabled: !!state.busy,
-            title: `${plural(issues.length, 'read problem')}. Opens ${toolNames[tool]}’s About.`,
-            'aria-label': `${toolNames[tool]}: ${plural(issues.length, 'read problem')}. Opens ${toolNames[tool]}’s About.`,
-            onclick: () => { showPage('harnesses'); goHarness(tool, 'about'); },
-          }, icon('triangle-alert', 14, 'tone-warning')) : null),
+          meta),
         ...kinds.map(kind => kindCell(tool, kind)),
         plugins ? pluginsCell(tool) : null,
         sessionsCell(tool, histories.find(each => each.tool === tool), !!sums))];
