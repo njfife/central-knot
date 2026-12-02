@@ -87,14 +87,30 @@ function practiceBanner() {
 
 // ---------- What needs you ----------
 
+const OPENCODE_SHARED_NOTE = 'OpenCode reads this skill from Claude Code’s skills folder.';
+
+/** Whether OpenCode has a verified, enabled shared-folder read route from Claude Code for `key` (no own copy winning). */
+function openCodeReadsFromClaude(home: HomeView, kind: PageKind, key: string): boolean {
+  if (kind !== 'skills' || !home.skills.tools.includes('opencode-cli') || !home.skills.tools.includes('claude-cli')) return false;
+  if (home.skills.unread.includes('opencode-cli') || home.skills.unread.includes('claude-cli')) return false;
+  const fact = home.skills.items.find(item => item.key === key);
+  const load = fact?.loads?.['opencode-cli'];
+  if (!fact || !load || load.in !== 'claude-cli' || fact.readsFrom?.['opencode-cli'] !== 'claude-cli') return false;
+  if (fact.copies['opencode-cli'] || fact.cannot['opencode-cli'] || fact.unseen?.['opencode-cli'] || fact.unseen?.['claude-cli']) return false;
+  return !load.switchedOff && !fact.switchedOff?.includes('opencode-cli') && !fact.switchProblem?.['opencode-cli'];
+}
+
 /**
  * First setup's walkthrough on the Overview (firstsetup.ts copiesLine): the copy question the Library asks (matrix.ts
  * libraryCopyQuestion, surface `walk`), and its card marks, for kindCards' one placePanel call (`marks`; `block`, where its panel goes).
  */
 type Asked = { block?: HTMLElement; marks: (FileMark | undefined)[] };
-const askedHere = (asked: Asked) => (kind: PageKind, key: string, then: () => void) => {
+const askedHere = (home: HomeView, asked: Asked) => (kind: PageKind, key: string, then: () => void) => {
   const built = libraryCopyQuestion(kind, key, then, cardFiles, 'walk');
-  if (built) Object.assign(asked, built);
+  if (built) {
+    if (openCodeReadsFromClaude(home, kind, key)) built.block.querySelector('.compare-note')?.append(' ', OPENCODE_SHARED_NOTE);
+    Object.assign(asked, built);
+  }
   return built?.block ?? null;
 };
 
@@ -139,7 +155,7 @@ function needsYou(home: HomeView, asked: Asked): HTMLElement | null {
     .map((problem, at) => line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', `${problem} `,
       link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind)))));
   // Drawn even with no tool managed (it draws nothing then), so an open walk ends.
-  const copies = copiesLine(home, askedHere(asked));
+  const copies = copiesLine(home, askedHere(home, asked));
   const offered = state.outcome?.page === 'overview' && state.outcome.act?.id === 'outcome-sync-once';
   const asking = asksNow(home) === 'question';
   const syncOff = empty || whyReadOnly(home) || home.syncOn || offered ? null
@@ -188,10 +204,10 @@ function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, to
   return h('div.kind-card-usage', { id: `overview-${kind}-usage` },
     used ? h('p.kind-card-line', {}, used, sorted) : null,
     top.map((each, at) => h('p.kind-card-top-row', {},
-      h('span.kind-card-top-item', {}, h('button.kind-card-link.kind-card-top-name', { type: 'button', id: `overview-${kind}-top-${at}`,
+      h('button.kind-card-link.kind-card-top-name', { type: 'button', id: `overview-${kind}-top-${at}`,
         title: `${each.name}: open its row in the Library`, onclick: () => openKind(kind, { key: each.key }) }, each.name),
-      each.file?.mark),
-      h('span', {}, plural(each.sessions, 'session')))));
+      each.file?.mark ?? h('span', { 'aria-hidden': 'true' }),
+      h('span.kind-card-top-sessions', {}, plural(each.sessions, 'session')))));
 }
 
 /**

@@ -1009,7 +1009,9 @@ async function harnessFlow() {
     [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add · 1 needs a copy choice Choose copies$/.test(await a.text('#setup-breakdown') ?? ''), await a.run('document.querySelectorAll("#setup-choose").length')],
     [true, false, true, 1]);
   await a.click('#setup-no');
-  same('answered No, the line names the sole waiting item in its CTA', await a.text('#setup-choosing'), '1 found item has copies that differ and waits for your choice. Choose which copy of review to use');
+  same('answered No, the line names the sole waiting item and offers the small outline Choose copy CTA with full aria-label',
+    [await a.text('#setup-choosing'), await a.text('#setup-choose'), await a.run(`document.getElementById('setup-choose')?.getAttribute('aria-label')`)],
+    ['review has copies that differ and waits for your choice. Choose copy', 'Choose copy', 'Choose copy for review']);
   await a.click('#setup-choose');
   same('after a harness’s Skills tab, the Overview’s Choose copies asks which copy on the Overview itself without redundant Skip at 1 of 1',
     [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough .compare-block'), await a.text('#walkthrough .walk-place'), await a.exists('#walk-skip')], ['page', true, ' · 1 of 1', false]);
@@ -2046,14 +2048,23 @@ async function manageFlow() {
     && (await a.text('#manage-codex-cli-info-card')) === 'Central Knot leaves Codex out of sync. Its switch asks before managing it again.'
     && !/Not found|Install/.test(card) && !(await a.exists('#harness-codex-cli')), card);
   same('its card says nothing of what turning it on would do until the switch is pressed', await a.exists('#manage-codex-cli-text'), false);
+  same('the leave-out band offers Manage Codex again without writing until confirmed',
+    [await a.text('#manage-again-codex-cli'), await a.exists('.band-done #manage-again-codex-cli')], ['Manage Codex again', true]);
   await shotAt(a, 'harnesses-left-out-860-light', SMALLEST, 'light');
   await fitsAtMinimum(a, 'Harnesses with a tool left out');
   // The switch asks first, in the card: what managing Codex does there, read at the press; Cancel writes nothing and gives the
-  // focus back to the switch.
+  // focus back to the switch. Clicking Manage Codex again on the result band opens the exact same safe forecast.
   const asking = () => waitHistory(a, () => a.run(`!!document.getElementById('manage-codex-cli-confirm') || /couldn’t|no longer/.test(document.getElementById('manage-codex-cli-text')?.textContent ?? '')`));
+  const nothingYet = 'Changes no item in Codex. Codex keeps 1 MCP server and 1 agent as its own.';
+  await a.click('#manage-again-codex-cli');
+  await asking();
+  same('clicking Manage Codex again on the leave-out band opens the card forecast, Cancel focused, writing nothing yet', [
+    await a.text('#manage-codex-cli-text'), await a.all('#harness-card-codex-cli .manage-question button', 'e.textContent'), await a.run(`document.activeElement?.id`),
+    await a.run(`document.getElementById('manage-codex-cli').getAttribute('aria-checked')`), codex(),
+  ], [nothingYet, ['Cancel', 'Manage Codex'], 'manage-codex-cli-cancel', 'false', before]);
+  await a.click('#manage-codex-cli-cancel');
   await a.click('#manage-codex-cli');
   await asking();
-  const nothingYet = 'Changes no item in Codex. Codex keeps 1 MCP server and 1 agent as its own.';
   same('pressed, the switch asks in the card, Cancel focused, and turns nothing yet', [
     await a.text('#manage-codex-cli-text'), await a.all('#harness-card-codex-cli .manage-question button', 'e.textContent'), await a.run(`document.activeElement?.id`),
     await a.run(`document.getElementById('manage-codex-cli').getAttribute('aria-checked')`), codex(),
@@ -6313,26 +6324,26 @@ async function practiceFlow() {
   await a.click('#appearance-system');
   check('System can be chosen again', await a.exists('#appearance-system[aria-checked="true"]'));
   await sizeTo(a, 1316, 822);
-  same('at 1316×822 with sidebar open, Settings sections cap at 800px, rows fill their section, controls align right, text starts 16px in, Appearance is compact, subtitle fits one line, and full Log sits above fold at scrollTop 0', await a.run(`(() => {
+  same('at 1316×822 with sidebar open, Settings sections cap at 800px, rows fill their section, controls align right, text starts 16px in, Appearance is compact, subtitle wraps cleanly on two lines, and full Log sits above fold at scrollTop 0', await a.run(`(() => {
     const page = document.querySelector('#settings-scroll'), row = document.querySelector('#setting-log'), sec = row.closest('.settings-section'), hint = document.getElementById('setting-sync-everything-hint');
     page.scrollTop = 0;
     const pb = page.getBoundingClientRect(), sb = sec.getBoundingClientRect(), box = row.getBoundingClientRect(), app = document.querySelector('.appearance-choices').getBoundingClientRect(), hb = hint?.getBoundingClientRect();
     return [!document.body.classList.contains('rail'), Math.round(sb.width), Math.round(sb.width - box.width),
       Math.round(box.right - parseFloat(getComputedStyle(row).paddingRight) - document.querySelector('#open-log-folder').getBoundingClientRect().right),
       Math.round(document.querySelector('#setting-log-title').getBoundingClientRect().left - pb.left),
-      app.height <= 38, hint?.textContent === 'Add newly found items. Automatic sync keeps synced items current.' && !!hb && hb.height <= 18 && hint.scrollWidth <= hint.clientWidth + 1, box.bottom <= pb.bottom + 1];
+      app.height <= 38, hint?.textContent === 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.' && !!hb && hb.height <= 42 && hint.scrollWidth <= hint.clientWidth + 1, box.bottom <= pb.bottom + 1];
   })()`), [true, 800, 0, 0, 16, true, true, true]);
-  // At 860×560 (both rail and open sidebar), both This home rows fit completely above the scrollport bottom at scrollTop 0, and the subtitle stays on one unclipped line.
+  // At 860×560 (both rail and open sidebar), both This home rows fit completely above the scrollport bottom at scrollTop 0, and the subtitle stays unclipped.
   for (const openSidebar of [false, true]) {
     await sizeTo(a, 860, 560);
     const railNow = await a.run(`document.body.classList.contains('rail')`);
     if (openSidebar ? railNow : !railNow) await a.click('#sidebar-toggle');
-    same(`at 860×560 (${openSidebar ? 'open sidebar' : 'rail'}), both This home rows sit completely above the fold at scrollTop 0 with a single-line subtitle`, await a.run(`(() => {
+    same(`at 860×560 (${openSidebar ? 'open sidebar' : 'rail'}), both This home rows sit completely above the fold at scrollTop 0 with an unclipped subtitle`, await a.run(`(() => {
       const page = document.querySelector('#settings-scroll'), sync = document.getElementById('setting-sync-everything'), costs = document.getElementById('setting-session-costs'), hint = document.getElementById('setting-sync-everything-hint');
       if (!page || !sync || !costs || !hint) return [false, false, false, false];
       page.scrollTop = 0;
       const pb = page.getBoundingClientRect(), hb = hint.getBoundingClientRect();
-      return [document.body.classList.contains('rail') === ${!openSidebar}, hb.height <= 18 && hint.scrollWidth <= hint.clientWidth + 1, sync.getBoundingClientRect().bottom <= pb.bottom + 1, costs.getBoundingClientRect().bottom <= pb.bottom + 1];
+      return [document.body.classList.contains('rail') === ${!openSidebar}, hb.height <= 64 && hint.scrollWidth <= hint.clientWidth + 1, sync.getBoundingClientRect().bottom <= pb.bottom + 1, costs.getBoundingClientRect().bottom <= pb.bottom + 1];
     })()`), [true, true, true, true]);
     if (openSidebar ? railNow : !railNow) await a.click('#sidebar-toggle');
   }
@@ -7246,14 +7257,16 @@ async function repoBaseFlow() {
   const PUSH_ONLY_CARD = 'Push commits this computer’s ready Library and base changes to the repo; other files stay as they are. Nothing moves until you click Push.';
   const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
   const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
-  const LIBRARY_NOTE = 'Only Library skills, MCP servers and agents (On or Off, not from plugins) and base instructions go to the repo; Push leaves held changes out.';
+  const CONNECT_SCOPE = 'Sync Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions.';
+  const LIBRARY_NOTE = 'Only Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions go to the repo. Push skips items it can’t read or copy and leaves their repo copies as they are.';
 
-  // Not connected: standing intro gone; sign-in note under Repo address; clone/SSH behind its (?); Connect's note only its hover; paths and Library scope words folded behind What goes where.
+  // Not connected: standing intro gone; 1-line scope note on Connect card; sign-in note under Repo address; clone/SSH behind its (?); Connect's note only its hover; paths and Library scope words folded behind What goes where.
   await first.click('#nav-repo');
   await until(() => first.exists('#repo-url'));
   const startPage = await first.text('.repo-page') ?? '';
-  check('not connected Git repo drops the introduction, puts sign-in under Repo address, leaves Connect’s note to its hover, and starts What goes where folded',
+  check('not connected Git repo drops the introduction, shows the 1-line scope summary, puts sign-in under Repo address, leaves Connect’s note to its hover, and starts What goes where folded',
     !(await first.exists('.empty-body')) && !startPage.includes('can live in any git repo')
+    && (await first.text('#repo-connect-scope'))?.trim() === CONNECT_SCOPE
     && (await first.text('#repo-url-below'))?.trim() === SIGN_IN_NOTE
     && await first.run(`document.getElementById('repo-url')?.getAttribute('aria-describedby')`) === 'repo-url-below repo-url-info-card'
     && !(await first.exists('.repo-connect-note'))
@@ -7776,13 +7789,13 @@ async function sourcesFlow() {
   await a.click(compare);
   await until(() => a.exists(`${compared} .ins-diff`));
   same('Compare opens yours beside the source’s under deslop’s line with the Merge explanation between file controls and legend, − my way and + firmly marked, its toggle expanded; SKILL.md, the one file that differs, '
-    + 'has no tab, and the 7 the same are behind their toggle',
+    + 'shows as a static label beside 1 changed file (no tab), and the 7 the same are behind their toggle',
     await a.run(`(() => { const d = document.querySelector('${compared}'), t = kind => [...d.querySelectorAll('.ins-' + kind + ' .ins-code')].map(e => e.textContent.trim());
       const files = d.querySelector('.source-compare-files'), note = d.querySelector('.source-compare-note'), legend = d.querySelector('.base-legend');
       const ordered = !!files && !!note && !!legend && !!(files.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(note.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING);
       return [document.querySelector('${compare}').getAttribute('aria-expanded'), d.parentElement.matches('${deslopLine}'), note?.textContent, ordered, legend.textContent, t('removed'), t('added'),
-        d.querySelectorAll('[role="tab"]').length, d.querySelector('.source-compare-same')?.textContent]; })()`),
-    ['true', true, 'Merge combines your changes with the source’s. If they clash, it leaves your version as it is.', true, '− Yours+ Source’s', ['Remove slop, my way.'], ['Remove slop, firmly.'], 0, '7 files the same']);
+        d.querySelectorAll('[role="tab"]').length, d.querySelector('.source-compare-file')?.textContent, d.querySelector('.source-compare-count')?.textContent, d.querySelector('.source-compare-same')?.textContent]; })()`),
+    ['true', true, 'Merge combines your changes with the source’s. If they clash, it leaves your version as it is.', true, '− Yours+ Source’s', ['Remove slop, my way.'], ['Remove slop, firmly.'], 0, 'SKILL.md', '1 changed file', '7 files the same']);
   for (const [w, h] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, w, h, async () => { same(`Compare open has nothing cut off at ${w}×${h}`, await a.run(CUT_OFF), []); });
   }
@@ -8075,15 +8088,30 @@ async function sourcesFlow() {
   for (const [width, height] of [[1280, 800], [1728, 1117], [2560, 1440]]) { await sizeTo(a, width, height); same(`nothing cut off on Sources at ${width}×${height}`, await a.run(CUT_OFF), []); }
   await fullSize(a);
 
+  // Explicit Look Cancel clears the draft URL and returns focus to #source-link.
+  await a.click('#source-cancel');
+  same('Look Cancel closes the preview, clears the draft URL, and focuses #source-link',
+    [await a.exists('#source-preview'), await a.run(`document.querySelector('#source-link').value`), await a.run(`document.activeElement?.id`)],
+    [false, '', 'source-link']);
+
+  // Saved source row styles Open in the Library as .btn.link.small and Remove… as .btn.outline.small.
+  same('saved source row styles Open in the Library as link and Remove… as outline',
+    await a.run(`(() => { const lib = document.getElementById('source-library-${id}'), rem = document.getElementById('source-remove-${id}'); return [lib?.classList.contains('btn') && lib.classList.contains('link') && lib.classList.contains('small'), rem?.classList.contains('btn') && rem.classList.contains('outline') && rem.classList.contains('small')]; })()`),
+    [true, true]);
+
   renameSync(deslop, `${deslop}.away`);
   await a.click(`#source-check-${id}`);
   check('a fetch failure stays visible on the saved source row', await until(async () => (await a.text(`#source-${id} .source-refused`) ?? '').includes('Couldn’t fetch it at the last check:'))
     && await a.run(`document.querySelector('#source-${id} .source-refused')?.getBoundingClientRect().height > 0`), await a.text(`#source-${id}`));
   renameSync(`${deslop}.away`, deslop);
 
+  // Removing a saved source preserves an unrelated typed draft in #source-link.
+  await type('https://github.com/team/unrelated-draft');
   await a.click(`#source-remove-${id}`);
   await a.click(`#source-remove-confirm-${id}`);
-  check('Remove takes the row away, and deslop stays in Central Knot as it was', await until(async () => !(await a.exists(`#source-${id}`))) && record()?.on === true && !!record()?.versions.length, await a.text('.page'));
+  check('Remove takes the row away, keeps deslop in Central Knot, and preserves an unrelated typed draft',
+    await until(async () => !(await a.exists(`#source-${id}`))) && record()?.on === true && !!record()?.versions.length
+    && await a.run(`document.querySelector('#source-link').value`) === 'https://github.com/team/unrelated-draft', await a.text('.page'));
   same('no page errors on Sources', a.pageErrors, []);
   await a.quit();
 }
@@ -10354,9 +10382,9 @@ async function syncEverythingFlow() {
     [null, 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools.', false]);
   await a.click('#nav-settings');
   for (let tries = 0; tries < 30 && !(await a.exists('#setting-sync-everything')); tries++) await wait(100);
-  same('Settings › This home: Synchronize everything is off, shows its compact subtitle, keeps live aria-describedby, says what it would add now, and lists waiting items in a fold',
+  same('Settings › This home: Synchronize everything is off, shows its clearer subtitle, keeps live aria-describedby, says what it would add now, and lists waiting items in an action-led fold',
     [await ruleOn(), await ruleSays(), await a.text('#setting-sync-everything-hint'), await a.text('#setting-waiting-toggle'), await a.run(`document.getElementById('setting-sync-everything-info')?.getAttribute('aria-label')`), await a.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`)],
-    ['false', 'Turning it on puts the 2 items found in your tools into every tool Central Knot manages now.', 'Add newly found items. Automatic sync keeps synced items current.', '1 found item waits for your choice of copy.', 'About Synchronize everything', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice']);
+    ['false', 'Turning it on puts the 2 items found in your tools into every tool Central Knot manages now.', 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.', 'Choose a copy for 1 found item', 'About Synchronize everything', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice']);
   await checkCard(a, 'setting-sync-everything-info', /Automatic sync in the status bar keeps what’s already in Central Knot in step\./, 'Synchronize everything card');
   await fitsAtMinimum(a, 'Settings with Synchronize everything off');
   await a.shot('everything-off');
@@ -10365,7 +10393,7 @@ async function syncEverythingFlow() {
   // pass soon after takes it in by itself (takenInSoon), whose read keeps the notices no page has shown yet.
   const freshSaved = await switchOnWhileSaving(join(skill(claude, 'fresh', text('fresh', 'Just saved.')), 'SKILL.md'));
   const record = JSON.parse(readFileSync(join(home, '.central-knot/sync.json'), 'utf8'));
-  same('turned on, it is kept in the home’s sync record, and the waiting fold counts what still waits for a choice', [await ruleOn(), record.syncEverything, await a.exists('#setting-sync-everything-notice'), await a.text('#setting-waiting-toggle')], ['true', true, false, '1 found item waits for your choice of copy.']);
+  same('turned on, it is kept in the home’s sync record, and the waiting fold counts what still waits for a choice', [await ruleOn(), record.syncEverything, await a.exists('#setting-sync-everything-notice'), await a.text('#setting-waiting-toggle')], ['true', true, false, 'Choose a copy for 1 found item']);
   for (let tries = 0; tries < 40 && !(await a.exists('[data-outcome] #outcome-undo')); tries++) await wait(100);
   same('the Settings band says Synchronize everything is on and offers History’s Undo with its help',
     await a.run(`(() => { const o = document.querySelector('[data-outcome]'), u = o?.querySelector('#outcome-undo'); return [o?.querySelector('.band-text')?.textContent, u?.textContent, u?.title, u?.getAttribute('aria-description')]; })()`),
@@ -10499,7 +10527,7 @@ async function syncEverythingFlow() {
   await a.click('#nav-settings');
   await a.click('#sync-everything-on');
   for (let tries = 0; tries < 40 && await ruleOn() !== 'false'; tries++) await wait(100);
-  same('turned off, its folds count what was undone and what waits for a choice', [await ruleOn(), await a.text('#setting-taken-out-toggle'), await a.text('#setting-waiting-toggle'), await a.exists('#setting-sync-everything-notice')], ['false', '1 removed item stays out of Central Knot.', '2 found items wait for your choice of copy.', false]);
+  same('turned off, its folds count what was undone and what waits for a choice', [await ruleOn(), await a.text('#setting-taken-out-toggle'), await a.text('#setting-waiting-toggle'), await a.exists('#setting-sync-everything-notice')], ['false', '1 removed item stays out of Central Knot.', 'Choose copies for 2 found items', false]);
   await openAgainOnSettings('switched on and off');
   // Saved just before the rule is switched on again, with nothing else for that pass to write, and still being saved as it
   // runs: that pass leaves it, and a pass soon after takes it in (takenInSoon).
@@ -10545,38 +10573,54 @@ async function syncEverythingFlow() {
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   const twoUndone = 'Undone: switched off, and 2 items it took in are out of Central Knot again, each tool they were found in keeping its own.';
-  same('Settings inline Undo turns the rule off, takes back both kinds like History’s Undo, leaves originals and conflict, clears undone taken-in lines, and reads as History’s',
+  same('Settings inline Undo turns the rule off, takes back both kinds cleanly with 0 removed items, restores Found eligibility, leaves originals and conflict, clears undone taken-in lines, and reads as History’s',
     [uRecord().syncEverything, existsSync(join(uCodex, 'notes')), readNow(join(uClaude, 'notes/SKILL.md')), readNow(join(uClaude, 'review/SKILL.md')), readNow(join(uCodex, 'review/SKILL.md')), 'files' in (JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers ?? {}), /\[mcp_servers\.files\]/.test(readNow(join(uHome, '.codex/config.toml'))), await uBand(),
-      await b.all('.setting-added .setting-message', 'e.textContent'), await b.exists('#nav-library .nav-unseen'), await b.text('#setting-taken-out-toggle'), await b.text('#setting-waiting-toggle'), await b.exists('#setting-sync-everything-notice')],
+      await b.all('.setting-added .setting-message', 'e.textContent'), await b.exists('#nav-library .nav-unseen'), await b.exists('#setting-taken-out-toggle'), await b.text('#setting-waiting-toggle'), (await b.text('#setting-sync-everything-notice'))?.trim()],
     [false, false, text('notes', 'Take notes.'), text('review', 'Review gently.'), text('review', 'Review hard.'), false, true, [twoUndone, null, null, false, false],
-      [], false, '2 removed items stay out of Central Knot.', '1 found item waits for your choice of copy.', false]);
-  check('no Choose copies link appears anywhere on Settings', !(await b.text('#settings-scroll') ?? '').includes('Choose copies'));
+      [], false, false, 'Choose a copy for 1 found item', 'Turning it on puts the 2 items found in your tools into every tool Central Knot manages now.']);
+  check('no Overview-style #setup-choose link appears anywhere on Settings', !(await b.exists('#settings-scroll #setup-choose')));
   await b.click('#nav-history');
   for (let tries = 0; tries < 30 && !(await b.exists('.history-row[data-kind="everything"]')); tries++) await wait(100);
   same('History records the same Undo sentence and marks the switch-on Undone',
     [await b.text('.history-row[data-kind="everything"] .history-about'), await b.all('.history-row[data-kind="everything"] .history-done')],
     [twoUndone, ['Undone']]);
-  // A later automatic addition edited on disk while Settings stays open: once History is read and it has no Undo left, its dead
-  // line disappears while the untouched take-in stays covered by the band; inline Undo then leaves the edited one in and clears the untouched line.
+  // A later automatic addition edited on disk while Settings stays open: re-enabling returns eligible originals (notes, files) alongside later;
+  // once History is read and edited has no Undo left, its dead line disappears while the untouched take-ins stay covered by the band;
+  // inline Undo then leaves the edited one in, clears the untouched lines, and again leaves 0 removed items.
   await b.click('#nav-settings');
   for (let tries = 0; tries < 30 && !(await b.exists('#sync-everything-on')); tries++) await wait(100);
   settleOld([skill(uClaude, 'later', text('later', 'Later skill.')), join(uClaude, 'later/SKILL.md')]);
   await b.click('#sync-everything-on');
   await waitBand('true', 'Synchronize everything is on');
   settleOld([skill(uClaude, 'edited', text('edited', 'Original.')), join(uClaude, 'edited/SKILL.md')]);
-  for (let tries = 0; tries < 100 && (readNow(join(uCodex, 'edited/SKILL.md')) !== text('edited', 'Original.') || (await b.all('.setting-added .setting-message')).length < 2); tries++) await wait(100);
+  for (let tries = 0; tries < 100 && (readNow(join(uCodex, 'edited/SKILL.md')) !== text('edited', 'Original.') || (await b.all('.setting-added .setting-message')).length < 3); tries++) await wait(100);
   writeFileSync(join(uClaude, 'edited/SKILL.md'), text('edited', 'Edited by hand.'));
   for (let tries = 0; tries < 80 && readNow(join(uCodex, 'edited/SKILL.md')) !== text('edited', 'Edited by hand.'); tries++) await wait(100);
   for (let tries = 0; tries < 80 && (await b.all('.setting-added .setting-message', 'e.textContent')).some(line => line.includes('edited')); tries++) await wait(100);
   await b.settle();
-  same('a taken-in skill edited in its tool has its dead line omitted with no changed since tag, while the untouched one stays covered by the band',
+  same('a taken-in skill edited in its tool has its dead line omitted with no changed since tag, while the untouched ones stay covered by the band',
     await b.all('.setting-added .setting-message', 'e.textContent'),
-    ['Added skill later from Claude Code.']);
+    ['Added 2 skills from Claude Code: notes and later.', 'Added MCP server files from Codex.']);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
-  same('inline Undo takes back the untouched take-in, clears its line, and leaves the edited skill in without keeping a dead line',
-    [uRecord().syncEverything, existsSync(join(uCodex, 'later')), readNow(join(uClaude, 'edited/SKILL.md')), await b.text('[data-outcome] .band-text'), await b.all('.setting-added .setting-message', 'e.textContent')],
-    [false, false, text('edited', 'Edited by hand.'), 'Undone: switched off, and 1 item it took in is out of Central Knot again, each tool it was found in keeping its own copy. Left in: edited (changed since).', []]);
+  same('inline Undo takes back all 3 untouched take-ins cleanly, clears their lines, leaves 0 removed items, and leaves the edited skill in without keeping a dead line',
+    [uRecord().syncEverything, existsSync(join(uCodex, 'later')), existsSync(join(uCodex, 'notes')), 'files' in (JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers ?? {}), readNow(join(uClaude, 'edited/SKILL.md')), await b.text('[data-outcome] .band-text'), await b.all('.setting-added .setting-message', 'e.textContent'), await b.exists('#setting-taken-out-toggle')],
+    [false, false, false, false, text('edited', 'Edited by hand.'), 'Undone: switched off, and 3 items it took in are out of Central Knot again, each tool they were found in keeping its own. Left in: edited (changed since).', [], false]);
+  // Individual/added-line Undo (not aggregate switch-off Undo) still puts later, notes and files into Removed items (for the fold tests below).
+  await b.click('#sync-everything-on');
+  await waitBand('true', 'Synchronize everything is on');
+  await b.click('#outcome-dismiss');
+  for (let tries = 0; tries < 60 && (await b.all('.setting-added button[id$="-action"]')).length < 2; tries++) await wait(100);
+  await b.run(`[...document.querySelectorAll('.setting-added .setting-message')].find(el => el.textContent.includes('later'))?.querySelector('button[id$="-action"]')?.click()`);
+  for (let tries = 0; tries < 60 && (existsSync(join(uCodex, 'later')) || (await b.all('.setting-added .setting-message', 'e.textContent')).some(l => l.includes('later'))); tries++) await wait(100);
+  await b.settle();
+  await b.run(`[...document.querySelectorAll('.setting-added .setting-message')].find(el => el.textContent.includes('files'))?.querySelector('button[id$="-action"]')?.click()`);
+  for (let tries = 0; tries < 60 && (('files' in (JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers ?? {})) || (await b.all('.setting-added .setting-message', 'e.textContent')).some(l => l.includes('files'))); tries++) await wait(100);
+  await b.settle();
+  await b.click('#sync-everything-on');
+  for (let tries = 0; tries < 40 && await uRuleOn() !== 'false'; tries++) await wait(100);
+  same('added-line Undo (unlike aggregate switch-off Undo) still puts later, notes and files into Removed items',
+    await b.text('#setting-taken-out-toggle'), '3 removed items stay out of Central Knot.');
   // Automatic sync off: band shows without reloads, carries the second sentence, and Undo switches the rule off.
   await b.click('#sync-switch');
   for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'false'; tries++) await wait(100);
@@ -10584,7 +10628,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('with Automatic sync off, the band shows its second sentence and Undo without reloads, the row keeps its subtitle beside the Paused notice, and no dead added line or Undo shows',
     [await uBand(), await b.text('#setting-sync-everything-hint'), await b.text('#setting-sync-everything-notice .setting-message-text'), await b.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], 'Add newly found items. Automatic sync keeps synced items current.', 'Paused: Automatic sync is off.', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice', [], []]);
+    [['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.', 'Paused: Automatic sync is off.', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice', [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -10881,17 +10925,17 @@ async function syncEverythingFlow() {
   stamp([skill(uClaude, 'triage', text('triage', 'Triage first.')), join(uClaude, 'triage/SKILL.md')], twoHoursAgo);
   stamp([skill(uCodex, 'triage', text('triage', 'Triage latest.')), join(uCodex, 'triage/SKILL.md')], tenMinAgo);
   await b.click('#sync-switch');
-  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '2 found items wait for your choice of copy.'; tries++) await wait(100);
+  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== 'Choose copies for 2 found items'; tries++) await wait(100);
   await b.settle();
   await withSidebarOpen(b, ...SMALLEST, async () => {
     await setTheme(b, 'light');
     await b.run(`document.getElementById('setting-sync-everything')?.scrollIntoView({ block: 'start' })`);
     await b.settle();
-    same('at 860 with sidebar open, waiting fold comes first, starts shut with 2 items, no Choose copies link, and nothing cut off',
+    same('at 860 with sidebar open, waiting fold comes first, starts shut with 2 items, no #setup-choose link, and nothing cut off',
       [await b.text('#setting-waiting-toggle'), await b.run(`document.getElementById('setting-waiting')?.open`),
         await b.run(`!!(document.getElementById('setting-waiting').compareDocumentPosition(document.getElementById('setting-taken-out')) & Node.DOCUMENT_POSITION_FOLLOWING)`),
-        !(await b.text('#settings-scroll') ?? '').includes('Choose copies'), await b.run(CUT_OFF)],
-      ['2 found items wait for your choice of copy.', false, true, true, []]);
+        !(await b.exists('#settings-scroll #setup-choose')), await b.run(CUT_OFF)],
+      ['Choose copies for 2 found items', false, true, true, []]);
     await b.shot('settings-waiting-shut-860-light');
     await b.click('#setting-waiting-toggle');
     await b.run(`document.getElementById('setting-waiting')?.scrollIntoView({ block: 'nearest' })`);
@@ -10937,7 +10981,7 @@ async function syncEverythingFlow() {
         await b.text('#setting-waiting-toggle'), await b.run(settingsGaps),
         await b.run(`(() => { const s = document.getElementById('settings-scroll').getBoundingClientRect(), c = document.querySelector('.setting-waiting-list .compare-choices').getBoundingClientRect(); return c.bottom > s.top && c.top < s.bottom; })()`),
         await b.run(CUT_OFF)],
-      [true, 'review', ['Codex’s copy'], false, true, '2 found items wait for your choice of copy.', [true, true], true, []]);
+      [true, 'review', ['Codex’s copy'], false, true, 'Choose copies for 2 found items', [true, true], true, []]);
     await b.shot('settings-copy-860-light');
     await b.press('Escape');
     await b.settle();
@@ -10982,7 +11026,7 @@ async function syncEverythingFlow() {
     await b.settle();
     same('answering Choose copy takes review in with Claude Code’s copy, says so in Settings’ band, updates count to 1, and focuses the toggle',
       [readNow(join(uCodex, 'review/SKILL.md')), !!(await b.text('[data-outcome] .band-text')), await b.text('#setting-waiting-toggle'), await b.run(`document.activeElement?.id`)],
-      [text('review', 'Review gently.'), true, '1 found item waits for your choice of copy.', 'setting-waiting-toggle']);
+      [text('review', 'Review gently.'), true, 'Choose a copy for 1 found item', 'setting-waiting-toggle']);
   });
   // Rule off + Use the latest copy for all 3: taken in with their latest copies, Settings' band has Undo all 3 (no Undo in History);
   // Undo takes all 3 into Removed items byte for byte with Restore, Restore puts them back; then edited-since and undone-in-History cases.
@@ -10993,14 +11037,14 @@ async function syncEverythingFlow() {
   stamp([skill(uClaude, 'draft', text('draft', 'Draft old.')), join(uClaude, 'draft/SKILL.md')], twoHoursAgo);
   stamp([skill(uCodex, 'draft', text('draft', 'Draft new.')), join(uCodex, 'draft/SKILL.md')], tenMinAgo);
   await b.click('#header-refresh');
-  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '3 found items wait for your choice of copy.'; tries++) await wait(100);
+  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== 'Choose copies for 3 found items'; tries++) await wait(100);
   await sizeTo(b, ...SMALLEST);
   await setTheme(b, 'light');
   await b.settle();
   const outBeforeBulk = await takenOut();
   same('with the rule off, waiting fold lists 3 items and offers Use the latest copy for all 3 with the bulk Undo hover',
     [await uRuleOn(), await b.text('#setting-waiting-toggle'), await b.text('#setting-waiting-latest'), await b.run(`document.getElementById('setting-waiting-latest')?.title`)],
-    ['false', '3 found items wait for your choice of copy.', 'Use the latest copy for all 3', 'Use the copy changed last for all 3 items. You can undo all 3 at once.']);
+    ['false', 'Choose copies for 3 found items', 'Use the latest copy for all 3', 'Use the copy changed last for all 3 items. You can undo all 3 at once.']);
   await b.click('#setting-waiting-latest');
   for (let tries = 0; tries < 80 && (readNow(join(uClaude, 'triage/SKILL.md')) !== text('triage', 'Triage latest.') || readNow(join(uClaude, 'polish/SKILL.md')) !== text('polish', 'Polish new.') || readNow(join(uClaude, 'draft/SKILL.md')) !== text('draft', 'Draft new.')); tries++) await wait(100);
   await b.settle();
@@ -11080,7 +11124,7 @@ async function syncEverythingFlow() {
     stamp([skill(uCodex, name, text(name, `${name} new.`)), join(uCodex, `${name}/SKILL.md`)], tenMinAgo);
   }
   await b.click('#header-refresh');
-  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '3 found items wait for your choice of copy.'; tries++) await wait(100);
+  for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== 'Choose copies for 3 found items'; tries++) await wait(100);
   await b.click('#setting-waiting-toggle');
   await b.click('#setting-waiting-latest');
   for (let tries = 0; tries < 80 && await b.text('[data-outcome] #outcome-undo') !== 'Undo all 3'; tries++) await wait(100);
@@ -11107,7 +11151,7 @@ async function syncEverythingFlow() {
     stamp([skill(uClaude, 'alpha', text('alpha', 'Older alpha.')), join(uClaude, 'alpha/SKILL.md'), claudeWriter], twoHoursAgo);
     stamp([skill(uCodex, 'alpha', text('alpha', 'Newer alpha.')), join(uCodex, 'alpha/SKILL.md'), codexWriter], tenMinAgo);
     await b.click('#header-refresh');
-    for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== '2 found items wait for your choice of copy.'; tries++) await wait(100);
+    for (let tries = 0; tries < 80 && await b.text('#setting-waiting-toggle') !== 'Choose copies for 2 found items'; tries++) await wait(100);
     if (!await b.run(`document.querySelector('#setting-waiting')?.open`)) await b.click('#setting-waiting-toggle');
     await b.click('#setting-waiting-latest');
     for (let tries = 0; tries < 80 && !readNow(claudeWriter).includes('Draft detailed notes.'); tries++) await wait(100);
@@ -11150,6 +11194,126 @@ async function syncEverythingFlow() {
   await fullSize(b);
   same('no page errors, Settings inline Undo', b.pageErrors, []);
   await b.quit();
+
+  // Isolated clean aggregate Undo proof with a connected bare Git repo and a matching Everyday profile (plus dirty-profile variant):
+  // clean before (Everyday in use, 0 outgoing) -> switch On adds 4 (outgoing rises to 4, profile leaves Everyday) -> aggregate Undo
+  // returns to Everyday, 0 removed items, settled 0 outgoing repo diff, remote HEAD unchanged; dirty profile stays Everyday · changed.
+  const cHome = join(scratch, 'home-everything-clean-undo'), cData = join(scratch, 'everything-clean-undo-data'), cRemote = join(scratch, 'everything-clean-undo.git');
+  mkdirSync(join(cHome, '.local/bin'), { recursive: true });
+  for (const [name, output] of [['claude', '2.1.309 (Claude Code)'], ['codex', 'codex-cli 0.142.3']]) {
+    writeFileSync(join(cHome, '.local/bin', name), `#!/bin/sh\n[ "$1" = "--version" ] && echo "${output}" && exit 0\nexit 9\n`);
+    chmodSync(join(cHome, '.local/bin', name), 0o755);
+  }
+  const [cClaude, cCodex, cAgents] = ['.claude/skills', '.codex/skills', '.claude/agents'].map(p => join(cHome, p));
+  mkdirSync(cCodex, { recursive: true });
+  mkdirSync(cAgents, { recursive: true });
+  settleOld([skill(cClaude, 'base-skill', text('base-skill', 'Base skill.')), join(cClaude, 'base-skill/SKILL.md')]);
+  writeFileSync(join(cHome, '.claude.json'), '{\n  "mcpServers": {}\n}\n');
+  writeFileSync(join(cHome, '.codex/config.toml'), '');
+  settleOld([join(cHome, '.claude.json'), join(cHome, '.codex/config.toml')]);
+  spawnSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', cRemote], { encoding: 'utf8' });
+  mkdirSync(cData, { recursive: true });
+  writeFileSync(join(cData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: cHome } }));
+  const c = await launch(cData, [], real);
+  try {
+    if (await c.exists('#setup-no')) await c.click('#setup-no');
+    same('clean-undo baseline: base-skill taken in', await c.run(`window.centralKnot.applySkills([{ key: 'base-skill', on: true, except: [] }], false, ${JSON.stringify(cHome)}).then(r => r.stopped ?? 'ok')`), 'ok');
+    same('clean-undo baseline: Everyday profile saved', await c.run(`window.centralKnot.saveProfile({ name: 'Everyday', items: ['skill:base-skill'] }, ${JSON.stringify(cHome)}).then(r => r.stopped ?? 'ok')`), 'ok');
+    same('clean-undo baseline: Everyday switched on', await c.run(`window.centralKnot.refresh(${JSON.stringify(cHome)}).then(async v => { const id = v.profiles.profiles.find(p => p.name === 'Everyday').id; return (await window.centralKnot.switchProfile(id, ${JSON.stringify(cHome)})).stopped ?? 'ok'; })`), 'ok');
+    same('clean-undo baseline: repo connected', await c.run(`window.centralKnot.connectRepo(${JSON.stringify(cRemote)}, '', ${JSON.stringify(cHome)}).then(r => r.stopped ?? 'ok')`), 'ok');
+    same('clean-undo baseline: pushed', await c.run(`window.centralKnot.pushRepo(${JSON.stringify(cHome)}).then(r => r.stopped ?? 'ok')`), 'ok');
+    const remoteHead = () => spawnSync('git', ['--git-dir', cRemote, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+    const headBefore = remoteHead();
+    check('clean-undo baseline: remote HEAD is non-empty', /^[0-9a-f]{40}$/.test(headBefore), headBefore);
+    // Seed 4 settled Found items across skills, MCP, and agents.
+    settleOld([
+      skill(cClaude, 'f-skill-a', text('f-skill-a', 'Found A.')), join(cClaude, 'f-skill-a/SKILL.md'),
+      skill(cClaude, 'f-skill-b', text('f-skill-b', 'Found B.')), join(cClaude, 'f-skill-b/SKILL.md'),
+    ]);
+    writeFileSync(join(cHome, '.codex/config.toml'), '[mcp_servers.f_mcp]\ncommand = "f-mcp"\nargs = []\n');
+    writeFileSync(join(cAgents, 'f-agent.md'), '---\nname: f-agent\ndescription: Found agent.\n---\n\nFound agent prompt.\n');
+    settleOld([join(cHome, '.codex/config.toml'), join(cAgents, 'f-agent.md')]);
+    await c.click('#header-refresh');
+    const cNavProfile = () => c.run(`document.querySelector('#status-profile')?.textContent?.trim() ?? ''`);
+    const waitUntil = async (label, fn, tries = 80) => {
+      let last;
+      for (let i = 0; i < tries; i++) {
+        last = await fn();
+        if (last) return last;
+        await wait(100);
+      }
+      check(label, false, last);
+      return last;
+    };
+    const liveSeeded = () => {
+      const names = file => Object.values(jsonOrNothing(join(cHome, '.central-knot', file))?.items ?? {})
+        .filter(item => !item.deleted && item.on).map(item => item.name);
+      return [...names('skills.json'), ...names('mcp.json'), ...names('agents.json')].sort();
+    };
+    const fourDisk = () => ({
+      aOrig: existsSync(join(cClaude, 'f-skill-a/SKILL.md')),
+      bOrig: existsSync(join(cClaude, 'f-skill-b/SKILL.md')),
+      aCodex: existsSync(join(cCodex, 'f-skill-a/SKILL.md')),
+      bCodex: existsSync(join(cCodex, 'f-skill-b/SKILL.md')),
+      mcpOrig: readNow(join(cHome, '.codex/config.toml')).includes('f_mcp'),
+      mcpClaude: !!jsonOrNothing(join(cHome, '.claude.json'))?.mcpServers?.f_mcp,
+      agentOrig: existsSync(join(cAgents, 'f-agent.md')),
+      agentCodex: existsSync(join(cHome, '.codex/agents/f-agent.toml')),
+    });
+    const allFourAdded = { aOrig: true, bOrig: true, aCodex: true, bCodex: true, mcpOrig: true, mcpClaude: true, agentOrig: true, agentCodex: true };
+    const allFourUndone = { aOrig: true, bOrig: true, aCodex: false, bCodex: false, mcpOrig: true, mcpClaude: false, agentOrig: true, agentCodex: false };
+    const waitRepoSettled = async (label, wantUpToDate) => {
+      await c.click('#nav-repo');
+      await waitUntil(label, async () => {
+        const s = await c.text('#repo-state') ?? '';
+        return wantUpToDate
+          ? s.includes('Up to date with the repo') && await c.exists('#repo-check:not([disabled])')
+          : s.includes('Changes to push') && !/Checking/i.test(s);
+      }, 100);
+      await c.settle();
+      return await c.text('#repo-state') ?? '';
+    };
+    same('clean-undo before switch-on: Everyday in use, baseline items only, and repo up to date (0 outgoing)',
+      [await cNavProfile(), liveSeeded(), fourDisk(), (await waitRepoSettled('clean-undo before switch-on: repo settled up to date', true)).includes('Up to date with the repo')],
+      ['Everyday', ['base-skill'], allFourUndone, true]);
+    await c.click('#nav-settings');
+    await waitUntil('clean-undo: #sync-everything-on appeared', () => c.exists('#sync-everything-on'), 40);
+    await c.click('#sync-everything-on');
+    await waitUntil('clean-undo switch-on: band reports added 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').includes('added 4 items'), 80);
+    await c.settle();
+    const repoAfterOn = await waitRepoSettled('clean-undo after switch-on: repo settled with outgoing changes', false);
+    same('after switch-on: exact 4 seeded items added and propagated, Everyday becomes changed, and repo shows outgoing changes',
+      [liveSeeded(), fourDisk(), await cNavProfile(), repoAfterOn.includes('Changes to push')],
+      [['base-skill', 'f-agent', 'f-skill-a', 'f-skill-b', 'f_mcp'], allFourAdded, 'Everyday · changed', true]);
+    await c.click('#nav-history');
+    await waitUntil('clean-undo: History switch-on Undo button appeared', () => c.exists('.history-row[data-kind="everything"] .history-actions button'), 40);
+    await c.click('.history-row[data-kind="everything"] .history-actions button');
+    await waitUntil('clean-undo: History records Undone: switched off, and 4 items', async () => (await c.text('.history-row[data-kind="everything"] .history-about') ?? '').startsWith('Undone: switched off, and 4 items'), 80);
+    await c.settle();
+    const repoAfterUndo = await waitRepoSettled('clean-undo after Undo: repo settled up to date (0 outgoing)', true);
+    await c.click('#nav-settings');
+    await waitUntil('clean-undo after Undo: #sync-everything-on appeared', () => c.exists('#sync-everything-on'), 40);
+    same('after aggregate switch-off Undo: exact 4 items undone, Everyday restored, 0 removed items, settled 0 outgoing repo diff, remote HEAD unchanged',
+      [liveSeeded(), fourDisk(), await cNavProfile(), await c.exists('#setting-taken-out-toggle'), repoAfterUndo.includes('Up to date with the repo'), remoteHead() === headBefore],
+      [['base-skill'], allFourUndone, 'Everyday', false, true, true]);
+    // Dirty-profile variant: make an unrelated prior change (turn base-skill Off) so Everyday is Everyday · changed;
+    // then switch Synchronize everything On (taking back the 4 eligible Found items again!) and Undo -> profile stays Everyday · changed.
+    same('dirty-profile setup: turn base-skill Off', await c.run(`window.centralKnot.applySkills([{ key: 'base-skill', on: false, except: [] }], false, ${JSON.stringify(cHome)}).then(r => r.stopped ?? 'ok')`), 'ok');
+    await c.click('#header-refresh');
+    await waitUntil('dirty-profile before switch-on: nav shows Everyday · changed', async () => await cNavProfile() === 'Everyday · changed', 40);
+    same('dirty-profile before switch-on: Everyday · changed', await cNavProfile(), 'Everyday · changed');
+    await c.click('#sync-everything-on');
+    await waitUntil('dirty-profile switch-on: band reports added 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').includes('added 4 items'), 80);
+    await c.settle();
+    same('dirty-profile after switch-on: exact 4 seeded items added and propagated', [liveSeeded(), fourDisk()], [['f-agent', 'f-skill-a', 'f-skill-b', 'f_mcp'], allFourAdded]);
+    await c.click('#outcome-undo');
+    await waitUntil('dirty-profile Undo: band reports Undone: switched off, and 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').startsWith('Undone: switched off, and 4 items'), 80);
+    await c.settle();
+    same('dirty-profile variant: exact 4 items undone, unrelated prior change kept as Everyday · changed, 0 removed items, remote HEAD unchanged',
+      [liveSeeded(), fourDisk(), await cNavProfile(), await c.exists('#setting-taken-out-toggle'), remoteHead() === headBefore],
+      [[], allFourUndone, 'Everyday · changed', false, true]);
+    same('no page errors, clean aggregate Undo with repo and profile', c.pageErrors, []);
+  } finally { await c.quit(); }
 }
 
 /**
@@ -11273,8 +11437,9 @@ async function firstSetupFlow() {
     [['Codex’s copy'], true]);
   await a.click('#walk-skip');
   same('Skip clears the open walkthrough copy panel', await a.exists('.file-open-box'), false);
-  same('skipped, the last: the walk ends, the Overview’s line names the sole waiting item, the focus on its CTA', [await a.exists('#walkthrough'), await a.text('#setup-choosing'), await a.exists('#setup-question'), await a.run('document.activeElement?.id')],
-    [false, '1 found item has copies that differ and waits for your choice. Choose which copy of docs to use', false, 'setup-choose']);
+  same('skipped, the last: the walk ends, the Overview’s line names the sole waiting item with the small outline Choose copy CTA focused',
+    [await a.exists('#walkthrough'), await a.text('#setup-choosing'), await a.text('#setup-choose'), await a.run(`document.getElementById('setup-choose')?.getAttribute('aria-label')`), await a.exists('#setup-question'), await a.run('document.activeElement?.id')],
+    [false, 'docs has copies that differ and waits for your choice. Choose copy', 'Choose copy', 'Choose copy for docs', false, 'setup-choose']);
   await openKind(a, 'mcp');
   same('docs stays found, its entries as they were', (await sectionsNow(a, 'mcp')).find(([place]) => place === 'found')?.[1], ['docs']);
   const docsBefore = [readNow(join(home, '.claude.json')), readNow(join(home, '.codex/config.toml'))];
@@ -11343,7 +11508,9 @@ async function firstSetupFlow() {
   same('No stores the rule off, changes no file in the tools, keeps none synced on the card, and the question goes for good',
     [JSON.parse(readNow(sync)).syncEverything, Object.fromEntries(Object.entries(tree(other.home)).filter(([path]) => !path.startsWith('.central-knot'))), (await c.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await c.exists('#setup-question')],
     [false, Object.fromEntries(Object.entries(before).filter(([path]) => !path.startsWith('.central-knot'))), '2 skills · none synced', false]);
-  same('its band names the setting, with the way to turn it on in place', [await c.text('[data-outcome] .band-text'), await c.all('[data-outcome] .band-actions button')], ['Synchronize everything is off.', ['Turn on']]);
+  same('its band names the setting, with Choose items to add first and Turn on second',
+    [await c.text('[data-outcome] .band-text'), await c.all('[data-outcome] .band-actions button')],
+    ['Synchronize everything is off.', ['Choose items to add', 'Turn on']]);
   await shotAt(c, '04-after-no-860-light', SMALLEST, 'light');
   await c.click('#setup-turn-on');
   for (let tries = 0; tries < 40 && !readNow(join(other.codex, 'tidy/SKILL.md')); tries++) await wait(100);
@@ -11603,6 +11770,51 @@ async function firstSetupFlow() {
       [text('plug-bulk', 'Newer Claude copy.'), text('z-bulk', 'Z newer Claude.'), 'Every item has a copy chosen.']);
     same('no page errors, bulk Choose copies with plugin switch', p.pageErrors, []);
   } finally { await p.quit(); }
+
+  // Manual setup ("No, I’ll add items myself") -> Choose items to add: lands on Library All focused on Found with zero writes,
+  // both when Found is the only section and when On items sit above Found.
+  for (const hasOn of [false, true]) {
+    const manual = homeFor(`setup-manual-${hasOn ? 'with-on' : 'found-only'}`);
+    saved(skill(manual.claude, 'alpha', text('alpha', 'Alpha skill.')), 5);
+    if (!hasOn) {
+      // Seed an installed plugin skill sharing the name `alpha` with different content so it stands as its own plugin row.
+      const plugCache = join(manual.home, '.claude/plugins/cache/team-market/kit/1.0.0');
+      mkdirSync(join(plugCache, '.claude-plugin'), { recursive: true });
+      writeFileSync(join(plugCache, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+      saved(skill(join(plugCache, 'skills'), 'alpha', text('alpha', 'Plugin alpha skill.')), 5);
+      mkdirSync(join(manual.home, '.claude/plugins'), { recursive: true });
+      writeFileSync(join(manual.home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'kit@team-market': [{ scope: 'user', installPath: plugCache, version: '1.0.0' }] } }));
+    }
+    if (hasOn) saved(skill(manual.claude, 'already-on', text('already-on', 'Already on.')), 5);
+    const manualData = join(scratch, `setup-data-manual-${hasOn ? 'with-on' : 'found-only'}`);
+    opened(manual.home, manualData);
+    const m = await launch(manualData, [], real);
+    try {
+      for (let tries = 0; tries < 40 && !(await m.exists('#setup-no')); tries++) await wait(100);
+      if (!hasOn) {
+        same('first-launch breakdown notes 1 found item sharing a name with a plugin item',
+          (await m.text('#setup-breakdown') ?? '').includes('1 found item shares a name with a plugin item'), true);
+      }
+      if (hasOn) {
+        same('seed already-on in Library before No', await m.run(`window.centralKnot.applySkills([{ key: 'already-on', on: true, except: [] }], false, ${JSON.stringify(manual.home)}).then(r => r.stopped ?? 'ok')`), 'ok');
+        await m.click('#header-refresh');
+        for (let tries = 0; tries < 40 && !(await m.exists('#setup-no')); tries++) await wait(100);
+      }
+      const beforeNo = Object.fromEntries(Object.entries(tree(manual.home)).filter(([path]) => !path.startsWith('.central-knot')));
+      await m.click('#setup-no');
+      for (let tries = 0; tries < 40 && !(await m.exists('#setup-choose-items')); tries++) await wait(100);
+      await m.click('#setup-choose-items');
+      for (let tries = 0; tries < 40 && !(await m.exists('#table-library-all [data-section="found"]')); tries++) await wait(100);
+      await m.settle();
+      const afterChoose = Object.fromEntries(Object.entries(tree(manual.home)).filter(([path]) => !path.startsWith('.central-knot')));
+      same(`No -> Choose items to add (${hasOn ? 'On above Found' : 'Found only'}) opens Library All, focuses Found with tabIndex -1, and writes nothing`,
+        [await m.run(`document.querySelector('#library-kind-all')?.getAttribute('aria-pressed')`),
+          await m.run(`(() => { const f = document.querySelector('#table-library-all [data-section="found"]'); return [!!f, f?.tabIndex, document.activeElement === f]; })()`),
+          afterChoose],
+        ['true', [true, -1, true], beforeNo]);
+      same(`no page errors, manual Choose items to add (${hasOn ? 'On above Found' : 'Found only'})`, m.pageErrors, []);
+    } finally { await m.quit(); }
+  }
 }
 
 /**
@@ -15367,9 +15579,15 @@ async function overviewFlow() {
   skill(claude, 'clash', text('clash', 'Claude Code’s way.'));
   skill(codex, 'clash', text('clash', 'Codex’s way.'));
   await a.click('#header-refresh');
-  same('a found skill whose copies differ: the line names clash at the top, and the Skills card shows 1 not synced',
-    [await a.text('#setup-choosing'), await cardStateInfo('skills')],
-    ['1 found item has copies that differ and waits for your choice. Choose which copy of clash to use', ['1 not synced', true, false]]);
+  same('a found skill whose copies differ: the line names clash at the top with a small outline Choose copy button, and the Skills card shows 1 not synced with decorative dot',
+    [await a.text('#setup-choosing'), await a.text('#setup-choose'), await a.run(`document.getElementById('setup-choose')?.getAttribute('aria-label')`),
+      await a.run(`(() => { const b = document.getElementById('setup-choose'); return !!b && b.classList.contains('btn') && b.classList.contains('outline') && b.classList.contains('small'); })()`),
+      await a.run(`getComputedStyle(document.querySelector('.kind-card:has(#overview-skills) .kind-card-state.tone-muted'), '::before').content`),
+      await cardStateInfo('skills')],
+    ['clash has copies that differ and waits for your choice. Choose copy', 'Choose copy', 'Choose copy for clash', true, '"·"', ['1 not synced', true, false]]);
+  same('Updates rail control uses arrow-down-to-line (distinct from Sync refresh-cw)',
+    await a.run(`(() => { const svg = document.querySelector('#update-control svg.icon')?.innerHTML ?? ''; return [svg.includes('M12 17V3') && svg.includes('m6 11 6 6 6-6'), svg.includes('M3 12a9')]; })()`),
+    [true, false]);
   rmSync(join(codex, 'clash'), { recursive: true, force: true });
   await a.click('#header-refresh');
   same('removing one differing copy leaves one ordinary Found skill: Skills shows 1 not synced', await cardStateInfo('skills'), ['1 not synced', true, false]);
@@ -15383,21 +15601,23 @@ async function overviewFlow() {
   await a.click('#header-refresh');
   await withSidebarOpen(a, 860, 560, async () => {
     const wide = await a.run(`(() => {
-      const sc = document.getElementById('overview-scroll'), btn = document.getElementById('setup-choose'), lbl = btn?.querySelector('.btn-label');
-      if (!sc || !btn || !lbl) return null;
-      const sr = sc.getBoundingClientRect(), br = btn.getBoundingClientRect(), lr = lbl.getBoundingClientRect();
+      const sc = document.getElementById('overview-scroll'), line = document.getElementById('setup-choosing'), txt = line?.querySelector('.overview-choosing-text'), btn = document.getElementById('setup-choose'), lbl = btn?.querySelector('.btn-label');
+      if (!sc || !line || !txt || !btn || !lbl) return null;
+      const sr = sc.getBoundingClientRect(), tr = txt.getBoundingClientRect(), br = btn.getBoundingClientRect(), lr = lbl.getBoundingClientRect();
       return {
         sidebarOpen: !document.body.classList.contains('rail'),
-        text: btn.textContent?.trim() ?? null,
-        inScrollport: br.left >= sr.left - 1 && br.right <= sr.right + 1 && lr.right <= sr.right + 1,
+        lineText: txt.textContent?.trim() ?? null,
+        btnText: btn.textContent?.trim() ?? null,
+        ariaLabel: btn.getAttribute('aria-label'),
+        inScrollport: tr.left >= sr.left - 1 && tr.right <= sr.right + 1 && br.left >= sr.left - 1 && br.right <= sr.right + 1 && lr.right <= sr.right + 1,
         noBtnOverflow: btn.scrollWidth <= btn.clientWidth + 1,
         noScrollOverflow: sc.scrollWidth <= sc.clientWidth + 1,
         cutOff: ${CUT_OFF},
       };
     })()`);
-    same('at 860×560 with sidebar open, a 64-char unbroken name in #setup-choose wraps inside the Overview scrollport without overflow',
+    same('at 860×560 with sidebar open, a 64-char unbroken name in #setup-choosing wraps inside the Overview scrollport without overflow alongside the small Choose copy button',
       wide,
-      { sidebarOpen: true, text: `Choose which copy of ${wideName} to use`, inScrollport: true, noBtnOverflow: true, noScrollOverflow: true, cutOff: [] });
+      { sidebarOpen: true, lineText: `${wideName} has copies that differ and waits for your choice.`, btnText: 'Choose copy', ariaLabel: `Choose copy for ${wideName}`, inScrollport: true, noBtnOverflow: true, noScrollOverflow: true, cutOff: [] });
     await a.click('#setup-choose');
     same('clicking the wrapped wide-name #setup-choose opens its 1-of-1 copy choice without Skip',
       [await a.exists('#walkthrough .compare-block'), (await a.text('#walkthrough .compare-title'))?.includes(wideName) ?? false, await a.exists('#walk-skip')],
@@ -15635,6 +15855,29 @@ async function overviewFlow() {
   same('no tool and a damaged record: the Overview says no tools were found, and why nothing can be written', [await a.exists('#overview-choose-home'), /damaged/.test(await a.text('#overview-stopped') ?? '')], [true, true]);
   same('no page errors, the Overview with no tool', a.pageErrors, []);
   await a.quit();
+
+  // Overview Choosing copies OpenCode shared-folder read note: when Claude Code + Codex + OpenCode are managed and
+  // OpenCode reads from Claude Code's skills folder (no own OpenCode copy), Choosing copies explains the read route.
+  const ocHome = join(scratch, 'overview-opencode-shared'), ocData = join(scratch, 'overview-opencode-shared-data');
+  mkdirSync(join(ocHome, '.local/bin'), { recursive: true });
+  for (const [tool, out] of [['claude', '2.1.309 (Claude Code)'], ['codex', 'codex-cli 0.142.3'], ['opencode', '1.2.15']]) {
+    writeFileSync(join(ocHome, '.local/bin', tool), `#!/bin/sh\n[ "$1" = "--version" ] && echo "${out}" && exit 0\nexit 9\n`);
+    chmodSync(join(ocHome, '.local/bin', tool), 0o755);
+  }
+  skill(join(ocHome, '.claude/skills'), 'shared-clash', text('shared-clash', 'Claude Code copy.'));
+  skill(join(ocHome, '.codex/skills'), 'shared-clash', text('shared-clash', 'Codex copy.'));
+  mkdirSync(join(ocHome, '.config/opencode/skills'), { recursive: true });
+  mkdirSync(ocData, { recursive: true });
+  writeFileSync(join(ocData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: ocHome } }));
+  const oc = await launch(ocData, [], real);
+  try {
+    for (let tries = 0; tries < 40 && !(await oc.exists('#setup-choose')); tries++) await wait(100);
+    await oc.click('#setup-choose');
+    for (let tries = 0; tries < 40 && !(await oc.exists('#walkthrough .compare-note')); tries++) await wait(100);
+    same('Overview Choosing copies appends OpenCode shared-folder read note when Claude Code loads it and OpenCode reads ~/.claude/skills',
+      (await oc.text('#walkthrough .compare-note') ?? '').includes('OpenCode reads this skill from Claude Code’s skills folder.'), true);
+    same('no page errors, Overview OpenCode shared-folder note', oc.pageErrors, []);
+  } finally { await oc.quit(); }
 }
 
 /**
@@ -17972,18 +18215,23 @@ async function usageFlow() {
   const marksApart = () => a.run(`(() => {
     const marks = [...document.querySelectorAll('#overview-skills-usage .row-file-btn')].map(mark => mark.getBoundingClientRect());
     const names = [...document.querySelectorAll('#overview-skills-usage .kind-card-top-name')].map(name => name.getBoundingClientRect());
+    const sessions = [...document.querySelectorAll('#overview-skills-usage .kind-card-top-sessions')].map(s => s.getBoundingClientRect());
     const usage = document.querySelector('#overview-skills-usage'), link = document.querySelector('#overview-skills-most-used'), line = link?.closest('p');
     const end = usage.getBoundingClientRect().right - parseFloat(getComputedStyle(usage).paddingRight);
-    return { marks: marks.length, gapsBelow: marks.slice(1).map((box, at) => Math.round(box.top - marks[at].bottom)), nameToMark: names.map((box, at) => Math.round(marks[at].left - box.right)),
+    return { marks: marks.length, gapsBelow: marks.slice(1).map((box, at) => Math.round(box.top - marks[at].bottom)),
+      nameToMark: names.map((box, at) => Math.round(marks[at].left - box.right)),
+      markCols: new Set(marks.map(box => Math.round(box.left))).size,
+      sessionRights: new Set(sessions.map(box => Math.round(box.right))).size,
       sorted: [/^Used in 30 days/.test(line?.textContent ?? ''), Math.abs(end - (link?.getBoundingClientRect().right ?? 0)) <= 1, !line?.querySelector('.kind-card-top-name')],
       cardRows: new Set([...document.querySelectorAll('.kind-card')].map(card => Math.round(card.getBoundingClientRect().top))).size, rail: document.body.classList.contains('rail') };
   })()`);
   const apart = {};
   for (const [width, height] of [[1316, 819], SMALLEST]) { await sizeTo(a, width, height); apart[width] = await marksApart(); }
   await fullSize(a);
-  same('at 1316 and 860 the three marks are 4 px or more apart one above another, each 4 px after its name',
-    [apart[1316].marks, apart[1316].gapsBelow.every(gap => gap >= 4), apart[1316].nameToMark, apart[860].gapsBelow.every(gap => gap >= 4), apart[860].nameToMark],
-    [3, true, [4, 4, 4], true, [4, 4, 4]]);
+  same('at 1316 and 860 the three marks align in one fixed column (>= 4 px vertically, >= 8 px from names) with right-aligned session counts',
+    [apart[1316].marks, apart[1316].gapsBelow.every(gap => gap >= 4), apart[1316].markCols, apart[1316].nameToMark.every(gap => gap >= 8), apart[1316].sessionRights,
+      apart[860].gapsBelow.every(gap => gap >= 4), apart[860].markCols, apart[860].nameToMark.every(gap => gap >= 8), apart[860].sessionRights],
+    [3, true, 1, true, 1, true, 1, true, 1]);
   same('at 1316 and 860 Most used → ends the “Used in 30 days” line, at its right end, on no name’s line', [apart[1316].sorted, apart[860].sorted], [[true, true, true], [true, true, true]]);
   same('at 1316 with the sidebar open and at 860 with it a rail, the three kind cards stand side by side, their usage lines whole (style.css: from 780 px of content)',
     [apart[1316].rail, apart[1316].cardRows, apart[860].rail, apart[860].cardRows], [false, 1, true, 1]);

@@ -604,7 +604,7 @@ function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | unde
       choosingCopy = undefined;
       void useLatest(waiting, false);
     } })) : null;
-  return syncFold(home, 'waiting', `${plural(waiting.length, 'found item')} ${waiting.length === 1 ? 'waits' : 'wait'} for your choice of copy.`, waiting.map(item => ({ ...item, differs: true })), marks, file, openQuestion, head);
+  return syncFold(home, 'waiting', waiting.length === 1 ? 'Choose a copy for 1 found item' : `Choose copies for ${waiting.length} found items`, waiting.map(item => ({ ...item, differs: true })), marks, file, openQuestion, head);
 }
 
 /**
@@ -658,7 +658,7 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
     return panel ? [line, panel] : [line];
   });
   const described = ['setting-sync-everything-hint', !cannot && infoCardId('setting-sync-everything-info'), notice && 'setting-sync-everything-notice'].filter(Boolean).join(' ');
-  const row = settingRow('sync-everything', 'Synchronize everything', cannot ?? 'Add newly found items. Automatic sync keeps synced items current.',
+  const row = settingRow('sync-everything', 'Synchronize everything', cannot ?? 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.',
     toggle({ on, label: 'Synchronize everything', onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file, openQuestion), takenOutFold(home, out, outMarks, file, openQuestion)],

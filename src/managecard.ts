@@ -241,7 +241,21 @@ export const manageTool = (tool: HarnessId, on: boolean, expectedHome: string, a
   }
   if (done.stopped) return tell({ page, band: true, historyBand: true, warn: true, text: done.full ? done.stopped : `Nothing changed: ${done.stopped}` });
   const said = doneWords(tool, on, done.view?.syncOn ?? home.syncOn, done.did);
-  tell({ page, band: true, historyBand: true, ...said, note: page === 'history' ? undefined : said.note });
+  const act = !on && page === 'harnesses' ? {
+    label: `Manage ${names[tool]} again`, id: `manage-again-${tool}`,
+    title: `Review what managing ${names[tool]} again would change before turning it back on.`,
+    whyOff: () => {
+      const now = state.home;
+      return !now || now.home !== expectedHome || now.sync.managed.includes(tool) || !now.sync.present.includes(tool)
+        ? `${names[tool]} is no longer left out in this home.` : manageLocked(now);
+    },
+    run: () => {
+      const now = state.home;
+      if (!now || now.home !== expectedHome || manageLocked(now) || now.sync.managed.includes(tool) || !now.sync.present.includes(tool)) return;
+      void askManage(tool, CARD);
+    },
+  } : undefined;
+  tell({ page, band: true, historyBand: true, ...said, ...(act ? { act } : {}), note: page === 'history' ? undefined : said.note });
 });
 };
 

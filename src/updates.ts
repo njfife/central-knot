@@ -230,7 +230,7 @@ export function updateButton(view: UpdateView, { held, restarting = false }: { h
  */
 export type IndicatorLook = 'off' | 'check' | 'checking' | 'available' | 'working' | 'ready' | 'held' | 'elsewhere';
 export interface Indicator {
-  look: IndicatorLook; glyph: 'refresh-cw' | 'circle-arrow-down' | 'arrow-down' | 'circle-alert' | 'circle-check' | 'triangle-alert' | 'clock';
+  look: IndicatorLook; glyph: 'refresh-cw' | 'arrow-down-to-line' | 'circle-arrow-down' | 'arrow-down' | 'circle-alert' | 'circle-check' | 'triangle-alert' | 'clock';
   label: string; name: string; title: string; busy: boolean;
   does: 'check' | 'update' | 'restart' | 'settings' | 'page';
   /** While downloading: how much has arrived, 0 to 1. */
@@ -259,12 +259,12 @@ export function updateIndicator(view: UpdateView, { held, restarting = false, ch
     return { look: 'elsewhere', glyph: 'circle-arrow-down', label: 'Update available', name: `${words} is available. Open Settings`, title: `${words} is available. ${view.reason.text} Open Settings for the release page.`, busy: false, does: 'settings' };
   }
   if (!view.tag || view.reason?.key === 'dev' || view.reason?.key === 'untagged') {
-    return { look: 'off', glyph: 'refresh-cw', label: 'Updates', name: 'Updates: open Settings', title: `${view.reason?.text ?? 'This build doesn’t update itself.'} Open Settings for the releases page.`, busy: false, does: 'settings' };
+    return { look: 'off', glyph: 'arrow-down-to-line', label: 'Updates', name: 'Updates: open Settings', title: `${view.reason?.text ?? 'This build doesn’t update itself.'} Open Settings for the releases page.`, busy: false, does: 'settings' };
   }
   if (checking || view.checking) return { look: 'checking', glyph: 'refresh-cw', label: 'Checking…', name: 'Checking for updates', title: 'Checking GitHub for a newer release…', busy: true, does: 'check' };
   // What the last check found, said in the tooltip: nothing here is worth a mark of its own (Central Knot tries again by itself).
   const found = view.failed ?? view.checked?.failed ?? (view.checked ? 'Up to date.' : 'Central Knot checks for a newer release by itself.');
-  return { look: 'check', glyph: 'refresh-cw', label: 'Check for updates', name: 'Check for updates', title: `${found} Click to check now.`, busy: false, does: 'check' };
+  return { look: 'check', glyph: 'arrow-down-to-line', label: 'Check for updates', name: 'Check for updates', title: `${found} Click to check now.`, busy: false, does: 'check' };
 }
 
 /**
