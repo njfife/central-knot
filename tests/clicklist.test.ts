@@ -10,6 +10,7 @@ import { mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Change, HarnessId, HomeView, InstalledPlugin, InstructionFile, ItemNotice, MarketplaceView, PassResult, PluginTurn, PluginTurnResult, PluginsView, ProfileSwitchResult } from '../src/types.ts';
 import type { PageKind } from '../src/app.ts';
+import { dayWords } from '../src/model.ts';
 import { reverse, type PluginOp } from '../src/pluginplan.ts';
 
 /** Main, as the page sees it: each switch click waits until the test answers it; every other call is counted. */
@@ -3944,7 +3945,7 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     const counted = findById(openedBand, 'unused-counted');
     const lines = (counted.children ?? []).map((child: any) => textOf(child).replace(/\u00a0/g, ' '));
     assert.deepEqual(lines, [
-      'History read: Claude Code, 30 days or more; Codex, only since Nov 12.',
+      `History read: Claude Code, 30 days or more; Codex, only since ${dayWords('2026-11-12T00:00:00.000Z')}.`,
       'Not seen from here: uses on another computer or in tools not read; Codex doesn’t always record skills or agents.',
       'Not counted: 1 skill under 30 days old; 1 skill found, not yet in Central Knot.',
     ]);

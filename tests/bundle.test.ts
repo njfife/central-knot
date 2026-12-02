@@ -104,13 +104,14 @@ test('packing: every plugin’s files go in as they are, a plugin kept elsewhere
     // Whoever makes the release hears what that one entry does to Copilot CLI.
     assert.deepEqual(packed.notes.map(note => note.split('.')[0]), ['Copilot CLI refuses a marketplace with an npm plugin source (“packaged”)']);
     assert.deepEqual(await readRelease(join(base, 'out/release.json')), release);
-    assert.equal(releaseLabel(release), 'November 10, 2026 (Folder: source)');
-    assert.equal(releaseDate(release), 'November 10, 2026');
+    const expectedDate = new Date('2026-11-10T12:00:00Z').toLocaleString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+    assert.equal(releaseLabel(release), `${expectedDate} (Folder: source)`);
+    assert.equal(releaseDate(release), expectedDate);
     // What Settings says of the build: the date only, since where it was made from means nothing to whoever was handed the app.
     assert.deepEqual(aboutBuild({ id: 'acme-knot', name: 'Acme Knot', bundleId: 'x' }, '0.5.0', { name: 'Acme plugins', date: releaseDate(release) }), [
       'Acme Knot is a custom build of Central Knot 0.5.0, with its own settings.',
       'It doesn’t update itself: for a newer one, ask whoever gave you Acme Knot.',
-      'Its Acme plugins marketplace is as of November 10, 2026 and changes only with a new Acme Knot.']);
+      `Its Acme plugins marketplace is as of ${expectedDate} and changes only with a new Acme Knot.`]);
 
     // Opened as the app opens it: the folder the tools are given holds the marketplace, without the fetch's .git folders.
     const data = join(base, 'data');
