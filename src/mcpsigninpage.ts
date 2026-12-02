@@ -125,7 +125,8 @@ async function signIn(tool: HarnessId, row: SigninRow) {
  */
 function inPlace(rows: SigninRow[], checkable: readonly HarnessId[]): SigninRow[] {
   const pins = pinnedRows<number>('mcpsignin');
-  const now = grouped(rows, state.mcpSignin, checkable);
+  const shown = rowsShownNow();
+  const now = shown.reseedAlpha ? (shown.reseedAlpha = false, pins.rows.clear(), [...rows]) : grouped(rows, state.mcpSignin, checkable);
   // A pin's `group` holds the row's place here (this list has no headings): the next free one, so a row new since goes last.
   for (const row of now) pin(pins, row.id, pins.rows.size);
   return now.sort((first, second) => pins.rows.get(first.id)!.group - pins.rows.get(second.id)!.group);
@@ -137,9 +138,9 @@ function inPlace(rows: SigninRow[], checkable: readonly HarnessId[]): SigninRow[
  * holds (`kept`: each that had a sign-in in hand while it was on, so one stays once its sign-in is made, until he lets go), and
  * whether Local servers is open. Never stored.
  */
-let rowsShown = { of: undefined as SigninChecks | undefined, neededOnly: false, kept: new Set<string>(), localOpen: false };
-const rowsShownNow = () => (rowsShown.of === state.mcpSignin ? rowsShown : (rowsShown = { of: state.mcpSignin, neededOnly: false, kept: new Set(), localOpen: false }));
-/** Every row again (Show all, or the count pressed again). */
+let rowsShown = { of: undefined as SigninChecks | undefined, neededOnly: false, kept: new Set<string>(), localOpen: false, reseedAlpha: false };
+const rowsShownNow = () => (rowsShown.of === state.mcpSignin ? rowsShown : (rowsShown = { of: state.mcpSignin, neededOnly: false, kept: new Set(), localOpen: false, reseedAlpha: false }));
+/** Every row again (automatic fallback when held rows vanish). */
 const showAll = () => Object.assign(rowsShownNow(), { neededOnly: false, kept: new Set<string>() });
 
 /**
@@ -160,18 +161,20 @@ function rowGroups(rows: SigninRow[], checkable: readonly HarnessId[]): { main: 
   return local.length && local.length < rows.length ? { main: rows.filter(row => !local.includes(row)), local } : { main: rows };
 }
 
-/** "N sign-ins needed" pressed: only the rows with a sign-in in hand (rowGroups), or every row again. */
+/** Explicit exit from needed-only (Show all or toggling the count off): restore alphabetical order in pins on the next draw. */
+const exitNeededOnly = () => Object.assign(showAll(), { reseedAlpha: true });
+/** "N sign-ins needed" pressed: only the rows with a sign-in in hand (rowGroups), or every row again in alphabetical order. */
 function toggleNeeded() {
-  if (rowsShownNow().neededOnly) showAll();
+  if (rowsShownNow().neededOnly) exitNeededOnly();
   else rowsShownNow().neededOnly = true;
   rerender();
 }
 /**
- * Show all: every row again, the focus on the count where there is one, else on Check all while it can be pressed, else on
+ * Show all: every row again in alphabetical order, the focus on the count where there is one, else on Check all while it can be pressed, else on
  * Refresh, else on the page's own row in the sidebar: never left on the page's body.
  */
 function showAllRows() {
-  showAll();
+  exitNeededOnly();
   rerender();
   const enabled = (id: string) => { const control = document.getElementById(id); return control && !control.hasAttribute('disabled') ? control : null; };
   (enabled('signin-needed-filter') ?? enabled('signin-check-all') ?? enabled('header-refresh') ?? document.getElementById('nav-mcpsignin'))?.focus();
@@ -247,7 +250,7 @@ function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['a
 }
 
 /** A cell, its id and its buttons' by its row's id, so none follows a place in the list. */
-function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, checkable: boolean, summaryAt?: string) {
+function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, checkable: boolean, summaryAt?: string, onUnchecked?: () => void) {
   if (!cellTools(state.mcpSignin, row).includes(tool)) return h('td.signin-cell', {});
   const says = cellNow(state.mcpSignin, tool, row, offers, checkable, summaryAt);
   // Under the words, with the cell's whole width: an unread line, or the command to copy where no sign-in's button holds it.
@@ -258,19 +261,28 @@ function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, 
   // opens below the words (dom.ts infoMark data-info-block), a reason's below the whole cell, clear of its Try again. Signed in
   // has a check before its words, in the words themselves.
   const block = { 'data-info-block': '' }, signedIn = says.words === SAID['signed-in'];
+  const unchecked = says.words === 'Not checked' && !says.why && !says.act;
+  if (unchecked) onUnchecked?.();
   return h(`td.signin-cell${says.tone ? `.tone-${says.tone}` : ''}`, { id: `signin-cell-${id}`, title: says.title, ...(says.why ? block : {}) },
     h(`span.signin-words${signedIn ? '.signin-signed-in' : ''}`, says.why ? {} : block, signedIn ? icon('check', 12, 'tone-success') : null,
-      says.words === SAID.connected ? keep(says.words, mark('connected'))
-        : keep(says.words, says.why ? infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why) : null),
+      unchecked ? h('span.signin-unchecked', { role: 'img', 'aria-label': 'Not checked' }, '·')
+        : says.words === SAID.connected ? keep(says.words, mark('connected'))
+          : keep(says.words, says.why ? infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why) : null),
     says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
     says.act ? h('span.signin-acts', {}, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
     shown ? h('code.signin-command', {}, shown) : null);
 }
 
+/** Textless filter glyph: strips whitespace text nodes between <path> elements so button textContent stays exact. */
+function filterGlyph() {
+  const glyph = icon('sliders-horizontal', 12);
+  glyph.replaceChildren(...Array.from(glyph.children));
+  return glyph;
+}
 /** The count, a switch: pressed, only the rows with a sign-in in hand (toggleNeeded); its (?) beside it, never inside it. */
 const neededFilter = (needed: NonNullable<ReturnType<typeof signinsNeeded>>, pressed: boolean) => h('span.signin-need.tone-warning', { id: 'signin-needed' },
   h('button.signin-need-btn', { type: 'button', id: 'signin-needed-filter', 'aria-pressed': String(pressed), onclick: toggleNeeded,
-    title: pressed ? 'Show every server' : 'Show only the servers with a sign-in to make' }, needed.words),
+    title: pressed ? 'Show every server' : 'Show only the servers with a sign-in to make' }, filterGlyph(), needed.words),
   needed.stillToCheck ? infoMark('signin-needed-mark', 'the columns still to check', needed.stillToCheck) : null);
 
 /** Local servers' bar, a body of its own in the table: its fold (its rows drawn in the next body while open) and Local's card. */
@@ -305,13 +317,21 @@ export function mcpSigninPage() {
   const focused = document.activeElement?.id;
   focusShowAll = now.neededOnly && (focused === 'signin-needed-filter' ? !needed : focused === 'signin-needed-mark' && !needed?.stillToCheck);
   const offers = Object.fromEntries(tools.map(tool => [tool, offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform, { version: snapshotVersion(home, tool), checks: state.mcpSignin })]));
+  let hasUnchecked = false;
+  const noteUnchecked = () => { hasUnchecked = true; };
   const drawRows = (list: SigninRow[]) => list.flatMap(row => {
     const at = visible.indexOf(row), panel = file && file.mark === marks[at] ? file.panel : null;
     return [
-      h(`tr${panel ? '.file-anchored' : ''}`, { 'data-row': row.id }, nameCell(row, mark, marks[at]), ...tools.map(tool => cellView(tool, row, mark, offers[tool]!, checked.includes(tool), summary?.at))),
+      h(`tr${panel ? '.file-anchored' : ''}`, { 'data-row': row.id }, nameCell(row, mark, marks[at]), ...tools.map(tool => cellView(tool, row, mark, offers[tool]!, checked.includes(tool), summary?.at, noteUnchecked))),
       panel ? h('tr.signin-file', {}, h('td', { colspan: tools.length + 1 }, panel)) : null,
     ];
   });
+  const mainRows = drawRows(groups.main);
+  const localRows = groups.local && now.localOpen ? drawRows(groups.local) : null;
+  const anyChecked = !!summary || tools.some(tool => !!columnCheckedAt(state.mcpSignin, tool));
+  const uncheckedNote = hasUnchecked
+    ? h('span.signin-when', { id: 'signin-unchecked-note' }, ...(anyChecked ? [h('span.signin-unchecked', { 'aria-hidden': 'true' }, '·'), ' Not checked'] : ['Not checked yet']))
+    : null;
   return h('div.page', {}, pageBands, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
     // The count shows whenever a cell needs a sign-in, as the sidebar's does, though no column can be checked now (a sign-in under way in a column that just lost its Check).
     checked.length || now.neededOnly || needed ? h('div.signin-top', {},
@@ -319,12 +339,13 @@ export function mcpSigninPage() {
         button({ label: 'Check all', name: 'Check all: run each tool’s own command, one after another', id: 'signin-check-all', disabled: waitsFor(), onclick: () => void checkColumns(checked, true) }),
         line ? infoMark('signin-line-mark', 'what Check does', line) : null) : null,
       checkedLabel ? h('span.signin-when', { id: 'signin-checked' }, checkedLabel) : null,
+      uncheckedNote,
       // While only the needed rows show and none is left to make: the rows stay, said so, until Show all.
       needed ? neededFilter(needed, now.neededOnly) : now.neededOnly ? h('span.signin-need.tone-muted', { id: 'signin-needed-done' }, 'Showing needed · 0 left') : null,
       now.neededOnly ? button({ variant: 'link', size: 'micro', label: 'Show all', name: 'Show all servers', id: 'signin-show-all', onclick: showAllRows }) : null) : null,
     h('table.signin-table', {},
       h('thead', {}, h('tr', {}, h('th.signin-name', { scope: 'col' }, 'MCP server'), ...tools.map(tool => columnHead(tool, checked.includes(tool), runs.includes(tool) ? checkLine(rows, [tool], openCode) : undefined)))),
-      h('tbody', {}, ...drawRows(groups.main)),
+      h('tbody', {}, ...mainRows),
       groups.local ? localFold(groups.local.length, tools.length + 1, localCard) : null,
-      groups.local && now.localOpen ? h('tbody', { id: 'signin-local-rows' }, ...drawRows(groups.local)) : null)));
+      localRows ? h('tbody', { id: 'signin-local-rows' }, ...localRows) : null)));
 }

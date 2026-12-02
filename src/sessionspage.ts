@@ -282,6 +282,8 @@ function readingView(rows: DayRows | PeriodRows, home: HomeView) {
   const total = any && cost.dollars !== undefined
     ? headPart(h('strong.sessions-estimate', {}, `${estimate(cost)} at API prices`), 'sessions-total-info', 'API prices', totalAbout)
     : null;
+  const pricedTools = total ? rows.byTool.filter(tool => tool.cost.dollars !== undefined).length : 0;
+  const pricedNote = pricedTools ? h('span.sessions-priced-tools.tone-muted', {}, plural(pricedTools, 'priced tool')) : null;
   const unpricedAbout = cost.unpriced
     ? [...(cost.dollars === undefined ? [`${plural(rows.total.sessions, 'session')}.`, ...prices] : []), sentence(noPriceWords(cost.unpricedBy, true))].join(' ')
     : '';
@@ -289,7 +291,7 @@ function readingView(rows: DayRows | PeriodRows, home: HomeView) {
     ? headPart(h('span.sessions-unpriced', {}, `${plural(cost.unpriced, 'request')} unpriced`), 'sessions-unpriced-info', 'Unpriced requests', unpricedAbout)
     : null;
   return [
-    h('div.sessions-head.sessions-sep', {}, total, unpriced, h('h2.sessions-heading', { id: 'sessions-heading' }, heading)),
+    h('div.sessions-head.sessions-sep', {}, total, pricedNote, unpriced, h('h2.sessions-heading', { id: 'sessions-heading' }, heading)),
     toolsLine(rows, when, home.sync.present),
     ...unread.map(words => h('p.sessions-caption.sessions-unread', {}, words)),
     'days' in rows ? h('ul.sessions-days', { id: 'sessions-days' }, ...rows.days.map(day => dayFold(day, home.home)))
@@ -321,7 +323,7 @@ async function changeKeeping(on: boolean): Promise<void> {
 function keepControl(home: HomeView): HTMLElement {
   const costs = home.sessionCosts;
   if (costs?.collecting) return h('span.sessions-collecting', { id: 'sessions-collecting', role: 'status' }, 'Collecting…');
-  const on = !!costs?.on, label = on ? 'Stop keeping' : 'Keep costs for a 7-day view';
+  const on = !!costs?.on, label = on ? 'Stop keeping costs' : 'Keep costs for a 7-day view';
   return h('span.sessions-keep', { 'data-info-block': true },
     button({ variant: 'outline', label, id: on ? 'sessions-keep-stop' : 'sessions-keep-start', disabled: keepingBusy(), onclick: () => void changeKeeping(!on), attrs: { 'aria-describedby': infoCardId('sessions-keep-info') } }),
     infoMark('sessions-keep-info', label, `${on ? 'Keeps' : 'Adds a 7-day view here, keeping'} ${SESSION_COSTS_KEPT}`));
