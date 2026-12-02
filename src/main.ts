@@ -34,7 +34,7 @@ import { wantedIn } from './library.ts';
 import { checkFeed, type FeedCheck } from './bundlefeed.ts';
 import { mcpFile, readTool } from './mcp.ts';
 import { switchPath } from './skillswitch.ts';
-import { applyServers, restoreServer, serverEntry, serversView, serverVersion } from './servers.ts';
+import { applyServers, clearServerSwitch, restoreServer, serverEntry, serversView, serverVersion } from './servers.ts';
 import { storedEntry } from './serverstore.ts';
 import { agentToolFile, agentVersion, agentsView, applyAgents, restoreAgent } from './agents.ts';
 import { agentsFolder } from './agentfiles.ts';
@@ -1834,8 +1834,11 @@ app.whenReady().then(async () => {
       const whose = past && libraryEntry(past);
       if (!whose) return { stopped: 'That History entry has nothing Central Knot can undo. Nothing was changed.', results: [], harnessWrites: 0, reloads: [] };
       const version = typeof choice === 'string' ? choice : undefined;
-      // A tool's switch cleared, an agent's in Pi too, is undone by restoreSkill (skills.ts switchBack).
-      const restored = await (isClearedSwitch(past) && !past.undoneBy ? restoreSkill : { skills: restoreSkill, mcp: restoreServer, agents: restoreAgent }[whose.kind])(context(), await toolsNow(), eventId, version);
+      // A tool's switch cleared: skill and Pi-agent entries undo via restoreSkill; MCP entries route to restoreServer's rule-only branch.
+      const shared = context(), tools = await toolsNow();
+      const restored = await (isClearedSwitch(past) && !past.undoneBy && whose.kind !== 'mcp' ? restoreSkill
+        : whose.kind === 'mcp' ? (ctx: ShareContext, list: HarnessId[], id: string, ver?: string) => restoreServer(ctx, list, id, ver, () => readPluginItems(pluginItemsContext(ctx.overrides), ['copilot-cli']))
+        : { skills: restoreSkill, agents: restoreAgent }[whose.kind])(shared, tools, eventId, version);
       return { stopped: restored.stopped, results: restored.results, harnessWrites: restored.writes, made: restored.made, reloads: restored.reloads };
     })()
     : { stopped: elsewhere, results: [], harnessWrites: 0, reloads: [] } satisfies ApplyResult));
@@ -1959,9 +1962,14 @@ app.whenReady().then(async () => {
   handle('skills:apply', async (list, resume, home) => (home === current?.home
     ? applySkills(context(), await toolsNow(), changes(list), { resume: resume === true, ...(syncOn ? {} : { only: new Set(changes(list).map(change => change.key)) }) })
     : { stopped: elsewhere, results: [], writes: 0, reloads: [] }));
-  // A skill's two actions a Change can't carry: a tool's own switch cleared, and a copy outside Central Knot's taken over.
-  handle('skills:clear-switch', async (key, tool, resume, home, of) => (home === current?.home && typeof key === 'string' && isTool(tool)
-    ? clearSwitch(context(), await toolsNow(), key, tool, resume === true, of === 'agent' ? 'agent' : 'skill') : { stopped: elsewhere, results: [], writes: 0, reloads: [] }));
+  // A skill's, Pi agent's or Copilot CLI MCP server's switch cleared, and a copy outside Central Knot's taken over.
+  handle('skills:clear-switch', async (key, tool, resume, home, of) => {
+    if (home !== current?.home || typeof key !== 'string' || !isTool(tool)) return { stopped: elsewhere, results: [], writes: 0, reloads: [] };
+    if (of === undefined || of === 'skill' || of === 'agent') return clearSwitch(context(), await toolsNow(), key, tool, resume === true, of === 'agent' ? 'agent' : 'skill');
+    const mcp = record(of), shared = context();
+    if (mcp?.kind !== 'mcp' || tool !== 'copilot-cli' || (mcp.expectedName !== undefined && typeof mcp.expectedName !== 'string')) return { stopped: 'That switch cannot be cleared here. Nothing was changed.', results: [], writes: 0, reloads: [] };
+    return clearServerSwitch(shared, await toolsNow(), key, tool, resume === true, mcp.expectedName, () => readPluginItems(pluginItemsContext(shared.overrides), ['copilot-cli']));
+  });
   handle('skills:take-over', async (key, tool, resume, home) => (home === current?.home && typeof key === 'string' && isTool(tool)
     ? takeOver(context(), await toolsNow(), key, tool, resume === true) : { stopped: elsewhere, results: [], writes: 0, reloads: [] }));
   handleNow('skills:version', async (key, hash) => (current && typeof key === 'string' && typeof hash === 'string' ? (await skillVersion(context(), key, hash)) ?? null : null));

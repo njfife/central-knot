@@ -3,10 +3,10 @@
 // click each action runs: tests/agents.test.ts and tests/agentswalk.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canUndoBatch, choiceUndoWords, doneWords, entryKind, everythingAction, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
+import { canUndoBatch, choiceUndoWords, doneWords, entriesNow, entryKind, everythingAction, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
 import { libraryWords } from '../src/libraryrow.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
-import type { HarnessId, HistoryEvent } from '../src/types.ts';
+import type { HarnessId, HistoryEvent, HomeView, LibraryFacts } from '../src/types.ts';
 
 const tools = ['claude-cli', 'copilot-cli', 'codex-cli'];
 const at = '2026-11-08T09:20:00.000Z';
@@ -443,4 +443,63 @@ test('An Off row turned on in one tool records wasExcept and nowExcept: exact Un
   // An older entry without wasExcept/nowExcept still offers plain Turn it off, leaving current keep-outs as they are.
   const older = entry({ kind: 'on', cause: 'switch', losers: [{ tool: 'claude-cli', hash: '' }] });
   assert.deepEqual(offered(older, item({ except: onlyClaude })), ['Turn it off', { key: 'reviewer', on: false, except: onlyClaude }]);
+});
+
+test('Copilot CLI MCP cleared-switch History action works on Found and Library rows only when managed, exact copy, and verified cleared-rule state hold', () => {
+  const cleared = entry({
+    key: 'mcp:docs-api', of: 'mcp', item: 'Docs-API', kind: 'switched', only: 'copilot-cli',
+    switched: [{ tool: 'copilot-cli', disabled: false, serverName: 'Docs-API' }],
+  });
+  const reversed = entry({
+    key: 'mcp:docs-api', of: 'mcp', item: 'Docs-API', kind: 'switched', cause: 'switch', only: 'copilot-cli',
+    switched: [{ tool: 'copilot-cli', disabled: true, serverName: 'Docs-API' }],
+  });
+  assert.equal(librarySentence(cleared, libraryWords.mcp, tools)?.text, 'Copilot CLI’s own switch for it was cleared: Copilot CLI loads it again.');
+  assert.equal(librarySentence(cleared, libraryWords.mcp, ['claude-cli'])?.text, 'Copilot CLI’s own switch for it was cleared: Copilot CLI loads it again. Copilot CLI isn’t managed now.');
+  assert.equal(librarySentence(reversed, libraryWords.mcp, tools)?.text, 'Undone: Copilot CLI’s own switch has it off again.');
+  assert.equal(librarySentence(reversed, libraryWords.mcp, ['claude-cli'])?.text, 'Undone: Copilot CLI’s own switch has it off again. Copilot CLI isn’t managed now.');
+
+  const makeHome = (row: Partial<LibraryFacts> | undefined, managed: HarnessId[] = tools as HarnessId[], lib?: LibraryItem): Pick<HomeView, 'skills' | 'mcp' | 'agents' | 'sync'> => ({
+    sync: { managed, present: managed, writes: {}, access: { allowed: true, reason: '' }, gate: { state: 'ready' }, caughtUp: [], arrived: [] },
+    skills: { tools: managed, items: [], library: {}, access: { allowed: true, reason: '' }, gate: { state: 'ready' }, problems: [], unread: [], notices: [] },
+    agents: { tools: managed, items: [], library: {}, access: { allowed: true, reason: '' }, gate: { state: 'ready' }, problems: [], unread: [], notices: [] },
+    mcp: {
+      tools: managed,
+      items: row ? [{ key: 'docs-api', name: 'Docs-API', description: '', copies: {}, on: !!lib?.on, except: [], cannot: {}, edited: [], ...row }] : [],
+      library: lib ? { 'docs-api': lib } : {},
+      access: { allowed: true, reason: '' }, gate: { state: 'ready' }, problems: [], unread: [], notices: [],
+    },
+  });
+  const copilotCopy = (folder: string) => ({ 'copilot-cli': { hash: 'h1', directory: '/h/.copilot/mcp-config.json', rootLabel: 'Copilot CLI', lines: 0, modified: '', summary: 'Command · npx', writable: true, folder } });
+  const actionOn = (home: Pick<HomeView, 'skills' | 'mcp' | 'agents' | 'sync'>, ev: HistoryEvent = cleared) => {
+    const { item: libItem, now } = entriesNow(home)(ev);
+    return libraryAction(ev, libItem, now);
+  };
+
+  // Found row (no library item) with exact copy and verified cleared state offers Undo with a UI-only no-op Change.
+  const foundHome = makeHome({ copies: copilotCopy('Docs-API'), copilotCleared: 'Docs-API' });
+  assert.deepEqual(actionOn(foundHome), {
+    label: 'Undo',
+    help: 'Turn Docs-API off again in Copilot CLI’s own settings',
+    change: { key: 'docs-api', on: false, except: [] },
+  });
+
+  // In-library row preserves item shape in UI-only no-op Change.
+  const libItem = { ...newItem('docs-api', 'Docs-API'), on: true, except: ['codex-cli'] as HarnessId[] };
+  assert.deepEqual(actionOn(makeHome({ copies: copilotCopy('Docs-API'), copilotCleared: 'Docs-API' }, tools as HarnessId[], libItem)), {
+    label: 'Undo',
+    help: 'Turn Docs-API off again in Copilot CLI’s own settings',
+    change: { key: 'docs-api', on: true, except: ['codex-cli'] },
+  });
+
+  // Absent switchedOff alone is NOT sufficient (missing/blank/wrong-shaped settings.json leaves copilotCleared undefined).
+  assert.equal(actionOn(makeHome({ copies: copilotCopy('Docs-API') })), undefined);
+  assert.equal(actionOn(makeHome({ copies: copilotCopy('Docs-API') }, tools as HarnessId[], libItem)), undefined, 'in-library row never falls through to skill switch branch');
+  // Renamed / case-mismatched standalone copy, unmanaged Copilot CLI, already undone, or legacy entry without serverName: no Undo.
+  assert.equal(actionOn(makeHome({ copies: copilotCopy('docs-api'), copilotCleared: 'docs-api' })), undefined);
+  assert.equal(actionOn(makeHome({ copies: copilotCopy('docs-api'), copilotCleared: 'Docs-API' })), undefined);
+  assert.equal(actionOn(makeHome({ copies: copilotCopy('Docs-API'), copilotCleared: 'Docs-API' }, ['claude-cli', 'codex-cli'])), undefined);
+  assert.equal(actionOn(foundHome, { ...cleared, undoneBy: 'rev-1' }), undefined);
+  assert.equal(actionOn(foundHome, { ...cleared, switched: [{ tool: 'copilot-cli', disabled: false }] }), undefined);
+  assert.equal(actionOn(foundHome, reversed), undefined);
 });

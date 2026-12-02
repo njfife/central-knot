@@ -121,8 +121,8 @@ export interface DesktopApi {
   /** The home looked at again with no pass run (main.ts syncAndView): what a click reads before it acts, so a refused one changes nothing. */
   look(): Promise<HomeView | null>;
   applySkills(changes: Change[], resume: boolean, home: string): Promise<PassResult>;
-  /** Clears a tool's own switch that turns a skill off there (skills.ts clearSwitch). `resume`: as a click's (app.ts clickResumes). */
-  clearSkillSwitch(key: string, tool: HarnessId, resume: boolean, home: string, of?: 'skill' | 'agent'): Promise<PassResult>;
+  /** Clears a tool's own switch that turns a skill, Pi agent, or Copilot CLI MCP server off there (skills.ts clearSwitch, servers.ts clearServerSwitch). `resume`: as a click's (app.ts clickResumes). */
+  clearSkillSwitch(key: string, tool: HarnessId, resume: boolean, home: string, of?: 'skill' | 'agent' | { kind: 'mcp'; expectedName?: string }): Promise<PassResult>;
   /** Makes a copy outside Central Knot's own (a link, a copy in ~/.agents/skills) Central Knot's (skills.ts takeOver). `resume`: as a click's. */
   takeOverSkill(key: string, tool: HarnessId, resume: boolean, home: string): Promise<PassResult>;
   /** One version of a skill: its SKILL.md and the names of its other files (skills.ts skillVersion). */
@@ -447,7 +447,7 @@ export interface SwitchTarget { folder: string; name: string; /** Absolute path 
  * One switch a 'switched' History event changed: which way, and for a skill the entry it named and a Claude Code override it
  * replaced ("name-only"). An MCP server's switch goes by the server's name (the event's item), so it has no `target`.
  */
-export interface SwitchRecord { tool: HarnessId; disabled: boolean; target?: SwitchTarget; before?: string; /** Pi and Antigravity: what this Enable changed in its list (skillswitch.ts ListEdit: Pi's exact `-` taken out, a `+` added; Antigravity's entries taken out), which its Undo takes back exactly. */ listEdit?: { added: string[]; removed: string[] } }
+export interface SwitchRecord { tool: HarnessId; disabled: boolean; target?: SwitchTarget; before?: string; /** Pi and Antigravity: what this Enable changed in its list (skillswitch.ts ListEdit: Pi's exact `-` taken out, a `+` added; Antigravity's entries taken out), which its Undo takes back exactly. */ listEdit?: { added: string[]; removed: string[] }; /** MCP servers: the exact Copilot CLI server name in `disabledMcpServers`, for exact rule-only Undo. */ serverName?: string }
 
 /**
  * What is true of the open home as a whole, which every page reads: the tools Central Knot manages, where each keeps its
@@ -1281,6 +1281,8 @@ export interface LibraryFacts {
   copilotName?: string;
   /** MCP servers: the server's exact Copilot CLI name while `disabledMcpServers` in Copilot CLI's settings.json holds it off (managed and not kept out). */
   copilotOff?: string;
+  /** MCP servers: exact standalone Copilot CLI copy name when Copilot CLI's settings.json is present, valid and does not disable it (historyactions.ts). */
+  copilotCleared?: string;
   /** MCP servers: the tools whose settings name it in an entry never taken in, so no copy (servers.ts readDisk notTaken): the file panel reads it. */
   namedIn?: HarnessId[];
   /** Skills, found: each read copy's folder content hash by its real directory (own and outside copies), for deduplication and reload detection. */
