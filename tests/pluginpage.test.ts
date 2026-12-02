@@ -483,7 +483,7 @@ test('Instructions-only plugin hides live checkboxes when uninstalled, keeps off
   const base1 = baseView(tools, uninstalledEntry);
   const sw1 = withSwitches(base1, uninstalledEntry);
   const page1 = renderPage({ ...base1, marketplaces: [sw1] }, sw1);
-  assert.equal(textOf(findById(page1, 'plugin-only-instructions')), 'No tool reads these files by itself: copy the text into your own instructions.');
+  assert.equal(textOf(findById(page1, 'plugin-only-instructions')), 'No tool reads these files by itself.');
   assert.equal(findById(page1, 'pswitch-page-0-only-notes'), undefined, 'master switch omitted when uninstalled');
   assert.equal(findNode(page1, el => el.className.split(/\s+/).includes('plugin-tool-rows')), undefined, '.plugin-tool-rows omitted when uninstalled');
 
@@ -2078,9 +2078,9 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   const shortMedia = cssW14.slice(cssW14.indexOf('@media (max-height: 600px)'));
   assert.doesNotMatch(shortMedia.slice(0, 600), /\.plugin-file-sticky/, 'sticky preview title is no longer restricted to max-height: 600px');
 
-  // 5. Singular 1-of-1 count ("Its item is on.") while keeping 1-of-2 and tooltip location suffix + keep-out wording.
+  // 5. Singular 1-of-1 count ("Its item is on", no trailing period) while keeping 1-of-2 and tooltip location suffix + keep-out wording.
   const piToolRow = findNode(page, n => n.attrs['data-tool'] === 'pi-cli')!;
-  assert.match(textOf(piToolRow), /Its item is on\./);
+  assert.match(textOf(piToolRow), /Its item is on$/);
   assert.doesNotMatch(textOf(piToolRow), /1 of its 1 items/);
   assert.equal(itemsOnWords(switched, 'audit-kit', 'pi-cli', ' there'), 'Its item is on there');
   const twoItemsEntry: MarketplaceView = { ...switched, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } } };
@@ -2331,5 +2331,233 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
     }
   } finally {
     setRenderer(() => {});
+  }
+});
+
+test('Plugin page: Whole plugin card anchors to panel head, clash button uses "Use the plugin’s copy", Marketplace version shows on off/held boxes, and instruction/all-in words are shortened', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+  setup(tools);
+  const comp = { skills: 2, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'rel', version: '0.5.0', description: 'Release.', folder: 'plugins/rel', components: comp },
+      { name: 'notes-only', version: '1.0.0', description: 'Notes.', folder: 'plugins/notes-only', onlyInstructions: true, components: { ...comp, skills: 0 } },
+    ],
+    states: {
+      rel: {
+        'claude-cli': { state: 'installed', version: '0.4.1', off: true, path: '/tmp/c' },
+        'copilot-cli': { state: 'installed', version: '0.4.1', path: '/tmp/cp' },
+        'codex-cli': { state: 'installed', version: '0.4.1', path: '/tmp/cx' },
+      },
+      'notes-only': {},
+    },
+    items: {
+      rel: {
+        on: { 'pi-cli': 2, 'opencode-cli': 1 },
+        of: { 'pi-cli': 2, 'opencode-cli': 2 },
+        clashes: [{ tool: 'opencode-cli', kind: 'skill', key: 'alpha', name: 'alpha', clash: 'own' }],
+        lines: [
+          { kind: 'skill', key: 'alpha', name: 'alpha', state: 'linked', except: ['opencode-cli'] },
+          { kind: 'skill', key: 'beta', name: 'beta', state: 'linked', except: [] },
+        ],
+      },
+    },
+  };
+  const v0 = baseView(tools, entry);
+  const sw = withSwitches(v0, entry, { on: true, except: ['claude-cli', 'copilot-cli'] });
+  // Give codex-cli an explicit box.line override by making it desktopOnly without CLI while installed (still installed, with box.line).
+  const v = { ...v0, desktopOnly: { 'codex-cli': 'Codex desktop' }, clis: { ...v0.clis, 'codex-cli': false }, marketplaces: [sw] } as PluginsView;
+  // Seed home library so linkedOn() resolves for alpha clash in OpenCode.
+  state.home = {
+    ...baseHome(tools),
+    skills: {
+      tools,
+      items: [{ key: 'alpha', name: 'alpha', copies: { 'opencode-cli': { hash: 'h-own', at: 1 } }, paths: {}, cannot: {}, fromSource: { link: 'plugin:rel@team', label: 'rel' }, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['opencode-cli'], current: [] } }],
+      notices: [],
+      library: { alpha: { key: 'alpha', name: 'alpha', hash: 'h-plugin', on: true, except: ['opencode-cli'], applied: {}, source: 'plugin-rel', versions: [{ hash: 'h-plugin', at: '2026-01-01T00:00:00Z' }] } },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+  const detail: PluginDetail = {
+    skills: [{ name: 'alpha', description: 'A.', text: '# A', path: 'skills/alpha' }, { name: 'beta', description: 'B.', text: '# B', path: 'skills/beta' }],
+    commands: [], agents: [],
+    instructions: [{ name: 'GUIDE.md', description: 'Guide.', text: '# Guide', path: 'GUIDE.md' }],
+    onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '0.5.0', offered: true,
+  };
+  market.details.set('/markets/team\u0000rel', { reading: false, value: detail });
+  market.details.set('/markets/team\u0000notes-only', { reading: false, value: { ...detail, skills: [], onlyInstructions: true } });
+
+  const page = renderPage(v, sw, 0);
+
+  // Whole plugin card anchor sits on .plugin-panel-head, NOT on section.plugin-panel.
+  const panel = findNode(page, el => el.className.split(/\s+/).includes('plugin-panel'))!;
+  const panelHead = findNode(panel, el => el.className.split(/\s+/).includes('plugin-panel-head'))!;
+  assert.equal(panel.attrs['data-info-block'], undefined, 'section.plugin-panel does not hold data-info-block');
+  assert.notEqual(panelHead.attrs['data-info-block'], undefined, 'div.plugin-panel-head holds data-info-block');
+
+  // Marketplace has 0.5.0 appears on kept-off (Claude), stays (Copilot), AND box.line override (Codex), each once.
+  const boxText = (tool: HarnessId) => textOf(findNode(panel, el => el.attrs['data-tool'] === tool));
+  for (const tool of ['claude-cli', 'copilot-cli', 'codex-cli'] as HarnessId[]) {
+    const t = boxText(tool);
+    assert.match(t, /Marketplace has 0\.5\.0/, `${tool} box shows Marketplace has 0.5.0`);
+    assert.equal(t.match(/Marketplace has 0\.5\.0/g)?.length, 1, `${tool} box does not duplicate Marketplace has 0.5.0`);
+  }
+
+  // Own-copy clash button reads "Use the plugin’s copy" with replacement/version/Undo hover and descriptive aria-label.
+  const clashBtn = findById(page, 'pclash-0-rel-opencode-cli-skill-alpha')!;
+  assert.equal(textOf(clashBtn), 'Use the plugin’s copy');
+  assert.equal(clashBtn.attrs.title, 'Replaces OpenCode’s alpha; OpenCode’s copy is kept as a version, and Undo puts it back.');
+  assert.equal(clashBtn.attrs['aria-label'], 'Use the plugin’s copy of alpha in OpenCode');
+
+  // Instruction files heading reads ", not read by themselves".
+  assert.match(textOf(page), /Instruction files \(1\), not read by themselves/);
+  assert.doesNotMatch(textOf(page), /read by no tool/);
+
+  // All items on omits trailing period; partial keeps period before Untick sentence.
+  assert.equal(boxText('pi-cli').includes('2 of its 2 items are on.'), false, 'all-on item box omits trailing period');
+  assert.match(boxText('pi-cli'), /2 of its 2 items are on/);
+  assert.match(boxText('opencode-cli'), /1 of its 2 items is on\. Untick to turn its items off here\./);
+
+  // Instructions-only panel hint shortened to "No tool reads these files by itself.".
+  const notesPage = renderPage(v, sw, 1);
+  assert.match(textOf(notesPage), /No tool reads these files by itself\./);
+  assert.doesNotMatch(textOf(notesPage), /copy the text into your own instructions/);
+});
+
+test('Plugin page file rows: differing-copy warning sits outside file toggle beside Update naming all update tools, hides when non-updatable/instructions/read-only, and never duplicates row Update', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli'];
+  setup(tools);
+  const comp = { skills: 2, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'tracker', version: '2.1.0', description: 'Tracker.', folder: 'plugins/tracker', components: comp }],
+    states: {
+      tracker: {
+        'claude-cli': { state: 'installed', version: '2.0.0', path: '/tmp/c' },
+        'copilot-cli': { state: 'installed', version: '2.0.0', path: '/tmp/cp' },
+      },
+    },
+    items: {
+      tracker: {
+        on: { 'pi-cli': 1 },
+        of: { 'pi-cli': 2 },
+        ready: true,
+        lines: [
+          { kind: 'skill', key: 'triage', name: 'triage', state: 'linked', except: [] },
+          { kind: 'skill', key: 'waiting', name: 'waiting', state: 'update', except: [] },
+        ],
+      },
+    },
+  };
+  const v0 = baseView(tools, entry);
+  const sw = withSwitches(v0, entry, { on: true, except: [] });
+  const detail: PluginDetail = {
+    skills: [
+      { name: 'triage', description: 'Triage issues.', text: '# Mkt', path: 'skills/triage' },
+      { name: 'waiting', description: 'Waiting item.', text: '# Mkt W', path: 'skills/waiting' },
+    ],
+    commands: [], agents: [],
+    instructions: [{ name: 'README.md', description: 'Guide.', text: '# Mkt Guide', path: 'README.md' }],
+    installed: {
+      'copilot-cli': {
+        version: '2.0.0',
+        skills: [
+          { name: 'triage', description: 'Triage issues.', text: '# Old Copilot', path: 'skills/triage' },
+          { name: 'waiting', description: 'Waiting item.', text: '# Old W', path: 'skills/waiting' },
+        ],
+        commands: [], agents: [],
+        instructions: [{ name: 'README.md', description: 'Guide.', text: '# Old Guide', path: 'README.md' }],
+      },
+    },
+    onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '2.1.0', offered: true,
+  };
+  market.details.set('/markets/team\u0000tracker', { reading: false, value: detail });
+
+  // 1. Writable multi-tool update (Claude Code + Copilot CLI + Pi items): differs warning is OUTSIDE toggle, Update names all 3 tools and carries irreversible notice.
+  const page = renderPage({ ...v0, marketplaces: [sw] }, sw, 0);
+  const triageToggle = findById(page, 'pfile-0-skills-triage')!;
+  assert.doesNotMatch(textOf(triageToggle), /differs from the marketplace’s copy/, 'differs warning moved out of file toggle button');
+  const triageLi = findNode(page, el => el.tag === 'li' && !!findById(el, 'pfile-0-skills-triage'))!;
+  const differsWrap = findNode(triageLi, el => el.className.split(/\s+/).includes('plugin-part-differs'))!;
+  assert.ok(differsWrap, 'sibling .plugin-part-differs exists on row');
+  assert.match(textOf(differsWrap), /Copilot CLI \(2\.0\.0\) differs from the marketplace’s copy/);
+  const differsUpdate = findById(differsWrap, 'pfile-0-skills-triage-update')!;
+  assert.equal(textOf(differsUpdate), 'Update in 3 tools', 'reuses full ctx.updates label naming all affected tools');
+  assert.match(differsUpdate.attrs.title ?? '', /An update can’t be undone\./);
+
+  // 2. Row with both differs AND line.state === 'update' (UPDATE_DOES): no duplicate Update button in .plugin-part-actions!
+  const waitingLi = findNode(page, el => el.tag === 'li' && !!findById(el, 'pfile-0-skills-waiting'))!;
+  assert.ok(findById(waitingLi, 'pfile-0-skills-waiting-update'), 'waiting row keeps differs Update button');
+  assert.equal(findById(waitingLi, 'pupdate-item-0-tracker-skill-waiting'), undefined, 'no duplicate row Update button in .plugin-part-actions');
+
+  // 3. Instructions row with differs gets NO Update button (only the warning).
+  const instrLi = findNode(page, el => el.tag === 'li' && !!findById(el, 'pfile-0-README-md'))!;
+  const instrDiffers = findNode(instrLi, el => el.className.split(/\s+/).includes('plugin-part-differs'))!;
+  assert.ok(instrDiffers, 'instructions row still renders differs warning in .plugin-part-differs');
+  assert.equal(findNode(instrDiffers, el => el.tag === 'button'), undefined, 'instructions row does not offer Update');
+
+  // 4. Read-only view (canWrite: false) renders differs warning without Update button.
+  const roPage = renderPage({ ...v0, canWrite: false, marketplaces: [sw] }, sw, 0);
+  const roLi = findNode(roPage, el => el.tag === 'li' && !!findById(el, 'pfile-0-skills-triage'))!;
+  const roDiffers = findNode(roLi, el => el.className.split(/\s+/).includes('plugin-part-differs'))!;
+  assert.equal(findNode(roDiffers, el => el.tag === 'button'), undefined, 'read-only view omits Update button');
+});
+
+test('Plugin page item switch: toggling a linked item uses "<item>: taken out of / put in <Tool>."', async () => {
+  const tools: HarnessId[] = ['pi-cli'];
+  setup(tools);
+  const comp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'kit', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit', components: comp }],
+    states: { kit: {} },
+    items: {
+      kit: {
+        on: { 'pi-cli': 1 },
+        of: { 'pi-cli': 1 },
+        lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'linked', except: [] }],
+      },
+    },
+  };
+  const v0 = baseView(tools, entry);
+  const sw = withSwitches(v0, entry, { on: true, except: [] });
+  state.home = {
+    ...baseHome(tools),
+    readId: 1,
+    skills: {
+      tools,
+      items: [{ key: 'draft', name: 'draft', copies: { 'pi-cli': { hash: 'h1', at: 1 } }, paths: { 'pi-cli': '/tmp/h/.pi/agent/skills/draft' }, cannot: {}, fromSource: { link: 'plugin:kit@team', label: 'kit' }, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli'] } }],
+      notices: [],
+      library: { draft: { key: 'draft', name: 'draft', hash: 'h1', on: true, except: [], applied: { 'pi-cli': 'h1' }, source: 'plugin-kit', versions: [{ hash: 'h1', at: '2026-01-01T00:00:00Z' }] } },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+  const detail: PluginDetail = {
+    skills: [{ name: 'draft', description: 'Draft.', text: '# Draft', path: 'skills/draft' }],
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+  };
+  market.details.set('/markets/team\u0000kit', { reading: false, value: detail });
+  const v = { ...v0, marketplaces: [sw] };
+  state.page = 'plugins';
+  state.outcome = undefined;
+  api.look = async () => state.home;
+  api.plugins = async () => v;
+  api.applySkills = async () => ({
+    results: [{ item: 'draft', harness: 'pi-cli', outcome: 'removed', message: 'Removed.' }],
+    writes: 1,
+    reloads: [],
+    recorded: [{ id: 'ev1', at: '2026-01-01T00:00:00Z', of: 'skills', key: 'draft', name: 'draft', kind: 'on', tool: 'pi-cli', before: { on: true, except: [] }, after: { on: true, except: ['pi-cli'] } }],
+  });
+  api.refresh = async () => state.home;
+  const readOutcome = () => state.outcome;
+  try {
+    const page = renderPage(v, sw, 0);
+    const swBtn = findById(page, 'pitem-0-kit-pi-cli-skill-draft')!;
+    swBtn.click();
+    for (let i = 0; i < 40 && !readOutcome(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(readOutcome()?.text, 'draft: taken out of Pi.');
+  } finally {
+    delete api.look; delete api.plugins; delete api.applySkills; delete api.refresh;
   }
 });

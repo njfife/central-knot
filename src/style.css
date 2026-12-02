@@ -1814,7 +1814,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-table .plugin-head-group-spacer { grid-column: 1 / 3; }
 .plugin-table .plugin-head-group { display: flex; align-items: center; justify-content: center; padding: 3px 2px 1px; font-size: 10px; font-weight: 600; line-height: 12px; color: var(--ink-soft); text-align: center; }
 .plugin-table .ov-head .ov-name { padding: 6px 0; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
-.plugin-table .ov-head .plugin-head-every { grid-column: 1 / 3; padding-left: 8px; }
 .plugin-table .ov-tool-head { align-self: stretch; flex-direction: column; gap: 3px; padding: 6px 0; color: var(--ink); }
 .plugin-table .plugin-col-items-start { position: relative; align-self: stretch; }
 .plugin-table .plugin-col-items-start::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--control-line); pointer-events: none; }
@@ -1890,6 +1889,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .cannot-dash { font-weight: 700; line-height: 1; color: var(--ink-soft); }
 .plugin-add { border-color: color-mix(in oklab, var(--ink) 42%, transparent); color: var(--ink); }
 .plugin-legend { padding: 10px 16px 0; }
+.plugin-legend-switch { position: relative; display: inline-block; flex: none; width: 28px; height: 16px; border-radius: 999px; background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, color-mix(in oklab, var(--switch-on) 52%, var(--switch-off)) 4px 7px); }
+.plugin-legend-switch::after { content: ""; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 30%); }
+@media (prefers-color-scheme: dark) { .plugin-legend-switch { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, #064e3b 4px 7px); } }
 /* The description repeated under About is for narrow content only, where the Plugins tab leaves it out. */
 .about-only-narrow { display: none; margin: 0 0 10px; }
 /* The key draws each mark as the list does: plain, with no box. */
@@ -1990,6 +1992,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-skills .plugin-parts li.with-end:hover { background: var(--hover); }
 .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle { padding: 2px 0; }
 .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: 240px; }
+.plugin-parts li > .plugin-part-differs { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 2px; min-width: 0; }
+.plugin-parts li > .plugin-part-differs > .btn { padding-inline: 0; white-space: nowrap; }
 .plugin-parts li > .plugin-part-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 1px 0 0 17px; min-width: 0; line-height: 1.3; }
 .plugin-part-sep { font-size: 11.5px; color: var(--ink-faint); }
 .plugin-part-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
@@ -2001,6 +2005,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts li > .plugin-item-file { grid-column: 1 / -1; margin-top: 6px; padding: 4px 8px 8px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); min-width: 0; }
 .plugin-part-note code { white-space: nowrap; }
 .plugin-parts li.with-end { grid-template-columns: minmax(100px, max-content) minmax(0, 1fr) auto; min-height: 28px; align-items: start; }
+.plugin-parts li.with-end > .skill-switches { grid-column: 3; grid-row: 1; }
 .skill-switches { display: inline-flex; align-self: start; }
 /* Its items with switches: each line's places at its end, under the marks above the list (its border and padding: 13px); a long
    name shrinks, cut by .plugin-name's ellipsis (its button's title has it whole), before it pushes a switch out. */
@@ -2053,13 +2058,16 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: none; }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 0; }
+  .plugin-skills .plugin-parts li.with-end > .plugin-part-differs { grid-column: 1 / 2; margin-left: 17px; }
+  .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-part-differs { margin-left: 0; }
+  .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 2; }
   .plugin-skills .item-cell-why { box-sizing: border-box; padding-inline: 2px; font-size: 10.5px; }
 }
 @container style(--stack: 1) {
   .plugin-skills > .skill-switch-cols { display: none; }
   .plugin-skills .plugin-parts li.with-end { grid-template-columns: minmax(0, 1fr); }
-  .plugin-skills .plugin-parts li.with-end > :is(.plugin-file-toggle, .plugin-part-meta) { grid-column: 1 / -1; }
-  .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 4px 0 2px 17px; }
+  .plugin-skills .plugin-parts li.with-end > :is(.plugin-file-toggle, .plugin-part-differs, .plugin-part-meta) { grid-column: 1 / -1; }
+  .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 1 / -1; grid-row: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 4px 0 2px 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .skill-switches { padding-left: 0; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches > .skill-switch { width: auto; min-height: 24px; justify-content: flex-start; gap: 6px; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches > .skill-switch::before { content: attr(data-tool-label); font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }

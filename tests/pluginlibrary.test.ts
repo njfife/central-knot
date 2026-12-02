@@ -570,7 +570,7 @@ test('A tool’s box ticked makes the plugin’s items, and its Undo leaves no c
     const undone = await box.markets.undoTurn(box.root, 'kit', click.before!, click.back!, box.home);
     assert.deepEqual([await exists(box.pi('skills/notes')), await profilesInUse(box)], [false, { names: ['Everyday'], notesIn: [] }], 'as before the click');
     assert.deepEqual(undone.done.map(step => step.tool), ['pi-cli'], 'only the tool the click put them in');
-    assert.deepEqual(resultParts(resultLines(undone.done, true), true), ['Undone: ', { plugin: 'kit', source: box.root }, ': its items as they were, out of Pi', '.']);
+    assert.deepEqual(resultParts(resultLines(undone.done, true), true), ['Undone: ', { plugin: 'kit', source: box.root }, '’s items are out of Pi again', '.']);
   } finally { await box.cleanup(); }
 });
 
@@ -852,9 +852,7 @@ async function notesOnly() {
   };
   return { ...box, piSays };
 }
-/** The run's report leads with this; the page says the reasons alone, under Pi's box. */
-const LEAD = 'Nothing of kit is on in Pi.';
-const OWN = 'notes: Pi has a skill of its own by that name, never written over; turning the plugin’s on there keeps Pi’s as a version.';
+const OWN = 'Pi has its own notes.';
 const KEPT = 'notes is kept out of Pi: tick to let it in, unless Pi has its own by that name.';
 /** His own notes in the Library, the plugin's of other content: kept, said as a state (pluginstatus.ts notInWhy `yours`, yourSaid). */
 const KEEPS_NOTES = 'notes: you keep your own skill by that name, not the plugin’s.';
@@ -863,7 +861,7 @@ test('Pi has a skill of its own named as the plugin’s: never written over; the
   const box = await notesOnly();
   try {
     await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'mine'));
-    assert.deepEqual(await box.piSays(await box.turn('on')), { report: [`held: ${LEAD} ${OWN}`], box: `off: ${OWN}` });
+    assert.deepEqual(await box.piSays(await box.turn('on')), { report: [`held: ${OWN}`], box: `off: ${OWN}` });
     assert.equal(await readFile(box.pi('skills/notes/SKILL.md'), 'utf8'), skill('notes', 'mine'));
   } finally { await box.cleanup(); }
 });
@@ -875,7 +873,7 @@ test('Pi’s own copy gone since, the plugin Off and On again: kept out of Pi, s
     await box.turn('on');
     await rm(box.pi('skills/notes'), { recursive: true });
     await box.turn('off');
-    assert.deepEqual(await box.piSays(await box.turn('on')), { report: [`held: ${LEAD} ${KEPT}`], box: 'empty, a tick acts' });
+    assert.deepEqual(await box.piSays(await box.turn('on')), { report: [`held: ${KEPT}`], box: 'empty, a tick acts' });
     assert.deepEqual((await box.view()).items!.kit!.notIn!['pi-cli']!.reasons, [KEPT], 'the page says it under Pi’s box');
     assert.deepEqual((await box.piSays(await box.turn('let-in', 'pi-cli'))).report, ['installed: 1 of its 1 items is on in Pi.']);
   } finally { await box.cleanup(); }
@@ -894,7 +892,7 @@ test('A skill made now beside Pi’s own of that name is said as Pi’s own; the
     // Then kit brings a skill notes too, and Pi has a skill of its own by that name: the On makes the skill now, the server it made before.
     await put(join(box.kit, 'skills/notes/SKILL.md'), skill('notes'));
     await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'mine'));
-    assert.deepEqual((await box.piSays(await box.turn('on'))).report, [`held: ${LEAD} ${OWN} notes is kept out of Pi: tick to let it in, unless Pi has its own by that name.`]);
+    assert.deepEqual((await box.piSays(await box.turn('on'))).report, [`held: ${OWN} notes is kept out of Pi: tick to let it in, unless Pi has its own by that name.`]);
   } finally { await box.cleanup(); }
 });
 
@@ -903,7 +901,7 @@ test('His own skill of that name already in Central Knot: the plugin’s isn’t
   try {
     await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'mine'));
     await applySkills(box.share, box.tools, [{ key: 'notes', on: true, except: [] }]);
-    assert.deepEqual(await box.piSays(await box.turn('on')), { report: [`held: ${LEAD} ${KEEPS_NOTES}`], box: `off: ${KEEPS_NOTES}` });
+    assert.deepEqual(await box.piSays(await box.turn('on')), { report: [`held: ${KEEPS_NOTES}`], box: `off: ${KEEPS_NOTES}` });
     assert.deepEqual(await box.lines(), { 'skill:notes': 'not-brought' });
   } finally { await box.cleanup(); }
 });
@@ -959,7 +957,7 @@ test('Pi reads his own found copy only from the shared skills folder: clashes an
   const solo = await notesOnly();
   try {
     await put(join(solo.home, '.agents/skills/notes/SKILL.md'), skill('notes', 'mine in shared'));
-    assert.deepEqual(await solo.piSays(await solo.turn('on')), { report: [`held: ${LEAD} ${SHARED}`], box: `off: ${SHARED}` });
+    assert.deepEqual(await solo.piSays(await solo.turn('on')), { report: [`held: ${SHARED}`], box: `off: ${SHARED}` });
     const items = (await solo.view()).items!.kit!;
     assert.deepEqual([items.notIn?.['pi-cli']?.reasons, items.clashes], [[SHARED], [{ tool: 'pi-cli', kind: 'skill', key: 'notes', name: 'notes', clash: 'shared' }]]);
   } finally { await solo.cleanup(); }
@@ -1050,7 +1048,7 @@ test('Each reason said once for the names it holds, a long list cut, the reasons
   assert.deepEqual(notInWhy('opencode-cli', 'kit', [...names('another', 'skill', 'notes'), ...names({ cannot: 'OpenCode can’t hold an SSE server.' }, 'mcp', 'relay'), ...names('own', 'skill', 'a', 'b', 'c', 'd', 'e'), ...names('deleted', 'skill', 'charts', 'sheets')]), [
     'notes: another source has a skill by that name here; delete it on its row to take the plugin’s.',
     'relay: OpenCode can’t hold an SSE server.',
-    'a, b, c and 2 more: OpenCode has skills of its own by that name, never written over; turning the plugin’s on there keeps OpenCode’s as a version.',
+    'OpenCode has its own a, b, c and 2 more.',
     'charts and sheets were deleted here: tick to bring them back.']);
   assert.deepEqual(notInWhy('pi-cli', 'kit', names({ cannot: 'Its SKILL.md isn’t valid.' }, 'skill', 'broken')), ['broken: Its SKILL.md isn’t valid.']);
 });
@@ -1088,7 +1086,7 @@ test('His case: his server maps meets the plugin’s maps of other content in Pi
     assert.deepEqual([await box.toolFiles(), (await box.maps()).source, (await box.view()).items!.kit!.yours], [before, undefined, { 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps' }] }]);
     assert.deepEqual([(await box.view()).items!.kit!.on, (await box.view()).items!.kit!.of], [{ 'pi-cli': 0, 'opencode-cli': 0 }, { 'pi-cli': 1, 'opencode-cli': 1 }], 'its items for Pi: maps, not on there');
     assert.deepEqual([ticked.done.map(step => step.report.message), (await box.view()).switches!.kit!.tools['pi-cli']!.held],
-      [['Nothing of kit is on in Pi. maps: you keep your own MCP server by that name, not the plugin’s.'], 'maps: you keep your own MCP server by that name, not the plugin’s.']);
+      [['maps: you keep your own MCP server by that name, not the plugin’s.'], 'maps: you keep your own MCP server by that name, not the plugin’s.']);
     const took = await box.take('mcp', 'maps');
     assert.deepEqual(took.done.map(step => `${step.tool} ${step.report.outcome}: ${step.report.message}`), ['pi-cli installed: 1 of its 1 items is on in Pi.']);
     const after = await box.toolFiles();
@@ -1429,7 +1427,7 @@ test('His identical maps kept out of Pi: ticking Pi lands nothing there, and the
   try {
     await applyServers(box.share, box.tools, [{ key: 'maps', on: true, except: ['pi-cli'] }]);
     const ticked = await box.turn('let-in', 'pi-cli');
-    assert.deepEqual(ticked.done.map(step => [step.report.outcome, step.report.message]), [['held', 'Nothing of kit is on in Pi. maps: the same as yours, so yours stays.']]);
+    assert.deepEqual(ticked.done.map(step => [step.report.outcome, step.report.message]), [['held', 'maps: the same as yours, so yours stays.']]);
     assert.equal((await box.view()).items!.kit!.on['pi-cli'], 0);
   } finally { await box.cleanup(); }
 });
@@ -1900,8 +1898,8 @@ test('Two root-skill plugins of one marketplace each have their own item; a root
     const kitNotes = (await box.skills()).notes!;
     const ran = await box.turnOf('notes', 'on');
     assert.deepEqual(ran.done.map(step => `${step.tool}: ${step.report.message}`), [
-      'pi-cli: Nothing of notes is on in Pi. notes: another source has a skill by that name here; delete it on its row to take the plugin’s.',
-      'opencode-cli: Nothing of notes is on in OpenCode. notes: another source has a skill by that name here; delete it on its row to take the plugin’s.',
+      'pi-cli: notes: another source has a skill by that name here; delete it on its row to take the plugin’s.',
+      'opencode-cli: notes: another source has a skill by that name here; delete it on its row to take the plugin’s.',
     ]);
     assert.deepEqual([(await box.skills()).notes!.source, (await box.skills()).notes!.hash], [kitNotes.source, kitNotes.hash], 'kit’s notes stays kit’s');
     assert.equal(await readFile(box.pi('skills/notes/SKILL.md'), 'utf8'), skill('notes'));
@@ -1922,8 +1920,8 @@ test('Two plugins of one name from two marketplaces, each one skill at its root:
     const first = (await box.skills())['root-fixture']!;
     const ran = await box.turnOf('root-fixture', 'on', undefined, other);
     assert.deepEqual(ran.done.map(step => `${step.tool}: ${step.report.message}`), [
-      'pi-cli: Nothing of root-fixture is on in Pi. root-fixture: another source has a skill by that name here; delete it on its row to take the plugin’s.',
-      'opencode-cli: Nothing of root-fixture is on in OpenCode. root-fixture: another source has a skill by that name here; delete it on its row to take the plugin’s.',
+      'pi-cli: root-fixture: another source has a skill by that name here; delete it on its row to take the plugin’s.',
+      'opencode-cli: root-fixture: another source has a skill by that name here; delete it on its row to take the plugin’s.',
     ]);
     assert.deepEqual([Object.keys(await box.skills()), (await box.skills())['root-fixture']!.source, (await box.folders()).pi], [['root-fixture'], first.source, ['root-fixture']]);
     assert.equal(await readFile(box.pi('skills/root-fixture/SKILL.md'), 'utf8'), skill('root-fixture', 'From team.'));
@@ -1938,7 +1936,7 @@ test('The plugin’s name is a skill of his own: the plugin’s root skill isn�
     await box.list({ 'root-fixture': pinOf('a') });
     await box.copy('root-fixture', pinOf('a'), { 'SKILL.md': skill('root-fixture', 'The plugin’s.') });
     const ran = await box.turnOf('root-fixture', 'let-in', 'pi-cli');
-    assert.deepEqual(ran.done.map(step => step.report.message), ['Nothing of root-fixture is on in Pi. root-fixture: you keep your own skill by that name, not the plugin’s.']);
+    assert.deepEqual(ran.done.map(step => step.report.message), ['root-fixture: you keep your own skill by that name, not the plugin’s.']);
     assert.deepEqual((await box.view()).items!['root-fixture']!.yours, { 'pi-cli': [{ kind: 'skill', key: 'root-fixture', name: 'root-fixture' }] });
     const took = await box.markets.take(box.root, 'root-fixture', { kind: 'skill', key: 'root-fixture' }, 'pi-cli', box.home);
     assert.deepEqual(took.done.map(step => `${step.tool} ${step.report.outcome}`), ['pi-cli installed']);
@@ -2212,7 +2210,7 @@ test('Put only notes in Pi where Pi has a notes of its own, review there by its 
     assert.deepEqual([put1.back, { record: await record(), skills: await skillStates(box) }], [[], was], 'nothing changed, so nothing to undo');
     const step = put1.done.find(each => each.tool === 'pi-cli');
     assert.equal(step?.report.outcome, 'held', 'the item asked for did not land, whatever else is there');
-    assert.match(step?.report.message ?? '', /^notes: Pi has a skill of its own by that name, never written over/, 'why that item isn’t there, and nothing about the others');
+    assert.match(step?.report.message ?? '', /^Pi has its own notes\./, 'why that item isn’t there, and nothing about the others');
     assert.deepEqual(await files(box.pi('')), pi, 'Pi’s own notes byte for byte, and nothing else written');
     if (put1.back?.length) await box.undo(put1);
     assert.deepEqual(await files(box.pi('')), pi);
@@ -2480,7 +2478,7 @@ test('Put only notes in Copilot CLI where it has a notes of its own: held, namin
     const put1 = await box.only('notes', 'skill', 'copilot-cli');
     const step = put1.done.find(each => each.tool === 'copilot-cli');
     assert.equal(step?.report.outcome, 'held');
-    assert.match(step?.report.message ?? '', /^notes: Copilot CLI has a skill of its own by that name, never written over/);
+    assert.match(step?.report.message ?? '', /^Copilot CLI has its own notes\./);
     assert.deepEqual([await files(join(box.home, '.copilot')), await kitEntry(box), put1.back], [before, undefined, []]);
   } finally { await box.cleanup(); }
 });
@@ -3545,5 +3543,30 @@ test('IPC boundary rejects malformed or mismatched cleanup-items requests BEFORE
     assert.equal(ok.stopped, undefined);
     assert.deepEqual(Object.keys((await box.library()).skill), [], 'valid IPC cleanup-items removes fresh skills');
     assert.equal(await kitEntry(box), undefined, 'plugin record removed on genuine full Undo');
+  } finally { await box.cleanup(); }
+});
+
+test('Own-copy clash wording drops the "never written over" contradiction and redundant "Nothing of …" prefix while preserving other reasons', async () => {
+  assert.deepEqual(
+    notInWhy('pi-cli', 'audit-kit', [{ name: 'audit-check', kind: 'skill', out: 'own' }]),
+    ['Pi has its own audit-check.'],
+  );
+  assert.deepEqual(
+    notInWhy('pi-cli', 'kit', [
+      { name: 'alpha', kind: 'skill', out: 'own' },
+      { name: 'beta', kind: 'skill', out: 'own' },
+      { name: 'gamma', kind: 'skill', out: 'yours' },
+    ]),
+    ['Pi has its own alpha and beta.', 'gamma: you keep your own skill by that name, not the plugin’s.'],
+  );
+  const box = await notesOnly();
+  try {
+    await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'Pi’s own'));
+    const ran = await box.turn('let-in', 'pi-cli');
+    const piStep = ran.done.find(step => step.tool === 'pi-cli');
+    assert.equal(piStep?.report.outcome, 'held');
+    assert.doesNotMatch(piStep?.report.message ?? '', /Nothing of kit is on in Pi\./, 'redundant lead omitted');
+    assert.doesNotMatch(piStep?.report.message ?? '', /never written over/, 'contradictory phrase removed');
+    assert.equal(piStep?.report.message, 'Pi has its own notes.');
   } finally { await box.cleanup(); }
 });

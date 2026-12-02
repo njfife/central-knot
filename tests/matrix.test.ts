@@ -2055,7 +2055,7 @@ test('Put only on a plugin’s row whose details he closed while it ran leaves t
       letGo();
       await settled();
       assert.equal(findAll(libraryTable() as unknown as FakeNode, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'false');
-      assert.equal(state.outcome?.text, 'Put triage in Copilot CLI.', 'closed row still delivers result via header fallback');
+      assert.equal(state.outcome?.text, 'triage: put in Copilot CLI.', 'closed row still delivers result via header fallback');
     } finally { nextTurnPlugin = undefined; nextRefresh = undefined; pluginsView = null; }
   });
 });
@@ -2116,11 +2116,11 @@ test('Put only handoff survives a partial cleanup failure, defers across a stale
       nextRefresh = async () => triagePutInCopilot(pluginItems, 74);
       press(putBtn);
       await settled();
-      assert.equal(state.outcome?.text, 'Put triage in Copilot CLI.', 'temporary header fallback appears while Find is still stale');
+      assert.equal(state.outcome?.text, 'triage: put in Copilot CLI.', 'temporary header fallback appears while Find is still stale');
       // 1) Stale readId 73 reply must NOT consume pendingOpen.
       searchPublished?.();
       await settled();
-      assert.equal(state.outcome?.text, 'Put triage in Copilot CLI.', 'stale readId 73 Find reply keeps pendingOpen waiting');
+      assert.equal(state.outcome?.text, 'triage: put in Copilot CLI.', 'stale readId 73 Find reply keeps pendingOpen waiting');
       // 2) Overlapping superseded search (first held at readId 73 -> dropped, second fresh at readId 74 -> wins) completes handoff cleanly.
       holdNextSearch = true;
       searchPublished?.();
@@ -2132,7 +2132,7 @@ test('Put only handoff survives a partial cleanup failure, defers across a stale
       const deferredTree = libraryTable() as unknown as FakeNode;
       assert.equal(findAll(deferredTree, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'true', 'deferred Find handoff opens canonical row when refreshed Find lands');
       assert.equal(state.outcome, undefined, 'temporary header fallback is cleared once line result renders on canonical row');
-      assert.equal(textOf(findAll(deferredTree, el => el.className.split(/\s+/).includes('details-tool-result-text'))[0]), 'Put triage in Copilot CLI.', 'command reload step is not duplicated as plain text');
+      assert.equal(textOf(findAll(deferredTree, el => el.className.split(/\s+/).includes('details-tool-result-text'))[0]), 'triage: put in Copilot CLI.', 'command reload step is not duplicated as plain text');
       const copyChip = findById(deferredTree, 'line-copy-skills-triage-copilot-cli')!;
       assert.ok(copyChip, 'clickable reload copy button renders inline on the line');
       assert.equal(textOf(copyChip), 'Copilot CLI: /skills reload');
@@ -2202,7 +2202,7 @@ test('Put only handoff survives a partial cleanup failure, defers across a stale
       searchRows = [];
       searchPublished?.();
       await settled();
-      assert.equal((state.outcome as Outcome | undefined)?.text, 'Put triage in Copilot CLI.', 'header fallback remains when refreshed Find filters destination out');
+      assert.equal((state.outcome as Outcome | undefined)?.text, 'triage: put in Copilot CLI.', 'header fallback remains when refreshed Find filters destination out');
 
       // Refused / stopped and failed Put only turns never run afterRead handoff even if refresh returns a folded canonical row.
       for (const [vid, reply] of [
@@ -2239,7 +2239,7 @@ test('Put only handoff survives a partial cleanup failure, defers across a stale
       press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
       await settled();
       const plainTree = libraryTable() as unknown as FakeNode;
-      assert.equal(textOf(findAll(plainTree, el => el.className.split(/\s+/).includes('details-tool-result-text'))[0]), 'Put triage in Copilot CLI. In Copilot CLI, start a new session.');
+      assert.equal(textOf(findAll(plainTree, el => el.className.split(/\s+/).includes('details-tool-result-text'))[0]), 'triage: put in Copilot CLI. In Copilot CLI, start a new session.');
       assert.equal(findById(plainTree, 'line-copy-skills-triage-copilot-cli'), undefined);
 
       // Switching Library segment (Skills -> Agents) while Put only runs leaves skills-triage closed when returning to Skills.

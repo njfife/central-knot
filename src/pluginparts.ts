@@ -218,25 +218,25 @@ export function pluginSwitch(view: PluginsView, entry: MarketplaceView, plugin: 
 
 /**
  * What a plugin's click in the page's list says: its aim while it waits ("Waiting to turn on") and while main runs it
- * ("Turning on…"), then what fits a list row's one line ("Turned on in 3 tools", "Turned on in 2 tools, not in Codex");
+ * ("Turning on…"), then what fits a list row's one line ("alpha: turned on in 3 tools.", "alpha: turned on in 2 tools, not in Codex.");
  * once it ends, the header holds a result with something to act on (and each tool's reason), while a result with nothing
  * to act on goes to the status bar (pluginspage.ts runLine, app.ts saidInStatusBar). It stays until the list's news ends (pluginstate.ts endListNews).
  */
 export function clickWords(click: PluginClick): { text: string; failed: boolean } {
   if (!click.ran) return { text: click.state === 'waiting' ? click.said.waiting : click.said.running, failed: false };
   const lines = resultLines(click.ran.done), failed = !!click.ran.stopped || lines.some(line => !line.ok);
-  if (click.only && click.tool) return { text: failed ? `Not put in ${names[click.tool]}` : click.ran.done.length ? `Put ${click.only.name} in ${names[click.tool]}` : 'Nothing changed', failed };
-  return { text: rowWords(click.what, click.ran), failed };
+  if (click.only && click.tool) return { text: failed ? `Not put in ${names[click.tool]}` : click.ran.done.length ? `${click.only.name}: put in ${names[click.tool]}.` : 'Nothing changed', failed };
+  return { text: rowWords(click, click.ran), failed };
 }
 /** Each click's verb on a row, and the word before its tools. */
-const ROW_VERBS: Record<PluginTurn, [string, string]> = { on: ['Turned on', 'in'], 'let-in': ['Turned on', 'in'], add: ['Added', 'in'], off: ['Turned off', 'in'], 'keep-out': ['Turned off', 'in'],
-  uninstall: ['Uninstalled', 'from'] };
-function rowWords(what: PluginTurn, { done, stopped }: NonNullable<PluginClick['ran']>): string {
-  const [verb, to] = ROW_VERBS[what], missed = [...new Set(done.filter(step => !succeeded(step.report)).map(step => step.tool))];
+const ROW_VERBS: Record<PluginTurn, [string, string]> = { on: ['turned on', 'in'], 'let-in': ['turned on', 'in'], add: ['added', 'in'], off: ['turned off', 'in'], 'keep-out': ['turned off', 'in'],
+  uninstall: ['uninstalled', 'from'] };
+function rowWords(click: PluginClick, { done, stopped }: NonNullable<PluginClick['ran']>): string {
+  const [verb, to] = ROW_VERBS[click.what], missed = [...new Set(done.filter(step => !succeeded(step.report)).map(step => step.tool))];
   const went = [...new Set(done.map(step => step.tool))].filter(tool => !missed.includes(tool));
   const tools = (list: HarnessId[]) => (list.length === 1 ? names[list[0]!] : `${list.length} tools`);
-  if (!went.length) return missed.length ? `Not ${verb.toLowerCase()} ${to} ${tools(missed)}` : stopped ? 'Not done' : 'Nothing changed';
-  return `${verb} ${to} ${tools(went)}${missed.length ? `, not ${to} ${tools(missed)}` : ''}`;
+  if (!went.length) return missed.length ? `Not ${verb} ${to} ${tools(missed)}` : stopped ? 'Not done' : 'Nothing changed';
+  return `${click.plugin}: ${verb} ${to} ${tools(went)}${missed.length ? `, not ${to} ${tools(missed)}` : ''}.`;
 }
 
 /** A plugin's latest click in the page's list: on its row (`onRow`), through its ended line; on its page, only while it waits or runs (the ended result is in the header, or in the status bar when there is nothing to act on). */

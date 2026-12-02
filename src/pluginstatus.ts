@@ -607,7 +607,7 @@ export type ItemOut = keyof typeof OUT | { cannot: string };
 const kindWords = (kind: PartKind, several: boolean) => (several ? partWords[kind][1] : `${kind === 'skill' ? 'a' : 'an'} ${partWords[kind][0]}`);
 /** What each reason says of `list` (its names; `several`), one plain sentence with the way to have the plugin's there instead. */
 const OUT = {
-  own: (list: string, several: boolean, kind: PartKind, tool: string) => `${list}: ${tool} has ${kindWords(kind, several)} of its own by that name, never written over; turning the plugin’s on there keeps ${tool}’s as a version.`,
+  own: (list: string, _several: boolean, _kind: PartKind, tool: string) => `${tool} has its own ${list}.`,
   shared: (list: string, several: boolean, _kind: PartKind, tool: string) => `${list}: ${tool} reads yours from the shared skills folder, which Central Knot never writes. Take ${several ? 'each' : 'it'} over on ${several ? 'their Library rows' : 'its Library row'} to use the plugin’s.`,
   kept: (list: string, several: boolean, _kind: PartKind, tool: string) => `${list} ${several ? 'are' : 'is'} kept out of ${tool}: tick to let ${several ? 'them' : 'it'} in, unless ${tool} has its own by that name.`,
   off: (list: string, several: boolean) => `${list} ${several ? 'were' : 'was'} turned off on ${several ? 'their rows' : 'its row'}: tick to turn ${several ? 'them' : 'it'} on.`,
@@ -654,7 +654,7 @@ export const viewStopped = (view: Pick<PluginsView, 'canWrite' | 'reason' | 'swi
   !view.canWrite ? view.reason ?? PREVIEW_ONLY : view.switchProblem;
 
 /** Shared explanation for a plugin holding instruction files alone, which no tool reads by itself. */
-export const ONLY_INSTRUCTIONS = 'No tool reads these files by itself: copy the text into your own instructions.';
+export const ONLY_INSTRUCTIONS = 'No tool reads these files by itself.';
 
 /**
  * Shared instructions-only classification across detail, list, and bulk:

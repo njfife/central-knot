@@ -734,7 +734,7 @@ function onlyLines(done: PluginDone[], only: OnlyRun, undo: boolean): ResultLine
     const notes = okSteps.filter(step => step.report.changed).flatMap(step => step.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
     const text = undo
       ? (changed ? `${only.name} back as it was in ${where}` : `${only.name} already as it was in ${where}`)
-      : (changed ? `put ${only.name} in ${where}${notes}` : `${only.name} already in ${where}`);
+      : (changed ? `${only.name}: put in ${where}${notes}` : `${only.name} already in ${where}`);
     out.push({ source, plugin, only, ...(undo || !changed ? { part: { kind: only.kind, name: only.name } } : {}), ok: true, text, short: text });
   }
   for (const step of mine.filter(step => !succeeded(step.report))) {
@@ -1384,9 +1384,9 @@ async function runLine(click: LineClick): Promise<void> {
       ? `${aim.plugin} was already off in ${where}${recordChanged ? '; Central Knot now keeps it out' : ''}.`
       : `${aim.plugin} was already in ${where}${recordChanged ? '; Central Knot now keeps it there' : ''}.`)
     : problem ? `${words.not} ${where}: ${theirs}.`
-    : aim.only ? `Put ${aim.item.name} in ${where}.`
-    : aim.act === 'place' ? `Placed ${aim.plugin}: ${mine[0]!.report.message}`
-    : `${words.done} ${lineWhat(aim, false)}${aim.act === 'install' ? installedNow(aim) : also ? `, with its ${also}` : ''}.${aim.yours?.length ? ` ${yoursStay(aim.yours)}` : ''}`;
+    : aim.only ? `${aim.item.name}: put in ${where}.`
+    : aim.act === 'place' ? `${aim.plugin}: ${mine[0]!.report.message}`
+    : `${aim.plugin}: ${words.done.toLowerCase()} ${aim.act === 'uninstall' ? 'from' : 'in'} ${where}${aim.act === 'install' ? installedNow(aim) : also ? `, with its ${also}` : ''}.${aim.yours?.length ? ` ${yoursStay(aim.yours)}` : ''}`;
   // An Undo only where the turn gives steps to put back (an uninstall that can't be installed again gives none: its question says so),
   // or where a click that ran nothing changed the record.
   const back = result.back ?? [], undoes = back.length > 0 || (already && recordChanged);

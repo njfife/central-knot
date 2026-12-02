@@ -679,7 +679,7 @@ test('Marketplaces Select mode places #plugins-select in tab controls, supports 
     assert.equal(findById(page(), 'plugins-select-on')!.hasAttribute('disabled'), true, 'Turn on disabled with 0 selected');
     assert.equal(findById(page(), 'plugins-select-off')!.hasAttribute('disabled'), true, 'Turn off disabled with 0 selected');
     assert.equal(findById(page(), 'pcell-0-beta-claude-cli')!.hasAttribute('disabled'), true, 'per-tool #pcell-* disabled while selecting');
-    assert.equal(findById(page(), 'ptick-0-only-notes')!.hasAttribute('disabled'), true, 'ineligible instructions-only row disabled in Select mode');
+    assert.equal(findById(page(), 'ptick-0-only-notes'), undefined, 'ineligible instructions-only row omits Select checkbox');
     // Legend omits "click its box to add it" while Select mode disables tool boxes.
     const selectLegend = textOf(findNode(page(), el => el.className.includes('plugin-legend')));
     assert.match(selectLegend, /Not in that tool, though on/);
@@ -776,11 +776,11 @@ test('A tool’s box clicked on the list: its result sits after the row’s part
   try {
     const page = setup(view);
     findById(page(), 'pcell-0-kit-pi-cli')!.onclick!({ stopPropagation() {} });
-    for (let tries = 0; tries < 50 && !/Turned on/.test(textOf(findNode(page(), el => el.className.includes('plugin-click')))); tries++) await flush();
+    for (let tries = 0; tries < 50 && !/kit: turned on/.test(textOf(findNode(page(), el => el.className.includes('plugin-click')))); tries++) await flush();
     const row = findNode(page(), el => el.attrs['data-plugin'] === 'kit')!;
     const meta = findNode(row, el => el.className.includes('plugin-row-meta'))!;
     const line = findNode(row, el => el.className.includes('plugin-row-line'))!;
-    assert.match(textOf(findNode(meta, el => el.className.includes('plugin-click'))), /Turned on in Pi/, 'the result, in the strip');
+    assert.match(textOf(findNode(meta, el => el.className.includes('plugin-click'))), /kit: turned on in Pi\./, 'the result, in the strip');
     assert.ok(findById(meta, 'pparts-0-kit'), 'beside the parts button');
     assert.deepEqual([textOf(findNode(line, el => el.className.includes('plugin-row-about'))), line.attrs.inert, line.attrs['aria-hidden'], findAll(row, el => el.className.includes('plugin-row-slot')).length],
       ['Main kit.', undefined, undefined, 0], 'the description stays, nothing hidden or inert');
@@ -1072,7 +1072,7 @@ test('Plugins header refusal lead names exact failed tool(s) for a single plugin
     };
     undoLast();
     for (let i = 0; i < 40 && !market.lastRun?.undo; i++) await flush();
-    assert.equal(resultText().text, 'audit-kit didn’t go through in Claude Code. ');
+    assert.equal(resultText().text, 'audit-kit didn’t go through in Claude Code. Not everything was undone.');
   } finally {
     setRenderer(() => {});
     delete api.turnPlugin; delete api.plugins; delete api.refresh; delete api.updatePlugin; delete api.undoPluginTurn;
@@ -1378,7 +1378,9 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     const prepNodes = pluginsResult();
     const prepText = textOf(prepNodes[0] as unknown as FakeNode);
     assert.match(prepText, /Saved its items in the Library\./, 'result sentence states Library save in plain English');
-    assert.equal(textOf(findById(prepNodes[0] as unknown as FakeNode, 'plugins-undo')), 'Undo Library changes');
+    const prepUndo = findById(prepNodes[0] as unknown as FakeNode, 'plugins-undo')!;
+    assert.equal(textOf(prepUndo), 'Undo');
+    assert.equal(prepUndo.attrs['aria-label'], 'Undo Library changes');
     // Repeating a blocked Pi no-op click after Library save does NOT falsely repeat "Saved its items in the Library.", while Undo keeps reversing Click 1's Library changes.
     const firstDone = market.lastRun!.done;
     nextTurn = async () => ({
@@ -1577,5 +1579,163 @@ test('Missing explicit target marketplace never falls back to list[0] across pen
   } finally {
     setRenderer(() => {});
     delete api.pluginDetail; delete api.plugins; delete api.onNavigate;
+  }
+});
+
+test('Plugin marketplaces list: Plugin header with (?) omits Add prose, group headers carry hovers, legend keys striped switch, and Select hides checkboxes on ineligible rows only', () => {
+  const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'kit', version: '1.0.0', description: 'Kit.', category: 'dev', folder: 'plugins/kit', components: skillComp },
+      { name: 'plain', version: '1.0.0', description: 'Plain.', category: 'ops', folder: 'plugins/plain', components: skillComp },
+      { name: 'add-only', version: '1.0.0', description: 'Add only.', category: 'ops', folder: 'plugins/add-only', components: skillComp },
+      { name: 'only-notes', version: '1.0.0', description: 'Notes.', category: 'ops', folder: 'plugins/only-notes', onlyInstructions: true, components: { ...skillComp, skills: 0 } },
+      { name: 'rec-notes', version: '1.0.0', description: 'Recorded notes.', category: 'ops', folder: 'plugins/rec-notes', onlyInstructions: true, components: { ...skillComp, skills: 0 } },
+    ],
+    states: {
+      kit: { 'claude-cli': { state: 'installed', path: '/tmp/k' } },
+      plain: {},
+      'add-only': { 'claude-cli': { state: 'installed', path: '/tmp/a' } },
+      'only-notes': {},
+      'rec-notes': {},
+    },
+  };
+  const view = makeView([entry], ['claude-cli', 'pi-cli']);
+  const sw = view.marketplaces[0]!.switches!;
+  // kit: on in Claude Code, kept out of Pi -> striped switch.
+  sw.kit = {
+    entry: { on: true, except: ['pi-cli'] },
+    tools: {
+      'claude-cli': owedTo({ on: true, except: ['pi-cli'] }, 'claude-cli', toolNow(view, view.marketplaces[0]!, 'kit', 'claude-cli', skillComp, false), view.tools),
+      'pi-cli': owedTo({ on: true, except: ['pi-cli'] }, 'pi-cli', toolNow(view, view.marketplaces[0]!, 'kit', 'pi-cli', skillComp, false), view.tools),
+    },
+  };
+  // rec-notes: instructions-only, yet on: true in record so record-only Off is still selectable in Select mode.
+  sw['rec-notes'] = {
+    entry: { on: true, except: [] },
+    tools: {
+      'claude-cli': owedTo({ on: true, except: [] }, 'claude-cli', toolNow(view, view.marketplaces[0]!, 'rec-notes', 'claude-cli', { ...skillComp, skills: 0 }, true), view.tools),
+      'pi-cli': owedTo({ on: true, except: [] }, 'pi-cli', toolNow(view, view.marketplaces[0]!, 'rec-notes', 'pi-cli', { ...skillComp, skills: 0 }, true), view.tools),
+    },
+  };
+  try {
+    const page = setup(view);
+
+    // Help card omits Add prose even when an Add row exists.
+    const infoCard = textOf(findById(page(), 'plugin-switch-info-card'));
+    assert.doesNotMatch(infoCard, /Add brings an installed plugin under this switch/);
+
+    // First column is headed "Plugin" (not "Every tool"), keeping #plugin-switch-info.
+    const head = findNode(page(), el => el.className.split(/\s+/).includes('ov-head'))!;
+    assert.equal(findNode(head, el => el.className.includes('plugin-head-every')), undefined, 'no .plugin-head-every spanning header');
+    const nameHead = findNode(head, el => el.className.split(/\s+/).includes('ov-name'))!;
+    assert.match(textOf(nameHead), /^Plugin/);
+    assert.ok(findById(nameHead, 'plugin-switch-info'), '#plugin-switch-info lives inside the Plugin header');
+
+    // Whole plugin and Plugin items group headers carry hovers naming eligible items.
+    const groups = findAll(head, el => el.className.split(/\s+/).includes('plugin-head-group'));
+    const wholeGroup = groups.find(el => textOf(el) === 'Whole plugin')!;
+    const itemsGroup = groups.find(el => textOf(el) === 'Plugin items')!;
+    assert.equal(wholeGroup.attrs.title, 'Installs or turns the whole plugin on or off.');
+    assert.equal(itemsGroup.attrs.title, 'Puts its eligible items in or takes them out.');
+
+    // Legend keys visible striped switch outside Select; hides when filtered out or in Select.
+    const legend1 = findNode(page(), el => el.className.includes('plugin-legend'))!;
+    const swatch1 = findNode(legend1, el => el.className.includes('plugin-legend-switch'));
+    assert.ok(swatch1, 'legend draws decorative striped switch swatch when a visible row has a striped switch');
+    assert.equal(swatch1!.attrs['aria-hidden'], 'true');
+    assert.equal(swatch1!.attrs['aria-checked'], undefined, 'decorative span carries no aria-checked');
+    assert.match(textOf(legend1), /On in some tools/);
+
+    // Filtering to category 'ops' hides kit (the only striped switch; add-only renders Add button, not striped switch).
+    browse({ category: 'ops' });
+    const legendOps = findNode(page(), el => el.className.includes('plugin-legend'));
+    assert.equal(findNode(legendOps, el => el.className.includes('plugin-legend-switch')), undefined, 'striped switch omitted from legend when filtered out or only Add rows are partial');
+    browse({ category: undefined });
+
+    // Select hides checkbox on ineligible instructions-only row, preserves record-only Off checkbox, and hides striped switch legend item.
+    findById(page(), 'plugins-select')!.click();
+    assert.equal(findById(page(), 'ptick-0-only-notes'), undefined, 'ineligible instructions-only row renders no Select checkbox');
+    const notesRow = findNode(page(), el => el.attrs['data-plugin'] === 'only-notes')!;
+    const notesCell = findNode(notesRow, el => el.className.includes('plugin-row-switch'))!;
+    assert.match(notesCell.attrs.title ?? '', /No tool reads these files by itself/);
+    assert.ok(findById(page(), 'ptick-0-rec-notes'), 'record-only Off instructions-only row keeps its Select checkbox');
+    assert.equal(findById(page(), 'ptick-0-rec-notes')!.hasAttribute('disabled'), false);
+    const legendSel = findNode(page(), el => el.className.includes('plugin-legend'));
+    assert.equal(findNode(legendSel, el => el.className.includes('plugin-legend-switch')), undefined, 'striped switch omitted from legend in Select mode');
+  } finally {
+    setRenderer(() => {});
+  }
+});
+
+test('Plugin Undo buttons visibly read "Undo" with accessible detail and visible partial-Undo context; plugin page results name the plugin without self-link', async () => {
+  const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
+  const { closeRun, turnPlugin } = await import('../src/pluginstate.ts');
+  const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'kit', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit', components: skillComp },
+      { name: 'other', version: '1.0.0', description: 'Other.', folder: 'plugins/other', components: skillComp },
+    ],
+    states: { kit: { 'claude-cli': { state: 'installed', path: '/tmp/k' } }, other: { 'claude-cli': { state: 'installed', path: '/tmp/o' } } },
+  };
+  const view = makeView([entry], ['claude-cli', 'pi-cli']);
+  api.plugins = async () => view;
+  api.refresh = async () => state.home;
+  api.turnPlugin = async (_src: unknown, name: unknown, _what: unknown, tool: unknown) => ({
+    done: [{ source: '/markets/team', marketName: 'team', plugin: String(name), tool: (tool ?? 'claude-cli') as HarnessId, action: 'remove', report: { tool: (tool ?? 'claude-cli') as HarnessId, outcome: 'plugin-off', changed: true, message: 'Turned off.', runs: [] } }],
+    before: null,
+    back: [{ source: '/markets/team', marketName: 'team', plugin: String(name), tool: (tool ?? 'claude-cli') as HarnessId, action: 'install' }],
+  });
+  try {
+    setup(view);
+    browse({ plugin: 'kit' });
+    // 1. Plugin page result: names kit ("kit: turned off in Claude Code.") and renders no self-link button.
+    turnPlugin(entry, 'kit', 'keep-out', 'claude-cli');
+    for (let i = 0; i < 40 && !market.lastRun; i++) await flush();
+    const res1 = pluginsResult()[0] as unknown as FakeNode;
+    assert.match(textOf(findNode(res1, el => el.className.includes('toolbar-result-text'))), /^kit: turned off in Claude Code\.$/);
+    assert.equal(findById(res1, 'result-plugin-0'), undefined, 'no self-link button on kit’s own page');
+    // Multi-click run (second click joins the run): visible text still "Undo", aria-label names kit in Claude Code.
+    const firstDone = market.lastRun!.done;
+    turnPlugin(entry, 'other', 'keep-out', 'claude-cli');
+    turnPlugin(entry, 'kit', 'keep-out', 'claude-cli');
+    for (let i = 0; i < 60 && (market.lastRun?.done === firstDone || market.clicks.some(c => c.state !== 'ended')); i++) await flush();
+    const res1b = pluginsResult()[0] as unknown as FakeNode;
+    const undo1 = findById(res1b, 'plugins-undo')!;
+    assert.equal(textOf(undo1), 'Undo', 'visible button label stays Undo even for multi-click named turn');
+    assert.equal(undo1.attrs['aria-label'], 'Undo kit in Claude Code', 'accessible name preserves specific reversal');
+    assert.ok((undo1.attrs['aria-description'] ?? '').length > 0, 'aria-description mirrors tooltip');
+
+    // 2. Partial Undo with both a succeeded step and a surviving step: visible text says "Not everything was undone.", button says "Undo", aria-label says "Undo the rest".
+    market.lastRun = {
+      home: '/tmp/h',
+      place: 'plugins',
+      undo: true,
+      done: [
+        { source: '/markets/team', marketName: 'team', plugin: 'kit', tool: 'claude-cli', action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', changed: true, message: 'Removed.', runs: [] } },
+        { source: '/markets/team', marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'items-back', report: { tool: 'pi-cli', outcome: 'failed', changed: false, message: 'Blocked.', runs: [] } },
+      ],
+      rest: [{ source: '/markets/team', marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }],
+    };
+    const res2 = pluginsResult()[0] as unknown as FakeNode;
+    assert.match(textOf(findNode(res2, el => el.className.includes('toolbar-result-text'))), /Not everything was undone\./, 'visible partial-Undo context stays in toolbar result');
+    const undo2 = findById(res2, 'plugins-undo')!;
+    assert.equal(textOf(undo2), 'Undo', 'partial Undo button visibly reads Undo');
+    assert.equal(undo2.attrs['aria-label'], 'Undo the rest', 'partial Undo keeps Undo the rest accessible name');
+
+    // 3. runBand() also keeps visible "Not everything was undone." and "Undo" button label.
+    const band = runBand() as unknown as FakeNode;
+    assert.match(textOf(findNode(band, el => el.className.includes('band-text'))), /Not everything was undone\./, 'runBand keeps visible partial-Undo context');
+    const bandUndo = findById(band, 'plugins-undo')!;
+    assert.equal(textOf(bandUndo), 'Undo');
+    assert.equal(bandUndo.attrs['aria-label'], 'Undo the rest');
+
+    closeRun();
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin; delete api.plugins; delete api.refresh;
   }
 });

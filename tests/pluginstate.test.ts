@@ -962,7 +962,7 @@ test('Single-item turnPlugin sends exact 6th IPC arg, shows item-specific waitin
 
     assert.deepEqual(turnCalls[0], ['/markets/team', 'release-kit', 'let-in', 'pi-cli', '/tmp/h', { kind: 'skill', key: 'triage' }]);
     const res1 = pluginsResult();
-    assert.match(textOf(res1[0] as unknown as FakeNode), /Put triage in Pi\./);
+    assert.match(textOf(res1[0] as unknown as FakeNode), /triage: put in Pi\./);
     assert.equal(undoLabel(), 'Undo');
     assert.equal(canUndo(), true);
     assert.ok(findById(renderedRoot!, 'pitem-0-release-kit-pi-cli-skill-triage')!.focused > 0, 'focus restored to pitem switch after placement');
@@ -971,7 +971,7 @@ test('Single-item turnPlugin sends exact 6th IPC arg, shows item-specific waitin
     turnPlugin(entry, 'release-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'changelog', name: 'changelog', switchId: 'pitem-0-release-kit-pi-cli-skill-changelog', fallbackId: 'pfile-0-skills-changelog' });
     await new Promise(resolve => setTimeout(resolve, 30));
     const lines = lastLines();
-    assert.equal(lines.some(l => l.ok && l.text === 'put triage in Pi'), true, 'triage success preserved beside sibling failure');
+    assert.equal(lines.some(l => l.ok && l.text === 'triage: put in Pi'), true, 'triage success preserved beside sibling failure');
     assert.equal(lines.some(l => !l.ok && /changelog/.test(l.text)), true, 'changelog failure kept separately');
     assert.equal(lines.some(l => /not in Pi/.test(l.text)), false, 'sibling failure does not taint triage line');
 
@@ -1125,7 +1125,7 @@ test('Single-item Undo preserves deliberate user focus movement, refused 2nd cli
     turnPlugin(entry, 'release-kit', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'changelog', name: 'changelog', switchId: 'pitem-0-release-kit-pi-cli-skill-changelog', fallbackId: 'pfile-0-skills-changelog' });
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.doesNotMatch(state.said.text, /not in Pi/, 'retrying failed sibling clears stale failure from announcement');
-    assert.match(state.said.text, /put changelog in Pi/);
+    assert.match(state.said.text, /changelog: put in Pi/);
     assert.equal(lastLines().every(line => line.ok), true, 'retrying stopped sibling clears superseded stopped line from lastLines');
     const afterRetryBanner = textOf(pluginsResult()[0] as unknown as FakeNode);
     assert.doesNotMatch(afterRetryBanner, /didn’t go through|changed since the page was read/, 'visible banner clears superseded stopped error after clean retry');
@@ -1142,7 +1142,8 @@ test('Single-item Undo preserves deliberate user focus movement, refused 2nd cli
     assert.match(textOf(afterStale[0] as unknown as FakeNode), /polish changed since the page was read/);
     const staleUndo = findById(afterStale[0] as unknown as FakeNode, 'plugins-undo');
     assert.ok(staleUndo, '#plugins-undo stays rendered on stale linked-row refusal');
-    assert.equal(textOf(staleUndo), 'Undo triage in Pi');
+    assert.equal(textOf(staleUndo), 'Undo');
+    assert.equal(staleUndo.attrs['aria-label'], 'Undo triage in Pi');
 
     // 4. Moving focus to a sibling's file toggle while Undo is pending preserves that focus across final redraw.
     undoEl.focus();

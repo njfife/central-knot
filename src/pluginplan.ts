@@ -201,7 +201,7 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     const items = (outcome: ActionReport['outcome'], changed: boolean) => itemRuns(outcome, changed).map(entry => names[entry.tool]);
     // What putting its items in or taking them out also changed in a tool's own settings (pluginlibrary.ts reportIn's notes) follows.
     const noted = (outcome: ActionReport['outcome']) => itemRuns(outcome, true).flatMap(entry => entry.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
-    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} as they were in` : `${ITEMS} put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} as they were, out of` : `${ITEMS} taken out of`, noted('uninstalled')],
+    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} are back in` : `${ITEMS} put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} are out of` : `${ITEMS} taken out of`, `${undo ? ' again' : ''}${noted('uninstalled')}`],
       [items('updated', true), `${ITEMS} updated in`, noted('updated')], [items('installed', false), `${ITEMS} already in`], [items('uninstalled', false), `${ITEMS} already out of`], [items('updated', false), `${ITEMS} already up to date in`]];
     const turnedOff = mine.filter(entry => entry.action === 'remove' && entry.report.outcome === 'plugin-off' && !!entry.report.changed)
       .sort((first, second) => byToolOrder(first.tool, second.tool)).map(entry => names[entry.tool]);
@@ -272,7 +272,7 @@ export function resultParts(lines: ResultLine[], undo: boolean, { short = false,
   // On a tool's own Plugins tab (`group`), plugins sharing the exact same outcome group ("A and B: uninstalled from Claude Code.") so both stay visible beside Undo.
   const grouped: ResultLine[][] = [];
   for (const line of ok) {
-    const match = group && !line.skill && !line.part ? grouped.find(each => !each[0]!.skill && !each[0]!.part && (short ? each[0]!.short === line.short : each[0]!.text === line.text)) : undefined;
+    const match = group && !line.skill && !line.part && !line.only ? grouped.find(each => !each[0]!.skill && !each[0]!.part && !each[0]!.only && (short ? each[0]!.short === line.short : each[0]!.text === line.text)) : undefined;
     if (match) match.push(line); else grouped.push([line]);
   }
   grouped.forEach((group, at) => {
@@ -281,15 +281,18 @@ export function resultParts(lines: ResultLine[], undo: boolean, { short = false,
     // On the plugin's own page its name is already in the breadcrumb: "Installed in Codex." / "pdf-reader turned off in Codex."
     // Only a line that starts the sentence takes a capital, and never a skill's name.
     const opens = !at && !undo && !first.skill && !first.part;
-    if (group.length === 1 && here?.plugin === first.plugin && here.source === first.source) parts.push(opens ? capitalized(text) : text);
-    // "Undone: document-tools removed from Codex" reads on; a skill's line starts with the skill, and one of its items' groups with
-    // "its items", so the plugin takes a colon.
+    if (first.only && !undo && !first.part) parts.push(text);
+    else if (group.length === 1 && here?.plugin === first.plugin && here.source === first.source) parts.push(opens ? capitalized(text) : text);
+    // "Undone: document-tools removed from Codex" reads on; an item's Undo reads "kit’s items are …" for one plugin and
+    // "alpha and beta: their items are …" when grouped; a skill's line starts with the skill, so the plugin takes a colon.
     else {
       group.forEach((line, index) => {
         if (index) parts.push(index === group.length - 1 ? ' and ' : ', ');
         parts.push({ plugin: line.plugin, source: line.source });
       });
-      parts.push(`${undo && !first.skill && !first.part && !text.startsWith(ITEMS) ? ' ' : ': '}${text}`);
+      const body = undo && group.length > 1 ? text.replace(/\bits items\b/g, 'their items') : text;
+      if (undo && !first.skill && !first.part && group.length === 1 && text.startsWith(`${ITEMS} are `)) parts.push(`’s ${text.slice(4)}`);
+      else parts.push(`${undo && !first.skill && !first.part && !text.startsWith(ITEMS) ? ' ' : ': '}${body}`);
     }
   });
   return [...parts, '.'];
