@@ -1130,7 +1130,7 @@ export function isLibraryPrepTurn(last: LastRun | undefined, currentOnly = false
 }
 
 /**
- * Undo's label: "Undo the rest" after an Undo that didn't finish; "Undo Library preparation" when a blocked item placement
+ * Undo's label: "Undo the rest" after an Undo that didn't finish; "Undo Library changes" when a blocked item placement
  * only staged Library state; with the click it reverses ("Undo gamma", "Undo gamma in Codex" for a box on the Plugins page;
  * on a tool's own Plugins tab the tool is not repeated) when the sentence beside it names more than that one click (or names
  * a different click's refusal); else "Undo".
@@ -1146,7 +1146,7 @@ export function undoLabel(place: RunPlace = placeNow(), alwaysName = false): str
   const inTool = tool && place === 'plugins' ? ` in ${toolNames[tool]}` : '';
   const what = last.turn.only ? last.turn.only.name : pluginLabel(last.turn.source, last.turn.plugin, [...ran, ...(last.done ?? [])]);
   const more = alwaysName || ran.length > 1 || (ran.length === 1 && click !== ran[0]) || (!!meta && meta.madeDone !== last.done);
-  if (isLibraryPrepTurn(last)) return more ? `Undo ${what} Library preparation` : 'Undo Library preparation';
+  if (isLibraryPrepTurn(last)) return more ? `Undo Library changes for ${what}` : 'Undo Library changes';
   return more ? `Undo ${what}${inTool}` : 'Undo';
 }
 

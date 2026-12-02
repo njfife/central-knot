@@ -1,7 +1,7 @@
 // Shared rendering of a plugin's readable parts (skills, commands, agents, instruction files and MCP entries), used by both
 // a plugin's page (pluginpage.ts) and the inline parts fold on the Plugins page (pluginspage.ts).
 import { shownPath } from './app.ts';
-import { fileBlocks, h, icon, infoMark, pathText } from './dom.ts';
+import { closeButton, fileBlocks, h, icon, infoMark, pathText } from './dom.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { reloadButton, showInFolder } from './matrix.ts';
 import { versionNote } from './pluginparts.ts';
@@ -47,11 +47,13 @@ export type NamedFileKind = 'skills' | 'commands' | 'agents' | 'instructions';
 export type FileKind = NamedFileKind | 'mcp';
 export const NAMED_FILE_KINDS: readonly NamedFileKind[] = ['skills', 'commands', 'agents', 'instructions'];
 
-/** Open/toggle callbacks and info-card prefix for one host of fileGroup (a plugin's page or an inline list fold). */
+/** Open/toggle callbacks and host options for fileGroup (a plugin's detail page or an inline marketplace fold). */
 export interface FileGroupState {
   isOpen: (kind: FileKind, key: string) => boolean;
-  toggle: (kind: FileKind, key: string, id: string) => void;
+  toggle: (kind: FileKind, key: string, id: string, fromClose?: boolean) => void;
   infoPrefix?: string;
+  /** Plugin detail page: adds focusable section heading ids, [📄] document triggers and sticky preview headers with × close on skills and agents. */
+  detail?: boolean;
 }
 
 /** Each kind of part with a file or entry: its group heading, optional heading suffix, info card and mono description, and what its block is called above its text. */
@@ -185,7 +187,8 @@ export function fileGroup(
   const title = extras?.title ?? baseTitle;
   const card = info ?? extras?.info;
   const infoPrefix = state.infoPrefix ?? 'plugin';
-  const heading = h('h4', {}, `${title} (${parts.length})${suffix}`);
+  const heading = h('h4', state.detail ? { id: `plugin-sec-${kind}`, tabindex: '-1' } : {}, `${title} (${parts.length})${suffix}`);
+  const docPreview = !!state.detail && (kind === 'skills' || kind === 'agents');
   return h(
     `div.plugin-group${extras?.cols ? '.plugin-skills' : ''}`,
     extras?.cols ? { 'data-cols': String(extras.cols) } : {},
@@ -194,6 +197,9 @@ export function fileGroup(
     h('ul.plugin-parts', {}, parts.map(part => {
       const open = state.isOpen(kind, part.key);
       const id = idFor(part.key);
+      const idSuffix = id.replace(/^pfile-/, '');
+      const previewId = `pfile-preview-${idSuffix}`;
+      const closeId = `pfile-close-${idSuffix}`;
       const differs = differsIn(part);
       const label = `${part.name}: ${file}`;
       const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
@@ -209,7 +215,7 @@ export function fileGroup(
           actions.length ? h('span.plugin-part-actions', {}, actions) : null)
         : null;
       return h(
-        `li${open ? '.open' : ''}${end ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`,
+        `li${open ? '.open' : ''}${end ? '.with-end' : ''}${panel ? '.file-anchored' : ''}${docPreview ? '.plugin-file-doc' : ''}`,
         rowKey ? { 'data-key': rowKey } : {},
         h(
           'button.plugin-file-toggle',
@@ -217,10 +223,14 @@ export function fileGroup(
             type: 'button',
             id,
             'aria-expanded': String(open),
+            ...(open ? { 'aria-controls': previewId } : {}),
             title: `${open ? 'Hide' : 'Show'} ${label}`,
             onclick: () => state.toggle(kind, part.key, id),
           },
-          h('span.plugin-file-name', {}, icon(open ? 'chevron-down' : 'chevron-right', 13), h('code.plugin-name', { title: part.name }, part.name)),
+          h('span.plugin-file-name', {},
+            docPreview
+              ? [h('code.plugin-name', { title: part.name }, part.name), h(`span.plugin-file-mark${open ? '.open' : ''}`, { 'aria-hidden': 'true' }, icon('file-text', 13))]
+              : [icon(open ? 'chevron-down' : 'chevron-right', 13), h('code.plugin-name', { title: part.name }, part.name)]),
           h(
             'span.plugin-part-body',
             {},
@@ -231,8 +241,16 @@ export function fileGroup(
         end ?? null,
         meta,
         open
-          ? h('div.plugin-file', {},
-            kind === 'skills' ? h('div.plugin-file-sticky', {}, label) : null,
+          ? h('div.plugin-file', { id: previewId },
+            docPreview
+              ? h('div.plugin-file-sticky', {},
+                h('span.plugin-file-sticky-title', {}, label),
+                closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, {
+                  id: closeId,
+                  label: `Close ${part.name} file`,
+                  title: `Close ${part.name} file`,
+                }))
+              : null,
             fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText, footer: (holders, blockIndex) => fileFooter(id, holders, blockIndex) }))
           : null,
         panel ? h('div.plugin-item-file', {}, panel) : null,

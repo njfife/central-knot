@@ -1128,9 +1128,9 @@ test('hookCantRunReason only speaks when one known cause covers every text hook 
   assert.equal(reason({ inAnyTool: false, installs: [], fingerprints: [fpA] }, 'actual', 'linux'), 'Not installed, so these can’t be collected here.');
   assert.equal(reason({ inAnyTool: true, installs: [], fingerprints: [fpA] }, 'actual', 'linux'), undefined, 'installed in a tool like Pi never says Not installed');
   assert.equal(reason({ inAnyTool: true, installs: [claudeBroken], fingerprints: [fpA] }, 'actual', 'linux'), undefined, 'unreadable copy says nothing');
-  assert.equal(reason({ inAnyTool: true, installs: [claudeOff], fingerprints: [fpA] }, 'actual', 'linux'), 'Off in Claude Code, so these can’t be run here.');
-  assert.equal(reason({ inAnyTool: true, installs: [claudeOff, codexOff], fingerprints: [fpA] }, 'actual', 'linux'), 'Off in Claude Code and Codex, so these can’t be run here.');
-  assert.equal(reason({ inAnyTool: true, installs: [copilotOff], fingerprints: [fpCop] }, 'actual', 'linux'), 'Off in Copilot CLI, so these can’t be run here.');
+  assert.equal(reason({ inAnyTool: true, installs: [claudeOff], fingerprints: [fpA] }, 'actual', 'linux'), 'Off in Claude Code, so these can’t be collected here.');
+  assert.equal(reason({ inAnyTool: true, installs: [claudeOff, codexOff], fingerprints: [fpA] }, 'actual', 'linux'), 'Off in Claude Code and Codex, so these can’t be collected here.');
+  assert.equal(reason({ inAnyTool: true, installs: [copilotOff], fingerprints: [fpCop] }, 'actual', 'linux'), 'Off in Copilot CLI, so these can’t be collected here.');
   assert.equal(reason({ inAnyTool: true, installs: [claudeOffNoText], fingerprints: [fpA] }, 'actual', 'linux'), undefined, 'off copy with no text hooks says nothing');
   assert.equal(reason({ inAnyTool: true, installs: [claudeOff], fingerprints: [fpA, fpB] }, 'actual', 'linux'), undefined, 'marketplace-only text hook not covered by off copy says nothing');
   assert.equal(reason({ inAnyTool: true, installs: [copilotOn], fingerprints: [fpCop] }, 'actual', 'linux'), undefined, 'on Copilot CLI with CLI installed returns undefined');
@@ -1271,12 +1271,12 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
 
   const brokenEntry = makeEntry({ 'broken-one': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/gone' } } }, 'broken-one');
   const brokenPage = pluginPage(view, brokenEntry, 0, brokenEntry.plugins[0]);
-  assert.doesNotMatch(dom.textOf(brokenPage), /so these can’t be run here/);
+  assert.doesNotMatch(dom.textOf(brokenPage), /so these can’t be (?:run|collected) here/);
   assert.match(dom.textOf(brokenPage), /known only when they run/);
 
   const notKnownEntry = makeEntry({ helper: { 'claude-cli': { state: 'not-known', reason: 'Unreadable' } } });
   const notKnownPage = pluginPage(view, notKnownEntry, 0, notKnownEntry.plugins[0]);
-  assert.doesNotMatch(dom.textOf(notKnownPage), /so these can’t be run here/);
+  assert.doesNotMatch(dom.textOf(notKnownPage), /so these can’t be (?:run|collected) here/);
 
   const offNoTextEntry = makeEntry({ 'off-no-text': { 'claude-cli': { state: 'installed', version: '0.4.0', path: '/p', off: true } } }, 'off-no-text');
   const offNoTextPage = pluginPage(view, offNoTextEntry, 0, offNoTextEntry.plugins[0]);
@@ -1286,19 +1286,19 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   const offEntry = makeEntry({ 'off-one': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p', off: true } } }, 'off-one');
   const offPage = pluginPage(view, offEntry, 0, offEntry.plugins[0]);
   assert.equal(dom.findAll(offPage, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
-  assert.match(dom.textOf(offPage), /Off in Claude Code, so these can’t be run here\./);
+  assert.match(dom.textOf(offPage), /Off in Claude Code, so these can’t be collected here\./);
   assert.doesNotMatch(dom.textOf(offPage), /known only when they run/);
 
   // Copilot-only installed and on now offers See what it adds; non-actual home keeps View source alone without the 3-case reason line.
   const copEntry = makeEntry({ 'copilot-only': { 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/c' } } }, 'copilot-only');
   const copPage = pluginPage(view, copEntry, 0, copEntry.plugins[0]);
   assert.equal(dom.findAll(copPage, n => 'data-hook-run' in (n.attrs ?? {})).length, 1);
-  assert.doesNotMatch(dom.textOf(copPage), /so these can’t be run here/);
+  assert.doesNotMatch(dom.textOf(copPage), /so these can’t be (?:run|collected) here/);
 
   state.home!.mode = 'custom';
   const customPage = pluginPage(view, entry, 0, entry.plugins[0]);
   assert.equal(dom.findAll(customPage, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
-  assert.doesNotMatch(dom.textOf(customPage), /so these can’t be run here/);
+  assert.doesNotMatch(dom.textOf(customPage), /so these can’t be (?:run|collected) here/);
   state.home!.mode = 'actual';
 
   // Missing CLI explains why when it covers all text hooks (plugin page & Instructions strip), and says nothing when mixed with another tool or marketplace-only hooks.
