@@ -57,7 +57,7 @@ function setupBase(files: InstructionFile[]) {
   app.base = { path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h', tools: files.map(f => f.tool), versions: [], drafters: [] };
 }
 
-test('shared symlinked files fold once as one row while counting every distinct reader', () => {
+test('all-matching chosen files flatten to a plain line counting distinct readers and keep exclusions, while mixed states keep the fold with symlink deduplication', () => {
   const sharedFiles = [
     makeFile('claude-cli', 'same', { sameFile: ['codex-cli'] }),
     makeFile('copilot-cli', 'same'),
@@ -68,11 +68,38 @@ test('shared symlinked files fold once as one row while counting every distinct 
   ];
   setupBase(sharedFiles);
   rendered = baseCard(sharedFiles) as unknown as FakeNode;
-  const fold = findById(rendered, 'base-matching')!;
-  assert.equal('open' in fold.attrs, false);
-  assert.equal(textOf(findNode(fold, el => el.tag === 'summary')), '6 tools match the base');
-  assert.equal(findAll(fold, el => el.className.split(/\s+/).includes('base-tool')).length, 5);
+  const line = findById(rendered, 'base-matching')!;
+  assert.equal(line.tag, 'p');
+  assert.equal(textOf(line), '6 tools match the base');
+  assert.equal(findById(rendered, 'base-matching-toggle'), undefined);
+  assert.equal(findAll(rendered, el => el.className.split(/\s+/).includes('base-tool')).length, 0);
   assert.equal(textOf(findNode(rendered, el => el.className.split(/\s+/).includes('ins-missing'))), 'In 6 tools');
+
+  // Exclusions stay shown when every chosen file matches.
+  const withExcluded = [
+    makeFile('claude-cli', 'same'),
+    makeFile('codex-cli', 'same'),
+    makeFile('pi-cli', 'same', { base: { chosen: false, state: 'same', own: 'Own.\n', copy: undefined, leftPlain: false } }),
+  ];
+  setupBase(withExcluded);
+  rendered = baseCard(withExcluded) as unknown as FakeNode;
+  assert.equal(findById(rendered, 'base-matching')?.tag, 'p');
+  assert.equal(textOf(findById(rendered, 'base-matching')), '2 tools match the base');
+  assert.match(textOf(rendered), /Not added to Pi\./);
+
+  // Mixed state with shared symlinked matching files keeps the fold and deduplicates symlinked readers to one row.
+  const mixedShared = [
+    makeFile('claude-cli', 'same', { sameFile: ['codex-cli'] }),
+    makeFile('codex-cli', 'same', { sameFile: ['claude-cli'], path: FILE_NAMES['claude-cli'] }),
+    makeFile('copilot-cli', 'older'),
+  ];
+  setupBase(mixedShared);
+  rendered = baseCard(mixedShared) as unknown as FakeNode;
+  const fold = findById(rendered, 'base-matching')!;
+  assert.equal(fold.tag, 'details');
+  assert.equal('open' in fold.attrs, false);
+  assert.equal(textOf(findNode(fold, el => el.tag === 'summary')), '2 tools match the base');
+  assert.equal(findAll(fold, el => el.className.split(/\s+/).includes('base-tool')).length, 1);
 });
 
 test('older and missing copies stay unfolded while matching tools fold', () => {
@@ -94,8 +121,8 @@ test('older and missing copies stay unfolded while matching tools fold', () => {
   assert.match(outsideText, /Not in the file yet/);
 });
 
-test('a matching fold opened by the user stays open through a redraw', () => {
-  const files = [makeFile('claude-cli', 'same'), makeFile('copilot-cli', 'same')];
+test('a matching fold opened by the user in a mixed state stays open through a redraw', () => {
+  const files = [makeFile('claude-cli', 'same'), makeFile('copilot-cli', 'older')];
   setupBase(files);
   rendered = baseCard(files) as unknown as FakeNode;
   const first = findById(rendered, 'base-matching') as FakeNode & { ontoggle: (event: { currentTarget: { open: boolean } }) => void };
@@ -191,8 +218,11 @@ test('Base jump link carries actionable status with arrow and lands focus in loc
   assert.equal(jumpFrom(), 'base-card');
   assert.equal(findById(rendered, 'base-card')!.attrs.tabindex, '-1');
 
-  // 1b. Home locked, existing base (#base-edit disabled): lands on first enabled control (#base-matching-toggle).
+  // 1b. Home locked, existing base (#base-edit disabled): all-matching flattens so focus lands on #shown-base (tabindex="0"); mixed state lands on #base-matching-toggle.
   setupBase([makeFile('claude-cli', 'same')]);
+  app.home = { home: '/home', mode: 'actual', sync: { access: { allowed: false, reason: 'Preview only' }, gate: { state: 'ready' } } } as never;
+  assert.equal(jumpFrom(), 'shown-base');
+  setupBase([makeFile('claude-cli', 'same'), makeFile('copilot-cli', 'older')]);
   app.home = { home: '/home', mode: 'actual', sync: { access: { allowed: false, reason: 'Preview only' }, gate: { state: 'ready' } } } as never;
   assert.equal(jumpFrom(), 'base-matching-toggle');
 

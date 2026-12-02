@@ -533,8 +533,8 @@ function pluginTextRow(): HTMLElement {
   const hint = textHint(textRead);
   const notice: RowMessage | undefined = textRead?.of ? { text: textCoverage(textRead, !!current?.pluginText), tone: isReadingText(textRead) ? 'progress' : 'info' } : undefined;
   const described = [infoCardId('setting-plugin-text-info'), hint && 'setting-plugin-text-hint', notice && 'setting-plugin-text-notice'].filter(Boolean).join(' ');
-  return settingRow('plugin-text', 'Read what plugins hold', hint,
-    toggle({ on: !!current?.pluginText, label: 'Read what plugins hold', onchange: chosen => void choosePluginText(chosen), disabled: !current, id: 'plugin-text-on',
+  return settingRow('plugin-text', 'Read plugin items for Find', hint,
+    toggle({ on: !!current?.pluginText, label: 'Read plugin items for Find', onchange: chosen => void choosePluginText(chosen), disabled: !current, id: 'plugin-text-on',
       attrs: { 'aria-describedby': described, title: null } }),
     notice, undefined, 'Keeps plugin items’ names, descriptions and first lines, so Find can search them. '
       + 'After the first download, only changes are fetched (daily on a branch). Any plugin that can’t be read is tried again later.');
@@ -675,7 +675,7 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
 }
 
 /** Shared end of the disclosure sentence that each keep-costs info card (Sessions and Settings) begins. */
-export const SESSION_COSTS_KEPT = 'each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. No message text is kept; Stop keeping saves nothing more, hides the 7-day view and leaves the saved costs in that folder.';
+export const SESSION_COSTS_KEPT = 'each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. No message text is kept; Stop keeping costs saves nothing more, hides the 7-day view and leaves the saved costs in that folder.';
 
 /** Turns keeping session costs on or off for the open home (sessionkeep.ts). */
 async function chooseSessionCosts(on: boolean): Promise<void> {

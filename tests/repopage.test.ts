@@ -19,10 +19,10 @@ const { forgetRepoPrompts, loadRepo, repo, repoPage } = await import('../src/rep
 
 const UP_TO_DATE_CARD = 'Nothing to pull or push. Check again asks the repo for new commits now.';
 const BRANCH_GONE_CARD = 'That branch is no longer in the repo. Push puts this computer’s saved commit back as the branch.';
-const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
+const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git\nConnect makes a local copy. Review any incoming Library or base-instruction changes before choosing Pull.';
 const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
 const REPO_SCOPE = 'Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions';
-const CONNECT_SCOPE = `Sync ${REPO_SCOPE}.`;
+const CONNECT_SCOPE = 'Choose when to Pull or Push.';
 const LIBRARY_NOTE = `Only ${REPO_SCOPE} go to the repo. Push skips items it can’t read or copy and leaves their repo copies as they are.`;
 const PULL_FIRST = 'The repo has changes this computer doesn’t have yet. Pull them first, then push.';
 
@@ -423,19 +423,30 @@ test('Check again runs loadRepo(true), shows an in-sight quiet note that fades a
   forgetRepoPrompts(true);
 });
 
-test('connected Git repo shows Show in folder for this computer’s local clone across phases and calls showFile(localPath)', () => {
+test('connected Git repo groups Show in folder beside Check again only when up to date, keeps it in .repo-where elsewhere, and calls showFile(localPath)', () => {
   forgetRepoPrompts(true);
   shownFiles.length = 0;
+  repo.view = connected();
+  const upToDate = renderRepo();
+  const upInSync = findNode(upToDate, el => el.classList.contains('repo-in-sync'))!;
+  const upWhere = findNode(upToDate, el => el.classList.contains('repo-where'))!;
+  assert.ok(findById(upInSync, 'repo-show-folder') && findById(upInSync, 'repo-check'), 'up-to-date groups Show in folder beside Check again in .repo-in-sync');
+  assert.equal(findById(upWhere, 'repo-show-folder'), undefined, 'up-to-date omits duplicate Show in folder inside .repo-where');
+
   for (const view of [
-    connected(),
     connected({ outgoing: [change()] }),
+    connected({ branchGone: true }),
+    connected({ latest: commit('2222222222222'), pushBlocked: 'Pull first.' }),
     connected({ held: 'Plugins record has a problem.' }),
     connected({ problem: 'Couldn’t reach the repo.' }),
   ]) {
     repo.view = view;
     const page = renderRepo();
-    const btn = findById(page, 'repo-show-folder');
-    assert.ok(btn, 'connected view renders #repo-show-folder');
+    const where = findNode(page, el => el.classList.contains('repo-where'))!;
+    const inSync = findNode(page, el => el.classList.contains('repo-in-sync'));
+    const btn = findById(where, 'repo-show-folder');
+    assert.ok(btn, 'non-up-to-date phases keep #repo-show-folder inside .repo-where');
+    assert.equal(inSync ? findById(inSync, 'repo-show-folder') : undefined, undefined, 'non-up-to-date phases do not move #repo-show-folder into .repo-in-sync');
     assert.equal(textOf(btn), 'Show in folder');
     assert.match(String(btn.attrs['aria-label'] ?? ''), /Show in folder.*this computer’s copy/i);
   }

@@ -18,7 +18,7 @@ import { acting, showPage, state, syncNow, whyReadOnly, type PageKind } from './
 import { brandMark } from './brand.ts';
 import { button, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
-import { copiesLine, setupLead } from './firstsetup.ts';
+import { copiesLine, openFoundItems, setupLead } from './firstsetup.ts';
 import { goHarness, kindNotUsed, tally } from './harnesspage.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { asksWhichCopy, inLibrary, waitsForSync } from './libraryrow.ts';
@@ -214,8 +214,8 @@ function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, to
 /**
  * Whether a kind is in step, by what its page shows: nothing where something of it can't be read (a tool's whole file, or one
  * copy: LibraryFacts unseen) or can't be written (what needs you says it at the top); else its changes waiting to sync
- * (libraryrow.ts waitsForSync); once something is on, any found rows not in Central Knot including differing copies ("N not synced"),
- * else "All in sync" when nothing still needs a copy choice.
+ * (libraryrow.ts waitsForSync); once something is on, any found rows not in Central Knot including differing copies ("N found, not added",
+ * linking to that kind's Found section in the Library), else "All in sync" when nothing still needs a copy choice.
  */
 function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
   const view = home[kind], { facts, library } = kindSource(home, kind);
@@ -225,7 +225,9 @@ function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
   if (waiting) return h('span.kind-card-state.tone-warning', {}, icon('clock', 13), `${plural(waiting, 'change')} waiting to sync`);
   if (!facts.some(fact => fact.on)) return null;
   const found = facts.filter(fact => !inLibrary(library[fact.key])).length;
-  if (found) return h('span.kind-card-state.tone-muted', {}, `${found} not synced`);
+  if (found) return h('span.kind-card-state.tone-muted', {},
+    h('button.kind-card-link.kind-card-sorted', { type: 'button', id: `overview-${kind}-found`, title: `Open ${kindNouns[kind].title} in the Library at Found`, onclick: () => openFoundItems(kind) },
+      `${found} found, not added`, icon('arrow-right', 12)));
   return facts.some(asksWhichCopy) ? null : h('span.kind-card-state.tone-success', {}, icon('check', 13), 'All in sync');
 }
 
@@ -352,7 +354,7 @@ function toolsTable(home: HomeView) {
   return h('section.overview-tools', { 'aria-labelledby': 'overview-tools-title' },
     h('h2.eyebrow', { id: 'overview-tools-title' }, 'Your tools'),
     h('table.tools-table', {},
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Tool'), ...kinds.map(kind => h('th.num', { scope: 'col' }, kindNouns[kind].title)),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Tool'), ...kinds.map(kind => h(`th.num.tools-${kind}`, { scope: 'col' }, kindNouns[kind].title)),
         plugins ? h('th.num.tools-plugins', { scope: 'col' }, 'Plugins') : null, h('th.tools-sessions', { scope: 'col' }, `Sessions, ${USAGE_DAYS} days`))),
       h('tbody', {}, ...rows.map(row => h('tr', { 'data-tool': row.tool },
         h('th', { scope: 'row' }, h('button.tools-tool', { type: 'button', id: `overview-tool-${row.tool}`, onclick: () => { showPage('harnesses'); goHarness(row.tool); } },

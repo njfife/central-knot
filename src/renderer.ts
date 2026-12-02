@@ -201,8 +201,8 @@ function writeFact(sync: SyncView): { glyph: IconName; text: string; short?: str
 
 /**
  * The Automatic sync switch, the same one the menus carry. A preview-only home keeps it, disabled and grey, so it is
- * recognisably the same setting. With sync on and nothing synced yet it reads "On · nothing synced"; its tooltip says
- * sync starts once something is.
+ * recognisably the same setting. With sync on and nothing synced yet it reads "On"; its tooltip says sync starts once
+ * something is.
  */
 function syncSwitch(home: HomeView) {
   // Keeps its full name at every width so it matches Settings' wording.
@@ -222,7 +222,7 @@ function syncSwitch(home: HomeView) {
     : home.syncOn ? `Automatic sync is on: keeps items already in Central Knot in step across tools on its own. ${diff} Click to turn it off.`
     : `Automatic sync is off: edits to items in Central Knot wait until you turn it on or use Sync once. ${diff} Click to turn it on.`;
   return h('button.status-item.sync-switch', { type: 'button', id: 'sync-switch', role: 'switch', 'aria-checked': String(home.syncOn), 'aria-label': 'Automatic sync', 'aria-description': title, disabled: !!acting(), title, onclick: () => void setSync(!home.syncOn) },
-    label, h(`span.sync-track${home.syncOn ? '.on' : ''}${idle ? '.idle' : ''}`, { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, !home.syncOn ? 'Off' : idle ? 'On · nothing synced' : 'On'));
+    label, h(`span.sync-track${home.syncOn ? '.on' : ''}${idle ? '.idle' : ''}`, { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, home.syncOn ? 'On' : 'Off'));
 }
 
 function renderStatus() {

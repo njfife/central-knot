@@ -45,14 +45,14 @@ export function setupLead(home: HomeView): HTMLElement | null {
 }
 
 /**
- * What the question's (?) says: where Yes puts what it adds ("It" where Yes adds one item), and what its one Undo covers, a
- * chosen copy only where one may be chosen.
+ * What the question's (?) says: where Yes puts what it adds ("It" where Yes adds one item), that future additions are added too
+ * when Yes adds existing items now, and what its one Undo covers, a chosen copy only where one may be chosen.
  */
-const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it. ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
+const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it.${takes ? ' New items found in your tools later are added too.' : ''} ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
 
 /**
- * The first-launch question: a plain heading with its (?), one short explanation (`#setup-explanation`), a compact breakdown
- * when anything was found — counting what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row
+ * The first-launch question: a plain heading with its (?), a short explanation (`#setup-explanation`) only when nothing is ready
+ * to add now, a compact breakdown when anything was found — counting what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row
  * new to Central Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one
  * Central Knot holds already — leading with `T of F ready to add` or `F item(s) found`, followed by nonzero exceptions including
  * the differing count and its inline Choose copies while the walkthrough is closed; then any stopped-kind reason (`.setup-text`),
@@ -67,7 +67,7 @@ function question(home: HomeView) {
   const found = foundIn(held) + fromPlugins;
   const stopped = KINDS.filter(kind => !ready.includes(kind) && home[kind].items.some(item => item.takeInAnswers)).map(kind => kindNouns[kind].many);
   const ask = takes ? 'Add the items you already have to your other tools?' : 'Add new items to your tools as they turn up?';
-  const explanation = takes ? 'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.'
+  const explanation = takes ? ''
     : found ? 'None of the items found is ready to add now. You can add items yourself.'
     : 'Nothing new in your tools now. You can add items yourself.';
   const waits = stopped.length ? `Found ${andList(stopped)} wait until their record can be used.` : '';
@@ -95,7 +95,7 @@ function question(home: HomeView) {
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
     h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0, sharedNames))),
-    h('p.setup-explanation', { id: 'setup-explanation' }, explanation),
+    explanation ? h('p.setup-explanation', { id: 'setup-explanation' }, explanation) : null,
     breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,
     h('div.setup-actions', {},
@@ -119,9 +119,9 @@ const hasPersonalFound = (home: HomeView) => heldKinds(home).some(kind => {
   return facts.some(fact => !inLibrary(library[fact.key]));
 });
 
-function openFoundItems() {
-  openKind('all');
-  const heading = document.querySelector<HTMLElement>('#table-library-all [data-section="found"]');
+export function openFoundItems(which: PageKind | 'all' = 'all') {
+  if (which === 'all') openKind('all'); else openKind(which);
+  const heading = document.querySelector<HTMLElement>(`#table-library-${which} [data-section="found"]`);
   if (!heading) return;
   heading.tabIndex = -1;
   scrollIntoBox(heading, 'start', 12);

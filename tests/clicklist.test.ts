@@ -3654,8 +3654,8 @@ test('First setup鈥檚 question counts as found only what is found in his tools: 
     takeInAnswers: { click: { take: { harness: 'claude-cli', hash: key } }, rule: { take: { harness: 'claude-cli', hash: key } } } });
   home.skills.items.push(ready('alpha') as never, ready('beta') as never);
   const lead2 = setupLead(home)!;
-  assert.deepEqual([textOf(findById(lead2, 'setup-question-title')), textOf(findById(lead2, 'setup-explanation')), textOf(findById(lead2, 'setup-breakdown'))],
-    ['Add the items you already have to your other tools?', 'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.', '2 of 2 ready to add']);
+  assert.deepEqual([textOf(findById(lead2, 'setup-question-title')), findById(lead2, 'setup-explanation'), textOf(findById(lead2, 'setup-breakdown')), textOf(findById(lead2, 'setup-question-info-card'))],
+    ['Add the items you already have to your other tools?', undefined, '2 of 2 ready to add', 'Each item goes to the tools that lack it and can take it. New items found in your tools later are added too. Undo takes back the items it added, but for any changed since.']);
   // One item: still leads with 1 of 1 ready to add.
   home.skills.items.pop();
   const lead1 = setupLead(home)!;
@@ -3673,11 +3673,11 @@ test('First setup鈥檚 question says under it what of the found items Yes doesn鈥
   home.pluginItems = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'yankee' }, { kind: 'skill', name: 'zulu' }] }] as HomeView['pluginItems'];
   const said = (view: HomeView) => {
     const lead = setupLead(view)!;
-    return [textOf(findById(lead, 'setup-question-title')), textOf(findById(lead, 'setup-explanation')), textOf(findById(lead, 'setup-breakdown'))];
+    return [textOf(findById(lead, 'setup-question-title')), findById(lead, 'setup-explanation'), textOf(findById(lead, 'setup-breakdown'))];
   };
   assert.deepEqual(said(home), [
     'Add the items you already have to your other tools?',
-    'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.',
+    undefined,
     '1 of 5 ready to add 路 2 from plugins 路 1 needs a copy choice Choose copies 路 1 left as is',
   ]);
   // A kind whose record stops it: its found items are on hold, and the line under the breakdown says why.
@@ -3687,7 +3687,7 @@ test('First setup鈥檚 question says under it what of the found items Yes doesn鈥
     items: [found('scout', { take: { harness: 'claude-cli', hash: 'scout' } }) as never, found('ranger', { take: { harness: 'claude-cli', hash: 'ranger' } }) as never] } as HomeView['agents'];
   assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])], [
     'Add the items you already have to your other tools?',
-    'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.',
+    undefined,
     '1 of 7 ready to add 路 2 from plugins 路 1 needs a copy choice Choose copies 路 2 on hold 路 1 left as is',
     'Found agents wait until their record can be used.',
   ]);
@@ -3697,7 +3697,7 @@ test('First setup鈥檚 question says under it what of the found items Yes doesn鈥
   ready.pluginItems = [];
   assert.deepEqual(said(ready), [
     'Add the items you already have to your other tools?',
-    'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.',
+    undefined,
     '1 of 1 ready to add',
   ]);
   // Nothing new found: leads with future-item question, explains nothing new, and omits breakdown.

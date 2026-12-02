@@ -536,6 +536,12 @@ function connectedPage(view: ConnectedRepoView) {
   const parts = [view.pulledAt ? `pulled ${when(view.pulledAt)}` : '', view.pushedAt ? `pushed ${when(view.pushedAt)}` : '', checked].filter(Boolean);
   // One sentence; each part stays whole and keeps its comma, so a wrapped line breaks after a comma, never inside a time.
   const activity = parts.flatMap((text, index) => [index ? ' ' : '', h('span.repo-activity-part', {}, `${index ? text : text.charAt(0).toUpperCase() + text.slice(1)}${index < parts.length - 1 ? ',' : ''}`)]);
+  const showFolder = view.localPath ? button({
+    variant: 'outline', size: 'small', icon: 'folder-open', label: 'Show in folder',
+    name: 'Show in folder (this computer’s copy)', id: 'repo-show-folder',
+    attrs: { title: 'Show this computer’s copy in the file manager' },
+    onclick: () => void window.centralKnot.showFile(view.localPath),
+  }) : null;
   return h('div.page.repo-page', {},
     h('div.toolbar.repo-toolbar', {},
       stateLine(view, counts, phase),
@@ -554,17 +560,12 @@ function connectedPage(view: ConnectedRepoView) {
           h('dt', {}, 'This computer is at'), h('dd', {}, view.base ? commitText({ ...view.base, at: undefined }) : h('span.tone-muted', {}, 'Nothing pulled or pushed yet')),
           h('dt', {}, view.problem ? 'Repo, last seen' : 'Repo’s latest'), h('dd', {}, view.branchGone ? h('span.tone-warning', {}, 'Gone') : !view.latest ? h('span.tone-muted', {}, 'The repo is empty') : latestDiffers ? h('span.repo-latest', {}, commitText(view.latest), h('span.repo-new', {}, 'not pulled yet')) : h('span.tone-muted', {}, sameCommitText(counts))),
           h('dt', {}, 'Activity'), h('dd', {}, h('span.repo-activity', {}, activity))),
-        view.localPath ? h('div.repo-connect-actions', {}, button({
-          variant: 'outline', size: 'small', icon: 'folder-open', label: 'Show in folder',
-          name: 'Show in folder (this computer’s copy)', id: 'repo-show-folder',
-          attrs: { title: 'Show this computer’s copy in the file manager' },
-          onclick: () => void window.centralKnot.showFile(view.localPath),
-        })) : null),
+        phase !== 'up-to-date' && showFolder ? h('div.repo-connect-actions', {}, showFolder) : null),
       phase === 'problem' ? h('p.repo-stale', { id: WAITING_ID }, icon('info', 12), `${view.latest ? 'These lists are from the last time the repo was reached' : 'The repo hasn’t been reached yet'}; Pull and Push wait until it can be.`) : null,
       phase === 'held' ? null
         : inSync && phase === 'branch-gone' ? h('div.repo-in-sync', {}, h('span', {}, `Push puts the branch ${view.branch} back in the repo.`), pushControl)
         : inSync && phase === 'newer-commit' ? h('div.repo-in-sync', {}, h('span', {}, 'The repo has a newer commit that changes nothing in your Library or base instructions. Pull to move to it.'), pullControl)
-        : phase === 'up-to-date' ? h('div.repo-in-sync', {}, checkButton(locked || repo.checking), repo.checkedNote && !repo.checking ? h('span', { id: 'repo-checked-note' }, 'Checked just now: nothing new.') : null)
+        : phase === 'up-to-date' ? h('div.repo-in-sync', {}, showFolder, checkButton(locked || repo.checking), repo.checkedNote && !repo.checking ? h('span', { id: 'repo-checked-note' }, 'Checked just now: nothing new.') : null)
         : inSync ? null
         : h('div.repo-sides', {},
           // When Pull moves none of the rows, the note under it explains the list, so no count beside it.
@@ -633,11 +634,14 @@ function connectForm(allowed: boolean) {
     // The address takes the width; the branch, one word, sits beside it when there is room.
     h('div.repo-fields', {},
       field('repo-url', 'Repo address', 'https://github.com/you/agent-config.git', repo.draftUrl, text => { repo.draftUrl = text; }, {
-        info: infoMark('repo-url-info', 'Repo address', 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git'),
+        info: infoMark('repo-url-info', 'Repo address', [
+          'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git',
+          'Connect makes a local copy. Review any incoming Library or base-instruction changes before choosing Pull.',
+        ]),
         below: 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.',
       }),
       field('repo-branch', 'Branch', 'Default branch', repo.draftBranch, text => { repo.draftBranch = text; }, { hint: 'optional' })),
-    h('p.repo-field-below', { id: 'repo-connect-scope' }, `Sync ${REPO_SCOPE}.`),
+    h('p.repo-field-below', { id: 'repo-connect-scope' }, 'Choose when to Pull or Push.'),
     h('div.repo-connect-actions', {},
       button({ variant: 'primary', size: 'small', icon: 'git-branch', label: 'Connect', id: 'repo-connect', disabled: !ready(), onclick: go,
         attrs: { title: 'Connecting changes nothing in your tools. You choose when to Pull or Push.' } })));

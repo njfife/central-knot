@@ -247,7 +247,7 @@ test('keep control updates its button and card opening between off and on, shari
   assert.ok(findById(on, 'sessions-keep-info'));
   assert.equal(textOf(findById(on, 'sessions-keep-info-card')), `Keeps ${SESSION_COSTS_KEPT}`);
   assert.match(SESSION_COSTS_KEPT, /token counts and costs in this home’s Central Knot folder\./);
-  assert.match(SESSION_COSTS_KEPT, /Stop keeping saves nothing more, hides the 7-day view and leaves the saved costs in that folder\./);
+  assert.match(SESSION_COSTS_KEPT, /Stop keeping costs saves nothing more, hides the 7-day view and leaves the saved costs in that folder\./);
   assert.doesNotMatch(SESSION_COSTS_KEPT, /collection|estimated prices|saved figures/i);
 });
 

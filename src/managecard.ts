@@ -27,8 +27,8 @@ export function manageLocked(home: HomeView): string | undefined {
 }
 
 /**
- * The switch and its status for an installed tool's card: Managed (its switch's hover says what turning it off does) or Not
- * managed (with its own `(?)` card explaining why no rows show and that the switch asks first, in the card via askManage).
+ * The switch and its status for an installed tool's card: Managed (its switch's hover says what turning it off does) or Left
+ * out of sync (with its own `(?)` card explaining why no rows show and that the switch asks first, in the card via askManage).
  * Every switch keeps its tool-named accessible label even when locked; the lock's reason comes from toggle's whyOff (title
  * and aria-description), with no card or question.
  */
@@ -40,12 +40,12 @@ export function manageRow(home: HomeView, tool: HarnessId, fileMarks?: QuestionM
   return h('div.harness-manage', {},
     h('span.harness-manage-head', mark ? { 'data-info-block': true } : {},
       toggle({ on, label, id: `manage-${tool}`, disabled: why ?? acting(), onchange: next => void (next ? askManage(tool, CARD) : manageTool(tool, false, home.home)) }),
-      h('span.harness-manage-label', {}, on ? 'Managed' : 'Not managed'),
+      h('span.harness-manage-label', {}, on ? 'Managed' : 'Left out of sync'),
       mark),
     on ? null : manageQuestion(home, tool, CARD, fileMarks));
 }
 
-/** Said behind Not managed (?) and on its switch hover for a left-out tool: that it is out of sync (so no rows), and that the switch asks first. */
+/** Said behind Left out of sync (?) and on its switch hover for a left-out tool: that it is out of sync (so no rows), and that the switch asks first. */
 const leftOutInfo = (name: string) => `Central Knot leaves ${name} out of sync. Its switch asks before managing it again.`;
 /** With Automatic sync off, what brings a tool turned on into line (a click's pass is about its own item: librarypass.ts PassOptions only). */
 const SYNC_OFF = 'With Automatic sync off, Sync once brings it into line; a click on an item brings that item.';

@@ -575,9 +575,9 @@ export function everythingSentence(event: HistoryEvent): { glyph: IconName; text
   if (!undo) return ruleOn ? { glyph: 'refresh-cw', text: `Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. ${oneUndoCovers('Its Undo')}` }
     : { glyph: 'circle-minus', text: 'Switched off: what turns up in a tool waits on its page for Add.' };
   const count = undo.itemUndos.length;
-  const kept = undo.giveBackFailed ? '' : `, ${keptOwn(count)}`;
-  const out = count ? `${itemsSaid(count)} it took in ${count === 1 ? 'is' : 'are'} out of Central Knot again${kept}` : 'nothing it took in was taken back';
-  return { glyph: 'undo-2', text: `Undone: ${undo.switchedOff ? `switched off${count ? ', and ' : '; '}` : ''}${out}.${undo.left.length ? ` Left in: ${leftSaid(undo.left)}.` : ''}${undo.keptIn.length ? ` ${keptSaid(undo.keptIn)}.` : ''}` };
+  const out = count ? `${itemsSaid(count)} ${count === 1 ? 'is' : 'are'} out of Central Knot${undo.giveBackFailed ? '' : '; each tool keeps its own'}` : 'nothing was taken back';
+  const body = undo.switchedOff ? (count ? `switched off. ${out}` : `switched off; ${out}`) : out;
+  return { glyph: 'undo-2', text: `Undone: ${body}.${undo.left.length ? ` Left in: ${leftSaid(undo.left)}.` : ''}${undo.keptIn.length ? ` ${keptSaid(undo.keptIn)}.` : ''}` };
 }
 
 /**

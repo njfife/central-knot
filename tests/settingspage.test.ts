@@ -98,6 +98,9 @@ test('plugin text hint comes and goes once per transition and keeps aria-describ
   draw();
   const drawsBefore = redraws;
   assert.equal(findById(rendered, 'setting-plugin-text-hint'), undefined);
+  assert.equal(textOf(findById(rendered, 'setting-plugin-text-title')), 'Read plugin items for Find');
+  assert.equal(findById(rendered, 'plugin-text-on')?.attrs['aria-label'], 'Read plugin items for Find');
+  assert.equal(findById(rendered, 'setting-plugin-text-info')?.attrs['aria-label'], 'About Read plugin items for Find');
   assert.equal(findById(rendered, 'plugin-text-on')?.attrs['aria-describedby'], 'setting-plugin-text-info-card setting-plugin-text-notice');
 
   // Hint appears when elsewhere grows from 0 to 2 (only the download estimate stays on the page; the refresh rule sits in the card).
@@ -117,6 +120,9 @@ test('plugin text hint comes and goes once per transition and keeps aria-describ
   onPluginText!({ read: 4, of: 5, elsewhere: 0, reading: true, on: true });
   assert.equal(redraws, drawsBefore + 2);
   assert.equal(findById(rendered, 'setting-plugin-text-hint'), undefined);
+  assert.equal(textOf(findById(rendered, 'setting-plugin-text-title')), 'Read plugin items for Find');
+  assert.equal(findById(rendered, 'plugin-text-on')?.attrs['aria-label'], 'Read plugin items for Find');
+  assert.equal(findById(rendered, 'setting-plugin-text-info')?.attrs['aria-label'], 'About Read plugin items for Find');
   assert.equal(findById(rendered, 'plugin-text-on')?.attrs['aria-describedby'], 'setting-plugin-text-info-card setting-plugin-text-notice');
 });
 
