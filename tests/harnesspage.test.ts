@@ -8,8 +8,16 @@ import { findById, findNode, installDom, textOf, type FakeNode } from './domstub
 let rendered: FakeNode | undefined;
 /** The tools main was asked to update a plugin in, one list per update. */
 const updatedIn: string[][] = [];
-installDom({
+let nextRefresh: (() => Promise<HomeView | null>) | undefined;
+let nextApplySkills: ((changes: unknown[]) => Promise<unknown>) | undefined;
+let nextJoining: ((tool: HarnessId, home: string) => Promise<unknown>) | undefined;
+const { dispatch } = installDom({
   updatePlugin: async (_source: string, _marketName: string, _plugin: string, tools: string[]) => { updatedIn.push(tools); return { reports: [] }; },
+  refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(app.home ?? null)),
+  applySkills: (changes: unknown[]) => (nextApplySkills ? nextApplySkills(changes) : Promise.resolve({ results: [], writes: 0, reloads: [] })),
+  history: async () => ({ events: [] }),
+  skillFoundFile: async (key: string, tool?: string) => ({ files: ['SKILL.md'], text: `${key} in ${tool}` }),
+  whatJoiningDoes: (tool: HarnessId, home: string) => (nextJoining ? nextJoining(tool, home) : Promise.resolve({ counts: { written: 0, kept: 0, removed: 0, found: {}, takenIn: 0, unread: [], changing: [] }, plugins: false })),
 }, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
 const { realHomeName, setRenderer, state: app } = await import('../src/app.ts');
@@ -444,7 +452,7 @@ test('Plugins tab deduplicates real installed identities and filters the unliste
   } finally { resetMarket(); }
 });
 
-test('Plugins tab keeps Its page quiet (ghost) and placed between Uninstall… and the switch', () => {
+test('Plugins tab styles Its page as an accent link (.btn.link.small) placed between Uninstall… and the switch', () => {
   const { draw } = pluginsTabFixture();
   try {
     const { rowOf } = draw();
@@ -452,8 +460,8 @@ test('Plugins tab keeps Its page quiet (ghost) and placed between Uninstall… a
     const pageBtn = findById(sharedRow, 'harness-plugin-team-one-shared-tool')!;
     const uninstallBtn = findById(sharedRow, 'harness-plugin-uninstall-team-one-shared-tool')!;
     const onSw = findById(sharedRow, 'harness-plugin-switch-team-one-shared-tool')!;
-    assert.ok(pageBtn.className.split(/\s+/).includes('ghost'), `Its page should use ghost variant, got: ${pageBtn.className}`);
-    assert.equal(pageBtn.className.split(/\s+/).includes('link'), false);
+    assert.ok(pageBtn.className.split(/\s+/).includes('link'), `Its page should use link variant, got: ${pageBtn.className}`);
+    assert.equal(pageBtn.className.split(/\s+/).includes('ghost'), false);
     const direct = sharedRow.children as FakeNode[];
     assert.ok(direct.indexOf(uninstallBtn) < direct.indexOf(pageBtn) && direct.indexOf(pageBtn) < direct.indexOf(onSw), 'order must be uninstall, Its page, switch');
   } finally { resetMarket(); }
@@ -936,15 +944,21 @@ test('Harnesses differing-copies links name a singleton item (with via owner whe
   Object.assign(app, { page: 'harnesses', harness: undefined, busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
   rendered = harnessesPage() as unknown as FakeNode;
 
-  // Singleton with own copy -> "<name> has different copies" inside a wrapping label span between icons.
+  // Singleton with own copy -> "<name> has different copies" inside a wrapping label span with trailing icon bound to its final word.
   const claudeDiffer = findById(rendered, 'harness-claude-cli-differ-skills')!;
   const claudeLabel = findNode(claudeDiffer, el => el.classList.contains('harness-card-attention-label'))!;
+  const claudeTail = findNode(claudeLabel, el => el.classList.contains('harness-card-attention-tail'))!;
   assert.equal(textOf(claudeLabel), 'style-check has different copies');
-  assert.equal(claudeDiffer.children[1], claudeLabel, 'label sits between the two fixed icons');
+  assert.equal(claudeDiffer.children.length, 2, 'leading glyph + label carrying inline trailing icon');
+  assert.ok(claudeTail && findNode(claudeTail, el => el.tag === 'svg'), 'trailing glyph sits inside unbreakable inline tail span');
 
-  // Singleton loaded via another tool (no own copy, no plugin placement) -> adds "(via Claude Code)".
+  // Singleton loaded via another tool (no own copy, no plugin placement) -> adds "(via Claude Code)" with trailing glyph bound to "Code)".
   const ocDiffer = findById(rendered, 'harness-opencode-cli-differ-skills')!;
-  assert.equal(textOf(findNode(ocDiffer, el => el.classList.contains('harness-card-attention-label'))), 'style-check has different copies (via Claude Code)');
+  const ocLabel = findNode(ocDiffer, el => el.classList.contains('harness-card-attention-label'))!;
+  const ocTail = findNode(ocLabel, el => el.classList.contains('harness-card-attention-tail'))!;
+  assert.equal(textOf(ocLabel), 'style-check has different copies (via Claude Code)');
+  assert.equal(textOf(ocTail), 'Code)');
+  assert.ok(findNode(ocTail, el => el.tag === 'svg'));
 
   // When OpenCode also has its own copy or a plugin placement, omit "(via ...)".
   const ownAndLoaded = differing('own-clash', 'own-clash', {
@@ -982,4 +996,138 @@ test('Harnesses differing-copies links name a singleton item (with via owner whe
   // Tool unread without a keyed reason renders no unread-reason mark.
   const claudeMcp = rowIn(findById(rendered, 'harness-card-claude-cli')!, 'MCP servers');
   assert.equal(findById(claudeMcp, 'harness-claude-cli-mcp-unread-reason'), undefined);
+});
+
+test('W14: Harnesses inline singleton copy chooser owns one panel, clears file across cards & tool tabs, stays mutually exclusive with Manage, yields Escape to file first, retries on failure, and restores focus', async () => {
+  const OLD = '2026-09-01T00:00:00.000Z';
+  const copy = (tool: HarnessId, hash: string) => ({
+    hash, directory: `/home/.${tool}/skills/style-check`, rootLabel: '', folder: 'style-check', lines: 5, modified: OLD, summary: `Copy in ${tool}`, writable: true,
+  });
+  const differing = (key: string, name: string, extra: Record<string, unknown> = {}) => ({
+    key, name, description: 'Style check.', on: false, except: [], cannot: {}, edited: [],
+    copies: { 'claude-cli': copy('claude-cli', 'h-c'), 'copilot-cli': copy('copilot-cli', 'h-p') },
+    takeInAnswers: { click: { wait: 'choice' as const, latest: 'h-c' }, rule: { wait: 'choice' as const, latest: 'h-c' } },
+    choiceWrites: { 'h-c': ['copilot-cli'], 'h-p': ['claude-cli'] },
+    ...extra,
+  });
+  const styleCheck = differing('style-check', 'style-check', {
+    loads: { 'opencode-cli': { folder: 'style-check', name: 'style-check', skillFile: '/home/.claude/skills/style-check/SKILL.md', in: 'claude-cli', switchedOff: false } },
+  });
+  const homeWith = (skills: Record<string, unknown>[], managed: HarnessId[] = ['claude-cli', 'copilot-cli', 'opencode-cli'], leftOut: HarnessId[] = ['codex-cli']) => {
+    const present = [...managed, ...leftOut];
+    const snapshots = present.map(harness => ({
+      harness, root: `/home/.${harness}`, discovery: 'found', detection: 'Installed', probe: { version: '1.0.0', detail: '' },
+      skills: skills.flatMap(entry => {
+        const copies = entry.copies as Record<string, { folder: string; directory: string }> | undefined;
+        const found = copies?.[harness];
+        return found ? [{ folder: found.folder, name: entry.name as string, directory: found.directory, realDirectory: found.directory, rootLabel: '' }] : [];
+      }),
+      issues: [],
+    }));
+    return { ...makeHome({ managed, leftOut, skills, snapshots }), profiles: { profiles: [], plugins: [] } } as unknown as HomeView;
+  };
+
+  setRenderer(() => { rendered = harnessesPage() as unknown as FakeNode; });
+  const flush = () => new Promise(done => setImmediate(done));
+  const esc = () => {
+    const ev = { key: 'Escape', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    dispatch('keydown', ev);
+    return ev;
+  };
+  try {
+    app.home = homeWith([styleCheck]);
+    Object.assign(app, { page: 'harnesses', harness: undefined, visit: 200, busy: undefined, outcome: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+    rendered = harnessesPage() as unknown as FakeNode;
+
+    // 1. Clicking OpenCode's singleton via-Claude link opens one full-span chooser in place (does NOT navigate) with canonical copy choices.
+    findById(rendered, 'harness-opencode-cli-differ-skills')!.click();
+    assert.equal(app.harness, undefined, 'singleton link stays on Harnesses list');
+    assert.ok(findById(rendered, 'harness-chooser'), 'inline chooser panel renders');
+    assert.equal(findAll(rendered, el => el.classList.contains('harness-chooser')).length, 1);
+    assert.ok(findById(rendered, 'walk-use-skills-style-check-claude-cli'), 'canonical Claude Code choice shown from OpenCode via card');
+    assert.ok(findById(rendered, 'walk-use-skills-style-check-copilot-cli'), 'canonical Copilot CLI choice shown from OpenCode via card');
+
+    // 2. Open a card file inside chooser -> Escape yields to file first, then second Escape closes chooser and restores focus to opener.
+    const claudeFileMark = findById(rendered, 'file-skills-style-check-harness-claude-cli')!;
+    assert.ok(claudeFileMark, 'card file mark uses dedicated harness surface');
+    claudeFileMark.click();
+    await flush();
+    assert.ok(findById(rendered, 'file-panel-harnesses'), 'card file opens inside chooser');
+    esc();
+    assert.equal(findById(rendered, 'file-panel-harnesses'), undefined, 'first Escape closes open file');
+    assert.ok(findById(rendered, 'harness-chooser'), 'first Escape keeps chooser open');
+    esc();
+    assert.equal(findById(rendered, 'harness-chooser'), undefined, 'second Escape closes chooser');
+    assert.equal((document.activeElement as unknown as FakeNode | null)?.id, 'harness-opencode-cli-differ-skills', 'second Escape restores focus to originating opener');
+
+    // 3. Same-skill card switching (Claude Code card -> open file -> switch to OpenCode card) clears the open file.
+    findById(rendered, 'harness-claude-cli-differ-skills')!.click();
+    findById(rendered, 'file-skills-style-check-harness-claude-cli')!.click();
+    await flush();
+    assert.ok(findById(rendered, 'file-panel-harnesses'));
+    findById(rendered, 'harness-opencode-cli-differ-skills')!.click();
+    assert.ok(findById(rendered, 'harness-chooser'), 'chooser moved to OpenCode card');
+    assert.equal(findById(rendered, 'file-panel-harnesses'), undefined, 'switching cards for the same fact clears open file');
+
+    // 4. Entering a tool tab via goHarness (visit unchanged!) clears both chooser and open file.
+    findById(rendered, 'file-skills-style-check-harness-claude-cli')!.click();
+    await flush();
+    assert.ok(findById(rendered, 'file-panel-harnesses'));
+    goHarness('claude-cli', 'skills');
+    goHarness(undefined);
+    assert.equal(findById(rendered, 'harness-chooser'), undefined, 'returning from tool tab keeps chooser closed');
+    assert.equal(findById(rendered, 'file-panel-harnesses'), undefined, 'returning from tool tab keeps file closed');
+
+    // 5. Mutual exclusion with Manage (left-out codex-cli card) without touching managecard.ts.
+    findById(rendered, 'harness-claude-cli-differ-skills')!.click();
+    assert.ok(findById(rendered, 'harness-chooser'));
+    findById(rendered, 'manage-codex-cli')!.click();
+    await flush();
+    assert.equal(findById(rendered, 'harness-chooser'), undefined, 'opening Manage closes copy chooser');
+    assert.ok(findById(rendered, 'manage-codex-cli-cancel'), 'Manage question opened');
+    findById(rendered, 'harness-claude-cli-differ-skills')!.click();
+    assert.ok(findById(rendered, 'harness-chooser'), 'opening copy chooser works while Manage was open');
+    assert.equal(findById(rendered, 'manage-codex-cli-cancel'), undefined, 'opening copy chooser closes Manage question');
+
+    // 6. Failed/refused write keeps chooser open for retry; resolved write closes it and falls back focus to card heading when opener vanished.
+    nextApplySkills = async () => ({ results: [{ item: 'style-check', harness: 'copilot-cli', outcome: 'failed', message: 'locked' }], writes: 0, reloads: [] });
+    nextRefresh = async () => app.home!;
+    findById(rendered, 'walk-use-skills-style-check-claude-cli')!.click();
+    await new Promise(done => setTimeout(done, 20));
+    assert.ok(findById(rendered, 'harness-chooser'), 'refused/failed write keeps chooser open for retry');
+
+    const resolvedSkill = { ...styleCheck, on: true, takeInAnswers: undefined, copies: { 'claude-cli': copy('claude-cli', 'h-c'), 'copilot-cli': copy('copilot-cli', 'h-c') } };
+    nextApplySkills = async () => ({ results: [{ item: 'style-check', harness: 'copilot-cli', outcome: 'written', message: '' }], writes: 1, reloads: [] });
+    nextRefresh = async () => homeWith([resolvedSkill]);
+    findById(rendered, 'walk-use-skills-style-check-claude-cli')!.focus();
+    findById(rendered, 'walk-use-skills-style-check-claude-cli')!.click();
+    await new Promise(done => setTimeout(done, 20));
+    assert.equal(findById(rendered, 'harness-chooser'), undefined, 'resolved conflict closes chooser');
+    assert.equal((document.activeElement as unknown as FakeNode | null)?.id, 'harness-claude-cli', 'focus falls back to card heading when opener vanished');
+
+    // 7. If the user moved focus elsewhere while the choice ran, leave focus alone.
+    app.home = homeWith([styleCheck]);
+    rendered = harnessesPage() as unknown as FakeNode;
+    findById(rendered, 'harness-opencode-cli-differ-skills')!.click();
+    let releaseApply!: () => void;
+    nextApplySkills = () => new Promise(done => { releaseApply = () => done({ results: [{ item: 'style-check', harness: 'copilot-cli', outcome: 'written', message: '' }], writes: 1, reloads: [] }); });
+    nextRefresh = async () => homeWith([resolvedSkill]);
+    findById(rendered, 'walk-use-skills-style-check-claude-cli')!.click();
+    findById(rendered, 'harness-claude-cli')!.focus();
+    releaseApply();
+    await new Promise(done => setTimeout(done, 20));
+    assert.equal((document.activeElement as unknown as FakeNode | null)?.id, 'harness-claude-cli', 'user focus moved elsewhere is preserved');
+
+    // 8. Plural conflicts (2+) still navigate to the filtered tool tab.
+    app.home = homeWith([styleCheck, differing('lint-check', 'lint-check')]);
+    rendered = harnessesPage() as unknown as FakeNode;
+    findById(rendered, 'harness-claude-cli-differ-skills')!.click();
+    assert.equal(app.harness, 'claude-cli', 'plural conflict link still navigates to tool tab');
+    goHarness(undefined);
+  } finally {
+    nextRefresh = undefined;
+    nextApplySkills = undefined;
+    nextJoining = undefined;
+    setRenderer(() => {});
+  }
 });

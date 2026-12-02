@@ -1442,12 +1442,13 @@ if (wanted('plugin-items')) {
   await size(1280, 800);
   await a.click(`${byId(rowPart('open', 'skills', 'document-tools@team-tools/pdf-reader'))}`);
   await shot(a, 'skill-open', 'Opened pdf-reader: it opens with where it is on (“On in Claude Code · off in Copilot CLI and Codex · from the plugin document-tools”), then where it is handled (a link to document-tools’ page; the switches below turn it on or off in each tool), and each tool’s line with its switch.');
-  await a.click(`${byId(rowPart('pfile', 'skills', 'document-tools@team-tools/pdf-reader'))}`); await waitFor(a, `!!document.querySelector('.details-plugin .plugin-file')`, 15000);
-  await shot(a, 'skill-open-file', 'Clicked “Show its SKILL.md”, under the tools’ lines: the file opens right under the link, in its own scrolling box no taller than 40% of the window, and each tool’s switch stays in view above it.');
+  await a.click(`${byId(rowPart('file', 'skills', 'document-tools@team-tools/pdf-reader'))}`); await waitFor(a, `!!document.querySelector('.details-file-only .file-open-box pre.content')`, 15000);
+  await shot(a, 'skill-open-file', 'Clicked the row’s file mark: its SKILL.md opens in the file panel with Back to details.');
   await a.theme('light'); await shot(a, 'skill-open-light', 'The same, light.'); await a.theme('dark');
-  await size(860, 560); await shot(a, 'skill-open-860', 'The open row at 860×560: the tools’ lines and their switches, then its SKILL.md under the link.');
+  await size(860, 560); await shot(a, 'skill-open-860', 'The open file panel at 860×560.');
   await a.theme('light'); await shot(a, 'skill-open-860-light', 'The same at 860×560, light.'); await a.theme('dark');
-  await size(1728, 1117); await shot(a, 'skill-open-1728', 'The open row at 1728×1117.'); await size(1280, 800);
+  await size(1728, 1117); await shot(a, 'skill-open-1728', 'The open file panel at 1728×1117.'); await size(1280, 800);
+  await a.click(`${byId(rowPart('file-details', 'skills', 'document-tools@team-tools/pdf-reader'))}`); await a.settle();
   // The row's own switch turns it off in every tool that has it. Copilot CLI and Codex have it off already, and Claude Code has
   // no switch for one skill of a plugin, so there it turns the whole plugin off, as the switch's name and tooltip say first.
   const pdfSwitch = `${byId(rowPart('switch', 'skills', 'document-tools@team-tools/pdf-reader'))}`;

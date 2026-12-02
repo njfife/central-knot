@@ -293,9 +293,9 @@ test('Tool tab headings show inline pinned counts and unique Put in order action
   const headingOf = (root: FakeNode, role: string) => findAll(root, el => el.attrs?.['data-section'] === role)[0]!;
   const afterTexts = (head: FakeNode) => findAll(head, el => el.className.includes('ov-section-after')).map(el => textOf(el));
 
-  assert.deepEqual(afterTexts(headingOf(tree, 'off')), ['·1 turned on', '·Put in order']);
-  assert.deepEqual(afterTexts(headingOf(tree, 'on')), ['·1 turned off', '·Put in order']);
-  assert.deepEqual(afterTexts(headingOf(tree, 'away')), ['·1 turned on', '·Put in order']);
+  assert.deepEqual(afterTexts(headingOf(tree, 'off')), ['·Just changed', '·1 turned on', '·Put in order']);
+  assert.deepEqual(afterTexts(headingOf(tree, 'on')), ['·Just changed', '·1 turned off', '·Put in order']);
+  assert.deepEqual(afterTexts(headingOf(tree, 'away')), ['·Just changed', '·1 turned on', '·Put in order']);
 
   // Each inline Put in order button has a unique DOM ID across headings.
   const putButtons = findAll(tree, el => (el.attrs?.id ?? '').startsWith('put-in-order-'));

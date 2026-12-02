@@ -1455,31 +1455,45 @@ test('Library Filter holds only filters, usage controls sit in the foot line, co
   }
 });
 
-test('An opened plugin agent row in the Library has no Show its agent file link; its row mark opens its text, while a plugin skill keeps Show its SKILL.md', async () => {
-  const pluginItems: HomeView['pluginItems'] = [
-    { tool: 'claude-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '2.0.0', off: false, listed: true,
-      items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage' }, { kind: 'agent', name: 'helper', description: 'Helps.' }, { kind: 'mcp', name: 'issues', description: '', runs: 'npx issues' }] },
-  ];
-  state.home = makeFiveToolHome([], {}, pluginItems);
-  Object.assign(state, { page: 'library', libraryKind: 'agents', libraryView: 'list', visit: 31, shownWhole: undefined, outcome: undefined });
-  openKind('agents');
-  let tree = libraryTable() as unknown as FakeNode;
-  const agentRowId = 'agents-kit@team/helper';
-  findById(tree, `open-${agentRowId}`)!.click();
-  tree = libraryTable() as unknown as FakeNode;
-  assert.deepEqual([!!findById(tree, `pfile-${agentRowId}`), !!findById(tree, `file-${agentRowId}`)], [false, true]);
-  findById(tree, `file-${agentRowId}`)!.click();
-  await new Promise(done => setImmediate(done));
-  tree = libraryTable() as unknown as FakeNode;
-  assert.deepEqual([textOf(findNode(tree, el => el.classList.contains('file-open-name'))), textOf(findNode(tree, el => el.tag === 'pre'))],
-    ['Claude Code’s copy', 'Prompt for helper.']);
-  // Plugin skill still keeps Show its SKILL.md in its opened details.
-  openKind('skills');
-  tree = libraryTable() as unknown as FakeNode;
-  const skillRowId = 'skills-kit@team/triage';
-  findById(tree, `open-${skillRowId}`)!.click();
-  tree = libraryTable() as unknown as FakeNode;
-  assert.equal(textOf(findById(tree, `pfile-${skillRowId}`)), 'Show its SKILL.md');
+test('Opened plugin rows in the Library retire Show its SKILL.md and use the top file mark (with Back to details and copy selector for differing copies)', async () => {
+  await withLiveLibraryDom(async () => {
+    const pluginItems: HomeView['pluginItems'] = [
+      { tool: 'claude-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '2.0.0', off: false, listed: true,
+        items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage' }, { kind: 'agent', name: 'helper', description: 'Helps.' }, { kind: 'mcp', name: 'issues', description: '', runs: 'npx issues' }] },
+      { tool: 'copilot-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '1.9.0', off: false, listed: true,
+        items: [{ kind: 'skill', name: 'triage', description: 'Triages (old).', path: 'skills/triage' }] },
+    ];
+    state.home = makeFiveToolHome([], {}, pluginItems);
+    Object.assign(state, { page: 'library', libraryKind: 'agents', libraryView: 'list', visit: 31, shownWhole: undefined, outcome: undefined });
+    openKind('agents');
+    let tree = libraryTable() as unknown as FakeNode;
+    const agentRowId = 'agents-kit@team/helper';
+    findById(tree, `open-${agentRowId}`)!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    assert.deepEqual([!!findById(tree, `pfile-${agentRowId}`), !!findById(tree, `file-${agentRowId}`)], [false, true]);
+    findById(tree, `file-${agentRowId}`)!.click();
+    await new Promise(done => setImmediate(done));
+    tree = libraryTable() as unknown as FakeNode;
+    assert.deepEqual([textOf(findNode(tree, el => el.classList.contains('file-open-name'))), textOf(findNode(tree, el => el.tag === 'pre'))],
+      ['Claude Code’s copy', 'Prompt for helper.']);
+    // Plugin skill also retires the bottom Show its SKILL.md link and uses the top file mark with Back to details and copy selector.
+    openKind('skills');
+    tree = libraryTable() as unknown as FakeNode;
+    const skillRowId = 'skills-kit@team/triage';
+    findById(tree, `open-${skillRowId}`)!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    assert.deepEqual([!!findById(tree, `pfile-${skillRowId}`), !!findById(tree, `file-${skillRowId}`)], [false, true]);
+    findById(tree, `file-${skillRowId}`)!.click();
+    await new Promise(done => setImmediate(done));
+    tree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findById(tree, `file-details-${skillRowId}`)), 'Back to details');
+    const chooser = findNode(tree, el => el.tag === 'select' && el.attrs['aria-label'] === 'Copy to show')!;
+    assert.ok(chooser, 'copy selector is available for differing installed plugin skill copies');
+    assert.equal(chooser.children.length, 2, 'both Claude Code and Copilot CLI copies are selectable');
+    findById(tree, `file-details-${skillRowId}`)!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    assert.equal(findById(tree, `file-details-${skillRowId}`), undefined, 'Back to details returns to opened row details');
+  });
 });
 
 test('Library copy question card marks open in place without closing the question, handle Escape/Select/row-mark switching, agents/MCP/3-tool shared cards, and walkthrough Skip/Leave', async () => {
@@ -2324,6 +2338,11 @@ test('a row its own switch moved across headings on a tool’s tab or the Librar
     await settled();
     const moved = drawTab();
     assert.deepEqual([now(moved, 'skills-off-one'), now(moved, 'skills-alpha'), now(moved, 'skills-found-one')], ['Now on', 'Now off', null]);
+    const offHead = findNode(moved, el => el.attrs['data-section'] === 'off')!;
+    const onHead = findNode(moved, el => el.attrs['data-section'] === 'on')!;
+    const notesOf = (head: FakeNode) => findAll(head, el => el.className.includes('ov-section-after')).map(textOf);
+    assert.deepEqual(notesOf(offHead), ['·Just changed', '·1 turned on', '·Put in order']);
+    assert.deepEqual(notesOf(onHead), ['·Just changed', '·1 turned off', '·Put in order']);
     press(findById(moved, 'put-in-order-off') ?? findById(moved, 'put-in-order-on'));
     const ordered = drawTab();
     assert.deepEqual([now(ordered, 'skills-off-one'), now(ordered, 'skills-alpha')], [null, null]);
@@ -2737,10 +2756,10 @@ test('Disabled long-slug catalog Install button preserves full plugin name in ti
   }
 });
 
-test('W13: tool-tab Not in <Tool> drops routine addable Found tags while keeping can’t be added, copies differ, and Add button', () => {
+test('W14: tool-tab Not in <Tool> shows "Not in Central Knot" strictly on away && drawnAsAdd && canAdd outside .ov-name-main while copies differ stays inside .ov-name-main', () => {
   const addable = makeFact('other-only', { copies: { 'copilot-cli': makeCopy('other-only') },
     takeInAnswers: { click: { take: { harness: 'copilot-cli', hash: 'h-other-only', at: Date.parse(OLD_AT) }, chosen: false }, rule: { take: { harness: 'copilot-cli', hash: 'h-other-only', at: Date.parse(OLD_AT) }, chosen: false } } });
-  const differing = makeFact('style-check', { copies: { 'copilot-cli': makeCopy('style-check', 'h-a'), 'pi-cli': makeCopy('style-check', 'h-b') },
+  const differing = makeFact('style-check-with-a-very-long-skill-name', { copies: { 'copilot-cli': makeCopy('style-check', 'h-a'), 'pi-cli': makeCopy('style-check', 'h-b') },
     takeInAnswers: { click: { wait: 'choice' }, rule: { wait: 'choice' } } });
   const cant = makeFact('unreadable-other', { copies: { 'copilot-cli': makeCopy('unreadable-other') },
     takeInAnswers: { click: { leave: 'no-copy' }, rule: { leave: 'no-copy' } } });
@@ -2749,14 +2768,17 @@ test('W13: tool-tab Not in <Tool> drops routine addable Found tags while keeping
   Object.assign(state, { page: 'harnesses', harness: 'claude-cli', visit: 90, outcome: undefined });
   const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const addRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-other-only')[0]!;
-  const diffRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-style-check')[0]!;
+  const diffRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-style-check-with-a-very-long-skill-name')[0]!;
   const cantRow = findAll(tabTree, el => el.attrs['data-key'] === 'skills-unreadable-other')[0]!;
-  assert.equal(findNode(addRow, el => el.classList.contains('row-tag')), undefined, 'routine addable Found row under Away drops tag');
+  const directTags = (row: FakeNode) => (findNode(row, el => el.classList.contains('ov-name'))!.children as FakeNode[])
+    .filter(child => child && typeof child === 'object' && child.classList?.contains('row-tag')).map(textOf);
+  const mainTags = (row: FakeNode) => findAll(findNode(row, el => el.classList.contains('ov-name-main'))!, el => el.classList.contains('row-tag')).map(textOf);
+  assert.deepEqual([mainTags(addRow), directTags(addRow)], [[], ['Not in Central Knot']], 'addable Found row under Away shows Not in Central Knot outside .ov-name-main');
   assert.equal(textOf(findById(addRow, 'add-skills-other-only')), 'Add');
-  assert.deepEqual(findAll(diffRow, el => el.classList.contains('row-tag')).map(textOf), ['copies differ'], 'differing Found row under Away keeps copies differ alone');
-  assert.equal(textOf(findById(diffRow, 'add-skills-style-check')), 'Choose…');
-  assert.equal(textOf(findNode(cantRow, el => el.classList.contains('row-tag'))), 'can’t be added');
-  // Library Found keeps ordinary wording (no routine tag).
+  assert.deepEqual([mainTags(diffRow), directTags(diffRow)], [['copies differ'], ['Not in Central Knot']], 'differing Found row under Away keeps copies differ inside .ov-name-main and Not in Central Knot outside');
+  assert.equal(textOf(findById(diffRow, 'add-skills-style-check-with-a-very-long-skill-name')), 'Choose…');
+  assert.deepEqual([mainTags(cantRow), directTags(cantRow)], [[], ['can’t be added']], 'unreadable Found row keeps can’t be added without Not in Central Knot');
+  // Library Found keeps ordinary wording (no Not in Central Knot tag).
   Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 91 });
   openKind('skills');
   const libTree = libraryTable() as unknown as FakeNode;
@@ -3421,4 +3443,408 @@ test('W13: Not in <Tool> heading has (?) card qualifying folder readers, and Cho
   const claudeTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const claudeCard = textOf(findById(claudeTree, 'section-away-info-card'));
   assert.match(claudeCard, /A switch turns an item on in Claude Code \(OpenCode also reads Claude Code’s skills folder\)\./);
+});
+
+test('W14: Copilot CLI switched-off MCP row shows external-ownership note with overridden root and exact case-different Copilot copy spelling', () => {
+  const docsFact = makeFact('docs', {
+    name: 'docs',
+    on: true,
+    copies: {
+      'claude-cli': { hash: 'h1', directory: '/home/.claude.json', rootLabel: '', folder: 'docs', lines: 0, modified: OLD_AT, summary: 'HTTP https://docs.example.test', writable: true },
+      'copilot-cli': { hash: 'h1', directory: '/srv/custom-copilot/mcp-config.json', rootLabel: '', folder: 'Docs-API', lines: 0, modified: OLD_AT, summary: 'HTTP https://docs.example.test', writable: true },
+    },
+    switchedOff: ['copilot-cli'],
+  });
+  const base = makeFiveToolHome([], {});
+  const snapshots = base.snapshots.map(snapshot => (snapshot.harness === 'copilot-cli' ? { ...snapshot, root: '/srv/custom-copilot' } : snapshot));
+  state.home = {
+    ...base,
+    home: '/home',
+    snapshots,
+    mcp: { ...base.mcp, items: [docsFact], library: { docs: makeItem('docs', true, []) } },
+  } as HomeView;
+  Object.assign(state, { page: 'library', libraryKind: 'mcp', libraryView: 'list', visit: 118, outcome: undefined, wide: false });
+  openKind('mcp');
+  let tree = libraryTable() as unknown as FakeNode;
+  findById(tree, 'open-mcp-docs')!.click();
+  tree = libraryTable() as unknown as FakeNode;
+  const note = findById(tree, 'copilot-off-note-mcp-docs-copilot-cli');
+  assert.ok(note, 'Copilot CLI switched-off MCP row renders external-ownership note');
+  assert.equal(note.classList.contains('details-limits'), true);
+  assert.equal(textOf(note), 'Externally switched off in /srv/custom-copilot/settings.json — remove "Docs-API" from disabledMcpServers to turn it on.');
+  assert.equal(findById(tree, 'copilot-off-note-mcp-docs-claude-cli'), undefined, 'non-Copilot tools never get the Copilot note');
+  // Non-switched-off Copilot MCP row renders no note.
+  state.home = { ...state.home, mcp: { ...state.home.mcp, items: [{ ...docsFact, switchedOff: [] }] } } as HomeView;
+  tree = libraryTable() as unknown as FakeNode;
+  assert.equal(findById(tree, 'copilot-off-note-mcp-docs-copilot-cli'), undefined);
+});
+
+test('W14: post-placement canonical plugin-linked row shows "Switch for this item only" strictly on untouched Off no-native-plugin tools with placeWholeAlt', () => {
+  const link = pluginLink('release-helper', 'team');
+  const piHome = makeFiveToolHome([
+    makeFact('release-notes', {
+      on: true,
+      fromSource: { link },
+      except: ['pi-cli', 'opencode-cli'],
+      copies: { 'copilot-cli': makeCopy('release-notes') },
+      readsFrom: { 'opencode-cli': 'claude-cli' },
+      loads: { 'opencode-cli': { folder: 'release-notes', name: 'release-notes', skillFile: '/home/.claude/skills/release-notes/SKILL.md', in: 'claude-cli', switchedOff: false } },
+      anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy.' },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['copilot-cli'], ownCopy: [] },
+    }),
+  ], {
+    'release-notes': { ...makeItem('release-notes', true, ['pi-cli', 'opencode-cli']), applied: { 'copilot-cli': 'h-release-notes' } },
+  });
+  pluginsView = {
+    home: piHome.home,
+    canWrite: true,
+    tools: FIVE,
+    clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true },
+    desktopOnly: {},
+    via: {},
+    versions: {},
+    suggested: [],
+    marketplaces: [{
+      name: 'team',
+      source: '/market',
+      origins: ['central-knot'],
+      sourceLabel: 'team',
+      kind: 'folder',
+      plugins: [{ name: 'release-helper', description: '', version: '1.0.0', components: { skills: 2, commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } }],
+      states: { 'release-helper': { 'claude-cli': { state: 'installed', version: '1.0.0' } } },
+      switches: { 'release-helper': {
+        entry: { id: 'rh-id', source: '/market', marketName: 'team', plugin: 'release-helper', on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] },
+        tools: { 'pi-cli': { wanted: false, has: 'none', takes: true }, 'opencode-cli': { wanted: false, has: 'none', takes: true } },
+      } },
+    }],
+  } as unknown as PluginsView;
+  market.read = { state: 'ready', data: pluginsView, gen: 1 } as typeof market.read;
+  state.home = piHome;
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 119, outcome: undefined, wide: false });
+  openKind('skills');
+  try {
+    let tree = libraryTable() as unknown as FakeNode;
+    findById(tree, 'open-skills-release-notes')!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    const lineFor = (label: string) => findAll(tree, el => el.classList.contains('details-tool'))
+      .find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))) === label)!;
+    const piLine = textOf(findNode(lineFor('Pi'), el => el.classList.contains('details-tool-line')));
+    assert.ok(piLine.includes('Switch for this item only'), `untouched Off Pi line with Put all alternate says Switch for this item only, got: ${piLine}`);
+    assert.ok(findById(tree, 'line-all-skills-release-notes-pi-cli'), 'Pi still offers Put all of release-helper here');
+    // Observed OpenCode reader has no solo toggle switch -> must not say Switch for this item only.
+    const ocLine = textOf(findNode(lineFor('OpenCode'), el => el.classList.contains('details-tool-line')));
+    assert.equal(ocLine.includes('Switch for this item only'), false, `observed OpenCode reader stays clean, got: ${ocLine}`);
+    // Occupied own copy in Pi -> must not say Switch for this item only.
+    const occupied = { ...piHome.skills.items[0]!, copies: { ...piHome.skills.items[0]!.copies, 'pi-cli': makeCopy('release-notes', 'h-own') }, plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['copilot-cli'], ownCopy: ['pi-cli'] } };
+    state.home = { ...piHome, skills: { ...piHome.skills, items: [occupied] } } as HomeView;
+    tree = libraryTable() as unknown as FakeNode;
+    const piOccupied = textOf(findNode(lineFor('Pi'), el => el.classList.contains('details-tool-line')));
+    assert.equal(piOccupied.includes('Switch for this item only'), false, `occupied Pi line stays clean, got: ${piOccupied}`);
+  } finally {
+    pluginsView = null;
+    market.read.state = 'reading';
+    market.read.data = undefined as unknown as typeof market.read.data;
+  }
+});
+
+test('W14: Select toolbar forecast binds explicitly to Turn on / Turn off and handles agreeing vs differing outcomes', () => {
+  const skills = ['alpha', 'bravo', 'charlie'].map(k => makeFact(k, { on: k !== 'charlie', copies: k !== 'charlie' ? { 'claude-cli': makeCopy(k) } : {} }));
+  const lib = { alpha: makeItem('alpha', true, []), bravo: makeItem('bravo', true, []), charlie: makeItem('charlie', false, []) };
+  const base = makeFiveToolHome(skills, lib);
+  const withProfiles = (profiles: HomeView['profiles']): HomeView => ({ ...base, profiles });
+  state.home = withProfiles({
+    last: 'p-everyday',
+    profiles: [{ id: 'p-everyday', name: 'Everyday', items: ['skill:alpha', 'skill:bravo'], switchesPluginItems: false }],
+  });
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 120, outcome: undefined });
+  openKind('skills');
+  startSelecting();
+  try {
+    // 1. Only On row ticked -> Turning off would show Everyday · changed
+    let tree = libraryTable() as unknown as FakeNode;
+    findById(tree, 'tick-skills-alpha')!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findById(tree, 'select-profile')), 'Turning off would show Everyday · changed');
+    // 2. Both On and Off rows ticked, both agree -> Turning on or off would show Everyday · changed
+    findById(tree, 'tick-skills-charlie')!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findById(tree, 'select-profile')), 'Turning on or off would show Everyday · changed');
+    // 3. Only Off row ticked -> Turning on would show Everyday · changed
+    findById(tree, 'tick-skills-alpha')!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findById(tree, 'select-profile')), 'Turning on would show Everyday · changed');
+    // 4. Turn on vs Turn off lead to different status outcomes.
+    state.home = withProfiles({
+      profiles: [
+        { id: 'p-1', name: 'Everyday', items: ['skill:alpha', 'skill:bravo'], switchesPluginItems: false },
+        { id: 'p-2', name: 'All-off', items: ['skill:alpha', 'skill:bravo'], switchesPluginItems: false },
+        { id: 'p-3', name: 'With-charlie', items: ['skill:alpha', 'skill:bravo', 'skill:charlie'], switchesPluginItems: false },
+      ],
+      last: 'p-1',
+    });
+    // Turn off alpha -> Everyday · changed (last = p-1); Turn on charlie -> matches With-charlie (so changed is undefined, leaves Everyday and All-off!).
+    findById(tree, 'tick-skills-alpha')!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    const diffMark = findById(tree, 'select-profile')!;
+    assert.equal(textOf(diffMark), 'Turning on or off would change the profile in use');
+    assert.match(diffMark.attrs.title ?? '', /If on, .*If off, /);
+  } finally {
+    stopSelecting();
+  }
+});
+
+test('W14: Select bulk delete and bulk turn callbacks list every successful name literally (including commas, regex chars and $&)', async () => {
+  const tricky = ['alpha', 'bravo', 'a, b ($&)', 'foo.*bar', 'echo'];
+  const facts = tricky.map(name => makeFact(name, { name, on: true, copies: { 'claude-cli': makeCopy(name) } }));
+  const lib = Object.fromEntries(tricky.map(name => [name, { ...makeItem(name, true, []), name }]));
+  state.home = makeFiveToolHome(facts, lib);
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 121, outcome: undefined, busy: undefined });
+  openKind('skills');
+  nextRefresh = async () => state.home!;
+  startSelecting();
+  try {
+    let tree = libraryTable() as unknown as FakeNode;
+    for (const name of tricky) {
+      findById(tree, `tick-skills-${name}`)!.click();
+      tree = libraryTable() as unknown as FakeNode;
+    }
+    findById(tree, 'select-turn-off')!.click();
+    await new Promise(done => setTimeout(done, 20));
+    assert.equal(state.outcome?.text, 'Turned off 5 skills: a, b ($&), alpha, bravo, echo and foo.*bar.', 'bulk turn lists all 5 names literally without and N more or $& expansion');
+
+    startSelecting();
+    tree = libraryTable() as unknown as FakeNode;
+    for (const name of tricky) {
+      findById(tree, `tick-skills-${name}`)!.click();
+      tree = libraryTable() as unknown as FakeNode;
+    }
+    findById(tree, 'select-delete')!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    findById(tree, 'select-delete-now')!.click();
+    await new Promise(done => setTimeout(done, 20));
+    assert.equal(state.outcome?.text, 'Deleted 5 skills: a, b ($&), alpha, bravo, echo and foo.*bar. History can restore them.', 'bulk delete lists all 5 names literally');
+  } finally {
+    stopSelecting();
+    nextRefresh = undefined;
+  }
+});
+
+test('W14: folded narrow Library plugin warning result adds .result-plugin-warn, and collapsed Library Find hit shortens plugin tag when paired with a tool-state tag', async () => {
+  const link = pluginLink('audit-kit', 'team-tools');
+  const auditFact = makeFact('audit-check', {
+    on: true,
+    fromSource: { link },
+    except: ['codex-cli'],
+    copies: { 'claude-cli': makeCopy('audit-check') },
+  });
+  state.home = makeFiveToolHome([auditFact], { 'audit-check': makeItem('audit-check', true, ['codex-cli']) });
+  Object.assign(state, {
+    page: 'library', libraryKind: 'all', libraryView: 'list', visit: 122, shownWhole: undefined, wide: false,
+    outcome: {
+      page: 'library',
+      text: 'audit-kit: installed in Claude Code, not in Codex.',
+      warn: true,
+      band: true,
+      plugins: ['audit-kit'],
+      reasons: ['Codex: Not installed. It stopped with exit code 9 and said nothing.'],
+      reloads: [{ tool: 'claude-cli', kind: 'skill', plugin: 'audit-kit' }, { tool: 'copilot-cli', kind: 'skill', plugin: 'audit-kit' }],
+      profileLine: 'Everyday · changed',
+    },
+  });
+  openKind('all');
+  const headerBands = listResult() as unknown as FakeNode[];
+  const row2 = headerBands.find(node => node.classList.contains('result-row2'));
+  assert.ok(row2?.classList.contains('result-plugin-warn'), 'folded Library plugin warning with reason and reload chips gets .result-plugin-warn');
+
+  // Collapsed Library Find row with both tool-state tag and plugin-source tag marks "the plugin " collapsible via .row-tag-short/.row-tag-long (narrow table hides it, wide table shows full text); opening details OR file view removes .row-tag-short completely.
+  nextSearch = async () => ({ ready: true, home: '/tool-page-unit', rows: [{ id: 'skills-audit-check' }] });
+  try {
+    let tree = libraryTable() as unknown as FakeNode;
+    const findEl = findById(tree, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'audit-check';
+    findEl.oninput?.({ target: findEl });
+    await new Promise(done => setTimeout(done, 20));
+    tree = libraryTable() as unknown as FakeNode;
+    const closedRow = findNode(tree, el => el.attrs['data-key'] === 'skills-audit-check')!;
+    const closedTag = findNode(closedRow, el => el.classList.contains('row-tag-plugin'))!;
+    assert.equal(textOf(closedTag), 'from the plugin audit-kit');
+    assert.equal(closedTag.classList.contains('row-tag-short'), true);
+    assert.equal(textOf(findNode(closedTag, el => el.classList.contains('row-tag-long'))), 'the plugin ');
+    assert.match(closedTag.attrs.title ?? '', /from the plugin audit-kit/);
+    // Opening row details removes .row-tag-short so full text always renders.
+    findById(tree, 'open-skills-audit-check')!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    const openRow = findNode(tree, el => el.attrs['data-key'] === 'skills-audit-check')!;
+    const openTag = findNode(openRow, el => el.classList.contains('row-tag-plugin'))!;
+    assert.equal(textOf(openTag), 'from the plugin audit-kit');
+    assert.equal(openTag.classList.contains('row-tag-short'), false);
+    assert.equal(findNode(openTag, el => el.classList.contains('row-tag-long')), undefined);
+    // Closing details and opening the row's file view also keeps full text (no .row-tag-short).
+    findById(tree, 'open-skills-audit-check')!.click();
+    tree = libraryTable() as unknown as FakeNode;
+    findById(tree, 'file-skills-audit-check')!.click();
+    await new Promise(done => setImmediate(done));
+    tree = libraryTable() as unknown as FakeNode;
+    const fileRow = findNode(tree, el => el.attrs['data-key'] === 'skills-audit-check')!;
+    const fileTag = findNode(fileRow, el => el.classList.contains('row-tag-plugin'))!;
+    assert.equal(textOf(fileTag), 'from the plugin audit-kit');
+    assert.equal(fileTag.classList.contains('row-tag-short'), false);
+    assert.equal(findNode(fileTag, el => el.classList.contains('row-tag-long')), undefined);
+    findById(tree, 'file-skills-audit-check')!.click();
+    findEl.value = '';
+    findEl.oninput?.({ target: findEl });
+  } finally {
+    nextSearch = undefined;
+  }
+});
+
+test('W14: tool-tab "Whole plugin" scope tag gates strictly on tool plugin switch path and !hasOwnSwitch', () => {
+  const link = pluginLink('release-helper', 'team');
+  const pluginItems: HomeView['pluginItems'] = [
+    {
+      tool: 'claude-cli', plugin: 'release-helper', source: '/m', marketName: 'team', version: '1.0.0', off: false, listed: true,
+      items: [
+        { kind: 'skill', name: 'changelog-check', description: 'Checks changelog.' },
+        { kind: 'skill', name: 'release-notes', description: 'Release notes.' },
+        { kind: 'agent', name: 'release-reviewer', description: 'Reviews.' },
+        { kind: 'mcp', name: 'tracker-api', description: '', runs: 'npx tracker' },
+      ],
+    },
+    {
+      tool: 'copilot-cli', plugin: 'doc-kit', source: '/m', marketName: 'team', version: '1.0.0', off: false, listed: true,
+      items: [
+        { kind: 'skill', name: 'pdf-reader', description: 'Reads PDFs.' },
+        { kind: 'agent', name: 'doc-agent', description: 'Doc agent.' },
+      ],
+    },
+  ];
+  // Canonical skill placed alone in Copilot CLI (with plugin provenance), while Claude Code gets it through the plugin.
+  const soloNotes = makeFact('release-notes', {
+    on: true,
+    fromSource: { link },
+    copies: { 'copilot-cli': makeCopy('release-notes') },
+    plugin: { 'claude-cli': { plugin: 'release-helper', marketplace: 'team', version: '1.0.0', name: 'release-notes' } },
+  });
+  const base = makeFiveToolHome([soloNotes], { 'release-notes': makeItem('release-notes', true, []) }, pluginItems);
+  state.home = base;
+
+  const hasWhole = (tree: FakeNode, key: string) => findAll(findNode(tree, el => el.attrs['data-key'] === key)!, el => el.classList.contains('row-tag')).map(textOf).includes('Whole plugin');
+
+  // Claude Code Skills: both plugin-only skill and canonical through-plugin skill get "Whole plugin".
+  Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 123, outcome: undefined });
+  const claudeSkills = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  assert.equal(hasWhole(claudeSkills, 'skills-release-helper@team/changelog-check'), true, 'Claude plugin skill gets Whole plugin');
+  assert.equal(hasWhole(claudeSkills, 'skills-release-notes'), true, 'Claude canonical skill through plugin gets Whole plugin');
+
+  // Claude Code Agents & MCP: single-item switches stay ordinary (no "Whole plugin").
+  const claudeAgents = itemsTable('agents', 'claude-cli') as unknown as FakeNode;
+  assert.equal(hasWhole(claudeAgents, 'agents-release-helper@team/release-reviewer'), false, 'Claude plugin agent stays ordinary');
+  const claudeMcp = itemsTable('mcp', 'claude-cli') as unknown as FakeNode;
+  assert.equal(hasWhole(claudeMcp, 'mcp-release-helper@team/tracker-api'), false, 'Claude plugin MCP stays ordinary');
+
+  // Copilot CLI Agents: whole-plugin switch -> gets "Whole plugin".
+  Object.assign(state, { harness: 'copilot-cli', harnessTab: 'agents', visit: 124 });
+  const copilotAgents = itemsTable('agents', 'copilot-cli') as unknown as FakeNode;
+  assert.equal(hasWhole(copilotAgents, 'agents-doc-kit@team/doc-agent'), true, 'Copilot plugin agent gets Whole plugin');
+
+  // Copilot CLI Skills: solo copy with plugin provenance AND Copilot plugin skill both stay ordinary.
+  const copilotSkills = itemsTable('skills', 'copilot-cli') as unknown as FakeNode;
+  assert.equal(hasWhole(copilotSkills, 'skills-release-notes'), false, 'Copilot solo copy with plugin provenance stays clean');
+  assert.equal(hasWhole(copilotSkills, 'skills-doc-kit@team/pdf-reader'), false, 'Copilot plugin skill stays ordinary');
+
+  // Library list never adds "Whole plugin" tag.
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 125 });
+  openKind('skills');
+  const libSkills = libraryTable() as unknown as FakeNode;
+  assert.equal(hasWhole(libSkills, 'skills-release-helper@team/changelog-check'), false, 'Library plugin skill does not show Whole plugin tag');
+});
+
+test('W14: docked revealHandoff tracks both list and dock scrollTop — wheeling list cancels second alignment, while zero user scroll re-aligns dock on detail settlement', async () => {
+  await withLiveLibraryDom(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '0px' });
+    const runDockedCase = async (visit: number, readId: number, wheelListBetweenFrames: boolean) => {
+      let listScroll = 200, dockScroll = 0;
+      let rowRect = { top: 100, bottom: 140, height: 40 }, resRect = { top: 480, bottom: 520, height: 40 };
+      const applyGeometry = () => {
+        if (!drawnTree) return;
+        const rowEl = drawnTree.querySelector('.ov-row[data-key="skills-triage"]');
+        const listEl = rowEl?.closest('.scroll');
+        const resEl = drawnTree.querySelector('[data-result="copilot-cli:skill:triage"]');
+        const resBox = resEl?.closest('.details-tool-results') ?? resEl;
+        const dockEl = resBox?.closest('.scroll');
+        if (listEl) { listEl.rect = { top: 150, bottom: 450, height: 300 }; listEl.scrollTop = listScroll; }
+        if (dockEl && dockEl !== listEl) { dockEl.rect = { top: 150, bottom: 450, height: 300 }; dockEl.scrollTop = dockScroll; }
+        if (rowEl) rowEl.rect = { ...rowRect };
+        if (resBox) resBox.rect = { ...resRect };
+      };
+      setRenderer(() => keepingFocus(() => { drawnTree = libraryTable() as unknown as FakeNode; applyGeometry(); }));
+      const pluginItems = kitOnlyInClaude(readId);
+      pluginsView!.marketplaces[0]!.states.kit!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/kit', version: '2.0.0' };
+      pluginsView!.marketplaces[0]!.switches!.kit!.tools['claude-cli'] = { wanted: true, has: 'whole', takes: true };
+      market.details.clear();
+      market.previous.clear();
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit, outcome: undefined, busy: undefined, wide: true });
+      openKind('skills');
+      const from = 'skills-kit@team/triage';
+      let resolveDetail!: (value: Awaited<ReturnType<NonNullable<typeof nextPluginDetail>>>) => void;
+      nextPluginDetail = () => new Promise(done => { resolveDetail = done; });
+      nextTurnPlugin = async () => ({ done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }], back: [] });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, readId + 1);
+      // Pre-open plugin row and start Put only while holding pluginDetail open.
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      frames.length = 0;
+      press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
+      await settled();
+      applyGeometry();
+      // Frame 1 aligns both list (pullUp 50 -> 150) and dock (520 - 450 + 12 = 82).
+      assert.ok(frames.length >= 1, 'frame 1 scheduled');
+      const f1 = frames.splice(0);
+      for (const fn of f1) fn();
+      const rowEl1 = drawnTree!.querySelector('.ov-row[data-key="skills-triage"]')!;
+      const listEl1 = rowEl1.closest('.scroll')!;
+      const dockEl1 = drawnTree!.querySelector('[data-result="copilot-cli:skill:triage"]')!.closest('.scroll')!;
+      assert.notEqual(dockEl1, listEl1, 'docked mode has independent list and dock scrollers');
+      assert.equal(listEl1.scrollTop, 150, 'frame 1 reveals canonical row in list');
+      assert.equal(dockEl1.scrollTop, 82, 'frame 1 reveals result in independent dock scroller');
+      listScroll = listEl1.scrollTop;
+      dockScroll = dockEl1.scrollTop;
+      // Between frame 1 and async pluginDetail settlement, simulate user wheeling list (or leaving both untouched).
+      if (wheelListBetweenFrames) {
+        listScroll = 420;
+        rowRect = { top: 50, bottom: 90, height: 40 };
+      } else {
+        rowRect = { top: 150, bottom: 190, height: 40 };
+      }
+      resRect = { top: 445, bottom: 470, height: 25 };
+      resolveDetail({ offered: true, offeredItems: { skills: ['triage'] } } as unknown as Parameters<typeof resolveDetail>[0]);
+      await settled();
+      assert.ok(frames.length >= 1, 'frame 2 scheduled on detail settlement');
+      const f2 = frames.splice(0);
+      for (const fn of f2) fn();
+      const listEl2 = drawnTree!.querySelector('.ov-row[data-key="skills-triage"]')!.closest('.scroll')!;
+      const dockEl2 = drawnTree!.querySelector('[data-result="copilot-cli:skill:triage"]')!.closest('.scroll')!;
+      return { listTop: listEl2.scrollTop, dockTop: dockEl2.scrollTop };
+    };
+    try {
+      const wheeled = await runDockedCase(130, 130, true);
+      assert.deepEqual(wheeled, { listTop: 420, dockTop: 82 }, 'wheeling list in docked mode cancels the second alignment without pulling list back');
+      const settledDock = await runDockedCase(132, 134, false);
+      assert.deepEqual(settledDock, { listTop: 150, dockTop: 114 }, 'without user scroll in docked mode, second alignment scrolls dock to reveal expanded result');
+    } finally {
+      state.wide = false;
+      nextPluginDetail = undefined;
+      nextTurnPlugin = undefined;
+      nextRefresh = undefined;
+      pluginsView = null;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
 });

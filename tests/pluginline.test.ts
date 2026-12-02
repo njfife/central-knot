@@ -261,3 +261,17 @@ test('W13: Claude Code whole-plugin explanation gates standalone placement promi
   assert.deepEqual(lineControl({ ...through('claude-cli', 'skill', 'handoff', { off: true }), box: { ticked: false }, parts: offeredParts, offeredItems, item: { name: 'handoff', key: 'handoff' }, uninstallOffered: true }),
     { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Off, kept installed', title: 'Turns varo-risk on in Claude Code.' });
 });
+
+test('W14: writable on-plugin Claude Code agent says "Switches only this agent" while preserving off-plugin, held, skill, and Copilot agent rules', () => {
+  // Writable, on-plugin Claude Code agent (on or off by its own deny rule) names its single-agent scope.
+  assert.deepEqual(lineControl(through('claude-cli', 'agent', 'lead')), { control: 'switch', sentence: 'Switches only this agent' });
+  assert.deepEqual(lineControl(through('claude-cli', 'agent', 'lead', { agentsOff: ['lead'] })), { control: 'switch', sentence: 'Switches only this agent' });
+  // Whole install off still uses Turn the plugin on (let-in).
+  assert.deepEqual(lineControl({ ...through('claude-cli', 'agent', 'lead', { off: true }), box: { ticked: false } }),
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Off, kept installed', title: 'Turns varo-risk on in Claude Code.' });
+  // Non-agent / other tools keep their existing sentences.
+  assert.deepEqual(lineControl(through('claude-cli', 'mcp', 'jira')), SWITCH);
+  assert.deepEqual(lineControl(through('copilot-cli', 'skill', 'handoff')), SWITCH);
+  assert.deepEqual(lineControl(through('copilot-cli', 'agent', 'lead')),
+    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' });
+});
