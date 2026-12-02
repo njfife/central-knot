@@ -651,10 +651,11 @@ test('Read-only home status-bar menu opens on an enabled choice and gives expand
   }
 });
 
-test('Way-past plugin recovery renders visible Undo even on History, Instructions, Repo and Sources early-return branches', async () => {
+test('Way-past plugin recovery renders visible Undo even on History, Instructions, Instruction hooks, Repo and Sources early-return branches', async () => {
   const { turnFromLine } = await import('../src/pluginstate.ts');
   const { historyPage } = await import('../src/historypage.ts');
   const { instructionsPage } = await import('../src/instructionspage.ts');
+  const { hooksPage } = await import('../src/hookspage.ts');
   const { repoPage, loadRepo } = await import('../src/repopage.ts');
   const { sourcesPage } = await import('../src/sourcespage.ts');
   const { setRenderer } = await import('../src/app.ts');
@@ -680,7 +681,7 @@ test('Way-past plugin recovery renders visible Undo even on History, Instruction
     });
     apiObj.plugins = async () => viewWith(['codex-cli']);
     apiObj.refresh = async () => ({ ...held, readId: 10 });
-    const runRecoveryOn = async (page: 'history' | 'instructions' | 'repo' | 'sources') => {
+    const runRecoveryOn = async (page: 'history' | 'instructions' | 'hooks' | 'repo' | 'sources') => {
       app.page = page;
       app.outcome = undefined;
       turnFromLine({ home: held.home, source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page, fromProfile: true });
@@ -690,6 +691,8 @@ test('Way-past plugin recovery renders visible Undo even on History, Instruction
     assert.ok(findById(historyPage() as unknown as FakeNode, 'outcome-undo'), 'History early-return mounts recovery Undo');
     await runRecoveryOn('instructions');
     assert.ok(findById(instructionsPage() as unknown as FakeNode, 'outcome-undo'), 'Instructions early-return mounts recovery Undo');
+    await runRecoveryOn('hooks');
+    assert.ok(findById(hooksPage() as unknown as FakeNode, 'outcome-undo'), 'Instruction hooks early-return mounts recovery Undo');
     await runRecoveryOn('repo');
     assert.ok(findById(repoPage() as unknown as FakeNode, 'outcome-undo'), 'Repo reading early-return mounts recovery Undo');
     apiObj.repo = async () => { throw new Error('git unavailable'); };

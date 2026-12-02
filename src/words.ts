@@ -123,11 +123,11 @@ export const notManagedHere = (tool: string) => `${toolName(tool)} isn’t manag
 export const problemText = (problem: SwitchProblem, show = (path: string) => path) => `${show(problem.file)} ${problem.reason}`;
 
 /**
- * The two pages named on screen otherwise than in the code (`Page 'plugins'`, `Page 'sources'`): the one place each name is
- * spelled, read by the sidebar and the header (renderer.ts titles) and by every sentence, link and button that points a
- * person to the page. The things themselves keep their plain words ("a plugin", "a source").
+ * The pages named on screen otherwise than in the code (`Page 'hooks'`, `Page 'plugins'`, `Page 'sources'`): the one place
+ * each name is spelled, read by the sidebar and the header (renderer.ts titles) and by every sentence, link and button that
+ * points a person to the page. The things themselves keep their plain words ("a plugin", "a source", "an instruction hook").
  */
-export const pageNames = { plugins: 'Plugin marketplaces', sources: 'Library sources' } as const;
+export const pageNames = { hooks: 'Instruction hooks', plugins: 'Plugin marketplaces', sources: 'Library sources' } as const;
 /** The button on the sources' page that hands a marketplace's link to the plugins' page (sourcespage.ts toPlugins). */
 export const toPluginsLabel = `Add to ${pageNames.plugins}`;
 /**
@@ -137,14 +137,15 @@ export const toPluginsLabel = `Add to ${pageNames.plugins}`;
 export const turnIt = (on: boolean, inTool?: string) => `Turn it ${on ? 'on' : 'off'}${inTool ? ` in ${inTool}` : ''}`;
 
 /**
- * Each kind's words, the one place they are spelled: one of it and many as a sentence names them, the page's title (plugins':
- * pageNames), the short noun a count uses ("2 servers"), and one of it with its article ("an MCP server").
+ * Each kind's words, the one place they are spelled: one of it and many as a sentence names them, the page's title (hooks'
+ * and plugins': pageNames), the short noun a count uses ("2 servers"), and one of it with its article ("an MCP server").
  */
 export const kindNouns: Record<HomeKind, { one: string; many: string; title: string; short: [string, string]; a: string }> = {
   skills: { one: 'skill', many: 'skills', title: 'Skills', short: ['skill', 'skills'], a: 'a skill' },
   mcp: { one: 'MCP server', many: 'MCP servers', title: 'MCP servers', short: ['server', 'servers'], a: 'an MCP server' },
   agents: { one: 'agent', many: 'agents', title: 'Agents', short: ['agent', 'agents'], a: 'an agent' },
   instructions: { one: 'instruction file', many: 'instruction files', title: 'Instructions', short: ['file', 'files'], a: 'an instruction file' },
+  hooks: { one: 'instruction hook', many: 'instruction hooks', title: pageNames.hooks, short: ['hook', 'hooks'], a: 'an instruction hook' },
   plugins: { one: 'plugin', many: 'plugins', title: pageNames.plugins, short: ['plugin', 'plugins'], a: 'a plugin' },
 };
 

@@ -8,7 +8,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { withLock } from './fslock.ts';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { ORIGIN_COLOURS, originMark, sessionStrip } from '../src/sessionhooks.ts';
+import * as sessionHooks from '../src/sessionhooks.ts';
+const { HOOK_RUN_WARN, ORIGIN_COLOURS, originMark, sessionStrip } = sessionHooks;
 import { readPluginItems, sessionSettings } from '../src/pluginitems.ts';
 import { installedImpact } from '../src/pluginswitch.ts';
 import { hookEventLabel, outcomes, sessionTextCardNote, sessionTextNote } from '../src/pluginoutcomes.ts';
@@ -41,9 +42,9 @@ test('a plugin’s hooks that can add text are one group under its name, each wi
   assert.deepEqual([strip!.groups[0]!.plugin, strip!.note], [helper, undefined]);
 });
 
-test('the strip has its heading and no standing prose paragraph, and no hook’s row repeats a standing note', () => {
-  const strip = sessionStrip('claude-cli', [plugin('claude-cli', 'a', atStart('one', 'two'))], {})!;
-  assert.equal(strip.heading, 'Hooks that can add text');
+test('the strip has its kind and no standing prose paragraph, and no hook’s row repeats a standing note', () => {
+  const strip = sessionStrip('claude-cli', [plugin('claude-cli', 'a', atStart('one', 'two'))], {})! as unknown as { kind: string; groups: { hooks: { when: string }[] }[] };
+  assert.equal(strip.kind, 'hooks');
   assert.equal('about' in strip, false);
   assert.ok(strip.groups.every(group => group.hooks.every(hook => !/known only/.test(hook.when))));
 });
@@ -185,17 +186,24 @@ test('Pi’s packages and OpenCode’s plugins are named as their settings list 
     const pi = join(base, '.pi/agent'), opencode = join(base, '.config/opencode');
     await put(join(pi, 'settings.json'), JSON.stringify({ packages: ['npm:@example/pi-tools@1.0.0', { source: 'git:github.com/example/pi-style@v1', skills: [] }, { source: './skills-only', extensions: [] }] }));
     await put(join(opencode, 'opencode.json'), '{\n  // mine\n  "plugin": ["opencode-wakatime", "file:///home/example/pkgs/plug-one"],\n}\n');
-    const piStrip = sessionStrip('pi-cli', [], await sessionSettings('pi-cli', pi))!;
+    const piSettings = await sessionSettings('pi-cli', pi);
+    const piStrip = sessionStrip('pi-cli', [], piSettings)! as unknown as { kind: string; note?: string; groups: { name: string; settings?: string; hooks: { when: string; command: string }[] }[] };
     // A package told to load no extensions (`"extensions": []`) can't add text, so it isn't named.
-    assert.deepEqual(shown(piStrip), [['npm:@example/pi-tools@1.0.0', []], ['git:github.com/example/pi-style@v1', []]]);
-    assert.deepEqual([piStrip.heading, 'about' in piStrip, piStrip.note], ['Packages that can add text', false, undefined]);
+    assert.deepEqual(shown(piStrip as any), [['npm:@example/pi-tools@1.0.0', []], ['git:github.com/example/pi-style@v1', []]]);
+    assert.deepEqual([piStrip.kind, 'about' in piStrip, piStrip.note], ['packages', false, undefined]);
     const openCodeSettings = await sessionSettings('opencode-cli', opencode);
-    const openCodeStrip = sessionStrip('opencode-cli', [], openCodeSettings)!;
-    assert.deepEqual([shown(openCodeStrip)!.map(([name]) => name), openCodeStrip.heading, 'about' in openCodeStrip], [['opencode-wakatime', 'file:///home/example/pkgs/plug-one'], 'Plugins that can add text', false]);
+    const openCodeStrip = sessionStrip('opencode-cli', [], openCodeSettings)! as unknown as { kind: string; groups: { name: string; settings?: string; hooks: { when: string; command: string }[] }[] };
+    assert.deepEqual([shown(openCodeStrip as any)!.map(([name]) => name), openCodeStrip.kind, 'about' in openCodeStrip], [['opencode-wakatime', 'file:///home/example/pkgs/plug-one'], 'plugins', false]);
     assert.deepEqual(
-      [openCodeSettings.extensionsSettings, openCodeStrip.groups.map(group => group.settings), piStrip.groups.map(group => group.settings)],
-      [join(opencode, 'opencode.json'), [join(opencode, 'opencode.json'), join(opencode, 'opencode.json')], [undefined, undefined]],
+      [piSettings.extensionsSettings, piStrip.groups.map(group => group.settings), openCodeSettings.extensionsSettings, openCodeStrip.groups.map(group => group.settings)],
+      [join(pi, 'settings.json'), [join(pi, 'settings.json'), join(pi, 'settings.json')], join(opencode, 'opencode.json'), [join(opencode, 'opencode.json'), join(opencode, 'opencode.json')]],
     );
+    // Unparseable Pi and OpenCode settings are reported in ownHooksUnread, never read as empty.
+    const badPi = join(base, '.pi-bad'), badOc = join(base, '.opencode-bad');
+    await put(join(badPi, 'settings.json'), '{ "packages": ');
+    await put(join(badOc, 'opencode.json'), '{ "plugin": ');
+    assert.deepEqual((await sessionSettings('pi-cli', badPi)).ownHooksUnread, [join(badPi, 'settings.json')]);
+    assert.deepEqual((await sessionSettings('opencode-cli', badOc)).ownHooksUnread, [join(badOc, 'opencode.json')]);
     // When both opencode.json and opencode.jsonc exist, opencode.jsonc wins for both the entries and their provenance.
     await put(join(opencode, 'opencode.jsonc'), '{\n  // jsonc wins\n  "plugin": ["opencode-context", "opencode-notes"],\n}\n');
     const jsoncSettings = await sessionSettings('opencode-cli', opencode);
@@ -239,4 +247,39 @@ test('hookEventLabel keeps each platform’s meaning and leaves unknown or proto
   assert.equal(hookEventLabel(declared('constructor', 'x')), 'constructor');
   assert.equal(hookEventLabel(declared('constructor', 'x'), 'claude-cli'), 'constructor');
   assert.equal(hookEventLabel(declared('CustomFutureHook', 'x')), 'CustomFutureHook');
+});
+
+test('the fold says what a tool’s hooks are, and HOOK_RUN_WARN_NAMED names the button while keeping HOOK_RUN_WARN', () => {
+  const { hookFoldLabel, HOOK_RUN_WARN_NAMED } = sessionHooks as any;
+  assert.equal(typeof hookFoldLabel, 'function', 'hookFoldLabel exported');
+  assert.equal(HOOK_RUN_WARN, 'Runs locally (may change files); nothing is added to any session.');
+  assert.equal(HOOK_RUN_WARN_NAMED, '“See what it adds” runs locally (may change files); nothing is added to any session.');
+  const three = sessionStrip('claude-cli', [plugin('claude-cli', 'a', atStart('one', 'two', 'three'))], {});
+  assert.deepEqual(hookFoldLabel('claude-cli', three, {}), { text: '3 hooks can also add text' });
+  const one = sessionStrip('claude-cli', [plugin('claude-cli', 'a', atStart('one'))], {});
+  assert.deepEqual(hookFoldLabel('claude-cli', one, {}), { text: '1 hook can also add text' });
+  const piOne = sessionStrip('pi-cli', [], { extensions: ['npm:@example/pi-context@1.0.0'], extensionsSettings: '/h/.pi/agent/settings.json' });
+  assert.deepEqual(hookFoldLabel('pi-cli', piOne, {}), { text: '1 package can also add text' });
+  const ocTwo = sessionStrip('opencode-cli', [], { extensions: ['a', 'b'], extensionsSettings: '/h/.config/opencode/opencode.json' });
+  assert.deepEqual(hookFoldLabel('opencode-cli', ocTwo, {}), { text: '2 plugins can also add text' });
+  const copPrompt = sessionStrip('copilot-cli', [plugin('copilot-cli', 'p', [declared('userPromptSubmitted', './p.sh')])], {});
+  assert.equal(hookFoldLabel('copilot-cli', copPrompt, {}), undefined);
+  const unreadOnly = sessionStrip('claude-cli', [], { ownHooksUnread: ['/h/.claude/settings.json'] });
+  assert.deepEqual(hookFoldLabel('claude-cli', unreadOnly, {}), { warn: 'Hooks couldn’t be read' });
+  const twoAndUnread = sessionStrip('claude-cli', [plugin('claude-cli', 'a', atStart('one', 'two'))], { ownHooksUnread: ['/h/.claude/settings.json'] });
+  assert.deepEqual(hookFoldLabel('claude-cli', twoAndUnread, {}), { text: '2 hooks can also add text', warn: 'some couldn’t be read' });
+  assert.deepEqual(hookFoldLabel('claude-cli', three, { ownHooksDisabled: 'disableAllHooks' }), { text: 'Hooks are turned off in Claude Code’s settings' });
+  const piUnread = sessionStrip('pi-cli', [], { ownHooksUnread: ['/h/.pi/agent/settings.json'] });
+  assert.deepEqual(hookFoldLabel('pi-cli', piUnread, {}), { warn: 'Packages couldn’t be read' });
+  const ocUnread = sessionStrip('opencode-cli', [], { ownHooksUnread: ['/h/.config/opencode/opencode.json'] });
+  assert.deepEqual(hookFoldLabel('opencode-cli', ocUnread, {}), { warn: 'Plugins couldn’t be read' });
+  // Item 5 & Item 6: hooks-off Codex card omits trust note; hooksPageHelp mentions Pi packages and OpenCode plugins when present.
+  const { hookStripCard, hooksPageHelp } = sessionHooks as any;
+  const codexStrip = sessionStrip('codex-cli', [], { ownHooks: [declared('SessionStart', '~/bin/c.sh')] })!;
+  assert.equal(hookStripCard('codex-cli', codexStrip, { first: false, anyRunnable: false, runnable: false, hooksOff: true }), undefined, 'Item 5: hooks-off Codex card omits trust note');
+  assert.match(hooksPageHelp(false, false, true), /Pi’s packages and OpenCode’s plugins are listed because they can add text too\./, 'Item 6: hooksPageHelp includes packages and plugins sentence when present');
+  assert.doesNotMatch(hooksPageHelp(false, false, false), /Pi’s packages/, 'Item 6: hooksPageHelp omits packages and plugins sentence when absent');
+  // Last 1: hookFoldLabel reflects an unreadable plugin record when listing hooks or when listing none.
+  assert.deepEqual((hookFoldLabel as any)('claude-cli', one, {}, true), { text: '1 hook can also add text', warn: 'some couldn’t be read' });
+  assert.deepEqual((hookFoldLabel as any)('claude-cli', undefined, {}, true), { warn: 'Hooks couldn’t be read' });
 });
