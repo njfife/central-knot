@@ -1830,7 +1830,7 @@ test('See changes… from status menu lands on pinned Changes with profile-wide 
   const kind = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
   const manySkills = Array.from({ length: 35 }, (_, i) => `skill-${String(i + 1).padStart(2, '0')}`);
   const mkHome = (profiles: Profile[], extra: Partial<HomeView['profiles']> = {}, skillNames = ['notes', 'draft', 'pager']): HomeView => ({
-    home: '/home-r1', label: 'Home', mode: 'custom',
+    home: '/home-profiles', label: 'Home', mode: 'custom',
     sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
     skills: kind(
       Object.fromEntries(skillNames.map(k => [k, libItem(k, k !== 'draft', k === 'pager' ? ['pi-cli'] : [])])),
