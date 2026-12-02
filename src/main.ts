@@ -1783,7 +1783,7 @@ app.whenReady().then(async () => {
     const shared = context();
     return (await agentToolFile(shared, await managedNow(shared, await readFor(handoff.id)), home, key, tool)) ?? null;
   });
-  handle('instructions:view', async readId => (current ? instructionsView(context(), await readFor(readId as number | undefined), true) : null));
+  handle('instructions:view', async (readId, readOnly) => (current ? instructionsView(context(), await readFor(readId as number | undefined), true, readOnly !== true) : null));
   handle('instructions:save', async (tool, text, expected, home, restoring) => (home === current?.home && isTool(tool) && typeof text === 'string' && typeof expected === 'string'
     ? saveInstruction(context(), await read(), tool, text, expected, restoring === true)
     : { stopped: notOpenHome }));

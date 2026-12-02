@@ -160,9 +160,10 @@ test('with Claude Code left out by the tool choice, OpenCode has the skill anoth
 test('a kind no tool in the home can hold is absent; a home with no tools holds none', () => {
   const view = (tools: HarnessId[], mcp: HarnessId[], agents: HarnessId[]) => ({ skills: { tools }, mcp: { tools: mcp }, agents: { tools: agents } });
   assert.deepEqual(absentKindsIn(view(['pi-cli'], ['pi-cli'], [])), ['agents', 'plugins']);
+  assert.deepEqual(absentKindsIn(view(['antigravity-cli'], ['antigravity-cli'], [])), ['agents', 'plugins', 'hooks'], 'a home whose tools can have no hooks has no Instruction hooks page');
   assert.deepEqual(absentKindsIn(view(['pi-cli', 'claude-cli'], ['pi-cli', 'claude-cli'], ['claude-cli'])), []);
   assert.deepEqual(absentKindsIn(view(['codex-cli'], [], ['codex-cli'])), ['mcp']);
-  assert.deepEqual(absentKindsIn(view([], [], [])), ['skills', 'mcp', 'agents', 'instructions', 'plugins']);
+  assert.deepEqual(absentKindsIn(view([], [], [])), ['skills', 'mcp', 'agents', 'instructions', 'plugins', 'hooks']);
   assert.deepEqual(heldKinds(view(['pi-cli'], ['pi-cli'], [])), ['skills', 'mcp']);
   assert.deepEqual(heldKinds(view([], [], [])), []);
 });

@@ -228,8 +228,8 @@ export interface DesktopApi {
   restore(eventId: string, home: string, choice?: string): Promise<ApplyResult>;
   /** Batch Undo of one kind in one pass: a taken-in notice's, on Settings or in the notices card (`added`), or Use the latest's (`chosen`), or (`putBack`) its Restore (everything.ts undoAdded). */
   undoAdded(kind: 'skills' | 'mcp' | 'agents', eventIds: string[], home: string, putBack: boolean, mode?: BatchUndo): Promise<UndoneAdded>;
-  /** Each tool's own instruction file (INS-01). */
-  instructions(readId?: number): Promise<InstructionFile[] | null>;
+  /** Each tool's own instruction file (INS-01); `readOnly` skips parked base recovery for read-only views. */
+  instructions(readId?: number, readOnly?: boolean): Promise<InstructionFile[] | null>;
   /** One version of an agent as Central Knot's library holds it: its name, description and prompt; null when it is no longer kept. */
   agentVersion(key: string, hash: string): Promise<{ name: string; description: string; prompt: string } | null>;
   /** One agent's file in a managed tool of the home open, as that tool has it, with its folder (agents.ts agentToolFile). */
@@ -297,8 +297,8 @@ export interface DesktopApi {
   /** Stops the draft being written, if one is. */
   cancelDraft(): Promise<void>;
   undoBase(undo: BaseUndo, home: string): Promise<BaseResult>;
-  /** Marketplaces and installs; `fresh` fetches every Git marketplace again, and `readId` (a view's) reuses the read that view was built from, when it is the latest. */
-  plugins(fresh?: boolean, readId?: number): Promise<PluginsView | null>;
+  /** Marketplaces and installs; `fresh` fetches every Git marketplace again, `readId` reuses that read when latest, and `local` reads only disk state without writing records, spawning CLIs or fetching catalogs. */
+  plugins(fresh?: boolean, readId?: number, local?: boolean): Promise<PluginsView | null>;
   /** Adds a marketplace; `source` is how it was stored, so the page can open exactly that one. */
   /** `already`: the marketplace was on the Plugins page before (on Central Knot's list, or added in a tool). */
   addMarketplace(source: string): Promise<{ problem?: string; view?: PluginsView; source?: string; already?: true }>;
@@ -1358,7 +1358,7 @@ export interface InstructionFile {
   ownHooksDisabled?: string;
   /** Pi's packages and OpenCode's plugins, each as its settings list it (pluginitems.ts sessionSettings): code that can add to its sessions. */
   extensions?: string[];
-  /** The settings file that declared OpenCode's `extensions`, when any were found (opencode.jsonc or opencode.json). */
+  /** The settings file that declared Pi's or OpenCode's `extensions`, when any were found (settings.json, opencode.jsonc or opencode.json). */
   extensionsSettings?: string;
   /** Set when this tool gets the base instructions (`chosen`) or its file holds a base block: its own text, its copy of the base,
    *  and how that copy compares (see BaseHeld.state). */

@@ -69,12 +69,15 @@ export async function sessionSettings(tool: HarnessId, root: string): Promise<Pi
   const unread: string[] = [];
   /** A file's text: '' where there is none; undefined, and named in `unread`, where it is there but can't be read. */
   const textOf = (file: string) => readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : void unread.push(file)));
-  const json = async (file: string) => { try { return record(readJsonc((await textOf(file)) ?? '')); } catch { return undefined; } };
-  const hooksIn = async (file: string) => {
+  const parsedJson = async (file: string) => {
     const raw = await textOf(file);
     let settings: Record<string, unknown> | undefined;
     try { settings = raw ? record(readJsonc(raw)) : {}; } catch { /* named below */ }
     if (raw !== undefined && !settings) unread.push(file);
+    return settings;
+  };
+  const hooksIn = async (file: string) => {
+    const settings = await parsedJson(file);
     return { hooks: readHooks(tool, file, record(settings?.hooks) ?? {}), disabled: settings?.disableAllHooks === true };
   };
   switch (tool) {
@@ -113,22 +116,24 @@ export async function sessionSettings(tool: HarnessId, root: string): Promise<Pi
       return { ownHooks, ownHooksUnread: unread };
     }
     case 'pi-cli': {
-      const packages = (await json(join(root, 'settings.json')))?.packages;
+      const settings = join(root, 'settings.json');
+      const packages = (await parsedJson(settings))?.packages;
       // A package is listed by its source, or as an object with `source` and what of it to load (Pi 1.5.2's docs/packages.md).
       const loading = (entry: unknown) => {
         const listed = record(entry);
         if (!listed) return text(entry);
         return Array.isArray(listed.extensions) && !listed.extensions.length ? '' : text(listed.source);
       };
-      return { extensions: (Array.isArray(packages) ? packages : []).map(loading).filter(Boolean) };
+      const extensions = (Array.isArray(packages) ? packages : []).map(loading).filter(Boolean);
+      return { extensions, ...(extensions.length ? { extensionsSettings: settings } : {}), ...(unread.length ? { ownHooksUnread: unread } : {}) };
     }
     case 'opencode-cli': {
       const settings = openCodeSettings(root);
-      const plugins = (await json(settings))?.plugin;
+      const plugins = (await parsedJson(settings))?.plugin;
       const extensions = (Array.isArray(plugins) ? plugins : []).map(text).filter(Boolean);
-      return extensions.length ? { extensions, extensionsSettings: settings } : { extensions };
+      return { extensions, ...(extensions.length ? { extensionsSettings: settings } : {}), ...(unread.length ? { ownHooksUnread: unread } : {}) };
     }
-    // Antigravity's own hooks (its hooks.json) are not read yet.
+    // Antigravity's own hooks (its hooks.json) are not read yet (presence.ts hookTools).
     case 'antigravity-cli': return {};
   }
 }

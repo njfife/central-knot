@@ -155,10 +155,10 @@ const writable = (bound: Destination[]) => bound.filter(entry => !entry.leftOutR
 /** Why a file a tool left out reads too is not written. */
 const linkedOut = (path: string, tool: HarnessId) => `${basename(path)} is the same file as ${toolName(tool)} reads (a link), and ${toolName(tool)} is left out of Central Knot here`;
 
-/** Every managed tool's instruction file, read as it is now; `withParts` (the page's view only): with the other files each reads. */
-export async function instructionsView(context: ShareContext, snapshots: Snapshot[], withParts = false): Promise<InstructionFile[]> {
+/** Every managed tool's instruction file, read as it is now; `withParts` (the page's view only): with the other files each reads; `recover`: finish parked base.md writes where writable (false for read-only callers such as the hooks page). */
+export async function instructionsView(context: ShareContext, snapshots: Snapshot[], withParts = false, recover = true): Promise<InstructionFile[]> {
   const files: InstructionFile[] = [];
-  const base = await readBase(context.home, (await writeAccess(context)).allowed);
+  const base = await readBase(context.home, recover && (await writeAccess(context)).allowed);
   for (const { snapshot, path, readers, notes, sameFile, leftOutReads } of await destinations(context, snapshots)) {
     if (sameFile.length) notes.push(`This is the same file as ${toolList(sameFile)} reads (a link), so they get the same base instructions.`);
     if (leftOutReads) notes.push(`This is the same file as ${toolName(leftOutReads)} reads (a link), and ${toolName(leftOutReads)} is left out of Central Knot here, so it can’t be saved from here.`);

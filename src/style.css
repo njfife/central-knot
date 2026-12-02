@@ -241,7 +241,8 @@ ul { list-style: none; }
 @media (max-height: 680px) {
   .nav-row, .home-row, .update-control { height: 22px; }
   .home-sub { display: none; }
-  #nav, #homes { padding-top: 4px; padding-bottom: 4px; }
+  #nav, #homes { padding-top: 4px; padding-bottom: 4px; gap: 1px; }
+  .nav-divider { margin: 4px 8px; }
   .homes-title { padding-bottom: 4px; }
   #sidebar-end { padding-bottom: 6px; }
   /* The 22px row: compact badge at the top right corner, clearing the centered plug glyph even for two-digit counts. */
@@ -2340,13 +2341,25 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .base-strip-line strong { color: var(--ink); font-weight: 600; }
 
 /*
- * The strip on a tool's card (instructionspage.ts sessionStripView): its heading and the tool's note, then a group
- * per origin: its mark, its name and where it is turned off on one line, what couldn't be read, and each hook beneath, when it
- * runs and then its command, wrapped whole. The marks (sessionhooks.ts originMark): small dots, a plugin's or an extension's
- * colour one of eight by its name, each at least 4.5:1 against the card in both themes; the person's own, fixed, in the text's
- * colour. Hidden from a screen reader: the name says it.
+ * Hook groups (hookspage.ts toolHooks, and pluginpage.ts sessionHookStrip): a group per origin with its mark, name and where
+ * it is turned off on one line, what couldn't be read, and each hook beneath, when it runs and then its command, wrapped
+ * whole. The marks (sessionhooks.ts originMark): small dots, a plugin's or an extension's colour one of eight by its name,
+ * each at least 4.5:1 against the card in both themes; the person's own, fixed, in the text's colour. Hidden from a screen
+ * reader: the name says it.
  */
 .session-strip { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+/* Dedicated hooks page (.hooks-page) and instruction card head folds (.hooks-fold): scoped so pluginpage.ts stays unchanged. */
+.hooks-page .hooks-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hooks-page .hooks-top > .empty { flex: 0 1 auto; min-height: 0; display: inline; padding: 0; text-align: left; color: var(--ink-soft); }
+.hooks-page > #hooks-scroll > .empty { min-height: 0; align-items: flex-start; justify-content: flex-start; padding: 0; text-align: left; color: var(--ink-soft); }
+.hooks-page > #hooks-scroll > .session-strip.card { padding: 14px 16px; border-radius: 12px; gap: 8px; }
+.hooks-page .hooks-card-head { display: flex; flex-direction: column; gap: 4px; }
+.hooks-page .hooks-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hooks-page .hooks-card-head > .session-why { padding-left: 0; }
+.hooks-page .session-hooks { padding-right: 0; }
+.hooks-fold { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
+.hooks-fold > .btn.link { height: auto; padding: 0; }
+.hooks-fold-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .session-strip-head { display: flex; flex-direction: column; gap: 6px; }
 .session-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .session-title { font-size: 12.5px; font-weight: 600; }

@@ -548,7 +548,8 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
   await import('../src/settingspage.ts');
   const { state } = await import('../src/app.ts');
   const viewMod: any = await import('../src/hooksourceview.ts');
-  const { instructionCard } = await import('../src/instructionspage.ts');
+  const { toolHooks } = await import('../src/hookspage.ts');
+  const { sessionStrip } = await import('../src/sessionhooks.ts');
   state.home = {
     home: '/tmp/home-a', mode: 'custom', label: 'A', snapshots: [], pluginItems: [],
     sync: { managed: ['claude-cli'], writes: {}, access: { allowed: true, reason: '' } },
@@ -589,12 +590,13 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
     readers: 'Claude Code', notes: [], versions: [],
     ownHooks: [{ declaredIn: declPath, event: 'SessionStart', at: 0, launch: { shell: '~/bin/greet.sh' } }],
   } as any;
-  const insCard = instructionCard(insFile);
+  const drawStrip = () => toolHooks(insFile, sessionStrip('claude-cli', [], insFile)!, null);
+  const insCard = drawStrip();
   const insSrcBtn = findAll(insCard, n => 'data-hook-source' in (n.attrs ?? {}))[0];
   assert.ok(insSrcBtn, 'Instructions row renders View source');
   insSrcBtn.onclick();
   await new Promise(resolve => setTimeout(resolve, 10));
-  const insCardOpen = instructionCard(insFile);
+  const insCardOpen = drawStrip();
   const hookSourcePanel = findAll(insCardOpen, n => n.className === 'hook-source')[0];
   const shows = findAll(hookSourcePanel, n => (n.className ?? '').split(/\s+/).includes('details-path-show'));
   assert.equal(shows.length, 2, 'Show in folder renders for both script and declaration paths on Instructions row');

@@ -1,6 +1,6 @@
 // Shared hook-row controls, rows (hookRow) and panels for every hook row: See what it adds / Collect again / Running… + Stop (offered by canRun; main's hookrun.ts
 // runHook decides) beside View source / Hide source inside one span, plus the opened run result (above) and source block
-// (below), called by instructionspage.ts sessionStripView (Instructions and a tool's Instructions tab, opting into kept results) and pluginpage.ts
+// (below), called by hookspage.ts toolHooks (the hooks page, Instructions and a tool's Instructions tab, opting into kept results) and pluginpage.ts
 // (sessionHookStrip and partList from hookGroup, visit-only). Reads source over hook:source (hooksource.ts), runs/stops on click over hook:run / hook:stop
 // (hookrun.ts), and reads/forgets kept results over hook:last / hook:forget (hookrunstore.ts) once per visit or Refresh before strips draw, wording results through sessionhooks.ts hookRunWords, updating in place so open editors keep their caret.
 // Nothing starts a run on draw; ids hash the row key and declaration fingerprint; Clear and Escape close the result block, delete any kept result (on remembered rows) and refocus
@@ -79,11 +79,11 @@ export function hookCantRunReason(target: HarnessId | { inAnyTool: boolean; inst
     return fallback();
   }
   if (withText.some(item => !takesPlugins(item.tool))) return undefined;
+  if (withText.every(item => item.off)) return `Off in ${andList(withText.map(item => toolNames[item.tool]))}, so these can’t be collected here.`;
   const covered = new Set(withText.flatMap(item => (item.hooks ?? []).filter(hook => addsText(item.tool, hook)).map(hookFingerprint)));
   if (target.fingerprints.some(fp => !covered.has(fp))) {
     return target.fingerprints.every(fp => !covered.has(fp)) ? fallback() : undefined;
   }
-  if (withText.every(item => item.off)) return `Off in ${andList(withText.map(item => toolNames[item.tool]))}, so these can’t be collected here.`;
   return withText.length === 1 && !withText[0]!.off && !hasCli(withText[0]!.tool, home) ? noCli(withText[0]!.tool) : undefined;
 }
 
