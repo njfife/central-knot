@@ -10,6 +10,7 @@
 // fileButton, itemFile and nameMark, resolved before skill deduplication): it suppresses the chooser, names the item and copy in the
 // head, and closes if that copy disappears rather than falling back to another tool's. Where a panel is drawn is its caller's, a FilePlace: a table
 // (matrix.ts Table: under a closed row, or in an open row's details' place, matrix.ts openedPart; Escape there is matrix.ts's),
+// the Library's Files view (filesPanel: embedded with no close button, keeping multi-copy SKILL.md comparison when copies differ),
 // a header sync notice inside the Notices card (matrix.ts noticeFiles; closes with the card, Escape or a table file opening),
 // or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, the sources page's lines
 // and Add band (sourcespage.ts sourceFiles), Harnesses' Manage question, the Git repo's rows), in three calls: pagePlace once, for its place and its
@@ -45,7 +46,7 @@ export interface OpenFile { id: string; token: string; file: string; copy?: { to
  * where it isn't the item's own (a page's).
  */
 export interface FilePlace {
-  tool?: Tool; view: { openFile?: OpenFile }; named?: boolean; storedOnly?: boolean;
+  tool?: Tool; view: { openFile?: OpenFile }; named?: boolean; storedOnly?: boolean; embedded?: boolean;
   opening?: (id: string, occurrenceId?: string) => void; reveal?: (id: string, occurrenceId?: string) => void; markOf?: (id: string) => string;
 }
 
@@ -328,7 +329,7 @@ export function namesMarked(parts: readonly SentencePart[], markAt: (index: numb
  * the dock (openedPart). `bare`: no band of its own (the dock's, the Overview's, a copy question's). `showName`: show the item's
  * name beside its files in a standalone row panel's head (without changing `t.named` version/footer rules).
  */
-export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare = false, back?: HTMLElement, showName = false) {
+export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare = false, back?: HTMLElement, showName = false, compare?: HTMLElement[]) {
   const id = fileTargetId(target), name = fileTargetName(target);
   const offered = storedOf(t, target), stored = !!offered && !open.copy && !open.pinned;
   const copies = fileCopies(t, target);
@@ -347,6 +348,7 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const full = dir && (dir.includes('\\') ? `${dir}\\${leaf.replaceAll('/', '\\')}` : `${dir}/${leaf}`);
   const missing = open.loaded === undefined ? 'Reading…' : words.unread;
   const note = open.loaded ? open.loaded.note : missing;
+  const comparing = !!compare?.length && open.file === 'SKILL.md';
   // The stored text is the last choice where copies are offered too (a server's definition, after each tool's entry).
   const choices = [...copies.map(copyLabel), ...(offered && copies.length ? [DEFINITION] : [])], shownAt = stored ? copies.length : copies.indexOf(active!);
   const occ = open.pinned ? { pinned: true as const, occurrenceId: open.occurrenceId } : open.occurrenceId !== undefined ? { occurrenceId: open.occurrenceId } : undefined;
@@ -354,20 +356,21 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
     const picked = copies[Number((event.target as HTMLSelectElement).value)];
     setFile(t, target, picked ? undefined : DEFINITION, false, undefined, true, picked, occ);
   };
-  const chooser = !open.pinned && choices.length > 1 ? h('span.select.file-copy-select', {},
+  const chooser = !comparing && !open.pinned && choices.length > 1 ? h('span.select.file-copy-select', {},
     h('select', { id: partId('file-holder', id), 'aria-label': target.kind === 'mcp' ? 'Entry to show' : 'Copy to show', title: choices[shownAt], onchange: chooseCopy },
       choices.map((label, index) => h('option', { value: String(index), selected: index === shownAt }, label))),
     icon('chevrons-up-down', 14)) : null;
   const tab = (file: string) => h(`button.file-tab${file === open.file ? '.is-active' : ''}`, { type: 'button', role: 'tab',
     'aria-selected': String(file === open.file), onclick: () => { if (file !== open.file) setFile(t, target, file, false, undefined, true, active, occ); } }, file);
-  // In its details' place the file has no × of its own: Back to details, its icon and Escape close it, the dock's × the dock.
-  const close = back ? null : closeButton(() => setFile(t, undefined, undefined, true),
+  // In its details' place or Files view the file has no × of its own: Back to details, its icon and Escape close it, the dock's × the dock.
+  const close = back || t.embedded ? null : closeButton(() => setFile(t, undefined, undefined, true),
     { id: partId('file-close', id), label: `Close file for ${name}`, title: 'Close', look: '.file-open-close' });
   const blockId = partId('file-text', id, ...(active ? [String(Math.max(0, activeAt))] : []), String(Math.max(0, tabs.indexOf(open.file))));
   const owner = () => (active ? copyLabel(active) : isCatalogHit(target) ? `${target.hit.item!.marketName}’s copy` : words.owner);
   // A Codex entry's blocks, each apart: between two, a separator named for the lines between them, its words drawn by CSS from
   // that name, so no selection or copy of the blocks holds them.
-  const body = note ? [h('p.file-open-state', {}, note)]
+  const body = comparing ? compare
+    : note ? [h('p.file-open-state', {}, note)]
     : open.loaded?.parts ? fileBlocks(blockId, `${name} ${open.file}`, open.loaded.parts, holders => andList(holders.map(part => part.name)), { named: true })
     : open.loaded?.blocks ? open.loaded.blocks.flatMap((text, index) => [index ? h('div.file-open-gap', { role: 'separator', 'aria-label': 'Other lines in the file' }) : null,
       ...fileBlocks(`${blockId}-${index}`, `${name} ${open.file}`, [{ text }], owner)])
@@ -375,7 +378,7 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   // A server's path is copied by a button in words: beside its JSON a bare copy icon would read as copying the entry.
   const copy = full && reloadButton(isServerRow(target) ? { chip: 'Copy path', command: full, title: full } : { command: full, title: 'Copy path' }, partId('file-copy', id));
   // Where the stored text is shown, a table's foot says so; a page's header has said which version it is, and it has no foot.
-  const foot = full ? [pathText(shownPath(full), full), h('span.file-open-foot-actions', {}, showInFolder(full), copy)]
+  const foot = comparing ? [] : full ? [pathText(shownPath(full), full), h('span.file-open-foot-actions', {}, showInFolder(full), copy)]
     : stored && !t.named ? [h('span.file-open-stored', {}, 'Stored in Central Knot')] : [];
   // An agent's or a server's panel shows one file, or its definition: its name is a label, with nothing to press. A server's
   // entry says where in the file it is, left of its chooser, or of its label after a dot (its chooser or pinned head names it).
@@ -394,11 +397,22 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
       ...words.now.map((part, index) => h('span.file-open-now', {}, index || !words.glyph ? null : icon(words.glyph, 12), part)), words.file ? shows : null)
     : showName ? h('span.file-open-named', {}, h('strong.file-open-item', {}, name), shows)
     : shows ?? h('span', {});
-  return h(`div.details.details-file-only${bare ? '.details-bare' : ''}`, { role: 'region', 'aria-label': `File for ${name}` }, back ?? null, h('div.file-open-box', {},
+  return h(`div.details.details-file-only${bare ? '.details-bare' : ''}`, { role: 'region', 'aria-label': `File for ${name}` }, back ?? null, h(`div.file-open-box${t.embedded ? '.file-open-embedded' : ''}`, {},
     h('div.file-open-head', {}, headLead,
       h('span.file-open-controls', {}, chooser, close)),
     // A table panel keeps its foot's room while its read is out (Reading…), then drops it if the read leaves nothing to say.
-    ...body, foot.length || (!t.named && open.loaded === undefined) ? h('div.file-open-foot', {}, ...foot) : null));
+    ...body, foot.length || (!t.named && !comparing && open.loaded === undefined) ? h('div.file-open-foot', {}, ...foot) : null));
+}
+
+const filesPlace: FilePlace = { view: {}, embedded: true };
+let filesHome: string | undefined;
+/** Embedded inline file panel for the Library's Files view (pages.ts): tabs, path and Show in folder with no close button, keeping differing SKILL.md comparison. */
+export function filesPanel(skill: ItemRow, compare?: HTMLElement[]): HTMLElement | null {
+  if (filesHome !== state.home?.home) { filesHome = state.home?.home; filesPlace.view.openFile = undefined; }
+  if (!hasFile(filesPlace, skill)) return null;
+  if (filesPlace.view.openFile?.id !== fileTargetId(skill)) setFile(filesPlace, skill, undefined, false, undefined, false);
+  else syncOpenFile(filesPlace, skill, filesPlace.view.openFile);
+  return filesPlace.view.openFile ? filePanel(filesPlace, skill, filesPlace.view.openFile, true, undefined, false, compare) : null;
 }
 
 // ---------- A page that names items (the header's three calls) ----------
@@ -542,7 +556,7 @@ function bandBoxRoom(box: HTMLElement): BoxRoom | undefined {
 let lastFileBox: { key: string; height: number; width: number } | undefined;
 export function settleFileBox(): void {
   const box = document.querySelector<HTMLElement>('.file-open-box');
-  if (!box) { lastFileBox = undefined; return; }
+  if (!box || box.classList?.contains('file-open-embedded')) { lastFileBox = undefined; return; }
   const custom = (box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined) ?? bandBoxRoom(box);
   const scroller = custom?.scroller ?? box.closest<HTMLElement>('#notices-card, .scroll, .page');
   if (!scroller) return;
