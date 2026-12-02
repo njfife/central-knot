@@ -187,10 +187,9 @@ ul { list-style: none; }
 .nav-count { font-size: 11px; line-height: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .nav-count:empty, .nav-count-zero { opacity: 0.45; }
 .nav-unseen { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 6px; flex: none; }
-/* MCP sign-ins needed: amber ink and outline on no fill (a tinted fill would drop the light theme's amber under 4.5:1); on the rail, a dot. */
+/* MCP sign-ins needed: amber ink and outline on no fill (a tinted fill would drop the light theme's amber under 4.5:1); compact numeric badge on the rail too. */
 .nav-count-warn { padding: 0 5px; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 999px; color: var(--warning); font-weight: 600; }
 .nav-count-saved { border-style: dashed; font-weight: 500; }
-.nav-alert-dot { display: none; }
 .nav-divider { height: 1px; margin: 6px 8px; background: var(--line); flex: none; }
 #homes { flex: none; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
 .homes-title { padding: 0 8px 6px; font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
@@ -226,15 +225,15 @@ ul { list-style: none; }
 
 /* The rail: icons only, each with its name as a tooltip; the homes' title becomes a divider. */
 .rail #sidebar { width: var(--rail-width); }
+.rail #nav, .rail #homes, .rail #sidebar-end { padding-inline: 4px; }
 .rail .brand { padding: 0; justify-content: center; }
 .rail .wordmark, .rail .nav-label, .rail .nav-count { display: none; }
 .rail .homes-title { height: 0; padding: 0; margin: 4px 10px 8px; border-top: 1px solid var(--line); overflow: hidden; }
 .rail .nav-row, .rail .home-row { justify-content: center; padding: 0; }
-/* On the rail the unseen dot and the sign-ins' dot sit at the icon's top right, so the icons stay in one straight column. */
+/* On the rail the unseen dot and the sign-ins' numeric badge sit at the icon's top right, so the icons stay in one straight column. */
 .rail .nav-row { position: relative; }
 .rail .nav-unseen { position: absolute; top: 5px; left: calc(50% + 4px); margin: 0; }
-.rail .nav-alert-dot { display: block; position: absolute; top: 5px; left: calc(50% + 4px); width: 7px; height: 7px; border-radius: 50%; background: var(--warning); pointer-events: none; }
-.rail .nav-alert-dot-saved { background: var(--chrome); border: 1.5px solid var(--warning); }
+.rail #nav-mcpsignin .nav-count-warn { display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 0; min-width: 14px; height: 13px; padding: 0 2px; font-size: 9px; line-height: 1; background: var(--chrome); border-color: color-mix(in oklab, var(--warning) 60%, transparent); pointer-events: none; }
 
 /* A short window: tighter rows, and each home on one line, so nothing in the sidebar scrolls (#nav's own scroll is for a
    sidebar taller still). The smallest window, 860×560, leaves the page 528px under the Mac's title bar: every page, the
@@ -245,8 +244,8 @@ ul { list-style: none; }
   #nav, #homes { padding-top: 4px; padding-bottom: 4px; }
   .homes-title { padding-bottom: 4px; }
   #sidebar-end { padding-bottom: 6px; }
-  /* The 22px row: the dot above the 16px icon's top right corner, off its body. */
-  .rail .nav-alert-dot { top: 2px; }
+  /* The 22px row: compact badge at the top right corner, clearing the centered plug glyph even for two-digit counts. */
+  .rail #nav-mcpsignin .nav-count-warn { top: 0; right: 0; min-width: 13px; height: 12px; padding: 0 2px; font-size: 8.5px; }
 }
 
 #header { position: relative; z-index: 4; flex: none; display: flex; flex-direction: column; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
@@ -1351,13 +1350,14 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ins-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* On a tool's card, keep resting Edit right-aligned on the header row and wrap actions cleanly when editing or narrow. */
 .ins-card:not(.base-card) > .ins-head { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
-.ins-card:not(.base-card) > .ins-head > .ins-title { flex: 1 1 auto; }
+.ins-card:not(.base-card) > .ins-head > .ins-title { flex: 1 1 200px; }
 .ins-card:not(.base-card) > .ins-head > .ins-actions { margin-inline-start: auto; }
 .ins-head > .ins-actions { margin-top: 0; }
 .ins-title { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .ins-title > :not(svg, [hidden], .ins-missing) { flex-shrink: 0; height: 24px; display: inline-flex; align-items: center; }
 .ins-title > .path-text { flex-shrink: 1; }
 .ins-title .btn, .ins-title .ins-missing { height: 22px; }
+.ins-title > .btn.link { padding: 0 2px; }
 /* A card's status pill stays beside its title; on a narrow card (or the base card under 700 px) the path moves under them. */
 .ins-missing { margin-left: auto; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 11.5px; line-height: 18px; color: var(--ink-soft); white-space: nowrap; }
 @container ins-card (width < 420px) { .ins-title { flex-wrap: wrap; } .ins-title > .path-text { order: 1; flex-basis: 100%; } }
@@ -1517,7 +1517,7 @@ span.ins-confirm { margin-top: 0; }
 .signin-need { font-size: 12.5px; font-weight: 600; }
 /* The count, a switch (mcpsigninpage.ts neededFilter): amber outline, filled amber while pressed; its (?) beside it on its line. */
 #signin-needed { display: inline-flex; align-items: center; gap: 4px; }
-.signin-need-btn { all: unset; box-sizing: border-box; padding: 1px 8px; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 999px;
+.signin-need-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 999px;
   background: var(--surface); color: var(--warning); white-space: nowrap; cursor: pointer; }
 .signin-need-btn:hover { border-color: var(--warning); }
 .signin-need-btn[aria-pressed="true"] { background: var(--warning); border-color: var(--warning); color: var(--surface); }
@@ -1563,6 +1563,7 @@ span.ins-confirm { margin-top: 0; }
 .signin-name > .row-tag.row-part > svg { flex: none; margin-top: 2px; }
 .signin-local { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-soft); }
 .signin-keep { display: inline-flex; align-items: center; white-space: nowrap; }
+.signin-unchecked { color: var(--ink-faint); }
 .signin-cell .signin-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
 .signin-words .btn { flex: none; }
 .signin-words .btn.ghost { color: var(--accent-ink); }
@@ -2441,10 +2442,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .draft-model-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .draft-model-input { width: min(100%, 280px); height: 28px; padding: 0 8px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 400 12.5px/20px var(--mono); user-select: text; cursor: text; }
 .draft-model-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-.draft-prompt { max-height: clamp(120px, 100vh - 520px, 360px); overflow: auto; user-select: text; cursor: text; }
-/* (The 520 px is the window's header and status bar, the panel's other rows and a few lines of the base's text above the panel:
-   on a short window the prompt gives way, so Start, the panel's title and the end of that text show together; the prompt's end
-   is reached by scrolling within it.) */
+.draft-prompt { max-height: clamp(120px, 100vh - 560px, 360px); overflow: auto; user-select: text; cursor: text; }
+/* (The 560 px is the window's header, persistent .ins-nav-bar and status bar, the panel's other rows and a few lines of the base's
+   text above the panel: on a short window the prompt gives way, so Start, the panel's title and the end of that text show together;
+   the prompt's end is reached by scrolling within it.) */
 .base-writing { display: flex; align-items: center; gap: 8px; }
 /* A wide base card puts the tools beside the text. */
 @container ins-card (width >= 1100px) { .base-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
@@ -2519,11 +2520,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profiles-split .detail-column .pane-header, .profiles-split .detail-column > .bands { max-width: none; }
 .profiles-split .toolbar-end { border-left: 0; padding-left: 0; gap: 8px; }
 .profile-subtitle { display: flex; align-items: center; gap: 4px 6px; min-width: 0; flex-wrap: wrap; }
-.profile-subtitle > .info-wrap { flex: none; margin-left: -2px; }
-/* Profiles Find toolbar: input stays usable while the result count and compact Found summary share the line or wrap cleanly */
+.profile-subtitle .pf-mark-keep > .info-wrap { margin-left: 2px; vertical-align: middle; }
+.profile-subtitle .info-mark { width: 18px; height: 16px; }
+.pf-edit-hint { display: block; margin-top: 2px; font-size: 11.5px; line-height: 16px; color: var(--ink-soft); }
+/* Profiles Find toolbar: input stays usable while the result count, kind jumps and compact Found summary share the line or wrap cleanly */
 .pf-find-bar { flex-wrap: wrap; gap: 4px 12px; }
 .pf-find-bar .find { flex: 1 1 180px; min-width: 140px; }
 .pf-find-bar .result-count { flex: none; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pf-kind-jump { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 12px; }
 .pf-left-out { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 12px; line-height: 16px; color: var(--ink-soft); white-space: nowrap; }
 .profile-header .pane-title h2, .profile-header .pane-title p { overflow-wrap: anywhere; }
 .profile-changed-word { font-weight: 400; color: var(--ink-soft); }
@@ -2575,6 +2579,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* When every visible All row or an individual data row has an empty state cell, collapse the second track so descriptions and row tools span the full width. */
 .pf-table.pf-no-state .pf-row, .pf-row:not(.pf-head):has(> .pf-state-empty) { grid-template-columns: minmax(0, 1fr); }
 .pf-table.pf-no-state .pf-row > .pf-state, .pf-row:not(.pf-head) > .pf-state-empty { display: none; }
+.pf-row:not(.pf-head):has(> .pf-tail) { grid-template-columns: minmax(0, 1fr) auto; }
+.pf-tail { display: grid; grid-template-columns: minmax(0, auto) auto; align-items: center; gap: 8px; padding: 6px 12px 6px 16px; max-width: clamp(208px, 42cqi, 360px); }
+.pf-tail > .pf-state { padding: 0; }
+.pf-tail > .pf-tools-toggle { order: 0; margin-left: 0; }
 .pf-row:not(.pf-head):hover { background: var(--hover); }
 .pf-row:not(.pf-head):focus-within { background: var(--hover); }
 /* The Profiles row an item's file is open under (profilespage.ts), tinted with its panel as one block. */
@@ -2601,12 +2609,18 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A ticked row's own tools (profilespage.ts ownTools): a pill beside the name where it isn't in every tool, else a quiet "Tools"
    button at the end of the row with a fixed footprint (no width or height jump on hover, focus or open); open, a box a tool under the name */
 .pf-tools-toggle { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 4px 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-soft); opacity: 0.75; font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
-.pf-tools-toggle:not(.pf-tools-partial) { order: 1; }
+.pf-tools-toggle:not(.pf-tools-partial) { order: 1; margin-left: auto; }
 .pf-tools-toggle.pf-tools-partial { opacity: 1; background: var(--chrome); box-shadow: inset 0 0 0 1px var(--control-line); }
 .pf-row:hover .pf-tools-toggle, .pf-row:focus-within .pf-tools-toggle { opacity: 1; }
 .pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { opacity: 1; background: var(--press); color: var(--ink); }
 .pf-tools-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0 4px 28px; font-size: 12.5px; }
+.pf-row.pf-tools-open { box-shadow: none; }
+.pf-row.pf-tools-open.file-anchored { box-shadow: inset 3px 0 0 var(--accent); }
+.pf-tools-row { display: block; box-shadow: inset 0 -1px 0 var(--control-line); }
+.pf-tools-row.file-anchored { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--control-line); }
+.pf-item-tools-cell { display: block; padding: 0 12px 8px 44px; }
+.pf-item-tools-cell > .pf-item-tools { padding: 0; }
 .pf-item-tools-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); max-width: 100%; overflow-wrap: anywhere; }
 /* A skill that comes on in Claude Code with the ticked row above it, its plugin being whole there (profilespage.ts withBrought). */
 .pf-row.pf-beneath .pf-name { padding-left: 40px; }
@@ -2634,6 +2648,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Changes has no head row (profilespage.ts table): its sections stick at the top */
 .pf-table.pf-changes .pf-section { top: 0; }
 .pf-section-label { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
+.pf-section-label > strong:focus-visible { outline-offset: 2px; border-radius: 3px; }
 .pf-section-label > .info-wrap { margin-left: -4px; flex: none; }
 .pf-section-count { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .pf-none { padding: 24px 16px; color: var(--ink-soft); }
@@ -2838,6 +2853,9 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .ov-section:focus:not(:focus-visible) { outline: none; }
 /* The harness's own column header: a quiet fill across the whole column's width. */
 /* Its Instructions tab: the info box with "Every tool's file" beside its line, then the same card as on Instructions. */
+/* Persistent Instructions navigation bar above #instructions-scroll; About disclosure stays inside .ins-about-line in flow. */
+.ins-nav-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 5px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.ins-nav-bar > .btn { height: 26px; margin-left: auto; }
 .ins-about-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; }
 .ins-about-line > .btn { height: 26px; margin-left: auto; }
 .ins-jump-strip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; min-height: 26px; font-size: 12px; }
