@@ -140,11 +140,14 @@ const row = (name: string, transport: SigninRow['transport'], tools: HarnessId[]
 test('A session-only tool’s cell is a mark: its hover says where that tool’s sign-in shows, or that the server is a local one', () => {
   const tools: HarnessId[] = ['copilot-cli', 'antigravity-cli'];
   assert.deepEqual(tools.map(tool => cellSays(tool, row('github', 'http', tools), undefined, false)), [
-    { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth github' },
+    { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth github' },
     // Antigravity has no command known for its sign-in: none is named.
-    { words: '•', tone: 'muted', title: 'In Antigravity. Sign-in shows only inside a session.' },
+    { words: '—', tone: 'muted', title: 'In Antigravity. Sign-in shows only inside a session.' },
   ]);
-  assert.deepEqual(tools.map(tool => cellSays(tool, row('notes', 'stdio', tools), undefined, false).title), ['In Copilot CLI. Local server.', 'In Antigravity. Local server.']);
+  assert.deepEqual(tools.map(tool => cellSays(tool, row('notes', 'stdio', tools), undefined, false)), [
+    { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Local server.' },
+    { words: 'Local', tone: 'muted', title: 'In Antigravity. Local server.' },
+  ]);
 });
 
 test('What a check does is said before it is pressed, each part only where it is true, for every mix of tools', () => {
@@ -1116,14 +1119,14 @@ test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first
   assert.deepEqual(cellSays('copilot-cli', byName('off-remote'), undefined, true), { words: 'Off in Copilot CLI', tone: 'muted', need: false });
   assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true), { words: 'Not checked', tone: 'muted' });
   assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true, true), { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Local server.' });
-  assert.deepEqual(cellSays('copilot-cli', byName('no-url'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth no-url' });
-  assert.deepEqual(cellSays('copilot-cli', byName('unknown-copy'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth unknown-copy' });
-  assert.deepEqual(cellSays('copilot-cli', byName('missing-url-flag'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth missing-url-flag' });
+  assert.deepEqual(cellSays('copilot-cli', byName('no-url'), undefined, true), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth no-url' });
+  assert.deepEqual(cellSays('copilot-cli', byName('unknown-copy'), undefined, true), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth unknown-copy' });
+  assert.deepEqual(cellSays('copilot-cli', byName('missing-url-flag'), undefined, true), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth missing-url-flag' });
   assert.deepEqual(checkLine([byName('unknown-copy'), byName('missing-url-flag')], ['copilot-cli'], undefined), undefined);
-  assert.deepEqual(cellSays('copilot-cli', byName('github-mcp-server'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server' });
-  assert.deepEqual(cellSays('copilot-cli', byName('issues'), undefined, true), { words: 'In a session', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth issues' });
-  // A column that doesn't check (a session-only one) keeps its mark, which its head's (?) card explains.
-  assert.deepEqual([cellSays('copilot-cli', byName('div-stdio'), undefined, false), cellSays('copilot-cli', byName('issues'), undefined, false)].map(said => said.words), ['•', '•']);
+  assert.deepEqual(cellSays('copilot-cli', byName('github-mcp-server'), undefined, true), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server' });
+  assert.deepEqual(cellSays('copilot-cli', byName('issues'), undefined, true), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth issues' });
+  // A column that doesn't check (a session-only one) uses Local for stdio and — for remote/plugin copies.
+  assert.deepEqual([cellSays('copilot-cli', byName('div-stdio'), undefined, false), cellSays('copilot-cli', byName('issues'), undefined, false)].map(said => said.words), ['Local', '—']);
   assert.deepEqual(cellSays('copilot-cli', byName('div-remote'), undefined, true), { words: 'Not checked', tone: 'muted' });
   assert.deepEqual(cellSays('copilot-cli', byName('remote'), undefined, true), { words: 'Not checked', tone: 'muted' });
 });
@@ -1145,7 +1148,7 @@ test('Copilot expired and needs-sign-in statuses count, group first, carry Copil
   assert.deepEqual(signinsNeeded([plain, local, exp, oauth], checks, ['copilot-cli'], ['copilot-cli']), { count: 2, words: '2 sign-ins needed' });
   // Replacing column answer with fallback clears cells, counts and grouping immediately in the same state.
   checks.columns['copilot-cli'] = { at: '2026-11-29T10:01:00Z', answer: { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' }, asked: [], version: '1.0.114' };
-  assert.deepEqual(cellNow(checks, 'copilot-cli', exp, false, false), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth exp' });
+  assert.deepEqual(cellNow(checks, 'copilot-cli', exp, false, false), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth exp' });
   assert.deepEqual(grouped([plain, local, exp, oauth], checks, []).map(r => r.name), ['plain', 'local', 'exp', 'oauth']);
   assert.equal(signinsNeeded([plain, local, exp, oauth], checks, [], []), undefined);
 });
@@ -1648,7 +1651,7 @@ test('Copilot CLI offers Sign in on macOS and Linux actual writable homes with s
   assert.equal(canCheckSignin('copilot-cli', { mode: 'actual', platform: 'linux', version: '1.0.114', checks }), false);
   assert.equal(checks.failed['copilot-cli'], undefined);
   assert.deepEqual(Object.keys(checks.signins ?? {}), []);
-  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, false, false), { words: '•', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth oauth-copy' });
+  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, false, false), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth oauth-copy' });
   assert.equal(signinsNeeded([oauth, exp, plain], checks, [], []), undefined);
 });
 

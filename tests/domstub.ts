@@ -19,6 +19,7 @@ export interface FakeNode {
   childElementCount: number;
   textContent: string;
   setAttribute: (key: string, value: string) => void;
+  removeAttribute: (key: string) => void;
   hasAttribute: (key: string) => boolean;
   addEventListener: () => void;
   replaceChildren: (...kids: unknown[]) => void;
@@ -115,6 +116,10 @@ export const makeElement = (tag = 'div'): FakeNode => {
     setAttribute(key: string, value: string) {
       this.attrs[key] = value;
       if (key.startsWith('data-')) this.dataset[key.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase())] = value;
+    },
+    removeAttribute(key: string) {
+      delete this.attrs[key];
+      if (key.startsWith('data-')) delete this.dataset[key.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase())];
     },
     hasAttribute(key: string) {
       return key in this.attrs;

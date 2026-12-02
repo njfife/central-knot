@@ -2,7 +2,7 @@
 // shows each profile, `· N tools` where it applies to fewer than every managed tool, and which are in use, or while none is the
 // one last switched to, `Changed` (profileplan.ts profileNow: it is titled, picked and named in the status bar `Everyday ·
 // changed`, and opened by default) (folding to a one-line picker under 880 px); the open profile shows a short header line with its full preview behind `(?)` when the card adds a
-// clause, its `Tools for this profile` strip (toolsStrip, its `(?)` saying saving leaves tools as they are and listing any unticked tools), a `Changes N / All M` switch
+// clause, its `Tools for this profile` strip (toolsStrip, its `(?)` saying how edits save and apply and listing any unticked tools), a `Changes N / All M` switch
 // beside the preview (defaulting to a pinned Changes view grouped `Turns on`, `Turns off`, then `Changes tools` for non-profile-wide changes when opening a not-in-use profile with
 // changes), Find with kind jumps (Found/Add guidance behind `In profile`’s `(?)` and under empty Find), and every item it can tick under its kind, each with its description after its name, muted and cut where
 // room runs out (whole on the name's hover): the library's items, each ticked one with its own tools behind a button that says
@@ -26,7 +26,7 @@ import { pluginRowKey } from './pluginrows.ts';
 import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './pluginstate.ts';
 import { button, checkbox, emptyState, findInput, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
-import { claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemRowState, itemTools, outWithTool, nameNow, nowLead, pageChanges, profileNow, keptOn, leftOut, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, statusMenuRows, switchable, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsEdit, toolsOf, wholeTurns, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
+import { appliesIn, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemRowState, itemTools, outWithTool, nameNow, nowLead, pageChanges, profileNow, keptOn, leftOut, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, statusMenuRows, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsEdit, toolsOf, wholeTurns, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
 import { DIRECTORY, noSingleSwitch, pageOfPart, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, changedName, toolList, toolNames } from './words.ts';
@@ -110,13 +110,14 @@ const focusName = () => { const input = document.getElementById('profile-name') 
 function openProfileById(id: string, menuPin?: Plan['changes']) {
   if (profileState.open !== id && state.outcome?.page === 'profiles') state.outcome = undefined;
   profileState.open = id;
+  profileState.fromMenu = menuPin ? id : undefined;
   profileState.confirmDelete = undefined;
   profileState.renaming = undefined;
   profileState.draft = undefined;
   const profile = profiles().profiles.find(each => each.id === id);
   const all = items(), plugged = plugins(), plan = profile ? planOf(profile, all, plugged) : undefined;
   profileState.changes = !profile ? undefined
-    : menuPin ? (listedChangeCount(menuPin) > 0 ? { ...pinChanges(profile, menuPin), fromMenu: true } : undefined)
+    : menuPin ? (listedChangeCount(menuPin) > 0 ? pinChanges(profile, menuPin) : undefined)
       : plan && !plan.isInUse && switchable(profile, all, plugged) && listedChangeCount(plan.changes) > 0 ? pinChanges(profile, plan.changes) : undefined;
   if (!menuPin) rerender();
 }
@@ -259,7 +260,7 @@ function rowStateCell(profile: Profile, item: LiveItem | PluginLive, plan: Plan,
 }
 
 /** Quiet dash in the Tools slot for rows without a per-item Tools control (unticked personal items, plugin items). */
-const noToolsDash = (why: string) => h('span.pf-tools-none', { role: 'img', title: why, 'aria-label': why, 'aria-description': why }, '—');
+const noToolsDash = (why: string) => h('span.pf-tools-none', { role: 'img', title: why, 'aria-label': why }, '—');
 
 /**
  * One item's row: its tick box, name (with its description on hover), its own tools while ticked (ownTools), its description, and
@@ -388,12 +389,13 @@ function turnOnControl(item: PluginLive, copy: PluginCopy, place: 'header' | 'ro
  * profile leaves out that come on there with it; on such a skill's row, what it comes on with. Nothing where no skill comes on so.
  */
 function wholeNote(profile: Profile, item: PluginLive, comps?: Map<string, HTMLElement>): HTMLElement | null {
+  if (!appliesIn(profile, 'claude-cli')) return null;
   const install = claudeInstall(item), { ticked, brought } = install ? takenWhole(profile, install) : { ticked: [], brought: [] };
   if (profile.items.includes(item.id)) {
     if (!brought.length) return null;
     const parts = brought.flatMap((part, at) => [...(at ? [at === brought.length - 1 ? ' and ' : ', '] : []),
       comps?.has(part.name) ? h('span.pf-mark-keep', {}, part.name, comps.get(part.name)!) : part.name]);
-    return h('span.pf-note', { 'data-tool': 'claude-cli' }, 'Also turns ', ...parts, ' on in Claude Code.');
+    return h('span.pf-note', { 'data-tool': 'claude-cli' }, install!.off ? 'Also turns ' : 'Keeps ', ...parts, ' on in Claude Code.');
   }
   return comesWith(profile, item) ? h('span.pf-note', { 'data-tool': 'claude-cli' }, `Comes on in Claude Code too, with ${andList(ticked.map(part => part.name))}.`) : null;
 }
@@ -478,7 +480,7 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
   // profile.id as occurrenceId ties the open file to this profile, so switching profiles, status-bar switches or deleting closes it.
   const marks = new Map(visible.map(item => [item.id, itemFile(profilesFiles, pageOfPart[item.kind], rowKey(item), profile.id)]));
   const compByRow = new Map<string, Map<string, FileMark>>();
-  for (const item of visible) {
+  if (appliesIn(profile, 'claude-cli')) for (const item of visible) {
     const install = 'copies' in item && profile.items.includes(item.id) ? claudeInstall(item) : undefined;
     const brought = install ? takenWhole(profile, install).brought : [];
     const rowMarks = new Map<string, FileMark>();
@@ -518,20 +520,16 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
   return h('div.pf-table.pf-changes', { role: 'table', 'aria-label': `What ${profile.name} changes` }, ...CHANGE_GROUPS.flatMap(([key, label]) => group(label, pinned[key])));
 }
 
-const toolsCard = (profile: Profile, isInUse: boolean, switchedInUse: boolean, omitted: HarnessId[]) => {
-  const effect = isInUse
-    ? (switchedInUse ? `your tools stay as they are, and the status bar shows “${changedName(profile.name)}” with the way back.` : 'your tools stay as they are until you switch to it.')
-    : 'your tools change when you switch to it.';
-  return `Profile and item ticks save to ${profile.name} at once; ${effect} Switching keeps your items out of each unticked tool.${omitted.length ? ` Leaves out ${andList(omitted.map(tool => toolNames[tool]))}.` : ''}`;
-};
+const toolsCard = (profile: Profile, isInUse: boolean, omitted: HarnessId[]) =>
+  `Profile and item ticks save to ${profile.name} at once; ${isInUse ? `your tools stay as they are. After an edit, ${switchLabel(profile.name)} applies it.` : 'your tools change when you switch to it.'} Switching keeps your items out of each unticked tool.${omitted.length ? ` Leaves out ${andList(omitted.map(tool => toolNames[tool]))}.` : ''}`;
 /**
  * The tools the profile applies to, one box a managed tool (profileplan.ts withTool): a tick or untick saves at once (Undo: tick
  * again); its `(?)` says how edits take effect and lists any unticked tools.
  */
-function toolsStrip(profile: Profile, isInUse: boolean, switchedInUse: boolean) {
+function toolsStrip(profile: Profile, isInUse: boolean) {
   const tools = managed(), ticked = toolsOf(profile, tools), omitted = tools.filter(tool => !ticked.includes(tool));
   return h('div.pf-tools', { role: 'group', 'aria-label': `Tools for ${profile.name}`, 'data-info-block': true },
-    h('span.pf-tools-label', {}, 'Tools for this profile', infoMark('profile-tools-info', 'Tools for this profile', toolsCard(profile, isInUse, switchedInUse, omitted))),
+    h('span.pf-tools-label', {}, 'Tools for this profile', infoMark('profile-tools-info', 'Tools for this profile', toolsCard(profile, isInUse, omitted))),
     tools.map(tool => {
       const on = ticked.includes(tool), name = toolNames[tool];
       const help = on ? `Switching to ${profile.name} puts your items in ${name}. Click to leave ${name} out.`
@@ -664,7 +662,7 @@ function switchButton(profile: Profile, plan: Plan, all: LiveItem[], plugged: Pl
   if (plan.off && way) return turnOnControl(plan.off.item, plan.off.copy, 'header', way);
   const offer = switchOffer(profile, all, plugged, canEditProfiles(), plan.said);
   if (!offer.offered) return null;
-  const label = profile.name.length > 18 ? 'Switch to this profile' : `Switch to ${profile.name}`;
+  const label = switchLabel(profile.name);
   const title = whyReadOnly(state.home!) ?? `Use ${profile.name}: ${plan.said}.${profile.switchesPluginItems ? '' : ` ${pluginStayNote(plan.plugs, plugged)}`} One step in History, with Undo.`;
   return button({ variant: 'primary', size: 'small', label, id: 'profile-switch', disabled: !offer.enabled, attrs: { title }, onclick: () => void switchToProfile(profile.id) });
 }
@@ -690,7 +688,8 @@ function changedWord(profile: Profile, canSwitchBack: boolean, inferred: boolean
 function profileDetail(profile: Profile) {
   const all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged);
   if (profileState.changes && (profileState.changes.profileId !== profile.id || profileState.changes.home !== state.home!.home)) profileState.changes = undefined;
-  const basePlan = planOf(profile, all, plugged, !!profileState.changes?.fromMenu);
+  if (profileState.fromMenu && profileState.fromMenu !== profile.id) profileState.fromMenu = undefined;
+  const basePlan = planOf(profile, all, plugged, profileState.fromMenu === profile.id);
   const picked = pickWayPast(basePlan.offs, basePlan.off), plan = picked ? { ...basePlan, off: { item: picked.item, copy: picked.copy, count: picked.count } } : basePlan;
   const way = picked?.way, primary = switchButton(profile, plan, all, plugged, way), shown = all.filter(item => matches(`${item.name} ${descriptionOf(item)}`));
   const pluggedShown = visiblePlugins.filter(item => matches(`${item.name} ${item.plugin} ${pluginDescription(item)}`));
@@ -725,7 +724,7 @@ function profileDetail(profile: Profile) {
       h('div.pane-title', {}, title,
         h('div.profile-subtitle', { 'data-info-block': true }, previewNode, previewCard, viewToggle)),
       h('div.detail-actions.profile-actions', {}, ...headerActions(profile, primary))),
-    toolsStrip(profile, plan.isInUse, profiles().last === profile.id),
+    toolsStrip(profile, plan.isInUse),
     !switchable(profile, all, plugged) ? h('div.band.band-help', { role: 'note' }, icon('info', 14, 'tone-muted'), h('span.band-text', {}, `Nothing is in ${profile.name} yet. Tick at least one item to switch to it, or start from what is on now.`),
       button({ variant: 'primary', size: 'small', label: 'Start from what’s on now', id: 'profile-from-now', disabled: !canEditProfiles(),
         attrs: { title: profile.switchesPluginItems ? 'Tick every skill, MCP server and agent that is on now' : 'Tick every skill, MCP server and agent of yours that is on now' },

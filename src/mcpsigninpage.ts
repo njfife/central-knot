@@ -1,7 +1,7 @@
 // The MCP sign-in page (MAP.md, "MCP sign-in"): a row per MCP server some managed tool has, a column per such tool, each cell what
 // that tool's own command said of the server at its column's last Check. Nothing runs when the page opens: Check runs one tool's
 // command (main.ts mcp-signin:check → mcpsigninrun.ts checkSignin), Check all runs the columns one after another, one check at a
-// time, beside it a (?) holding what a check does on this computer (mcpsignin.ts checkLine) and how many cells need a sign-in now
+// time, beside it a (?) holding what a check does on this computer and Connected's note (mcpsignin.ts checkLine, connectedCard) and how many cells need a sign-in now
 // (signinsNeeded), which pressed shows only the rows with a sign-in in hand until Show all (toggleNeeded, rowGroups); a cell that
 // needs a sign-in offers that tool's own command to copy, or, where its cell offers that tool's sign-in (mcpsignin.ts offersSignin),
 // Sign in (signIn), with Stop while it waits; nothing else is started. The servers that run on this computer alone fold under Local
@@ -12,7 +12,7 @@
 // columns, which cells a check holds for, the cells' words, which cells a row has (cellTools), which rows are local or have a
 // sign-in in hand, the count, each column's tooltip time and the page summary's time (columnCheckedAt, summaryCheckedAt), the
 // line, the cards and the commands are mcpsignin.ts's; what the page shows of its rows (rowsShown), the controls', `MCP server`,
-// a head's `In a session`, Local under a name, `Local servers`, `Showing needed`, the marks' labels, a check's refusal band and
+// a head's `In a session`, Local under an unfolded name, `Local servers`, `Showing needed`, the marks' labels, a check's refusal band and
 // the empty state are this file's. The sidebar's count is the page's (mcpsignin.ts neededInHome).
 import { pinnedRows, rerender, state } from './app.ts';
 import { brandMark } from './brand.ts';
@@ -250,7 +250,7 @@ function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['a
 }
 
 /** A cell, its id and its buttons' by its row's id, so none follows a place in the list. */
-function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean, summaryAt?: string, onUnchecked?: () => void, onSession?: () => void) {
+function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean, summaryAt?: string, onUnchecked?: () => void) {
   if (!cellTools(state.mcpSignin, row).includes(tool)) return h('td.signin-cell', { title: `Not in ${toolNames[tool]}`, 'aria-label': `Not in ${toolNames[tool]}` });
   const says = cellNow(state.mcpSignin, tool, row, offers, checkable, summaryAt, pagePlatform(navigator.userAgent));
   // Under the words, with the cell's whole width: an unread line, or the command to copy where no sign-in's button holds it.
@@ -260,17 +260,16 @@ function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: b
   // A sign-in's button, with Copy where it has one, on a line of their own under the words; else Copy beside the words. A card
   // opens below the words (dom.ts infoMark data-info-block), a reason's below the whole cell, clear of its Try again.
   const block = { 'data-info-block': '' }, plain = !says.why && !says.act;
-  const unchecked = plain && says.words === 'Not checked', session = plain && says.words === '•';
+  const unchecked = plain && says.words === 'Not checked', session = plain && says.words === '—';
   const local = plain && says.words === 'Local', ok = plain && (Object.values(SAID).includes(says.words) || local);
   if (unchecked) onUnchecked?.();
-  if (session) onSession?.();
   const okWord = local ? 'Local server' : says.words;
   const okMark = ok ? infoMark(`signin-ok-${id}`, okWord, okWord, { face: icon('check', 14), look: 'signin-ok' }) : null;
-  if (okMark) { const btn = okMark.querySelector('.info-mark')!; btn.setAttribute('aria-label', okWord); btn.setAttribute('title', ''); }
+  if (okMark) { const btn = okMark.querySelector('.info-mark')!; btn.setAttribute('aria-label', okWord); btn.removeAttribute('aria-describedby'); btn.setAttribute('title', ''); }
   return h(`td.signin-cell${says.tone ? `.tone-${says.tone}` : ''}`, { id: `signin-cell-${id}`, title: says.title ?? (unchecked || ok ? okWord : undefined), ...(says.why ? block : {}) },
     h('span.signin-words', says.why ? {} : block,
       unchecked ? h('span.signin-unchecked', { role: 'img', 'aria-label': 'Not checked' }, '•')
-        : session ? h('span.signin-session-mark', { role: 'img', 'aria-label': says.title ?? `In ${toolNames[tool]}` }, '•')
+        : session ? h('span.signin-session-mark', { role: 'img', 'aria-label': says.title ?? `In ${toolNames[tool]}` }, '—')
           : okMark ?? keep(says.words, says.why ? infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why) : null),
     says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
     says.act ? h('span.signin-acts', {}, says.note ? h('span.signin-when', {}, says.note) : null, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
@@ -316,12 +315,12 @@ export function mcpSigninPage() {
   const focused = document.activeElement?.id;
   focusShowAll = now.neededOnly && (focused === 'signin-needed-filter' ? !needed : focused === 'signin-needed-mark' && !needed?.stillToCheck);
   const offers = Object.fromEntries(tools.map(tool => [tool, offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform, { version: snapshotVersion(home, tool), checks: state.mcpSignin })]));
-  let hasUnchecked = false, hasSession = false;
-  const noteUnchecked = () => { hasUnchecked = true; }, noteSession = () => { hasSession = true; };
+  let hasUnchecked = false;
+  const noteUnchecked = () => { hasUnchecked = true; };
   const drawRows = (list: SigninRow[], inLocal = false) => list.flatMap(row => {
     const at = visible.indexOf(row), panel = file && file.mark === marks[at] ? file.panel : null;
     return [
-      h(`tr${panel ? '.file-anchored' : ''}`, { 'data-row': row.id }, nameCell(row, mark, marks[at], inLocal), ...tools.map(tool => cellView(tool, row, offers[tool]!, checked.includes(tool), summary?.at, noteUnchecked, noteSession))),
+      h(`tr${panel ? '.file-anchored' : ''}`, { 'data-row': row.id }, nameCell(row, mark, marks[at], inLocal), ...tools.map(tool => cellView(tool, row, offers[tool]!, checked.includes(tool), summary?.at, noteUnchecked))),
       panel ? h('tr.signin-file', {}, h('td', { colspan: tools.length + 1 }, panel)) : null,
     ];
   });
@@ -330,7 +329,7 @@ export function mcpSigninPage() {
   const anyChecked = !!summary || tools.some(tool => !!columnCheckedAt(state.mcpSignin, tool));
   const uncheckedNote = hasUnchecked
     ? h('span.signin-when', { id: 'signin-unchecked-note' }, ...(anyChecked
-      ? [h('span.signin-unchecked', { 'aria-hidden': 'true' }, '•'), hasSession ? ' Not checked · or checked only inside a session' : ' Not checked'] : ['Not checked yet']))
+      ? [h('span.signin-unchecked', { 'aria-hidden': 'true' }, '•'), ' Not checked'] : ['Not checked yet']))
     : null;
   return h('div.page', {}, pageBands, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
     // The count shows whenever a cell needs a sign-in, as the sidebar's does, though no column can be checked now (a sign-in under way in a column that just lost its Check).

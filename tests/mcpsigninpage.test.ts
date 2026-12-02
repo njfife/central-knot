@@ -164,8 +164,8 @@ test('MCP sign-in wraps column heads in .signin-head-box, gives each session-onl
   // Both session-only columns show "In a session" and each carries its own (?) with its instruction and • / blank meaning.
   assert.deepEqual([labelText(findNode(headOf('copilot-cli'), el => el.classList.contains('signin-when'))),
     labelText(findNode(headOf('antigravity-cli'), el => el.classList.contains('signin-when')))], ['In a session', 'In a session']);
-  assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')), 'Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
-  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.');
+  assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')), 'Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.');
+  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. — means the tool has the server; blank means it doesn’t.');
   // Signed in omits .signin-when only when its time matches visible Check all summary (`all`),
   // keeping .signin-when when per-tool time is tooltip-only or while Checking… / a check failure stands.
   const codexOauth = () => findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'));
@@ -301,11 +301,11 @@ test('MCP sign-in wires Copilot CLI Check on actual homes, reverts head+cells+co
   // Its head says it gave up, unlike Antigravity's, which never could check; its card says why first.
   const headWords = (tool: HarnessId) => labelText(findNode(findNode(page, el => el.tag === 'th' && el.dataset.tool === tool), el => el.classList.contains('signin-when')));
   assert.deepEqual([headWords('copilot-cli'), headWords('antigravity-cli')], ['Can’t check here', 'In a session']);
-  assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), '•');
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), '—');
   assert.equal(findById(page, 'signin-needed'), undefined);
   assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')),
-    'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
-  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.');
+    'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.');
+  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. — means the tool has the server; blank means it doesn’t.');
   // Check all omits Copilot CLI after fallback, and Connected card stops naming Copilot CLI.
   calls.length = 0;
   findById(page, 'signin-check-all')!.click();
@@ -1017,7 +1017,7 @@ test('MCP sign-in unifies unchecked and session-only cells on • with accessibl
   assert.deepEqual([textOf(uncheckedDot), uncheckedDot?.attrs.role, uncheckedDot?.attrs['aria-label'], findById(page, 'signin-cell-claude-cli-plain')?.attrs.title],
     ['•', 'img', 'Not checked', 'Not checked']);
   assert.deepEqual([textOf(sessionDot), sessionDot?.attrs.role, sessionDot?.attrs['aria-label'], findById(page, 'signin-cell-antigravity-cli-oauth')?.attrs.title],
-    ['•', 'img', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Sign-in shows only inside a session.']);
+    ['—', 'img', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Sign-in shows only inside a session.']);
   // Blank absence cell (plain is not in Codex or Antigravity) has Not in <Tool> hover and accessible name.
   const plainRow = rowById(page, 'plain');
   const codexBlank = plainRow.children[2] as FakeNode;
@@ -1025,10 +1025,10 @@ test('MCP sign-in unifies unchecked and session-only cells on • with accessibl
   assert.deepEqual([textOf(codexBlank), codexBlank.attrs.title, codexBlank.attrs['aria-label']], ['', 'Not in Codex', 'Not in Codex']);
   assert.deepEqual([textOf(agyBlank), agyBlank.attrs.title, agyBlank.attrs['aria-label']], ['', 'Not in Antigravity', 'Not in Antigravity']);
 
-  // Single-column check with Antigravity session bullets switches legend to qualified form.
+  // Single-column check with Antigravity keeps legend plain "• Not checked" because Antigravity draws "—".
   state.mcpSignin = checksOf(home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } } });
   page = draw();
-  assert.equal(textOf(findById(page, 'signin-unchecked-note')), '• Not checked · or checked only inside a session');
+  assert.equal(textOf(findById(page, 'signin-unchecked-note')), '• Not checked');
 
   // 2. Quiet focusable tick for Connected (Connected note in Check all (?)), No sign-in needed, and Signed in (preserving .signin-when).
   const at = '2026-11-27T10:05:00Z';
@@ -1082,10 +1082,15 @@ test('MCP sign-in qualifies partial-check legend with session bullets, gives eve
   home.mcp.items.push(localFact('notes', ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli']));
   state.home = home;
 
-  // Partial check with Antigravity session bullets qualifies legend; Codex-only home omits Connected note from Check all (?).
+  // Partial check with Antigravity keeps legend plain "• Not checked" because session-only cells draw a quiet dash "—";
+  // ineligible Copilot CLI remote copies also draw "—" with their per-server command hover; Codex-only omits Connected note.
+  home.mcp.items[1].copies['copilot-cli'] = { folder: 'plain', hash: 'plain#1', transport: 'http', remoteUrl: false, directory: '/tmp/signin-page/.copilot/mcp-config.json' } as never;
   state.mcpSignin = checksOf(home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } } });
   let page = draw();
-  assert.equal(textOf(findById(page, 'signin-unchecked-note')), '• Not checked · or checked only inside a session');
+  assert.equal(textOf(findById(page, 'signin-unchecked-note')), '• Not checked');
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-antigravity-cli-oauth'), el => el.classList.contains('signin-session-mark'))), '—');
+  assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-plain'), el => el.classList.contains('signin-session-mark'))), '—');
+  assert.equal(findById(page, 'signin-cell-copilot-cli-plain')?.attrs.title, 'In Copilot CLI. Sign in inside a session: /mcp auth plain');
   const codexOnly = makeHome(false, ['codex-cli']);
   codexOnly.snapshots = [{ harness: 'codex-cli', probe: { state: 'ok' } }] as unknown as HomeView['snapshots'];
   codexOnly.mcp.items[0].copies['codex-cli'] = { folder: 'OAuth', hash: 'oauth#1', transport: 'http', directory: '/tmp/signin-page/.codex/config.toml' } as never;
@@ -1094,7 +1099,7 @@ test('MCP sign-in qualifies partial-check legend with session bullets, gives eve
   assert.doesNotMatch(textOf(findById(draw(), 'signin-line-mark-card')), /Connected:/, 'Codex-only Check all (?) omits Connected note');
   state.home = home;
 
-  // Checked cells render focusable .info-mark.signin-ok ticks for Connected, No sign-in needed, Signed in, and Local;
+  // Checked cells render focusable .info-mark.signin-ok ticks for Connected, No sign-in needed, Signed in, and Local (without duplicate aria-describedby);
   // Connected note moves into Check all (?) and disappears from individual cells; filter says Needs sign-in only (N).
   const at = '2026-11-27T10:05:00Z';
   state.mcpSignin = {
@@ -1114,17 +1119,21 @@ test('MCP sign-in qualifies partial-check legend with session bullets, gives eve
   const codexTick = findById(page, 'signin-ok-codex-cli-plain')!;
   const signedTick = findById(page, 'signin-ok-codex-cli-oauth')!;
   assert.equal(claudeTick?.tag, 'button', 'Connected tick is a focusable button');
+  assert.equal(claudeTick?.attrs['aria-describedby'], undefined, 'tick omits duplicate aria-describedby');
   assert.equal(textOf(findById(page, 'signin-ok-claude-cli-plain-card')), 'Connected');
   assert.equal(textOf(findById(page, 'signin-ok-codex-cli-plain-card')), 'No sign-in needed');
   assert.equal(textOf(findById(page, 'signin-ok-codex-cli-oauth-card')), 'Signed in');
   assert.equal(codexTick?.classList.contains('info-mark'), true);
   assert.equal(signedTick?.classList.contains('info-mark'), true);
 
-  // Open Local servers (1): Copilot CLI Local cell is a quiet focusable tick with "Local server", and the row omits repeated "Local" sublabel.
+  // Open Local servers (1): both Copilot CLI and Antigravity Local cells draw the same focusable "Local server" tick, and rows omit repeated "Local" sublabel.
   page = openLocal(page);
   const localBody = findById(page, 'signin-local-rows')!;
   assert.equal(findNode(localBody, el => el.classList.contains('signin-local')), undefined, 'rows inside Local servers omit repeated Local sublabel');
   const copilotLocalTick = findById(localBody, 'signin-ok-copilot-cli-notes')!;
+  const agyLocalTick = findById(localBody, 'signin-ok-antigravity-cli-notes')!;
   assert.equal(copilotLocalTick?.tag, 'button', 'Copilot CLI Local cell renders focusable quiet tick');
   assert.equal(textOf(findById(localBody, 'signin-ok-copilot-cli-notes-card')), 'Local server');
+  assert.equal(agyLocalTick?.tag, 'button', 'Antigravity Local cell renders the same focusable quiet tick');
+  assert.equal(textOf(findById(localBody, 'signin-ok-antigravity-cli-notes-card')), 'Local server');
 });

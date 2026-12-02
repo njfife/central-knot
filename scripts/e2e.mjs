@@ -16629,16 +16629,16 @@ process.stdin.on('data', chunk => {
     [opened.rows.length, opened.tools, await a.text('#signin-local-toggle'), await a.exists('#signin-local-rows')], [11, ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], 'Local servers (3)', false]);
   await foldLocal(true);
   same('… opened, all fourteen', (await page()).rows.length, 14);
-  same('every cell with a server reports Not checked (quiet • bullet with img label), a session-only tool’s a matching • bullet with its own label; a tool without the server is blank',
-    ['plain', 'github'].map(name => opened.rows.find(row => rowName(row) === name)), [['plain', '', 'Not checked', '•', 'Not checked', 'Not checked', 'Not checked', '•'], ['github', '', '', '•', '', '', '', '']]);
-  same('unchecked and session-only cells unify on quiet • with distinct accessible labels, blank absence cells carry Not in <Tool> title/aria-label, and top strip shows "Not checked yet"',
+  same('every cell with a server reports Not checked (quiet • bullet with img label), a session-only tool’s a quiet — dash with its own label; a tool without the server is blank',
+    ['plain', 'github'].map(name => opened.rows.find(row => rowName(row) === name)), [['plain', '', 'Not checked', '—', 'Not checked', 'Not checked', 'Not checked', '—'], ['github', '', '', '—', '', '', '', '']]);
+  same('unchecked cells use • and session-only cells use quiet — with distinct accessible labels, blank absence cells carry Not in <Tool> title/aria-label, and top strip shows "Not checked yet"',
     await a.run(`(() => {
       const dots = [...document.querySelectorAll('.signin-cell .signin-unchecked')];
       const sessions = [...document.querySelectorAll('.signin-cell .signin-session-mark')];
       const ghRow = [...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(r => r.querySelector('.signin-server')?.textContent === 'github');
       const ghClaude = ghRow?.querySelectorAll('td')[0], ghCodex = ghRow?.querySelectorAll('td')[2];
       return [dots.length > 0 && dots.every(d => d.textContent === '•' && d.getAttribute('role') === 'img' && d.getAttribute('aria-label') === 'Not checked' && d.closest('td')?.title === 'Not checked'),
-        sessions.length > 0 && sessions.every(s => s.textContent === '•' && s.getAttribute('role') === 'img' && s.getAttribute('aria-label') === s.closest('td')?.title && s.getAttribute('aria-label') !== 'Not checked'),
+        sessions.length > 0 && sessions.every(s => s.textContent === '—' && s.getAttribute('role') === 'img' && s.getAttribute('aria-label') === s.closest('td')?.title && s.getAttribute('aria-label') !== 'Not checked'),
         [ghClaude?.title ?? null, ghClaude?.getAttribute('aria-label') ?? null, ghCodex?.title ?? null, ghCodex?.getAttribute('aria-label') ?? null],
         document.getElementById('signin-unchecked-note')?.textContent ?? null];
     })()`), [true, true, ['Not in Claude Code', 'Not in Claude Code', 'Not in Codex', 'Not in Codex'], 'Not checked yet']);
@@ -16665,8 +16665,8 @@ process.stdin.on('data', chunk => {
   same('each session-only column has its own (?) with its instruction and what • and blank stand for, Copilot CLI’s first saying why its Check can’t run',
     [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
     [['copilot-cli', 'antigravity-cli'],
-      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.',
-      'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.',
+      'Sign-in shows only inside a session. — means the tool has the server; blank means it doesn’t.']);
   same('Local’s card says where the server runs and nothing more', await card('signin-local-mark', 'local-card'), 'Runs on this computer.');
   // Local servers opens and closes from the keyboard as from the pointer (Space, Enter on its summary), the focus kept on it.
   const key = async (name, code, keyCode, text) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text } : {}) }); await a.settle(); };
@@ -16821,7 +16821,7 @@ process.stdin.on('data', chunk => {
     [...['plain', 'oauth', 'down', 'silent', 'docs', 'calendar'].map(name => codexWords[name]), await hover('codex-cli', 'plain'), await hover('codex-cli', 'calendar'), await hover('codex-cli', 'down')],
     ['No sign-in needed', 'Needs sign-in', 'Can’t tell', 'Can’t tell', 'Off in Codex', 'Signed in', 'No sign-in needed', 'Signed in', 'Codex can’t tell if it needs a sign-in']);
   same('the other columns are still not checked, and live single-column check with session columns qualifies the top legend without adding #signin-checked',
-    [(await column('claude-cli')).plain, await a.text('#signin-unchecked-note'), await a.exists('#signin-checked')], ['Not checked', '• Not checked · or checked only inside a session', false]);
+    [(await column('claude-cli')).plain, await a.text('#signin-unchecked-note'), await a.exists('#signin-checked')], ['Not checked', '• Not checked', false]);
   same('before a whole Check all, a checked column’s Check button tooltip has its own time and the head stays compact',
     [/^Checked \d/.test(await checkTitle('codex-cli')), await head('codex-cli')], [true, 'Codex\nCheck']);
   // Each Copy is its own row's: its id and its cell's name the row it is drawn in, and the command it copies names that row's server.
@@ -17624,9 +17624,9 @@ process.stdin.on('data', chunk => {
     await copilotShot('s5b-copilot-checked-1316-dark', [1316, 819], 'dark');
     // Checked, Copilot CLI's local copy says Local and its built-in one In a session, each with its hover; pictured with Local
     // servers' summary focused (its ring inside the cell).
-    same('in a checked Copilot CLI column a local copy shows quiet Local server tick and one its check can’t ask about In a session, each with its hover',
+    same('in a checked Copilot CLI column a local copy shows quiet Local server tick and one its check can’t ask about a quiet dash, each with its hover',
       [copilotP4.notes, copilotP4['github-mcp-server'], await hover('copilot-cli', 'notes'), await hover('copilot-cli', 'github-mcp-server')],
-      ['Local server', 'In a session', 'In Copilot CLI. Local server.', 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server']);
+      ['Local server', '—', 'In Copilot CLI. Local server.', 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server']);
     for (const [[width, height], theme, row] of [[[1316, 822], 'dark', 'notes'], [SMALLEST, 'light', 'github-mcp-server'], [SMALLEST, 'light', 'notes']]) {
       if (!shots) break;
       await sizeTo(a, width, height); await shape(false);
@@ -17648,10 +17648,10 @@ process.stdin.on('data', chunk => {
         copilotP5.plain, copilotP5.oauth, copilotP5.github, copilotP5['off-remote'],
         await a.exists('#signin-needed'), (await line())?.includes('Copilot CLI'),
         p5Rpc.some(e => e.method === 'connect'), p5Rpc.some(e => e.method === 'session.create')],
-      [false, true, '•', '•', '•', 'Off in Copilot CLI', false, false, true, false]);
+      [false, true, '—', '—', '—', 'Off in Copilot CLI', false, false, true, false]);
     same('after the fallback, Copilot CLI’s (?) says first why, with no Refresh that would only fall back again, then its in-session words',
       await card('signin-session-copilot-cli', 'copilot-fallback-card'),
-      'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
+      'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.');
     await copilotShot('s5b-copilot-fallback-860-light', SMALLEST, 'light');
     // Check all after fallback omits a second Copilot spawn, and Connected card stops naming Copilot CLI.
     const rpcBeforeAll = copilotRpc().length, allCallsBefore = called().length;
@@ -17796,7 +17796,7 @@ process.stdin.on('data', chunk => {
       [await a.exists('#signin-check-copilot-cli'), await a.exists('#signin-session-copilot-cli'),
         (await copilotCell('oauth'))[0], (await copilotCell('github'))[0],
         await a.run(`document.querySelectorAll('[id^="signin-act-copilot-cli-"]').length`)],
-      [false, true, '•', '•', 0]);
+      [false, true, '—', '—', 0]);
     // Explicit Refresh clears fallback without resurrecting the old Stopped/Try again overlay.
     await a.click('#header-refresh');
     same('explicit Refresh after Sign in fallback restores Check with Not checked and no zombie Try again',
@@ -17811,7 +17811,7 @@ process.stdin.on('data', chunk => {
     await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI plugin fallback');
     same('a plugin that brings MCP servers: Can’t check here, its card says why and nothing about Refresh',
       [await card('signin-session-copilot-cli', 'copilot-plugin-card'), copilotRpc().length - rpcBeforeScope],
-      ['A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 0]);
+      ['A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.', 0]);
     await copilotPictures('cant-check-plugin', 'signin-session-copilot-cli');
     rmSync(join(home, copilotConfigPath), { force: true });
     await a.click('#header-refresh');
@@ -17820,7 +17820,7 @@ process.stdin.on('data', chunk => {
     await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI too-old fallback');
     same('a Copilot CLI too old at Check: Can’t check here, its card names both versions and says to update, then Refresh',
       await card('signin-session-copilot-cli', 'copilot-old-card'),
-      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.');
     await copilotPictures('cant-check-too-old', 'signin-session-copilot-cli');
 
     // Restore baseline Copilot 1.0.104 and files for the remaining flow checks.
@@ -26899,9 +26899,9 @@ async function profilePluginsFlow() {
         return { noState: !!t?.classList.contains('pf-no-state'), triageTracks: tracks(r), issuesTracks: tracks(e),
           issuesSpans: !!(er && en && en.width >= er.width - 2), issuesStateHidden: es ? getComputedStyle(es).display === 'none' : false };
       })()`)],
-    ['Quiet', 'In use · 1 on, 1 with plugin', 'In use · 1 item on, 1 more on in Claude Code with its plugin', 'Off · on in Claude Code', [keptOnNote],
+    ['Quiet', 'In use · 1 on, 1 with plugin', 'triage stays on in Claude Code through issue-tracker.', 'Off · on in Claude Code', [keptOnNote],
       { noState: false, triageTracks: 2, issuesTracks: 1, issuesSpans: true, issuesStateHidden: true }]);
-  check('the result says what it turned off and, read again, that Claude Code still loads it, with Undo switch', /^Switched to Quiet: 1 item turned off; 1 stays on in Claude Code, through its plugin\./.test(await a.text('.band-done') ?? '') && await a.exists('#outcome-undo'), await a.text('.bands'));
+  check('the result says what it turned off and, read again, that Claude Code still loads it, with Undo switch', /^Switched to Quiet: 1 item turned off; triage stays on in Claude Code through issue-tracker\./.test(await a.text('.band-done') ?? '') && await a.exists('#outcome-undo'), await a.text('.bands'));
   if (a.inspect) {
     const menu = await mainHelpers(a.inspect);
     // A click on the profile in use changes nothing (main.ts switchFromMenu), so finding the ticked Quiet is a look, not a switch.
@@ -27270,7 +27270,7 @@ async function profilePluginsFlow() {
   // issues names the skills of issue-tracker that come on with it in Claude Code; document-tools, of which Quiet ticks nothing, goes off there whole.
   const brings = await a.all(`${row(issuesId)} .pf-note`, 'e.textContent');
   same('Copilot CLI’s found tracker shows the compact shared-name note on unticked tracker (not on ticked issues, whose note names what it brings on in Claude Code), and document-tools’s unread copy shows not known on pdf',
-    [[`Also turns ${long} and triage on in Claude Code.`, `Also turns triage and ${long} on in Claude Code.`].includes(brings[0]) && brings.length, await a.all(`${trackerRow} .pf-note`, 'e.innerText'), await a.all(`${row('plugin:skill:document-tools@ck-test-market/pdf')} .pf-note`, 'e.textContent')],
+    [[`Keeps ${long} and triage on in Claude Code.`, `Keeps triage and ${long} on in Claude Code.`].includes(brings[0]) && brings.length, await a.all(`${trackerRow} .pf-note`, 'e.innerText'), await a.all(`${row('plugin:skill:document-tools@ck-test-market/pdf')} .pf-note`, 'e.textContent')],
     [1, ['Stays on in Copilot CLI · same name'], ['Not known in Copilot CLI: its copy couldn’t be read.']]);
   await picture('profile-plugin-held-unread', 1316, 819);
   // His tracker taken in for Copilot CLI alone, then Off: a profile that has it keeps the plugin's tracker on there (without holding), said on its row.
@@ -28207,7 +28207,7 @@ async function claudeWholeFlow() {
   const result = await a.text('.band-done .band-text');
   check('the switch turns writing-kit on in Claude Code alone, and its result says so in the Library’s words, with Undo', JSON.stringify(enabled()) === '[true,false,false]' && await a.exists('#outcome-undo')
     && (result ?? '').startsWith('Switched to Writing: 1 item turned on. 1 plugin turned on in Claude Code. write is on in Claude Code. Its whole plugin writing-kit was turned on there, with its 2 other skills.'), [enabled(), result]);
-  same('in use, the header and its (?) card count the two skills on with their plugin apart', [await a.text('.profile-header p'), await a.text('#profile-preview-info-card')], ['In use · 2 on, 2 with plugin, 2 off', 'In use · 2 items on, 2 more on in Claude Code with their plugin, the other 2 off wherever they can be switched']);
+  same('in use, the header and its (?) card name the two skills on with their plugin', [await a.text('.profile-header p'), await a.text('#profile-preview-info-card')], ['In use · 2 on, 2 with plugin, 2 off', 'brainstorm stays on in Claude Code through writing-kit; outline stays on in Claude Code through writing-kit.']);
   await pictures('claude-whole-writing-result');
   await a.click('#outcome-undo'); await done();
   same('its Undo turns writing-kit off again there, and Mine is in use', [enabled(), (await a.text('#status-profile'))?.trim()], [[false, false, false], 'Mine']);
@@ -28444,7 +28444,7 @@ async function stillLoadsFlow() {
   const kitBefore = plugin();
   await b.click('#profile-switch');
   await bDone();
-  const kitSaid = 'Switched to Quiet: 1 item turned off; 1 still loads through a plugin, in Claude Code.';
+  const kitSaid = 'Switched to Quiet: 1 item turned off; triage still loads through issue-tracker in Claude Code.';
   check('its result says it, read again after the switch', (await b.text('.band-done') ?? '').startsWith(kitSaid), await b.text('.bands'));
   same('Codex’s folder of triage is gone; the plugin’s record, copy and settings are as they were', [codexTriage(), plugin()], [false, kitBefore]);
   await kitShot('plugin-still-loads-result');

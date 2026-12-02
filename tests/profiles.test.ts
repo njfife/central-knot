@@ -267,8 +267,8 @@ test('A switch that changes where items are says so from one list: the header’
   assert.deepEqual(entryTurns(entry).retooled, entry.except.slice(0, 2), 'notes, turned on, is counted as on');
   assert.deepEqual([changeWords(entryTurns(entry), { on: 0, off: 0 }, 'did'), changeWords({ on: [], off: [], retooled: [entry.except[0]!, { wasExcept: ['codex-cli'], nowExcept: [] }] }, { on: 0, off: 0 }, 'did')],
     ['1 item turned on. 2 items now out of Codex', '2 items changed tools']);
-  assert.deepEqual([saveProfileWords('Everyday', 'changed'), saveProfileWords('Everyday', 'in-use'), saveProfileWords('Focused coding', 'other'), saveProfileWords('Focused coding', 'other', true)], [
-    'Saved to Everyday. Your tools stay as they are; the status bar shows “Everyday · changed” with the way back.',
+  assert.deepEqual([saveProfileWords('Everyday', 'apply'), saveProfileWords('Everyday', 'in-use'), saveProfileWords('Focused coding', 'other'), saveProfileWords('Focused coding', 'other', true)], [
+    'Saved to Everyday. Your tools stay as they are until you press Switch to Everyday.',
     'Saved to Everyday. Your tools stay as they are.',
     'Saved to Focused coding. Your tools change when you switch to it.',
     'Saved to Focused coding. Your tools change when you switch to it. Other profiles keep their tool choices.'], 'what saving a profile says for each state and migration');
@@ -813,7 +813,7 @@ test('A link of his in Claude Code’s folder still loads after a switch in Clau
     const other = (await readProfiles(box.home)).profiles.find(each => each.name === 'Other')!;
     const switched = await switchProfile(box.context, box.tools, other.id, NO_PLUGINS);
     assert.deepEqual([header, stillLoadAfter(switched.profile!, await homeNow(box))],
-      ['Switching turns 1 item off; 1 still loads another way, in Claude Code or OpenCode', '; 1 still loads another way, in Claude Code or OpenCode']);
+      ['Switching turns 1 item off; 1 still loads another way, in Claude Code or OpenCode', '; external still loads another way, in Claude Code and OpenCode']);
   } finally { await box.cleanup(); }
 });
 
@@ -1558,7 +1558,7 @@ test('A skill that comes on in Claude Code with its plugin is said to be on ther
   try {
     await writeFile(join(box.home, '.claude/settings.json'), `${JSON.stringify({ extraKnownMarketplaces: { team: { source: { source: 'directory', path: '/m' } } }, enabledPlugins: { 'docs@team': false } }, null, 2)}\n`);
     const switched = await switchProfile(box.context, box.tools, await made('One', [pdfId2]), (await sideNow(box)).side);
-    assert.equal(`${turnsWords(entryTurns(switched.profile!), 'did')}${stillLoadAfter(switched.profile!, (await sideNow(box)).view)}`, '1 item turned on and 2 turned off; 1 is on in Claude Code, through its plugin');
+    assert.equal(`${turnsWords(entryTurns(switched.profile!), 'did')}${stillLoadAfter(switched.profile!, (await sideNow(box)).view)}`, '1 item turned on and 2 turned off; spreadsheet is on in Claude Code through docs');
     assert.ok(switched.profile?.plugins?.some(copy => copy.id === sheetId2 && copy.tool === 'claude-cli' && copy.on), 'spreadsheet’s copy brought on in Claude Code is in History’s list');
   } finally { await box.cleanup(); }
 });
@@ -1786,7 +1786,7 @@ test('His triage in Codex, the same skill a plugin brings in Claude Code: a swit
   try {
     const quiet = await made('Quiet', ['skill:keep', kitId('skill', 'triage')]), before = await kitFiles(box);
     assert.equal(await preview('Quiet'), 'Switching turns 1 item off; 1 still loads through a plugin, in Claude Code');
-    assert.equal(await result(quiet), '1 item turned off; 1 still loads through a plugin, in Claude Code');
+    assert.equal(await result(quiet), '1 item turned off; triage still loads through kit in Claude Code');
     assert.deepEqual([await bytes(folderOf(box, 'codex-cli', 'triage')), await kitFiles(box)], [undefined, before], 'Codex’s copy gone; the plugin as it was');
   } finally { await box.cleanup(); }
 });
@@ -1849,7 +1849,7 @@ test('The plugin in Claude Code and Codex, his triage in Codex, a profile that l
     const quiet = await made('Quiet', ['skill:keep']);
     const both = '2 items off; 1 still loads from a copy of yours there, in Codex';
     assert.equal(await preview('Quiet'), `Switching turns ${both}. Turns 1 plugin off in Claude Code`);
-    assert.equal(await result(quiet), `2 items turned off; ${both.split('; ').slice(1).join('; ')}`);
+    assert.equal(await result(quiet), '2 items turned off; triage still loads from a copy of yours there, in Codex');
   } finally { await box.cleanup(); }
 });
 
@@ -1889,7 +1889,7 @@ test('His triage only in the shared folder, which Codex reads, and the same skil
   try {
     const quiet = await made('Quiet', ['skill:keep']);
     assert.equal(await preview('Quiet'), 'Switching turns 2 items off');
-    assert.equal(await result(quiet), '2 items turned off; 1 still loads from the shared skills folder, in Codex');
+    assert.equal(await result(quiet), '2 items turned off; triage still loads from the shared skills folder, in Codex');
     const { tag, codex } = await triageRow(box);
     assert.deepEqual([tag?.text, codex], ['in Central Knot and Codex', { loads: true, way: 'Codex also reads a copy at …/.agents/skills, which is not Central Knot’s.' }]);
   } finally { await box.cleanup(); }
@@ -1926,7 +1926,7 @@ test('His triage only in the shared folder turned off, the same skill through a 
   try {
     const quiet = await made('Quiet', ['skill:keep', kitId('skill', 'triage')]), still = '1 still loads through a plugin, in Codex';
     assert.equal(await preview('Quiet'), `Switching turns 1 item off; ${still}`);
-    assert.equal(await result(quiet), `1 item turned off; ${still}`);
+    assert.equal(await result(quiet), '1 item turned off; triage still loads through kit in Codex');
     const { tag, codex } = await triageRow(box);
     assert.deepEqual([tag?.text, codex.loads], ['on in Codex only, through its plugin', false]);
   } finally { await box.cleanup(); }
@@ -1950,7 +1950,7 @@ test('An MCP server and an agent of his that the plugin brings alike in Claude C
     // Bare ticks nothing of kit, so kit goes off in Claude Code: his server and agent, and kit's skill, server and agent.
     assert.deepEqual([await preview('No tracker'), await preview('No reviewer'), await preview('Bare')], ['Switching turns 1 item off; 1 still loads through a plugin, in Claude Code',
       'Switching turns 1 item off; 1 still loads through a plugin, in Claude Code', 'Switching turns 5 items off. Turns 1 plugin off in Claude Code']);
-    assert.equal(await result(servers), '1 item turned off; 1 still loads through a plugin, in Claude Code');
+    assert.equal(await result(servers), '1 item turned off; tracker still loads through kit in Claude Code');
   } finally { await box.cleanup(); }
 });
 
@@ -2672,7 +2672,7 @@ test('Copilot shared name sequences: (a) box-written rule flips on in Copilot CL
       // result does, in words true before the click and after it ("is on", not "stays on": it was off there).
       assert.equal(switchPreview(mineProfile, planNow.live, planNow.plugins).card, 'Switching turns 1 item on and 1 off; 1 is on in Copilot CLI, through its plugin');
       const switched = await switchProfile(box.context, box.tools, mine, planNow.side);
-      assert.equal(stillLoadAfter(switched.profile!, (await sideNow(box)).view), '; 1 is on in Copilot CLI, through its plugin');
+      assert.equal(stillLoadAfter(switched.profile!, (await sideNow(box)).view), '; issues is on in Copilot CLI through docs');
       assert.deepEqual([switched.on, switched.off, switched.results, switched.settingsChanged], [['issues'], ['issues'], [],
         ['Copilot CLI’s off-switch for “issues” was cleared; there the plugin’s “issues” runs, not yours (same name).']]);
       assert.equal(turnsWords(entryTurns((await history(box)).at(-1)!.profile!), 'did'), '1 item turned on and 1 turned off');
@@ -3145,11 +3145,12 @@ test('switchPreview returns a short header line, menu card, and tip only when th
     'In use · 2 on', 'In use · 2 items on', false);
   const claudeOnly = docsHome([docsIn('claude-cli')]);
   checkBoth(switchPreview(profile('Pdf', [pdfId]), homeItems(claudeOnly), pluginLive(claudeOnly)),
-    'In use · 1 on, 1 with plugin', 'In use · 1 item on, 1 more on in Claude Code with its plugin', true);
+    'In use · 1 on, 1 with plugin', 'In use · 1 item on, 1 more on in Claude Code with its plugin', 'spreadsheet stays on in Claude Code through document-tools.');
   const kit = (name: string, items: InstalledPlugin['items'], off = false): InstalledPlugin => ({ tool: 'claude-cli', plugin: name, marketName: 'team-tools', listed: true, items, ...(off ? { off } : {}) });
   const twoBrought = docsHome([kit('kit-a', [skill('a1'), skill('a2')]), kit('kit-b', [skill('b1'), skill('b2')])], [], [['skill', 'notes', false]]);
   checkBoth(switchPreview(profile('Two', ['plugin:skill:kit-a@team-tools/a1', 'plugin:skill:kit-b@team-tools/b1']), homeItems(twoBrought), pluginLive(twoBrought)),
-    'In use · 2 on, 2 with plugins, 1 off', 'In use · 2 items on, 2 more on in Claude Code with their plugins, the other 1 off wherever they can be switched', true);
+    'In use · 2 on, 2 with plugins, 1 off', 'In use · 2 items on, 2 more on in Claude Code with their plugins, the other 1 off wherever they can be switched',
+    'a2 stays on in Claude Code through kit-a; b2 stays on in Claude Code through kit-b.');
   // Held profile: says why in view ("Can’t switch · <plugin> is off in <Tool>"), full sentence in card and tip; multiple plugins add "and 1 more".
   const offInCodex = docsHome([docsIn('codex-cli', { off: true })], [], [['skill', 'notes', true]]);
   const held = 'Not in use · document-tools is off in Codex, so 2 of its items can’t be switched from here';
@@ -3350,12 +3351,13 @@ test('pageChanges hides rows covered only by profile-wide tool omissions while k
   assert.deepEqual([pageToolOnly.on, pageToolOnly.off, pageToolOnly.retooled], [[], [], []]);
   const now = profileNow({ profiles: [toolOnly], last: toolOnly.id }, live, []);
   assert.ok(statusMenuRows([toolOnly], now, live, [], true).some(row => row.kind === 'see-changes'), 'status menu still offers See changes… for a tool-only switch');
-  assert.equal(switchPreview(toolOnly, live, []).line, 'Switching · 4 left out of Codex');
-  // Legacy format migration notice appends that other profiles keep their tool choices.
-  assert.equal(saveProfileWords('Everyday', 'changed', true), 'Saved to Everyday. Your tools stay as they are; the status bar shows “Everyday · changed” with the way back. Other profiles keep their tool choices.');
+  assert.equal(switchPreview(toolOnly, live, []).line, 'Switching leaves 4 out of Codex');
+  // Save band wording: Switch to <Profile> for an edited in-use profile; legacy migration appends that other profiles keep their tool choices.
+  assert.equal(saveProfileWords('Everyday', 'apply', false), 'Saved to Everyday. Your tools stay as they are until you press Switch to Everyday.');
+  assert.equal(saveProfileWords('Everyday', 'apply', true), 'Saved to Everyday. Your tools stay as they are until you press Switch to Everyday. Other profiles keep their tool choices.');
 });
 
-test('switchPreview tip names up to three kept items while keeping menu card concise and grouping larger sets', () => {
+test('switchPreview tip names up to three kept items before and after a switch while keeping menu card concise and grouping larger sets', () => {
   const kitInstall: InstalledPlugin = {
     tool: 'claude-cli', plugin: 'issue-tracker', marketName: 'team', listed: true,
     items: [{ kind: 'skill', name: 'triage', description: '' }, { kind: 'mcp', name: 'tracker-api', description: '' }],
@@ -3378,6 +3380,20 @@ test('switchPreview tip names up to three kept items while keeping menu card con
   const prev = switchPreview(profile('Focused coding', ['skill:keep', 'skill:bench', 'plugin:mcp:issue-tracker@team/tracker-api']), own, plugs);
   assert.equal(prev.tip, 'release-reviewer still loads through release-helper in Copilot CLI; triage stays on in Claude Code through issue-tracker.');
   assert.equal(prev.card, 'Switching turns 1 item on and 2 off; 1 still loads through a plugin, in Copilot CLI; 1 stays on in Claude Code, through its plugin');
+
+  // After switching (in use): In use · … (?) tip names 1–3 plugin skills staying on with a full stop while menu card keeps its concise form.
+  const afterOwn = [
+    { ...own[0]!, on: true },
+    { ...own[1]!, on: true },
+    { ...own[2]!, on: false },
+  ];
+  const afterPlugs: PluginLive[] = [
+    { ...plugs[0]!, copies: [{ ...plugs[0]!.copies[0]!, on: true }, { ...plugs[0]!.copies[1]!, on: false }] },
+    plugs[1]!,
+  ];
+  const inUsePrev = switchPreview(profile('Focused coding', ['skill:keep', 'skill:bench', 'plugin:mcp:issue-tracker@team/tracker-api']), afterOwn, afterPlugs);
+  assert.equal(inUsePrev.tip, 'triage stays on in Claude Code through issue-tracker.');
+  assert.equal(inUsePrev.card, 'In use · 3 items on, 1 more on in Claude Code with its plugin, the other 1 off wherever they can be switched');
 
   // Four or more kept items stay grouped in tip instead of listing every item.
   const fourShared = [1, 2, 3, 4].map(n => ({ id: `skill:s${n}`, kind: 'skill' as const, key: `s${n}`, name: `s${n}`, on: true, except: [] as HarnessId[],
