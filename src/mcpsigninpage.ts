@@ -19,8 +19,8 @@ import { brandMark } from './brand.ts';
 import { afterLayout, button, emptyState, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { pin } from './itemrow.ts';
-import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, grouped, IN_SESSION, isLocalRow, LOCAL_CARD, offersSignin,
-  rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
+import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, grouped, IN_SESSION, inSessionWhy, isLocalRow, LOCAL_CARD, offersSignin,
+  rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, UNCONFIRMED, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { outcomeBand, pluginTag } from './matrix.ts';
 import { timeOrDay } from './model.ts';
@@ -209,19 +209,24 @@ type Mark = ReturnType<typeof marksOnce>;
 
 /**
  * A column's head: the tool's name at the top, then at the bottom its Check/Checking… button (hover: last checked time and what
- * that check does here, `does`); or "In a session" with that tool's own (?) card (mcpsignin.ts IN_SESSION).
+ * that check does here, `does`), a (?) after the name where Copilot CLI didn't confirm removing its session (UNCONFIRMED); or "In a
+ * session" with that tool's own (?) card (mcpsignin.ts IN_SESSION), "Can't check here" where Copilot CLI's card has a reason
+ * (inSessionWhy: a fallback, or a version the scan found too old or couldn't read), its card first saying why.
  */
 function columnHead(tool: HarnessId, checkable: boolean, does: string | undefined) {
   const pending = state.mcpSignin.checking?.tool === tool;
   const checked = columnCheckedAt(state.mcpSignin, tool);
   const title = [checked ? `Checked ${timeOrDay(checked)}` : '', does ?? ''].filter(Boolean).join('\n') || undefined;
-  const session = IN_SESSION[tool]?.card;
+  const home = state.home, why = home && inSessionWhy(tool, { home, platform: pagePlatform(navigator.userAgent), checks: state.mcpSignin });
+  const session = IN_SESSION[tool] && [why, IN_SESSION[tool]!.card].filter(Boolean).join(' ');
+  const answer = state.mcpSignin.columns[tool]?.answer, unconfirmed = !!answer && !('fallback' in answer) && answer.unconfirmed;
   return h('th.signin-head', { scope: 'col', 'data-tool': tool },
     h('span.signin-head-box', {},
-      h('span.signin-tool', {}, brandMark(tool, 14), toolNames[tool]),
+      h('span.signin-tool', {}, brandMark(tool, 14),
+        unconfirmed ? h('span', {}, keep(toolNames[tool], infoMark(`signin-unconfirmed-${tool}`, `${toolNames[tool]}’s last check`, UNCONFIRMED))) : toolNames[tool]),
       checkable ? h('span.signin-check', {},
         button({ size: 'small', label: pending ? 'Checking…' : 'Check', name: `Check: run ${toolNames[tool]}’s own command for its MCP servers`, id: `signin-check-${tool}`, disabled: waitsFor() || (tool === 'copilot-cli' && signingIn()), attrs: { title }, onclick: () => void checkColumns([tool]) }))
-        : h('span.signin-when', {}, keep('In a session', session ? infoMark(`signin-session-${tool}`, `${toolNames[tool]} sign-in`, session) : null))));
+        : h('span.signin-when', {}, keep(why ? 'Can’t check here' : 'In a session', session ? infoMark(`signin-session-${tool}`, `${toolNames[tool]} sign-in`, session) : null))));
 }
 
 /** MCP sign-in as a file panel's place (filepanel.ts pagePlace): each server (your own, found or a plugin's) opens its entry under its row. */
@@ -244,7 +249,7 @@ function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['a
   return button({ size: 'micro', label: act.label,
     name: stop ? 'Stop the sign-in' : act.runs ? `${act.label}: ${act.runs}` : `${act.label}: ${toolNames[tool]} sign-in for ${server}`,
     id, disabled: stop ? false : busy,
-    attrs: { title: stop ? 'Ends the sign-in. Closed the browser’s tab before finishing? Stop, then Try again.'
+    attrs: { title: stop ? 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.'
       : act.runs ? `Runs ${act.runs}; the sign-in opens in your browser` : `Starts ${toolNames[tool]} in the background and opens the sign-in page in your browser` },
     onclick: () => void (stop ? window.centralKnot.stopSignin(state.mcpSignin.home) : signIn(tool, row)) });
 }
@@ -252,7 +257,7 @@ function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['a
 /** A cell, its id and its buttons' by its row's id, so none follows a place in the list. */
 function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, checkable: boolean, summaryAt?: string, onUnchecked?: () => void) {
   if (!cellTools(state.mcpSignin, row).includes(tool)) return h('td.signin-cell', {});
-  const says = cellNow(state.mcpSignin, tool, row, offers, checkable, summaryAt);
+  const says = cellNow(state.mcpSignin, tool, row, offers, checkable, summaryAt, pagePlatform(navigator.userAgent));
   // Under the words, with the cell's whole width: an unread line, or the command to copy where no sign-in's button holds it.
   const shown = says.line ?? (says.act ? undefined : says.command);
   const id = `${tool}-${row.id}`;
@@ -269,7 +274,7 @@ function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, 
         : says.words === SAID.connected ? keep(says.words, mark('connected'))
           : keep(says.words, says.why ? infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why) : null),
     says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
-    says.act ? h('span.signin-acts', {}, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
+    says.act ? h('span.signin-acts', {}, says.note ? h('span.signin-when', {}, says.note) : null, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
     shown ? h('code.signin-command', {}, shown) : null);
 }
 
