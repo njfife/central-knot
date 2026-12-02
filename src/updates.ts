@@ -209,9 +209,17 @@ export const buildWords = (view: Pick<UpdateView, 'tag' | 'version'>) => (view.t
  * A release as offered in words: the other app's name and version when it belongs to another app, else this app's version
  * (prefixed with this app's name when `withApp`, as the live announcement needs). Shared by Settings, the sidebar control and
  * the screen reader announcement.
+ * Plain "Central Knot " below is on purpose: scripts/build.mjs:44-53 renames it to the running build's own name (checked by
+ * scripts/alpha-check.mjs:67), whereas `otherApp` comes from PRODUCT so the offered app's name stays whole.
  */
 export const offeredTitle = (release: Pick<UpdateRelease, 'tag' | 'otherApp'>, withApp = false): string =>
   `${release.otherApp ? `${release.otherApp} ` : withApp ? 'Central Knot ' : ''}${tagWords(release.tag)}`;
+
+/** Status bar text and link when an in-flight update stops because the fresh read found another app's release instead. */
+export function updateTurnedOtherApp(before: UpdateView | undefined, view: UpdateView): { text: string; label: string; page: string } | undefined {
+  if (!before?.step || view.step || view.failed || !view.available?.otherApp) return undefined;
+  return { text: `${offeredTitle(view.available)} is available instead. Central Knot wasn’t changed.`, label: 'Open release page', page: view.available.page };
+}
 
 /**
  * The Update button's words while there is an update this copy can install (Settings' button, and the sidebar control in
@@ -245,7 +253,7 @@ export function updateButton(view: UpdateView, { held, restarting = false }: { h
  * - `held`: prepared, but something unsaved or a plugin run under way keeps it from restarting by itself. It never restarts on a click: it opens Settings'
  *   Updates row, which says what restarting would lose, beside its own Restart button.
  * - `elsewhere`: a newer release this copy can't install itself (or another app's release), outlined. It opens Settings, which
- *   says why and links the release; on Linux or for another app, it opens the release's page (`page`).
+ *   says why and links the release; on Linux for a same-line release, or on a Mac for another app, it opens its release page (`page`).
  * `does` is what a click does; `name` is the control's full name for a screen reader and the folded sidebar, whose control
  * shows only its icon; `title` is the tooltip.
  */
@@ -272,11 +280,14 @@ export function updateIndicator(view: UpdateView, { held, restarting = false, ch
   }
   if (view.available?.otherApp) {
     const offer = offeredTitle(view.available);
-    const how = view.reason?.key === 'linux'
-      ? 'download its AppImage from its page, turn off Start at sign-in here and quit Central Knot before opening the new AppImage or choosing Resume.'
-      : 'download it from its page, quit Central Knot, drag it into Applications, open it there, and choose Replace Central Knot.';
+    // Plain "Central Knot" below is on purpose: scripts/build.mjs:44-53 renames it to the running build's own name (e.g.
+    // "Replace Central Knot Alpha" in a packaged alpha, checked by scripts/alpha-check.mjs:67).
+    if (view.reason?.key === 'linux') {
+      return { look: 'elsewhere', glyph: 'circle-arrow-down', label: 'Update available', name: `${offer} is available. Open Settings`,
+        title: `${offer} is available. It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in in Settings and quit Central Knot before opening it. Click to open Settings.`, busy: false, does: 'settings' };
+    }
     return { look: 'elsewhere', glyph: 'circle-arrow-down', label: 'Update available', name: `${offer} is available. Open its release page`,
-      title: `${offer} is available. It’s a separate app: ${how} Click to open the release’s page.`, busy: false, does: 'page' };
+      title: `${offer} is available. It’s a separate app: download the disk image from its release page, quit Central Knot, open the disk image, drag ${view.available.otherApp} into Applications, open it there, and choose Replace Central Knot if it offers that. Click to open its release page.`, busy: false, does: 'page' };
   }
   if (view.available && view.reason) {
     const words = tagWords(view.available.tag);
@@ -308,7 +319,12 @@ export function updateStatus(view: UpdateView): { text: string; tone: 'done' | '
   // The newest check failing is said even when an earlier one found a release: it is still offered.
   if (view.checked?.failed && !view.step) return { text: view.checked.failed, tone: 'failure', page };
   if (view.available) {
-    if (view.available.otherApp) return { text: `${offeredTitle(view.available)} is available. It’s a separate app, installed from its page.`, tone: 'info', page };
+    if (view.available.otherApp) {
+      const about = view.reason?.key === 'linux'
+        ? 'It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in and quit Central Knot before opening it.'
+        : 'It’s a separate app, downloaded from its release page.';
+      return { text: `${offeredTitle(view.available)} is available. ${about}`, tone: 'info', page };
+    }
     const words = tagWords(view.available.tag);
     if (view.step === 'downloading') return { text: `Downloading ${words}… ${Math.floor((view.progress ?? 0) * 100)}%`, tone: 'progress', page };
     if (view.step === 'installing') return { text: `Preparing ${words}…`, tone: 'progress', page };

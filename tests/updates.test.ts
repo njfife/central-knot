@@ -231,22 +231,22 @@ test('an alpha is offered a newer beta, as another app', () => {
   // Semver ordering stays: a newer alpha is not offered an older beta.
   const beta3 = release('v0.8.0-beta.3');
   assert.equal(newerRelease([beta3], 'v0.9.0-alpha.1', 'darwin'), undefined);
-  // Another app's release gets no Update button, opens its page from the outlined control (Mac and Linux), and says so once in Settings.
+  // Another app's release gets no Update button; on Mac the outlined control opens its release page, on Linux it opens Settings where the handoff steps sit beside the link.
   const macView: UpdateView = { shown: true, version: '0.7.0', tag: 'v0.7.0-alpha.8', checking: false, available: macOffer };
   assert.equal(updateButton(macView), undefined);
   const macControl = updateIndicator(macView)!;
   assert.deepEqual([macControl.look, macControl.glyph, macControl.label, macControl.does, macControl.busy], ['elsewhere', 'circle-arrow-down', 'Update available', 'page', false]);
   assert.equal(macControl.name, 'Central Knot Beta 0.8.0 beta 1 is available. Open its release page');
-  assert.equal(macControl.title, 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app: download it from its page, quit Central Knot, drag it into Applications, open it there, and choose Replace Central Knot. Click to open the release’s page.');
-  // Even on a Mac copy that can't update itself, another app's offer still opens its page directly.
+  assert.equal(macControl.title, 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app: download the disk image from its release page, quit Central Knot, open the disk image, drag Central Knot Beta into Applications, open it there, and choose Replace Central Knot if it offers that. Click to open its release page.');
+  // Even on a Mac copy that can't update itself, another app's offer still opens its release page directly.
   assert.equal(updateIndicator({ ...macView, reason: { key: 'applications', text: 'Move Central Knot to the Applications folder first.' } })?.does, 'page');
   const linuxView: UpdateView = { shown: true, version: '0.7.0', tag: 'v0.7.0-alpha.8', checking: false, reason: whyNoUpdate({ platform: 'linux', packaged: true, tag: 'v0.7.0-alpha.8' }), available: linuxOffer };
   const linuxControl = updateIndicator(linuxView)!;
-  assert.deepEqual([linuxControl.look, linuxControl.glyph, linuxControl.label, linuxControl.does, linuxControl.busy], ['elsewhere', 'circle-arrow-down', 'Update available', 'page', false]);
-  assert.equal(linuxControl.name, 'Central Knot Beta 0.8.0 beta 1 is available. Open its release page');
-  assert.equal(linuxControl.title, 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app: download its AppImage from its page, turn off Start at sign-in here and quit Central Knot before opening the new AppImage or choosing Resume. Click to open the release’s page.');
-  assert.deepEqual(updateStatus(macView), { text: 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app, installed from its page.', tone: 'info', page: macOffer!.page });
-  assert.deepEqual(updateStatus(linuxView), { text: 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app, installed from its page.', tone: 'info', page: linuxOffer!.page });
+  assert.deepEqual([linuxControl.look, linuxControl.glyph, linuxControl.label, linuxControl.does, linuxControl.busy], ['elsewhere', 'circle-arrow-down', 'Update available', 'settings', false]);
+  assert.equal(linuxControl.name, 'Central Knot Beta 0.8.0 beta 1 is available. Open Settings');
+  assert.equal(linuxControl.title, 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in in Settings and quit Central Knot before opening it. Click to open Settings.');
+  assert.deepEqual(updateStatus(macView), { text: 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app, downloaded from its release page.', tone: 'info', page: macOffer!.page });
+  assert.deepEqual(updateStatus(linuxView), { text: 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in and quit Central Knot before opening it.', tone: 'info', page: linuxOffer!.page });
   assert.equal(offeredTitle(macOffer!), 'Central Knot Beta 0.8.0 beta 1');
   assert.equal(offeredTitle(macOffer!, true), 'Central Knot Beta 0.8.0 beta 1', 'live announcement names the offered app, not the running app');
 });
