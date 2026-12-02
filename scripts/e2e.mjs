@@ -16650,7 +16650,9 @@ process.stdin.on('data', chunk => {
     [[['notes', 'Local'], ['search', 'Local'], ['tickets', 'Local']], [], false, true]);
   same('each session-only column has its own (?) with its instruction and what • and blank stand for, Copilot CLI’s first saying why its Check can’t run',
     [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
-    [['copilot-cli', 'antigravity-cli'], 'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
+    [['copilot-cli', 'antigravity-cli'],
+      'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.',
+      'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
   same('Local’s card says where the server runs and nothing more', await card('signin-local-mark', 'local-card'), 'Runs on this computer.');
   // Local servers opens and closes from the keyboard as from the pointer (Space, Enter on its summary), the focus kept on it.
   const key = async (name, code, keyCode, text) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text } : {}) }); await a.settle(); };

@@ -350,7 +350,10 @@ test('Version below 1.0.105, missing, or non-semver returns manual fallback with
 });
 
 test('Protocol 2, protocol 5, no protocol, and premature EOF return manual fallback without calling session.create, cleaning up process and temp dir', { timeout: 15_000 }, async () => {
-  for (const [label, scenario] of [['protocol 2', { protocolVersion: 2 }], ['protocol 5', { protocolVersion: 5 }], ['no protocol', { protocolVersion: 'none' }], ['EOF before connect', { eofBeforeConnect: true }]] as [string, FakeScenario][]) {
+  const runtimes: [string, FakeScenario][] = [
+    ['protocol 2', { protocolVersion: 2 }], ['protocol 5', { protocolVersion: 5 }], ['no protocol', { protocolVersion: 'none' }], ['EOF before connect', { eofBeforeConnect: true }],
+  ];
+  for (const [label, scenario] of runtimes) {
     const sb = await makeSandbox(scenario, { mcp: oneRemote });
     try {
       const res = await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, stopGraceMs: 200 });
@@ -589,7 +592,7 @@ const form = (protocol: 3 | 4, off: string[]) => (protocol === 3
   ? { disabledMcpServers: off, requestPermission: false, envValueMode: 'direct' }
   : { mcp: { disabledServers: off, envValueMode: 'direct' }, permissions: { request: false } });
 
-test('Check sends each protocol the session form it takes (1.0.109’s protocol 3 the flat one, 1.0.113’s protocol 4 the nested one): Needs sign-in and Connected, the stdio server never started, the session it made deleted', { timeout: 15_000 }, async () => {
+test('Check sends each protocol its session form (3 flat, as 1.0.109; 4 nested, as 1.0.113): Needs sign-in and Connected, stdio never started, its session deleted', { timeout: 15_000 }, async () => {
   for (const protocolVersion of [3, 4] as const) {
     const sb = await makeSandbox({
       protocolVersion, sessionId: `sid-check-p${protocolVersion}`,
@@ -627,7 +630,7 @@ test('Sign in ends Signed in on protocol 3 and on protocol 4, each in its own se
   }
 });
 
-test('Every session id Copilot CLI gives is deleted: one answered just after Stop when its id comes, one answered just before Stop; a runtime that exits instead ends the wait at once, said in the log', { timeout: 15_000 }, async () => {
+test('Every session id Copilot CLI gives is deleted: one answered just after Stop, one just before; a runtime that exits ends the wait at once, said in the log', { timeout: 15_000 }, async () => {
   const deletesOf = async (sb: Awaited<ReturnType<typeof makeSandbox>>) => (await sb.calls()).filter(e => e.method === 'session.delete').map(e => e.params);
   const ready = (sb: Awaited<ReturnType<typeof makeSandbox>>, file: string) => until(async () => !!(await readFile(join(sb.state, file), 'utf8').catch(() => '')));
 
@@ -635,7 +638,9 @@ test('Every session id Copilot CLI gives is deleted: one answered just after Sto
   const late = await makeSandbox({ protocolVersion: 3, sessionId: 'sid-after-stop', holdCreate: true }, { mcp: oneRemote });
   try {
     const abort = new AbortController(), logs: string[] = [];
-    const run = checkCopilotMcp({ home: late.home, version: '1.0.109', binary: late.binary, env: late.env, signal: abort.signal, deleteTimeoutMs: 3000, stopGraceMs: 150, log: line => logs.push(line) });
+    const run = checkCopilotMcp({
+      home: late.home, version: '1.0.109', binary: late.binary, env: late.env, signal: abort.signal, deleteTimeoutMs: 3000, stopGraceMs: 150, log: line => logs.push(line),
+    });
     await ready(late, 'create-ready.txt');
     abort.abort();
     await writeFile(join(late.state, 'create-release.txt'), 'reply');
@@ -659,7 +664,9 @@ test('Every session id Copilot CLI gives is deleted: one answered just after Sto
   const gone = await makeSandbox({ protocolVersion: 4, holdCreate: true }, { mcp: oneRemote });
   try {
     const abort = new AbortController(), logs: string[] = [];
-    const run = checkCopilotMcp({ home: gone.home, version: '1.0.113', binary: gone.binary, env: gone.env, signal: abort.signal, deleteTimeoutMs: 8000, stopGraceMs: 150, log: line => logs.push(line) });
+    const run = checkCopilotMcp({
+      home: gone.home, version: '1.0.113', binary: gone.binary, env: gone.env, signal: abort.signal, deleteTimeoutMs: 8000, stopGraceMs: 150, log: line => logs.push(line),
+    });
     await ready(gone, 'create-ready.txt');
     const startAt = Date.now();
     abort.abort();

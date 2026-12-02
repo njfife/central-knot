@@ -1015,7 +1015,7 @@ test('Stop before OpenCode’s port has been asked wins: nothing is started and 
 test('Copilot CLI capability decision is pure and unified: an actual home on macOS or Linux, version >= 1.0.105, and no column fallback; listCommand keeps real argv only', () => {
   assert.equal(COPILOT_MIN_VERSION, '1.0.105');
   assert.equal(listCommand['copilot-cli'], undefined);
-  assert.deepEqual([isSupportedCopilotVersion('1.0.104'), isSupportedCopilotVersion('1.0.105-rc.1'), isSupportedCopilotVersion('1.0.105'), isSupportedCopilotVersion('1.0.116')], [false, false, true, true]);
+  assert.deepEqual(['1.0.104', '1.0.105-rc.1', '1.0.105', '1.0.116'].map(version => isSupportedCopilotVersion(version)), [false, false, true, true]);
   for (const platform of ['linux', 'darwin']) assert.equal(canCheckSignin('copilot-cli', { mode: 'actual', platform, version: '1.0.109' }), true, platform);
   for (const [what, ctx] of [
     ['non-actual custom home', { mode: 'custom', platform: 'linux', version: '1.0.114' }],
@@ -1043,9 +1043,12 @@ test('Copilot CLI capability decision is pure and unified: an actual home on mac
   assert.deepEqual((['claude-cli', 'pi-cli', 'opencode-cli', 'codex-cli'] as HarnessId[]).map(tool => offersSignin(tool, true, 'darwin')), [false, false, false, true]);
 });
 
-test('Copilot CLI’s In a session card says first why Check can’t run here: its fallback’s reason (the version its own --version gave), with Refresh, or a discovered version below 1.0.105; nothing on Windows, in another home or for Antigravity', () => {
-  const fellBack = (reason: string, version?: string): SigninChecks => ({ home: '/h', columns: { 'copilot-cli': { at: '2026-12-02T10:00:00Z', answer: { fallback: true, reason, ...(version ? { version } : {}) }, asked: [], version: '1.0.109' } } });
-  const why = (checks: SigninChecks | undefined, version = '1.0.109', platform = 'darwin', mode: HomeMode = 'actual', tool: HarnessId = 'copilot-cli') => inSessionWhy(tool, { mode, platform, version, checks });
+test('Copilot CLI’s In a session card says first why Check can’t run: a fallback’s reason (the version its --version gave) and Refresh, or a version under 1.0.105; none on Windows', () => {
+  const fellBack = (reason: string, version?: string): SigninChecks => ({
+    home: '/h', columns: { 'copilot-cli': { at: '2026-12-02T10:00:00Z', answer: { fallback: true, reason, ...(version ? { version } : {}) }, asked: [], version: '1.0.109' } },
+  });
+  const why = (checks: SigninChecks | undefined, version = '1.0.109', platform = 'darwin', mode: HomeMode = 'actual', tool: HarnessId = 'copilot-cli') =>
+    inSessionWhy(tool, { mode, platform, version, checks });
   assert.deepEqual([
     why(undefined, '1.0.104'),
     why(fellBack('unsupported-version', '1.0.104')),
