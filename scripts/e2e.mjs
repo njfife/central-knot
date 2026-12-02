@@ -8376,8 +8376,9 @@ async function updateFlow() {
     await a.click('#sidebar-toggle');
     same('and open, it fits with its words whole', [await a.run(`document.body.classList.contains('rail')`), await sidebarFit()], [false, []]);
     // With --shots: the control on Skills and Settings' row, at 860×600 (the sidebar open) and 1316×819, dark and light.
+    const shotOnly = process.env.CK_SHOT_ONLY ? new Set(process.env.CK_SHOT_ONLY.split(',')) : null;
     const theme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
-    if (shots) for (const [width, height] of [[860, 600], [1316, 819]]) for (const look of ['dark', 'light']) {
+    if (shots && !shotOnly) for (const [width, height] of [[860, 600], [1316, 819]]) for (const look of ['dark', 'light']) {
       await sizeTo(a, width, height);
       await theme(look);
       await openKind(a, 'skills');
@@ -8387,6 +8388,38 @@ async function updateFlow() {
       await a.shot(`update-notice-settings-${width}-${look}`);
     }
     same('no page errors on Linux', a.pageErrors, []);
+    await a.quit();
+    // An alpha offered a newer beta (another app): outlined control opens the beta's page, live announcement names the beta, and Settings shows one status line with Open its page, no Update button and no Linux reason line.
+    const betaPage = 'https://github.com/njfife/central-knot/releases/tag/v0.8.0-beta.1';
+    const openedBefore = browser().length;
+    releases.splice(0, 1, { tag: 'v0.8.0-beta.1', zip, asset: 'Central-Knot-Beta-0.8.0-linux-x86_64.AppImage' });
+    a = await launch(join(scratch, 'update-linux-beta'), ['--practice-copy'], HOME, { ...as('v0.7.0-alpha.8'), PATH: `${bin}:${join(scratch, 'bin')}:/usr/bin:/bin` });
+    same('an alpha offered a beta: the control becomes outlined Update available', await reaches('elsewhere'), 'elsewhere');
+    same('the beta offer control is outlined', await a.run(`getComputedStyle(document.getElementById('update-control')).boxShadow.includes('inset')`), true);
+    same('the live announcement names Central Knot Beta', await a.text('#update-news'), 'Central Knot Beta 0.8.0 beta 1 is available.');
+    await a.click('#update-control');
+    for (let i = 0; i < 40 && browser().length <= openedBefore; i++) await wait(250);
+    same('clicking the control opens the beta’s release page', browser().slice(openedBefore), [betaPage]);
+    await a.click('#nav-settings');
+    same('Settings › Updates shows one status line with Open its page, no Update button and no reason line', [
+      await a.exists('#setting-updates-notice'), await a.text('#setting-updates-notice-action'),
+      await a.exists('#setting-update'), await a.exists('#setting-updates-reason'),
+    ], [true, 'Open its page', false, false]);
+    await a.click('#setting-updates-notice-action');
+    for (let i = 0; i < 40 && browser().length <= openedBefore + 1; i++) await wait(250);
+    same('Open its page opens the beta’s page too, and nothing was downloaded', [browser().slice(openedBefore), fixture.served], [[betaPage, betaPage], []]);
+    if (shots && (!shotOnly || shotOnly.has('beta-offer'))) {
+      await shotAt(a, 'beta-offer-1316-dark', [1316, 822], 'dark', async () => {
+        await a.run(`document.getElementById('setting-updates').scrollIntoView({ block: 'center' })`);
+        await a.run(`document.activeElement?.blur?.()`);
+      });
+      await shotAt(a, 'beta-offer-860-light', SMALLEST, 'light', async () => {
+        if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+        await a.run(`document.getElementById('setting-updates').scrollIntoView({ block: 'center' })`);
+        await a.run(`document.activeElement?.blur?.()`);
+      });
+    }
+    same('no page errors on Linux beta offer', a.pageErrors, []);
     await a.quit();
     a = await launch(join(scratch, 'update-untagged'), ['--practice-copy'], HOME, { CK_UPDATE_RELEASES: fixture.releasesUrl });
     await a.click('#nav-settings');

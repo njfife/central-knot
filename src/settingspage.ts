@@ -435,8 +435,12 @@ function updatesRow(): HTMLElement | null {
   const shown = updates.checking && !view.step ? { ...view, checking: true, failed: undefined } : view;
   const { page: about, ...status } = (held ? { text: `${tagWords(view.available!.tag)} is ready. ${held}`, tone: 'info' as const, page: view.available!.page } : updateStatus(shown)) ?? {};
   const page = view.available?.page;
-  const notice: RowMessage | undefined = 'text' in status ? { ...status, action: about && !view.reason ? { label: status.tone === 'failure' ? 'Open the release page' : 'Release notes', run: () => void window.centralKnot.openExternal(about) } : undefined } : undefined;
-  const why = view.reason && messageLine({ text: view.reason.text, tone: 'attention', action: { label: page ? `Open ${tagWords(view.available!.tag)}’s page` : 'Open the releases page', run: () => void window.centralKnot.openExternal(page ?? releasesPage) } },
+  const otherLink = !!about && !!view.available?.otherApp && 'tone' in status && status.tone === 'info';
+  const notice: RowMessage | undefined = 'text' in status ? { ...status, action: otherLink
+    ? { label: 'Open its page', run: () => void window.centralKnot.openExternal(about) }
+    : about && !view.reason ? { label: status.tone === 'failure' ? 'Open the release page' : 'Release notes', run: () => void window.centralKnot.openExternal(about) } : undefined } : undefined;
+  const why = view.reason && !(otherLink && view.reason.key === 'linux') && messageLine({ text: view.reason.text, tone: 'attention',
+    action: otherLink ? undefined : { label: page ? `Open ${tagWords(view.available!.tag)}’s page` : 'Open the releases page', run: () => void window.centralKnot.openExternal(page ?? releasesPage) } },
     { id: 'setting-updates-reason', announce: false });
   const described = ['setting-updates-hint', notice && 'setting-updates-notice', why && 'setting-updates-reason'].filter(Boolean).join(' ');
   return settingRow('updates', 'Updates', hint,

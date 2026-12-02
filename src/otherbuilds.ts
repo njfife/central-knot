@@ -1,9 +1,9 @@
 // Another build of Central Knot on this Mac (one install at a time): found at each look, and replaced or quit only on a click.
 // Nothing about it is stored, and nothing here runs by itself. A build is its bundle id: one starting `com.centralknot.` (BUILD_ID:
-// the standard app's, the alpha's and every custom build's) other than this build's own.
+// the standard app's, the alpha's, the beta's and every custom build's) other than this build's own.
 // - The look (lookForBuilds): the bundles at the top of the two Applications folders (platform.ts macPlaces) that Replace may
 //   take (whyNot: a folder of its own whose Info.plist names another build), each by the name its Info.plist gives; and the
-//   copies running of those builds, of the standard app and the alpha, and of the build the open home's record names, by
+//   copies running of those builds, of every release line's app, and of the build the open home's record names, by
 //   bundle id, wherever they run from (runningCopies: the one meaning of "running" here). Each with whether its settings folder
 //   is there (settingsFound: whether they can be kept when the home's record passes from it) and whether the open home's record
 //   names it (ownsRecord). A bundle in a subfolder of Applications is not looked at.
@@ -24,8 +24,8 @@ import type { MacPlaces } from './platform.ts';
 import { errorCode } from './share.ts';
 import { QUIT_WAIT_MS } from './model.ts';
 import type { BuildOutcome, OtherBuild } from './types.ts';
-import { ALPHA_BUILD } from './updates.ts';
-import { PRODUCT, STANDARD_BUILD } from './values.ts';
+import { releaseApps } from './updates.ts';
+import { PRODUCT } from './values.ts';
 
 /** What a look or a click goes by: this build, and where this Mac's apps are. */
 export interface BuildsContext {
@@ -44,7 +44,7 @@ export interface BuildsContext {
   quitWaitMs?: number;
 }
 
-/** A build of Central Knot's bundle id: the standard app's, the alpha's or a custom build's (bundlepack.ts). */
+/** A build of Central Knot's bundle id: a release line's app's or a custom build's (bundlepack.ts). */
 const BUILD_ID = /^com\.centralknot\./;
 
 /** Moves a bundle into a folder of a test's own instead of the account's Trash (platform.ts macPlaces trash), keeping its name where it is free. */
@@ -135,14 +135,14 @@ export async function runningCopies(lsappinfo: string, build: string): Promise<{
 /**
  * Other builds of Central Knot on this Mac: each bundle in an Applications folder, with where its build's copies run, and a
  * build none of whose bundles is there but which is running, from wherever it runs, by the name its running bundle gives.
- * Running copies are looked for by id: the builds found installed, the standard app, the alpha, and `owner`, the build the open
+ * Running copies are looked for by id: the builds found installed, every release line's app (updates.ts releaseApps), and `owner`, the build the open
  * home's record names (a custom build running from elsewhere is found only so), which says so of itself (ownsRecord).
  * Undefined where an Applications folder that is there can't be read: whether another build is here can't be told then.
  */
 export async function lookForBuilds(context: BuildsContext, owner?: string): Promise<OtherBuild[] | undefined> {
   const bundles = await installedBuilds(context);
   if (!bundles) return undefined;
-  const ids = [...new Set([...bundles.map(each => each.build), STANDARD_BUILD, ALPHA_BUILD, owner])].filter(id => isOtherBuild(context, id));
+  const ids = [...new Set([...bundles.map(each => each.build), ...releaseApps().map(app => app.bundleId), owner])].filter(id => isOtherBuild(context, id));
   const found: OtherBuild[] = [];
   for (const build of ids) {
     const running = (await runningCopies(context.places.lsappinfo, build))?.map(copy => copy.bundle);

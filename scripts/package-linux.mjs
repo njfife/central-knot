@@ -1,4 +1,4 @@
-// The Linux package (npm run package:linux): Central-Knot[-Alpha]-<version>-linux-x86_64.AppImage under release/, one file
+// The Linux package (npm run package:linux): Central-Knot[-Alpha|-Beta]-<version>-linux-x86_64.AppImage under release/, one file
 // that runs on x86_64 Linux desktops. The app is made as the Mac's is (scripts/package-app.mjs: the same version, release tag
 // and line); the packager's folder is the AppImage's inside, with AppRun, a .desktop file and the icon added beside the app,
 // squashed with mksquashfs (squashfs-tools) and put after the AppImage type-2 runtime, which mounts it through FUSE and starts
@@ -22,7 +22,7 @@ const RUNTIME = { tag: '20251108', sha256: '2fca8b443c92510f1483a883f60061ad09b4
 if (process.platform !== 'linux') plainly('The Linux package is made on Linux: it takes Linux’s Electron and mksquashfs.');
 let inputs, rest;
 try { ({ inputs, rest } = buildInputs(process.argv.slice(2))); } catch (error) { plainly(error.message); }
-if (isCustom(inputs)) plainly('A custom build is packaged on a Mac for now (npm run package:mac, with the same inputs); on Linux only the standard app and the alpha are.');
+if (isCustom(inputs)) plainly('A custom build is packaged on a Mac for now (npm run package:mac, with the same inputs); on Linux only the release lines’ apps are.');
 if (rest.length) plainly(`Not an input here: ${rest.join(' ')}. The Linux package takes none.`);
 
 /** The runtime's bytes, downloaded once and checked against the pin each time. */
@@ -42,7 +42,7 @@ async function runtime() {
 }
 
 const tag = tagHere(false);
-// The app this package is (src/updates.ts lineApp): an alpha tag makes "Central Knot Alpha"; any other tag, or none, the standard app.
+// The app this package is (src/updates.ts lineApp): alpha and beta tags make their own apps; any other tag, or none, the standard app.
 const own = lineApp(releaseLine(tag));
 const head = await runtime();
 const folder = await packageFolder({ own, tag, platform: 'linux', arch: 'x64' });
