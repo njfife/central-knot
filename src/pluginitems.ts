@@ -2,8 +2,9 @@
 // process) from the tool's own records and its own copy of the plugin, as that tool reads it. Files only: nothing is run, and a
 // copy that can't be read is said, never a reason the personal items go missing. Also what a tool's own settings add to its
 // sessions besides those plugins (sessionSettings), read with its instruction file. The page's lines from both: sessionhooks.ts.
-import { readFile, readdir, realpath } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { installedContents, readHooks } from './catalogdetail.ts';
 import { openCodeSettings } from './harnesses.ts';
 import { readJsonc, readTomlTables } from './textedit.ts';
@@ -65,7 +66,15 @@ export async function readPluginItems(context: PluginContext, tools: HarnessId[]
  * a hooks file that is there but can't be read, or doesn't parse, is named (`ownHooksUnread`), so it never reads as no hooks.
  * Read with the tool's instruction file (instructions.ts instructionsView); its lines are sessionhooks.ts's.
  */
-export async function sessionSettings(tool: HarnessId, root: string): Promise<Pick<InstructionFile, 'ownHooks' | 'ownHooksUnread' | 'ownHooksDisabled' | 'extensions' | 'extensionsSettings'>> {
+/** Resolves a Pi package or OpenCode plugin entry to a local path when it names one (`file://`, `~/`, absolute, or `./`/`../`). */
+export function extensionFilePath(name: string, home: string | undefined, settings: string): string | undefined {
+  if (!name || name.includes('\0')) return undefined;
+  if (name.startsWith('file://')) { try { return fileURLToPath(name); } catch { return undefined; } }
+  if (name.startsWith('~/') || name.startsWith('~\\')) return home ? join(home, name.slice(2)) : undefined;
+  return isAbsolute(name) ? name : /^\.\.?(?:[\\/]|$)/.test(name) ? resolve(dirname(settings), name) : undefined;
+}
+
+export async function sessionSettings(tool: HarnessId, root: string, home?: string): Promise<Pick<InstructionFile, 'ownHooks' | 'ownHooksUnread' | 'ownHooksDisabled' | 'extensions' | 'extensionsSettings' | 'extensionFiles'>> {
   const unread: string[] = [];
   /** A file's text: '' where there is none; undefined, and named in `unread`, where it is there but can't be read. */
   const textOf = (file: string) => readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : void unread.push(file)));
@@ -115,23 +124,21 @@ export async function sessionSettings(tool: HarnessId, root: string): Promise<Pi
       for (const file of [join(root, 'settings.json'), ...files]) ownHooks.push(...(await hooksIn(file)).hooks);
       return { ownHooks, ownHooksUnread: unread };
     }
-    case 'pi-cli': {
-      const settings = join(root, 'settings.json');
-      const packages = (await parsedJson(settings))?.packages;
-      // A package is listed by its source, or as an object with `source` and what of it to load (Pi 1.5.2's docs/packages.md).
-      const loading = (entry: unknown) => {
-        const listed = record(entry);
-        if (!listed) return text(entry);
-        return Array.isArray(listed.extensions) && !listed.extensions.length ? '' : text(listed.source);
-      };
-      const extensions = (Array.isArray(packages) ? packages : []).map(loading).filter(Boolean);
-      return { extensions, ...(extensions.length ? { extensionsSettings: settings } : {}), ...(unread.length ? { ownHooksUnread: unread } : {}) };
-    }
+    case 'pi-cli':
     case 'opencode-cli': {
-      const settings = openCodeSettings(root);
-      const plugins = (await parsedJson(settings))?.plugin;
-      const extensions = (Array.isArray(plugins) ? plugins : []).map(text).filter(Boolean);
-      return { extensions, ...(extensions.length ? { extensionsSettings: settings } : {}), ...(unread.length ? { ownHooksUnread: unread } : {}) };
+      const settings = tool === 'pi-cli' ? join(root, 'settings.json') : openCodeSettings(root);
+      const raw = (await parsedJson(settings))?.[tool === 'pi-cli' ? 'packages' : 'plugin'];
+      // A Pi package is listed by its source, or as an object with `source` and what of it to load (Pi 1.5.2's docs/packages.md).
+      const loading = (entry: unknown) => {
+        const listed = tool === 'pi-cli' ? record(entry) : undefined;
+        return listed ? (Array.isArray(listed.extensions) && !listed.extensions.length ? '' : text(listed.source)) : text(entry);
+      };
+      const extensions = (Array.isArray(raw) ? raw : []).map(loading).filter(Boolean);
+      const extensionFiles = (await Promise.all(extensions.map(async name => {
+        const path = extensionFilePath(name, home, settings);
+        return path && (await stat(path).catch(() => undefined))?.isFile() ? [name] : [];
+      }))).flat();
+      return { extensions, ...(extensions.length ? { extensionsSettings: settings } : {}), ...(extensionFiles.length ? { extensionFiles } : {}), ...(unread.length ? { ownHooksUnread: unread } : {}) };
     }
     // Antigravity's own hooks (its hooks.json) are not read yet (presence.ts hookTools).
     case 'antigravity-cli': return {};

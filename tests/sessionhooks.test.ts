@@ -279,4 +279,7 @@ test('the fold says what a tool’s hooks are, and HOOK_RUN_WARN_NAMED names the
   assert.equal(hookStripCard('codex-cli', codexStrip, { first: false, anyRunnable: false, runnable: false, hooksOff: true }), undefined, 'Item 5: hooks-off Codex card omits trust note');
   assert.match(hooksPageHelp(false, false, true), /Pi’s packages and OpenCode’s plugins are listed because they can add text too\./, 'Item 6: hooksPageHelp includes packages and plugins sentence when present');
   assert.doesNotMatch(hooksPageHelp(false, false, false), /Pi’s packages/, 'Item 6: hooksPageHelp omits packages and plugins sentence when absent');
+  // Last 1: hookFoldLabel reflects an unreadable plugin record when listing hooks or when listing none.
+  assert.deepEqual((hookFoldLabel as any)('claude-cli', one, {}, true), { text: '1 hook can also add text', warn: 'some couldn’t be read' });
+  assert.deepEqual((hookFoldLabel as any)('claude-cli', undefined, {}, true), { warn: 'Hooks couldn’t be read' });
 });

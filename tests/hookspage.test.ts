@@ -261,7 +261,7 @@ test('a card’s fold is shut until Show, and opened it is the page’s own draw
     state.instructions.data = [piOnly];
     const extPage = hooksMod.hooksPage() as FakeNode;
     assert.equal(textOf(findById(extPage, 'hooks-info')), 'What is listed here');
-    assert.match(textOf(findById(extPage, 'session-pi-cli')), /a package listed in ~\/\.pi\/agent\/settings\.json/);
+    assert.match(textOf(findById(extPage, 'session-pi-cli')), /Packages listed in ~\/\.pi\/agent\/settings\.json/);
 
     const piUnread = { ...piOnly, extensions: [], extensionsSettings: undefined, ownHooksUnread: ['/h/.pi/agent/settings.json'] } as unknown as InstructionFile;
     const disabledClaude = { ...claudeFile, ownHooksDisabled: 'disableAllHooks' } as unknown as InstructionFile;
@@ -414,6 +414,7 @@ test('Items 4, 5, 6, 7, 8, 9: Pi/OpenCode/unread View source, Codex hooks-off ga
       resetHome();
       state.page = 'hooks' as any;
       state.instructions.state = 'ready';
+      state.home!.hooksDisabled = ['codex-cli'];
       state.instructions.data = [claudeUnread, codexOff];
       const codexRef = { from: 'own' as const, tool: 'codex-cli' as const, declaredIn: '/h/.codex/hooks.json', event: 'SessionStart', at: 0, command: '~/bin/codex.sh', fingerprint: 'fp' };
       assert.equal(canRun(codexRef), false, 'canRun returns false when tool hooks are turned off in settings');
@@ -496,6 +497,7 @@ test('Items 4, 5, 6, 7, 8, 9: Pi/OpenCode/unread View source, Codex hooks-off ga
     await t.test('Item 9: unread-only fold and Codex hooks-off fold open with no lone (?) head line', () => {
       resetHome();
       state.home!.home = '/h-item9';
+      state.home!.hooksDisabled = ['codex-cli'];
       state.page = 'instructions';
       state.instructions.state = 'ready';
       state.instructions.data = [claudeUnread, codexOff];
@@ -512,6 +514,116 @@ test('Items 4, 5, 6, 7, 8, 9: Pi/OpenCode/unread View source, Codex hooks-off ga
       assert.ok(findById(rendered, 'session-codex-cli'), 'Codex hooks-off fold actually opened');
       assert.equal(findAll(rendered, n => n.classList.contains('hooks-fold-head')).length, 0, 'Codex hooks-off fold has no lone (?) head line');
       assert.equal(findById(rendered, 'session-hooks-info-codex-cli'), undefined, 'Codex hooks-off fold draws no trust (?)');
+    });
+
+    await t.test('Last 1: unread plugin record warns above cards (cards or not) with path & Show in folder, and shows on tool’s fold', () => {
+      resetHome();
+      const recPath = '/h/.claude/plugins/installed_plugins.json';
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      state.home!.pluginRecordsUnread = ['claude-cli'];
+      (state.home as any).pluginRecordUnreadPaths = { 'claude-cli': [recPath] };
+      // With one own hook card present: warning line still shows above cards with warning tone, path, and Show in folder.
+      state.instructions.data = [claudeFile];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      const warnWithCard = findById(rendered, 'hooks-unread-record-claude-cli');
+      assert.ok(warnWithCard && warnWithCard.classList.contains('tone-warning'), 'warning line shows beside cards in tone-warning');
+      assert.match(textOf(warnWithCard), /Claude Code’s installed plugins couldn’t be read, so its plugins’ hooks aren’t listed: .*installed_plugins\.json.*Show in folder/);
+      // Empty page: same warning line, no "No hooks that can add text were found".
+      state.instructions.data = [{ ...claudeFile, ownHooks: [] }];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      const warnEmpty = findById(rendered, 'hooks-unread-record-claude-cli');
+      assert.ok(warnEmpty && warnEmpty.classList.contains('tone-warning'), 'empty page uses warning tone');
+      assert.match(textOf(warnEmpty), /installed_plugins\.json.*Show in folder/);
+      assert.doesNotMatch(textOf(rendered), /No hooks.*were found/);
+      // Instructions fold with 1 own hook + unread plugin record says "· some couldn’t be read" and opening shows warning + path.
+      state.home!.home = '/h-last1-with';
+      state.page = 'instructions';
+      state.instructions.data = [claudeFile];
+      setRenderer(() => { rendered = instructionCard(claudeFile) as unknown as FakeNode; });
+      rendered = instructionCard(claudeFile) as unknown as FakeNode;
+      assert.equal(textOf(findById(rendered, 'hooks-fold-label-claude-cli')), '1 hook can also add text · some couldn’t be read');
+      findById(rendered, 'hooks-fold-claude-cli')!.click();
+      assert.match(textOf(findById(rendered, 'hooks-unread-record-claude-cli')), /installed_plugins\.json.*Show in folder/);
+      // Instructions fold with 0 own hooks + unread plugin record says "Hooks couldn’t be read" and opening shows warning with no lone (?).
+      const claudeEmpty = { ...claudeFile, ownHooks: [] };
+      state.home!.home = '/h-last1-empty';
+      state.instructions.data = [claudeEmpty];
+      setRenderer(() => { rendered = instructionCard(claudeEmpty) as unknown as FakeNode; });
+      rendered = instructionCard(claudeEmpty) as unknown as FakeNode;
+      assert.equal(textOf(findById(rendered, 'hooks-fold-label-claude-cli')), 'Hooks couldn’t be read');
+      findById(rendered, 'hooks-fold-claude-cli')!.click();
+      assert.match(textOf(findById(rendered, 'hooks-unread-record-claude-cli')), /installed_plugins\.json.*Show in folder/);
+      assert.equal(findAll(rendered, n => n.classList.contains('hooks-fold-head')).length, 0);
+    });
+
+    await t.test('Last 2 & 3: named packages/plugins use View entry/Hide entry, local files keep View source, and settings path sits once under head', async () => {
+      resetHome();
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      const piTwo = { ...piFile, extensions: ['npm:@example/pi-context@1.0.0', './local-context.ts'], extensionFiles: ['./local-context.ts'] } as unknown as InstructionFile;
+      const ocTwo = { ...ocFile, extensions: ['opencode-context', 'file:///h/local-plugin.ts'], extensionFiles: ['file:///h/local-plugin.ts'] } as unknown as InstructionFile;
+      state.instructions.data = [piTwo, ocTwo];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      const piCard = findById(rendered, 'session-pi-cli')!;
+      const ocCard = findById(rendered, 'session-opencode-cli')!;
+      const piIns = findAll(piCard, n => n.classList.contains('session-in'));
+      const ocIns = findAll(ocCard, n => n.classList.contains('session-in'));
+      assert.equal(piIns.length, 1, 'Pi prints settings path once');
+      assert.equal(textOf(piIns[0]), 'Packages listed in ~/.pi/agent/settings.json');
+      assert.equal(ocIns.length, 1, 'OpenCode prints settings path once');
+      assert.equal(textOf(ocIns[0]), 'Plugins listed in ~/.config/opencode/opencode.json');
+      assert.doesNotMatch(textOf(piCard), /a package listed in/);
+      assert.doesNotMatch(textOf(ocCard), /a plugin listed in/);
+      const piBtns = findAll(piCard, n => 'data-hook-source' in n.attrs);
+      const ocBtns = findAll(ocCard, n => 'data-hook-source' in n.attrs);
+      assert.deepEqual(piBtns.map(b => textOf(b)), ['View entry', 'View source']);
+      assert.deepEqual(ocBtns.map(b => textOf(b)), ['View entry', 'View source']);
+      piBtns[0]!.click();
+      await settled();
+      assert.equal(textOf(findById(piCard, piBtns[0]!.id)), 'Hide entry');
+    });
+
+    await t.test('Last 4: disabled-hooks tool gets no Can’t be run here (?) in another folder or without its CLI', () => {
+      resetHome();
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      state.home!.mode = 'custom';
+      state.home!.hooksDisabled = ['codex-cli'];
+      state.instructions.data = [codexOff];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assert.equal(textOf(findById(rendered, 'hooks-info')), 'What is listed here');
+      assert.equal(findById(rendered, 'session-hooks-info-codex-cli'), undefined);
+      // Actual home with missing Codex CLI: still no Can't be run here (?) on card or opened fold.
+      state.home!.mode = 'actual';
+      state.home!.snapshots = [snap('claude-cli'), { ...snap('codex-cli'), probe: { state: 'missing', version: '', detail: '' } }];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assert.equal(findById(rendered, 'session-hooks-info-codex-cli'), undefined);
+      state.home!.home = '/h-last4-fold';
+      state.page = 'instructions';
+      setRenderer(() => { rendered = instructionCard(codexOff) as unknown as FakeNode; });
+      rendered = instructionCard(codexOff) as unknown as FakeNode;
+      findById(rendered, 'hooks-fold-codex-cli')!.click();
+      assert.equal(findAll(rendered, n => n.classList.contains('hooks-fold-head')).length, 0);
+      assert.equal(findById(rendered, 'session-hooks-info-codex-cli'), undefined);
+    });
+
+    await t.test('Last 5: empty page with Pi or OpenCode in home names packages and plugins in empty line and (?)', () => {
+      resetHome();
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      state.instructions.data = [{ ...piFile, extensions: [], extensionsSettings: undefined }];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assert.match(textOf(rendered), /No hooks, packages or plugins that can add text were found in this home\./);
+      assert.match(textOf(findById(rendered, 'hooks-info-card')), /Pi’s packages and OpenCode’s plugins are listed because they can add text too\./);
+    });
+
+    await t.test('Last 6: canRun reads home.hooksDisabled even when state.instructions.data holds a stale enabled copy', () => {
+      resetHome();
+      state.instructions.data = [{ ...codexOff, ownHooksDisabled: undefined } as unknown as InstructionFile];
+      state.home!.hooksDisabled = ['codex-cli'];
+      const codexRef = { from: 'own' as const, tool: 'codex-cli' as const, declaredIn: '/h/.codex/hooks.json', event: 'SessionStart', at: 0, command: '~/bin/codex.sh', fingerprint: 'fp' };
+      assert.equal(canRun(codexRef), false, 'canRun reads home.hooksDisabled rather than stale instructions data');
     });
   } finally {
     delete apiHandlers.hookSource;

@@ -24387,27 +24387,29 @@ esac
       'Can’t be run here', '“See what it adds” works only on this computer’s home. This lists session-start and prompt hooks, not URL, MCP, project or organisation. Pi’s packages and OpenCode’s plugins are listed because they can add text too. Copilot CLI ignores what prompt hooks print.',
       false,
       '', 'Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
-  same('Pi’s and OpenCode’s cards use plain tool names and list each package/plugin with its config path and View source',
+  same('Pi’s and OpenCode’s cards put the settings path once under the head and use View entry on named packages/plugins',
     [await a.text('#session-pi-cli .tool-title'), await names('pi-cli'), await a.text('#session-pi-cli .session-in'),
+      await a.run(`document.querySelectorAll('#session-pi-cli .session-in').length`),
       await a.run(`document.querySelector('#session-pi-cli .session-in .path-text')?.title ?? null`), await a.text('#session-pi-cli button[data-hook-source]'),
       await a.text('#session-opencode-cli .tool-title'), await names('opencode-cli'), await a.text('#session-opencode-cli .session-in'),
+      await a.run(`document.querySelectorAll('#session-opencode-cli .session-in').length`),
       await a.run(`document.querySelector('#session-opencode-cli .session-in .path-text')?.title ?? null`), await a.text('#session-opencode-cli button[data-hook-source]')],
-    ['Pi', ['npm:@example/pi-tools@1.0.0'], `a package listed in …${join(home, '.pi/agent/settings.json').slice(home.length)}`, join(home, '.pi/agent/settings.json'), 'View source',
-      'OpenCode', ['opencode-wakatime'], `a plugin listed in …${join(home, '.config/opencode/opencode.json').slice(home.length)}`, join(home, '.config/opencode/opencode.json'), 'View source']);
-  for (const [sel, expectOwner, expectEntry] of [
-    ['#session-pi-cli button[data-hook-source]', 'Listed in', '"npm:@example/pi-tools@1.0.0"'],
-    ['#session-opencode-cli button[data-hook-source]', 'Listed in', '"opencode-wakatime"'],
-    ['#session-claude-cli .session-group:has(.session-warning) button[data-hook-source]', 'garbled-hooks/1.0.0/hooks/hooks.json', '{ "hooks":'],
+    ['Pi', ['npm:@example/pi-tools@1.0.0'], `Packages listed in …${join(home, '.pi/agent/settings.json').slice(home.length)}`, 1, join(home, '.pi/agent/settings.json'), 'View entry',
+      'OpenCode', ['opencode-wakatime'], `Plugins listed in …${join(home, '.config/opencode/opencode.json').slice(home.length)}`, 1, join(home, '.config/opencode/opencode.json'), 'View entry']);
+  for (const [sel, expectOwner, expectEntry, openLabel] of [
+    ['#session-pi-cli button[data-hook-source]', 'Listed in', '"npm:@example/pi-tools@1.0.0"', 'Hide entry'],
+    ['#session-opencode-cli button[data-hook-source]', 'Listed in', '"opencode-wakatime"', 'Hide entry'],
+    ['#session-claude-cli .session-group:has(.session-warning) button[data-hook-source]', 'garbled-hooks/1.0.0/hooks/hooks.json', '{ "hooks":', 'Hide source'],
   ]) {
     const btnId = await a.run(`document.querySelector(${JSON.stringify(sel)})?.id ?? null`);
     await a.click(byId(btnId));
     for (let tries = 0; tries < 50 && !(await a.exists(`#${btnId.replace(/-btn$/, '-panel')} pre`)); tries++) await wait(100);
     const panelSel = `#${btnId.replace(/-btn$/, '-panel')}`;
-    const info = await a.run(`(() => { const p = document.querySelector(${JSON.stringify(panelSel)}); return { owner: p?.querySelector('.content-owner')?.textContent ?? '', pre: p?.querySelector('pre')?.textContent ?? '', show: p?.querySelector('.details-path-show')?.textContent ?? '' }; })()`);
-    check(`View source for ${expectEntry} opens shared panel with Show in folder and exact text`,
-      info.owner.includes(expectOwner) && info.show === 'Show in folder' && info.pre.includes(expectEntry), info);
+    const info = await a.run(`(() => { const p = document.querySelector(${JSON.stringify(panelSel)}); return { label: document.getElementById(${JSON.stringify(btnId)})?.textContent ?? '', owner: p?.querySelector('.content-owner')?.textContent ?? '', pre: p?.querySelector('pre')?.textContent ?? '', show: p?.querySelector('.details-path-show')?.textContent ?? '' }; })()`);
+    check(`View source/entry for ${expectEntry} opens shared panel with ${openLabel}, Show in folder and exact text`,
+      info.label === openLabel && info.owner.includes(expectOwner) && info.show === 'Show in folder' && info.pre.includes(expectEntry), info);
     await a.press('Escape');
-    check(`Escape closes ${expectEntry} panel and returns focus to View source`,
+    check(`Escape closes ${expectEntry} panel and returns focus to button`,
       !(await a.exists(panelSel)) && await a.run(`document.activeElement?.id === ${JSON.stringify(btnId)}`));
   }
   // Instructions cards carry a closed head fold (Show/Hide) instead of Hooks ↓; opened, #session-<tool> sits right under header.ins-head.
@@ -25053,15 +25055,34 @@ async function hookRunFlow() {
   await waitFor(`!!document.querySelector('#session-claude-cli')`);
   await redrawUnder(a, '#session-claude-cli .tool-title');
   same('nothing ran on opening Instruction hooks, opening a fold, Refresh, or a redraw landing', [markerCount(), existsSync(pluginMarker)], [0, false]);
-  // Item 2: read-only routes carrying a stale readId reuse the open home's latest snapshot without starting version probes.
+  // Item 2 & Last 8: read-only routes carrying a stale readId reuse the open home's latest snapshot without starting version probes or touching files in home or data.
+  const snapFiles = (rootDir, appData = false) => {
+    const out = new Map();
+    const walk = (dir, rel) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name))) {
+        const sub = rel ? `${rel}/${entry.name}` : entry.name;
+        if (appData && !rel && !entry.name.endsWith('.json') && entry.name !== 'plugins' && entry.name !== 'native') continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full, sub);
+        else if (entry.isFile()) out.set(sub, readFileSync(full, 'base64'));
+      }
+    };
+    walk(rootDir, '');
+    return out;
+  };
+  const diffSnaps = (before, after) => [...new Set([...before.keys(), ...after.keys()])].filter(k => before.get(k) !== after.get(k));
   const staleLog = join(home, 'stale-probe.log'), claudeBin = join(home, '.local/bin/claude'), origClaudeBin = readFileSync(claudeBin, 'utf8');
   const oldReadId = await a.run('(async () => (await window.centralKnot.look())?.readId)()');
   const nextReadId = await a.run('(async () => (await window.centralKnot.look())?.readId)()');
   writeFileSync(`${claudeBin}.new`, `#!/bin/sh\necho "claude $*" >> ${JSON.stringify(staleLog)}\n${origClaudeBin.replace(/^#!\/bin\/sh\n/, '')}`, { mode: 0o755 });
   renameSync(`${claudeBin}.new`, claudeBin);
+  const homeBeforeStale = snapFiles(home), dataBeforeStale = snapFiles(data, true);
   const staleReadRes = await a.run(`(async () => { const i = await window.centralKnot.instructions(${oldReadId}, true); const p = await window.centralKnot.plugins(false, ${oldReadId}, true); return [Array.isArray(i) && i.length > 0, !!p?.marketplaces?.length]; })()`);
   await wait(250);
-  same('read-only routes with a stale readId reuse the open home’s snapshot and start no version probe', [nextReadId > oldReadId, staleReadRes, existsSync(staleLog)], [true, [true, true], false]);
+  const homeAfterStale = snapFiles(home), dataAfterStale = snapFiles(data, true);
+  same('read-only routes with a stale readId reuse the open home’s snapshot, start no version probe, and change no home or data files',
+    [nextReadId > oldReadId, staleReadRes, existsSync(staleLog), diffSnaps(homeBeforeStale, homeAfterStale), diffSnaps(dataBeforeStale, dataAfterStale)],
+    [true, [true, true], false, [], []]);
   writeFileSync(claudeBin, origClaudeBin, { mode: 0o755 });
 
   // Check 3: single standing line at page top (#hooks-run-warn), none in cards, (?) ids hooks-info and session-hooks-info-<tool>.

@@ -43,12 +43,11 @@ const hookGate = (ref: HookSourceRef, mode: HomeMode | undefined, platform: stri
   : ref.from === 'installed' && !takesPlugins(ref.tool) ? 'silent' : undefined;
 
 /** Whether the page offers See what it adds (mirrors main's deciding gate in hookrun.ts runHook): actual home, non-Windows, own or installed plugin hook that adds text, with the tool's CLI found, hooks enabled, and the plugin on. */
-export function canRun(ref: HookSourceRef, mode: HomeMode | undefined = state.home?.mode, platform = pagePlatform(navigator.userAgent), home: Pick<HomeView, 'snapshots' | 'pluginItems' | 'hooksDisabled'> | undefined = state.home, files: readonly Pick<InstructionFile, 'tool' | 'ownHooksDisabled'>[] | undefined = state.instructions.data): boolean {
+export function canRun(ref: HookSourceRef, mode: HomeMode | undefined = state.home?.mode, platform = pagePlatform(navigator.userAgent), home: Pick<HomeView, 'snapshots' | 'pluginItems' | 'hooksDisabled'> | undefined = state.home): boolean {
   if (ref.from === 'marketplace' || hookGate(ref, mode, platform)) return false;
   if (!ref.command || !isTextEvent(ref.tool, ref.event)) return false;
   if (!hasCli(ref.tool, home)) return false;
-  const file = files?.find(each => each.tool === ref.tool);
-  if (file ? !!file.ownHooksDisabled : !!home?.hooksDisabled?.includes(ref.tool)) return false;
+  if (home?.hooksDisabled?.includes(ref.tool)) return false;
   if (ref.from === 'installed' && home?.pluginItems && !home.pluginItems.some(i => i.tool === ref.tool && i.plugin === ref.plugin && i.marketName === ref.marketName && !i.off && !i.problem)) return false;
   return true;
 }
@@ -113,7 +112,7 @@ const keptEntry = (result: HookRunResult, at: number, runBtnId = ''): RunEntry =
 export async function loadHookResults(files: readonly InstructionFile[]): Promise<void> {
   const home = state.home;
   const refs = home ? files.flatMap(file =>
-    sessionStrip(file.tool, home.pluginItems ?? [], file)?.groups.flatMap(g => g.hooks.map(row => row.source).filter(ref => canRun(ref, home.mode, undefined, home, files))) ?? []) : [];
+    sessionStrip(file.tool, home.pluginItems ?? [], file)?.groups.flatMap(g => g.hooks.map(row => row.source).filter(ref => canRun(ref, home.mode, undefined, home))) ?? []) : [];
   if (!refs.length) return;
   const call = ++loadSeq;
   const startSeq = seq;
@@ -169,8 +168,8 @@ function sourceBlock(blockId: string, path?: string, text?: string, note?: strin
       : h('p.hook-source-note', {}, note ?? ''));
 }
 
-/** Returns the row's action span (See what it adds / Collect again / Running… + Stop when runnable, beside View source), then any open result and source blocks. */
-export function hookSourceControls(ref: HookSourceAsk, id: string, remember = false): HTMLElement[] {
+/** Returns the row's action span (See what it adds / Collect again / Running… + Stop when runnable, beside View source or View entry), then any open result and source blocks. */
+export function hookSourceControls(ref: HookSourceAsk, id: string, remember = false, entryOnly = false): HTMLElement[] {
   const isHook = ref.from !== 'extension' && ref.from !== 'unread';
   const key = `${id}\u0000${JSON.stringify(ref)}`;
   const runKey = remember ? JSON.stringify(ref) : key;
@@ -214,7 +213,8 @@ export function hookSourceControls(ref: HookSourceAsk, id: string, remember = fa
         source.script ? sourceBlock(`${base}-script`, source.script.path, source.script.text, source.script.problem, undefined, source.entry !== undefined && source.file ? undefined : entrySuffix, revealOf('hook script', source.script.path)) : null,
         source.entry !== undefined && source.file ? sourceBlock(`${base}-entry`, source.file, source.entry, undefined, entryPrefix, entrySuffix, revealOf('hook declaration', source.file)) : null,
       ]);
-  const control = (open: boolean): HTMLElement => rowLink(open ? 'Hide source' : 'View source', btnId, toggle,
+  const noun = entryOnly ? 'entry' : 'source';
+  const control = (open: boolean): HTMLElement => rowLink(open ? `Hide ${noun}` : `View ${noun}`, btnId, toggle,
     { 'data-hook-source': '', 'aria-expanded': String(open), ...(open ? { 'aria-controls': panelId } : {}), onkeydown: onEscape });
 
   const foldBtn = (foldId: string, label: string, controls: string | undefined, open: boolean, flip: () => void): HTMLElement =>

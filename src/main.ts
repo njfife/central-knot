@@ -28,7 +28,7 @@ import { chooseTools, joiningFile, manageRefused, sameJoin, whatJoiningDoes } fr
 import { pruneHistory, readHistory } from './history.ts';
 import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView, takeOver } from './skills.ts';
 import { agentTools, mcpTools, noteTools, pluginTools, presentTools, takesPlugins } from './presence.ts';
-import { forgetRefusals, installedPlugins, pluginRecordFiles, recordReadable, sameSource } from './plugins.ts';
+import { forgetRefusals, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
 import { readPluginRecord } from './pluginrecord.ts';
 import { wantedIn } from './library.ts';
 import { checkFeed, type FeedCheck } from './bundlefeed.ts';
@@ -777,7 +777,9 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   made.pluginItems = await readPluginItems(pluginItemsContext(shared.overrides, shared.reads), managed);
   // Whose own record of its plugins can't be read, as the Plugins page finds it (marketplaces.ts look): what it has isn't known.
   const records = pluginItemsContext(shared.overrides, shared.reads);
-  made.pluginRecordsUnread = (await Promise.all(managed.filter(takesPlugins).map(async tool => ((await recordReadable(records, tool)) ? [] : [tool])))).flat();
+  const unreadRec = await Promise.all(managed.filter(takesPlugins).map(async tool => [tool, await unreadableRecordFiles(records, tool)] as const));
+  made.pluginRecordsUnread = unreadRec.filter(([, paths]) => paths.length).map(([tool]) => tool);
+  if (made.pluginRecordsUnread.length) made.pluginRecordUnreadPaths = Object.fromEntries(unreadRec.filter(([, paths]) => paths.length));
   const hooksOff = (await Promise.all(managed.filter(tool => tool === 'claude-cli' || tool === 'codex-cli').map(async tool => ((await sessionSettings(tool, toolConfigRoot(records, tool))).ownHooksDisabled ? [tool] : [])))).flat();
   if (hooksOff.length) made.hooksDisabled = hooksOff;
   // What the look above found, and where this copy runs from.
@@ -1102,8 +1104,9 @@ const toolsNow = async (): Promise<HarnessId[]> => managedNow(context(), await r
 
 /**
  * The home for a request that names the read it follows (`readId`, from the page's view): that read when it is the one
- * just handed over, else a new read. A new read that finds the tools changed tells the page, so the sidebar and every
- * page follow it, not only the request that noticed.
+ * just handed over, else a new read (with `local`, returns this home's latest read whatever the id, else nothing, and
+ * never starts a read). A new read that finds the tools changed tells the page, so the sidebar and every page follow it,
+ * not only the request that noticed.
  */
 async function readFor(readId?: number, local = false): Promise<Snapshot[]> {
   if (current && handoff.home === current.home && (local || readId === handoff.id)) return handoff.snapshots;
@@ -1686,7 +1689,7 @@ app.whenReady().then(async () => {
   // One plugin item's file or server entry in each tool's copy, read on demand (the home's read leaves file text out).
   handleNow('plugin-items:texts', async (plugin, marketName, kind, name) => (current && [plugin, marketName, name].every(value => typeof value === 'string') && (kind === 'skill' || kind === 'agent' || kind === 'mcp')
     ? readItemTexts(pluginItemsContext(context().overrides), harnessIds, { plugin: plugin as string, marketName: marketName as string, kind, name: name as string }) : []));
-  // One hook's declaring entry and script file, read from disk on click (hooksource.ts). Nothing is run, written or fetched.
+  // One hook's entry and script, a Pi/OpenCode settings entry (plus local file), or an unreadable settings/hooks file main itself found, read on click (hooksource.ts). Nothing is run, written or fetched.
   handleNow('hook:source', async (home, ref) => {
     const parsed = parseHookSourceAsk(ref);
     if (!current || home !== current.home || !parsed) return { problem: HOOK_SOURCE_UNREADABLE };

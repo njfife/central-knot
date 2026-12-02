@@ -2356,6 +2356,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .hooks-page .hooks-card-head { display: flex; flex-direction: column; gap: 4px; }
 .hooks-page .hooks-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .hooks-page .hooks-card-head > .session-why { padding-left: 0; }
+.hooks-page > #hooks-scroll > .session-warning, .hooks-fold-body > .session-warning { padding-left: 0; }
+.session-strip > .session-in { font-size: 12px; color: var(--ink-soft); }
+.hooks-card-head + .session-in { margin-top: -4px; }
 .hooks-page .session-hooks { padding-right: 0; }
 .hooks-fold { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
 .hooks-fold > .btn.link { height: auto; padding: 0; }

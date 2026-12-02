@@ -698,6 +698,12 @@ test('Item 4: readHookSource reads Pi/OpenCode settings entries, existing local 
     const forged = await hs.readHookSource(ctx, { from: 'unread', tool: 'claude-cli', path: secretFile });
     assert.equal(forged.entry, undefined);
     assert.ok(forged.problem, 'forged unread path is refused');
+
+    // Last 2: sessionSettings reports only existing local files in extensionFiles so View entry vs View source matches what opens.
+    const piSet = await sessionSettings('pi-cli', join(root, '.pi/agent'), root) as any;
+    const ocSet = await sessionSettings('opencode-cli', join(root, '.config/opencode'), root) as any;
+    assert.deepEqual(piSet.extensionFiles, ['./local-ext.ts']);
+    assert.deepEqual(ocSet.extensionFiles, [`file://${ocLocal}`]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

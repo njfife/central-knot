@@ -107,14 +107,15 @@ const KIND_WORD: Record<StripKind, [string, string, string]> = {
 };
 
 /** The closed fold's label in an instruction card's head (hookspage.ts hooksFold): counts the same rows or groups drawn; undefined when there is nothing to open. */
-export function hookFoldLabel(tool: HarnessId, strip: SessionStrip | undefined, file: Pick<InstructionFile, 'ownHooksDisabled'>): { text?: string; warn?: string } | undefined {
-  if (!strip?.groups.length) return undefined;
-  if (strip.kind === 'hooks' && file.ownHooksDisabled) return { text: hooksTurnedOff(tool) };
-  const [one, many, title] = KIND_WORD[strip.kind];
-  const count = strip.kind === 'hooks'
+export function hookFoldLabel(tool: HarnessId, strip: SessionStrip | undefined, file: Pick<InstructionFile, 'ownHooksDisabled'>, pluginRecordUnread = false): { text?: string; warn?: string } | undefined {
+  if (!strip?.groups.length && !pluginRecordUnread) return undefined;
+  const kind = strip?.kind ?? 'hooks';
+  if (kind === 'hooks' && file.ownHooksDisabled) return pluginRecordUnread ? { text: hooksTurnedOff(tool), warn: 'some couldn’t be read' } : { text: hooksTurnedOff(tool) };
+  const [one, many, title] = KIND_WORD[kind];
+  const count = !strip ? 0 : kind === 'hooks'
     ? strip.groups.reduce((sum, group) => sum + group.hooks.length, 0)
     : strip.groups.filter(group => !group.problem && !group.unread.length).length;
-  const hasUnread = strip.groups.some(group => group.problem || group.unread.length > 0);
+  const hasUnread = pluginRecordUnread || !!strip?.groups.some(group => group.problem || group.unread.length > 0);
   if (!count && hasUnread) return { warn: `${title} couldn’t be read` };
   const text = `${plural(count, one, many)} can also add text`;
   return hasUnread ? { text, warn: 'some couldn’t be read' } : { text };

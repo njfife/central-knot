@@ -402,10 +402,10 @@ test('OpenCode extensions render declaring config provenance without a trailing 
   const openCodePath = findNode(openCodeIn, el => el.classList.contains('path-text'))!;
   const openCodeSource = findNode(openCodeStrip, el => 'data-hook-source' in el.attrs)!;
   assert.equal(textOf(openCodeName), 'opencode-context', 'OpenCode extension name has no trailing comma');
-  assert.equal(textOf(openCodeIn), 'a plugin listed in ~/.config/opencode/opencode.jsonc');
+  assert.equal(textOf(openCodeIn), 'Plugins listed in ~/.config/opencode/opencode.jsonc');
   assert.equal(openCodePath.attrs.title, openCodeConfig);
-  assert.equal(textOf(openCodeSource), 'View source');
-  assert.equal(findNode(openCodeStrip, el => el.classList.contains('details-path-show')), undefined, 'Show in folder sits inside View source panel, not bare on the row');
+  assert.equal(textOf(openCodeSource), 'View entry');
+  assert.equal(findNode(openCodeStrip, el => el.classList.contains('details-path-show')), undefined, 'Show in folder sits inside View entry panel, not bare on the row');
 
   // Also works for .json config path.
   const openCodeJson = '/home/.config/opencode/opencode.json';
@@ -413,7 +413,7 @@ test('OpenCode extensions render declaring config provenance without a trailing 
   const jsonPage = hooksPage() as unknown as FakeNode;
   const jsonStrip = findById(jsonPage, 'session-opencode-cli')!;
   assert.equal(findNode(jsonStrip, el => el.classList.contains('path-text'))!.attrs.title, openCodeJson);
-  assert.equal(textOf(findNode(jsonStrip, el => 'data-hook-source' in el.attrs)!), 'View source');
+  assert.equal(textOf(findNode(jsonStrip, el => 'data-hook-source' in el.attrs)!), 'View entry');
 
   const claudeStrip = findById(rendered, 'session-claude-cli')!;
   assert.equal(textOf(findNode(claudeStrip, el => el.classList.contains('session-name'))), 'yours,');
@@ -422,8 +422,8 @@ test('OpenCode extensions render declaring config provenance without a trailing 
 
   const piStrip = findById(rendered, 'session-pi-cli')!;
   assert.equal(textOf(findNode(piStrip, el => el.classList.contains('session-name'))), 'npm:@example/pi-tools@1.0.0');
-  assert.equal(textOf(findNode(piStrip, el => el.classList.contains('session-in'))), 'a package listed in ~/.pi/agent/settings.json');
-  assert.equal(textOf(findNode(piStrip, el => 'data-hook-source' in el.attrs)!), 'View source');
+  assert.equal(textOf(findNode(piStrip, el => el.classList.contains('session-in'))), 'Packages listed in ~/.pi/agent/settings.json');
+  assert.equal(textOf(findNode(piStrip, el => 'data-hook-source' in el.attrs)!), 'View entry');
 });
 
 test('Instruction cards replace Hooks ↓ with a closed head fold that opens #session-<tool> directly after the head', async () => {

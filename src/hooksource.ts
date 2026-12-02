@@ -1,20 +1,18 @@
 // Shared hook identity lookup (parseHookRef, findHook — called by both readHookSource here and hookrun.ts runHook) and reading
-// one hook's source on click (IPC hook:source): finds the hook again through the same readers the page was drawn with
-// (own tool settings, an installed plugin copy via plugins.ts installedPlugins — which omits plugins installed with no
-// marketplace, so their hooks are not shown — or a marketplace copy resolved by marketplace name through marketplaces.ts,
-// without fetching). For both own and installed hooks, findOwner reads the tool's settings (pluginitems.ts sessionSettings) so
-// findHook reports whether the tool's hooks are off (hooksDisabled) or the plugin is off (pluginOff), while readHookSource
-// still shows the source. Never reads a path or folder sent from the page, and shows only the hook's own entry (from
-// JSON/JSONC, the file's own bytes with common leading indentation removed; from TOML, its own bytes with trailing whitespace
-// trimmed; omitted for inline plugin manifest hooks) and the script its command names (by rule). Read-only: runs and writes
-// nothing.
+// source text on click (IPC hook:source, validated by parseHookSourceAsk): for a hook, re-finds it through the same readers the
+// page used (own tool settings, an installed plugin copy via plugins.ts installedPlugins — omitting plugins with no marketplace —
+// or a marketplace copy via marketplaces.ts without fetching; findOwner also reads pluginitems.ts sessionSettings so findHook
+// reports hooksDisabled and pluginOff) and shows its own entry (JSON/JSONC dedented, TOML trimmed, omitted for inline manifests)
+// plus the script its command names; for a Pi/OpenCode extension, shows its settings entry plus the local file it names when one
+// exists (readExtensionSource); for an unreadable settings/hooks file, shows the whole file at a path sent from the page only
+// when it equals one main's own read just found unreadable (readUnreadSource). Never trusts any other path or folder from the
+// page. Read-only: runs and writes nothing.
 import { stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isAbsolute, join, resolve } from 'node:path';
 import { READ_LIMIT, installedContents, pathIn, pluginContents, readCapped } from './catalogdetail.ts';
 import { harnessIds, toolConfigRoot } from './harnesses.ts';
 import { shownFromHome } from './machine.ts';
-import { sessionSettings } from './pluginitems.ts';
+import { extensionFilePath, sessionSettings } from './pluginitems.ts';
 import { installedPlugins, type PluginContext } from './plugins.ts';
 import { takesPlugins } from './presence.ts';
 import { hookFingerprint, hookLine } from './sessionhooks.ts';
@@ -211,13 +209,6 @@ export async function findHook(ctx: HookSourceContext, ref: HookSourceRef): Prom
     ...(owner.hooksDisabled ? { hooksDisabled: owner.hooksDisabled } : {}),
     ...(owner.pluginOff ? { pluginOff: true } : {}),
   };
-}
-
-function extensionFilePath(name: string, home: string, settings: string): string | undefined {
-  if (!name || name.includes('\0')) return undefined;
-  if (name.startsWith('file://')) { try { return fileURLToPath(name); } catch { return undefined; } }
-  if (name.startsWith('~/') || name.startsWith('~\\')) return join(home, name.slice(2));
-  return isAbsolute(name) ? name : /^\.\.?(?:[\\/]|$)/.test(name) ? resolve(dirname(settings), name) : undefined;
 }
 
 async function readExtensionSource(ctx: HookSourceContext, ref: Extract<HookSourceAsk, { from: 'extension' }>): Promise<HookSource> {

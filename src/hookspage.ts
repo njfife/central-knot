@@ -9,7 +9,7 @@
 // switch (pluginstate.ts turnPlugin), and a plugin's own page (pluginpage.ts sessionHookStrip).
 import { harnessTabShown, rerender, savingOff, shownPath, state } from './app.ts';
 import { button, h, icon, infoMark, pathText, rereadBand } from './dom.ts';
-import { brandMark, outcomeBand } from './matrix.ts';
+import { brandMark, outcomeBand, showInFolder } from './matrix.ts';
 import { canRun, hookCantRunReason, hookRow, hookSourceControls, stripCantRunReason } from './hooksourceview.ts';
 import { HOOK_RUN_WARN_NAMED, hookFoldLabel, hooksPageHelp, hookStripCard, hooksTurnedOff, sessionStrip, type SessionGroup, type SessionStrip } from './sessionhooks.ts';
 import type { LineBox } from './pluginline.ts';
@@ -20,7 +20,15 @@ import { clickOn, lineBox, market, onReopenFold, pluginBusy, runTouches, session
 import { runBand } from './pluginspage.ts';
 import type { PageDataState } from './pagedata.ts';
 import type { HarnessId, InstalledPlugin, InstructionFile } from './types.ts';
-import { andList, kindNouns, toolNames } from './words.ts';
+import { kindNouns, toolNames } from './words.ts';
+
+const hooksOff = (file: Pick<InstructionFile, 'tool' | 'ownHooksDisabled'>) => !!file.ownHooksDisabled || !!state.home?.hooksDisabled?.includes(file.tool);
+const unreadRecordLine = (tool: HarnessId) => {
+  const paths = state.home?.pluginRecordUnreadPaths?.[tool] ?? [];
+  const base = `${toolNames[tool]}’s installed plugins couldn’t be read, so its plugins’ hooks aren’t listed`;
+  return h('p.session-warning.tone-warning', { id: `hooks-unread-record-${tool}` }, icon('triangle-alert', 12),
+    h('span', {}, paths.length ? [`${base}: `, ...paths.flatMap(path => [pathText(shownPath(path), path), showInFolder(path)])] : `${base}.`));
+};
 
 const stripHasRunnable = (strip?: SessionStrip): boolean =>
   !!strip?.groups.some(group => group.hooks.some(hook => canRun(hook.source)));
@@ -78,14 +86,13 @@ export function pluginOffButton(plugin: InstalledPlugin, info: { current: boolea
 export function toolHooks(file: InstructionFile, strip: SessionStrip, head: Node | (Node | null)[] | null, card = false): HTMLElement {
   if (strip.groups.some(group => group.plugin?.listed)) wantView(state.home?.readId, true);
   const isHooks = strip.kind === 'hooks';
-  const extIn = strip.kind === 'packages' ? 'a package listed in ' : 'a plugin listed in ';
+  const extListed = !isHooks && file.extensionsSettings && strip.groups.some(g => !g.unread.length)
+    ? h('p.session-in', {}, `${strip.kind === 'packages' ? 'Packages' : 'Plugins'} listed in `, pathText(shownPath(file.extensionsSettings), file.extensionsSettings))
+    : null;
   const controlOf = ({ plugin, settings, unread }: SessionGroup): { head: Node | null; why?: string; detail?: string; whyId?: string; warn?: true } => {
-    if (!plugin) {
-      if (!settings) return { head: null };
-      return { head: h('span.session-in', {}, isHooks || unread.length ? 'in ' : extIn, pathText(shownPath(settings), settings)) };
-    }
+    if (!plugin) return { head: settings && (isHooks || unread.length) ? h('span.session-in', {}, 'in ', pathText(shownPath(settings), settings)) : null };
     const { box, source, entry } = plugin.listed ? lineBox(plugin.plugin, plugin.marketName, plugin.source, file.tool) : { box: undefined, source: undefined, entry: undefined };
-    const off = pluginOffButton(plugin, { current: viewCurrent(), readState: market.read.state, box, canWrite: savingOff() ? false : market.view?.canWrite, hasCli: market.view?.clis[file.tool], click: entry ? clickOn(entry.source, plugin.plugin) : undefined, hooksOff: !!file.ownHooksDisabled });
+    const off = pluginOffButton(plugin, { current: viewCurrent(), readState: market.read.state, box, canWrite: savingOff() ? false : market.view?.canWrite, hasCli: market.view?.clis[file.tool], click: entry ? clickOn(entry.source, plugin.plugin) : undefined, hooksOff: hooksOff(file) });
     const id = sessionOffId(file.tool, source ?? plugin.source ?? plugin.marketName, plugin.plugin);
     if (off.kind === 'none') return { head: null, why: off.why, detail: off.detail, whyId: `${id}-why`, warn: off.warn };
     const btn = button({ variant: 'link', size: 'micro', label: off.label, id,
@@ -98,13 +105,13 @@ export function toolHooks(file: InstructionFile, strip: SessionStrip, head: Node
     ? h('p.session-why', { 'data-info-block': true }, h('span.session-why-text', {}, why), infoMark(whyId, `${label}: ${why}`, detail))
     : h('p.session-why', {}, why));
   return h(card ? 'section.card.session-strip' : 'section.session-strip.hooks-fold-body', { id: `session-${file.tool}`, tabindex: '-1', 'aria-label': `${toolNames[file.tool]}: ${kindNouns.hooks.many}` },
-    head,
+    head, extListed,
     strip.groups.length ? h('ul.session-groups', {}, strip.groups.map((group, at) => {
       const { head: groupHead, why, detail, whyId, warn } = controlOf(group);
       const isOwn = (isHooks || group.unread.length > 0) && !!group.settings;
       const headLine = h('p.session-head', {}, h(`span.origin-mark.${group.mark}`, { 'aria-hidden': 'true' }), h('strong.session-name', {}, isOwn ? `${group.name},` : group.name), groupHead);
       const extRow = !group.plugin && !isHooks && !group.unread.length && group.settings && (file.tool === 'pi-cli' || file.tool === 'opencode-cli')
-        ? h('div.session-source-row', {}, headLine, hookSourceControls({ from: 'extension', tool: file.tool, name: group.name, at }, `hook-source-${state.page}-${file.tool}-ext-${at}`))
+        ? h('div.session-source-row', {}, headLine, hookSourceControls({ from: 'extension', tool: file.tool, name: group.name, at }, `hook-source-${state.page}-${file.tool}-ext-${at}`, false, !file.extensionFiles?.includes(group.name)))
         : headLine;
       return h('li.session-group', {},
         extRow,
@@ -135,8 +142,9 @@ export function runUnder(): HarnessId | undefined {
 
 /** Closed fold in an instruction card's head (`head`) and its rows directly under the head while open (`body`). */
 export function hooksFold(file: InstructionFile, strip: SessionStrip | undefined): { head: HTMLElement | null; body: HTMLElement | null } {
-  const fold = hookFoldLabel(file.tool, strip, file);
-  if (!strip || !fold) return { head: null, body: null };
+  const recordUnread = !!state.home?.pluginRecordsUnread?.includes(file.tool);
+  const fold = hookFoldLabel(file.tool, strip, file, recordUnread);
+  if (!fold) return { head: null, body: null };
   const place = foldPlace(file.tool), open = isFoldOpen(place, file.tool), btnId = `hooks-fold-${file.tool}`;
   const label = h('span.hooks-fold-label', { id: `hooks-fold-label-${file.tool}` },
     fold.text ? (fold.warn ? [fold.text, ' · ', h('span.tone-warning', {}, fold.warn)] : fold.text)
@@ -154,15 +162,16 @@ export function hooksFold(file: InstructionFile, strip: SessionStrip | undefined
   });
   const head = h('span.hooks-fold', {}, label, toggle);
   if (!open) return { head, body: null };
-  const isHooks = strip.kind === 'hooks', runnable = stripHasRunnable(strip);
-  const cantRun = !isHooks ? undefined : stripCantRunReason(strip.groups.flatMap(g => g.hooks.map(r => r.source)))
-    ?? (!runnable && strip.groups.some(g => g.hooks.length) ? hookCantRunReason(file.tool) : undefined);
-  const cardText = isHooks ? hookStripCard(file.tool, strip, { first: true, anyRunnable: runnable, runnable, cantRun, hooksOff: !!file.ownHooksDisabled }) : undefined;
+  const shown = strip ?? { kind: 'hooks' as const, groups: [] };
+  const isHooks = shown.kind === 'hooks', off = hooksOff(file), runnable = stripHasRunnable(shown);
+  const cantRun = !isHooks || off ? undefined : stripCantRunReason(shown.groups.flatMap(g => g.hooks.map(r => r.source)))
+    ?? (!runnable && shown.groups.some(g => g.hooks.length) ? hookCantRunReason(file.tool) : undefined);
+  const cardText = isHooks ? hookStripCard(file.tool, shown, { first: true, anyRunnable: runnable, runnable, cantRun, hooksOff: off }) : undefined;
   const mark = cardText ? infoMark(`session-hooks-info-${file.tool}`, `${toolNames[file.tool]}: ${kindNouns.hooks.many}`, cardText,
     cantRun ? { face: ['Can’t be run here', icon('circle-question-mark', 14)], look: 'session-cant-cue' } : {}) : null;
   const warnLine = runnable ? h('p.session-run-warn', {}, HOOK_RUN_WARN_NAMED) : null;
   const foldHead = warnLine || (cantRun && mark) ? h('div.hooks-fold-head', mark ? { 'data-info-block': true } : {}, warnLine, mark) : null;
-  return { head, body: toolHooks(file, strip, foldHead) };
+  return { head, body: toolHooks(file, shown, [foldHead, recordUnread ? unreadRecordLine(file.tool) : null]) };
 }
 
 function hooksBands(): HTMLElement | null {
@@ -183,17 +192,15 @@ export function hooksPage(): HTMLElement {
   const items = state.home?.pluginItems ?? [];
   const entries = files.map(file => ({ file, strip: sessionStrip(file.tool, items, file) }));
   const cards = entries.filter((entry): entry is { file: InstructionFile; strip: SessionStrip } => !!entry.strip?.groups.length);
-  const allHookRefs = cards.filter(({ strip }) => strip.kind === 'hooks').flatMap(({ strip }) => strip.groups.flatMap(g => g.hooks.map(r => r.source)));
+  const allHookRefs = cards.filter(({ file, strip }) => strip.kind === 'hooks' && !hooksOff(file)).flatMap(({ strip }) => strip.groups.flatMap(g => g.hooks.map(r => r.source)));
   const anyRunnable = cards.some(({ strip }) => stripHasRunnable(strip));
   const pageCantRun = stripCantRunReason(allHookRefs);
   const copilotPromptOnly = entries.some(({ file, strip }) => file.tool === 'copilot-cli' && !!strip && !strip.groups.length);
-  const hasExtensions = cards.some(({ strip }) => strip.kind !== 'hooks');
+  const hasExtensions = files.some(({ tool }) => tool === 'pi-cli' || tool === 'opencode-cli');
   const unreadPlugins = state.home?.pluginRecordsUnread ?? [];
-  const emptyText = unreadPlugins.length
-    ? `${andList(unreadPlugins.map(tool => toolNames[tool]))}’s installed plugins couldn’t be read, so ${unreadPlugins.length === 1 ? 'its' : 'their'} plugins’ hooks aren’t listed.`
-    : 'No hooks that can add text were found in this home.';
+  const emptyText = hasExtensions ? 'No hooks, packages or plugins that can add text were found in this home.' : 'No hooks that can add text were found in this home.';
   const helpText = hooksPageHelp(anyRunnable, copilotPromptOnly, hasExtensions);
-  const topSlot = !cards.length
+  const topSlot = !cards.length && !unreadPlugins.length
     ? h('div.hooks-top', { 'data-info-block': true }, h('p.empty', {}, emptyText),
       infoMark('hooks-info', `About ${kindNouns.hooks.many}`, helpText))
     : anyRunnable
@@ -207,13 +214,13 @@ export function hooksPage(): HTMLElement {
           infoMark('hooks-info', `About ${kindNouns.hooks.many}`, helpText,
             { face: ['What is listed here', icon('circle-question-mark', 14)], look: 'session-cant-cue' }));
   return h('div.page.hooks-page', {}, hooksBands(),
-    h('div.scroll.cards-scroll', { id: 'hooks-scroll' }, topSlot, ...cards.map(({ file, strip }) => {
-      const isHooks = strip.kind === 'hooks', runnable = stripHasRunnable(strip);
-      const toolCantRun = !isHooks || pageCantRun ? undefined : (!runnable && strip.groups.some(g => g.hooks.length) ? hookCantRunReason(file.tool) : undefined);
-      const cardText = isHooks ? hookStripCard(file.tool, strip, { first: false, anyRunnable, runnable, cantRun: toolCantRun, hooksOff: !!file.ownHooksDisabled }) : undefined;
+    h('div.scroll.cards-scroll', { id: 'hooks-scroll' }, topSlot, ...unreadPlugins.map(unreadRecordLine), ...cards.map(({ file, strip }) => {
+      const isHooks = strip.kind === 'hooks', off = hooksOff(file), runnable = stripHasRunnable(strip);
+      const toolCantRun = !isHooks || off || pageCantRun ? undefined : (!runnable && strip.groups.some(g => g.hooks.length) ? hookCantRunReason(file.tool) : undefined);
+      const cardText = isHooks ? hookStripCard(file.tool, strip, { first: false, anyRunnable, runnable, cantRun: toolCantRun, hooksOff: off }) : undefined;
       const cardMark = cardText ? infoMark(`session-hooks-info-${file.tool}`, `${toolNames[file.tool]}: ${kindNouns.hooks.many}`, cardText,
         toolCantRun ? { face: ['Can’t be run here', icon('circle-question-mark', 14)], look: 'session-cant-cue' } : {}) : null;
-      const offNote = isHooks && file.ownHooksDisabled && strip.groups.some(g => g.hooks.length) ? h('p.session-why', {}, `${hooksTurnedOff(file.tool)}.`) : null;
+      const offNote = isHooks && off && strip.groups.some(g => g.hooks.length) ? h('p.session-why', {}, `${hooksTurnedOff(file.tool)}.`) : null;
       const head = h('div.hooks-card-head', cardMark ? { 'data-info-block': true } : {},
         h('div.hooks-card-title', {}, brandMark(file.tool, 18), h('h2.tool-title', {}, toolNames[file.tool]), cardMark), offNote);
       return toolHooks(file, strip, head, true);
