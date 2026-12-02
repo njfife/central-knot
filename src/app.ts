@@ -24,7 +24,7 @@ import type { Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, Ba
 import { anyOn, kindSource, noPins, partId, pinsOn, rowId, sameRow, type NamedRow, type Pinned, type RowKey } from './itemrow.ts';
 import { itemKey, wantedIn } from './library.ts';
 import { caughtUpNames, groupBy, noticeNames, plural, withSetAside } from './model.ts';
-import { button, h, scrollIntoBox } from './dom.ts';
+import { button, h, icon, infoMark, scrollIntoBox, syncInfoCard } from './dom.ts';
 import { readFlag, writeFlag } from './flags.ts';
 import { pageRows, pluginItemCount } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
@@ -376,9 +376,34 @@ export function paintStatusMessage() {
   // sync notice not seen yet (matrix.ts noticeUnseen): one the header only counts, or of a kind not on show.
   const quiet = told.quiet && !(state.outcome && told.text === spoken(state.outcome) && !document.querySelector('[data-outcome]')) && !told.notices?.some(noticeUnseen);
   region.classList.toggle('visually-hidden', quiet);
-  // A narrow status bar shows a small mark instead of a message cut to a stub; its tooltip has the message (style.css).
-  const mark = document.getElementById('message-mark');
-  if (mark) { mark.title = shown; mark.hidden = !shown || quiet; }
+  // A narrow status bar keeps sentence 1 whole beside a keyboard-readable mark when sentence 2 wraps, or swaps to the mark alone if sentence 1 or its link would clip.
+  const mark = document.getElementById('message-mark'), reopened = markOpen();
+  if (mark) {
+    mark.hidden = !shown || quiet;
+    if (shown && mark.dataset.shown !== shown) {
+      mark.dataset.shown = shown;
+      mark.replaceChildren(infoMark('message-mark-btn', 'status message', shown, { face: icon('info', 14) }));
+    }
+  }
+  fitStatusMessage(reopened);
+}
+
+const markOpen = () => !!document.getElementById('message-mark-btn-card')?.matches?.(':popover-open');
+/** Refits #status-message after announcements, renders, resize or fonts: keeps whole sentence 1 with the mark when sentence 2 wraps, or collapses to the mark alone if sentence 1 or #said-link would clip. */
+export function fitStatusMessage(reopened = false): void {
+  const box = document.getElementById('status-message'), region = document.getElementById('announcement');
+  if (!box || !region) return;
+  box.classList.remove('message-cut', 'message-more');
+  if (!region.classList.contains('visually-hidden')) {
+    const first = region.querySelector<HTMLElement>('.said-first'), link = document.getElementById('said-link');
+    const clipped = () => (!!first && first.scrollWidth > first.clientWidth + 1) || (!!link && !link.hidden && box.scrollWidth > box.clientWidth + 1);
+    if (clipped()) box.classList.add('message-cut');
+    else if (region.scrollHeight > region.clientHeight + 1) {
+      box.classList.add('message-more');
+      if (clipped()) { box.classList.remove('message-more'); box.classList.add('message-cut'); }
+    }
+  }
+  if (reopened || markOpen()) syncInfoCard(true);
 }
 
 /**

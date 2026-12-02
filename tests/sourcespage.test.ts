@@ -366,17 +366,21 @@ test('Add band states the kinds covered, caps long lists, and forecasts an ended
     await addViaPage(box, 'https://github.com/team/kit-kinds');
     const bandText = textOf(findNode(rendered, el => el.className.includes('band-text')));
     assert.equal(bandText, 'Added github.com/team/kit-kinds. 1 skill, 1 agent and 1 MCP server (notes, reviewer and relay) are in Central Knot. All 3 are off.');
-    assert.equal(textOf(findById(rendered, 'source-turn-made-profile')), 'Everyday would stop being the profile in use');
-    // Everyday the one last switched to (ProfilesView `last`): the band says what every place will then call it, as after the press.
-    state.home!.profiles = { ...state.home!.profiles, last: 'p1' };
-    draw();
-    assert.equal(textOf(findById(rendered, 'source-turn-made-profile')), 'The status bar will say Everyday · changed');
-    state.home!.profiles = { ...state.home!.profiles, last: undefined };
-    draw();
-
-    const bandBtn = findById(rendered, 'source-turn-made-on')! as FakeNode & { onmouseenter?: (e: unknown) => void };
+    assert.equal(findById(rendered, 'source-turn-made-profile'), undefined, 'no visible profile-stop beside Turn them on');
+    const bandBtn = findById(rendered, 'source-turn-made-on')! as FakeNode & { onmouseenter?: (e: unknown) => void; onfocus?: (e: unknown) => void };
     bandBtn.onmouseenter?.({ currentTarget: bandBtn });
     assert.match(bandBtn.attrs.title ?? '', /Everyday stays saved but stops being the profile in use\./);
+    bandBtn.onfocus?.({ currentTarget: bandBtn });
+    assert.equal(bandBtn.attrs['aria-description'], 'Everyday stays saved but stops being the profile in use.');
+    // Everyday the one last switched to (ProfilesView `last`): hover/focus says what every place will then call it.
+    state.home!.profiles = { ...state.home!.profiles, last: 'p1' };
+    draw();
+    assert.equal(findById(rendered, 'source-turn-made-profile'), undefined);
+    const bandBtnChanged = findById(rendered, 'source-turn-made-on')! as FakeNode & { onfocus?: (e: unknown) => void };
+    bandBtnChanged.onfocus?.({ currentTarget: bandBtnChanged });
+    assert.equal(bandBtnChanged.attrs['aria-description'], 'The status bar will say Everyday · changed.');
+    state.home!.profiles = { ...state.home!.profiles, last: undefined };
+    draw();
 
     const sid = sources.view!.sources[0]!.id;
     const rowBtn = findById(rendered, `source-switch-${sid}-skill-notes`)! as FakeNode & { onfocus?: (e: unknown) => void };

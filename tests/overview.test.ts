@@ -44,9 +44,10 @@ const api = {
 /** The sidebar's Overview button, which the page doesn't draw: where the focus goes once a walk ends with nothing waiting. */
 const navOverview = makeElement('button');
 navOverview.attrs.id = 'nav-overview';
-const { announcement, dispatch } = installDom(api, { byId: id => (id === 'nav-overview' ? navOverview : rendered ? findById(rendered, id) ?? null : null) });
+const extraIds = new Map<string, FakeNode>();
+const { announcement, dispatch } = installDom(api, { byId: id => extraIds.get(id) ?? (id === 'nav-overview' ? navOverview : rendered ? findById(rendered, id) ?? null : null) });
 
-const { closeResult, setRenderer, startHome, state, switchSyncEverything } = await import('../src/app.ts');
+const { announce, closeResult, fitStatusMessage, setRenderer, startHome, state, switchSyncEverything } = await import('../src/app.ts');
 const { walkthroughBand } = await import('../src/firstsetup.ts');
 const { overviewPage } = await import('../src/overview.ts');
 
@@ -740,14 +741,21 @@ test('startHome quiets only empty or benign no-change actual-home launches on Ov
     assert.equal(state.said.quiet, false, 'launch with no managed tools stays visible');
     assert.match(announcement.dataset.text, /manages none of the tools here/);
 
-    // Takeover stays visible via tell.
+    // Takeover stays visible via tell, splitting the short first sentence from retention details and exposing a keyboard-readable mark.
     state.page = 'overview';
     state.outcome = undefined;
-    startView = { ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: 'Central Knot syncs this home now.' } as unknown as HomeView;
+    const takeOverMsg = 'Central Knot Alpha took over this home’s sync record. Central Knot’s settings folder wasn’t found, so it uses its own settings; History is kept for as many days as Central Knot Alpha keeps it, and anything older is dropped at its next change.';
+    startView = { ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: takeOverMsg } as unknown as HomeView;
     await startHome();
     assert.ok(state.outcome, 'takeover launch stores an Outcome');
     assert.equal(state.said.quiet, false, 'takeover launch is announced visibly');
-    assert.match(announcement.dataset.text, /^Central Knot syncs this home now\./);
+    assert.ok(announcement.dataset.text.startsWith(takeOverMsg), announcement.dataset.text);
+    const firstSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-first'));
+    const restSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-rest'));
+    assert.equal(textOf(firstSpan), 'Central Knot Alpha took over this home’s sync record.');
+    assert.match(textOf(restSpan), /History is kept for as many days/);
+    const appMod = await import('../src/app.ts') as { fitStatusMessage?: () => void };
+    assert.equal(typeof appMod.fitStatusMessage, 'function', 'app.ts exports fitStatusMessage');
   } finally {
     startView = null;
     state.outcome = undefined;
@@ -819,5 +827,65 @@ test('first-setup Synchronize everything appends verified folded plugin-entry co
     historyEvents = [];
     state.outcome = undefined;
     await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessage picks full, sentence-1-plus-mark (.message-more), or mark-only (.message-cut)', () => {
+  const box = makeElement('div') as FakeNode & { scrollWidth: number; clientWidth: number };
+  const mark = makeElement('span') as FakeNode & { hidden: boolean };
+  const classes = new Set<string>();
+  box.classList = {
+    add: (...names: string[]) => { for (const name of names) classes.add(name); box.className = [...classes].join(' '); },
+    remove: (...names: string[]) => { for (const name of names) classes.delete(name); box.className = [...classes].join(' '); },
+    contains: (name: string) => classes.has(name),
+    toggle: (name: string, on?: boolean) => { if (on ?? !classes.has(name)) classes.add(name); else classes.delete(name); box.className = [...classes].join(' '); },
+  } as unknown as FakeNode['classList'];
+  const region = announcement as FakeNode & { scrollHeight: number; clientHeight: number };
+  const annClasses = new Set<string>();
+  const origAnnClassList = announcement.classList;
+  announcement.classList = {
+    add: (...names: string[]) => { for (const name of names) annClasses.add(name); announcement.className = [...annClasses].join(' '); },
+    remove: (...names: string[]) => { for (const name of names) annClasses.delete(name); announcement.className = [...annClasses].join(' '); },
+    contains: (name: string) => annClasses.has(name),
+    toggle: (name: string, on?: boolean) => { if (on ?? !annClasses.has(name)) annClasses.add(name); else annClasses.delete(name); announcement.className = [...annClasses].join(' '); },
+  } as unknown as FakeNode['classList'];
+  extraIds.set('status-message', box);
+  extraIds.set('message-mark', mark);
+  try {
+    const full = 'Central Knot Alpha took over this home’s sync record. Central Knot’s settings folder wasn’t found.';
+    announce(full);
+    assert.equal(mark.hidden, false);
+    const btn = findById(mark, 'message-mark-btn');
+    const card = findById(mark, 'message-mark-btn-card');
+    assert.ok(btn, 'keyboard-readable infoMark button rendered in #message-mark');
+    assert.equal(btn!.attrs['aria-label'], 'About status message');
+    assert.equal(btn!.attrs['aria-describedby'], 'message-mark-btn-card');
+    assert.equal(textOf(card), full);
+
+    const first = findNode(announcement, el => el.className.split(/\s+/).includes('said-first')) as FakeNode & { scrollWidth: number; clientWidth: number };
+    // Fits whole: neither .message-more nor .message-cut.
+    Object.assign(first, { scrollWidth: 200, clientWidth: 200 });
+    Object.assign(region, { scrollHeight: 16, clientHeight: 16 });
+    fitStatusMessage();
+    assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [false, false]);
+
+    // Sentence 1 fits, sentence 2 wraps -> .message-more (whole sentence 1 + mark).
+    Object.assign(region, { scrollHeight: 32, clientHeight: 16 });
+    fitStatusMessage();
+    assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [true, false]);
+
+    // Sentence 1 itself clips -> .message-cut (mark alone, no cut words).
+    Object.assign(first, { scrollWidth: 240, clientWidth: 180 });
+    fitStatusMessage();
+    assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [false, true]);
+
+    // Quiet announcement hides both text and mark and clears overflow classes.
+    announce(full, true);
+    assert.equal(mark.hidden, true);
+    assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [false, false]);
+  } finally {
+    extraIds.clear();
+    announcement.classList = origAnnClassList;
+    announcement.className = '';
   }
 });

@@ -20,11 +20,11 @@ import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, c
 import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, onlyInstructionsNow, openLink, overRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
 import { takesPlugins } from './presence.ts';
-import { listResult, problemLines, profileSpan, reloadChips, reloadLines, wholeToggle } from './matrix.ts';
+import { listResult, problemLines, reloadLines, wholeToggle } from './matrix.ts';
 import { hookEventLabel } from './pluginoutcomes.ts';
 import { pluginUpdateNotes } from './pluginupdateview.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginView, PluginsView } from './types.ts';
-import { andList, byToolOrder, notAllThrough, orList, pageNames, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
+import { andList, byToolOrder, CHANGED, notAllThrough, orList, pageNames, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
 
 /** The add box: open with no marketplaces yet, otherwise one "Add marketplace" button that opens it (with any populated Suggested offers inside). */
 function addBox(first: boolean, offers: HTMLElement | null = null) {
@@ -708,15 +708,14 @@ export function pluginsResult(): HTMLElement[] {
   }
   const problem = market.problem;
   const { last, lines, elsewhere, advice, shown } = runDisplay(here);
-  const of = last ?? app.outcome, whole = of !== undefined && app.shownWhole === of, hasAdvice = advice.items.length > 0;
-  const ran = runLine(last, here, lines, shown, elsewhere, whole), run = ran?.el ?? null;
-  const chips = run && !whole ? reloadChips(advice, of) : null;
-  const profile = profileSpan(run && !whole ? last?.profileLine : undefined, 'plugins-profile-changed-info');
-  const problems = problemBand(problem, lines, !run, hasAdvice, chips, profile, last, !!ran?.warned);
-  // With no problem line, Show all follows the sentence, for one the header cuts or whose reload sentences live under Show all.
-  if (run && !problems) run.querySelector('.toolbar-result-text')!.after(wholeToggle(of, 0, hasAdvice));
-  const row2 = run && whole && hasAdvice ? reloadLines(advice, 'whole') : problems ? null : profile ? h('div.result-row2.result-profile-row', {}, profile, chips) : chips;
-  return [run, problems, row2].filter((part): part is HTMLElement => !!part);
+  const of = last ?? app.outcome, whole = of !== undefined && app.shownWhole === of;
+  const showProfile = whole || (!!last?.profileLine && !last.profileLine.endsWith(CHANGED));
+  const ran = runLine(last, here, lines, shown, elsewhere, showProfile), run = ran?.el ?? null;
+  const problems = problemBand(problem, lines, !run, last, !!ran?.warned);
+  // With no problem line, Show all follows the sentence when the header cuts it.
+  if (run && !problems) run.querySelector('.toolbar-result-text')!.after(wholeToggle(of, 0));
+  const reloads = run && advice.items.length ? reloadLines(advice, whole ? 'whole' : of!) : null;
+  return [run, problems, reloads].filter((part): part is HTMLElement => !!part);
 }
 
 /**
@@ -784,14 +783,14 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
 }
 
 /** What went wrong in the last run, or why a marketplace couldn't be added, with the result's × when it stands `alone`; omits a duplicate warning icon when line 1 already warns. */
-function problemBand(problem: string | undefined, lines: ResultLine[], alone: boolean, hasAdvice = false, chips: HTMLElement | null = null, profile: HTMLElement | null = null, last?: LastRun, warnedAbove = false) {
+function problemBand(problem: string | undefined, lines: ResultLine[], alone: boolean, last?: LastRun, warnedAbove = false) {
   const failures = lines.filter(line => !line.ok);
   const notes = last?.notes ?? [];
   if (!problem && !failures.length && !notes.length) return null;
   const label = pluginLabeler([...lines, ...(last?.done ?? [])]);
-  return h(`div.band.plugin-problems${chips || profile ? '.result-row2' : ''}`, { role: 'alert' }, profile, warnedAbove ? null : icon('triangle-alert', 14, 'tone-warning'),
-    problemLines([...failures.map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...notes, ...(problem ? [problem] : [])], last ?? problem, hasAdvice),
-    chips, alone ? dismiss(closeRun, 'report-dismiss') : null);
+  return h('div.band.plugin-problems', { role: 'alert' }, warnedAbove ? null : icon('triangle-alert', 14, 'tone-warning'),
+    problemLines([...failures.map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...notes, ...(problem ? [problem] : [])], last ?? problem),
+    alone ? dismiss(closeRun, 'report-dismiss') : null);
 }
 
 /** The plugin whose page is open in this marketplace, if one is. */

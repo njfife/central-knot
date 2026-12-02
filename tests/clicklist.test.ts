@@ -65,6 +65,7 @@ const element = (): any => {
   const classes = new Set<string>();
   return {
     attrs: {} as Record<string, string>, dataset: {}, style: { setProperty() {} },
+    get disabled() { return 'disabled' in this.attrs; },
     classList: {
       toggle(name: string, on?: boolean) { if (on === undefined ? !classes.has(name) : on) classes.add(name); else classes.delete(name); },
       add(...names: string[]) { for (const name of names) classes.add(name); },
@@ -139,7 +140,7 @@ const { repo, repoPage } = await import('../src/repopage.ts');
 const { addMarketplace, applyPluginOps, clickOn, closeRun, forgetMarketplace, lastLines, lineBox, lineBusy, market, pluginBusy, resetMarket, resultOn, runReloads, sessionOffId, shownPlugins, turnFromLine, turnPlugin, undoLabel, undoLast, undoOps, usePlugins, viewCurrent } = await import('../src/pluginstate.ts');
 const { clickList, drop, endRun, takeBack, wantedOn } = await import('../src/clicklist.ts');
 const { pin, rowId } = await import('../src/itemrow.ts');
-const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
+const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, profileSpan, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
 const { openWalkthrough, setupLead, walkingAt, walkthroughBand } = await import('../src/firstsetup.ts');
 const { pluginsResult } = await import('../src/pluginspage.ts');
 const { instructionBands, instructionCard, pluginOffButton } = await import('../src/instructionspage.ts');
@@ -2824,10 +2825,9 @@ test('An inferred Everyday · changed result card keeps inferred provenance afte
   t.mock.method(api, 'refresh', async () => driftedAfter);
   await restoreEvent('off-1');
   assert.deepEqual([app.outcome?.profileLine, app.outcome?.profileInferred], ['Everyday · changed', true]);
-  const cardNow = () => {
-    const bands = listResult();
-    return textOf(bands.map(node => findById(node, 'profile-changed-info-card')).find(Boolean));
-  };
+  // listResult omits folded Row-2 profileSpan (status bar already shows Everyday · changed); profileSpan itself (used by matrix.ts resultLine) preserves inferred provenance.
+  assert.equal(listResult().map(node => findById(node, 'profile-changed-info-card')).find(Boolean), undefined);
+  const cardNow = () => textOf(findById(profileSpan(app.outcome?.profileLine, 'profile-changed-info', app.outcome?.profileInferred), 'profile-changed-info-card'));
   assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
   // A background refresh brings the home back to matching Everyday: `now.changed` is gone, so the switch promise drops,
   // and the card uses past tense (inferred) instead of claiming what is on now still differs or that it was "the profile you last switched to".
@@ -3323,7 +3323,7 @@ test('Row switch ending Everyday appends profileLeftUse; on then off in one run 
   assert.equal(app.outcome?.profileLine, undefined);
 });
 
-test('Before a click, a row’s switch says on hover the profile in use it would end; while another click waits, “may”; its opened row says it at its head, but not while its own click is out', async t => {
+test('Before a click, a row’s switch says on hover/focus the profile in use it would end; while another click waits, “may”; opened row and armed Delete omit visible profile lines', async t => {
   const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'] };
   const { viewWith } = profileActWorld(t, { beforeOn: { notes: true, standup: false }, profiles: [everyday] });
   // Drawn, the page asks which tools are installed too (app.ts leftOutTools).
@@ -3339,19 +3339,22 @@ test('Before a click, a row’s switch says on hover the profile in use it would
   assert.deepEqual([notes.attrs['aria-label'], notes.attrs['aria-description']], [notes.attrs.title.replace(/ Everyday stays.*$/, ''), 'Everyday stays saved but stops being the profile in use.'], 'focused, its name stays; what it ends is its description');
   assert.match(hover('standup'), / Everyday stays saved but stops being the profile in use\.$/, 'its On ends Everyday');
   findById(libraryTable(), 'open-skills-notes').onclick({ stopPropagation() {} });
-  const ends = findById(libraryTable(), 'profile-ends-skills-notes');
-  assert.deepEqual([textOf(ends), ends.attrs.title], ['If off, would leave Everyday.',
-    'If off, only this item changes: Everyday stays saved but stops being the profile in use. Undo, or switching to it again, puts it back in use.'], 'short on the row’s last line, the whole forecast on hover');
-  assert.ok(findById(byClass(libraryTable(), 'details-danger'), 'profile-ends-skills-notes'), 'beside Delete…');
+  assert.equal(findById(libraryTable(), 'profile-ends-skills-notes'), undefined, 'no visible profile-ends line on opened row');
+  findById(libraryTable(), 'delete-skills-notes').onclick({ stopPropagation() {} });
+  assert.equal(findById(libraryTable(), 'delete-profile-skills-notes'), undefined, 'no visible profile-stop beside armed Delete');
+  const delConfirm = findById(libraryTable(), 'delete-confirm-skills-notes');
+  assert.equal(typeof delConfirm.onfocus, 'function', 'armed Delete carries endsOnHover focus handler');
+  delConfirm.onfocus({ currentTarget: delConfirm });
+  assert.equal(delConfirm.attrs['aria-description'], '', 'deleting Everyday’s sole item skips it in the saved profile rather than ending Everyday');
+  findById(libraryTable(), 'delete-cancel-skills-notes').onclick({ stopPropagation() {} });
   flip('notes', false);
   await settled();
-  assert.equal(findById(libraryTable(), 'profile-ends-skills-notes'), undefined, 'its own click out, its head says nothing');
   assert.match(hover('standup'), / Everyday stays saved but may stop being the profile in use\.$/, 'notes’s click, waiting, may already end it');
   await main.pass(did('notes', false));
   assert.doesNotMatch(hover('standup'), /profile in use/, 'Everyday is no longer in use: nothing to end');
 });
 
-test('In Select’s bar, what a Turn would end of the profile in use sits right after that Turn, apart from Delete…', async t => {
+test('In Select’s bar, profile forecasts live on Turn on, Turn off and Delete N focus/hover with no visible profile-stop line', async t => {
   const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'] };
   const { viewWith } = profileActWorld(t, { beforeOn: { notes: true, standup: false }, profiles: [everyday] });
   app.home = viewWith({ notes: true, standup: false });
@@ -3360,13 +3363,20 @@ test('In Select’s bar, what a Turn would end of the profile in use sits right 
   t.after(stopSelecting);
   startSelecting();
   const order = ['skills-standup', 'skills-notes'], bar = () => findById(libraryTable(), 'select-bar').children[0].children.map((part: any) => part.attrs?.id ?? textOf(part));
+  const focusDesc = (id: string) => { const node = findById(libraryTable(), id); node.onfocus?.({ currentTarget: node }); return node.attrs['aria-description'] ?? ''; };
   tickRow('skills-standup', order, false);
-  assert.deepEqual(bar(), ['1 selected', 'select-turn-on', 'select-profile', 'select-turn-off', 'select-delete'], 'standup Off: only Turn on would end Everyday');
-  assert.equal(textOf(findById(libraryTable(), 'select-profile')), 'Turning on would leave Everyday');
+  assert.deepEqual(bar(), ['1 selected', 'select-turn-on', 'select-turn-off', 'select-delete'], 'no #select-profile span in Select bar');
+  assert.equal(focusDesc('select-turn-on'), 'Everyday stays saved but stops being the profile in use.');
   tickRow('skills-notes', order, false);
-  assert.deepEqual(bar(), ['2 selected', 'select-turn-on', 'select-turn-off', 'select-profile', 'select-delete'], 'notes On too: Turn off would as well');
-  assert.deepEqual([textOf(findById(libraryTable(), 'select-profile')), findById(libraryTable(), 'select-profile').attrs.title],
-    ['Turning on or off would leave Everyday', 'If on or off, Everyday stays saved but stops being the profile in use. Undo, or switching to it again, puts it back in use.']);
+  assert.deepEqual(bar(), ['2 selected', 'select-turn-on', 'select-turn-off', 'select-delete']);
+  assert.equal(focusDesc('select-turn-off'), 'Everyday stays saved but stops being the profile in use.');
+  // While busy, disabled buttons keep their disabled reason on hover rather than overwriting it with a profile forecast.
+  app.busy = 'Working…';
+  try {
+    const busyOff = findById(libraryTable(), 'select-turn-off');
+    busyOff.onmouseenter?.({ currentTarget: busyOff });
+    assert.deepEqual([busyOff.attrs.title, busyOff.attrs['aria-description']], ['Working…', 'Working…']);
+  } finally { app.busy = ''; }
 });
 
 test('Keeping his server out of Copilot CLI ends Mine where a plugin’s server of its name there is on only by his: that switch says so before the press', async t => {
@@ -3857,11 +3867,17 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     const bandText = textOf(band);
     assert.ok(bandText.includes('8 with no use seen in 30 days.') && !bandText.includes('skipped'), `${bandText}: the two plugin rows it skips say so on their rows`);
     assert.equal(bandText.includes('Undo'), false, 'Undo explanation must be gone');
-    assert.equal(textOf(findById(band, 'unused-profile')), 'Would leave Everyday and Focus', 'after Turn 6 off everywhere, the two profiles it would end');
-    assert.equal(bandText.replace('Would leave Everyday and Focus', '').includes('Everyday'), false, 'and no sentence of them anywhere else in the band');
+    assert.equal(findById(band, 'unused-profile'), undefined, 'no visible #unused-profile span on unused band');
+    assert.equal(bandText.includes('Everyday'), false, 'no profile name printed on the unused band');
+    const turnUnused = findById(band, 'turn-unused-off');
+    turnUnused.onfocus?.({ currentTarget: turnUnused });
+    assert.equal(turnUnused.attrs['aria-description'], 'Everyday and Focus stay saved but stop being the profiles in use.', 'focus on Turn 6 off everywhere carries profile forecast');
+    assert.equal(turnUnused.attrs.title, 'Everyday and Focus stay saved but stop being the profiles in use.');
     // Its click skips a kind whose own record stops its writes (app.ts applyByKind): what it would skip ends nothing.
     app.home!.skills.gate = { state: 'stopped', reason: 'The skills record is damaged.' };
-    assert.equal(findById(libraryTable(), 'unused-profile'), undefined, 'with the skills record damaged, Turn 6 off ends nothing: no mark');
+    const damagedTurn = findById(libraryTable(), 'turn-unused-off');
+    damagedTurn.onfocus?.({ currentTarget: damagedTurn });
+    assert.equal(damagedTurn.attrs['aria-description'] ?? '', '', 'with the skills record damaged, Turn 6 off ends nothing: empty forecast');
     assert.equal(bandText.includes('another computer'), false, 'limits must start closed');
     assert.equal(bandText.includes('not counted'), false, 'no unread cue when every managed tool was read');
     const toggle = findById(band, 'unused-counted-toggle');
@@ -3884,14 +3900,14 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.deepEqual(scopeOf(), [null, 'Turn 6 off everywhere']);
   });
 
-  await t.test('skipped plugin rows show Also in a plugin / From a plugin + Open row while unused filter is on, flip to Close row when open, hide while selecting, and stay normal when filter is off', () => {
+  await t.test('skipped plugin rows show Also in <plugin> (or Also in a plugin) / From a plugin + Open row while unused filter is on, flip to Close row when open, hide while selecting, and stay normal when filter is off', () => {
     reset();
     const cells = usedCells(libraryTable());
     for (const key of ['old-1', 'old-2', 'old-3', 'old-4', 'old-5', 'old-6']) {
       assert.deepEqual(cells[rowId('skills', key)], { text: 'no use seen', skip: false });
     }
     for (const key of ['plug-1', 'plug-2']) {
-      assert.equal(cells[rowId('agents', key)].text, 'Also in a plugin');
+      assert.equal(cells[rowId('agents', key)].text, 'Also in team-kit');
       assert.equal(cells[rowId('agents', key)].skip, true);
       assert.equal(cells[rowId('agents', key)].btn, 'Open row');
       assert.equal(cells[rowId('agents', key)].btnId, `used-open-${rowId('agents', key)}`);
@@ -3921,6 +3937,20 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(srcCell.text, 'From a plugin');
     assert.equal(srcCell.btn, 'Open row');
     assert.match(srcCell.title ?? '', /From doc-kit\. Review it on its own row\./);
+    // Single plugin-sourced item on the unused band names the plugin with "is from".
+    const onlySrc = makeHome({ skillsOn: [], agentsOn: ['plug-1'] });
+    onlySrc.pluginItems = [];
+    (onlySrc.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
+    (onlySrc.agents.items[0] as any).plugin = undefined;
+    (onlySrc.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
+    app.home = onlySrc;
+    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days: plug-1 is from doc-kit. Review it on its row.'));
+    // Multiple matched plugins fall back to "Also in a plugin" on the row and generic wording on the band.
+    const multiPlug = makeHome({ skillsOn: [], agentsOn: ['plug-1'] });
+    (multiPlug.agents.items[0] as any).plugin = { 'claude-cli': { plugin: 'kit-a', marketplace: 'm' }, 'copilot-cli': { plugin: 'kit-b', marketplace: 'm' } };
+    app.home = multiPlug;
+    assert.equal(usedCells(libraryTable())[rowId('agents', 'plug-1')].text, 'Also in a plugin');
+    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days. Review plugin-related items on their rows.'));
 
     reset();
     findById(libraryTable(), 'library-select').onclick();
@@ -4047,20 +4077,20 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(findById(libraryTable(), 'chip-unused').attrs['aria-pressed'], 'true');
     const allPluginBand = findById(agentsTree, 'unused-band');
     assert.equal(findById(allPluginBand, 'turn-unused-off'), undefined);
-    assert.ok(textOf(allPluginBand).includes('2 with no use seen in 30 days, both from a plugin: turn each off on its own row.'), textOf(allPluginBand));
+    assert.ok(textOf(allPluginBand).includes('2 with no use seen in 30 days. Review plugin-related items on their rows.'), textOf(allPluginBand));
     const agentCells = usedCells(agentsTree);
-    assert.deepEqual([agentCells[rowId('agents', 'plug-1')].text, agentCells[rowId('agents', 'plug-1')].btn, agentCells[rowId('agents', 'plug-1')].skip], ['Also in a plugin', 'Open row', true]);
-    assert.deepEqual([agentCells[rowId('agents', 'plug-2')].text, agentCells[rowId('agents', 'plug-2')].btn, agentCells[rowId('agents', 'plug-2')].skip], ['Also in a plugin', 'Open row', true]);
+    assert.deepEqual([agentCells[rowId('agents', 'plug-1')].text, agentCells[rowId('agents', 'plug-1')].btn, agentCells[rowId('agents', 'plug-1')].skip], ['Also in team-kit', 'Open row', true]);
+    assert.deepEqual([agentCells[rowId('agents', 'plug-2')].text, agentCells[rowId('agents', 'plug-2')].btn, agentCells[rowId('agents', 'plug-2')].skip], ['Also in team-kit', 'Open row', true]);
     assert.deepEqual(main.sent, []);
 
     reset({ skillsOn: [], agentsOn: ['plug-1'] }, undefined, 'agents', 'unused');
     const onePluginTree = libraryTable();
-    assert.ok(textOf(findById(onePluginTree, 'unused-band')).includes('1 with no use seen in 30 days, from a plugin: turn it off on its own row.'));
+    assert.ok(textOf(findById(onePluginTree, 'unused-band')).includes('1 with no use seen in 30 days: plug-1 also comes with team-kit. Review it on its row.'));
     const oneCell = usedCells(onePluginTree)[rowId('agents', 'plug-1')];
-    assert.deepEqual([oneCell.text, oneCell.btn, oneCell.skip], ['Also in a plugin', 'Open row', true]);
+    assert.deepEqual([oneCell.text, oneCell.btn, oneCell.skip], ['Also in team-kit', 'Open row', true]);
 
     reset({ skillsOn: [], extraAgents: ['plug-3'], agentsOn: ['plug-1', 'plug-2', 'plug-3'] }, undefined, 'agents', 'unused');
-    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days, all from a plugin: turn each off on its own row.'));
+    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days. Review plugin-related items on their rows.'));
 
     reset({ skillsOn: [], agentsOn: ['plug-1'] }, undefined, 'skills', 'unused');
     assert.equal(textOf(findById(libraryTable(), 'unused-band')), 'No unused skills left. 1 agent has no use seen in 30 days.Show allShow Agents');
@@ -4210,12 +4240,17 @@ test('Plugin act (applyPluginOps, usePlugins, undoTurn): plain Undo and Update d
   assert.match(app.said.text, /Work stopped being the profile in use\.$/);
   const undoShown = pluginsResult();
   assert.ok(undoShown.some(node => findById(node, 'plugins-result')), 'plain Undo with profileLine draws #plugins-result');
-  assert.ok(undoShown.some(node => textOf(node).includes('Work stopped being the profile in use.')), `plain Undo draws profileLine: ${undoShown.map(textOf).join(' | ')}`);
-  // Show all puts profileLine inside #plugins-result once (not also on Row 2).
+  assert.equal(undoShown.some(node => !!byClass(node, 'band-profile')), false, 'no .band-profile on Row 2');
+  assert.ok(textOf(findById(undoShown[0], 'plugins-result')).includes('Work stopped being the profile in use.'), `departure wording stays in result: ${undoShown.map(textOf).join(' | ')}`);
+  // Changed-profile wording (· changed) is omitted from folded header and stays in Show all details.
+  (market.lastRun as { profileLine?: string }).profileLine = 'Work · changed';
+  const changedFolded = pluginsResult();
+  assert.equal(changedFolded.some(node => !!byClass(node, 'band-profile')), false);
+  assert.equal(textOf(findById(changedFolded[0], 'plugins-result')).includes('Work · changed'), false);
   app.shownWhole = market.lastRun;
   const wholeShown = pluginsResult();
   assert.equal(wholeShown.length, 1);
-  assert.ok(textOf(findById(wholeShown[0], 'plugins-result')).includes('Work stopped being the profile in use.'));
+  assert.ok(textOf(findById(wholeShown[0], 'plugins-result')).includes('Work · changed'));
   app.shownWhole = undefined;
 
   // Update (no Undo) ending Work draws #plugins-result with profileLine.
@@ -4567,6 +4602,51 @@ test('Single plugin click that fails or partly fails speaks the failure (never N
   // announce's shown prefix guard: when shown is not a prefix of text, paintStatusMessage emits no sliced hidden tail.
   announce('Completely different full sentence.', false, undefined, undefined, 'Prefix.');
   assert.equal(announcement.children.some((kid: any) => String(kid?.className ?? '').includes('visually-hidden')), false);
+});
+
+test('status bar message mark is keyboard-readable and fitStatusMessage toggles .message-cut / .message-more from measured overflow', async () => {
+  const statusBox = element(), mark = element(), link = element();
+  link.hidden = true;
+  const origById = document.getElementById;
+  document.getElementById = ((id: string) => (
+    id === 'announcement' ? announcement
+      : id === 'status-message' ? statusBox
+      : id === 'message-mark' ? mark
+      : id === 'said-link' ? link
+      : origById(id)
+  )) as typeof document.getElementById;
+  try {
+    const full = 'Central Knot Alpha took over this home’s sync record. Central Knot’s settings folder wasn’t found, so History is kept for 30 days.';
+    announce(full, false);
+    const btn = findById(mark, 'message-mark-btn');
+    const card = findById(mark, 'message-mark-btn-card');
+    assert.ok(btn && btn.attrs?.['aria-label'] === 'About status message', 'keyboard-readable mark button rendered');
+    assert.equal(textOf(card), full, 'mark card holds full message including History retention');
+    const first = byClass(announcement, 'said-first');
+    const appMod = await import('../src/app.ts') as { fitStatusMessage?: () => void };
+    assert.equal(typeof appMod.fitStatusMessage, 'function', 'fitStatusMessage exported');
+    // 1. Everything fits -> neither .message-cut nor .message-more.
+    Object.assign(first, { scrollWidth: 100, clientWidth: 120 });
+    Object.assign(announcement, { scrollHeight: 16, clientHeight: 16 });
+    appMod.fitStatusMessage!();
+    assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [false, false]);
+    // 2. First sentence overflows -> .message-cut.
+    Object.assign(first, { scrollWidth: 200, clientWidth: 120 });
+    appMod.fitStatusMessage!();
+    assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [true, false]);
+    // 3. First sentence fits, second sentence wraps -> .message-more.
+    Object.assign(first, { scrollWidth: 100, clientWidth: 120 });
+    Object.assign(announcement, { scrollHeight: 32, clientHeight: 16 });
+    appMod.fitStatusMessage!();
+    assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [false, true]);
+    // 4. Release-notes link overflows box -> .message-cut.
+    link.hidden = false;
+    Object.assign(statusBox, { scrollWidth: 210, clientWidth: 180 });
+    appMod.fitStatusMessage!();
+    assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [true, false]);
+  } finally {
+    document.getElementById = origById;
+  }
 });
 
 test('Undo hover after a fresh live Copilot CLI install says turns it off, kept installed; Claude Code and cached copies still say uninstalls', async t => {
@@ -5011,7 +5091,7 @@ test('Consequential uninstall/Undo shows irreversible completion without Undo qu
   assert.equal(app.said.quiet, true, 'status bar does not duplicate irreversible header result');
   assert.match(app.said.text, /Can’t be undone\./);
 
-  // 2. Uninstall's Undo with reload advice keeps #366's Row 2 reload chips and Show all / Show less card with reload lines, and stays quiet in the status bar.
+  // 2. Uninstall's Undo with reload advice keeps 1 reload step inline via reloadLines (and full reload rows in Show all) without forcing Show all, and stays quiet in the status bar.
   market.lastRun = {
     done: [], undo: false, home: '/home', place: 'claude-cli',
     turn: { source: '/market', plugin: 'alpha', before: null, back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install', deleted: true }] },
@@ -5025,10 +5105,14 @@ test('Consequential uninstall/Undo shows irreversible completion without Undo qu
   undoLast();
   await settled();
   const foldedUndo = pluginsResult();
-  assert.equal(foldedUndo.length, 2, 'consequential Undo keeps Row 2 reload chips in the folded header');
+  assert.equal(foldedUndo.length, 2, 'consequential Undo renders 1 reload step inline via reloadLines');
   assert.match(textOf(findById(foldedUndo[0], 'plugins-result')), /without its saved options/);
-  assert.equal(textOf(findById(foldedUndo[0], 'problems-show-all')), 'Show all');
+  const undoToggle = findById(foldedUndo[0], 'problems-show-all');
+  assert.equal(textOf(undoToggle), 'Show all');
+  assert.equal(undoToggle.attrs['data-when-cut'], '');
+  assert.equal(undoToggle.attrs['data-has-advice'], undefined, '1 reload step does not force Show all');
   assert.match(textOf(foldedUndo[1]), /\/reload-plugins/);
+  assert.ok(String(foldedUndo[1].className ?? '').split(/\s+/).includes('reload-list'));
   assert.equal(app.said.quiet, true, 'status bar does not duplicate consequential Undo shown in header');
   app.shownWhole = market.lastRun;
   const wholeUndo = pluginsResult();
@@ -5037,7 +5121,7 @@ test('Consequential uninstall/Undo shows irreversible completion without Undo qu
   assert.match(textOf(wholeUndo[1]), /\/reload-plugins/);
   app.shownWhole = undefined;
 
-  // 3. Ordinary install and Update both keep reload chips on Row 2 (Update is unchanged from before T3).
+  // 3. Ordinary install and Update both render their single reload step inline via reloadLines.
   for (const action of ['install', 'update'] as const) {
     market.lastRun = {
       done: [{
@@ -5048,7 +5132,7 @@ test('Consequential uninstall/Undo shows irreversible completion without Undo qu
       ...(action === 'install' ? { turn: { source: '/market', plugin: 'alpha', before: null, back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove' }] } } : {}),
     };
     const ordinary = pluginsResult();
-    assert.equal(ordinary.length, 2, `${action} keeps reload chips on Row 2`);
+    assert.equal(ordinary.length, 2, `${action} renders single reload step inline`);
     assert.match(textOf(ordinary[1]), /\/reload-plugins/);
   }
 
