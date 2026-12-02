@@ -4231,7 +4231,7 @@ export function skillsBrowser(more: (key: string) => { where: Node[]; contents: 
 /** Ordinary matrix row file panel (collapsed row or openedPart): adds the full Files view link for eligible skills. */
 function rowFilePanel(t: Table, row: ItemRow | PluginRow, bare: boolean, back?: HTMLElement, showName = false) {
   const panel = filePanel(t, row, t.view.openFile!, bare, back, showName);
-  panel.className = `${panel.className} details-row-file`.trim();
+  if (!t.tool) panel.className = `${panel.className} details-row-file`.trim();
   if (!isPluginRow(row) && libraryPages[row.kind].files && (inLibrary(itemOf(row)) || canAdd(row))) {
     const controls = panel.querySelector('.file-open-controls');
     if (controls) controls.replaceChildren(smallAction('Open in Files', elId('files', row), () => openFiles(row.key), '.file-open-full'), ...controls.children);

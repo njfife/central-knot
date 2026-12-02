@@ -4053,19 +4053,26 @@ test('W15 PR3B: opened Library Skills suppresses exact cardless OpenCode mirror 
   backFromFiles();
   assert.equal(state.libraryView, 'list', 'Back returns to Library list');
 
-  // Tool Skills tab keeps Claude Code mirror text (suppression is Library-only) while still carrying full Files link and returning cleanly on Back.
+  // Tool Skills tab keeps Claude Code mirror text (suppression is Library-only), omits Library-only .details-row-file on its file readers, and still carries full Files link returning cleanly on Back.
   Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 203 });
   findById(itemsTable('skills', 'claude-cli') as unknown as FakeNode, 'open-skills-bench')!.click();
   const tabOpenTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const tabClaudeRow = toolOf(tabOpenTree, 'Claude Code'), tabOcRow = toolOf(tabOpenTree, 'OpenCode');
   assert.ok(textOf(findNode(tabClaudeRow, el => el.classList.contains('details-tool-line'))!).includes('OpenCode reads this copy too'), 'Harness tab does not strip Claude Code mirror text');
   assert.equal(tabOcRow.classList.contains('details-tool-reads'), false, 'Harness tab does not apply Library .details-tool-reads override');
-  findById(tabOpenTree, 'open-skills-bench')!.click();
+  findById(tabOpenTree, 'file-skills-bench')!.click();
+  await new Promise(done => setImmediate(done));
+  const tabOpenedFileTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+  assert.ok(findById(tabOpenedFileTree, 'files-skills-bench'), 'Skills tab expanded reader keeps full Files link');
+  assert.equal(findNode(tabOpenedFileTree, el => el.classList.contains('details-row-file')), undefined, 'Skills tab expanded reader omits Library-only .details-row-file');
+  findById(tabOpenedFileTree, 'file-skills-bench')!.click();
+  findById(itemsTable('skills', 'claude-cli') as unknown as FakeNode, 'open-skills-bench')!.click();
   findById(itemsTable('skills', 'claude-cli') as unknown as FakeNode, 'file-skills-bench')!.click();
   await new Promise(done => setImmediate(done));
   const tabFileTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const tabFull = findById(tabFileTree, 'files-skills-bench');
   assert.ok(tabFull, 'Skills tab collapsed reader has full Files link');
+  assert.equal(findNode(tabFileTree, el => el.classList.contains('details-row-file')), undefined, 'Skills tab collapsed reader omits Library-only .details-row-file');
   tabFull!.click();
   assert.deepEqual([state.page, state.libraryView], ['library', 'files']);
   backFromFiles();
