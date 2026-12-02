@@ -135,14 +135,15 @@ test('Instructions leads with tool cards, keeps Base instructions reachable at t
   const goBase = findById(navBar, 'ins-go-base')!;
   assert.ok(goBase && !scroll.contains(goBase), 'Base instructions jump control lives in persistent .ins-nav-bar above scroller');
   assert.equal(textOf(goBase), 'Base instructions ↓');
-  // Inside a tool card, order stays: own text (.ins-body) -> added files (.ins-parts) -> hooks (.session-strip) -> versions (.ins-versions).
+  // Inside a tool card while the head fold is shut: no .session-strip in body, and order stays own text (.ins-body) -> added files (.ins-parts) -> versions (.ins-versions).
   const claudeCard = findAll(rendered, el => el.attrs?.['aria-label'] === 'Claude Code instructions')[0]!;
   const inside = claudeCard.children as FakeNode[];
   const bodyIdx = inside.findIndex(el => el.className.includes('ins-body'));
   const partsIdx = inside.findIndex(el => el.className.includes('ins-parts'));
   const stripIdx = inside.findIndex(el => el.className.includes('session-strip'));
   const versionsIdx = inside.findIndex(el => el.className.includes('ins-versions'));
-  assert.ok(bodyIdx >= 0 && partsIdx > bodyIdx && stripIdx > partsIdx && versionsIdx > stripIdx, 'order inside tool card preserved');
+  assert.ok(findById(claudeCard, 'hooks-fold-claude-cli'), 'Claude Code head carries closed hooks fold');
+  assert.ok(stripIdx === -1 && bodyIdx >= 0 && partsIdx > bodyIdx && versionsIdx > partsIdx, 'order inside tool card preserved with closed fold');
 
   // Dirty base editor stays mounted in place in #base-card: jump focuses #base-text and a redraw keeps the unsaved draft there.
   app.baseEdit = { text: '- Shared edited draft.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'edit' };
@@ -381,38 +382,38 @@ test('Instructions top jump strip scrolls to tool heads and focuses their headin
   }
 });
 
-test('OpenCode extensions render declaring config provenance without a trailing comma on .session-name, while Claude hooks and Pi keep theirs', () => {
+test('OpenCode extensions render declaring config provenance without a trailing comma on .session-name, while Claude hooks and Pi keep theirs', async () => {
+  const { hooksPage } = await import('../src/hookspage.ts');
   const openCodeConfig = '/home/.config/opencode/opencode.jsonc';
+  const piSettings = '/home/.pi/agent/settings.json';
   const claudeSettings = '/home/.claude/settings.json';
   setupBase([
     makeFile('claude-cli', 'same', {
       ownHooks: [{ declaredIn: claudeSettings, event: 'SessionStart', at: 0, launch: { shell: 'echo hi' } }],
     }),
-    makeFile('pi-cli', 'same', { extensions: ['npm:@example/pi-tools@1.0.0'] }),
+    makeFile('pi-cli', 'same', { extensions: ['npm:@example/pi-tools@1.0.0'], extensionsSettings: piSettings }),
     makeFile('opencode-cli', 'same', { extensions: ['opencode-context'], extensionsSettings: openCodeConfig }),
   ]);
-  rendered = instructionsPage() as unknown as FakeNode;
+  rendered = hooksPage() as unknown as FakeNode;
 
   const openCodeStrip = findById(rendered, 'session-opencode-cli')!;
   const openCodeName = findNode(openCodeStrip, el => el.classList.contains('session-name'))!;
   const openCodeIn = findNode(openCodeStrip, el => el.classList.contains('session-in'))!;
   const openCodePath = findNode(openCodeIn, el => el.classList.contains('path-text'))!;
-  const openCodeReveal = findNode(openCodeStrip, el => el.classList.contains('details-path-show'))!;
+  const openCodeSource = findNode(openCodeStrip, el => 'data-hook-source' in el.attrs)!;
   assert.equal(textOf(openCodeName), 'opencode-context', 'OpenCode extension name has no trailing comma');
-  assert.equal(textOf(openCodeIn), 'listed in ~/.config/opencode/opencode.jsonc');
+  assert.equal(textOf(openCodeIn), 'Plugins listed in ~/.config/opencode/opencode.jsonc');
   assert.equal(openCodePath.attrs.title, openCodeConfig);
-  assert.equal(textOf(openCodeReveal), 'Show in folder');
-  shownFiles.length = 0;
-  openCodeReveal.click();
-  assert.deepEqual(shownFiles, [openCodeConfig], 'OpenCode Show in folder reveals exact .jsonc config path');
+  assert.equal(textOf(openCodeSource), 'View entry');
+  assert.equal(findNode(openCodeStrip, el => el.classList.contains('details-path-show')), undefined, 'Show in folder sits inside View entry panel, not bare on the row');
 
   // Also works for .json config path.
   const openCodeJson = '/home/.config/opencode/opencode.json';
   setupBase([makeFile('opencode-cli', 'same', { extensions: ['opencode-wakatime'], extensionsSettings: openCodeJson })]);
-  const jsonPage = instructionsPage() as unknown as FakeNode;
-  shownFiles.length = 0;
-  findNode(findById(jsonPage, 'session-opencode-cli')!, el => el.classList.contains('details-path-show'))!.click();
-  assert.deepEqual(shownFiles, [openCodeJson], 'OpenCode Show in folder reveals exact .json config path');
+  const jsonPage = hooksPage() as unknown as FakeNode;
+  const jsonStrip = findById(jsonPage, 'session-opencode-cli')!;
+  assert.equal(findNode(jsonStrip, el => el.classList.contains('path-text'))!.attrs.title, openCodeJson);
+  assert.equal(textOf(findNode(jsonStrip, el => 'data-hook-source' in el.attrs)!), 'View entry');
 
   const claudeStrip = findById(rendered, 'session-claude-cli')!;
   assert.equal(textOf(findNode(claudeStrip, el => el.classList.contains('session-name'))), 'yours,');
@@ -421,12 +422,11 @@ test('OpenCode extensions render declaring config provenance without a trailing 
 
   const piStrip = findById(rendered, 'session-pi-cli')!;
   assert.equal(textOf(findNode(piStrip, el => el.classList.contains('session-name'))), 'npm:@example/pi-tools@1.0.0');
-  assert.equal(findNode(piStrip, el => el.classList.contains('session-in')), undefined);
-  assert.equal(findNode(piStrip, el => el.classList.contains('details-path-show')), undefined, 'Pi keeps no config reveal link');
+  assert.equal(textOf(findNode(piStrip, el => el.classList.contains('session-in'))), 'Packages listed in ~/.pi/agent/settings.json');
+  assert.equal(textOf(findNode(piStrip, el => 'data-hook-source' in el.attrs)!), 'View entry');
 });
 
-test('W15: per-card Hooks ↓ jump is gated on titled cards with >= 1 hook row, absent on untitled/non-hook/empty-hook strips, and scrolls & focuses #session-<tool>', async () => {
-  const { instructionCard } = await import('../src/instructionspage.ts');
+test('Instruction cards replace Hooks ↓ with a closed head fold that opens #session-<tool> directly after the head', async () => {
   const claudeFile = makeFile('claude-cli', 'same', {
     ownHooks: [{ declaredIn: '/home/.claude/settings.json', event: 'SessionStart', at: 0, launch: { shell: 'echo hi' } }],
   });
@@ -434,30 +434,29 @@ test('W15: per-card Hooks ↓ jump is gated on titled cards with >= 1 hook row, 
     ownHooks: [{ declaredIn: '/home/.copilot/hooks.json', event: 'UserPromptSubmit', at: 0, launch: { prompt: 'ignored' } } as never],
   });
   const codexWarnOnly = makeFile('codex-cli', 'same', { ownHooksUnread: ['/home/.codex/hooks.json'] });
-  const piFile = makeFile('pi-cli', 'same', { extensions: ['npm:@example/pi-tools@1.0.0'] });
+  const piFile = makeFile('pi-cli', 'same', { extensions: ['npm:@example/pi-tools@1.0.0'], extensionsSettings: '/home/.pi/agent/settings.json' });
   const openCodeFile = makeFile('opencode-cli', 'same', { extensions: ['opencode-context'], extensionsSettings: '/home/.config/opencode/opencode.jsonc' });
   setupBase([claudeFile, copilotPromptOnly, codexWarnOnly, piFile, openCodeFile]);
   rendered = instructionsPage() as unknown as FakeNode;
 
-  const claudeHooksBtn = findById(rendered, 'ins-hooks-claude-cli');
-  assert.equal(textOf(claudeHooksBtn), 'Hooks ↓', 'titled Claude card with >= 1 hook row shows Hooks ↓');
-  assert.equal(findById(rendered, 'ins-hooks-copilot-cli'), undefined, 'Copilot prompt-only strip with 0 hook rows omits Hooks ↓');
-  assert.equal(findById(rendered, 'ins-hooks-codex-cli'), undefined, 'warning-only Hooks strip with 0 hook rows omits Hooks ↓');
-  assert.equal(findById(rendered, 'ins-hooks-pi-cli'), undefined, 'Pi Packages strip omits Hooks ↓');
-  assert.equal(findById(rendered, 'ins-hooks-opencode-cli'), undefined, 'OpenCode Plugins strip omits Hooks ↓');
+  assert.equal(findById(rendered, 'ins-hooks-claude-cli'), undefined, 'Hooks ↓ jump is removed');
+  assert.equal(textOf(findById(rendered, 'hooks-fold-claude-cli')), 'Show', 'Claude card carries a closed hooks fold');
+  assert.equal(findById(rendered, 'hooks-fold-copilot-cli'), undefined, 'Copilot prompt-only card omits fold');
+  assert.equal(textOf(findById(rendered, 'hooks-fold-codex-cli')), 'Show', 'unread hooks card carries fold');
+  assert.equal(textOf(findById(rendered, 'hooks-fold-pi-cli')), 'Show', 'Pi packages card carries fold');
+  assert.equal(textOf(findById(rendered, 'hooks-fold-opencode-cli')), 'Show', 'OpenCode plugins card carries fold');
+  assert.equal(findById(rendered, 'session-claude-cli'), undefined, 'rows stay hidden while fold is closed');
 
-  // Untitled Harnesses tab card omits Hooks ↓ even when hooks exist.
-  const untitledCard = instructionCard(claudeFile, { titled: false }) as unknown as FakeNode;
-  assert.equal(findById(untitledCard, 'ins-hooks-claude-cli'), undefined, 'untitled Harnesses card omits Hooks ↓');
-
-  // Clicking Hooks ↓ scrolls #session-claude-cli into #instructions-scroll and focuses #session-claude-cli (tabindex="-1").
-  const scroll = findById(rendered, 'instructions-scroll')!;
-  scroll.rect = { top: 80, bottom: 580, height: 500 };
-  scroll.scrollTop = 0;
-  const sessionSection = findById(rendered, 'session-claude-cli')!;
-  sessionSection.rect = { top: 640, bottom: 760, height: 120 };
-  assert.equal(sessionSection.attrs.tabindex, '-1', '#session-claude-cli carries tabindex="-1"');
-  claudeHooksBtn!.click();
-  assert.equal(scroll.scrollTop, 548, 'Hooks ↓ scrolls #session-claude-cli 12px inside scroller top');
-  assert.equal(document.activeElement as unknown as FakeNode, sessionSection, 'Hooks ↓ focuses #session-claude-cli');
+  const { setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = instructionsPage() as unknown as FakeNode; });
+  try {
+    findById(rendered, 'hooks-fold-claude-cli')!.click();
+    const card = findNode(rendered, el => el.attrs['aria-label'] === 'Claude Code instructions')!;
+    const headIdx = card.children.findIndex(child => typeof child !== 'string' && (child as FakeNode).attrs?.id === 'ins-head-claude-cli');
+    const stripIdx = card.children.findIndex(child => typeof child !== 'string' && (child as FakeNode).attrs?.id === 'session-claude-cli');
+    assert.ok(headIdx >= 0 && stripIdx === headIdx + 1, 'opening fold places #session-claude-cli directly after header.ins-head');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'hooks-fold-claude-cli', 'focus stays on fold toggle');
+  } finally {
+    setRenderer(() => {});
+  }
 });

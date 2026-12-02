@@ -143,7 +143,9 @@ const { pin, rowId } = await import('../src/itemrow.ts');
 const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, profileSpan, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
 const { openWalkthrough, setupLead, walkingAt, walkthroughBand } = await import('../src/firstsetup.ts');
 const { pluginsResult } = await import('../src/pluginspage.ts');
-const { instructionBands, instructionCard, pluginOffButton } = await import('../src/instructionspage.ts');
+const { instructionBands, instructionCard } = await import('../src/instructionspage.ts');
+const { hooksPage, pluginOffButton, toolHooks } = await import('../src/hookspage.ts');
+const { sessionStrip } = await import('../src/sessionhooks.ts');
 const { versionsList } = await import('../src/editparts.ts');
 const { timesApart } = await import('../src/model.ts');
 const { newItem } = await import('../src/library.ts');
@@ -1433,7 +1435,7 @@ test('× on the run’s result closes its problem lines too', async () => {
 
 // A plugin's switch clicked on Instructions or on a tool's Instructions tab (I2b's Turn off, a click as a tool's Plugins tab makes it):
 // each is a place of its own (pluginstate.ts pluginsResultPlace), said on that page (pluginspage.ts runBand), never in the header.
-const onPage = (page: 'plugins' | 'instructions') => Object.assign(app, { page, harness: undefined });
+const onPage = (page: 'plugins' | 'instructions' | 'hooks') => Object.assign(app, { page, harness: undefined });
 const onTab = (harnessTab: 'plugins' | 'instructions', harness: HarnessId = 'claude-cli') => {
   app.home!.sync.managed = ['claude-cli', 'codex-cli'];
   Object.assign(app, { page: 'harnesses', harness, harnessTab });
@@ -1515,37 +1517,113 @@ function claudeStrip() {
   return { alpha, beta, drawnIn };
 }
 
-test('On Instructions a switch’s result is said under the strip it was clicked in while that strip shows its plugin, else above the cards; × closes it there', async () => {
+test('A switch’s result is said under that tool’s rows on the page or tab it was clicked on, while they are drawn there; else at the top of that page; never on Plugin marketplaces; Undo reopens a closed fold unless focus moved', async t => {
+  assert.equal(typeof hooksPage, 'function', 'hooksPage exported');
   start();
-  onPage('instructions');
-  const { alpha, beta, drawnIn } = claudeStrip();
-  // Claude Code refuses: its group is still in the strip, so the failure is said under it.
+  onPage('hooks');
+  const { alpha, beta } = claudeStrip();
+  const pageBand = () => {
+    const page = hooksPage();
+    const card = findById(page, 'session-claude-cli');
+    const bands = byClass(page, 'bands');
+    return [!!findById(card, 'plugins-result'), !!findById(bands, 'plugins-result')];
+  };
+  // 1. On Instruction hooks: refusal under Claude Code's rows; turning off alpha with beta still there keeps band under Claude Code's rows; both off moves band to page top; Plugin marketplaces shows none of it.
   turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
   await settled();
   await main.answer(turnedOff('claude-cli', 'failed'));
-  assert.deepEqual(drawnIn(), [true, false]);
-  assert.match(textOf(findById(instructionCard(app.instructions.data![0]!), 'plugins-result')), /alpha: Claude Code: Still on in Claude Code\. It stopped with exit code 9\./);
-  // Turned off: its group leaves the strip (sessionhooks.ts sessionStrip), beta's stays, and the result and its Undo are said above the cards.
+  assert.deepEqual(pageBand(), [true, false], 'refusal sits under Claude Code’s rows on Instruction hooks');
   turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
   await settled();
   Object.assign(app.home!, { pluginItems: [{ ...alpha, off: true }, beta] });
   await main.answer(turnedOff());
-  assert.deepEqual(drawnIn(), [false, true]);
-  assert.deepEqual([!!findById(instructionBands(), 'plugins-undo'), !!findById(instructionBands(), 'report-dismiss')], [true, true]);
+  assert.deepEqual(pageBand(), [true, false], 'turning off alpha with beta remaining keeps result under Claude Code’s rows');
+  onPage('plugins');
+  assert.deepEqual(pluginsResult(), [], 'Plugin marketplaces shows none of Instruction hooks’ result');
+  onPage('hooks' as any);
+  // Both off: Claude Code's card leaves, band moves to top of Instruction hooks.
+  Object.assign(app.home!, { pluginItems: [{ ...alpha, off: true }, { ...beta, off: true }] });
+  assert.deepEqual(pageBand(), [false, true], 'emptied tool card moves result band to top of Instruction hooks');
   closeRun();
-  assert.deepEqual(drawnIn(), [false, false]);
-});
+  assert.deepEqual(pageBand(), [false, false]);
 
-test('A run in two tools on Instructions, Claude Code refusing and Codex turning it off, is said above the cards: neither strip speaks for both', async () => {
-  start();
-  onPage('instructions');
-  const { drawnIn } = claudeStrip();
+  // 2. Run in two tools on Instruction hooks is said at the top.
+  Object.assign(app.home!, { pluginItems: [alpha, beta] });
   turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
   turnPlugin(entry, 'alpha', 'keep-out', 'codex-cli');
   await settled();
   await main.answer(turnedOff('claude-cli', 'failed'));
   await main.answer(turnedOff('codex-cli'));
-  assert.deepEqual(drawnIn(), [false, true]);
+  assert.deepEqual(pageBand(), [false, true], 'two-tool run sits at top of Instruction hooks');
+  closeRun();
+
+  // 3. On Instructions: fold open keeps result under Claude Code's rows; closing fold moves band to instructionBands(); Undo from closed fold reopens the fold and restores focus to sessionOffId (unless user moved focus elsewhere).
+  onPage('instructions');
+  const file = app.instructions.data![0]!;
+  const insBand = () => [!!findById(instructionCard(file), 'plugins-result'), !!findById(instructionBands(), 'plugins-result')];
+  findById(instructionCard(file), 'hooks-fold-claude-cli')!.onclick();
+  assert.equal(!!findById(instructionCard(file), 'session-claude-cli'), true, 'fold opened');
+  turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
+  await settled();
+  Object.assign(app.home!, { pluginItems: [{ ...alpha, off: true }, beta] });
+  await main.answer(turnedOff());
+  assert.deepEqual(insBand(), [true, false], 'on Instructions with fold open, result stays under Claude Code’s rows');
+  // Close fold: band moves above cards.
+  findById(instructionCard(file), 'hooks-fold-claude-cli')!.onclick();
+  assert.deepEqual([!!findById(instructionCard(file), 'session-claude-cli'), ...insBand()], [false, false, true], 'closing fold moves band to instructionBands()');
+  // Undo from closed fold reopens fold and focuses sessionOffId.
+  const readyView = {
+    ...view, clis: { 'claude-cli': true },
+    marketplaces: [{
+      ...entry,
+      switches: {
+        alpha: { state: 'on', tools: { 'claude-cli': { ticked: true } } },
+        beta: { state: 'on', tools: { 'claude-cli': { ticked: true } } },
+      },
+    }],
+  } as unknown as PluginsView;
+  market.read.data = readyView;
+  market.read.state = 'ready';
+  t.mock.method(api, 'plugins', async () => readyView);
+  const focused: string[] = [];
+  const undoBtn = { ...element(), id: 'plugins-undo', focus() { focused.push('plugins-undo'); } };
+  const offId = sessionOffId('claude-cli', '/market', 'alpha');
+  let latestCard: any;
+  setRenderer(() => { latestCard = instructionCard(file); });
+  t.mock.method(document, 'getElementById', (id: string) => {
+    if (id === 'announcement') return announcement;
+    if (id === 'plugins-undo') return undoBtn;
+    const hit = findById(latestCard, id);
+    return hit ? { ...hit, focus() { focused.push(id); } } : null;
+  });
+  (document as any).activeElement = undoBtn;
+  t.after(() => { (document as any).activeElement = null; setRenderer(() => {}); });
+  t.mock.method(api, 'undoPluginTurn', async (_s: string, _p: string, _b: unknown, back: PluginOp[]) => {
+    Object.assign(app.home!, { pluginItems: [alpha, beta] });
+    return { done: back.map(op => ({ source: op.source, marketName: 'team', plugin: op.plugin, tool: op.tool, action: op.action, report: { tool: op.tool, outcome: 'plugin-on' as const, changed: true, message: 'Turned on.', runs: [] } })) };
+  });
+  t.mock.method(api, 'refresh', async () => app.home!);
+  undoLast();
+  await settled();
+  assert.equal(!!findById(latestCard, 'session-claude-cli'), true, 'successful Undo reopens the initiating fold');
+  assert.equal(focused.at(-1), offId, 'Undo returns focus to the restored Turn off button');
+  // If user deliberately moved focus elsewhere while Undo ran, closed fold does NOT reopen.
+  turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
+  await settled();
+  Object.assign(app.home!, { pluginItems: [{ ...alpha, off: true }, beta] });
+  await main.answer(turnedOff());
+  findById(instructionCard(file), 'hooks-fold-claude-cli')!.onclick();
+  assert.equal(!!findById(instructionCard(file), 'session-claude-cli'), false, 'fold closed before second Undo');
+  const otherEl = { ...element(), id: 'ins-edit-claude-cli', isConnected: true, focus() { focused.push('ins-edit-claude-cli'); } };
+  t.mock.method(api, 'undoPluginTurn', async (_s: string, _p: string, _b: unknown, back: PluginOp[]) => {
+    (document as any).activeElement = otherEl;
+    Object.assign(app.home!, { pluginItems: [alpha, beta] });
+    return { done: back.map(op => ({ source: op.source, marketName: 'team', plugin: op.plugin, tool: op.tool, action: op.action, report: { tool: op.tool, outcome: 'plugin-on' as const, changed: true, message: 'Turned on.', runs: [] } })) };
+  });
+  undoLast();
+  await settled();
+  assert.equal(!!findById(latestCard, 'session-claude-cli'), false, 'closed fold stays closed when user moved focus elsewhere');
+  assert.notEqual(focused.at(-1), offId, 'focus stays away from restored Turn off button when user moved focus');
 });
 
 test('pluginOffButton decides label, hover, hooksOff, wait/failed states, and wantView keeps lineBox cached while Instructions button waits', async t => {
@@ -1576,22 +1654,23 @@ test('pluginOffButton decides label, hover, hooksOff, wait/failed states, and wa
   t.after(() => resolveRead?.(null));
   const pluginsMock = t.mock.method(api, 'plugins', async () => { main.reads.plugins++; return ready; });
   app.home!.readId = 6;
-  instructionCard(app.instructions.data![0]!);
+  const drawStrip = (file: InstructionFile) => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
+  drawStrip(app.instructions.data![0]!);
   await settled();
   const id = sessionOffId('claude-cli', '/market', 'alpha');
-  const actionable = instructionCard(app.instructions.data![0]!);
+  const actionable = drawStrip(app.instructions.data![0]!);
   assert.deepEqual([viewCurrent(), 'disabled' in (findById(actionable, id)?.attrs ?? {}), !!lineBox('alpha', 'team', '/market', 'claude-cli').box], [true, false, true]);
   pluginsMock.mock.mockImplementation(() => { main.reads.plugins++; return new Promise<PluginsView | null>(done => { resolveRead = done; }); });
   app.home!.readId = 7;
-  const first = instructionCard(app.instructions.data![0]!);
-  instructionCard(app.instructions.data![0]!);
+  const first = drawStrip(app.instructions.data![0]!);
+  drawStrip(app.instructions.data![0]!);
   assert.equal(!!lineBox('alpha', 'team', '/market', 'claude-cli').box, true);
   await settled();
   assert.deepEqual([main.reads.plugins, findById(first, id)?.attrs.disabled, textOf(first).includes('Reading…')], [2, '', true]);
   resolveRead?.(null);
   resolveRead = undefined;
   await settled();
-  const afterFail = instructionCard(app.instructions.data![0]!);
+  const afterFail = drawStrip(app.instructions.data![0]!);
   assert.deepEqual([viewCurrent(), !!lineBox('alpha', 'team', '/market', 'claude-cli').box, findById(afterFail, id)?.attrs.disabled, textOf(afterFail).includes('Marketplaces could not be read.')], [false, true, '', true]);
 });
 
@@ -1616,9 +1695,10 @@ test('Every cannot-turn-off group on Instructions draws compact Can’t be turne
         states: { [install.plugin]: { [install.tool]: install.problem ? { state: 'not-known', reason: install.problem } : { state: 'installed' } } },
         switches: { [install.plugin]: { entry: { id: 'e1', source: '/market', marketName: 'team', plugin: install.plugin, on: true, except: [] },
           tools: { [install.tool]: { wanted: true, has: 'whole', takes: true } } } } }] } as unknown as PluginsView;
-    instructionCard(file);
+    const drawStrip = () => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
+    drawStrip();
     await settled();
-    const card = instructionCard(file);
+    const card = drawStrip();
     const [group] = findByClass(card, 'session-group');
     const [head] = findByClass(group, 'session-head');
     return {
@@ -1668,7 +1748,7 @@ test('Every cannot-turn-off group on Instructions draws compact Can’t be turne
 
 test('Same plugin in two tools locks both while busy, keeps pressed group disabled until home read, focuses band on failure, and keeps other buttons steady (no Reading blink)', async t => {
   start();
-  onPage('instructions');
+  onPage('hooks');
   const { alpha, beta } = claudeStrip();
   const alphaWithSkill = { ...alpha, items: [{ kind: 'skill', name: 'one', description: '' }] } as unknown as InstalledPlugin;
   const codexInstall = { ...alphaWithSkill, tool: 'codex-cli' as const };
@@ -1676,6 +1756,7 @@ test('Same plugin in two tools locks both while busy, keeps pressed group disabl
   app.home!.pluginItems = [alphaWithSkill, beta, codexInstall];
   app.home!.sync.managed = ['claude-cli', 'codex-cli'];
   app.instructions.data = [app.instructions.data![0]!, codexFile];
+  const drawStrip = (file: InstructionFile) => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
   const readyView = (claudeOff: boolean) => ({ ...view, tools: ['claude-cli', 'codex-cli'], clis: { 'claude-cli': true, 'codex-cli': true },
     marketplaces: [{ ...entry, states: { alpha: { 'claude-cli': { state: 'installed', off: claudeOff }, 'codex-cli': { state: 'installed' } }, beta: { 'claude-cli': { state: 'installed' } } },
       switches: {
@@ -1687,7 +1768,7 @@ test('Same plugin in two tools locks both while busy, keeps pressed group disabl
   let nextView = readyView(false);
   t.mock.method(api, 'plugins', async () => { main.reads.plugins++; return nextView; });
   app.home!.readId = 10;
-  instructionCard(app.instructions.data[0]!);
+  drawStrip(app.instructions.data[0]!);
   await settled();
   const claudeId = sessionOffId('claude-cli', '/market', 'alpha'), betaId = sessionOffId('claude-cli', '/market', 'beta'), codexId = sessionOffId('codex-cli', '/market', 'alpha');
   const focused: string[] = [];
@@ -1696,23 +1777,23 @@ test('Same plugin in two tools locks both while busy, keeps pressed group disabl
   (document as unknown as { activeElement: unknown }).activeElement = document.body;
   t.after(() => { (document as unknown as { activeElement: unknown }).activeElement = null; });
   // Failure with no Undo focuses #plugins-result (which has tabindex=-1) and does not append "with its ...".
-  findById(instructionCard(app.instructions.data[0]!), claudeId)?.onclick();
+  findById(drawStrip(app.instructions.data[0]!), claudeId)?.onclick();
   await main.answer(turnedOff('claude-cli', 'failed'));
-  assert.deepEqual([focused.at(-1), findById(instructionCard(app.instructions.data[0]!), 'plugins-result')?.attrs.tabindex, textOf(instructionCard(app.instructions.data[0]!)).includes('with its')], ['plugins-result', '-1', false]);
+  assert.deepEqual([focused.at(-1), findById(drawStrip(app.instructions.data[0]!), 'plugins-result')?.attrs.tabindex, textOf(drawStrip(app.instructions.data[0]!)).includes('with its')], ['plugins-result', '-1', false]);
   // Press on Claude Code locks both alpha buttons while busy; before home read removes the group, pressed button stays disabled while Codex and beta stay live; after home read bumps readId, beta never blinks Reading….
   nextView = readyView(true);
-  findById(instructionCard(app.instructions.data[0]!), claudeId)?.onclick();
-  assert.deepEqual([findById(instructionCard(app.instructions.data[0]!), claudeId)?.attrs.disabled, findById(instructionCard(codexFile), codexId)?.attrs.disabled], ['', '']);
+  findById(drawStrip(app.instructions.data[0]!), claudeId)?.onclick();
+  assert.deepEqual([findById(drawStrip(app.instructions.data[0]!), claudeId)?.attrs.disabled, findById(drawStrip(codexFile), codexId)?.attrs.disabled], ['', '']);
   let holdHome: (() => void) | undefined;
   t.after(() => holdHome?.());
   t.mock.method(api, 'refresh', () => { main.reads.home++; return new Promise<HomeView | null>(done => { holdHome = () => done({ ...app.home!, readId: 11, pluginItems: [{ ...alphaWithSkill, off: true }, beta, codexInstall] } as HomeView); }); });
   await main.answer(turnedOff('claude-cli'));
-  assert.deepEqual([findById(instructionCard(app.instructions.data[0]!), claudeId)?.attrs.disabled, 'disabled' in (findById(instructionCard(codexFile), codexId)?.attrs ?? {})], ['', false]);
+  assert.deepEqual([findById(drawStrip(app.instructions.data[0]!), claudeId)?.attrs.disabled, 'disabled' in (findById(drawStrip(codexFile), codexId)?.attrs ?? {})], ['', false]);
   const readsBeforeHome = main.reads.plugins;
   holdHome?.();
   holdHome = undefined;
   await settled();
-  const cardAfter = instructionCard(app.instructions.data[0]!);
+  const cardAfter = drawStrip(app.instructions.data[0]!);
   assert.deepEqual([
     'disabled' in (findById(cardAfter, betaId)?.attrs ?? {}),
     textOf(cardAfter).includes('Reading…'),
@@ -1724,22 +1805,23 @@ test('Failed marketplaces re-read after a press marks the view failed, blocks a 
   start();
   onPage('instructions');
   claudeStrip();
+  const drawStrip = (file: InstructionFile) => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
   const ready = { ...view, tools: ['claude-cli'], clis: { 'claude-cli': true },
     marketplaces: [{ ...entry, states: { alpha: { 'claude-cli': { state: 'installed' } } },
       switches: { alpha: { entry: { id: 'e1', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: [] },
         tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } } }] } as unknown as PluginsView;
   const pluginsMock = t.mock.method(api, 'plugins', async () => { main.reads.plugins++; return ready; });
   app.home!.readId = 20;
-  instructionCard(app.instructions.data![0]!);
+  drawStrip(app.instructions.data![0]!);
   await settled();
   const id = sessionOffId('claude-cli', '/market', 'alpha');
   let holdHome: (() => void) | undefined;
   t.after(() => holdHome?.());
   t.mock.method(api, 'refresh', () => { main.reads.home++; return new Promise<HomeView | null>(done => { holdHome = () => done(null); }); });
   pluginsMock.mock.mockImplementation(async () => { main.reads.plugins++; return null; });
-  findById(instructionCard(app.instructions.data![0]!), id)?.onclick();
+  findById(drawStrip(app.instructions.data![0]!), id)?.onclick();
   await main.answer(turnedOff('claude-cli'));
-  const cardBetween = instructionCard(app.instructions.data![0]!);
+  const cardBetween = drawStrip(app.instructions.data![0]!);
   assert.deepEqual([market.read.state, viewCurrent(), findById(cardBetween, id)?.attrs.disabled, textOf(cardBetween).includes('Marketplaces could not be read.')], ['failed', false, '', true]);
   // A second click while failed does not run or replace the first press's Undo.
   const sentBefore = main.sent.length;
@@ -1756,6 +1838,7 @@ test('Undo reads the home before marketplaces for the returned readId, and with 
   onPage('instructions');
   const { alpha, beta } = claudeStrip();
   app.home!.pluginItems = [alpha, beta];
+  const drawStrip = (file: InstructionFile) => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
   const off = new Set<string>();
   let readId = 30;
   const viewNow = () => ({ ...view, tools: ['claude-cli'], clis: { 'claude-cli': true },
@@ -1778,15 +1861,15 @@ test('Undo reads the home before marketplaces for the returned readId, and with 
     return { done: back.map(op => ({ source: op.source, marketName: op.marketName ?? 'team', plugin: op.plugin, tool: op.tool, action: op.action, report: { tool: op.tool, outcome: 'plugin-on' as const, changed: true, message: 'Turned on.', runs: [] } })) };
   });
   app.home!.readId = readId;
-  instructionCard(app.instructions.data![0]!);
+  drawStrip(app.instructions.data![0]!);
   await settled();
   const alphaId = sessionOffId('claude-cli', '/market', 'alpha'), betaId = sessionOffId('claude-cli', '/market', 'beta');
   // Turn alpha off, then beta off in the same run; the home now holds both off.
-  findById(instructionCard(app.instructions.data![0]!), alphaId)?.onclick();
+  findById(drawStrip(app.instructions.data![0]!), alphaId)?.onclick();
   off.add('alpha');
   readId++;
   await main.answer(turnedOff('claude-cli'));
-  findById(instructionCard(app.instructions.data![0]!), betaId)?.onclick();
+  findById(drawStrip(app.instructions.data![0]!), betaId)?.onclick();
   off.add('beta');
   readId++;
   await main.answer({ done: [{ source: '/market', marketName: 'team', plugin: 'beta', tool: 'claude-cli', action: 'plugin-off', report: report('plugin-off', 'Turned off.') }],
