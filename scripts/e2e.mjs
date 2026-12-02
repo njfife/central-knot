@@ -33900,6 +33900,7 @@ async function libraryToolbarFlow() {
     };
     const onHeadH = await a.run(`Math.round(document.querySelector('.ov-section[data-section="on"]').getBoundingClientRect().height)`);
     const rowSel = `.ov-row[data-key="${rowPart('', 'skills', 'workflow-01')}"]`;
+    const nextSwitchId = await a.run(`document.querySelector(${JSON.stringify(rowSel)})?.nextElementSibling?.querySelector('[role="switch"]')?.id ?? ''`);
     const beforeRowH = await a.run(`Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().height)`);
     await a.run(`document.getElementById('${rowPart('switch', 'skills', 'workflow-01')}').focus()`);
     await sendKey(' ', 'Space', 32);
@@ -33924,15 +33925,15 @@ async function libraryToolbarFlow() {
     same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, full Harnesses / Claude Code crumb, quiet On heading at unchanged height, Now off pill at unchanged 40px row height, and visible switch focus inside the scroll viewport',
       [tabPin.barH, tabPin.crumbWord, tabPin.crumbName, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.pill, await a.run(CUT_OFF)],
       [48, true, true, onHeadH, false, rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, 'Now off', []]);
-    // Tab from the held row reaches workflow-02's switch cleanly inside the scroll viewport.
+    // Tab from the held row reaches the next row's switch cleanly inside the scroll viewport.
     let reached = '';
     for (let i = 0; i < 6; i++) {
       await sendKey('Tab', 'Tab', 9);
       reached = await a.run(`document.activeElement?.id ?? ''`);
-      if (reached === rowPart('switch', 'skills', 'workflow-02')) break;
+      if (reached === nextSwitchId) break;
     }
     const nextVis = await a.run(`(() => { const el = document.activeElement, box = el?.closest?.('.scroll'), r = el?.getBoundingClientRect?.(), v = box?.getBoundingClientRect?.(); return !!r && !!v && r.top >= v.top && r.bottom <= v.bottom && r.height > 0; })()`);
-    same('Tab after toggling workflow-01 reaches workflow-02’s switch visibly inside the scroll viewport', [reached, nextVis], [rowPart('switch', 'skills', 'workflow-02'), true]);
+    same('Tab after toggling workflow-01 reaches the next row’s switch visibly inside the scroll viewport', [!!nextSwitchId, reached, nextVis], [true, nextSwitchId, true]);
     /** Pictures (--shots) of Claude Code's Skills tab as it is: 1316 dark and 860 light, the sidebar open; then 860×560 again. */
     const tabShots = async name => {
       if (!shots) return;
