@@ -5,36 +5,39 @@
 // tool that came under management by itself last, until closed: arrivalLines, the one thing here kept for a home, by main.ts);
 // a card per kind (kindCard: its counts and whether it is in sync, then what the usage reading says of it, its most used each
 // with its file opening under the card: kindCards, cardFiles, a place of filepanel.ts's); the usage strip (usageStrip, with one
-// link to everything unused); a row per managed tool (toolsTable: its version, what it has of each kind and of plugins, a dash
-// whose (?) says why where it takes none, its sessions in the last 30 days, a dash too where its history isn't read). Nothing is written, and opening it reads nothing
-// more than the home's view; what it keeps between draws is the file open under a card or in the walkthrough's question (cardFiles), for its home and visit. The figures come from that view, the usage
+// link to everything unused); a row per installed tool (toolsTable: its version or detection tag, clickable counts to each tool's
+// tab with partsOf hovers, per-cell ? info marks where a kind, plugin record or session history couldn't be read, amber read-problem
+// link to About, and left-out tools dimmed in place with Manage <Tool> and its inline question + file panel). Arrival lines leave a
+// tool out in place (arrivalLines). Nothing is written on open, and opening it reads nothing
+// more than the home's view; what it keeps between draws is the file open under a card or in the walkthrough's question (cardFiles, paired with managecard.ts overviewManageFiles), for its home and visit. The figures come from that view, the usage
 // reading on show and its sum (matrix.ts usageOnShow, usageSums, unusedCount: usagerow.ts usageSummary), Harnesses' counts
-// (harnesspage.ts tally, pluginstatus.ts pluginsInstalled) and the update state (updateview.ts updateLine). While a home's first
+// (harnesspage.ts tally, partsOf, readProblems, detectionLine, pluginstatus.ts pluginsInstalled) and the update state (updateview.ts updateLine). While a home's first
 // reading runs (matrix.ts firstReadingRuns) every place a reading fills is drawn at its final size, so nothing moves when it
 // lands. The Library opens through matrix.ts openKind. Not here: the empty states every page shares (pages.ts noToolsLead,
 // notRead, previewReason) and first setup's question (firstsetup.ts setupLead).
-import { absentKinds, collectUsage, homeTools, loadHome, noToolManaged, practiceNoteOpen, realHomeName, rerender, setPracticeNote } from './app.ts';
+import { absentKinds, collectUsage, homeTools, loadHome, noToolManaged, noToolManagedSentence, practiceNoteOpen, realHomeName, rerender, setPracticeNote } from './app.ts';
 import { acting, showPage, state, syncNow, whyReadOnly, type PageKind } from './app.ts';
 import { brandMark } from './brand.ts';
-import { button, h, icon, infoMark } from './dom.ts';
+import { button, h, icon, infoMark, type Child } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { copiesLine, openFoundItems, setupLead } from './firstsetup.ts';
-import { goHarness, kindNotUsed, tally } from './harnesspage.ts';
+import { detectionLine, goHarness, kindNotUsed, partsOf, readProblems, tally } from './harnesspage.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { asksWhichCopy, inLibrary, waitsForSync } from './libraryrow.ts';
+import { OVERVIEW_MANAGE, askManage, manageLocked, manageOverviewFile, manageQuestion, manageTool, pairOverviewFile, resumeWords } from './managecard.ts';
 import { firstReadingRuns, kindGlyph, libraryCopyQuestion, openKind, outcomeBand, problemsBesideStop, unusedCount, usageOnShow, usageSums } from './matrix.ts';
 import { dayAndTime, dayWords, plural } from './model.ts';
 import { noToolsLead, notRead, previewReason } from './pages.ts';
 import { rowCount } from './pluginrows.ts';
 import { fromAnyPlugin } from './origins.ts';
-import { pluginsInstalled, takesItemsOnly, type PluginsInstalled } from './pluginstatus.ts';
+import { pluginsInstalled, takesItemsOnly } from './pluginstatus.ts';
 import { heldKinds } from './presence.ts';
-import type { Arrival, HarnessId, HomeView } from './types.ts';
+import type { Arrival, HarnessId, HomeView, Snapshot } from './types.ts';
 import { updateLine } from './updateview.ts';
 import { asksNow } from './setupcounts.ts';
 import { settingsReset } from './settingspage.ts';
 import { USAGE_DAYS, type KindUsage, type ToolHistory } from './usagerow.ts';
-import { andList, kindNames, kindNouns, orList, toolList, toolNames } from './words.ts';
+import { andList, byToolOrder, kindNames, kindNouns, orList, toolNames } from './words.ts';
 
 /** One line of the page: its mark, then words and links that wrap under themselves. */
 const line = (id: string, glyph: Parameters<typeof icon>[0], tone: string, ...rest: (Node | string | null)[]) => h('p.overview-line', { id }, icon(glyph, 14, tone), ...rest);
@@ -44,7 +47,7 @@ const link = (label: string, id: string, onclick: () => void, disabled?: string)
 
 /**
  * What Central Knot keeps the same, between the managed tools only, naming only the kinds a tool here can hold. A kind not every
- * tool here holds says which do, or which don't ("… in all but Codex"). The tools left out are named under the tools table.
+ * tool here holds says which do, or which don't ("… in all but Codex"). Left-out tools appear dimmed in the tools table.
  */
 function leadSentence(home: HomeView): string {
   const tools = homeTools(), named = andList(tools.map(tool => toolNames[tool]));
@@ -67,7 +70,7 @@ function leadSentence(home: HomeView): string {
  */
 function nextStep(home: HomeView): string {
   if (!heldKinds(home).some(kind => rowCount(home, kind))) return ' Nothing found in this home yet.';
-  // A tool left out is named under the tools table, with where its switch is.
+  // A tool left out has its own dimmed row with Manage in the tools table.
   return homeTools().length === 1 && home.sync.present.length < 2
     ? ' When a second tool is installed, or its folder appears here, Central Knot finds it on its own; then manage what you want the same in both.' : '';
 }
@@ -128,14 +131,19 @@ const arrivedWords = ({ tool, copied }: Arrival) => `Central Knot now manages ${
 
 /**
  * A line for each tool that came under management by itself here (types.ts SyncView arrived, from arrivals.ts): what it says,
- * a link to its Manage switch on Harnesses, and its ×, which closes it for good in this home, at once on the page.
+ * an in-place Leave <Tool> out button (disclosing Resume beside it when pending), and its ×, which closes it for good in this
+ * home, at once on the page.
  */
 const arrivalLines = (home: HomeView) => home.sync.arrived.map(arrival => {
   const { tool } = arrival;
-  const id = `overview-arrived-${tool}`;
-  const toSwitch = () => { showPage('harnesses'); document.getElementById(`manage-${tool}`)?.focus(); };
+  const id = `overview-arrived-${tool}`, locked = manageLocked(home);
+  const resumes = !locked && home.sync.gate.state === 'needs-resume';
+  const help = `Stop writing in ${toolNames[tool]}. Its copies stay, and every item stays as it is.${resumeWords(home)}`;
   const close = () => { home.sync.arrived = home.sync.arrived.filter(other => other.tool !== tool); rerender(); void window.centralKnot.dismissArrival(tool, home.home); };
-  return line(id, 'boxes', 'tone-muted', `${arrivedWords(arrival)} `, link('Its switch on Harnesses', `${id}-open`, toSwitch),
+  return line(id, 'boxes', 'tone-muted', `${arrivedWords(arrival)} `,
+    button({ variant: 'link', size: 'micro', label: `Leave ${toolNames[tool]} out`, id: `${id}-leave`,
+      disabled: locked ?? acting(), attrs: { title: help }, onclick: () => void manageTool(tool, false, home.home) }),
+    resumes ? ' (also resumes sync)' : null,
     button({ variant: 'ghost', size: 'micro', icon: 'x', name: `Close: Central Knot now manages ${toolNames[tool]}`, id: `${id}-dismiss`, onclick: close }));
 });
 
@@ -256,6 +264,7 @@ function kindCard(kind: PageKind, home: HomeView, top: TopRow[], anchored: boole
  * card (kindCards); its most used may be found or a plugin's, and open too.
  */
 const cardFiles = pagePlace('overview', { foundAndPlugins: true });
+pairOverviewFile(cardFiles);
 
 /**
  * The cards, each followed by its file panel where the file open here is one of the items it names (topRows), kept or let go
@@ -300,10 +309,17 @@ function usageStrip(kinds: readonly PageKind[]) {
     h('span.band-stack', {}, sentences.map((parts, at) => h(`span.overview-usage-text${at === 1 ? '.overview-usage-collected' : ''}${at === now ? '' : '.band-unshown'}`, {}, ...parts))));
 }
 
-// ---------- A row per managed tool ----------
+// ---------- A row per installed tool ----------
+
+/** A per-cell `?` (or `<N> ?`) info mark explaining an unread count, plugin record, or session history. */
+const unreadMark = (id: string, label: string, ariaLabel: string, text: string, face: Child | Child[] = '?', look = 'tools-dash.tools-unread') => {
+  const wrap = infoMark(id, label, text, { face, look });
+  wrap.querySelector('button')?.setAttribute('aria-label', ariaLabel);
+  return wrap;
+};
 
 /**
- * Sessions in the last USAGE_DAYS days: "?" for unread history, a count followed by "?" for a partial read, or the count with
+ * Sessions in the last USAGE_DAYS days: per-cell "?" or "<N> ?" infoMark for unread/partial history, or the count with
  * its start day for a short history. A tool a reading (`read`) holds no history of has none read (usage.ts readers: Antigravity),
  * a dash whose (?) says so; with no reading the cell is empty, as the usage line says why.
  */
@@ -311,8 +327,16 @@ function sessionsCell(tool: HarnessId, history: ToolHistory | undefined, read: b
   if (firstReadingRuns()) return h('td.tools-sessions.tone-faint', {}, '…');
   if (!history) return h(`td.tools-sessions${read ? '.tone-faint' : ''}`, {}, read
     ? dash({ id: `overview-${tool}-sessions-reason`, label: `${toolNames[tool]} sessions`, text: `Central Knot doesn’t read ${toolNames[tool]}’s session history yet.`, face: 'Not read' }) : null);
-  if (history.goes === 'unread') return h('td.tools-sessions.tone-muted', {}, '?');
-  if (history.goes === 'partial') return h('td.tools-sessions', {}, `${history.recent} ?`);
+  if (history.goes === 'unread') {
+    return h('td.tools-sessions', {}, unreadMark(`overview-${tool}-sessions-unread`, `${toolNames[tool]} sessions`,
+      `?, ${toolNames[tool]} session history couldn’t be read`, `${toolNames[tool]}’s session history couldn’t be read.`, '?', 'tools-dash.tools-sessions-unread'));
+  }
+  if (history.goes === 'partial') {
+    return h('td.tools-sessions', {}, unreadMark(`overview-${tool}-sessions-unread`, `${toolNames[tool]} sessions`,
+      `${history.recent} ?, only part of ${toolNames[tool]}’s session history could be read`,
+      `Only part of ${toolNames[tool]}’s session history could be read. ${history.recent} ${history.recent === 1 ? 'was' : 'were'} counted; there may be more.`,
+      [h('strong.tools-count', {}, String(history.recent)), ' ?'], 'tools-dash.tools-sessions-unread'));
+  }
   if (history.goes === 'none') return h('td.tools-sessions.tone-muted', {}, 'no sessions');
   const since = history.goes === 'from' ? h('span.tone-muted', {}, ` · history from ${dayWords(history.from)}`) : null;
   return h('td.tools-sessions', {}, h('strong.tools-count', {}, String(history.recent)), since);
@@ -320,51 +344,103 @@ function sessionsCell(tool: HarnessId, history: ToolHistory | undefined, read: b
 
 /** Why a count cell is not a figure, as the tool's card on Harnesses says it: its (?)'s id, what it is about, its words, and optional face (default "—"). */
 interface DashWhy { id: string; label: string; text: string; face?: string }
-/**
- * A count cell: the figure, "?" where what it holds isn't all known, or "—" / `why.face` where the tool takes none of it, with a (?) that says
- * why (`why`: the kind isn't handled for that tool, or it takes a plugin's items, not the plugin).
- */
-const countCell = (shown: string, why: DashWhy, extra = '') => h(`td.num${extra ? `.${extra}` : ''}${shown === '—' ? '.tone-faint' : ''}`, {}, shown === '—' ? dash(why) : shown);
 /** A cell's "—" (or short label) with its (?), which says why; a worded face leads the button's accessible name. */
 const dash = (why: DashWhy) => {
   const wrap = infoMark(why.id, why.label, why.text, { face: [why.face ?? '—', icon('circle-question-mark', 14)], look: 'tools-dash' });
   if (why.face) wrap.querySelector('button')?.setAttribute('aria-label', `${why.face}, about ${why.label}`);
   return wrap;
 };
-const pluginsShown = (plugins: PluginsInstalled) => (plugins.state === 'unsupported' ? '—' : plugins.state === 'unknown' ? '?' : String(plugins.count));
 
 /**
- * Each managed tool: its name (to its page on Harnesses) with its version on this computer; how many of each kind it has as
- * Harnesses counts them, "?" where its file of that kind couldn't be read (LibraryView unread); its plugins (pluginsInstalled);
- * and its sessions in the last USAGE_DAYS days. The columns' widths are fixed (style.css .tools-table), so nothing moves when the
- * sessions land. A "—" says why on its (?) (countCell). Then a key for "?", where one shows, and the installed tools left out,
- * with where their switch is.
+ * Every installed tool in natural order: managed tools show their version/detection tag, optional amber read-problem button to
+ * About, clickable counts to each tab with partsOf hovers, per-cell ? info marks for unread files/records/sessions, and dashes
+ * whose (?) explains unsupported kinds/plugins/sessions. Left-out tools stay in place dimmed with an in-place Manage <Tool>
+ * button whose question and file panel open in a sub-row directly underneath.
  */
-function toolsTable(home: HomeView) {
-  const tools = homeTools(), kinds = heldKinds(home), plugins = !absentKinds().includes('plugins'), sums = usageSums(), histories = sums?.tools ?? [];
-  const version = (tool: HarnessId) => (home.mode === 'actual' ? home.snapshots.find(snapshot => snapshot.harness === tool)?.probe.version : undefined);
-  const kindShown = (kind: PageKind, tool: HarnessId) => { const count = tally(home, kind, tool); return !count.supported ? '—' : home[kind].unread.includes(tool) ? '?' : String(count.total); };
-  const rows = tools.map(tool => ({ tool, kinds: kinds.map(kind => [kind, kindShown(kind, tool)] as const),
-    plugins: plugins ? pluginsShown(pluginsInstalled(home, tool)) : undefined, history: histories.find(each => each.tool === tool) }));
-  // The key is for a "?": a count's, or a sessions cell's for a history read in part or not at all (never a (?)'s words).
-  const unknown = rows.some(row => [...row.kinds.map(([, count]) => count), row.plugins].some(value => value?.endsWith('?')) || row.history?.goes === 'unread' || row.history?.goes === 'partial');
-  const key = unknown ? '?: not known, as what that tool keeps there couldn’t all be read. A number before the mark is what was counted, and there may be more.' : '';
+function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>) {
+  const present = [...home.sync.present].sort(byToolOrder), managedSet = new Set(homeTools()), anyManaged = managedSet.size > 0;
+  const kinds = heldKinds(home), plugins = !absentKinds().includes('plugins'), sums = usageSums(), histories = sums?.tools ?? [];
+  const colCount = anyManaged ? 1 + kinds.length + (plugins ? 1 : 0) + 1 : 2, locked = manageLocked(home);
+  const snapOf = (tool: HarnessId) => home.snapshots.find(snapshot => snapshot.harness === tool);
+  const versionTag = (snap?: Snapshot): [string, string] | undefined => {
+    if (home.mode !== 'actual' || !snap) return undefined;
+    const label = snap.probe.version || (snap.detection === 'App only' || snap.detection === 'Version unknown' || snap.detection === 'Installed' ? snap.detection : '');
+    return label ? [label, detectionLine(snap, home)] : undefined;
+  };
   const why = (tool: HarnessId, part: string, label: string, text: string): DashWhy => ({ id: `overview-${tool}-${part}-reason`, label: `${toolNames[tool]} ${label}`, text });
-  const out = home.sync.present.filter(tool => !tools.includes(tool));
+  const kindCell = (tool: HarnessId, kind: PageKind) => {
+    const counted = tally(home, kind, tool), noun = kindNouns[kind];
+    if (!counted.supported) return h('td.num.tone-faint', {}, dash(why(tool, kind, noun.title, kindNotUsed(tool, kind))));
+    if (home[kind].unread.includes(tool)) {
+      const reason = home[kind].unreadReasons?.[tool];
+      const text = reason ? `${toolNames[tool]}’s ${noun.many} couldn’t be read: ${reason}` : `${toolNames[tool]}’s ${noun.many} couldn’t be read.`;
+      return h('td.num', {}, unreadMark(`overview-${tool}-${kind}-unread`, `${toolNames[tool]} ${noun.title}`, `?, ${toolNames[tool]} ${noun.many} couldn’t be read`, text));
+    }
+    const parts = partsOf(counted);
+    const title = `${parts ? `${parts}. ` : ''}Opens ${toolNames[tool]}’s ${noun.title} tab.`;
+    const ariaLabel = `${toolNames[tool]}: ${plural(counted.total, noun.one, noun.many)}${parts ? ` (${parts})` : ''}. Opens ${toolNames[tool]}’s ${noun.title} tab.`;
+    return h('td.num', {}, h('button.tools-count-link', {
+      type: 'button', id: `overview-${tool}-${kind}`, disabled: !!state.busy, title, 'aria-label': ariaLabel,
+      onclick: () => { showPage('harnesses'); goHarness(tool, kind); },
+    }, String(counted.total)));
+  };
+  const pluginsCell = (tool: HarnessId) => {
+    const p = pluginsInstalled(home, tool);
+    if (p.state === 'unsupported') return h('td.num.tools-plugins.tone-faint', {}, dash({ ...why(tool, 'plugins', 'Plugins', takesItemsOnly(toolNames[tool])), face: 'Items only' }));
+    if (p.state === 'unknown') {
+      return h('td.num.tools-plugins', {}, unreadMark(`overview-${tool}-plugins-unread`, `${toolNames[tool]} Plugins`,
+        `?, ${toolNames[tool]} Plugins couldn’t be read`, `What ${toolNames[tool]} has installed isn’t known: its own record of its plugins couldn’t be read.`));
+    }
+    return h('td.num.tools-plugins', {}, h('button.tools-count-link', {
+      type: 'button', id: `overview-${tool}-plugins`, disabled: !!state.busy,
+      title: `Opens ${toolNames[tool]}’s Plugins tab.`,
+      'aria-label': `${toolNames[tool]}: ${plural(p.count, 'installed plugin')}. Opens ${toolNames[tool]}’s Plugins tab.`,
+      onclick: () => { showPage('harnesses'); goHarness(tool, 'plugins'); },
+    }, String(p.count)));
+  };
+  const head = anyManaged
+    ? h('tr', {}, h('th', { scope: 'col' }, 'Tool'), ...kinds.map(kind => h(`th.num.tools-${kind}`, { scope: 'col' }, kindNouns[kind].title)),
+      plugins ? h('th.num.tools-plugins', { scope: 'col' }, 'Plugins') : null, h('th.tools-sessions', { scope: 'col' }, `Sessions, ${USAGE_DAYS} days`))
+    : h('tr', {}, h('th.tools-col-tool', { scope: 'col' }, 'Tool'), h('th', { scope: 'col' }));
+  const bodyRows = present.flatMap(tool => {
+    const snap = snapOf(tool), ver = versionTag(snap);
+    if (managedSet.has(tool)) {
+      const issues = snap ? readProblems(snap) : [];
+      return [h('tr', { 'data-tool': tool },
+        h('th', { scope: 'row' },
+          h('button.tools-tool', { type: 'button', id: `overview-tool-${tool}`, disabled: !!state.busy, title: `Open ${toolNames[tool]}`,
+            onclick: () => { showPage('harnesses'); goHarness(tool); } },
+            brandMark(tool, 14), h('span.tools-tool-name', {}, toolNames[tool])),
+          ver ? h('span.tools-version', { title: ver[1] }, ver[0]) : null,
+          issues.length ? h('button.tools-problem', {
+            type: 'button', id: `overview-${tool}-problems`, disabled: !!state.busy,
+            title: `${plural(issues.length, 'read problem')}. Opens ${toolNames[tool]}’s About.`,
+            'aria-label': `${toolNames[tool]}: ${plural(issues.length, 'read problem')}. Opens ${toolNames[tool]}’s About.`,
+            onclick: () => { showPage('harnesses'); goHarness(tool, 'about'); },
+          }, icon('triangle-alert', 14, 'tone-warning')) : null),
+        ...kinds.map(kind => kindCell(tool, kind)),
+        plugins ? pluginsCell(tool) : null,
+        sessionsCell(tool, histories.find(each => each.tool === tool), !!sums))];
+    }
+    const q = manageQuestion(home, tool, OVERVIEW_MANAGE, file.tool === tool ? file.marks : undefined);
+    const outRow = h(`tr.tools-row-out${file.tool === tool && file.panel ? '.file-anchored' : ''}`, { 'data-tool': tool, 'data-left-out': 'true' },
+      h('th', { scope: 'row' },
+        h('span.tools-tool.tools-tool-out', {}, brandMark(tool, 14), h('span.tools-tool-name', {}, toolNames[tool])),
+        ver ? h('span.tools-version', { title: ver[1] }, ver[0]) : null),
+      h('td.tools-out-cell', colCount > 2 ? { colspan: String(colCount - 1) } : {},
+        h('div.tools-out-body', {},
+          h('span.tools-out-note', {}, 'Left out: Central Knot writes nothing here.'),
+          button({ variant: 'link', size: 'micro', label: `Manage ${toolNames[tool]}`, id: `overview-manage-${tool}`,
+            disabled: locked ?? acting(),
+            attrs: { title: `Review what managing ${toolNames[tool]} again would change before turning it back on.` },
+            onclick: () => void askManage(tool, OVERVIEW_MANAGE) }))));
+    const manageSubRow = q ? h('tr.tools-manage-row', { 'data-manage-for': tool },
+      h('td', { colspan: String(colCount) }, q, file.tool === tool ? file.panel ?? null : null)) : null;
+    return manageSubRow ? [outRow, manageSubRow] : [outRow];
+  });
   return h('section.overview-tools', { 'aria-labelledby': 'overview-tools-title' },
     h('h2.eyebrow', { id: 'overview-tools-title' }, 'Your tools'),
-    h('table.tools-table', {},
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Tool'), ...kinds.map(kind => h(`th.num.tools-${kind}`, { scope: 'col' }, kindNouns[kind].title)),
-        plugins ? h('th.num.tools-plugins', { scope: 'col' }, 'Plugins') : null, h('th.tools-sessions', { scope: 'col' }, `Sessions, ${USAGE_DAYS} days`))),
-      h('tbody', {}, ...rows.map(row => h('tr', { 'data-tool': row.tool },
-        h('th', { scope: 'row' }, h('button.tools-tool', { type: 'button', id: `overview-tool-${row.tool}`, onclick: () => { showPage('harnesses'); goHarness(row.tool); } },
-          brandMark(row.tool, 14), h('span.tools-tool-name', {}, toolNames[row.tool])), version(row.tool) ? h('span.tools-version', {}, version(row.tool)!) : null),
-        ...row.kinds.map(([kind, count]) => countCell(count, why(row.tool, kind, kindNouns[kind].title, kindNotUsed(row.tool, kind)))),
-        row.plugins ? countCell(row.plugins, { ...why(row.tool, 'plugins', 'Plugins', takesItemsOnly(toolNames[row.tool])), face: 'Items only' }, 'tools-plugins') : null,
-        sessionsCell(row.tool, row.history, !!sums))))),
-    key ? h('p.tools-table-note', { id: 'overview-tools-key' }, key) : null,
-    out.length ? h('p.tools-table-note', { id: 'overview-left-out' }, `${toolList(out)} ${out.length === 1 ? 'is' : 'are'} installed and left out: `,
-      link(out.length === 1 ? 'its switch is on Harnesses' : 'their switches are on Harnesses', 'overview-left-out-open', () => showPage('harnesses')), '.') : null);
+    h('table.tools-table', {}, h('thead', {}, head), h('tbody', {}, ...bodyRows)));
 }
 
 // ---------- The page ----------
@@ -372,17 +448,22 @@ function toolsTable(home: HomeView) {
 export function overviewPage() {
   const home = state.home;
   if (!home) return notRead();
-  const empty = noToolManaged(), absent = absentKinds(), band = outcomeBand(), kinds = heldKinds(home), next = nextStep(home), asked: Asked = { marks: [] };
+  const empty = noToolManaged(), hasInstalled = home.sync.present.length > 0;
+  const absent = absentKinds(), band = outcomeBand(), kinds = heldKinds(home), next = nextStep(home), asked: Asked = { marks: [] };
+  const manageFile = manageOverviewFile(hasInstalled ? home : undefined);
+  if (empty) placePanel(cardFiles, []);
+  const lead = empty ? (hasInstalled ? h('p.overview-lead', {}, noToolManagedSentence(home)) : noToolsLead('overview'))
+    : !anyOn(home) && asksNow(home) !== 'question' && next ? h('p.overview-lead', {}, leadSentence(home), next) : null;
   return h('div.page', {},
     band ? h('div.bands', {}, band) : null,
     h('div.scroll.overview-scroll', { id: 'overview-scroll' },
       practiceBanner(),
       // Until something is on, and only where the page can't show the next step (nextStep), the lead says what Central Knot does
       // (first setup's question, while it asks); otherwise the cards and the tools say it in figures.
-      empty ? noToolsLead('overview') : !anyOn(home) && asksNow(home) !== 'question' && next ? h('p.overview-lead', {}, leadSentence(home), next) : null,
+      lead,
       needsYou(home, asked),
       empty ? null : kindCards(home, kinds, asked),
       empty ? null : usageStrip(kinds),
-      empty ? null : toolsTable(home),
+      hasInstalled ? toolsTable(home, manageFile) : null,
       absent.length && !empty ? h('div.overview-more', {}, line('overview-absent', 'info', 'tone-muted', `No tool here holds ${orList(absent.map(kind => kindNames[kind]))}.`)) : null));
 }

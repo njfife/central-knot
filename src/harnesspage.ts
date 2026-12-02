@@ -9,7 +9,7 @@ import { forgetManageQuestion, manageCardFile, manageLocked, manageRow } from '.
 import { pagePlace, placePanel } from './filepanel.ts';
 import { MARK_WORDS, installId, installsIn, marketTitle, pluginsInstalled, takenItems, takesItemsOnly, versionDiffers, versionToCompare, viewStopped, type InstalledMarketPlugin } from './pluginstatus.ts';
 import { pluginKey } from './pluginplan.ts';
-import { inTool, pluginItemCount, rowCount } from './pluginrows.ts';
+import { inTool, pluginItemCount, rowCount, throughPluginHere } from './pluginrows.ts';
 import { boxDoes, pluginTitle, uninstallControl, updateButton, updateOps } from './pluginparts.ts';
 import { button, emptyState, h, icon, infoMark, pathText, section, toggle, withToolCount, type Child } from './dom.ts';
 import { fullToolName, plural } from './model.ts';
@@ -20,7 +20,7 @@ import { shortBuild } from './values.ts';
 import type { DesktopApp, HarnessId, HomeView, InstructionFile, Snapshot } from './types.ts';
 import { caughtUpBand, resetTablesForHarness, itemsTable, emptyList, libraryCopyQuestion, showFiltered } from './matrix.ts';
 import { kindSource } from './itemrow.ts';
-import { asksWhichCopy } from './libraryrow.ts';
+import { asksWhichCopy, inLibrary } from './libraryrow.ts';
 import { aboutInstructions, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
 import { browse, clickOn, lineBox, loadPlugins, market, pluginBusy, shownDetail, titleShared, turnPlugin } from './pluginstate.ts';
 import { copyButton, fact, kindEmpty, noToolsState, notRead } from './pages.ts';
@@ -33,7 +33,7 @@ const tabLabel = (tab: HarnessTab) => (tab === 'about' ? 'About' : tab === 'plug
 const dirname = (path: string) => path.replace(/^[A-Za-z]:\\/.test(path) ? /[/\\][^/\\]*$/ : /\/[^/]*$/, '');
 
 /** What could not be read in this tool's folders (a missing skills folder is not a problem). */
-const readProblems = (snapshot: Snapshot) => (snapshot.discovery === 'missing' ? [] : snapshot.issues);
+export const readProblems = (snapshot: Snapshot) => (snapshot.discovery === 'missing' ? [] : snapshot.issues ?? []);
 
 /** The harnesses this home shows: this computer's home lists every tool, found or not; a folder only the ones it has. */
 const listed = (home: HomeView) => home.snapshots.filter(snapshot => home.mode === 'actual' || home.sync.present.includes(snapshot.harness));
@@ -57,13 +57,34 @@ export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
     const from = item.loads?.[tool]?.in;
     return !item.copies[tool] && !item.plugin?.[tool] && from && from !== tool ? from : undefined;
   };
+  const folded = (item: typeof here[number]) => !!throughPluginHere(item, tool);
   const viaIn = kind === 'skills' ? here.map(viaOwner).filter((from): from is HarnessId => !!from) : [];
   const via = viaIn.length;
   const viaFrom = via > 0 && viaIn.every(from => from === viaIn[0]) ? viaIn[0] : undefined;
+  const foldedPlugins = here.filter(folded).length;
+  const ownHere = here.filter(item => !folded(item) && !(kind === 'skills' && viaOwner(item)));
+  const onHere = ownHere.filter(item => item.on && !item.except.includes(tool)
+    && (kind !== 'skills' || (!!item.copies[tool] && source.library[item.key]?.applied[tool] !== undefined))).length;
+  const found = ownHere.filter(item => !item.on && !inLibrary(source.library[item.key])).length;
   const differingItems = here.filter(asksWhichCopy);
   const only = differingItems.length === 1 ? differingItems[0]! : undefined;
   const differingSingle = only ? { key: only.key, name: only.name, via: viaOwner(only) } : undefined;
-  return { kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on, via, viaFrom, differing: differingItems.length, differingSingle };
+  return {
+    kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on,
+    onHere, found, fromPlugins: plugins + foldedPlugins, via, viaFrom,
+    differing: differingItems.length, differingSingle,
+  };
+}
+
+/** Hover breakdown for Overview's Your tools counts, derived directly from each row's facts (never by subtraction). */
+export function partsOf({ total, onHere, found, via, viaFrom, fromPlugins }: ReturnType<typeof tally>): string {
+  if (!total || onHere === total) return '';
+  return [
+    ...(onHere > 0 ? [`${onHere} on`] : []),
+    ...(found > 0 ? [`${found} found, not added`] : []),
+    ...(via > 0 ? [viaFrom ? `${via} read from ${names[viaFrom]}’s skills folder` : `${via} read from other tools’ skills folders`] : []),
+    ...(fromPlugins > 0 ? [`${fromPlugins} from plugins`] : []),
+  ].join(' · ');
 }
 
 const instructionOf = (tool: HarnessId): InstructionFile | undefined => state.instructions.data?.find(file => file.tool === tool);
@@ -84,12 +105,13 @@ function pluginsIn(tool: HarnessId): PluginsHere {
  * How the tool was found, short: a sample or chosen folder is only a folder; on this computer, its CLI (with its version),
  * its desktop app with no CLI, or neither. Both found: both named, since the app is never the CLI.
  */
-const detectionLine = (snapshot: Snapshot, home: HomeView) => {
+export const detectionLine = (snapshot: Snapshot, home: HomeView) => {
   if (home.mode === 'fixture') return 'Sample folder';
   if (home.mode === 'custom') return 'Folder only';
   const app = snapshot.app ? appLine(snapshot.app) : '';
   if (snapshot.detection === 'Installed') return [snapshot.probe.version || 'Installed', app].filter(Boolean).join('; ');
   if (snapshot.detection === 'App only') return `${app} · no CLI found`;
+  if (snapshot.detection === 'Version unknown') return ['Version unknown', app].filter(Boolean).join('; ');
   // A folder with no tool beside it: the tool is not installed, and its folder (shown under this line) is all that is here.
   if (snapshot.detection === 'Config found but app not detected') return 'Not found · only its folder is here';
   return snapshot.detection;

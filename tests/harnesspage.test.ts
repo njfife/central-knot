@@ -21,7 +21,7 @@ const { dispatch } = installDom({
 }, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
 const { realHomeName, setRenderer, state: app } = await import('../src/app.ts');
-const { goHarness, harnessesPage, harnessTitle } = await import('../src/harnesspage.ts');
+const { detectionLine, goHarness, harnessesPage, harnessTitle, partsOf, readProblems, tally } = await import('../src/harnesspage.ts');
 const { failPageData, putPageData } = await import('../src/pagedata.ts');
 const { clickList, drop } = await import('../src/clicklist.ts');
 const { pluginKey } = await import('../src/pluginplan.ts');
@@ -1225,4 +1225,76 @@ test('W15 PR3B: Harnesses inline chooser builds header from actual copyGroups, v
   } finally {
     setRenderer(() => {});
   }
+});
+
+test('partsOf derives count hover parts from tally row facts without subtraction, including folded plugin rows and Off kept copies', () => {
+  const skill = (key: string, overrides: Record<string, unknown> = {}) => ({
+    key, name: key, description: '', on: false, copies: {}, except: [], cannot: {}, edited: [],
+    ...overrides,
+  });
+  const copy = { hash: 'h1', directory: '/home/s', rootLabel: '~/.claude/skills' };
+  const viaLoad = (from: HarnessId) => ({ folder: 'v', name: 'v', skillFile: '/home/v/SKILL.md', switchedOff: false, in: from });
+
+  // Zero and all-on return empty string.
+  const emptyHome = makeHome({ managed: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] });
+  assert.equal(partsOf(tally(emptyHome, 'skills', 'claude-cli')), '');
+
+  const allOnHome = makeHome({
+    managed: ['pi-cli'],
+    mcp: [skill('docs', { on: true, copies: { 'pi-cli': copy } })],
+  });
+  assert.equal(partsOf(tally(allOnHome, 'mcp', 'pi-cli')), '');
+
+  // Mix of on, found (not in library), standalone plugin row, folded plugin row (no own copy, item.plugin set),
+  // AND an Off library item with a kept own copy + an On item kept out via except (neither may be called "found, not added").
+  const mixedHome = makeHome({
+    managed: ['claude-cli', 'codex-cli', 'opencode-cli'],
+    skills: [
+      skill('on-one', { on: true, copies: { 'claude-cli': copy } }),
+      skill('found-one', { on: false, copies: { 'claude-cli': copy } }),
+      skill('folded-plug', { on: true, copies: { 'codex-cli': copy }, plugin: { 'claude-cli': { plugin: 'kit', marketplace: 'team' } } }),
+      skill('off-kept', { on: false, copies: { 'claude-cli': copy } }),
+      skill('except-kept', { on: true, except: ['claude-cli'], copies: { 'claude-cli': copy } }),
+      skill('via-claude', { on: true, copies: { 'claude-cli': copy }, loads: { 'opencode-cli': viaLoad('claude-cli') } }),
+      skill('via-codex', { on: true, copies: { 'codex-cli': copy }, loads: { 'opencode-cli': viaLoad('codex-cli') } }),
+      skill('oc-own', { on: true, copies: { 'opencode-cli': copy } }),
+      skill('oc-found', { on: false, copies: { 'opencode-cli': copy } }),
+    ],
+    skillsLibrary: {
+      'on-one': { key: 'on-one', name: 'on-one', on: true, except: [], applied: { 'claude-cli': 'h1' } },
+      'folded-plug': { key: 'folded-plug', name: 'folded-plug', on: true, except: [], applied: { 'codex-cli': 'h1' } },
+      'off-kept': { key: 'off-kept', name: 'off-kept', on: false, except: [], applied: {} },
+      'except-kept': { key: 'except-kept', name: 'except-kept', on: true, except: ['claude-cli'], applied: {} },
+      'via-claude': { key: 'via-claude', name: 'via-claude', on: true, except: [], applied: { 'claude-cli': 'h1' } },
+      'via-codex': { key: 'via-codex', name: 'via-codex', on: true, except: [], applied: { 'codex-cli': 'h1' } },
+      'oc-own': { key: 'oc-own', name: 'oc-own', on: true, except: [], applied: { 'opencode-cli': 'h1' } },
+    },
+    pluginItems: [{
+      tool: 'claude-cli', plugin: 'kit', marketName: 'team', source: 'team/kit',
+      items: [{ kind: 'skill', name: 'standalone-plug', description: '' }],
+    }],
+  });
+  const claudeTally = tally(mixedHome, 'skills', 'claude-cli');
+  // on-one + via-claude = 2 on; found-one = 1 found, not added; standalone-plug + folded-plug = 2 from plugins; off-kept & except-kept stay out of "found, not added".
+  assert.equal(claudeTally.total, 7);
+  assert.equal(partsOf(claudeTally), '2 on · 1 found, not added · 2 from plugins');
+  assert.doesNotMatch(partsOf(claudeTally), /\bsynced\b/);
+
+  // Multiple via owners on OpenCode mixed with own + found.
+  assert.equal(partsOf(tally(mixedHome, 'skills', 'opencode-cli')), '1 on · 1 found, not added · 2 read from other tools’ skills folders');
+
+  // Single via owner alone (OpenCode reading Claude Code's skills folder).
+  const viaOnlyHome = makeHome({
+    managed: ['claude-cli', 'opencode-cli'],
+    skills: [skill('shared-a', { on: true, copies: { 'claude-cli': copy }, loads: { 'opencode-cli': viaLoad('claude-cli') } })],
+    skillsLibrary: { 'shared-a': { key: 'shared-a', name: 'shared-a', on: true, except: [], applied: { 'claude-cli': 'h1' } } },
+  });
+  assert.equal(partsOf(tally(viaOnlyHome, 'skills', 'opencode-cli')), '1 read from Claude Code’s skills folder');
+
+  // Exported readProblems and detectionLine cover missing vs restricted skills and Version unknown.
+  const missingSnap = { harness: 'claude-cli', detection: 'Installed', probe: { version: '2.1.0' }, discovery: 'missing', issues: ['No user-wide skills folder found.'] } as never;
+  const restrictedSnap = { harness: 'claude-cli', detection: 'Version unknown', probe: { detail: 'Version probe failed.' }, app: { name: 'Claude desktop', version: '4.1.0', carries: 'Code tab', carriedVersion: '2.1.0' }, discovery: 'restricted', issues: ['~/.claude/skills: folder could not be read.'] } as never;
+  assert.deepEqual(readProblems(missingSnap), []);
+  assert.deepEqual(readProblems(restrictedSnap), ['~/.claude/skills: folder could not be read.']);
+  assert.equal(detectionLine(restrictedSnap, mixedHome), 'Version unknown; Claude desktop 4.1.0 (Code tab 2.1.0)');
 });

@@ -12,7 +12,7 @@
 // (matrix.ts Table: under a closed row, or in an open row's details' place, matrix.ts openedPart; Escape there is matrix.ts's),
 // a header sync notice inside the Notices card (matrix.ts noticeFiles; closes with the card, Escape or a table file opening),
 // or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, the sources page's lines
-// and Add band (sourcespage.ts sourceFiles), Harnesses' Manage question, the Git repo's rows), in three calls: pagePlace once, for its place and its
+// and Add band (sourcespage.ts sourceFiles), Harnesses' and Overview's Manage question, the Git repo's rows), in three calls: pagePlace once, for its place and its
 // Escape; itemFile at each name, for the Library's mark there,
 // at that name's occurrence where the page names an item more than once (a name that may be of an item Central Knot deleted: `itemFile(…) ?? keptFile(…)`, its last version kept;
 // itemFile gives a deleted item nothing where the place opens no found rows; `versionFile` for a live item's kept version by hash and tool(s); `repoFile` for a Git repo row's; and `bandMark` for a result band naming one to four items); then placePanel with those marks, for the one
@@ -410,26 +410,26 @@ export interface BoxRoom { scroller: HTMLElement; sticky?: number; padding?: num
  * visit that file belongs to (`on`: thisVisit); whether its names open a found copy's or a plugin's row too (`foundAndPlugins`);
  * the marks drawn since it last placed its panel (`drawn`: itemFile, placePanel).
  */
-export interface PagePlace extends FilePlace { page: Page; occurrenceId?: string; on?: string; foundAndPlugins?: boolean; drawn?: Set<string> }
+export interface PagePlace extends FilePlace { page: Page; panelId: string; occurrenceId?: string; on?: string; foundAndPlugins?: boolean; drawn?: Set<string> }
 /** A name's mark (itemFile): the name's occurrence, the row its file is read from, the mark. */
 export interface FileMark { occurrenceId?: string; target: FileTarget; mark: HTMLElement }
 /** A mark's id on a page: the item's own (`file-<row id>`, as a table's), then the name's occurrence where there is one. */
 const markId = (id: string, occurrenceId?: string) => partId('file', id, ...(occurrenceId === undefined ? [] : [occurrenceId]));
-const panelId = (page: Page) => `file-panel-${page}`;
 const boxRooms = new Map<string, (box: HTMLElement) => BoxRoom | undefined>();
 
 /**
  * A page's place, its Escape heard on the window: after every listener on the document (a confirmation's on Settings, Profiles
- * and History, History's Manage question and the Git repo's Disconnect question first; on Harnesses, managecard.ts leaves Escape
- * to this panel while it is open).
+ * and History, History's Manage question and the Git repo's Disconnect question first; on Harnesses and Overview, managecard.ts
+ * leaves Escape to this panel while it is open).
  */
-export function pagePlace(page: Page, options: Pick<PagePlace, 'foundAndPlugins' | 'storedOnly'> & { boxRoom?: (box: HTMLElement) => BoxRoom | undefined } = {}): PagePlace {
-  const { boxRoom, ...placeOptions } = options;
-  if (boxRoom) boxRooms.set(panelId(page), boxRoom);
-  const place: PagePlace = { page, ...placeOptions, view: {}, named: true, markOf: id => markId(id, place.occurrenceId),
+export function pagePlace(page: Page, options: Pick<PagePlace, 'foundAndPlugins' | 'storedOnly'> & { panelId?: string; boxRoom?: (box: HTMLElement) => BoxRoom | undefined } = {}): PagePlace {
+  const { boxRoom, panelId: customPanelId, ...placeOptions } = options;
+  const id = customPanelId ?? `file-panel-${page}`;
+  if (boxRoom) boxRooms.set(id, boxRoom);
+  const place: PagePlace = { page, panelId: id, ...placeOptions, view: {}, named: true, markOf: targetId => markId(targetId, place.occurrenceId),
     reveal: () => requestAnimationFrame(() => {
       // A direct child of .bands sits outside .scroll at the top of .page; scrollIntoView could only shift body (overflow: hidden) if a tall band overflows.
-      const el = document.getElementById(panelId(page));
+      const el = document.getElementById(id);
       if (el && !el.parentElement?.classList.contains('bands')) el.scrollIntoView({ block: 'nearest' });
     }) };
   window.addEventListener('keydown', event => {
@@ -461,9 +461,9 @@ export function versionFile(place: PagePlace, kind: PageKind, key: string, hash:
   return item && !item.deleted ? nameMark(place, { kind: 'kept', of: kind, key, hash, name: item.name, tool }, occurrenceId) : undefined;
 }
 /** The mark at a left-out tool's own copy of an item its Manage question names (managecard.ts): LeftOutTarget. */
-export function leftOutFile(place: PagePlace, of: PartKind, key: string, name: string, tool: HarnessId): FileMark | undefined {
+export function leftOutFile(place: PagePlace, of: PartKind, key: string, name: string, tool: HarnessId, occurrenceId?: string): FileMark | undefined {
   thisVisit(place);
-  return nameMark(place, { kind: 'left-out', of, key, name, tool });
+  return nameMark(place, { kind: 'left-out', of, key, name, tool }, occurrenceId);
 }
 /** The mark at a Git repo row (repopage.ts rowMark), at its side: the repo's copy at commit `at`, or this computer's base instructions ('here'): RepoTarget. */
 export function repoFile(place: PagePlace, key: string, name: string, at: string, occurrenceId?: string): FileMark | undefined {
@@ -512,7 +512,7 @@ export function placePanel(place: PagePlace, shown: readonly (FileMark | undefin
   const mark = here.find(each => each.target === target);
   if (!mark) return undefined;
   const panel = filePanel(place, mark.target, place.view.openFile!, true);
-  panel.setAttribute('id', panelId(place.page));
+  panel.setAttribute('id', place.panelId);
   return { mark, panel };
 }
 /**
