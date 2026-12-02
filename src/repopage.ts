@@ -553,7 +553,13 @@ function connectedPage(view: ConnectedRepoView) {
         h('dl.facts.repo-facts', {},
           h('dt', {}, 'This computer is at'), h('dd', {}, view.base ? commitText({ ...view.base, at: undefined }) : h('span.tone-muted', {}, 'Nothing pulled or pushed yet')),
           h('dt', {}, view.problem ? 'Repo, last seen' : 'Repo’s latest'), h('dd', {}, view.branchGone ? h('span.tone-warning', {}, 'Gone') : !view.latest ? h('span.tone-muted', {}, 'The repo is empty') : latestDiffers ? h('span.repo-latest', {}, commitText(view.latest), h('span.repo-new', {}, 'not pulled yet')) : h('span.tone-muted', {}, sameCommitText(counts))),
-          h('dt', {}, 'Activity'), h('dd', {}, h('span.repo-activity', {}, activity)))),
+          h('dt', {}, 'Activity'), h('dd', {}, h('span.repo-activity', {}, activity))),
+        view.localPath ? h('div.repo-connect-actions', {}, button({
+          variant: 'outline', size: 'small', icon: 'folder-open', label: 'Show in folder',
+          name: 'Show in folder (this computer’s copy)', id: 'repo-show-folder',
+          attrs: { title: 'Show this computer’s copy in the file manager' },
+          onclick: () => void window.centralKnot.showFile(view.localPath),
+        })) : null),
       phase === 'problem' ? h('p.repo-stale', { id: WAITING_ID }, icon('info', 12), `${view.latest ? 'These lists are from the last time the repo was reached' : 'The repo hasn’t been reached yet'}; Pull and Push wait until it can be.`) : null,
       phase === 'held' ? null
         : inSync && phase === 'branch-gone' ? h('div.repo-in-sync', {}, h('span', {}, `Push puts the branch ${view.branch} back in the repo.`), pushControl)

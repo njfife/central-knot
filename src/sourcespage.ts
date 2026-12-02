@@ -468,10 +468,10 @@ const NOT_COMING_INFO = 'A whole plugin installs only from a marketplace that li
  * What one item at a source, or one item linked to it, is to the library, as its line says it: the source's table's own answer
  * (types.ts SourceNameState), in a look (`preview`: what Add does) or on a source's row (what the next Sync this source does).
  */
-function stateWords(name: SourceName, preview: boolean): { text: string; warns?: boolean; info?: string | readonly string[] } {
+function stateWords(name: SourceName, preview: boolean, hasSwitch = false): { text: string; warns?: boolean; info?: string | readonly string[] } {
   const called = name.name ?? name.key, next = preview ? 'Add' : 'the next Sync this source';
   switch (name.state) {
-    case 'nothing': case 'same': return { text: name.on ? 'In Central Knot, On' : 'In Central Knot, Off' };
+    case 'nothing': case 'same': return { text: hasSwitch ? 'In Central Knot' : name.on ? 'In Central Knot, On' : 'In Central Knot, Off' };
     case 'make': return { text: preview ? 'Comes in, Off' : 'Comes in, Off, at the next Sync this source' };
     case 'link': return { text: `Already in Central Knot, the same: ${next} links it to this source` };
     case 'update': return { text: preview ? 'Came from this link before and is unchanged: Add links it again, and the source’s version becomes current' : `Changed at the source: ${next} makes that the current version` };
@@ -556,7 +556,8 @@ function lookFileMark(token: string, kind: ItemKind, key: string, name: string) 
  * (when it has no file mark and more than one file) a fold of its file paths. `at`: where the line is drawn, its source's id or 'look'.
  */
 function nameRow(name: SourceName, preview: boolean, at: string, action?: HTMLElement | null, waitInfoId?: string, lookToken?: string) {
-  const said = stateWords(name, preview), called = name.name ?? name.there?.folderName ?? name.key;
+  const hasSwitch = !!action?.classList.contains('switch');
+  const said = stateWords(name, preview, hasSwitch), called = name.name ?? name.there?.folderName ?? name.key;
   const held = !preview && !NO_TEXT.includes(name.state) && (name.state !== 'leftOut' || name.on !== undefined);
   const file = preview ? (name.preview && lookToken && !lookBusy ? lookFileMark(lookToken, name.kind, name.key, called) : null)
     : held ? fileMark(name.kind, name.key, at, name.state === 'deleted') : null;
@@ -566,7 +567,7 @@ function nameRow(name: SourceName, preview: boolean, at: string, action?: HTMLEl
     h('span.source-name-main', {},
       h('span.source-name-line', {}, h('strong.source-name-text', {}, called), file,
         h('span.source-name-where.tone-muted', {}, `${nouns(name.kind).one}, ${name.there ? whereAt(name.there) : 'not in its last read'}`)),
-      h('span.source-name-state', { ...(mark ? { 'data-info-block': true } : {}) }, said.text, mark ? [' ', mark] : null, action ? (action.classList.contains('switch') ? action : [' ', action]) : null),
+      h('span.source-name-state', { ...(mark ? { 'data-info-block': true } : {}) }, said.text, mark ? [' ', mark] : null, action ? (hasSwitch ? action : [' ', action]) : null),
       file || (preview && name.preview) ? null : filesFold(name.there?.files ?? [], `${at}-${name.kind}-${name.key}`)));
 }
 
@@ -662,7 +663,7 @@ function addForm(allowed: boolean) {
           disabled: !!acting() || !allowed, 'aria-describedby': infoCardId('source-link-info'),
           oninput: (event: Event) => { sources.draft = (event.target as HTMLInputElement).value; const control = document.getElementById('source-look') as HTMLButtonElement | null; if (control) control.disabled = !ready(); },
           onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter') go(); } }),
-        button({ variant: 'outline', size: 'small', icon: 'search', label: 'Look', id: 'source-look', disabled: !ready(), onclick: go }))),
+        button({ variant: 'outline', size: 'small', icon: 'search', label: 'Preview source', id: 'source-look', disabled: !ready(), onclick: go }))),
     sources.preview ? previewPanel(sources.preview) : null);
 }
 
@@ -712,7 +713,7 @@ function sourceRow(source: SourceView) {
       button({ variant: 'ghost', size: 'small', label: 'Cancel', id: `source-remove-cancel-${source.id}`, onclick: () => { sources.confirmRemove = undefined; rerender(); } })) : null,
     source.problem ? h('p.source-refused', {}, icon('circle-alert', 14, 'tone-danger'), h('span', {}, `Couldn’t fetch it at the last check: ${source.problem} What came from it stays as it is; below is its last read.`)) : null,
     source.unread ? sayLine('triangle-alert', 'tone-warning', source.holds === 'marketplace' || source.holds === 'listed'
-      ? `${source.unread} This source turns nothing off. Remove this source, then look at its link again, above, to see how it can go on ${pageNames.plugins}.`
+      ? `${source.unread} This source turns nothing off. Remove this source, then preview its link again, above, to see how it can go on ${pageNames.plugins}.`
       : `${source.unread} Until it can be read, this source turns nothing off.`) : null,
     notComingLine(source.notComing, `source-not-coming-info-${source.id}`),
     source.names.length || removed.length ? h('ul.source-names', {}, source.names.map(name => compareLine(source, name, nameRow(name, false, source.id, nameButton(name), idOf('wait-info', name)))),
