@@ -179,14 +179,14 @@ function profileSwitch(event: HistoryEvent): { glyph: IconName; text: string; ac
   const was = event.profile!, glyph: IconName = 'sliders-horizontal';
   // What it did, items and plugins alike, or "nothing changed" (profileplan.ts changeWords).
   const did = changeWords(entryTurns(was), wholeCounts({ steps: was.wholeSteps }), 'did') || 'nothing changed';
-  if (was.undoOf) return { glyph, text: `Undid the switch to ${was.toName}: ${did}.` };
+  if (was.undoOf) return { glyph, text: was.applied ? `Undid applying profile ${was.toName}: ${did}.` : `Undid the switch to ${was.toName}: ${did}.` };
   if (!was.on && !was.off) return { glyph, text: `Switched to ${was.toName ?? NO_PROFILE} with each tool’s own switches, before profiles were sets of items.` };
   const action = state.home && undoOffered(event, state.home) ? 'Undo' : undefined;
   if (was.migrated) {
     const off = was.off ?? [];
     return { glyph, text: `Profiles are sets of items now: ${plural(off.length, 'item')} ${was.toName ?? 'a profile'} held off in every tool ${off.length === 1 ? 'is' : 'are'} off now, and the switches profiles had set in tools are released.`, action };
   }
-  return { glyph, text: `Switched to ${was.toName}: ${did}.`, action };
+  return { glyph, text: was.applied ? `Applied profile ${was.toName}: ${did}.` : `Switched to ${was.toName}: ${did}.`, action };
 }
 
 /**
@@ -294,7 +294,7 @@ function actions(event: HistoryEvent, action?: string) {
   const scope = event.base?.list.tools.length ? `in ${touchedToolsPhrase(event.base.list.tools)}` : '';
   // A Pull's Undo says that it undoes the pull.
   const verb = action === 'Undo' && event.via === 'repo' ? 'Undo pull' : action;
-  const label = event.kind === 'profile' ? `${action} switch` : `${verb} ${scope}`.trim();
+  const label = event.kind === 'profile' ? (event.profile?.applied ? action : `${action} switch`) : `${verb} ${scope}`.trim();
   const control = button({ variant: 'link', size: 'small', label, name: `${label} ${event.item}: ${actionHelp(event)}`, id: `history-${event.id}`, disabled: acting(), onclick: () => void restoreEvent(event.id) });
   control.title = actionHelp(event);
   return control;

@@ -349,8 +349,8 @@ export interface DesktopApi {
   /** Adds or changes a profile's name and items (Central Knot's own file; no tool is written). */
   saveProfile(profile: ProfileEdit, home: string): Promise<{ problem?: string; id?: string; filled?: string[]; profiles?: ProfilesView }>;
   deleteProfile(id: string, home: string): Promise<{ problem?: string; profiles?: ProfilesView }>;
-  /** Switches to a profile: what it names On, every other library item Off. One History entry, with Undo. */
-  switchProfile(id: string, home: string): Promise<ProfileSwitchResult>;
+  /** Switches to or applies a profile: what it names On, every other library item Off. One History entry, with Undo. */
+  switchProfile(id: string, home: string, apply?: boolean): Promise<ProfileSwitchResult>;
   /** A switch made from the menu bar: what it did, so the page can show it with Undo. */
   onProfileSwitched(callback: (result: ProfileSwitchResult) => void): void;
   /** Turns one skill of an installed plugin off (`on` false) or back on in one tool, with that tool's own switch (ENB-06). */
@@ -734,6 +734,8 @@ export interface HistoryEvent {
   profile?: { toName?: string;
     /** The profile by its id (profileplan.ts lastSwitched finds the one last switched to by it): on a switch's entry, from this build; an older entry, and an Undo's own, have only `toName`. */
     toId?: string;
+    /** Set when applied to the profile already in use (`Apply to my tools`); absent on switches between profiles and older entries. */
+    applied?: true;
     on?: SwitchedItem[]; off?: SwitchedItem[]; except?: ExceptSwitched[]; plugins?: PluginSwitched[]; wholeSteps?: PluginOp[]; copilotCleared?: { id: string; name: string; server: string }[]; migrated?: true; undoOf?: string };
   /** 'switched': each tool and whether it was disabled there (true) or enabled (false); `before`, a Claude Code override it replaced ("name-only"), for Undo. */
   switched?: SwitchRecord[];

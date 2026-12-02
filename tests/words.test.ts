@@ -41,17 +41,17 @@ test('many names in a sentence: four in full, then the first three and how many 
 test('before an act that would end the profile in use, its words are those said after it: Everyday · changed where it is the one last switched to', () => {
   const ending = { names: ['Everyday'], may: false, changed: 'Everyday' };
   assert.deepEqual([changedName('Everyday'), changedCard('Everyday', true)], ['Everyday · changed',
-    'What is on differs from Everyday, the profile you last switched to. Everyday itself is as you saved it; switching to it again sets what Central Knot manages as it says.'],
+    'What is on differs from Everyday, the profile in use. Everyday itself is as you saved it; applying it sets what Central Knot manages as it says.'],
     'after it: the name, and what it means behind its (?)');
-  assert.equal(changedCard('Everyday', false), 'What is on differs from Everyday, the profile you last switched to. Everyday itself is as you saved it.',
+  assert.equal(changedCard('Everyday', false), 'What is on differs from Everyday, the profile in use. Everyday itself is as you saved it.',
     'where it can’t be switched to now (nothing in it), no promise of a switch');
   assert.deepEqual([changedCard('Everyday', true, true), changedCard('Everyday', false, true, false), changedCard('Everyday', false, false, false)], [
-    'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.',
+    'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; applying it sets what Central Knot manages as it says.',
     'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.',
-    'What was on then differed from Everyday, the profile you last switched to. Everyday itself is as you saved it.'],
+    'What was on then differed from Everyday, the profile in use. Everyday itself is as you saved it.'],
   'inferred wording and past tense when an older result card’s difference has ended');
   assert.deepEqual([profileStops(ending), profileStops(ending, true), profileBack(ending)],
-    ['the status bar will say Everyday · changed', 'would show Everyday · changed', 'Everyday stays saved: Undo, or switching to it again, puts it back in use.']);
+    ['the status bar will say Everyday · changed', 'would show Everyday · changed', 'Everyday stays saved: Undo, or applying it, puts it back in use.']);
   assert.deepEqual([profileStops({ ...ending, may: true }), profileStops({ ...ending, may: true }, true)], ['the status bar may say Everyday · changed', 'might show Everyday · changed'],
     'while other clicks still wait');
   // Focus came into use without a switch, Everyday was switched to last: the click ends Focus, after it Everyday is named changed,

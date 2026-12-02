@@ -424,23 +424,24 @@ function clearedForHis(profile: Profile, confirmed: CopyTurn[]): string[] {
 
 // ---------- Switching, and its Undo ----------
 
-/** Switches to a profile: library items (switchPlan) with their keep-outs, orphan Copilot CLI off-switches (`LiveItem.copilotOff`), and plugin copies (pluginPlan). */
-export async function switchProfile(context: ShareContext, tools: HarnessId[], id: string, plugins: PluginSide): Promise<ProfileSwitchResult> {
+/** Switches to or applies a profile: library items (switchPlan) with their keep-outs, orphan Copilot CLI off-switches (`LiveItem.copilotOff`), and plugin copies (pluginPlan). */
+export async function switchProfile(context: ShareContext, tools: HarnessId[], id: string, plugins: PluginSide, apply = false): Promise<ProfileSwitchResult> {
+  const none = apply ? 'Nothing was applied.' : 'Nothing was switched.';
   const opened = await openProfiles(context);
   if ('stop' in opened) return stopped(opened.stop);
   const profile = opened.profiles.find(each => each.id === id);
-  if (!profile) return stopped('That profile is gone. Nothing was switched.');
-  const read = await readLibraries(context);
+  if (!profile) return stopped(`That profile is gone. ${none}`);
+  const read = await readLibraries(context, none);
   if ('stop' in read) return stopped(read.stop);
   const live = await plugins.live(), { items } = await withCopilot(context, tools, liveItems(read.libraries, read.plugins, tools), live);
   const planned = switchPlan(profile, items), turns: Turns = { on: planned.on.filter(item => !item.on), off: planned.off, except: planned.except };
   const clears: CopilotRule[] = planned.on.filter(item => clearsCopilotOff(profile, item)).map(item => ({ id: item.id, name: item.name, server: item.copilotOff! }));
   const plan = pluginPlan(profile, live), copies = copiesTurned(plan, live), runs = wholeRuns(profile, copies, live), held = heldResults(plan, live);
-  if (unchanged(planned) && !copies.length && !runs.length) return held.length ? stopped(`${heldWords(plan, live).text}. Nothing was switched.`) : { name: profile.name, on: [], off: [], left: [], results: [], reloads: [] };
+  if (unchanged(planned) && !copies.length && !runs.length) return held.length ? stopped(`${heldWords(plan, live).text}. ${none}`) : { name: profile.name, on: [], off: [], left: [], results: [], reloads: [] };
   const gate = await libraryGate(context, { start: true });
-  if ('refused' in gate) return stopped(`${gate.refused} Nothing was switched.`);
+  if ('refused' in gate) return stopped(`${gate.refused} ${none}`);
   const steps = runs.flatMap(run => run.ops), kept = retools(turns.except);
-  const event = profileEvent(context, profile.name, { toName: profile.name, toId: profile.id, on: named(turns.on), off: named(turns.off), ...(kept.length ? { except: kept } : {}),
+  const event = profileEvent(context, profile.name, { toName: profile.name, toId: profile.id, ...(apply ? { applied: true as const } : {}), on: named(turns.on), off: named(turns.off), ...(kept.length ? { except: kept } : {}),
     ...(copies.length ? { plugins: copies.map(switched) } : {}), ...(steps.length ? { wholeSteps: steps } : {}), ...(clears.length ? { copilotCleared: clears } : {}) });
   await appendHistory(context, [event]);
   const done = await turnTogether(context, tools, turns, true, copies, read.libraries, plugins, runs), rules = await runCopilotRules(context, clears, false);
@@ -459,7 +460,8 @@ export async function undoSwitch(context: ShareContext, tools: HarnessId[], even
   const stop = (why: string): ApplyResult => ({ stopped: why, results: [], harnessWrites: 0, reloads: [] });
   const history = await readHistory(context);
   const past = history.find(entry => entry.id === eventId);
-  if (!past?.profile?.on || past.profile.undoOf || past.undoneBy) return stop('That switch has nothing to undo.');
+  const applied = !!past?.profile?.applied;
+  if (!past?.profile?.on || past.profile.undoOf || past.undoneBy) return stop(applied ? 'That apply has nothing to undo.' : 'That switch has nothing to undo.');
   const read = await readLibraries(context);
   if ('stop' in read) return stop(read.stop);
   const livePlugins = await plugins.live(), { items, rows } = await withCopilot(context, tools, liveItems(read.libraries, read.plugins, tools), livePlugins);
@@ -467,11 +469,13 @@ export async function undoSwitch(context: ShareContext, tools: HarnessId[], even
   const { back: copilotBack, keptOff: ruleKept } = copilotUndo(past, rows, read.libraries.mcp, afterOn);
   const copilotClear: CopilotRule[] = turns.on.filter(item => item.copilotOff).map(item => ({ id: item.id, name: item.name, server: item.copilotOff! }));
   const keptNotes = [...new Set([...pluginKept, ...ruleKept])].map(name => `Copilot CLI’s off-switch for “${name}” was left off: a server of yours has that name there now.`);
-  if (unchanged(turns) && !back.length && !whole.length && !copilotBack.length) return stop(keptNotes.join(' ') || 'Nothing to undo: each item that switch changed was changed again since.');
+  if (unchanged(turns) && !back.length && !whole.length && !copilotBack.length) {
+    return stop(keptNotes.join(' ') || (applied ? 'Nothing to undo: each item applying that profile changed was changed again since.' : 'Nothing to undo: each item that switch changed was changed again since.'));
+  }
   const gate = await libraryGate(context, { start: true });
   if ('refused' in gate) return stop(`${gate.refused} Nothing was undone.`);
   const kept = retools(turns.except);
-  const undo = back.length || whole.length || copilotBack.length || copilotClear.length ? profileEvent(context, past.item, { toName: past.profile.toName, undoOf: past.id, on: named(turns.on), off: named(turns.off), ...(kept.length ? { except: kept } : {}),
+  const undo = back.length || whole.length || copilotBack.length || copilotClear.length ? profileEvent(context, past.item, { toName: past.profile.toName, undoOf: past.id, ...(applied ? { applied: true as const } : {}), on: named(turns.on), off: named(turns.off), ...(kept.length ? { except: kept } : {}),
     ...(back.length ? { plugins: back.map(switched) } : {}), ...(whole.length ? { wholeSteps: whole.flatMap(run => run.ops) } : {}), ...(copilotBack.length ? { copilotCleared: copilotBack } : {}) }) : undefined;
   if (undo) await appendHistory(context, [undo]);
   const { results, made, reloads, done, copies, letGo, asAsked, steps } = await turnTogether(context, tools, turns, false, back, read.libraries, plugins, whole);
@@ -487,7 +491,7 @@ export async function undoSwitch(context: ShareContext, tools: HarnessId[], even
   const since = [...left.map(({ copy, why }) => `${copy.name} in ${toolNames[copy.tool]}, ${why}`),
     // An item turned Off since is left, as its On and Off are.
     ...(past.profile.except ?? []).filter(was => !turns.except.some(turn => turn.item.id === was.id) && items.some(item => item.id === was.id && item.on))
-      .map(was => `${was.name}’s tools, changed since the switch`),
+      .map(was => `${was.name}’s tools, changed since ${applied ? 'applying' : 'the switch'}`),
     ...[...groupBy(letGo, turn => turn.item.id).values()].map(list => `${list[0]!.item.name} in ${andList(list.map(turn => toolNames[turn.copy.tool]))}, edited by hand since, so it is your own now`)];
   return { results: notDone, harnessWrites: changes(done) + toolsChanged(done).length + copies.length + rules.confirmed.length + cleared.confirmed.length, made,
     switched: { on: switchedBack.on, off: [...switchedBack.off, ...rules.confirmed.filter(rule => !done.off.some(item => item.id === rule.id)).map(rule => rule.name)], ...(switchedBack.retooled ? { retooled: switchedBack.retooled } : {}),

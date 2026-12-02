@@ -24,12 +24,12 @@
 // - `inUse` holds while a switch changes and holds nothing (never stored); while none is, the one last switched to is named
 //   `Everyday · changed` (`lastSwitched`, from History, never stored either), or with none switched to, the one in use before
 //   (`inferredNow`, kept in memory by main.ts from one view to the next): `profileNow` is the one rule every place that names
-//   the profile in use asks; `switchSaid`, `switchOffer` and `listedChangeCount` are the shared rules for switch eligibility and listed changes, and `statusMenuRows` orders the status bar's profile menu (a heading, Switch back and See changes… under `changed`). `endedByChanges` says before a Library click which in use it would end (its changes projected over the
+//   the profile in use asks; `switchSaid`, `switchOffer` and `listedChangeCount` are the shared rules for switch eligibility and listed changes, and `statusMenuRows` orders the status bar's profile menu (a heading, Apply and See changes… under `changed`). `endedByChanges` says before a Library click which in use it would end (its changes projected over the
 //   live and plugin items: projected), by the rule its result says after it (`endedProfiles`), and the name every place would then give;
 //   `listedPlugins` is the one rule for which plugin rows
-//   a profile lists, `listedChanges` gives each listed changing row once with its cell words (read by the status bar menu and
-//   `switchPreview`), and `pageChanges` omits `retooled` rows covered solely by profile-wide tool omissions (read by the Profiles
-//   page's `Changes N` and row cells); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
+//   a profile lists, `listedChanges` gives each listed changing row once with its cell words (read by the status bar menu,
+//   `switchPreview`, and `changed` profiles on Profiles), and `pageChanges` omits `retooled` rows covered solely by profile-wide tool omissions (read by non-`changed` Profiles
+//   views); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
 //   `{ line, card, tip? }` (short header line, full menu sentence, and `(?)` card — naming 1–3 items still loading elsewhere — only when `card` says more than its plain form),
 //   counting apart the items it turns off that still load from a copy Central Knot doesn't
 //   write (a plugin's among them, while the switch turns that plugin's item nowhere), and how (`keptOn`, `stillLoadWords`,
@@ -487,16 +487,17 @@ export function pluginUndo(event: Pick<HistoryEvent, 'profile'>, items: PluginLi
     // A plugin the plugins record keeps off there since (InstalledPlugin `keptOff`) is not turned on by the Undo.
     return { steps, install, asLeft: !!install && !install.problem && !install.keptOff && asLeft(install, steps), run: { copies: [] as CopyTurn[], ops: opposites(steps) } };
   });
+  const since = event.profile?.applied ? 'changed since applying' : 'changed since the switch';
   for (const done of event.profile?.plugins ?? []) {
     const item = items.find(each => each.id === done.id), copy = item?.copies.find(each => each.tool === done.tool);
     const mine = runs.find(({ steps: [op] }) => op!.tool === done.tool && op!.plugin === item?.plugin && op!.marketName === item.marketName);
     if (mine?.asLeft && item && copy) { back.push({ item, copy, on: !done.on, ...(done.along ? { along: true as const } : {}) }); mine.run.copies.push(back.at(-1)!); continue; }
-    if (mine) { left.push({ copy: done, why: mine.install?.problem ? 'its copy couldn’t be read' : 'changed since the switch' }); continue; }
+    if (mine) { left.push({ copy: done, why: mine.install?.problem ? 'its copy couldn’t be read' : since }); continue; }
     const kept = done.on && copy?.way === 'switch' && copy.on && copy.tool === 'copilot-cli' && item?.kind === 'mcp' ? copilotKeptOnBy(afterProfile, item, copy) : undefined;
     if (done.on && copy?.gone) left.push({ copy: done, why: 'deleted by hand since' });
     else if (kept?.by === 'own' || kept?.by === 'found') { if (!keptOff.includes(item!.name)) keptOff.push(item!.name); }
     else if (item && copy?.way === 'switch' && copy.on === done.on) back.push({ item, copy, on: !done.on });
-    else left.push({ copy: done, why: 'changed since the switch' });
+    else left.push({ copy: done, why: since });
   }
   return { back, whole: runs.filter(each => each.asLeft).map(each => each.run), left, keptOff };
 }
@@ -596,14 +597,14 @@ export const switchable = (profile: Pick<Profile, 'items' | 'switchesPluginItems
 /** What a switch to `profile` will change, in words ('' when it changes nothing — in use or wholly held). */
 export const switchSaid = (profile: Profile, live: LiveItem[], plugins: PluginLive[], turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins), whole = wholeTurns(profile, plugins)) =>
   changeWords(allTurns(turns, plugs), wholeCounts({ installs: whole }), 'will');
-/** The header's Switch button label for `name` (shared by `profilespage.ts`, `toolsCard`, and `saveProfileWords`). */
+/** The header's Switch button label for `name` (profilespage.ts). */
 export const switchLabel = (name: string) => (name.length > 18 ? 'Switch to this profile' : `Switch to ${name}`);
 /** Whether `profile` has a Switch button offered in `home` right now. */
 export const switchOfferedIn = (home: PluginHome, profile: Profile) => {
   const plugins = pluginLive(home);
   return switchOffer(profile, homeItems(home, plugins), plugins, true).offered;
 };
-/** Whether a switch to `profile` is offered (switchable and has at least one turnable change, even if other items are held) and can run (`canEdit`). Shared by Profiles' Switch and the status bar menu's Switch back. */
+/** Whether a switch or apply to `profile` is offered (switchable and has at least one turnable change, even if other items are held) and can run (`canEdit`). Shared by Profiles' header button and the status bar menu's Apply row. */
 export function switchOffer(profile: Profile, live: LiveItem[], plugins: PluginLive[], canEdit: boolean, said = switchSaid(profile, live, plugins)) {
   const offered = !!said && switchable(profile, live, plugins);
   return { offered, enabled: offered && canEdit };
@@ -642,29 +643,16 @@ export interface ProfilesSeen { view: Pick<ProfilesView, 'profiles' | 'last' | '
  * The profile that was in use before what is on stopped matching it, where none was switched to (types.ts ProfilesView
  * `inferred`), from the observation `before` (the last of the same home, which carries its own) and `now`: none while one switched
  * to stands (`last`); the one in use where exactly one is, none where two or more are (a later change couldn't say which); while
- * none is, `before`'s, unless it is gone, or its own definition changed since in a way that ends its match with what was on
- * before (an edit, not a change in the tools; a fill of the same keep-outs keeps it).
+ * none is, `before`'s (or `fallback`, passed once after undoing an Apply), kept across edits while the profile still exists and is
+ * switchable (emptying it clears `inferred` so re-populating later starts clean; any matching profile takes precedence).
  */
-const sameSet = (first: readonly string[], second: readonly string[]) => {
-  const left = new Set(first), right = new Set(second);
-  return left.size === right.size && [...left].every(entry => right.has(entry));
-};
-const sameOut = (first: Profile['out'], second: Profile['out']) => (first === undefined && second === undefined)
-  || (!!first && !!second && sameSet(Object.keys(first), Object.keys(second)) && Object.keys(first).every(key => sameSet(first[key]!, second[key]!)));
-const sameSwitching = (first: Profile, second: Profile) => first.switchesPluginItems === second.switchesPluginItems
-  && sameSet(first.items, second.items)
-  && ((first.tools === undefined && second.tools === undefined) || (!!first.tools && !!second.tools && sameSet(first.tools, second.tools)))
-  && sameOut(first.out, second.out);
-export function inferredNow(before: ProfilesSeen | undefined, now: ProfilesSeen): string | undefined {
+export function inferredNow(before: ProfilesSeen | undefined, now: ProfilesSeen, fallback?: string): string | undefined {
   if (now.view.last && now.view.profiles.some(profile => profile.id === now.view.last)) return undefined;
   const matching = inUse(now.view.profiles, now.live, now.plugins);
   if (matching.length) return matching.length === 1 ? matching[0]!.id : undefined;
-  const id = before?.view.inferred, was = before?.view.profiles.find(profile => profile.id === id), is = now.view.profiles.find(profile => profile.id === id);
-  if (!was || !is) return undefined;
-  if (sameSwitching(was, is)) return id;
-  const legacyFill = !was.tools && !was.out && !is.tools && !!is.out && was.switchesPluginItems === is.switchesPluginItems
-    && sameSet(was.items, is.items) && sameOut(is.out, outNow(was, before!.live));
-  return legacyFill && inUse([was], before!.live, before!.plugins).length ? id : undefined;
+  const id = before?.view.inferred ?? fallback;
+  const profile = id ? now.view.profiles.find(each => each.id === id) : undefined;
+  return profile && switchable(profile, now.live, now.plugins) ? id : undefined;
 }
 
 /**
@@ -693,7 +681,7 @@ export function profileNow(view: Pick<ProfilesView, 'profiles' | 'last' | 'infer
 export const nameNow = (now: ProfileNow, profile: Profile) => (profile.id === now.changed?.id ? changedName(profile.name) : profile.name);
 /** What leads profileNow's name where a sentence says it (the status bar's hover, Harnesses' line): "Profile in use", or for `Everyday · changed` "Profile". */
 export const nowLead = (now: ProfileNow) => (now.changed ? 'Profile' : 'Profile in use');
-/** Status bar profile menu rows in order (profilespage.ts): each profile, with a heading, Switch back (switchOffer), way-past (when wholly held by an off plugin: heldWords) and See changes… (listedChangeCount, or inferred wholly-held recovery) when `now.changed` has actions. */
+/** Status bar profile menu rows in order (profilespage.ts): each profile, with a heading, Apply (`switch-back`, gated by `switchOffer`), way-past (when wholly held by an off plugin: heldWords) and See changes… (listedChangeCount, or inferred wholly-held recovery) when `now.changed` has actions. */
 export type MenuRow =
   | { kind: 'profile' | 'changed-heading' | 'switch-back' | 'see-changes'; profile: Profile }
   | { kind: 'way-past'; profile: Profile; off: HeldOff; offs: HeldOff[]; text: string };
@@ -952,7 +940,7 @@ export interface PreviewWords { line: string; card: string; tip?: string }
  * menus (`card`, unchanged for native menus) say for `profile`, from the same rules (`listedChanges`, `switchPlan`, `pluginPlan`,
  * `inUse`): whether it is in use, empty, what switching turns on and off, or why it can't switch.
  */
-export function switchPreview(profile: Profile, live: LiveItem[], plugins: PluginLive[]): PreviewWords {
+export function switchPreview(profile: Profile, live: LiveItem[], plugins: PluginLive[], verb: 'Switching' | 'Applying' = 'Switching'): PreviewWords {
   const turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins), counted = allTurns(turns, plugs), whole = wholeTurns(profile, plugins);
   const keep = profile.switchesPluginItems ? '' : `. ${pluginStayNote(plugs, plugins)}`;
   const count = namedCount(profile, live, plugins);
@@ -975,7 +963,7 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
   const kept = stillLoadWords(ownKept, plugKept);
   const wholeCount = wholeCounts({ installs: whole });
   const said = changeWords(counted, wholeCount, 'will', kept);
-  if (!said) { const held = heldWords(plugs, plugins); return pack(`Can’t switch · ${held.short}`, `Not in use · ${held.text}`); }
+  if (!said) { const held = heldWords(plugs, plugins); return pack(`${verb === 'Applying' ? 'Can’t apply' : 'Can’t switch'} · ${held.short}`, `Not in use · ${held.text}`); }
   const listed = listedChanges(profile, live, plugins, turns, plugs);
   const listedParts = [listed.on.length && `${listed.on.length} on`, listed.off.length && `${listed.off.length} off`].filter(Boolean);
   const onlyWhole = [wholeCount.on && `${plural(wholeCount.on, 'plugin')} on`, wholeCount.off && `${plural(wholeCount.off, 'plugin')} off`].filter(Boolean);
@@ -987,9 +975,9 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
     : `${keptCount} still ${keptCount === 1 ? 'loads' : 'load'} elsewhere`;
   const retool = retoolWords(counted.retooled, 'line');
   const line = !turned.length && !loadClause && /^\d+ left out of /.test(retool)
-    ? `Switching leaves ${retool.replace(' left ', ' ')}`
-    : [turned.length ? `Switching turns ${turned.join(', ')}` : 'Switching', loadClause, retool].filter(Boolean).join(' · ');
-  const card = `Switching ${said}${keep}`, plain = `Switching ${changeWords({ ...listed, retooled: counted.retooled }, { on: 0, off: 0 }, 'will')}`;
+    ? `${verb} leaves ${retool.replace(' left ', ' ')}`
+    : [turned.length ? `${verb} turns ${turned.join(', ')}` : verb, loadClause, retool].filter(Boolean).join(' · ');
+  const card = `${verb} ${said}${keep}`, plain = `${verb} ${changeWords({ ...listed, retooled: counted.retooled }, { on: 0, off: 0 }, 'will')}`;
   const named = namedKept(ownEntries, plugEntries);
   if (!named) return pack(line, card, plain);
   const extra = [changeWords({ on: [], off: [] }, wholeCount, 'will'), keep.replace(/^\.\s*/, '')].filter(Boolean)
@@ -1004,7 +992,7 @@ export const wholeCounts = ({ installs = [], steps = [] }: { installs?: Installe
 
 /** What saving a profile says: names the profile and how the edit takes effect; appends the migration note only when older profiles were filled in. */
 export function saveProfileWords(name: string, mode: 'apply' | 'in-use' | 'other', migrated = false): string {
-  const how = mode === 'apply' ? `Your tools stay as they are until you press ${switchLabel(name)}.`
+  const how = mode === 'apply' ? 'Your tools stay as they are until you press Apply to my tools.'
     : mode === 'in-use' ? 'Your tools stay as they are.' : 'Your tools change when you switch to it.';
   return `Saved to ${name}. ${how}${migrated ? ' Other profiles keep their tool choices.' : ''}`;
 }

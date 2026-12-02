@@ -118,7 +118,7 @@ const api: DesktopApi = {
   removeSource: (id, home) => ipcRenderer.invoke('sources:remove', id, home),
   saveProfile: (profile, home) => ipcRenderer.invoke('profiles:save', profile, home),
   deleteProfile: (id, home) => ipcRenderer.invoke('profiles:delete', id, home),
-  switchProfile: (id, home) => ipcRenderer.invoke('profiles:switch', id, home),
+  switchProfile: (id, home, apply) => ipcRenderer.invoke('profiles:switch', id, home, apply),
   onProfileSwitched: callback => { ipcRenderer.on('profile:switched', (_event, result) => callback(result)); },
   setPluginSkill: (source, marketName, plugin, skill, tool, on, home) => ipcRenderer.invoke('plugins:skill', source, marketName, plugin, skill, tool, on, home),
   setPluginPart: (source, marketName, plugin, part, tool, on, home) => ipcRenderer.invoke('plugins:part', source, marketName, plugin, part, tool, on, home),

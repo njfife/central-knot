@@ -268,7 +268,7 @@ test('A switch that changes where items are says so from one list: the header’
   assert.deepEqual([changeWords(entryTurns(entry), { on: 0, off: 0 }, 'did'), changeWords({ on: [], off: [], retooled: [entry.except[0]!, { wasExcept: ['codex-cli'], nowExcept: [] }] }, { on: 0, off: 0 }, 'did')],
     ['1 item turned on. 2 items now out of Codex', '2 items changed tools']);
   assert.deepEqual([saveProfileWords('Everyday', 'apply'), saveProfileWords('Everyday', 'in-use'), saveProfileWords('Focused coding', 'other'), saveProfileWords('Focused coding', 'other', true)], [
-    'Saved to Everyday. Your tools stay as they are until you press Switch to Everyday.',
+    'Saved to Everyday. Your tools stay as they are until you press Apply to my tools.',
     'Saved to Everyday. Your tools stay as they are.',
     'Saved to Focused coding. Your tools change when you switch to it.',
     'Saved to Focused coding. Your tools change when you switch to it. Other profiles keep their tool choices.'], 'what saving a profile says for each state and migration');
@@ -329,7 +329,7 @@ test('A ticked item’s own tools in a profile: those it applies in that hold th
     'older profile evaluates against Library keep-outs and seeds out so dropped item keeps its prior exclusions');
 });
 
-test('With no switch to go by, the one profile in use is remembered when what is on stops matching it: named `Everyday · changed` with its own card while a switch to it would change something; two in use, a switch, its deletion or an edit of its own definition forget it', () => {
+test('With no switch to go by, the one profile in use is remembered when what is on stops matching it: named `Everyday · changed` with its own card while a switch to it would change something; edits keep it while two in use, a switch, its deletion or emptying forget it', () => {
   const live = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', true]]), new Set());
   const drifted = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', false]]), new Set());
   const everyday = profile('Everyday', ['skill:notes', 'agent:writer']), focus = profile('Focus', ['skill:notes', 'skill:draft']);
@@ -342,8 +342,8 @@ test('With no switch to go by, the one profile in use is remembered when what is
   const handOff = follow(launch, seen([everyday, focus], drifted));
   assert.deepEqual(profileNow(handOff.view, drifted, []), { inUse: [], changed: everyday, canSwitchBack: true, inferred: true, name: 'Everyday · changed' }, 'a hand click');
   assert.deepEqual([nameNow(profileNow(handOff.view, drifted, []), everyday), changedCard('Everyday', true, true), changedCard('Everyday', true)], ['Everyday · changed',
-    'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.',
-    'What is on differs from Everyday, the profile you last switched to. Everyday itself is as you saved it; switching to it again sets what Central Knot manages as it says.']);
+    'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; applying it sets what Central Knot manages as it says.',
+    'What is on differs from Everyday, the profile in use. Everyday itself is as you saved it; applying it sets what Central Knot manages as it says.']);
   assert.equal(profileNow(follow(handOff, seen([everyday, focus])).view, live, []).name, 'Everyday', 'Undo by hand: in use again');
   const renamed = follow(handOff, seen([{ ...everyday, name: 'Daily' }, focus], drifted));
   assert.equal(profileNow(renamed.view, drifted, []).name, 'Daily · changed', 'a rename keeps it');
@@ -351,26 +351,20 @@ test('With no switch to go by, the one profile in use is remembered when what is
   const both = follow(launch, seen([everyday, focus, { ...everyday, id: 'Same', name: 'Same' }]));
   assert.deepEqual([both.view.inferred, profileNow(follow(both, seen([everyday, focus, { ...everyday, id: 'Same', name: 'Same' }], drifted)).view, drifted, []).name], [undefined, 'No profile']);
   assert.deepEqual([follow(launch, seen([everyday, focus], live, 'Focus')).view.inferred, follow(handOff, seen([focus], drifted)).view.inferred], [undefined, undefined]);
-  // An edit of its own definition, the tools as they were: a tick that breaks its match forgets it, and so does one while it is changed already.
+  // Editing an inferred in-use profile keeps it in use (`Everyday · changed`) across edits; emptying it clears `inferred`.
   const ticked = { ...everyday, items: [...everyday.items, 'skill:draft'] };
-  assert.equal(follow(launch, seen([ticked, focus])).view.inferred, undefined, 'its definition, not the tools, changed');
-  assert.equal(follow(handOff, seen([ticked, focus], drifted)).view.inferred, undefined, 'Switch back would no longer mean what was in use');
-  // Its keep-outs filled in from the Library (profiles.ts saveProfile, after a Tools untick on another profile) while it matched before mean the same: kept.
+  assert.equal(follow(launch, seen([ticked, focus])).view.inferred, 'Everyday', 'editing an inferred in-use profile keeps inferred');
+  assert.equal(follow(handOff, seen([ticked, focus], drifted)).view.inferred, 'Everyday', 'further edits while changed keep inferred');
+  assert.equal(follow(launch, seen([{ ...everyday, items: [] }, focus])).view.inferred, undefined, 'emptying an inferred profile clears inferred');
+  // Its keep-outs filled in from the Library (profiles.ts saveProfile, after a Tools untick on another profile) keeps it.
   assert.equal(follow(launch, seen([{ ...everyday, out: {} }, focus], drifted)).view.inferred, 'Everyday');
-  // (a) Reordered items, tools and `out` keys/arrays in profiles.json are semantically identical and keep `Everyday · changed`.
+  // Reordered items, tools and `out` keys/arrays in profiles.json keep `Everyday · changed`.
   const shaped: Profile = { ...everyday, items: ['skill:notes', 'agent:writer'], tools: ['claude-cli', 'codex-cli'], out: { 'skill:notes': ['pi-cli', 'opencode-cli'], 'agent:writer': [] } };
   const reordered: Profile = { ...everyday, items: ['agent:writer', 'skill:notes'], tools: ['codex-cli', 'claude-cli'], out: { 'agent:writer': [], 'skill:notes': ['opencode-cli', 'pi-cli'] } };
   const shapedLive = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', true]]), new Set(), ['claude-cli', 'codex-cli']);
   const shapedDrifted = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', false]]), new Set(), ['claude-cli', 'codex-cli']);
   const shapedLaunch = follow(undefined, seen([shaped, focus], shapedLive));
-  assert.equal(follow(shapedLaunch, seen([reordered, focus], shapedDrifted)).view.inferred, 'Everyday', '(a) reordered arrays/keys keep inferred');
-  // (b) An already-drifted profile edited on disk to match `before.live` while `now.live` moved again clears `inferred`.
-  const driftedAgain = liveItems(libraryOf([['skill', 'notes', false], ['skill', 'draft', false], ['agent', 'writer', false]]), new Set());
-  assert.equal(follow(handOff, seen([{ ...everyday, items: ['skill:notes'] }, focus], driftedAgain)).view.inferred, undefined, '(b) drifted profile edited to match before.live clears inferred');
-  // (c) A drifted legacy profile whose file newly adds a keep-out clears `inferred` (whether live moved to that keep-out or not).
-  const keptOutLive = liveItems((() => { const lib = libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', false]]); lib.skill.notes!.except = ['codex-cli']; return lib; })(), new Set());
-  assert.equal(follow(handOff, seen([{ ...everyday, out: { 'skill:notes': ['codex-cli'] } }, focus], keptOutLive)).view.inferred, undefined, '(c) drifted legacy profile adding a keep-out clears inferred even when now.live has it');
-  assert.equal(follow(handOff, seen([{ ...everyday, out: {} }, focus], drifted)).view.inferred, undefined, '(c) drifted legacy profile newly owning out clears inferred');
+  assert.equal(follow(shapedLaunch, seen([reordered, focus], shapedDrifted)).view.inferred, 'Everyday', 'reordered arrays/keys keep inferred');
   // An unresolvable `last` does not block an inferred match; a read-only home still shows `Everyday · changed` while omitting Switch back from its menu.
   assert.equal(follow(undefined, seen([everyday, focus], live, 'deleted-id')).view.inferred, 'Everyday');
   assert.deepEqual(statusMenuRows([everyday, focus], profileNow(handOff.view, drifted, []), drifted, [], false).map(r => r.kind),
@@ -3352,9 +3346,9 @@ test('pageChanges hides rows covered only by profile-wide tool omissions while k
   const now = profileNow({ profiles: [toolOnly], last: toolOnly.id }, live, []);
   assert.ok(statusMenuRows([toolOnly], now, live, [], true).some(row => row.kind === 'see-changes'), 'status menu still offers See changes… for a tool-only switch');
   assert.equal(switchPreview(toolOnly, live, []).line, 'Switching leaves 4 out of Codex');
-  // Save band wording: Switch to <Profile> for an edited in-use profile; legacy migration appends that other profiles keep their tool choices.
-  assert.equal(saveProfileWords('Everyday', 'apply', false), 'Saved to Everyday. Your tools stay as they are until you press Switch to Everyday.');
-  assert.equal(saveProfileWords('Everyday', 'apply', true), 'Saved to Everyday. Your tools stay as they are until you press Switch to Everyday. Other profiles keep their tool choices.');
+  // Save band wording: Apply to my tools for an edited in-use profile; legacy migration appends that other profiles keep their tool choices.
+  assert.equal(saveProfileWords('Everyday', 'apply', false), 'Saved to Everyday. Your tools stay as they are until you press Apply to my tools.');
+  assert.equal(saveProfileWords('Everyday', 'apply', true), 'Saved to Everyday. Your tools stay as they are until you press Apply to my tools. Other profiles keep their tool choices.');
 });
 
 test('switchPreview tip names up to three kept items before and after a switch while keeping menu card concise and grouping larger sets', () => {
@@ -3400,4 +3394,144 @@ test('switchPreview tip names up to three kept items before and after a switch w
     loadsElsewhere: [{ tool: 'codex-cli' as HarnessId, way: 'shared' as const }] }));
   const grouped = switchPreview(profile('Only keep', ['skill:keep']), [own[0]!, ...fourShared], []);
   assert.equal(grouped.tip, 'Switching turns 4 items off; 4 still load from the shared skills folder, in Codex');
+});
+
+test('inferredNow retains inferred across edits, clears it on emptying without resurrecting on re-populate, restores via fallback on Apply Undo, and gives matching profiles precedence', () => {
+  const live = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', true]]), new Set());
+  const otherLive = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', true], ['agent', 'writer', false]]), new Set());
+  const everyday = profile('Everyday', ['skill:notes', 'agent:writer']);
+  const focus = profile('Focus', ['skill:notes', 'skill:draft']);
+  type Seen = Parameters<typeof inferredNow>[1];
+  const seen = (profiles: Profile[], items = live, last?: string): Seen => ({ view: { profiles, ...(last ? { last } : {}) }, live: items, plugins: [] });
+  const follow = (before: Seen | undefined, now: Seen, fallback?: string): Seen => {
+    const inferred = inferredNow(before, now, fallback);
+    return { ...now, view: { ...now.view, ...(inferred ? { inferred } : {}) } };
+  };
+  // Launch: Everyday inferred; editing once and twice keeps inferred = Everyday (`Everyday · changed`).
+  const launch = follow(undefined, seen([everyday, focus]));
+  assert.equal(launch.view.inferred, 'Everyday');
+  const edit1Profile = { ...everyday, items: ['skill:notes', 'agent:writer', 'skill:draft'] };
+  const edit1 = follow(launch, seen([edit1Profile, focus]));
+  assert.equal(edit1.view.inferred, 'Everyday', 'first edit to inferred profile keeps inferred');
+  assert.equal(profileNow(edit1.view, live, []).name, 'Everyday · changed');
+  const edit2Profile = { ...edit1Profile, tools: without('codex-cli'), out: {} };
+  const edit2 = follow(edit1, seen([edit2Profile, focus]));
+  assert.equal(edit2.view.inferred, 'Everyday', 'second edit to inferred profile keeps inferred');
+  // Emptying an inferred profile (!switchable) drops to No profile and clears inferred; adding an item later does not resurrect Everyday · changed.
+  const emptyProfile = { ...everyday, items: [] };
+  const emptied = follow(edit2, seen([emptyProfile, focus]));
+  assert.equal(emptied.view.inferred, undefined, 'emptying inferred profile clears inferred');
+  assert.equal(profileNow(emptied.view, live, []).name, 'No profile');
+  const repopulated = follow(emptied, seen([{ ...everyday, items: ['skill:draft'] }, focus]));
+  assert.equal(repopulated.view.inferred, undefined, 're-populating does not resurrect inferred');
+  assert.equal(profileNow(repopulated.view, live, []).name, 'No profile');
+  // After an inferred profile's first Apply (last set, inferred cleared) followed by Undo (last cleared, fallback = Everyday):
+  const appliedState = follow(edit1, seen([edit1Profile, focus], live, 'Everyday'));
+  assert.equal(appliedState.view.inferred, undefined, 'Apply sets last and clears inferred');
+  const afterUndo = follow(appliedState, seen([edit1Profile, focus], live), 'Everyday');
+  assert.equal(afterUndo.view.inferred, 'Everyday', 'Undo fallback restores Everyday · changed');
+  assert.equal(profileNow(afterUndo.view, live, []).name, 'Everyday · changed');
+  // Matching profile takes precedence over fallback.
+  const matchedOther = follow(appliedState, seen([edit1Profile, focus], otherLive), 'Everyday');
+  assert.equal(matchedOther.view.inferred, 'Focus', 'another matching profile takes precedence over fallback');
+  // Deleted profile returns undefined even with fallback.
+  const deletedFallback = follow(appliedState, seen([focus], live), 'Everyday');
+  assert.equal(deletedFallback.view.inferred, undefined, 'deleted profile does not restore from fallback');
+
+  // switchPreview with verb === 'Applying' vs default 'Switching'.
+  const toolOnly: Profile = { ...everyday, tools: without('codex-cli'), out: {} };
+  const heldPlug: PluginLive[] = [{
+    id: 'plugin:skill:docs@team/pdf', kind: 'skill', name: 'pdf', plugin: 'docs', marketName: 'team',
+    copies: [{ tool: 'codex-cli', on: false, way: 'plugin-off', why: 'docs is off in Codex.', target: { libraryKey: 'x' } }],
+  }];
+  const heldProfile = profile('Held', ['skill:notes', 'agent:writer', 'plugin:skill:docs@team/pdf']);
+  assert.deepEqual([
+    switchPreview(edit1Profile, live, [], 'Applying').line,
+    switchPreview(toolOnly, live, [], 'Applying').line,
+    switchPreview(heldProfile, live, heldPlug, 'Applying').line,
+    switchPreview(edit1Profile, live, []).line,
+    switchPreview(toolOnly, live, []).line,
+    switchPreview(heldProfile, live, heldPlug).line,
+  ], [
+    'Applying turns 1 on',
+    'Applying leaves 2 out of Codex',
+    'Can’t apply · docs is off in Codex',
+    'Switching turns 1 on',
+    'Switching leaves 2 out of Codex',
+    'Can’t switch · docs is off in Codex',
+  ]);
+  assert.deepEqual([saveProfileWords('Everyday', 'apply', false), saveProfileWords('Everyday', 'apply', true)], [
+    'Saved to Everyday. Your tools stay as they are until you press Apply to my tools.',
+    'Saved to Everyday. Your tools stay as they are until you press Apply to my tools. Other profiles keep their tool choices.',
+  ]);
+});
+
+test('switchProfile(..., true) records applied, refuses Needs Resume with Apply wording, succeeds with sync off and unanswered setup, and undoSwitch carries applied wording', async () => {
+  const { box, made } = await home();
+  try {
+    const dev = await made('Dev', ['skill:dev']);
+    // Switch without apply omits applied.
+    const sw = await switchProfile(box.context, box.tools, dev, NO_PLUGINS, false);
+    assert.equal(sw.profile?.applied, undefined, 'ordinary switch omits applied');
+    assert.equal((await history(box)).at(-1)?.profile?.applied, undefined);
+
+    // Edit Dev to add pager, then Apply (apply = true) on a home with syncOn false (not passed to libraryGate) and unanswered first setup (syncEverything absent).
+    await saveProfile(box.context, { id: dev, items: ['skill:dev', 'skill:pager'] });
+    // Needs Resume refuses with Nothing was applied. and writes nothing.
+    const countBeforeResume = (await history(box)).length;
+    const refused = await switchProfile({ ...box.context, settingsPath: join(box.home, 'elsewhere.json') }, box.tools, dev, NO_PLUGINS, true);
+    assert.match(refused.stopped ?? '', /no memory of it.*Nothing was applied\./);
+    assert.equal((await history(box)).length, countBeforeResume);
+    assert.equal((await live(box)).find(item => item.key === 'pager')?.on, false);
+
+    // Missing profile refuses with Nothing was applied.
+    const gone = await switchProfile(box.context, box.tools, 'no-such-id', NO_PLUGINS, true);
+    assert.equal(gone.stopped, 'That profile is gone. Nothing was applied.');
+
+    // Explicit Apply succeeds with unanswered first setup (syncEverything undefined in record) and records applied: true.
+    const applied = await switchProfile(box.context, box.tools, dev, NO_PLUGINS, true);
+    assert.equal(applied.stopped, undefined);
+    assert.equal(applied.profile?.applied, true);
+    assert.equal((await history(box)).at(-1)?.profile?.applied, true);
+
+    // Change pager by hand so nothing is left to undo -> undoSwitch returns Apply-specific refusal wording.
+    await applySkills(box.context, box.tools, [{ key: 'pager', on: false, except: [], seenOn: true }]);
+    const nothingToUndo = await undoSwitch(box.context, box.tools, applied.event!, NO_PLUGINS);
+    assert.equal(nothingToUndo.stopped, 'Nothing to undo: each item applying that profile changed was changed again since.');
+
+    // Apply again, undo cleanly, then trying to undo the already-undone Apply returns "That apply has nothing to undo."
+    const applied2 = await switchProfile(box.context, box.tools, dev, NO_PLUGINS, true);
+    const undone = await undoSwitch(box.context, box.tools, applied2.event!, NO_PLUGINS);
+    assert.equal(undone.stopped, undefined);
+    const alreadyUndone = await undoSwitch(box.context, box.tools, applied2.event!, NO_PLUGINS);
+    assert.equal(alreadyUndone.stopped, 'That apply has nothing to undo.');
+
+    // Plugin/rule Undo entry carries applied: true on the Undo profile entry it writes, and pluginUndo uses "changed since applying".
+    const pluginId = 'plugin:skill:docs@team/pdf';
+    const plugCopy: PluginCopy = { tool: 'codex-cli', on: true, way: 'switch', target: { libraryKey: 'x' } };
+    const plugLive: PluginLive[] = [{ id: pluginId, kind: 'skill', name: 'pdf', plugin: 'docs', marketName: 'team', copies: [plugCopy] }];
+    const changedSince = pluginUndo({ profile: { applied: true, plugins: [{ id: pluginId, name: 'pdf', tool: 'codex-cli', on: false }] } }, plugLive);
+    assert.equal(changedSince.left[0]?.why, 'changed since applying');
+    // Undo of a keep-out change modified since applying names "changed since applying".
+    await saveProfile(box.context, { id: dev, items: ['skill:dev'], tools: without('codex-cli'), out: {} });
+    const appliedTools = await switchProfile(box.context, box.tools, dev, NO_PLUGINS, true);
+    await applySkills(box.context, box.tools, [{ key: 'dev', on: true, except: ['pi-cli'], seenOn: true }]);
+    const undoneTools = await undoSwitch(box.context, box.tools, appliedTools.event!, NO_PLUGINS);
+    assert.equal(undoneTools.stopped, 'Nothing to undo: each item applying that profile changed was changed again since.');
+    // Undo entry created when plugin copies are turned back carries applied: true.
+    let copyOn = false;
+    const plugSide: PluginSide = {
+      live: async () => [{
+        id: pluginId, kind: 'skill', name: 'pdf', plugin: 'docs', marketName: 'team',
+        copies: [{ tool: 'codex-cli', on: copyOn, way: 'switch', target: { kind: 'skill', name: 'pdf', tool: 'codex-cli', install: { tool: 'codex-cli', plugin: 'docs', marketName: 'team', listed: true, items: [{ kind: 'skill', name: 'pdf', description: '' }] } } }],
+      }],
+      run: async ops => { copyOn = !copyOn; return ops.map(op => ({ ...op, report: { tool: op.tool, runs: [], outcome: op.action === 'skill-on' ? 'skill-on' as const : 'skill-off' as const, changed: true, message: 'ok' } })); },
+    };
+    await saveProfile(box.context, { id: dev, items: ['skill:dev', pluginId], tools: box.tools, out: {} });
+    const appliedPlug = await switchProfile(box.context, box.tools, dev, plugSide, true);
+    const undonePlug = await undoSwitch(box.context, box.tools, appliedPlug.event!, plugSide);
+    assert.equal(undonePlug.stopped, undefined);
+    const undoEntry = (await history(box)).find(e => e.profile?.undoOf === appliedPlug.event);
+    assert.equal(undoEntry?.profile?.applied, true, 'Undo entry written for an Apply carries applied: true');
+  } finally { await box.cleanup(); }
 });

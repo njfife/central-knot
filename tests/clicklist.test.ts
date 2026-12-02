@@ -2911,7 +2911,7 @@ test('An inferred Everyday · changed result card keeps inferred provenance afte
     const bands = listResult();
     return textOf(bands.map(node => findById(node, 'profile-changed-info-card')).find(Boolean));
   };
-  assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
+  assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; applying it sets what Central Knot manages as it says.');
   // A background refresh brings the home back to matching Everyday: `now.changed` is gone, so the switch promise drops,
   // and the card uses past tense (inferred) instead of claiming what is on now still differs or that it was "the profile you last switched to".
   app.home = exactBefore;

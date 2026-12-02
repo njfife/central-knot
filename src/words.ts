@@ -190,7 +190,7 @@ export const changedName = (name: string) => `${name}${CHANGED}`;
 export const changedCard = (name: string, canSwitchBack: boolean, inferred = false, current = true) =>
   `${inferred
     ? (current ? `${name} was in use earlier. What is on now differs from it.` : `${name} was in use earlier, and what was on then differed from it.`)
-    : `${current ? 'What is on differs' : 'What was on then differed'} from ${name}, the profile you last switched to.`} ${name} itself is as you saved it${canSwitchBack ? `; switching to it${inferred ? '' : ' again'} sets what Central Knot manages as it says` : ''}.`;
+    : `${current ? 'What is on differs' : 'What was on then differed'} from ${name}, the profile in use.`} ${name} itself is as you saved it${canSwitchBack ? '; applying it sets what Central Knot manages as it says' : ''}.`;
 
 /**
  * What an act would end of the profiles in use (matrix.ts endsOf): their names, `may` while other clicks still wait, and
@@ -215,7 +215,8 @@ export function profileStops({ names, may, changed }: Ending, short = false): st
  */
 export function profileBack({ names, changed }: Ending): string {
   if (changed && !names.includes(changed)) return `Undo puts ${andList([...names])} back in use.`;
-  return `${changed ? `${changed} stays saved: ` : ''}Undo, or switching to ${!changed && names.length > 1 ? 'one of them' : 'it'} again, puts it back in use.`;
+  return changed ? `${changed} stays saved: Undo, or applying it, puts it back in use.`
+    : `Undo, or switching to ${names.length > 1 ? 'one of them' : 'it'} again, puts it back in use.`;
 }
 
 /**
