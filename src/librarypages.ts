@@ -37,7 +37,7 @@ export const libraryPages: Record<PageKind, LibraryPage> = {
       .then(found => found && [{ name: 'SKILL.md', text: found.skill, block: true as const }, ...(found.files.length ? [{ name: 'other files', text: found.files.join(', ') }] : [])]),
   },
   mcp: {
-    words: libraryWords.mcp, say: sentences(libraryWords.mcp), toolNote: copilotMcpOffNote,
+    words: libraryWords.mcp, say: sentences(libraryWords.mcp), tool: skillToolActions, toolNote: copilotMcpOffNote,
     // Read shows what the server runs, part by part, as its shared part holds it.
     version: (key, hash) => window.centralKnot.serverVersion(key, hash).then(server => server && serverParts(server)),
   },
@@ -73,6 +73,16 @@ function skillToolActions(row: ItemRow, tool: HarnessId): HTMLElement | null {
     const disabled = keepInSelect ? !!acting() || stops : !!writeOff(stops);
     return h(`button.text-action${danger ? '.text-danger' : ''}`, { type: 'button', id, title, disabled, ...whyOff(keepInSelect ? undefined : selectOff()), onclick: (event: Event) => { event.stopPropagation(); run(); } }, label);
   };
+  if (row.kind === 'mcp') {
+    const copyName = tool === 'copilot-cli' && row.switchedOff?.includes('copilot-cli') ? home.mcp.items.find(each => each.key === row.key)?.copies['copilot-cli']?.folder : undefined;
+    if (!copyName) return null;
+    const plugins = copilotSharedPlugins(copyName);
+    const shared = plugins.length ? ` Also lets enabled Copilot CLI ${plugins.length === 1 ? 'plugin' : 'plugins'} ${andList(plugins)} load “${copyName}” (shared bare name).`
+      : ` Applies to exact bare name “${copyName}” across Copilot CLI.`;
+    return h('span.details-tool-extra', {}, action('Let Copilot CLI load it', partId('clear-switch', rowId(row.kind, row.key), tool),
+      `Remove “${copyName}” from Copilot CLI’s disabledMcpServers list so Copilot CLI loads it again.${shared} History can undo it.`,
+      () => void skillAction('clear-switch', row.key, tool, name, 'mcp', copyName)));
+  }
   const clear = row.switchedOff?.includes(tool) ? action(`Let ${where} load it`, partId('clear-switch', rowId(row.kind, row.key), tool),
     `Clear ${where}’s own switch for ${name}, so ${where} loads it again. History can undo it.`,
     () => void skillAction('clear-switch', row.key, tool, name, row.kind === 'agents' ? 'agents' : 'skills')) : null;
@@ -102,12 +112,23 @@ function takeOverNote(row: ItemRow, tool: HarnessId): HTMLElement | null {
     + 'Other apps that read that folder won’t find it there. This has no Undo.');
 }
 
+/** Enabled Copilot CLI plugins declaring an MCP server with this exact bare name (even when its definition differs). */
+const copilotSharedPlugins = (copyName: string) => [...new Set((state.home?.pluginItems ?? [])
+  .filter(install => install.tool === 'copilot-cli' && !install.off && install.items.some(part => part.kind === 'mcp' && part.name === copyName))
+  .map(install => install.plugin))].sort((a, b) => a.localeCompare(b));
+
 /** External-ownership note under Copilot CLI's MCP line when its own settings.json keeps the server off. */
 function copilotMcpOffNote(row: ItemRow, tool: HarnessId): HTMLElement | null {
   const root = tool === 'copilot-cli' && row.switchedOff?.includes('copilot-cli') ? state.home?.snapshots.find(snapshot => snapshot.harness === 'copilot-cli')?.root : undefined;
   if (!root) return null;
   const sep = /^[A-Za-z]:\\|^\\\\/.test(root) || (!root.includes('/') && root.includes('\\')) ? '\\' : '/';
-  const copyName = copilotServerName(state.home!.mcp.items.find(item => item.key === row.key), row.name ?? row.key);
-  return h('p.details-limits.details-tool-note', { id: partId('copilot-off-note', rowId(row.kind, row.key), tool) },
+  const fact = state.home!.mcp.items.find(item => item.key === row.key);
+  const copyName = copilotServerName(fact, row.name ?? row.key);
+  const note = h('p.details-limits.details-tool-note', { id: partId('copilot-off-note', rowId(row.kind, row.key), tool) },
     `Externally switched off in ${shownPath(`${root.replace(/[/\\]+$/, '')}${sep}settings.json`)} — remove "${copyName}" from disabledMcpServers to turn it on.`);
+  const ownName = fact?.copies['copilot-cli']?.folder, plugins = ownName ? copilotSharedPlugins(ownName) : [];
+  return plugins.length
+    ? h('div.details-extra', {}, note, h('p.details-limits.details-tool-note', { id: partId('copilot-off-shared', rowId(row.kind, row.key), tool) },
+      `Also affects enabled Copilot CLI ${plugins.length === 1 ? 'plugin' : 'plugins'} ${andList(plugins)} (shared bare name “${ownName}”).`))
+    : note;
 }

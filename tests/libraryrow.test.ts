@@ -716,15 +716,21 @@ test('Pi agent detailLine shows As a skill (?) only where Pi holds the file, not
   assert.deepEqual(agents.detailLine(row({}, {}, item({ on: false, applied: {} })), item({ on: false, applied: {} }), 'pi-cli', 'Pi'), []);
 });
 
-test('MCP server Off in settings carries a card explaining Central Knot leaves the switch and how to turn it back on; skills carry none', () => {
+test('MCP server Off in settings carries a card explaining Central Knot leaves the switch and how to turn it back on; Copilot CLI names the direct action; skills carry none', () => {
   const skills = sentences(libraryWords.skills), servers = sentences(libraryWords.mcp);
   const all = { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' }, onItem = item();
   assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', ['tools']), [
     {
       text: 'Off in Copilot CLI’s settings',
-      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Copilot CLI’s own settings.',
+      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it (History can undo it), or turn it back on in Copilot CLI’s own settings.',
     },
     { text: 'Own settings kept: tools' },
+  ]);
+  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['codex-cli'] }, onItem), onItem, 'codex-cli', 'Codex'), [
+    {
+      text: 'Off in Codex’s settings',
+      card: 'Codex doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Codex’s own settings.',
+    },
   ]);
   assert.equal(servers.placeTag(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, tools)?.title,
     'Switched off in Copilot CLI’s own settings: each tool’s own switch, which Central Knot leaves as it is. Turn it back on in that tool’s own settings.');

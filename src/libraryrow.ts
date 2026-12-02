@@ -91,7 +91,9 @@ export const libraryWords = {
     // Claude Code's and Copilot's switch is kept apart from the entry, Codex's, Pi's and OpenCode's in it: either way it stays.
     switchedOff: {
       line: where => `${where} doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On.`,
-      tag: where => `Turn it back on in ${where ? `${where}’s` : 'that tool’s'} own settings.`,
+      tag: where => (where === 'Copilot CLI'
+        ? 'Use “Let Copilot CLI load it” here to clear it (History can undo it), or turn it back on in Copilot CLI’s own settings.'
+        : `Turn it back on in ${where ? `${where}’s` : 'that tool’s'} own settings.`),
       card: true,
     },
   },
