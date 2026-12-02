@@ -2788,7 +2788,8 @@ const ROW_PIECES_CUT = `(() => {
     if (shorts.length !== 1) issues.push(label + '’s short label is missing or duplicated');
     else {
       const short = shorts[0], sbox = short.getBoundingClientRect();
-      if (sbox.width < 1 || sbox.height < 1 || !within(sbox, box) || !words(short).every(rect => within(rect, box)) || short.scrollWidth > short.clientWidth + 1 || short.scrollHeight > short.clientHeight + 1 || lines(short) !== 1) {
+      const maxLines = getComputedStyle(short).whiteSpace === 'normal' ? 2 : 1;
+      if (sbox.width < 1 || sbox.height < 1 || !within(sbox, box) || !words(short).every(rect => within(rect, box)) || short.scrollWidth > short.clientWidth + 1 || short.scrollHeight > short.clientHeight + 1 || lines(short) > maxLines) {
         issues.push(label + '’s short label is clipped or wrapped');
       }
     }
@@ -9092,7 +9093,7 @@ async function openCodeFlow() {
  */
 async function pluginRowsFitFlow() {
   const home = join(scratch, 'home-rows-fit'), market = join(scratch, 'market-rows-fit');
-  const long = 'observabilitydashboarding-for-on-call-support', nightly = 'nightly-builds', gone = 'legacy-log-shipper';
+  const long = 'observabilitydashboarding-for-on-call-support', nightly = 'nightly-builds', extra = 'audit-guard', gone = 'legacy-log-shipper';
   const buildId = '2.4.0+build20261118ab12cd34ef56ab78cd90ef12ab34';
   const file = (root, path, body) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), body); };
   const cli = (name, version) => { file(home, `.local/bin/${name}`, `#!/bin/sh\n[ "$1" = "--version" ] && echo "${version}" && exit 0\nexit 9\n`); chmodSync(join(home, '.local/bin', name), 0o755); };
@@ -9101,6 +9102,7 @@ async function pluginRowsFitFlow() {
   file(market, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'rows-fit', owner: { name: 'Platform team' }, plugins: [
     { name: long, source: `./plugins/${long}`, version: '12.10.0-beta.3', category: 'observability', description: 'Dashboards, alerts and traces for the services a team runs, in one place.' },
     { name: nightly, source: `./plugins/${nightly}`, version: buildId, category: 'development', description: 'The latest build of the team’s tools, every night.' },
+    { name: extra, source: `./plugins/${extra}`, version: '1.1.0', category: 'security', description: 'Pre-merge audit checks and rollout guardrails.' },
   ] }));
   const longSkill = ['---', 'name: dashboards', 'description: Builds a dashboard.', '---', '',
     'Follow these steps to inspect dashboards and traces without leaving Plugin marketplaces:',
@@ -9109,6 +9111,7 @@ async function pluginRowsFitFlow() {
   file(market, `plugins/${long}/skills/dashboards/SKILL.md`, longSkill);
   file(market, `plugins/${long}/skills/alerts/SKILL.md`, '---\nname: alerts\ndescription: Configures on-call alerts.\n---\n\nConfigure alert routing.\n');
   file(market, `plugins/${nightly}/skills/dashboards/SKILL.md`, '---\nname: dashboards\ndescription: Builds a dashboard.\n---\n\nBuild it.\n');
+  file(market, `plugins/${extra}/skills/audit/SKILL.md`, '---\nname: audit\ndescription: Audits pull requests.\n---\n\nAudit it.\n');
   file(home, '.claude/plugins/known_marketplaces.json', JSON.stringify({ 'rows-fit': { source: { source: 'directory', path: market }, installLocation: market } }));
   writeClaudeInstall(home, 'rows-fit', gone, '1.0.0', { 'skills/ship/SKILL.md': '---\nname: ship\ndescription: Ships logs.\n---\n\nShip them.\n' });
   const copilotCopy = join(home, '.copilot/installed-plugins/rows-fit', nightly);
@@ -9132,10 +9135,11 @@ async function pluginRowsFitFlow() {
   const EVERY_CARD_BASE = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. ${TOOL_BOX_HELP}`;
   const everyCard = tools => `${EVERY_CARD_BASE} Columns: ${tools.map(([full]) => full).join(', ')}.`;
   const columnsCard = tools => `${TOOL_BOX_HELP} Columns: ${tools.map(([full]) => full).join(', ')}.`;
-  const readHeaders = () => a.run(`(() => {
+  const readHeaders = (allowWrap = false) => a.run(`(() => {
     const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     return {
       nameWidth: Math.round(document.querySelector('.plugin-row-name').getBoundingClientRect().width),
+      groups: [...document.querySelectorAll('.plugin-table .plugin-head-group')].map(el => ({ text: el.textContent.trim(), colspan: el.getAttribute('aria-colspan') })),
       heads: [...document.querySelectorAll('.plugin-table .ov-tool-head')].map(el => {
         const r = el.getBoundingClientRect();
         const mark = el.querySelector('svg.brand-mark, .mono-mark');
@@ -9149,7 +9153,7 @@ async function pluginRowsFitFlow() {
         return {
           markOk: shown(mark) && !!mr && mr.width >= 14 && mr.height >= 14,
           short: shortVisible ? short.textContent.trim() : '',
-          shortFits: shortVisible && lineCount === 1 && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
+          shortFits: shortVisible && lineCount <= (${allowWrap} ? 2 : 1) && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
             && short.scrollWidth <= short.clientWidth + 1 && short.scrollHeight <= short.clientHeight + 1
             && sr.left >= r.left - 1 && sr.right <= r.right + 1 && sr.top >= r.top - 1 && sr.bottom <= r.bottom + 1
             && range.every(rect => rect.left >= r.left - 1 && rect.right <= r.right + 1 && rect.top >= r.top - 1 && rect.bottom <= r.bottom + 1),
@@ -9174,24 +9178,27 @@ async function pluginRowsFitFlow() {
       await sizeTo(a, width, height); await sidebarOpen(open); await parkPointer();
       same(`with ${tools} tools at ${width}×${height}, the sidebar ${open ? 'open' : 'folded'}, every plugin’s name, version and chips show cleanly, nothing cut off`, [...await a.run(ROW_PIECES_CUT), ...await a.run(CUT_OFF)], []);
       if (width === 1280) same(`with ${tools} tools at 1280×800 the 45-character name has room for one line, and takes it`, await titleLines(), 1);
-      // Item 1: 2, 3 and 4 tools keep ordinary names at 860 open; 5 and 6 tools use compact micro labels in 40px tracks at 860 (6 tools also at 860 rail, 940, 1000 and 1190).
+      // Item 1: 2, 3 and 4 tools keep ordinary names at 860 open; 5 and 6 tools use uniform compact tracks at 860 (6 tools also at 860 rail, 940, 1000 and 1190).
       if (open && height === 528 && [2, 3, 4, 5].includes(tools)) {
         const compact = tools >= 5;
-        const { nameWidth, heads } = await readHeaders();
-        console.log(`rows-fit ${tools} tools @ 860: nameWidth=${nameWidth}px (${compact ? 'compact' : 'names'})`);
-        same(`with ${tools} tools at 860×528, headers show ${compact ? 'compact micro labels' : 'short names'} and name column keeps room`,
-          [nameWidth >= 280, heads.map(({ markOk, short, shortFits, title, label, desc, tabIndex }) => ({ markOk, short, shortFits, title, label, desc, tabIndex }))],
-          [true, expectedTools[tools].map(([full, wideShort, compactShort, , role]) => ({ markOk: true, short: compact ? compactShort : wideShort, shortFits: true, title: `${full} · ${role}`, label: full, desc: role, tabIndex: 0 }))]);
+        const { nameWidth, groups, heads } = await readHeaders(compact);
+        const widths = heads.map(h => h.width);
+        const equalTracks = Math.max(...widths) - Math.min(...widths) <= 2;
+        const expectedGroups = tools < 4 ? [] : [{ text: 'Whole plugin', colspan: '3' }, { text: 'Plugin items', colspan: String(tools - 3) }];
+        console.log(`rows-fit ${tools} tools @ 860: nameWidth=${nameWidth}px widths=${JSON.stringify(widths)} (${compact ? 'compact' : 'names'})`);
+        same(`with ${tools} tools at 860×528, headers show ${compact ? 'uniform compact tracks' : 'short names'}, dynamic group spans, and name column keeps room`,
+          [nameWidth >= 280, equalTracks, groups, heads.map(({ markOk, short, shortFits, title, label, desc, tabIndex }) => ({ markOk, short, shortFits, title, label, desc, tabIndex }))],
+          [true, true, expectedGroups, expectedTools[tools].map(([full, wideShort, compactShort, , role]) => ({ markOk: true, short: compact ? compactShort : wideShort, shortFits: true, title: `${full} · ${role}`, label: full, desc: role, tabIndex: 0 }))]);
         if (tools === 3) await a.shot('rows-fit-3-tools-860x528');
       }
       if (tools === 6 && height !== 600) {
         const compact = width < 1280;
-        const compactWidths = expectedTools[6].map(([, , , w]) => w);
         const measured = await a.run(`(() => {
           const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-          const expectedWidths = ${JSON.stringify(compactWidths)};
-          const heads = [...document.querySelectorAll('.plugin-table .ov-tool-head')].map((el, index) => {
-            const r = el.getBoundingClientRect();
+          const headEls = [...document.querySelectorAll('.plugin-table .ov-tool-head')];
+          const headRects = headEls.map(el => el.getBoundingClientRect());
+          const heads = headEls.map((el, index) => {
+            const r = headRects[index];
             const mark = el.querySelector('svg.brand-mark, .mono-mark');
             const mr = mark?.getBoundingClientRect();
             const shorts = [...el.querySelectorAll('.plugin-tool-short')].filter(shown);
@@ -9203,7 +9210,7 @@ async function pluginRowsFitFlow() {
             return {
               markOk: shown(mark) && !!mr && mr.width >= 14 && mr.height >= 14,
               short: shortVisible ? short.textContent.trim() : '',
-              shortFits: shortVisible && lineCount === 1 && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
+              shortFits: shortVisible && lineCount <= (${compact} ? 2 : 1) && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
                 && short.scrollWidth <= short.clientWidth + 1 && short.scrollHeight <= short.clientHeight + 1
                 && sr.left >= r.left - 1 && sr.right <= r.right + 1 && sr.top >= r.top - 1 && sr.bottom <= r.bottom + 1
                 && range.every(rect => rect.left >= r.left - 1 && rect.right <= r.right + 1 && rect.top >= r.top - 1 && rect.bottom <= r.bottom + 1),
@@ -9211,9 +9218,31 @@ async function pluginRowsFitFlow() {
               label: el.getAttribute('aria-label'),
               desc: el.getAttribute('aria-description'),
               tabIndex: el.tabIndex,
-              okSize: ${compact} ? Math.abs(r.width - expectedWidths[index]) <= 1 : (r.width >= 62 && r.width <= 74),
+              okSize: ${compact} ? (r.width >= 41 && r.width <= 58) : (r.width >= 62 && r.width <= 74),
             };
           });
+          const widths = headRects.map(r => r.width);
+          const equalTracks = Math.max(...widths) - Math.min(...widths) <= 2;
+          const row0 = document.querySelector('.plugin-table .plugin-row');
+          const row0Rect = row0.getBoundingClientRect();
+          const btnCenters = [...row0.querySelectorAll('.ov-cell:not(.plugin-row-go) .cell-button')].map(b => { const br = b.getBoundingClientRect(); return br.left + br.width / 2; });
+          const centerSteps = btnCenters.slice(1).map((c, i) => c - btnCenters[i]);
+          const equalCenters = centerSteps.length === 5 && Math.max(...centerSteps) - Math.min(...centerSteps) <= 2;
+          const groupEls = [...document.querySelectorAll('.plugin-table .plugin-head-group')];
+          const groupRects = groupEls.map(el => el.getBoundingClientRect());
+          const groupsAligned = groupEls.length === 2
+            && groupEls[0].textContent.trim() === 'Whole plugin' && groupEls[1].textContent.trim() === 'Plugin items'
+            && Math.abs(groupRects[0].left - headRects[0].left) <= 1 && Math.abs(groupRects[0].right - headRects[2].right) <= 1
+            && Math.abs(groupRects[1].left - headRects[3].left) <= 1 && Math.abs(groupRects[1].right - headRects[5].right) <= 1
+            && groupRects[0].right <= groupRects[1].left + 1;
+          const piCell = row0.querySelector('.plugin-col-items-start');
+          const piCellRect = piCell?.getBoundingClientRect();
+          const piBtn = piCell?.querySelector('.cell-button')?.getBoundingClientRect();
+          const divStyle = piCell ? getComputedStyle(piCell, '::before') : null;
+          const dividerOk = !!piCellRect && !!piBtn && !!divStyle
+            && Math.abs(piCellRect.height - row0Rect.height) <= 2
+            && Math.abs((piBtn.top + piBtn.bottom) / 2 - (row0Rect.top + row0Rect.bottom) / 2) <= 2
+            && divStyle.pointerEvents === 'none' && parseFloat(divStyle.height) >= row0Rect.height - 2;
           const wholeRow = (name, hasAbout, hasHolds, hasLibrary) => {
             const row = document.querySelector(\`.plugin-row[data-plugin="\${name}"]\`);
             const cell = row.querySelector('.plugin-row-name').getBoundingClientRect();
@@ -9246,7 +9275,7 @@ async function pluginRowsFitFlow() {
           const nightlyChip = document.querySelector(\`.plugin-row[data-plugin="${nightly}"] .plugin-chip\`);
           const vr = nightlyVer.getBoundingClientRect(), cr = nightlyChip.getBoundingClientRect();
           const chipOnVersionLine = cr.top < vr.bottom - 1 && cr.bottom > vr.top + 1;
-          const partsAlignedLeft = [${JSON.stringify(long)}, ${JSON.stringify(nightly)}, ${JSON.stringify(gone)}].every(name => {
+          const partsAlignedLeft = [${JSON.stringify(long)}, ${JSON.stringify(nightly)}, ${JSON.stringify(extra)}, ${JSON.stringify(gone)}].every(name => {
             const row = document.querySelector(\`.plugin-row[data-plugin="\${name}"]\`);
             const cell = row.querySelector('.plugin-row-name').getBoundingClientRect();
             const about = row.querySelector('.plugin-row-about');
@@ -9255,13 +9284,16 @@ async function pluginRowsFitFlow() {
           });
           const shorts = [...document.querySelectorAll('.plugin-table .plugin-tool-short')].filter(shown).map(el => el.getBoundingClientRect());
           const lastTwoGap = shorts.length >= 2 ? Math.round(shorts.at(-1).left - shorts.at(-2).right) : null;
-          const labelGaps = shorts.slice(1).map((rect, idx) => Math.round((rect.left - shorts[idx].right) * 10) / 10);
           const goneTitle = document.querySelector(\`.plugin-row[data-plugin="${gone}"] .plugin-chip-gone\`)?.title ?? '';
           const suggestedWhole = [...document.querySelectorAll('.market-suggestion-meta')].filter(shown).every(el => el.scrollWidth <= el.clientWidth + 1);
           const suggestedTooltips = [...document.querySelectorAll('.market-suggestion')].filter(shown).map(el => [el.querySelector('.market-suggestion-name')?.textContent ?? '', el.title ?? '', shown(el.querySelector('.market-suggestion-meta'))]);
           return {
             nameWidth,
             everyLabel: everyHead ? everyHead.getAttribute('aria-label') : null,
+            equalTracks,
+            equalCenters,
+            groupsAligned,
+            dividerOk,
             heads,
             rows: [
               wholeRow(${JSON.stringify(long)}, true, true, false),
@@ -9272,25 +9304,33 @@ async function pluginRowsFitFlow() {
             chipOnVersionLine,
             partsAlignedLeft,
             lastTwoGap,
-            labelGaps,
             goneTitle,
             suggestedWhole,
             suggestedTooltips,
           };
         })()`);
-        if ([860, 940, 1000, 1190, 1280, 1316, 1728].includes(width)) console.log(`rows-fit 6 tools @ ${width} (${open ? 'open' : 'rail'}): nameWidth=${measured.nameWidth}px (${compact ? 'compact' : 'names'}), lastTwoGap=${measured.lastTwoGap}px, gaps=${JSON.stringify(measured.labelGaps)}`);
-        same(`with 6 tools at ${width}×${height} (${open ? 'open' : 'rail'}), headers show marks (${compact ? 'compact micro labels' : 'with short names'}), rows stay whole and compact`, {
+        if ([860, 940, 1000, 1190, 1280, 1316, 1728].includes(width)) console.log(`rows-fit 6 tools @ ${width} (${open ? 'open' : 'rail'}): nameWidth=${measured.nameWidth}px (${compact ? 'compact' : 'names'}), equalTracks=${measured.equalTracks}, equalCenters=${measured.equalCenters}, groupsAligned=${measured.groupsAligned}, dividerOk=${measured.dividerOk}`);
+        same(`with 6 tools at ${width}×${height} (${open ? 'open' : 'rail'}), headers show uniform tracks, aligned group spans, full-height divider, and compact rows`, {
           nameRoomOk: measured.nameWidth >= 300,
-          everyLabel: measured.everyLabel, heads: measured.heads, rows: measured.rows,
+          everyLabel: measured.everyLabel,
+          equalTracks: measured.equalTracks,
+          equalCenters: measured.equalCenters,
+          groupsAligned: measured.groupsAligned,
+          dividerOk: measured.dividerOk,
+          heads: measured.heads, rows: measured.rows,
           chipOnVersionLine: measured.chipOnVersionLine,
           partsAlignedLeft: measured.partsAlignedLeft,
           goneTitle: measured.goneTitle,
           suggestedWhole: measured.suggestedWhole,
-          ...(compact ? { firstThreeGapsOk: measured.labelGaps[0] >= 5 && measured.labelGaps[1] >= 5, lastTwoGapOk: measured.labelGaps.at(-1) >= 3 } : { lastTwoGapOk: measured.lastTwoGap >= 10 }),
+          ...(!compact ? { lastTwoGapOk: measured.lastTwoGap >= 10 } : {}),
           ...(width === 1316 ? { oneUpdateLine: measured.oneUpdateLine } : {}),
         }, {
           nameRoomOk: true,
           everyLabel: canWriteRealHome ? 'Every tool' : null,
+          equalTracks: true,
+          equalCenters: true,
+          groupsAligned: true,
+          dividerOk: true,
           heads: expectedTools[6].map(([full, wideShort, compactShort, , role]) => ({ markOk: true, short: compact ? compactShort : wideShort, shortFits: true, title: `${full} · ${role}`, label: full, desc: role, tabIndex: 0, okSize: true })),
           rows: [
             { about: true, holds: true, library: true, noOrphanSep: true },
@@ -9301,7 +9341,7 @@ async function pluginRowsFitFlow() {
           partsAlignedLeft: true,
           goneTitle: 'Stays installed as it is until you uninstall it.',
           suggestedWhole: true,
-          ...(compact ? { firstThreeGapsOk: true, lastTwoGapOk: true } : { lastTwoGapOk: true }),
+          ...(!compact ? { lastTwoGapOk: true } : {}),
           ...(width === 1316 ? { oneUpdateLine: true } : {}),
         });
         if (width === 860) {
@@ -9333,15 +9373,56 @@ async function pluginRowsFitFlow() {
       await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
       if (await a.exists('#plugins-select')) {
         await a.click('#plugins-select');
-        const selectAligned = await a.run(`(() => {
+        await a.click(`#ptick-0-${long}`);
+        const checkMixedAlign = rowSel => a.run(`(() => {
           const heads = [...document.querySelectorAll('.plugin-table .ov-tool-head')].map(el => el.getBoundingClientRect());
-          const row = document.querySelector('.plugin-table .plugin-row');
+          const groups = [...document.querySelectorAll('.plugin-table .plugin-head-group')].map(el => ({ r: el.getBoundingClientRect(), ci: el.getAttribute('aria-colindex'), cs: el.getAttribute('aria-colspan') }));
+          const row = document.querySelector(${JSON.stringify(rowSel)});
           const cells = [...(row?.querySelectorAll('.ov-cell:not(.plugin-row-go)') ?? [])].map(el => el.getBoundingClientRect());
-          return heads.length === 6 && cells.length === 6 && heads.every((h, i) => Math.abs(h.left - cells[i].left) <= 1 && Math.abs(h.width - cells[i].width) <= 1);
+          const piCell = row?.querySelector('.plugin-col-items-start');
+          const rr = row?.getBoundingClientRect();
+          const divOk = !!piCell && !!rr && Math.abs(piCell.getBoundingClientRect().height - rr.height) <= 2
+            && parseFloat(getComputedStyle(piCell, '::before').height) >= rr.height - 2;
+          const groupsOk = groups.length === 2 && groups[0].ci === '3' && groups[0].cs === '3' && groups[1].ci === '6' && groups[1].cs === '3'
+            && Math.abs(groups[0].r.left - heads[0].left) <= 1 && Math.abs(groups[1].r.left - heads[3].left) <= 1;
+          return heads.length === 6 && cells.length === 6 && groupsOk && divOk && heads.every((h, i) => Math.abs(h.left - cells[i].left) <= 1 && Math.abs(h.width - cells[i].width) <= 1);
         })()`);
-        same('with 6 tools in Select mode at 860×528, header and row tool tracks stay in lockstep with nothing cut off', [selectAligned, await a.run(CUT_OFF)], [true, []]);
+        same('with 6 tools in Select mode at 860×528, group headers, tool headers, row tracks and full-height ticked-row divider stay in lockstep with nothing cut off',
+          [await checkMixedAlign('.plugin-table .plugin-row.row-ticked'), await a.run(CUT_OFF)], [true, []]);
         await a.click('#plugins-select');
+        // Result-banner state on the mixed 6-tool Marketplace page: headers, controls, and full-height divider stay aligned while #plugins-result is shown.
+        await a.click(`#pcell-0-${extra}-pi-cli`);
+        for (let tries = 0; tries < 100 && (await a.run(`document.body.dataset.busy`) === 'true' || !(await a.exists('#plugins-result'))); tries++) await wait(100);
+        await a.settle();
+        same('with 6 tools and a visible Marketplace result banner at 860×528, group headers, tool headers, controls and divider stay aligned with nothing cut off',
+          [await a.exists('#plugins-result'), await checkMixedAlign(`.plugin-table .plugin-row[data-plugin="${extra}"]`), await a.run(CUT_OFF)], [true, true, []]);
+        if (await a.exists('#plugins-undo')) {
+          await a.click('#plugins-undo');
+          for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100);
+          await a.settle();
+        }
+        await a.run(`document.getElementById('report-dismiss')?.click()`);
+        await a.settle();
       }
+      // Mixed 6-tool table at 860×560: non-sticky two-row .ov-head wrapper and >= 4 complete rows visible after scrolling to row 1.
+      await sizeTo(a, 860, 560); await sidebarOpen(false); await parkPointer();
+      const mixedFourRows = await a.run(`(() => {
+        const box = document.getElementById('plugins-scroll'), head = document.querySelector('.plugin-table .ov-head');
+        const first = document.querySelector('.plugin-row');
+        const pos = getComputedStyle(head).position;
+        const groupHeight = Math.round(document.querySelector('.plugin-head-groups')?.getBoundingClientRect().height ?? 0);
+        box.scrollTop = first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+        const br = box.getBoundingClientRect();
+        const whole = [...document.querySelectorAll('.plugin-row')].filter(r => {
+          const rr = r.getBoundingClientRect();
+          return rr.top >= br.top - 1 && rr.bottom <= br.bottom + 1;
+        }).length;
+        box.scrollTop = 0;
+        return { pos, groupHeight, whole };
+      })()`);
+      same('mixed 6-tool table at 860×560 has non-sticky .ov-head wrapper, compact group row (<= 20px), and >= 4 complete rows visible after scrolling to row 1',
+        [mixedFourRows.pos, mixedFourRows.groupHeight > 0 && mixedFourRows.groupHeight <= 20, mixedFourRows.whole >= 4], ['static', true, true]);
+      await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
       if (await a.exists('#plugin-switch-info')) {
         // Tab from Every tool (?) reaches the first compact tool header and shows its full name via :focus-visible::after.
         await a.run(`document.getElementById('plugin-switch-info').focus()`);
@@ -9496,10 +9577,11 @@ async function pluginRowsFitFlow() {
   await a.click('#nav-plugins');
   for (let tries = 0; tries < 50 && await a.run(`document.querySelector('.plugin-table')?.dataset.tools`) !== '5'; tries++) await wait(100);
   await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
-  const subset = await readHeaders();
-  same('non-prefix 5-tool subset with Antigravity maps compact tracks by rendered tool order with zero clipping',
-    [subset.nameWidth >= 300, subset.heads.map(h => [h.short, h.shortFits, Math.abs(h.width - ({ Claude: 38, Copilot: 38, Codex: 35, OpenCode: 56, Antigravity: 57 }[h.short] ?? 0)) <= 1]), await a.run(CUT_OFF)],
-    [true, [['Claude', true, true], ['Copilot', true, true], ['Codex', true, true], ['OpenCode', true, true], ['Antigravity', true, true]], []]);
+  const subset = await readHeaders(true);
+  const subWidths = subset.heads.map(h => h.width);
+  same('non-prefix 5-tool subset with Antigravity uses uniform compact tracks, dynamic group spans (3 + 2), and zero clipping',
+    [subset.nameWidth >= 300, Math.max(...subWidths) - Math.min(...subWidths) <= 2, subset.groups, subset.heads.map(h => [h.short, h.shortFits]), await a.run(CUT_OFF)],
+    [true, true, [{ text: 'Whole plugin', colspan: '3' }, { text: 'Plugin items', colspan: '2' }], [['Claude', true], ['Copilot', true], ['Codex', true], ['OpenCode', true], ['Antigravity', true]], []]);
   await a.run(`document.querySelectorAll('.plugin-table .ov-tool-head')[4]?.focus()`);
   same('focused Antigravity header surfaces its full name and role', await a.run(`(() => { const el = document.activeElement; return [el?.title, el?.getAttribute('aria-label'), el?.getAttribute('aria-description')]; })()`), ['Antigravity · Places items', 'Antigravity', 'Places items']);
   await fullSize(a);
@@ -13729,20 +13811,20 @@ async function foundOwnCopyPage() {
   await a.click('#nav-plugins');
   for (let tries = 0; tries < 50 && !(await a.exists(ownBtn)); tries++) await wait(100);
   await a.click('#plugin-back');
-  // Worked example 1b (one tool alone, none placed): zero-placement clash keeps Whole plugin switch Off & unstriped, labels Undo honestly as Undo Library preparation (reversing Library while keeping Pi's bytes untouched), then Use the plugin's turns it On with ordinary Undo, plus stale-clash refusals.
+  // Worked example 1b (one tool alone, none placed): zero-placement clash keeps Whole plugin switch Off & unstriped, labels Undo honestly as Undo Library changes (reversing Library while keeping Pi's bytes untouched), then Use the plugin's turns it On with ordinary Undo, plus stale-clash refusals.
   await openAndTick('kit-only', 'pi-cli');
   const soloBtn = '#pclash-0-kit-only-pi-cli-skill-solo';
   const kitOnlySwitch = () => a.run(`(() => { const s = document.querySelector('#pswitch-page-0-kit-only'); return [s?.getAttribute('aria-checked'), s?.classList.contains('switch-partial'), s?.title ?? '']; })()`);
   const soloLibOn = () => a.run(`(async () => (await window.centralKnot.look()).skills.library['solo']?.on ?? null)()`);
-  same('solo own copy: said once, on solo’s row with Use the plugin’s, nothing of it under Pi’s box, Whole plugin switch stays Off and unstriped, and Undo honestly says Undo Library preparation',
+  same('solo own copy: said once, on solo’s row with Use the plugin’s, nothing of it under Pi’s box, Whole plugin switch stays Off and unstriped, and Undo honestly says Undo Library changes',
     [readNow(piSoloPath), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
-      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Prepared in the Library.'), await a.text('#plugins-undo'), await soloLibOn()],
-    [piSoloMine, [], [], true, ['false', false], true, 'Undo Library preparation', true]);
+      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Saved its items in the Library.'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
+    [piSoloMine, [], [], true, ['false', false], true, 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
   await a.click('#plugins-undo');
   await done();
-  same('Undo Library preparation reverses Library state back while keeping Pi’s bytes identical',
+  same('Undo Library changes reverses Library state back while keeping Pi’s bytes identical',
     [await soloLibOn(), readNow(piSoloPath)], [false, piSoloMine]);
-  // OpenCode item placement followed by a real blocked Pi clash on the SAME plugin: never claims "Prepared in the Library." and offers no bogus Library-prep Undo (since main recorded the except change with back: []).
+  // OpenCode item placement followed by a real blocked Pi clash on the SAME plugin: never claims "Saved its items in the Library." and offers no bogus Library-changes Undo (since main recorded the except change with back: []).
   const ocSoloPath = join(home, '.config/opencode/skills/solo/SKILL.md');
   await a.click('#pbox-0-kit-only-opencode-cli');
   await done();
@@ -13750,9 +13832,9 @@ async function foundOwnCopyPage() {
     [existsSync(ocSoloPath), await a.text('#plugins-undo')], [true, 'Undo']);
   await a.click('#pbox-0-kit-only-pi-cli');
   await done();
-  same('OpenCode placement followed by blocked Pi clash on same plugin never says Prepared in the Library. and offers no bogus Undo',
+  same('OpenCode placement followed by blocked Pi clash on same plugin never says Saved its items in the Library. and offers no bogus Undo',
     [existsSync(ocSoloPath), readNow(piSoloPath),
-      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Prepared in the Library.'),
+      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Saved its items in the Library.'),
       await a.exists('#plugins-undo')],
     [true, piSoloMine, false, false]);
   await a.click('#pswitch-page-0-kit-only');
@@ -25086,7 +25168,7 @@ async function hookRunFlow() {
       await a.run(`document.querySelectorAll('button[data-hook-run]').length`),
       await a.run(`document.querySelectorAll('.session-run-warn').length`),
       await a.run(`(() => { const n = document.querySelector('.plugin-group:has(.plugin-parts li.with-source) .plugin-group-note'); return [n?.textContent, n?.classList.contains('session-cant-run')]; })()`)],
-    [1, 0, 0, ['Off in Claude Code, so these can’t be run here.', true]]);
+    [1, 0, 0, ['Off in Claude Code, so these can’t be collected here.', true]]);
   // Non-actual home (Practice copy) on plugin page keeps View source alone and does not show the actual-home reason line.
   await a.click('#home-fixture');
   await steady();
@@ -28885,16 +28967,21 @@ async function libraryLinesFlow() {
   await until(() => a.exists(`#pbox-0-${plugin}-copilot-cli`) || a.exists(`#popen-0-${plugin}`));
   if (!(await a.exists(`#pbox-0-${plugin}-copilot-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`#pskill-0-${plugin}-incident-triage-copilot-cli`));
-  same('plugin page after Library line Off (Copilot CLI cached): box unticked Off, kept installed, skill switch off and locked',
-    [await pageBoxState('copilot-cli'), await skillSwitchState('incident-triage', 'copilot-cli'), (await a.text('.plugin-skills'))?.includes(`The whole plugin ${plugin} is off in Copilot CLI.`)],
-    [['false', 'kept-off', 'Off, kept installed'], ['false', true, true], true]);
+  same('plugin page after Library line Off (Copilot CLI cached): box unticked Off, kept installed, skill switch off and locked, and agent/MCP cells say Plugin off',
+    [await pageBoxState('copilot-cli'), await skillSwitchState('incident-triage', 'copilot-cli'),
+      await a.text('[data-key="agent:incident-lead"] .item-cell-why[data-tool="copilot-cli"]'),
+      await a.text('[data-key="mcp:incident-io"] .item-cell-why[data-tool="copilot-cli"]'),
+      (await a.text('.plugin-skills'))?.includes(`The whole plugin ${plugin} is off in Copilot CLI.`)],
+    [['false', 'kept-off', 'Off, kept installed'], ['false', true, true], 'Plugin off', 'Plugin off', true]);
   const copilotTickCallsBefore = readNow(join(home, 'copilot-calls.txt'));
   await a.click(`#pbox-0-${plugin}-copilot-cli`);
   await until(() => a.run(`document.querySelector('#pbox-0-${plugin}-copilot-cli')?.getAttribute('aria-checked') === 'true'`));
   await idle();
-  same('one tick turns cached Copilot CLI copy back on with one command and unlocks its skill switch',
-    [copilotEnabled(), readNow(join(home, 'copilot-calls.txt')).slice(copilotTickCallsBefore.length).trim(), await skillSwitchState('incident-triage', 'copilot-cli')],
-    [true, `plugin enable ${id}`, ['true', false, false]]);
+  same('one tick turns cached Copilot CLI copy back on with one command, unlocks its skill switch, and agent/MCP cells say With plugin',
+    [copilotEnabled(), readNow(join(home, 'copilot-calls.txt')).slice(copilotTickCallsBefore.length).trim(), await skillSwitchState('incident-triage', 'copilot-cli'),
+      await a.text('[data-key="agent:incident-lead"] .item-cell-why[data-tool="copilot-cli"]'),
+      await a.text('[data-key="mcp:incident-io"] .item-cell-why[data-tool="copilot-cli"]')],
+    [true, `plugin enable ${id}`, ['true', false, false], 'With plugin', 'With plugin']);
   await a.click('#plugins-undo');
   await until(() => a.run(`document.querySelector('#pbox-0-${plugin}-copilot-cli')?.getAttribute('aria-checked') === 'false'`));
   await idle();
@@ -32076,7 +32163,7 @@ async function pluginItemSwitchesFlow() {
   await a.click('#pbox-0-pair-pi-cli');
   await done();
   await until(() => a.run(`document.querySelector('${sw('pair', 'pi-cli', 'agent', 'checker')}')?.getAttribute('aria-checked') === 'true'`));
-  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; Individual agents renders all 4 tool columns with With plugin for Claude Code and Not supported for Antigravity',
+  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; Individual agents renders all 4 tool columns with Not installed for absent Claude Code and Not supported for Antigravity',
     [(await switches('pair')).sort(), await cell('skill', 'mine', 'Pi'), await words('skill', 'mine'), await a.exists('#pclash-0-pair-pi-cli-skill-mine'),
       (await cell('agent', 'checker', 'Claude Code'))?.[0], (await cell('agent', 'checker', 'Antigravity'))?.[0],
       await a.run(`[...document.querySelector('[data-key="agent:checker"]').closest('.plugin-group').querySelectorAll('.skill-switch-head')].map(e => e.title)`),
@@ -32084,21 +32171,23 @@ async function pluginItemSwitchesFlow() {
       readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
     [['claude-cli-skill-mine false', 'opencode-cli-skill-mine false', 'antigravity-cli-skill-mine false', `claude-cli-skill-${long} false`, `pi-cli-skill-${long} true`, `opencode-cli-skill-${long} false`, `antigravity-cli-skill-${long} false`, 'pi-cli-agent-checker true', 'opencode-cli-agent-checker false'].sort(),
       ['Use the plugin’s', 'Pi has its own copy of mine. Puts the plugin’s in its place there; Pi’s copy is kept as a version, and Undo puts it back.'], '', true,
-      'With plugin', 'Not supported', ['Claude Code', 'Pi', 'OpenCode', 'Antigravity'], '', mineInPi]);
+      'Not installed', 'Not supported', ['Claude Code', 'Pi', 'OpenCode', 'Antigravity'], '', mineInPi]);
   await sizeTo(a, ...SMALLEST);
   const railed = await a.run(`document.body.classList.contains('rail')`);
   if (!railed) await a.click('#sidebar-toggle');
-  // With 4 columns at 860 rail (~772px), the 64-letter name cuts with an ellipsis beside its switches without overflow; at 860 open (~620px < 660px), 4 columns stack cleanly with no overflow; held to 360px, stacked name still cuts with an ellipsis.
-  same('with 4 columns: at 860 rail the 64-letter name cuts with an ellipsis beside its switches; held to 520px switches stack cleanly; held to 360px stacked name cuts cleanly', await a.run(`(() => {
+  // With 4 columns at 860 rail (~772px, 64px compact slots), the 64-letter name fits beside its switches with zero overflow; held to 680px it cuts with an ellipsis; held to 520px switches stack cleanly; held to 360px stacked name cuts cleanly.
+  same('with 4 columns: at 860 rail the 64-letter name fits beside compact 64px switches and cuts with an ellipsis at 680px; held to 520px switches stack cleanly; held to 360px stacked name cuts cleanly', await a.run(`(() => {
     const col = document.querySelector('.plugin-column'), row = col.querySelector('[data-key="skill:${long}"]'), name = row.querySelector('.plugin-name');
     const fits = () => [...row.querySelectorAll('.skill-switch')].every(sw => sw.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1) && col.scrollWidth <= col.clientWidth + 1;
-    const wide = [getComputedStyle(row.closest('.plugin-skills').querySelector('.skill-switch-cols')).display !== 'none', name.scrollWidth > name.clientWidth, getComputedStyle(name).textOverflow, fits()];
+    const wide = [getComputedStyle(row.closest('.plugin-skills').querySelector('.skill-switch-cols')).display !== 'none', getComputedStyle(name).textOverflow, fits()];
+    col.style.width = '680px';
+    const narrowCompact = [getComputedStyle(row.closest('.plugin-skills').querySelector('.skill-switch-cols')).display !== 'none', name.scrollWidth > name.clientWidth, fits()];
     col.style.width = '520px';
     const stacked = [getComputedStyle(row.closest('.plugin-skills').querySelector('.skill-switch-cols')).display === 'none', fits()];
     col.style.width = '360px';
     const tight = [name.scrollWidth > name.clientWidth, getComputedStyle(name).textOverflow, fits()];
     col.style.width = '';
-    return [...wide, ...stacked, ...tight]; })()`), [true, true, 'ellipsis', true, true, true, true, 'ellipsis', true]);
+    return [...wide, ...narrowCompact, ...stacked, ...tight]; })()`), [true, 'ellipsis', true, true, true, true, true, true, true, 'ellipsis', true]);
   if (!railed) await a.click('#sidebar-toggle');
   await fullSize(a);
   await shot('item-switches-cannot-light-860', SMALLEST, 'light');
@@ -32137,6 +32226,16 @@ async function pluginItemSwitchesFlow() {
       [await header(), existsSync(ocAgent), readNow(aside), await clicksSince(beforeGone)], ['checker changed since the page was read. Nothing was changed.', false, checkerText, []]);
     same('then its place says what the Library’s row says: its copy was deleted there, and what sync does', [await a.exists(`.plugin-parts [data-key="agent:checker"] .skill-switch-lock`), (await cell('agent', 'checker', 'OpenCode'))?.[1]],
       [true, 'Its copy was deleted in OpenCode. When sync runs, the agent turns off; Central Knot keeps it.']);
+    await sizeTo(a, 860, 560);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    same('at 860×560 rail (64px compact slots), .skill-switch-lock clears the toggle and stays inside its slot, and static cells stay in bounds', await a.run(`(() => {
+      const row = document.querySelector('.plugin-parts [data-key="agent:checker"]');
+      const cell = row?.querySelector('.skill-switch:has(.skill-switch-lock)');
+      const sw = cell?.querySelector('.switch')?.getBoundingClientRect(), lk = cell?.querySelector('.skill-switch-lock')?.getBoundingClientRect(), cr = cell?.getBoundingClientRect();
+      const staticsOk = [...(row?.querySelectorAll('.item-cell-why') ?? [])].every(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1);
+      return { slotW: cr ? Math.round(cr.width) : null, lockClear: !!sw && !!lk && !!cr && lk.left >= sw.right + 1 && lk.right <= cr.right + 1, staticsOk };
+    })()`), { slotW: 64, lockClear: true, staticsOk: true });
+    await fullSize(a);
     await shot('item-switches-copy-gone-light-860', SMALLEST, 'light');
   }
   const checkerDeleted = () => a.run(
@@ -32162,7 +32261,9 @@ async function pluginItemSwitchesFlow() {
     { name: 'plain-six', source: './plugins/plain-six', version: '1.0.0', description: 'Six-tool skill plugin without a README.' }] }));
   put(join(market6, 'plugins/release-helper/README.md'), '# release-helper\n\nPrepares release notes and reviews changelogs.\n\n## Setup\n\nRun checks before tagging.\n');
   const notesPath = join(market6, 'plugins/release-helper/skills/release-notes/SKILL.md');
-  put(notesPath, md('release-notes', `Builds release notes.\n\n${longLine}`));
+  const longDesc = Array.from({ length: 7 }, (_, i) => `Sentence ${i + 1}: gathers merged pull requests, checks migration flags, verifies changelog groups, and audits breaking notes before cutting the tag.`).join(' ');
+  const longBody = ['Builds release notes.', '', longLine, '', ...Array.from({ length: 55 }, (_, i) => `${i + 1}. Verify release checklist item ${i + 1} across every package and tool integration before shipping.`)].join('\n');
+  put(notesPath, `---\nname: release-notes\ndescription: ${JSON.stringify(longDesc)}\n---\n\n${longBody}\n`);
   put(join(market6, 'plugins/release-helper/skills/changelog-check/SKILL.md'), md('changelog-check', 'Verifies changelog entries.'));
   put(join(market6, 'plugins/release-helper/agents/release-reviewer.md'), '---\nname: release-reviewer\ndescription: Reviews releases.\n---\nReview release.\n');
   put(join(market6, 'plugins/release-helper/.mcp.json'), JSON.stringify({ mcpServers: { 'release-mcp': { command: 'npx', args: ['release-mcp'] } } }));
@@ -32201,14 +32302,30 @@ async function pluginItemSwitchesFlow() {
   await b.click('#nav-plugins');
   await openB('release-helper');
   await untilB(() => b.exists(swB('release-helper', 'copilot-cli', 'skill', 'release-notes')));
-  same('6-tool release-helper shows all 6 tools for Individual skills and Individual agents, and item-only tools for MCP',
+  same('6-tool release-helper shows all 6 tools for Individual skills, Individual agents, and MCP servers in Whole plugin order',
     await b.run(`['individual skills', 'individual agents', 'mcp'].map(g => {
       const grp = [...document.querySelectorAll('.plugin-group')].find(el => el.querySelector('h4')?.textContent?.toLowerCase().startsWith(g));
       return [...(grp?.querySelectorAll('.skill-switch-head') ?? [])].map(e => e.title);
     })`),
-    [['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity'], ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity'], ['Pi', 'OpenCode', 'Antigravity']]);
+    [['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity'], ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity'], ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity']]);
   await probe6('6-slot release-helper at 860×560 open stacks cleanly with valid hit targets', [860, 560], false, true, null);
-  await probe6('6-slot release-helper at 860×560 rail compacts to 84px slots with valid hit targets', [860, 560], true, false, 84);
+  await probe6('6-slot release-helper at 860×560 rail compacts to 64px slots with valid hit targets', [860, 560], true, false, 64);
+  // At 860×560 rail: verify stacked short labels in bounds, common column centers across Skills/Agents/MCP, and recovered description width.
+  same('at 860×560 rail, Skills, Agents and MCP share common 64px column centers with stacked short labels in bounds and recovered toggle width', await b.run(`(() => {
+    const grps = ['individual skills', 'individual agents', 'mcp'].map(g => [...document.querySelectorAll('.plugin-group')].find(el => el.querySelector('h4')?.textContent?.toLowerCase().startsWith(g)));
+    const centers = grp => [...grp.querySelector('li.with-end .skill-switches').querySelectorAll('.skill-switch')].map(el => { const r = el.getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
+    const [sc, ac, mc] = grps.map(centers);
+    const aligned = sc.length === 6 && sc.every((c, i) => Math.abs(c - ac[i]) <= 1 && Math.abs(c - mc[i]) <= 1);
+    const shortHeads = [...grps[0].querySelectorAll('.skill-switch-head')].map(head => {
+      const hr = head.getBoundingClientRect();
+      const s = head.querySelector('.skill-switch-short');
+      const sr = s?.getBoundingClientRect();
+      return { text: s?.textContent?.trim(), vis: !!s && getComputedStyle(s).display !== 'none', inBounds: !!sr && sr.left >= hr.left - 1 && sr.right <= hr.right + 1 };
+    });
+    const toggleW = Math.round(grps[0].querySelector('li.with-end .plugin-file-toggle').getBoundingClientRect().width);
+    const mcpNative = [...grps[2].querySelectorAll('.item-cell-why')].slice(0, 3).map(el => el.textContent.trim());
+    return { aligned, shortTexts: shortHeads.map(h => h.text), allShortsOk: shortHeads.every(h => h.vis && h.inBounds), recoveredWidth: toggleW >= 340, mcpNative };
+  })()`), { aligned: true, shortTexts: ['Claude', 'Copilot', 'Codex', 'Pi', 'OpenCode', 'Antigravity'], allShortsOk: true, recoveredWidth: true, mcpNative: ['Not installed', 'Not installed', 'Not installed'] });
   await probe6('6-slot release-helper at 1316×822 open uses 96px slots with valid hit targets', [1316, 822], false, false, 96);
   await probe6('6-slot release-helper at 1316×822 rail with README stacks cleanly with valid hit targets', [1316, 822], true, true, null);
   await openB('plain-six');
@@ -32328,14 +32445,84 @@ async function pluginItemSwitchesFlow() {
     [viewer.maxWidth, viewer.fillsColumn, viewer.footCount, viewer.holders, viewer.hasPath, viewer.showBtns,
       await b.run(`window.__copied6`), await b.exists('[data-key="mcp:release-mcp"] .plugin-file-foot')],
     ['none', true, 2, ['Marketplace (0.4.1)', 'Claude Code (0.4.1)'], true, true, [notesPath], false]);
-  // At short height (860×560), the open skill preview carries a compact sticky title reusing "release-notes: SKILL.md".
-  await sizeTo(b, 860, 560);
+  // Section jumps near plugin name: exact rendered labels, keyboard Enter jump scrolls #plugins-scroll and focuses target heading.
+  same('release-helper section jump strip matches rendered groups and [📄] document marks appear inside skill/agent triggers',
+    await b.run(`({
+      jumps: [...document.querySelectorAll('.plugin-jumps button')].map(el => [el.id, el.textContent.trim()]),
+      skillMark: !!document.querySelector('#pfile-0-skills-release-notes .plugin-file-mark'),
+      agentMark: !!document.querySelector('#pfile-0-agents-release-reviewer-md .plugin-file-mark'),
+      mcpChevron: !document.querySelector('#pfile-0-mcp-release-mcp .plugin-file-mark'),
+    })`),
+    {
+      jumps: [['pjump-plugin-sec-skills', 'Skills (2)'], ['pjump-plugin-sec-agents', 'Agents (1)'], ['pjump-plugin-sec-mcp', 'MCP servers (1)']],
+      skillMark: true, agentMark: true, mcpChevron: true,
+    });
+  await b.run(`document.getElementById('pjump-plugin-sec-mcp').focus()`);
+  for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined });
   await b.settle();
-  const stickySkill = await b.run(`(() => {
+  same('keyboard jump to MCP servers scrolls #plugins-scroll and focuses #plugin-sec-mcp',
+    await b.run(`(() => { const h = document.getElementById('plugin-sec-mcp'), box = document.getElementById('plugins-scroll'); const hr = h.getBoundingClientRect(), br = box.getBoundingClientRect(); return [document.activeElement?.id, hr.top >= br.top - 1 && hr.bottom <= br.bottom + 1]; })()`),
+    ['plugin-sec-mcp', true]);
+  // Sticky title + × close visible at regular height (1316×822) AND short height (860×560); long description stays bounded on open, deep scroll inside preview keeps × pinned & hit-testable, and real click returns focus to visible pfile-*.
+  const readSticky = () => b.run(`(() => {
     const el = document.querySelector('[data-key="skill:release-notes"] > .plugin-file > .plugin-file-sticky');
-    return { text: el?.textContent ?? null, position: el ? getComputedStyle(el).position : null };
+    const close = el?.querySelector('#pfile-close-0-skills-release-notes');
+    const cs = el ? getComputedStyle(el) : null;
+    return { text: el?.textContent?.trim() ?? null, display: cs?.display ?? null, position: cs?.position ?? null, closeLabel: close?.getAttribute('aria-label') ?? null };
   })()`);
-  same('short-height open skill preview renders sticky title reusing name: filename', stickySkill, { text: 'release-notes: SKILL.md', position: 'sticky' });
+  await sizeTo(b, 1316, 822); await setRail(false);
+  same('regular-height open skill preview renders always-visible sticky title with named × close button', await readSticky(),
+    { text: 'release-notes: SKILL.md', display: 'flex', position: 'sticky', closeLabel: 'Close release-notes file' });
+  await sizeTo(b, 860, 560); await setRail(true);
+  // Close, scroll to top, reopen release-notes -> long description stays bounded and ONE minimal adjustment reveals row name, sticky title, and × inside #plugins-scroll.
+  await b.click('#pfile-close-0-skills-release-notes');
+  await b.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
+  await b.click('#pfile-0-skills-release-notes');
+  await b.settle();
+  same('at 860×560, opening long-description skill keeps summary bounded and reveals row name + sticky title + × close inside #plugins-scroll', await b.run(`(() => {
+    const box = document.getElementById('plugins-scroll').getBoundingClientRect();
+    const btn = document.getElementById('pfile-0-skills-release-notes'), br = btn.getBoundingClientRect();
+    const desc = btn.querySelector('.plugin-part-what'), dr = desc?.getBoundingClientRect();
+    const sticky = document.querySelector('[data-key="skill:release-notes"] > .plugin-file > .plugin-file-sticky');
+    const close = sticky?.querySelector('#pfile-close-0-skills-release-notes');
+    const sr = sticky?.getBoundingClientRect(), cr = close?.getBoundingClientRect();
+    return {
+      sticky: { text: sticky?.textContent?.trim() ?? null, position: sticky ? getComputedStyle(sticky).position : null, closeLabel: close?.getAttribute('aria-label') ?? null },
+      summaryBounded: !!dr && dr.height <= 46,
+      rowVisible: br.top >= box.top - 1 && br.top < box.bottom,
+      titleVisible: !!sr && sr.top >= box.top - 1 && sr.bottom <= box.bottom + 1,
+      closeVisible: !!cr && cr.top >= box.top - 1 && cr.bottom <= box.bottom + 1,
+    };
+  })()`), { sticky: { text: 'release-notes: SKILL.md', position: 'sticky', closeLabel: 'Close release-notes file' }, summaryBounded: true, rowVisible: true, titleVisible: true, closeVisible: true });
+  // Scroll deeply WITHIN the long preview until pfile-* leaves the top of #plugins-scroll: sticky × stays pinned in viewport and hit-testable, and a real pointer click closes and returns focus to a visible trigger.
+  const deepClose = await b.run(`(() => {
+    const box = document.getElementById('plugins-scroll'), btn = document.getElementById('pfile-0-skills-release-notes');
+    box.scrollTop += Math.round(btn.getBoundingClientRect().bottom - box.getBoundingClientRect().top) + 200;
+    const br = box.getBoundingClientRect(), tr = btn.getBoundingClientRect();
+    const file = document.getElementById('pfile-preview-0-skills-release-notes'), fr = file?.getBoundingClientRect();
+    const close = document.getElementById('pfile-close-0-skills-release-notes'), cr = close?.getBoundingClientRect();
+    const cx = cr ? Math.round(cr.left + cr.width / 2) : -1, cy = cr ? Math.round(cr.top + cr.height / 2) : -1;
+    const hit = cr ? document.elementFromPoint(cx, cy) : null;
+    return {
+      triggerOffTop: tr.bottom < br.top,
+      withinPreview: !!fr && fr.top < br.top && fr.bottom > br.bottom,
+      closeInView: !!cr && cr.top >= br.top - 1 && cr.bottom <= br.bottom + 1,
+      closeHitTestable: !!close && !!hit && close.contains(hit),
+      cx, cy,
+    };
+  })()`);
+  same('scrolling deeply within long preview moves trigger off-screen while sticky × remains in viewport and hit-testable',
+    [deepClose.triggerOffTop, deepClose.withinPreview, deepClose.closeInView, deepClose.closeHitTestable], [true, true, true, true]);
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await b.send('Input.dispatchMouseEvent', { type, x: deepClose.cx, y: deepClose.cy, button: 'left', clickCount: 1 });
+  }
+  await b.settle();
+  same('real click on sticky × from deep preview scroll closes preview and returns focus to a visible pfile-* trigger', await b.run(`(() => {
+    const box = document.getElementById('plugins-scroll').getBoundingClientRect();
+    const btn = document.getElementById('pfile-0-skills-release-notes');
+    const br = btn?.getBoundingClientRect();
+    return { closed: !document.getElementById('pfile-preview-0-skills-release-notes'), focused: document.activeElement?.id ?? null, visible: !!br && br.top >= box.top - 1 && br.bottom <= box.bottom + 1 };
+  })()`), { closed: true, focused: 'pfile-0-skills-release-notes', visible: true });
   await fullSize(b);
   same('no page errors, 6-tool native switches & viewer', b.pageErrors, []);
   await b.quit();

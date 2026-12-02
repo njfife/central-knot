@@ -1079,7 +1079,7 @@ test('Plugins header refusal lead names exact failed tool(s) for a single plugin
   }
 });
 
-test('Marketplace tool headers show full OpenCode and Antigravity labels with per-tool compact track widths mapped in rendered order (including 5 tools, non-prefix subsets, and Select), and share cell-action help', () => {
+test('Marketplace tool headers show Whole plugin / Plugin items group row with dynamic spans across mixed subsets and Select, omit groups in single-group views, and use uniform CSS tracks with full-height divider', () => {
   const allSix: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
@@ -1097,10 +1097,29 @@ test('Marketplace tool headers show full OpenCode and Antigravity labels with pe
     node.style = { setProperty(k: string, v: string) { bag[k] = v; } };
     return node;
   };
+  const groupSummary = (root: FakeNode) => {
+    const head = findNode(root, el => el.className.split(/\s+/).includes('ov-head'))!;
+    const grpRow = findNode(head, el => el.className.split(/\s+/).includes('plugin-head-groups'));
+    const groups = grpRow ? findAll(grpRow, el => el.className.split(/\s+/).includes('plugin-head-group')).map(el => ({
+      text: textOf(el),
+      colindex: el.attrs['aria-colindex'],
+      colspan: el.attrs['aria-colspan'],
+      gridColumn: propsByNode.get(el)?.['grid-column'],
+      noInlineStyle: el.attrs.style === undefined,
+      divider: el.className.split(/\s+/).includes('plugin-col-items-start'),
+    })) : [];
+    return { isWrap: head.className.split(/\s+/).includes('plugin-head-wrap'), hasGroupRow: !!grpRow, groups };
+  };
   try {
     const page = setup(view);
-    const table = findNode(page(), el => el.className.split(/\s+/).includes('plugin-table'))!;
-    assert.equal(propsByNode.get(table)?.['--compact-tool-tracks'], '38px 38px 35px 27px 56px 57px', '6 tools give OpenCode +3px and Antigravity +4px');
+    assert.deepEqual(groupSummary(page()), {
+      isWrap: true,
+      hasGroupRow: true,
+      groups: [
+        { text: 'Whole plugin', colindex: '3', colspan: '3', gridColumn: '3 / span 3', noInlineStyle: true, divider: false },
+        { text: 'Plugin items', colindex: '6', colspan: '3', gridColumn: '6 / span 3', noInlineStyle: true, divider: true },
+      ],
+    }, '6-tool mixed marketplace wraps Whole plugin (3) + Plugin items (3) inside one .ov-head');
     const heads = findAll(page(), el => el.className.split(/\s+/).includes('ov-tool-head'));
     assert.equal(heads.length, 6);
     const summary = heads.map(head => {
@@ -1123,21 +1142,46 @@ test('Marketplace tool headers show full OpenCode and Antigravity labels with pe
       { title: 'OpenCode · Places items', label: 'OpenCode', desc: 'Places items', dataToolName: 'OpenCode · Places items', divider: false, tabindex: '0', spans: [{ text: 'OpenCode', ariaHidden: 'true' }] },
       { title: 'Antigravity · Places items', label: 'Antigravity', desc: 'Places items', dataToolName: 'Antigravity · Places items', divider: false, tabindex: '0', spans: [{ text: 'Antigravity', ariaHidden: 'true' }] },
     ]);
-    // Only native tools -> no divider class on any header.
+    // Only native tools or only item-only tools -> no group header row and no divider.
     const nativeOnly = setup(makeView([entry], ['claude-cli', 'codex-cli']));
+    assert.deepEqual(groupSummary(nativeOnly()), { isWrap: false, hasGroupRow: false, groups: [] });
     assert.equal(findAll(nativeOnly(), el => el.className.split(/\s+/).includes('plugin-col-items-start')).length, 0, 'no divider when only native tools exist');
+    const itemsOnly = setup(makeView([entry], ['pi-cli', 'opencode-cli']));
+    assert.deepEqual(groupSummary(itemsOnly()), { isWrap: false, hasGroupRow: false, groups: [] });
+    assert.equal(findAll(itemsOnly(), el => el.className.split(/\s+/).includes('plugin-col-items-start')).length, 0, 'no divider when only item-only tools exist');
 
-    // Select mode preserves the exact same --compact-tool-tracks on .plugin-table.
+    // Select mode preserves the exact same grouped two-row .ov-head with #plugins-tick-all.
     const page2 = setup(view);
     findById(page2(), 'plugins-select')!.click();
-    const selTable = findNode(page2(), el => el.className.split(/\s+/).includes('plugin-table'))!;
-    assert.equal(propsByNode.get(selTable)?.['--compact-tool-tracks'], '38px 38px 35px 27px 56px 57px');
+    assert.deepEqual(groupSummary(page2()), {
+      isWrap: true,
+      hasGroupRow: true,
+      groups: [
+        { text: 'Whole plugin', colindex: '3', colspan: '3', gridColumn: '3 / span 3', noInlineStyle: true, divider: false },
+        { text: 'Plugin items', colindex: '6', colspan: '3', gridColumn: '6 / span 3', noInlineStyle: true, divider: true },
+      ],
+    });
+    assert.ok(findById(findNode(page2(), el => el.className.split(/\s+/).includes('ov-head'))!, 'plugins-tick-all'));
 
-    // 5 tools with Antigravity present & non-prefix subset map tracks in rendered order.
-    const fiveAgy = setup(makeView([entry], ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli', 'antigravity-cli']));
-    assert.equal(propsByNode.get(findNode(fiveAgy(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 38px 35px 56px 57px');
-    const subset = setup(makeView([entry], ['claude-cli', 'pi-cli', 'antigravity-cli']));
-    assert.equal(propsByNode.get(findNode(subset(), el => el.className.split(/\s+/).includes('plugin-table'))!)?.['--compact-tool-tracks'], '38px 27px 57px');
+    // Mixed subsets with a 1-column group (1 native + 2 item; 3 native + 1 item) span dynamically with exact aria-colindex.
+    const subset1Native = setup(makeView([entry], ['claude-cli', 'pi-cli', 'antigravity-cli']));
+    assert.deepEqual(groupSummary(subset1Native()), {
+      isWrap: true,
+      hasGroupRow: true,
+      groups: [
+        { text: 'Whole plugin', colindex: '3', colspan: '1', gridColumn: '3 / span 1', noInlineStyle: true, divider: false },
+        { text: 'Plugin items', colindex: '4', colspan: '2', gridColumn: '4 / span 2', noInlineStyle: true, divider: true },
+      ],
+    });
+    const subset1Item = setup(makeView([entry], ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli']));
+    assert.deepEqual(groupSummary(subset1Item()), {
+      isWrap: true,
+      hasGroupRow: true,
+      groups: [
+        { text: 'Whole plugin', colindex: '3', colspan: '3', gridColumn: '3 / span 3', noInlineStyle: true, divider: false },
+        { text: 'Plugin items', colindex: '6', colspan: '1', gridColumn: '6 / span 1', noInlineStyle: true, divider: true },
+      ],
+    });
 
     // Read-only (non-switch) Tool columns card prepends the shared action help before Columns: …
     const roPage = setup({ ...view, canWrite: false });
@@ -1148,13 +1192,16 @@ test('Marketplace tool headers show full OpenCode and Antigravity labels with pe
     const partsSvg = findNode(partsBtn, el => el.className.includes('plugin-parts-chevron')) as (FakeNode & { innerHTML?: string }) | undefined;
     assert.ok(partsSvg && String(partsSvg.innerHTML ?? '').includes('m6 9 6 6 6-6'), 'parts disclosure pill draws down chevron');
 
-    // Compact CSS uses --compact-tool-tracks, reclaims compact chevron width, rotates parts chevron 180deg, and adds inset column divider.
+    // Compact CSS uses uniform equal --tool-width tracks (no --compact-tool-tracks), wraps long labels cleanly, stretches first-item divider with --control-line, and keeps height-auto .ov-head.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     const compactBlock = css.match(/@container\s+style\(--icons-only:\s*1\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
-    assert.match(compactBlock, /grid-template-columns:[^;]*var\(--compact-tool-tracks/, 'compact mode uses per-tool track widths');
-    assert.doesNotMatch(compactBlock, /\.plugin-tool-compact/, 'compact mode drops abbreviated label swap');
+    assert.doesNotMatch(compactBlock, /--compact-tool-tracks/, 'obsolete heterogeneous --compact-tool-tracks removed');
+    assert.match(compactBlock, /--tool-width:\s*clamp\(42px,/, 'compact mode uses uniform equal --tool-width tracks');
+    assert.match(compactBlock, /\.plugin-table\s+\.plugin-tool-short\s*\{[^}]*white-space:\s*normal/, 'compact short labels wrap cleanly within their own track');
+    assert.match(css, /\.plugin-table\s+\.ov-head\s*\{[^}]*height:\s*auto/, 'marketplace header wrapper uses height: auto');
     assert.match(css, /\.plugin-row-parts\[aria-expanded="true"\]\s*>\s*\.plugin-parts-chevron\s*\{\s*transform:\s*rotate\(180deg\);/, 'parts chevron flips 180deg');
-    assert.match(css, /\.plugin-table\s+\.plugin-col-items-start::before/, 'subtle inset divider on first item-placement column');
+    assert.match(css, /\.plugin-table\s+\.plugin-col-items-start\s*\{[^}]*align-self:\s*stretch/, 'first item cell stretches to full row height');
+    assert.match(css, /\.plugin-table\s+\.plugin-col-items-start::before\s*\{[^}]*top:\s*0;[^}]*bottom:\s*0;[^}]*background:\s*var\(--control-line\);[^}]*pointer-events:\s*none/, 'full-height pointer-transparent --control-line divider');
   } finally {
     (document as unknown as { createElement: (tag: string) => unknown }).createElement = origCreate;
     setRenderer(() => {});
@@ -1327,12 +1374,12 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
     for (let i = 0; i < 40 && !canUndo(); i++) await flush();
     await flush();
-    assert.equal(undoLabel(), 'Undo Library preparation', 'Library-prep blocked Pi clash uses honest Undo label');
+    assert.equal(undoLabel(), 'Undo Library changes', 'Library-prep blocked Pi clash uses plain-English Undo label');
     const prepNodes = pluginsResult();
     const prepText = textOf(prepNodes[0] as unknown as FakeNode);
-    assert.match(prepText, /Prepared in the Library\./, 'result sentence states Library preparation honestly');
-    assert.equal(textOf(findById(prepNodes[0] as unknown as FakeNode, 'plugins-undo')), 'Undo Library preparation');
-    // Repeating a blocked Pi no-op click after Library preparation does NOT falsely repeat "Prepared in the Library.", while Undo keeps reversing Click 1's Library preparation.
+    assert.match(prepText, /Saved its items in the Library\./, 'result sentence states Library save in plain English');
+    assert.equal(textOf(findById(prepNodes[0] as unknown as FakeNode, 'plugins-undo')), 'Undo Library changes');
+    // Repeating a blocked Pi no-op click after Library save does NOT falsely repeat "Saved its items in the Library.", while Undo keeps reversing Click 1's Library changes.
     const firstDone = market.lastRun!.done;
     nextTurn = async () => ({
       done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Nothing of audit-kit is on in Pi.', runs: [] } }],
@@ -1346,10 +1393,10 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
       return btn?.title ?? btn?.attrs.title ?? '';
     };
     const afterRepeatPi = pluginsResult()[0] as unknown as FakeNode;
-    assert.doesNotMatch(textOf(afterRepeatPi), /Prepared in the Library\./, 'repeated blocked Pi no-op does not falsely repeat Prepared in the Library.');
-    assert.equal(undoLabel(), 'Undo audit-kit Library preparation', 'surviving Undo still labels Click 1 Library preparation');
-    assert.match(undoTip(afterRepeatPi), /tool files stay untouched/, 'surviving Library-prep Undo keeps Library-prep tooltip');
-    // A subsequent refused no-op in another tool also keeps the Library-prep Undo label without claiming Library preparation.
+    assert.doesNotMatch(textOf(afterRepeatPi), /Saved its items in the Library\./, 'repeated blocked Pi no-op does not falsely repeat Saved its items in the Library.');
+    assert.equal(undoLabel(), 'Undo Library changes for audit-kit', 'surviving Undo still labels Click 1 Library changes');
+    assert.equal(undoTip(afterRepeatPi), 'Restores the previous Library state for audit-kit. Tool files stay untouched.', 'surviving Library-save Undo keeps plain-English tooltip');
+    // A subsequent refused no-op in another tool also keeps the Library-save Undo label without claiming Library save.
     nextTurn = async () => ({
       done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', changed: false, message: 'Failed in Claude.', runs: [] } }],
       before: null, back: [],
@@ -1358,10 +1405,10 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     for (let i = 0; i < 40 && market.lastRun?.done[0]?.tool !== 'claude-cli'; i++) await flush();
     await flush();
     const afterOtherRefusal = textOf(pluginsResult()[0] as unknown as FakeNode);
-    assert.doesNotMatch(afterOtherRefusal, /Prepared in the Library\./, 'subsequent refusal in another tool does not claim Library preparation');
-    assert.equal(undoLabel(), 'Undo audit-kit Library preparation', 'surviving Undo still names audit-kit Library preparation');
+    assert.doesNotMatch(afterOtherRefusal, /Saved its items in the Library\./, 'subsequent refusal in another tool does not claim Library save');
+    assert.equal(undoLabel(), 'Undo Library changes for audit-kit', 'surviving Undo still names Undo Library changes for audit-kit');
 
-    // 4b. OpenCode item placement (items-back, changed: true) followed by a blocked no-op Pi click on the SAME plugin keeps OpenCode attribution and NEVER claims Library preparation!
+    // 4b. OpenCode item placement (items-back, changed: true) followed by a blocked no-op Pi click on the SAME plugin keeps OpenCode attribution and NEVER claims Library save!
     closeRun();
     const ocView = makeView([entry], ['opencode-cli', 'pi-cli']);
     setup(ocView);
@@ -1388,10 +1435,10 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     for (let i = 0; i < 40 && call < 2; i++) await flush();
     await flush(); await flush();
     const afterOcThenPi = pluginsResult()[0] as unknown as FakeNode;
-    assert.doesNotMatch(textOf(afterOcThenPi), /Prepared in the Library\./, 'OpenCode placement followed by blocked Pi no-op never says Prepared in the Library.');
-    assert.equal(undoLabel(), 'Undo audit-kit in OpenCode', 'surviving Undo stays attributed to OpenCode, not Library preparation');
+    assert.doesNotMatch(textOf(afterOcThenPi), /Saved its items in the Library\./, 'OpenCode placement followed by blocked Pi no-op never says Saved its items in the Library.');
+    assert.equal(undoLabel(), 'Undo audit-kit in OpenCode', 'surviving Undo stays attributed to OpenCode, not Library changes');
     assert.ok(undoTip(afterOcThenPi).length > 0, 'surviving OpenCode Undo has non-empty tooltip');
-    assert.doesNotMatch(undoTip(afterOcThenPi), /tool files stay untouched/, 'surviving OpenCode Undo tooltip never promises tool files stay untouched');
+    assert.doesNotMatch(undoTip(afterOcThenPi), /Tool files stay untouched/i, 'surviving OpenCode Undo tooltip never promises tool files stay untouched');
     api.plugins = async () => view;
     setup(view);
     browse({ plugin: 'audit-kit' });
