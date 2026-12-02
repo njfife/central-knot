@@ -1,6 +1,6 @@
 // Shared hook-row controls, rows (hookRow) and panels for every hook row: See what it adds / Collect again / Running… + Stop (offered by canRun; main's hookrun.ts
 // runHook decides) beside View source / Hide source inside one span, plus the opened run result (above) and source block
-// (below), called by instructionspage.ts sessionStripView (Instructions and a tool's Instructions tab, opting into kept results) and pluginpage.ts
+// (below), called by hookspage.ts toolHooks (the hooks page, Instructions and a tool's Instructions tab, opting into kept results) and pluginpage.ts
 // (sessionHookStrip and partList from hookGroup, visit-only). Reads source over hook:source (hooksource.ts), runs/stops on click over hook:run / hook:stop
 // (hookrun.ts), and reads/forgets kept results over hook:last / hook:forget (hookrunstore.ts) once per visit or Refresh before strips draw, wording results through sessionhooks.ts hookRunWords, updating in place so open editors keep their caret.
 // Nothing starts a run on draw; ids hash the row key and declaration fingerprint; Clear and Escape close the result block, delete any kept result (on remembered rows) and refocus
@@ -12,7 +12,7 @@ import { showInFolder } from './matrix.ts';
 import { addsText, isTextEvent } from './pluginoutcomes.ts';
 import { takesPlugins } from './presence.ts';
 import { HOOK_RUN_ACTUAL_CARD, hookFingerprint, hookRunWords, isKeptHookOutcome, sessionStrip, type TextHookRow } from './sessionhooks.ts';
-import type { HarnessId, HomeMode, HomeView, HookRunResult, HookSource, HookSourceRef, InstalledPlugin, InstructionFile } from './types.ts';
+import type { HarnessId, HomeMode, HomeView, HookRunResult, HookSource, HookSourceAsk, HookSourceRef, InstalledPlugin, InstructionFile } from './types.ts';
 import { HOOK_SOURCE_UNREADABLE, andList, fileName, sentence, toolNames } from './words.ts';
 
 interface RunEntry {
@@ -42,11 +42,12 @@ const hookGate = (ref: HookSourceRef, mode: HomeMode | undefined, platform: stri
   : mode !== 'actual' ? HOOK_RUN_ACTUAL_CARD
   : ref.from === 'installed' && !takesPlugins(ref.tool) ? 'silent' : undefined;
 
-/** Whether the page offers See what it adds (mirrors main's deciding gate in hookrun.ts runHook): actual home, non-Windows, own or installed plugin hook that adds text, with the tool's CLI found and the plugin on. */
-export function canRun(ref: HookSourceRef, mode: HomeMode | undefined = state.home?.mode, platform = pagePlatform(navigator.userAgent), home: Pick<HomeView, 'snapshots' | 'pluginItems'> | undefined = state.home): boolean {
+/** Whether the page offers See what it adds (mirrors main's deciding gate in hookrun.ts runHook): actual home, non-Windows, own or installed plugin hook that adds text, with the tool's CLI found, hooks enabled, and the plugin on. */
+export function canRun(ref: HookSourceRef, mode: HomeMode | undefined = state.home?.mode, platform = pagePlatform(navigator.userAgent), home: Pick<HomeView, 'snapshots' | 'pluginItems' | 'hooksDisabled'> | undefined = state.home): boolean {
   if (ref.from === 'marketplace' || hookGate(ref, mode, platform)) return false;
   if (!ref.command || !isTextEvent(ref.tool, ref.event)) return false;
   if (!hasCli(ref.tool, home)) return false;
+  if (home?.hooksDisabled?.includes(ref.tool)) return false;
   if (ref.from === 'installed' && home?.pluginItems && !home.pluginItems.some(i => i.tool === ref.tool && i.plugin === ref.plugin && i.marketName === ref.marketName && !i.off && !i.problem)) return false;
   return true;
 }
@@ -79,11 +80,11 @@ export function hookCantRunReason(target: HarnessId | { inAnyTool: boolean; inst
     return fallback();
   }
   if (withText.some(item => !takesPlugins(item.tool))) return undefined;
+  if (withText.every(item => item.off)) return `Off in ${andList(withText.map(item => toolNames[item.tool]))}, so these can’t be collected here.`;
   const covered = new Set(withText.flatMap(item => (item.hooks ?? []).filter(hook => addsText(item.tool, hook)).map(hookFingerprint)));
   if (target.fingerprints.some(fp => !covered.has(fp))) {
     return target.fingerprints.every(fp => !covered.has(fp)) ? fallback() : undefined;
   }
-  if (withText.every(item => item.off)) return `Off in ${andList(withText.map(item => toolNames[item.tool]))}, so these can’t be collected here.`;
   return withText.length === 1 && !withText[0]!.off && !hasCli(withText[0]!.tool, home) ? noCli(withText[0]!.tool) : undefined;
 }
 
@@ -111,7 +112,7 @@ const keptEntry = (result: HookRunResult, at: number, runBtnId = ''): RunEntry =
 export async function loadHookResults(files: readonly InstructionFile[]): Promise<void> {
   const home = state.home;
   const refs = home ? files.flatMap(file =>
-    sessionStrip(file.tool, home.pluginItems ?? [], file)?.groups.flatMap(g => g.hooks.map(row => row.source).filter(ref => canRun(ref))) ?? []) : [];
+    sessionStrip(file.tool, home.pluginItems ?? [], file)?.groups.flatMap(g => g.hooks.map(row => row.source).filter(ref => canRun(ref, home.mode, undefined, home))) ?? []) : [];
   if (!refs.length) return;
   const call = ++loadSeq;
   const startSeq = seq;
@@ -167,8 +168,9 @@ function sourceBlock(blockId: string, path?: string, text?: string, note?: strin
       : h('p.hook-source-note', {}, note ?? ''));
 }
 
-/** Returns the row's action span (See what it adds / Collect again / Running… + Stop when runnable, beside View source), then any open result and source blocks. */
-export function hookSourceControls(ref: HookSourceRef, id: string, remember = false): HTMLElement[] {
+/** Returns the row's action span (See what it adds / Collect again / Running… + Stop when runnable, beside View source or View entry), then any open result and source blocks. */
+export function hookSourceControls(ref: HookSourceAsk, id: string, remember = false, entryOnly = false): HTMLElement[] {
+  const isHook = ref.from !== 'extension' && ref.from !== 'unread';
   const key = `${id}\u0000${JSON.stringify(ref)}`;
   const runKey = remember ? JSON.stringify(ref) : key;
   const base = `${id}-${keyHash(key)}`;
@@ -178,7 +180,7 @@ export function hookSourceControls(ref: HookSourceRef, id: string, remember = fa
   const runBtnId = `${base}-run`;
   const stopBtnId = `${base}-stop`;
   const runPanelId = `${base}-run-panel`;
-  const runnable = canRun(ref);
+  const runnable = isHook && canRun(ref);
 
   const onEscape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || !opened.has(key)) return;
@@ -201,15 +203,18 @@ export function hookSourceControls(ref: HookSourceRef, id: string, remember = fa
   };
 
   const copy = ref.from === 'marketplace' ? ' · the marketplace’s copy' : undefined;
-  const entrySuffix = `${copy ?? ''} · ${ref.event}`;
+  const entryPrefix = ref.from === 'extension' ? 'Listed in' : ref.from === 'unread' ? undefined : 'Declared in';
+  const entrySuffix = isHook ? `${copy ?? ''} · ${ref.event}` : undefined;
+  const revealOf = (kind: string, path?: string) => (path ? `${isHook ? `${kind} ` : ''}${fileName(path)}` : undefined);
   const panel = (source?: HookSource): HTMLElement => h('div.hook-source', { id: panelId, onkeydown: onEscape },
     !source ? h('p.hook-source-note', {}, 'Reading…')
-      : source.problem ? sourceBlock(`${base}-err`, source.file, undefined, source.problem, undefined, undefined, source.file ? `hook declaration ${fileName(source.file)}` : undefined)
+      : source.problem ? sourceBlock(`${base}-err`, source.file, undefined, source.problem, undefined, undefined, revealOf('hook declaration', source.file))
       : [
-        source.script ? sourceBlock(`${base}-script`, source.script.path, source.script.text, source.script.problem, undefined, source.entry !== undefined && source.file ? undefined : entrySuffix, `hook script ${fileName(source.script.path)}`) : null,
-        source.entry !== undefined && source.file ? sourceBlock(`${base}-entry`, source.file, source.entry, undefined, 'Declared in', entrySuffix, `hook declaration ${fileName(source.file)}`) : null,
+        source.script ? sourceBlock(`${base}-script`, source.script.path, source.script.text, source.script.problem, undefined, source.entry !== undefined && source.file ? undefined : entrySuffix, revealOf('hook script', source.script.path)) : null,
+        source.entry !== undefined && source.file ? sourceBlock(`${base}-entry`, source.file, source.entry, undefined, entryPrefix, entrySuffix, revealOf('hook declaration', source.file)) : null,
       ]);
-  const control = (open: boolean): HTMLElement => rowLink(open ? 'Hide source' : 'View source', btnId, toggle,
+  const noun = entryOnly ? 'entry' : 'source';
+  const control = (open: boolean): HTMLElement => rowLink(open ? `Hide ${noun}` : `View ${noun}`, btnId, toggle,
     { 'data-hook-source': '', 'aria-expanded': String(open), ...(open ? { 'aria-controls': panelId } : {}), onkeydown: onEscape });
 
   const foldBtn = (foldId: string, label: string, controls: string | undefined, open: boolean, flip: () => void): HTMLElement =>
@@ -260,7 +265,7 @@ export function hookSourceControls(ref: HookSourceRef, id: string, remember = fa
     if (!entry || entry.running) return;
     runs.delete(runKey);
     mutatedAt.set(runKey, ++seq);
-    if (remember && state.home?.home) void window.centralKnot.hookForget?.(state.home.home, ref);
+    if (remember && state.home?.home && isHook) void window.centralKnot.hookForget?.(state.home.home, ref);
     document.getElementById(runPanelId)?.remove();
     const idle = runButton(false, false);
     document.getElementById(runBtnId)?.replaceWith(idle);
@@ -270,14 +275,14 @@ export function hookSourceControls(ref: HookSourceRef, id: string, remember = fa
   function stopRun(event?: MouseEvent): void {
     if (event?.detail && event.detail > 1) return;
     const activeHome = state.home?.home;
-    if (!activeHome || !runs.get(runKey)?.running) return;
+    if (!activeHome || !isHook || !runs.get(runKey)?.running) return;
     void window.centralKnot.hookStop(activeHome, ref);
   }
 
   function startRun(event?: MouseEvent): void {
     if (event?.detail && event.detail > 1) return;
     const activeHome = state.home?.home;
-    if (!activeHome || runs.get(runKey)?.running) return;
+    if (!activeHome || !isHook || runs.get(runKey)?.running) return;
     const call = ++seq;
     mutatedAt.set(runKey, call);
     runs.set(runKey, { seq: call, runBtnId, running: true, kept: runs.get(runKey)?.kept, openAdded: false, openAll: false, openErr: false });

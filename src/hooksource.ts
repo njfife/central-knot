@@ -1,23 +1,23 @@
 // Shared hook identity lookup (parseHookRef, findHook — called by both readHookSource here and hookrun.ts runHook) and reading
-// one hook's source on click (IPC hook:source): finds the hook again through the same readers the page was drawn with
-// (own tool settings, an installed plugin copy via plugins.ts installedPlugins — which omits plugins installed with no
-// marketplace, so their hooks are not shown — or a marketplace copy resolved by marketplace name through marketplaces.ts,
-// without fetching). For both own and installed hooks, findOwner reads the tool's settings (pluginitems.ts sessionSettings) so
-// findHook reports whether the tool's hooks are off (hooksDisabled) or the plugin is off (pluginOff), while readHookSource
-// still shows the source. Never reads a path or folder sent from the page, and shows only the hook's own entry (from
-// JSON/JSONC, the file's own bytes with common leading indentation removed; from TOML, its own bytes with trailing whitespace
-// trimmed; omitted for inline plugin manifest hooks) and the script its command names (by rule). Read-only: runs and writes
-// nothing.
+// source text on click (IPC hook:source, validated by parseHookSourceAsk): for a hook, re-finds it through the same readers the
+// page used (own tool settings, an installed plugin copy via plugins.ts installedPlugins — omitting plugins with no marketplace —
+// or a marketplace copy via marketplaces.ts without fetching; findOwner also reads pluginitems.ts sessionSettings so findHook
+// reports hooksDisabled and pluginOff) and shows its own entry (JSON/JSONC dedented, TOML trimmed, omitted for inline manifests)
+// plus the script its command names; for a Pi/OpenCode extension, shows its settings entry plus the local file it names when one
+// exists (readExtensionSource); for an unreadable settings/hooks file, shows the whole file at a path sent from the page only
+// when it equals one main's own read just found unreadable (readUnreadSource). Never trusts any other path or folder from the
+// page. Read-only: runs and writes nothing.
+import { stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { READ_LIMIT, installedContents, pathIn, pluginContents, readCapped } from './catalogdetail.ts';
 import { harnessIds, toolConfigRoot } from './harnesses.ts';
 import { shownFromHome } from './machine.ts';
-import { sessionSettings } from './pluginitems.ts';
+import { extensionFilePath, sessionSettings } from './pluginitems.ts';
 import { installedPlugins, type PluginContext } from './plugins.ts';
 import { takesPlugins } from './presence.ts';
 import { hookFingerprint, hookLine } from './sessionhooks.ts';
-import { jsonElements, jsonStart, members, ownEnd, readTomlTables } from './textedit.ts';
-import type { DeclaredHook, HarnessId, HomeMode, HookSource, HookSourceRef } from './types.ts';
+import { jsonElements, jsonStart, members, ownEnd, readJsonc, readTomlTables } from './textedit.ts';
+import type { DeclaredHook, HarnessId, HomeMode, HookSource, HookSourceAsk, HookSourceOwner, HookSourceRef } from './types.ts';
 import { record, text as asText } from './values.ts';
 import { HOOK_SOURCE_UNREADABLE, fileName } from './words.ts';
 
@@ -44,6 +44,20 @@ export function parseHookRef(value: unknown): HookSourceRef | undefined {
   if (ref.from === 'installed' && tool && asText(ref.plugin) && asText(ref.marketName)) return { ...base, from: 'installed', tool, plugin: asText(ref.plugin), marketName: asText(ref.marketName) };
   if (ref.from === 'marketplace' && asText(ref.marketName) && asText(ref.plugin)) return { ...base, from: 'marketplace', marketName: asText(ref.marketName), plugin: asText(ref.plugin) };
   return undefined;
+}
+
+/** Validates any source request received over hook:source (a hook, a Pi/OpenCode extension, or an unreadable settings/hooks file). */
+export function parseHookSourceAsk(value: unknown): HookSourceAsk | undefined {
+  const hook = parseHookRef(value), ref = record(value);
+  if (hook || !ref) return hook;
+  const tool = harnessIds.includes(ref.tool as HarnessId) ? (ref.tool as HarnessId) : undefined;
+  if (ref.from === 'extension' && (tool === 'pi-cli' || tool === 'opencode-cli') && asText(ref.name) && typeof ref.at === 'number' && Number.isInteger(ref.at) && ref.at >= 0) {
+    return { from: 'extension', tool, name: asText(ref.name), at: ref.at };
+  }
+  if (ref.from !== 'unread' || !tool || !asText(ref.path)) return undefined;
+  return asText(ref.plugin) && asText(ref.marketName)
+    ? { from: 'unread', tool, path: asText(ref.path), plugin: asText(ref.plugin), marketName: asText(ref.marketName) }
+    : { from: 'unread', tool, path: asText(ref.path) };
 }
 
 /** Splits the first simple shell command (stopping at the first operator outside quotes), tracking how each word starts. */
@@ -148,7 +162,7 @@ function tomlHookEntry(raw: string, event: string, at: number): string | undefin
 export type FoundHook = { hook: DeclaredHook; pluginRoot?: string; pluginVersion?: string; hooksDisabled?: string; pluginOff?: boolean } | { file?: string; problem: string };
 
 /** Re-reads the owner's hooks through the same readers the page uses (no network) and returns the folder bounding its declaring files. */
-async function findOwner(ctx: HookSourceContext, ref: HookSourceRef): Promise<{ hooks: DeclaredHook[]; unread: string[]; pluginRoot?: string; pluginVersion?: string; within: string; hooksDisabled?: string; pluginOff?: boolean } | undefined> {
+async function findOwner(ctx: HookSourceContext, ref: HookSourceOwner): Promise<{ hooks: DeclaredHook[]; unread: string[]; pluginRoot?: string; pluginVersion?: string; within: string; hooksDisabled?: string; pluginOff?: boolean } | undefined> {
   if (ref.from === 'own') {
     const root = toolConfigRoot(ctx, ref.tool);
     const { ownHooks = [], ownHooksUnread = [], ownHooksDisabled } = await sessionSettings(ref.tool, root);
@@ -197,8 +211,37 @@ export async function findHook(ctx: HookSourceContext, ref: HookSourceRef): Prom
   };
 }
 
-/** Reads one hook's declaring entry and script text from disk on demand. */
-export async function readHookSource(ctx: HookSourceContext, ref: HookSourceRef): Promise<HookSource> {
+async function readExtensionSource(ctx: HookSourceContext, ref: Extract<HookSourceAsk, { from: 'extension' }>): Promise<HookSource> {
+  const { extensionsSettings: settings } = await sessionSettings(ref.tool, toolConfigRoot(ctx, ref.tool));
+  const file = settings ? await readCapped(settings, 4 * 1024 * 1024) : undefined;
+  if (!settings || !file?.whole) return { ...(settings ? { file: settings } : {}), problem: HOOK_SOURCE_UNREADABLE };
+  const raw = file.bytes.toString('utf8');
+  try {
+    const root = jsonStart(raw);
+    const list = raw[root] === '{' ? members(raw, root).members.findLast(m => m.key === (ref.tool === 'pi-cli' ? 'packages' : 'plugin')) : undefined;
+    if (!list || raw[list.value.start] !== '[') return { file: settings, problem: HOOK_SOURCE_UNREADABLE };
+    const nameOf = (v: unknown) => { const o = ref.tool === 'pi-cli' ? record(v) : undefined; return o ? (Array.isArray(o.extensions) && !o.extensions.length ? '' : asText(o.source)) : asText(v); };
+    const matches = jsonElements(raw, list.value.start).map(span => ({ name: nameOf(readJsonc(raw.slice(span.start, span.end))), span })).filter(item => item.name);
+    const match = matches[ref.at]?.name === ref.name ? matches[ref.at] : matches.find(item => item.name === ref.name);
+    if (!match) return { file: settings, problem: `This ${ref.tool === 'pi-cli' ? 'package' : 'plugin'} is no longer in ${shownFromHome(settings, ctx)}.` };
+    const localPath = extensionFilePath(ref.name, ctx.home, settings);
+    const script = localPath && (await stat(localPath).catch(() => undefined))?.isFile() ? await readScript(localPath) : undefined;
+    return { file: settings, entry: dedent(raw, match.span), ...(script ? { script } : {}) };
+  } catch { return { file: settings, problem: HOOK_SOURCE_UNREADABLE }; }
+}
+
+async function readUnreadSource(ctx: HookSourceContext, ref: Extract<HookSourceAsk, { from: 'unread' }>): Promise<HookSource> {
+  const owner = await findOwner(ctx, ref.plugin && ref.marketName ? { from: 'installed', tool: ref.tool, plugin: ref.plugin, marketName: ref.marketName } : { from: 'own', tool: ref.tool });
+  if (!owner) return { problem: HOOK_SOURCE_UNREADABLE };
+  if (!owner.unread.includes(ref.path)) return { problem: pathIn(owner.within, ref.path) ? `${shownFromHome(ref.path, ctx)} changed since this page was read. Refresh to see it.` : HOOK_SOURCE_UNREADABLE };
+  const read = await readScript(ref.path);
+  return read.text !== undefined ? { file: ref.path, entry: read.text } : { file: ref.path, problem: read.problem ?? HOOK_SOURCE_UNREADABLE };
+}
+
+/** Reads one hook's declaring entry and script text, a Pi/OpenCode settings entry (plus local file when present), or an unreadable settings/hooks file from disk on demand. */
+export async function readHookSource(ctx: HookSourceContext, ref: HookSourceAsk): Promise<HookSource> {
+  if (ref.from === 'extension') return readExtensionSource(ctx, ref);
+  if (ref.from === 'unread') return readUnreadSource(ctx, ref);
   const found = await findHook(ctx, ref);
   if ('problem' in found) return found;
   const { hook: match, pluginRoot } = found;

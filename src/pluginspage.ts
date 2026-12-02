@@ -721,7 +721,7 @@ export function pluginsResult(): HTMLElement[] {
 
 /**
  * The last run on Instructions or a tool's Instructions tab, where no plugin result is in the header (pluginstate.ts
- * pluginsResultPlace): one band, under the strip it was made in or above the cards (instructionspage.ts runStrip). What it did and an
+ * pluginsResultPlace): one band, under the tool's rows it was made in or above the cards (hookspage.ts runUnder). What it did and an
  * ended profile, each plugin it failed for and the stop, its Undo and ×, then its reload steps, as a band page's result has them.
  */
 export function runBand(): HTMLElement | null {

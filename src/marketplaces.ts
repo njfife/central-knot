@@ -35,14 +35,14 @@ export const viaLabel = (app: DesktopApp, answered = app.carriedVersion) => `${a
 
 /** What the marketplace feature needs from the app around it. */
 export interface MarketplaceHost {
-  /** The home on screen, or undefined before one is open. `actual`: it is this computer's own home, not a folder opened as one. */
-  home(): { home: string; overrides?: Partial<Record<HarnessId, string>>; actual?: boolean } | undefined;
+  /** The home on screen, or undefined before one is open. `actual`: it is this computer's own home, not a folder opened as one; `ready`: a snapshot of this home is in hand. */
+  home(): { home: string; overrides?: Partial<Record<HarnessId, string>>; actual?: boolean; ready?: boolean } | undefined;
   /**
    * The tools Central Knot manages in this home (presence.ts managedTools), in the order the page shows them, and the snapshots
    * they were found in: one read (or the read a Refresh or home switch just made, named by `readId`), so the columns and what
-   * each tool's install says always agree.
+   * each tool's install says always agree. `local`: reuse the open home's latest snapshot without starting a fresh discovery read.
    */
-  read(readId?: number): Promise<{ tools: HarnessId[]; snapshots: Snapshot[] }>;
+  read(readId?: number, local?: boolean): Promise<{ tools: HarnessId[]; snapshots: Snapshot[] }>;
   /** The tools whose Manage switch is off here (share.ts SyncRecord leftOut): no plugin action writes in them, whatever a request names. */
   leftOut?(): Promise<HarnessId[]>;
   /** Whether writing is allowed in this home, and why not. */
@@ -233,17 +233,17 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   }
 
   /** A plugin's skill folders, agent files and MCP servers, for its items (pluginlibrary.ts) and the move of its parts (beforeParts). */
-  async function filesOf(ctx: engine.PluginContext, catalog: Catalog, plugin: string): Promise<{ files?: PluginFiles; problem?: string }> {
+  async function filesOf(ctx: engine.PluginContext, catalog: Catalog, plugin: string, local = false): Promise<{ files?: PluginFiles; problem?: string }> {
     const item = catalog.plugins.find(entry => entry.name === plugin);
     if (!item || !catalog.root) return { problem: 'It is no longer in the marketplace as last read. Refresh the marketplace.' };
-    const where = await locate(ctx, catalog.root, item);
+    const where = await locate(ctx, catalog.root, item, local);
     return 'problem' in where ? where : { files: await pluginFiles(where.folder, where.entry, where.root) };
   }
 
   /** A plugin's files from its marketplace's copy as last read, for its items (pluginlibrary.ts), with when that copy was read. */
-  async function itemFiles(ctx: engine.PluginContext, source: string, plugin: string): Promise<ItemFiles> {
-    const { catalog } = await catalogFor(ctx, source, { counts: false });
-    const read = catalog?.root ? await filesOf(ctx, catalog, plugin).catch(() => ({ problem: 'Its files can’t be read.' })) : { problem: MARKET_UNREAD };
+  async function itemFiles(ctx: engine.PluginContext, source: string, plugin: string, local = false): Promise<ItemFiles> {
+    const { catalog } = await catalogFor(ctx, source, { counts: false, local });
+    const read = catalog?.root ? await filesOf(ctx, catalog, plugin, local).catch(() => ({ problem: 'Its files can’t be read.' })) : { problem: MARKET_UNREAD };
     return { ...read, commitAt: catalog?.fetchedAt ?? '' };
   }
 
@@ -286,11 +286,11 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * One marketplace on the page. A catalog that can't be read becomes a problem on its entry, never a broken page.
    * `recorded`: the plugins record's entries.
    */
-  async function entryView(ctx: engine.PluginContext, tools: HarnessId[], source: string, origins: MarketplaceView['origins'], fresh: boolean, recorded: PluginEntry[]): Promise<MarketplaceView> {
+  async function entryView(ctx: engine.PluginContext, tools: HarnessId[], source: string, origins: MarketplaceView['origins'], fresh: boolean, recorded: PluginEntry[], local = false): Promise<MarketplaceView> {
     const bundled = carriedAs(source);
     const base: MarketplaceView = { source, origins, name: '', kind: isFolder(source) ? 'folder' : 'git', plugins: [], states: {}, page: marketplacePage(source), sourceLabel: bundled ? `Comes with ${bundled.app}` : sourceLabel(source), ...(bundled ? { bundled } : {}) };
     try {
-      const { catalog: read, stale, problem } = await catalogFor(ctx, source, { fresh });
+      const { catalog: read, stale, problem } = await catalogFor(ctx, source, { fresh, local });
       // A catalog that couldn't be read (no name) lists nothing but the plugins the home records from it (unreadEntry).
       const catalog = read?.name ? read : undefined;
       // The raw entry and remote address stay here; the page gets what it shows.
@@ -305,7 +305,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       }
       const states = await statesFor(ctx, tools.filter(takesPlugins), catalog, source, [...catalog.plugins, ...dropped.map(name => ({ name, description: '' }))]);
       if (base.bundled) base.bundled = { ...base.bundled, addedTo: (await readAdded(catalog.name))[ctx.home] ?? [] };
-      const refused = Object.fromEntries((await Promise.all(tools.filter(takesPlugins).map(async tool => [tool, await engine.refusedBy(ctx, tool, source)] as const))).filter(([, said]) => said));
+      const refused = local ? {} : Object.fromEntries((await Promise.all(tools.filter(takesPlugins).map(async tool => [tool, await engine.refusedBy(ctx, tool, source)] as const))).filter(([, said]) => said));
       return { ...base, name: catalog.name, fetchedAt: catalog.fetchedAt, problem, stale, owner: catalog.owner, description: catalog.description, copilotRefuses: catalog.copilotRefuses, codexOnly: catalog.codexOnly, plugins: shown, states, ...(Object.keys(refused).length ? { refusedBy: refused } : {}) };
     } catch { return { ...base, problem: 'It could not be read.' }; }
   }
@@ -399,7 +399,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * Update and Update all bring it nothing. The home is looked at once for them all (pluginlibrary.ts lookAtKinds), when the first is read.
    * `put`: Put only's plugin, read as its check read it (look `put`).
    */
-  async function withItems(ctx: engine.PluginContext, share: ShareContext, tools: HarnessId[], marketplaces: MarketplaceView[], entries: PluginEntry[], put?: { plugin: string; files: ItemFiles }) {
+  async function withItems(ctx: engine.PluginContext, share: ShareContext, tools: HarnessId[], marketplaces: MarketplaceView[], entries: PluginEntry[], put?: { plugin: string; files: ItemFiles }, local = false) {
     const read = await withItemsOf(share, entries), recorded = (await recordedIds(share.home)).ids;
     const asked = [...read, ...entries.filter(entry => entry.on && !read.includes(entry) && itemTools(tools).some(tool => !entry.except.includes(tool)))];
     let looks: KindLooks | undefined;
@@ -407,7 +407,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       const entry = entryOf({ plugins: asked }, market.source, plugin.name);
       if (!entry || waitsToMove(market, plugin.name)) continue;
       // Put only's plugin as its check read it (its look is of that one marketplace: look `only`).
-      const at = put?.plugin === plugin.name ? put.files : plugin.gone ? { commitAt: '', problem: MARKET_UNREAD } : await itemFiles(ctx, market.source, plugin.name);
+      const at = put?.plugin === plugin.name ? put.files : plugin.gone ? { commitAt: '', problem: MARKET_UNREAD } : await itemFiles(ctx, market.source, plugin.name, local);
       const reads = at.files && await readPlugin(at.files, entry, at.commitAt, recorded, [], [], at.parsed);
       looks ??= await lookAtKinds(share, tools);
       const shown = await itemsView(tools, looks, entry, reads || undefined, at.problem);
@@ -418,8 +418,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   /** The page's tools: Pi, OpenCode and Antigravity take no plugins, only their items (pluginlibrary.ts), so each is a column only where those can go in. */
   const columns = (tools: HarnessId[]) => tools.filter(tool => takesPlugins(tool) || !!host.share);
 
-  /** Every marketplace: added here, or already added in a tool. `fresh`: every Git source fetched again. */
-  const view = async (fresh = false, readId?: number): Promise<PluginsView> => (await look(fresh, readId)).view;
+  /** Every marketplace: added here, or already added in a tool. `fresh`: every Git source fetched again; `local`: disk only (no writes, fetches or subprocesses). */
+  const view = async (fresh = false, readId?: number, local = false): Promise<PluginsView> => (await look(fresh, readId, undefined, undefined, local)).view;
 
   /**
    * The marketplaces listed for these tools, each once however it is spelled (sameSource), with where each is listed from; with
@@ -464,18 +464,18 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * plugins), with no suggestions. `put`: Put only's (turn), with its plugin's items as read for its check, which this look reads
    * too, and the record's first read kept unsaved (turn records it once the item is in).
    */
-  async function look(fresh = false, readId?: number, only?: string, put?: { plugin: string; files: ItemFiles }): Promise<{ view: PluginsView; known: RecordRead }> {
+  async function look(fresh = false, readId?: number, only?: string, put?: { plugin: string; files: ItemFiles }, local = false): Promise<{ view: PluginsView; known: RecordRead }> {
     const ctx: engine.PluginContext = { ...(await context({ clis: true })), reads: new Map() };
-    const read = await host.read(readId);
+    const read = await host.read(readId, local);
     const tools = columns(read.tools);
     const writing = await host.writeAccess();
     const { known, parts, onRecord, complete } = await listedSources(ctx, tools);
-    const recordRead = await recordFor(ctx, tools, writing.allowed && !put, parts);
+    const recordRead = await recordFor(ctx, tools, !local && writing.allowed && !put, parts);
     const marketplaces: MarketplaceView[] = [];
     // All at once: one unreachable source doesn't hold up the others.
     const listed = only ? known.filter(item => engine.sameSource(item.source, only)) : known;
-    marketplaces.push(...await Promise.all(listed.map(({ source, origins }) => entryView(ctx, tools, source, origins, fresh, recordRead.record?.plugins ?? []))));
-    if (!only) host.listed?.({ sources: known.map(item => item.source), complete }, fresh);
+    marketplaces.push(...await Promise.all(listed.map(({ source, origins }) => entryView(ctx, tools, source, origins, !local && fresh, recordRead.record?.plugins ?? [], local))));
+    if (!only && !local) host.listed?.({ sources: known.map(item => item.source), complete }, fresh);
     for (const market of marketplaces) {
       const waiting = [...new Set(onRecord.filter(install => engine.sameSource(install.source, market.source)).map(install => install.plugin))];
       if (waiting.length) market.waiting = waiting;
@@ -483,8 +483,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const partsWait = host.partsWait?.();
     const desktopOnly = Object.fromEntries(tools.flatMap(tool => { const app = read.snapshots.find(snapshot => snapshot.harness === tool)?.app; return !ctx.binaries[tool] && app ? [[tool, app.name]] : []; }));
     // The app's own copy, named with the version it answers (the Copilot runtime may run a newer Copilot CLI it updated to).
-    const via = Object.fromEntries(await Promise.all(Object.entries(ctx.apps ?? {}).filter(([tool]) => tools.includes(tool as HarnessId)).map(async ([tool, app]) => [tool, viaLabel(app, await cliVersion(ctx.binaries[tool as HarnessId]))] as const)));
-    const versions = Object.fromEntries((await Promise.all(tools.filter(tool => SKILL_SWITCH_TESTED_FROM[tool]).map(async tool => [tool, await buildOf(ctx, tool, read.snapshots)] as const))).filter(([, version]) => version));
+    const via = Object.fromEntries(await Promise.all(Object.entries(ctx.apps ?? {}).filter(([tool]) => tools.includes(tool as HarnessId)).map(async ([tool, app]) => [tool, viaLabel(app, local ? app.carriedVersion : await cliVersion(ctx.binaries[tool as HarnessId]))] as const)));
+    const versions = Object.fromEntries((await Promise.all(tools.filter(tool => SKILL_SWITCH_TESTED_FROM[tool]).map(async tool => [tool, local ? read.snapshots.find(snapshot => snapshot.harness === tool)?.probe.version : await buildOf(ctx, tool, read.snapshots)] as const))).filter(([, version]) => version));
     // What is offered without being looked for: the default of a plugin tool that is here, unless it is listed already (a
     // tool added it, or the person did), was declined, or this build carries its own marketplace.
     const no = await declined();
@@ -495,7 +495,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       ...(recordRead.problem ? { switchProblem: recordRead.problem } : {}), ...(partsWait ? { partsWait } : {}) };
     // The record of parts from before the library unreadable: no plugin is read as items, and Pi and OpenCode read as unknown.
     const share = host.share?.();
-    if (share && recordRead.record && recordRead.partsKnown) await withItems(ctx, share, read.tools, marketplaces, recordRead.record.plugins, put);
+    if (share && recordRead.record && recordRead.partsKnown) await withItems(ctx, share, read.tools, marketplaces, recordRead.record.plugins, put, local);
     for (const entry of marketplaces) entry.switches = Object.fromEntries(entry.plugins.map(plugin => [plugin.name, switchOf(shown, entry, plugin, recordRead)]));
     return { view: shown, known: recordRead };
   }
@@ -1265,7 +1265,7 @@ const isName = (value: unknown): value is string => typeof value === 'string' &&
 export function registerMarketplaces({ handle, handleNow }: { handle: Handle; handleNow: Handle }, host: MarketplaceHost): ReturnType<typeof createMarketplaces> {
   const markets = createMarketplaces(host);
   const open = () => !!host.home();
-  handle('plugins:view', async (fresh, readId) => (open() ? markets.view(fresh === true, typeof readId === 'number' ? readId : undefined) : null));
+  handle('plugins:view', async (fresh, readId, local) => (open() && (local !== true || host.home()?.ready !== false) ? markets.view(fresh === true, typeof readId === 'number' ? readId : undefined, local === true) : null));
   handleNow('plugins:readme', async source => (open() && isText(source) ? markets.readme(source) : null));
   handleNow('plugins:detail', async (source, plugin, local) => (open() && isText(source) && isName(plugin) ? markets.detail(source, plugin, local === true) : null));
   // Links from READMEs and marketplaces open in the browser: https only, and never inside the app.

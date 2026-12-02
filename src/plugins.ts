@@ -547,19 +547,19 @@ const folderState = (path: string) => readdir(path).then(list => (list.length > 
 const notKnown = (tool: PluginTool, state: 'has-files' | 'missing' | 'unreadable', missing: string): InstallState =>
   state === 'unreadable' ? { state: 'not-known', reason: `${toolNames[tool]} lists it, but its files couldn’t be read.`, unreadable: true } : { state: 'not-known', reason: missing };
 
-/**
- * Whether a tool's own records of its plugins can be read: each file it keeps them in is absent (nothing installed) or reads.
- * One there that doesn't read (half written, say) makes what the tool has unknown, never "nothing" (pluginrecord.ts row 1).
- */
-export async function recordReadable(context: PluginContext, tool: PluginTool): Promise<boolean> {
-  const reads = await Promise.all(pluginRecordFiles(context, tool).map(async path => {
+/** Each file of a tool's own plugin record that exists on disk and couldn't be read or parsed (pluginrecord.ts row 1). */
+export async function unreadableRecordFiles(context: PluginContext, tool: PluginTool): Promise<string[]> {
+  const bad: string[] = [];
+  for (const path of pluginRecordFiles(context, tool)) {
     let text: string;
-    try { text = await readFile(path, 'utf8'); } catch (error) { return errorCode(error) === 'ENOENT'; }
-    if (tool !== 'codex-cli') return !!parseObject(withoutBom(text).replace(/^\s*\/\/.*$/gm, ''));
-    try { readTomlTables(text); return true; } catch { return false; }
-  }));
-  return reads.every(Boolean);
+    try { text = await readFile(path, 'utf8'); } catch (error) { if (errorCode(error) !== 'ENOENT') bad.push(path); continue; }
+    if (tool !== 'codex-cli') { if (!parseObject(withoutBom(text).replace(/^\s*\/\/.*$/gm, ''))) bad.push(path); }
+    else { try { readTomlTables(text); } catch { bad.push(path); } }
+  }
+  return bad;
 }
+/** Whether a tool's own records of its plugins can be read: each file it keeps them in is absent (nothing installed) or reads. */
+export const recordReadable = async (context: PluginContext, tool: PluginTool): Promise<boolean> => !(await unreadableRecordFiles(context, tool)).length;
 
 /** The marketplace a tool has under a name, as the source it was added from. */
 async function registeredSource(context: PluginContext, tool: PluginTool, marketplace: string): Promise<string | undefined> {

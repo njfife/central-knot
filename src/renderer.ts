@@ -30,6 +30,7 @@ import { neededInHome } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { sessionsPage } from './sessionspage.ts';
 import { instructionsPage } from './instructionspage.ts';
+import { hooksPage } from './hookspage.ts';
 import { repo, repoPage, waitingCounts, waitingWords } from './repopage.ts';
 import { sources, sourcesPage } from './sourcespage.ts';
 import { profilesPage, profileStatus } from './profilespage.ts';
@@ -42,8 +43,8 @@ import { forgetHeldResult, heldBy, heldScreen } from './otherbuildview.ts';
 import { listenForTravel, offsetsNow, placeDrawn, putBack, recordDraw, restoring } from './places.ts';
 
 const region = (id: string) => document.getElementById(id)!;
-/** Each page's title, in the header and the sidebar: Instructions' and the plugins' page by their kind's title (words.ts kindNouns). */
-const titles: Record<Page, string> = { overview: 'Overview', library: 'Library', mcpsignin: 'MCP sign-in', instructions: kindNouns.instructions.title, plugins: kindNouns.plugins.title, profiles: 'Profiles', history: 'History', sessions: 'Sessions', sources: pageNames.sources, repo: 'Git repo', harnesses: 'Harnesses', settings: 'Settings' };
+/** Each page's title, in the header and the sidebar: Instructions', hooks' and plugins' pages by their kind's title (words.ts kindNouns). */
+const titles: Record<Page, string> = { overview: 'Overview', library: 'Library', mcpsignin: 'MCP sign-in', instructions: kindNouns.instructions.title, hooks: kindNouns.hooks.title, plugins: kindNouns.plugins.title, profiles: 'Profiles', history: 'History', sessions: 'Sessions', sources: pageNames.sources, repo: 'Git repo', harnesses: 'Harnesses', settings: 'Settings' };
 /** Below this window width the sidebar folds to its icon rail, unless the person chose a shape with the toggle. */
 const RAIL_BELOW = 968;
 /** From this content width (laptop full screen and up), an open row's details dock beside its table instead of under the row. */
@@ -141,6 +142,7 @@ function renderSidebar() {
     // Each MCP server's sign-in in each tool, as the tools' own commands say it, where a tool here can hold MCP servers.
     absent.includes('mcp') ? null : navRow('mcpsignin', titles.mcpsignin, 'plug', needed?.count, neededTitle, needed ? (needed.savedAt ? 'alert-saved' : 'alert') : undefined),
     row('instructions', 'pencil-line'),
+    row('hooks', 'fishing-hook'),
     row('plugins', 'puzzle'),
     // Where items come from, beside the plugins' page: how many links are added, once there is one.
     navRow('sources', titles.sources, 'link-2', sources.view?.sources.length || undefined, sources.view?.sources.length ? plural(sources.view.sources.length, 'source') : undefined),
@@ -189,7 +191,7 @@ function renderPage() {
   const held = heldBy(state.home);
   if (held) { region('page').replaceChildren(heldScreen(state.home!, held)); return; }
   forgetHeldResult();
-  region('page').replaceChildren(state.page === 'overview' ? overviewPage() : state.page === 'library' ? libraryPage() : state.page === 'mcpsignin' ? mcpSigninPage() : state.page === 'plugins' ? pluginsPage() : state.page === 'profiles' ? profilesPage() : state.page === 'history' ? historyPage() : state.page === 'sessions' ? (state.home ? sessionsPage(state.home) : notRead()) : state.page === 'repo' ? repoPage() : state.page === 'sources' ? sourcesPage() : state.page === 'instructions' ? instructionsPage() : state.page === 'settings' ? settingsPage() : harnessesPage());
+  region('page').replaceChildren(state.page === 'overview' ? overviewPage() : state.page === 'library' ? libraryPage() : state.page === 'mcpsignin' ? mcpSigninPage() : state.page === 'plugins' ? pluginsPage() : state.page === 'profiles' ? profilesPage() : state.page === 'history' ? historyPage() : state.page === 'sessions' ? (state.home ? sessionsPage(state.home) : notRead()) : state.page === 'repo' ? repoPage() : state.page === 'sources' ? sourcesPage() : state.page === 'instructions' ? instructionsPage() : state.page === 'hooks' ? hooksPage() : state.page === 'settings' ? settingsPage() : harnessesPage());
 }
 
 /** What the home lets Central Knot write, said in the status bar; `short` stands in when the bar is narrow (style.css). */
