@@ -43,6 +43,7 @@ import { yoursStay } from './pluginline.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import { readInTurn, readInto, type Read } from './reads.ts';
 import type { HarnessId, MarketplaceView, PartRef, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, YourName } from './types.ts';
+import { sameSource, sourceKey } from './values.ts';
 import { andList, toolNames } from './words.ts';
 
 const api = () => window.centralKnot;
@@ -554,7 +555,7 @@ export const openLink = (url: string) => void api().openExternal(url);
  */
 export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace) => act(undo ? 'undoing' : 'applying', async () => {
   const home = app.home!.home, place = from ?? placeNow();
-  for (const plugin of new Set(ops.map(op => op.plugin))) retire(plugin);
+  for (const op of ops) retire(op.plugin, { source: op.source, marketName: op.marketName });
   setProblem(undefined, place);
   const planApi = { install: api().installPlugin, update: api().updatePlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, items: api().pluginItems };
   let result: Awaited<ReturnType<typeof runPlan>> = { done: [] };
@@ -635,7 +636,7 @@ export async function turnPluginsBulk(entry: MarketplaceView, plugins: PluginVie
           leaves.push({ id: plugin.name, name: plugin.displayName ?? plugin.name, cant: ONLY_INSTRUCTIONS });
           continue;
         }
-        retire(plugin.name);
+        retire(plugin.name, { source: entry.source, marketName: entry.name });
         // An On plugin off in some tools (striped) is let into each by that tool's box (letInTargets), one turn each, in order.
         const into = on && entry.switches?.[plugin.name]?.entry?.on ? letInTargets(view, entry, plugin.name, false) : [undefined];
         const what: PluginTurn = !on ? 'off' : into[0] ? 'let-in' : foundIn(view, entry, plugin.name).length ? 'add' : 'on';
@@ -882,7 +883,7 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   const before = profilesBefore();
   click.run.before ??= before;
   const prev = runs.get(click.place);
-  retire(click.plugin);
+  retire(click.plugin, { source: click.source });
   const view = market.view;
   market.working = { source: click.source, plugin: click.plugin, tools: click.tool ? [click.tool] : view?.tools ?? [] };
   rerender();
@@ -1206,7 +1207,7 @@ export function undoOps(place: RunPlace = placeNow()): PluginOp[] {
  */
 export function listingOf(plugin: string, marketName: string | undefined, source?: string): MarketplaceView | undefined {
   const lists = (entry: MarketplaceView) => entry.plugins.some(item => item.name === plugin);
-  return market.view?.marketplaces.find(entry => entry.source === source && lists(entry)) ?? market.view?.marketplaces.find(entry => !!marketName && entry.name === marketName && lists(entry));
+  return market.view?.marketplaces.find(entry => !!source && sameSource(entry.source, source) && lists(entry)) ?? market.view?.marketplaces.find(entry => !!marketName && entry.name === marketName && lists(entry));
 }
 
 /**
@@ -1221,7 +1222,7 @@ export function lineBox(plugin: string, marketName: string, source: string | und
   if (!entry) return { box: 'unlisted' as const };
   // Found by its name alone, where another listing of that name has the plugin too: which one it comes from can't be told.
   const named = view.marketplaces.filter(each => each.name === marketName && each.plugins.some(item => item.name === plugin));
-  if (entry.source !== source && named.length > 1) return { box: 'ambiguous' as const };
+  if ((!source || !sameSource(entry.source, source)) && named.length > 1) return { box: 'ambiguous' as const };
   const marked = toolMark(view, entry, plugin, tool, entry.switches?.[plugin]?.tools[tool]);
   return { box: boxOf(view, entry, plugin, tool, marked), mark: marked.mark, words: marked.words, source: entry.source, entry, parts: entry.plugins.find(item => item.name === plugin)?.components };
 }
@@ -1274,7 +1275,7 @@ const lineWhat = (aim: LineAim, running: boolean) => {
 
 /**
  * A line's result: what its act did, with the one next step the tool needs (reload.ts reloadAdvice, as the header's chips say it),
- * and its Undo. ONE LIFETIME: one per plugin, for the home its act ran in, on its item's line in its tool whatever row shows that
+ * and its Undo. ONE LIFETIME: one per plugin per marketplace, for the home its act ran in, on its item's line in its tool whatever row shows that
  * item, until he closes it, an act on that plugin starts from any page (retire), he presses Refresh (forgetResults) or the
  * home changes (resetMarket). Told on the page it was pressed on (LineAim page: the Library's header, Profiles' band) only when
  * that line isn't on screen as the act ends (`told`); its line shows it once that page no longer does, never both at once.
@@ -1282,15 +1283,16 @@ const lineWhat = (aim: LineAim, running: boolean) => {
 /** Marketplace-qualified plugin identity used to keep same-name plugins from different marketplaces apart in line results and Undo. */
 export type PluginTarget = { plugin?: string; marketName?: string; source?: string };
 const samePluginTarget = (aim: Pick<LineAim, 'plugin' | 'marketName' | 'source'>, from?: PluginTarget) =>
-  (!from?.plugin || aim.plugin === from.plugin)
-  && (from?.source && aim.source ? aim.source === from.source : !from?.marketName || aim.marketName === from.marketName);
-export const pluginTargetKey = (aim: Pick<LineAim, 'plugin' | 'marketName' | 'source'>) => `${aim.plugin}@${aim.source || aim.marketName}`;
+  !!from && (!!from.source || !!from.marketName)
+  && (!from.plugin || aim.plugin === from.plugin)
+  && (from.source && aim.source ? sameSource(aim.source, from.source) : !!from.marketName && aim.marketName === from.marketName);
+export const pluginTargetKey = (aim: Pick<LineAim, 'plugin' | 'marketName' | 'source'>) => `${aim.plugin}@${aim.source ? sourceKey(aim.source) : aim.marketName}`;
 const sameEntry = (entry: { plugin: string; source?: string }, plugin: string, source?: string) =>
-  entry.plugin === plugin && (!source || !entry.source || entry.source === source);
+  entry.plugin === plugin && (!source || !entry.source || sameSource(entry.source, source));
 /** A line's result (one per plugin per marketplace); `rest`: its Undo is what an Undo didn't finish (notUndone), Undo the rest. */
 export interface LineResult { aim: LineAim; words: string; next: string; reloads?: ReloadItem[]; failed: boolean; profileLine?: string; undo?: () => void; rest?: true; told?: Outcome }
 let results: LineResult[] = [];
-/** The result a tool's line on an item shows now, if any (matrix.ts pluginLine, detailToolLine), qualified by marketplace when given. */
+/** The result a tool's line on an item shows now, if any (matrix.ts pluginLine, detailToolLine), qualified by marketplace (an absent target matches nothing). */
 export const resultOn = (tool: HarnessId, item: PartRef, from?: PluginTarget) =>
   results.find(each => each.aim.tool === tool && samePart(each.aim.item, item) && samePluginTarget(each.aim, from) && !(each.told && app.outcome === each.told));
 /** Moves a line result from its temporary header fallback onto its newly visible line (deferred Put only Find handoff). */
@@ -1315,9 +1317,9 @@ export const forgetResults = () => { results = []; };
  * page's last run where it was that plugin's. Only that plugin's (and only that marketplace's when `from` names one).
  */
 export function retire(plugin: string, from?: { source?: string; marketName?: string }): void {
-  results = results.filter(each => !samePluginTarget(each.aim, { plugin, ...from }));
-  const scope = from?.source || from?.marketName;
-  const tag = scope ? `${plugin}@${scope}` : undefined;
+  const qualified = !!(from?.source || from?.marketName);
+  results = results.filter(each => !(qualified ? samePluginTarget(each.aim, { plugin, ...from }) : each.aim.plugin === plugin));
+  const tag = qualified ? pluginTargetKey({ plugin, source: from?.source ?? '', marketName: from?.marketName ?? '' }) : undefined;
   if (app.outcome?.plugins?.some(each => (tag ? each === tag || each === plugin : each === plugin || each.startsWith(`${plugin}@`)))) app.outcome = undefined;
   for (const [place, run] of runs) {
     if (run.turns) {

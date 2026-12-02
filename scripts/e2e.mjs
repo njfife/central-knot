@@ -1282,7 +1282,6 @@ async function harnessFlow() {
     await s.settle();
     const benchSel = `.ov-row[data-key="${rowPart('', 'skills', 'bench-runner')}"]`;
     const draftSel = `.ov-row[data-key="${rowPart('', 'skills', 'draft-rfc')}"]`;
-    await s.click(`#${rowPart('open', 'skills', 'bench-runner')}`);
     await s.click(`#${rowPart('switch', 'skills', 'bench-runner')}`);
     for (let tries = 0; tries < 100 && !(await s.exists(`${benchSel} .row-now`)); tries++) await wait(100);
     await s.settle();
@@ -1302,12 +1301,9 @@ async function harnessFlow() {
         neighborAboutShown: (draft?.querySelector('.ov-name-about')?.offsetWidth ?? 0) > 0,
       };
     })()`);
-    same('at 860×560 sidebar open, open changed bench-runner keeps 40px height, visible ellipsized tag (>80px) inside bounds with full title, Now on pill, file button, focus, and neighbor description',
+    same('at 860×560 sidebar open, long committed status + Now on keeps 40px height, visible ellipsized tag (>80px) inside bounds with full title, pill, file button, focus, and neighbor description',
       [bench860, await s.run(CUT_OFF)],
       [{ rowH: 40, pillText: 'Now on', pillVisible: true, tagInBounds: true, tagWide: true, tagTitleHasKeptOut: true, fileBtnIntact: true, focused: rowPart('switch', 'skills', 'bench-runner'), neighborAboutShown: true }, []]);
-    await s.click(`#${rowPart('open', 'skills', 'bench-runner')}`);
-    await s.settle();
-    same('closing bench-runner regroups it under On and clears Now on', await s.exists(`${benchSel} .row-now`), false);
     await sizeTo(s, 1316, 822);
     if (await s.run(`document.body.classList.contains('rail')`)) await s.click('#sidebar-toggle');
     await s.settle();
@@ -1482,14 +1478,12 @@ async function harnessFlow() {
       same(`Library: ${id} opens its card by keyboard and closes on Escape`, await keyboardCard(id),
         { focused: id, opened: true, cardText: wantText, closed: true, keptFocus: id });
     }
-    // Pin an open changed Off row: count drops to 3 while heading height and card stay unchanged.
-    await h.click(`#${rowPart('open', 'skills', 'off-a')}`);
+    // Pin a changed Off row: count drops to 3 while heading height and card stay unchanged.
     await h.click(`#${rowPart('switch', 'skills', 'off-a')}`);
-    same('Library: pinning an open row turned On under Off drops the count to 3 and keeps heading height and card',
+    same('Library: pinning a row turned On under Off drops the count to 3 and keeps heading height and card',
       [await headingSays(h, 'off'), await heightOf('.ov-section[data-section="off"]'), await h.text('#section-off-info-card')],
       ['Off3', offH, OFF_CARD]);
     await h.click(`#${rowPart('switch', 'skills', 'off-a')}`);
-    await h.click(`#${rowPart('open', 'skills', 'off-a')}`);
     await h.click('#header-refresh');
 
     // Tool tabs (Skills, MCP servers, Agents) while Synchronize everything is Off: keyboard marks on Found, Only through a plugin,
@@ -1514,12 +1508,10 @@ async function harnessFlow() {
       }
       if (tab === 'agents') {
         const beforeH = await heightOf('.ov-section[data-section="found"]');
-        await h.click(`#${rowPart('open', 'agents', 'found-agent')}`);
         await h.click(`#${rowPart('add', 'agents', 'found-agent')}`);
-        same('Claude Code’s Agents tab: open pinned Found 0 keeps count 0 without Just changed / Put in order, card true, and same heading height',
+        same('Claude Code’s Agents tab: pinned Found 0 keeps count 0 without Just changed / Put in order, card true, and same heading height',
           [await headingSays(h, 'found'), await heightOf('.ov-section[data-section="found"]'), await keyboardCard('section-found-info')],
           ['Found0', beforeH, { focused: 'section-found-info', opened: true, cardText: FOUND_OFF_CARD, closed: true, keptFocus: 'section-found-info' }]);
-        await h.click(`#${rowPart('open', 'agents', 'found-agent')}`);
       }
     }
 
@@ -1651,10 +1643,9 @@ async function harnessFlow() {
     })()`);
     await sizeTo(t, ...SMALLEST);
     await sidebarAs(false);
-    await t.click(`#${rowPart('open', 'skills', 'skill-01')}`);
     await t.click(`#${rowPart('switch', 'skills', 'skill-01')}`);
     await ended();
-    same('an open row’s switch on Claude Code’s tab keeps it out of Claude Code alone, holds it with Now off until closed, and says what OpenCode has now',
+    same('a row’s switch on Claude Code’s tab keeps it out of Claude Code alone, holds it with Now off, and says what OpenCode has now',
       [copyIn('.claude/skills', 'skill-01'), copyIn('.copilot/skills', 'skill-01'), copyIn('.codex/skills', 'skill-01'), copyIn('.pi/agent/skills', 'skill-01'), copyIn('.config/opencode/skills', 'skill-01'), await t.text('#header [data-outcome] .band-text'), await pinnedRowPill('skill-01')],
       [false, true, true, true, true, 'skill-01 is kept out of Claude Code. Central Knot keeps its folder for when you turn it on there. OpenCode has its own copy now.', { pill: 'Now off', h: 40, state: 'kept-out' }]);
     same('at 860×528 as a rail, beside that result, ← Harnesses and Claude Code stay in sight and nothing is cut off', [await backInSight(), await t.run(CUT_OFF)], [{ back: true, name: true }, []]);
@@ -1663,30 +1654,27 @@ async function harnessFlow() {
     await t.click('#outcome-undo');
     await ended();
     same('its Undo puts skill-01 back in Claude Code and clears Now off', [copyIn('.claude/skills', 'skill-01'), (await pinnedRowPill('skill-01')).pill], [true, null]);
-    await t.click(`#${rowPart('open', 'skills', 'skill-01')}`);
     await sizeTo(t, 860, 560);
     const offHint = await t.run(`(() => {
       const note = document.querySelector('.ov-section[data-section="off"] .ov-section-reader-note');
       const card = document.getElementById('section-off-info-card')?.textContent ?? '';
       const rowTag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag');
       const swLabel = document.getElementById('${rowPart('switch', 'skills', 'off-one')}')?.getAttribute('aria-label') ?? '';
-      return [!note, card.includes('If on, OpenCode reads eligible skills too.'), !rowTag, swLabel.includes('OpenCode reads it from there too.')];
+      return [!note, card.includes('If on, OpenCode reads them too.'), !rowTag, swLabel.includes('OpenCode reads it from there too.')];
     })()`);
-    same('at 860×560 with sidebar open, Claude Code’s Off heading stays quiet while its (?) card carries the qualified OpenCode note, keeping per-row tags clean and switch forecast intact', offHint, [true, true, true, true]);
-    await t.click(`#${rowPart('open', 'skills', 'off-one')}`);
+    same('at 860×560 with sidebar open, Claude Code’s Off heading stays quiet while its (?) card carries the OpenCode note, keeping per-row tags clean and switch forecast intact', offHint, [true, true, true, true]);
     await t.click(`#${rowPart('switch', 'skills', 'off-one')}`);
     await ended();
     const pinnedOffHead = await t.run(`(() => {
       const head = document.querySelector('.ov-section[data-section="off"]');
       return { hasPut: !!head?.querySelector('#put-in-order-off'), hasNote: !!head?.querySelector('.ov-section-reader-note') };
     })()`);
-    same('an open Off row’s switch on Claude Code’s tab turns it on in Claude Code only, shows Now on at 40px height, updates its tag, and keeps Off heading quiet at 860',
+    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only, shows Now on at 40px height, updates its tag, and keeps Off heading quiet at 860',
       [copyIn('.claude/skills', 'off-one'), copyIn('.copilot/skills', 'off-one'), copyIn('.codex/skills', 'off-one'), await pinnedRowPill('off-one'), await t.text(`.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag`), pinnedOffHead, await t.run(CUT_OFF)],
       [true, false, false, { pill: 'Now on', h: 40, state: null }, 'On in Claude Code · also read by OpenCode', { hasPut: false, hasNote: false }, []]);
     await t.click('#outcome-undo');
     await ended();
     same('and its Undo turns it off again and clears Now on', [copyIn('.claude/skills', 'off-one'), (await pinnedRowPill('off-one')).pill], [false, null]);
-    await t.click(`#${rowPart('open', 'skills', 'off-one')}`);
     await t.run(`document.querySelector('#outcome-dismiss')?.click()`);
     await fullSize(t);
 
@@ -3516,13 +3504,13 @@ async function practiceFlow() {
   same('adding a found skill takes it in and writes it to every tool at once, byte for byte', [await switchOn(a, 'skills', 'notes'), folders('notes')[2], folders('notes')[1]], [true, folders('notes')[0], folders('notes')[0]]);
   const statusBarShows = () => a.run(`(() => { const region = document.querySelector('#announcement'); return region.classList.contains('visually-hidden') ? '' : region.dataset.text; })()`);
   check('the result says where it is now, in the strip at the top only', (await a.text('.band-done') ?? '').includes('notes is in Central Knot now, and on in all 3 tools.') && !(await statusBarShows()), [await a.text('.bands'), await statusBarShows()]);
-  same('and its closed row moves straight to On on commit: Found counts the skills still found and has no note',
-    [await sectionsNow(a, 'skills'), await switchOn(a, 'skills', 'notes'), await a.text('.ov-section[data-section="found"] .ov-section-count'), await a.exists('.ov-section[data-section="found"] .ov-section-after:not(.ov-section-room)')], [[['on', ['notes']], ['found', ['release-notes', 'review', 'standup']]], true, '3', false]);
+  same('and its row stays where it was, under Found, its switch On, the pointer over the list too: the heading counts the skills still found, and says nothing over a row now On',
+    [await sectionsNow(a, 'skills'), await switchOn(a, 'skills', 'notes'), await a.text('.ov-section[data-section="found"] .ov-section-count'), await a.exists('.ov-section[data-section="found"] .ov-section-after:not(.ov-section-room)')], [[['found', ['notes', 'release-notes', 'review', 'standup']]], true, '3', false]);
   await pointerOver('.toolbar');
   // Off takes the folder out of every tool; Central Knot keeps it. Its Undo (On) puts every folder back, byte for byte.
   const notesOn = folders('notes');
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
-  same('Off takes its folder out of every tool; its closed row moves straight to Off without repeating in Central Knot only', [folders('notes'), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'notes')}').getAttribute('aria-checked')`), (await sectionsNow(a, 'skills')).at(-1)], [[null, null, null], 'false', ['off', ['notes']]]);
+  same('Off takes its folder out of every tool; its row stays, off, in Central Knot only', [folders('notes'), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'notes')}').getAttribute('aria-checked')`), /in Central Knot only/.test(await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'notes')}"]`) ?? '')], [[null, null, null], 'false', true]);
   check('the result says Central Knot keeps it, with Undo', /notes is off: no tool has it\. Central Knot keeps it/.test(await a.text('.band-done') ?? '') && await a.exists('#outcome-undo'), await a.text('.bands'));
   await a.click('#outcome-undo');
   same('Undo puts each folder back, byte for byte', [folders('notes'), await switchOn(a, 'skills', 'notes')], [notesOn, true]);
@@ -4962,8 +4950,8 @@ async function practiceFlow() {
   await a.run(`document.querySelector('#${rowPart('add', 'mcp', 'files')}').focus()`);
   await a.press('Shift');
   await a.click(`#${rowPart('add', 'mcp', 'files')}`);
-  same('after a click each closed row moves straight to On, its switch On, from the keyboard too, the focus on files’ switch; Found is gone',
-    [await sectionsNow(a, 'mcp'), await switchOn(a, 'mcp', 'docs'), await switchOn(a, 'mcp', 'files'), await a.run(`document.activeElement?.id`), await a.exists('.ov-section[data-section="found"]')], [[['on', ['docs', 'files']]], true, true, rowPart('switch', 'mcp', 'files'), false]);
+  same('after a click each row stays where it was, its switch On, from the keyboard too, the focus on files’ switch; Found counts none and says nothing of them',
+    [await sectionsNow(a, 'mcp'), await switchOn(a, 'mcp', 'docs'), await switchOn(a, 'mcp', 'files'), await a.run(`document.activeElement?.id`), await headingSays(a, 'found')], [[['found', ['docs', 'files']]], true, true, rowPart('switch', 'mcp', 'files'), 'Found0']);
   check('taking files in says it is on in every tool, Claude Code too, as a plain note, not a warning', /^files is in Central Knot now, and on in all 3 tools\./.test(await a.text('.band-done .band-text') ?? '')
     && !(await a.exists('.band-done .tone-warning')), [await a.text('.bands'), await a.text('.toolbar')]);
   const copilotMcp = JSON.parse(readFileSync(join(practice, '.copilot/mcp-config.json'), 'utf8')).mcpServers;
@@ -5109,7 +5097,7 @@ async function practiceFlow() {
   await a.run(`document.querySelector('#${rowPart('add', 'agents', 'release-notes')}').focus()`);
   await a.press('Shift');
   await a.clickInRun(`#${rowPart('add', 'agents', 'release-notes')}`);
-  same('after a click each closed agent moves straight to On, from the keyboard too', await sectionsNow(a, 'agents'), [['on', ['code-reviewer', 'release-notes']]]);
+  same('after a click each agent stays where it was, under Found, from the keyboard too', await sectionsNow(a, 'agents'), [['found', ['code-reviewer', 'release-notes']]]);
   const reviewerFiles = ['.claude/agents/code-reviewer.md', '.copilot/agents/code-reviewer.agent.md', '.codex/agents/code-reviewer.toml'].map(file => join(practice, file));
   const [claudeAgent, , codexAgent] = reviewerFiles;
   const reviewerNow = () => reviewerFiles.map(file => (existsSync(file) ? readFileSync(file, 'utf8') : null));
@@ -5123,9 +5111,9 @@ async function practiceFlow() {
   // Off takes the agent out of every harness. Central Knot keeps it: its row stays, off, with its description; On (here the
   // result's Undo) writes every harness's file back byte for byte, Claude Code's own fields included.
   await a.click(`#${rowPart('switch', 'agents', 'code-reviewer')}`);
-  same('Off takes the agent out of every harness; its closed row moves straight to Off with its description',
-    [reviewerNow(), await switchState('code-reviewer'), /Reviews a change/.test(await agentRow('code-reviewer') ?? ''), await sectionsNow(a, 'agents')],
-    [[null, null, null], 'false', true, [['on', ['release-notes']], ['off', ['code-reviewer']]]]);
+  same('Off takes the agent out of every harness; its row stays where it was, in Central Knot only, with its description',
+    [reviewerNow(), await switchState('code-reviewer'), /in Central Knot only/.test(await agentRow('code-reviewer') ?? ''), /Reviews a change/.test(await agentRow('code-reviewer') ?? ''), await sectionsNow(a, 'agents')],
+    [[null, null, null], 'false', true, true, [['found', ['code-reviewer', 'release-notes']]]]);
   check('the result says Central Knot keeps it', /code-reviewer is off: no tool has it\. Central Knot keeps it/.test(await a.text('#header') ?? ''), (await a.text('#header') ?? '').slice(0, 300));
   await a.click('#outcome-undo');
   same('Undo turns it on again: every harness’s file is back byte for byte', reviewerNow(), taken);
@@ -14234,10 +14222,13 @@ fs.writeFileSync(record, JSON.stringify(now));
   await a.click('#harness-tab-agents');
   const bannerHeight = () => a.run(`Math.round(document.querySelector('#header .header-result')?.getBoundingClientRect().height ?? 0)`);
   const agentFiles = () => agents.map(agent => existsSync(join(home, '.claude/agents', `${agent}.md`)));
-  // Click 1 opens the Row-2 result banner cleanly (keeping .header-bar 48px and Harnesses / visible); clicks 2–4 join the run while closed rows move to Off on commit.
+  // Click 1 opens the Row-2 result banner cleanly (keeping .header-bar 48px and Harnesses / visible); clicks 2–4 land rapidly at pre-recorded fixed points while the banner is already open with zero row shift.
   await clickAt(await middleOf(`#${rowPart('switch', 'agents', agents[0])}`));
   await done();
-  for (const agent of agents.slice(1, 4)) { await clickAt(await middleOf(`#${rowPart('switch', 'agents', agent)}`)); await done(); }
+  const tabPoints = [];
+  for (const agent of agents.slice(1, 4)) tabPoints.push(await middleOf(`#${rowPart('switch', 'agents', agent)}`));
+  for (const point of tabPoints) { await clickAt(point); await wait(150); }
+  await done();
   same('on Claude Code’s Agents tab, four clicks are one run, said once and naming Claude Code, keeping 48px .header-bar and Harnesses / visible',
     [agentFiles(), await headerSays(), await a.run(`document.querySelector('#header > .header-bar').offsetHeight`), await a.run(`(document.querySelector('#header .crumb-word')?.offsetWidth ?? 0) > 0`)],
     [[false, false, false, false, true, true], '4 agents are off in Claude Code: ag-1, ag-2, ag-3 and ag-4.', 48, true]);
@@ -14248,33 +14239,35 @@ fs.writeFileSync(record, JSON.stringify(now));
   const sixBefore = await placesNow('table-library-agents', 'data-key'), sixStates = await states('.ov-row[data-key]');
   await clickAt(await middleOf(`#${rowPart('switch', 'agents', agents[0])}`));
   await done();
-  const sixShift = await bannerHeight(), sixAfterFirst = await placesNow('table-library-agents', 'data-key');
-  for (const agent of agents.slice(1, 4)) { await clickAt(await middleOf(`#${rowPart('switch', 'agents', agent)}`)); await done(); }
+  const sixShift = await bannerHeight(), sixAfterFirst = await placesNow('table-library-agents', 'data-key'), sixPoints = [];
+  for (const agent of agents.slice(1, 4)) sixPoints.push(await middleOf(`#${rowPart('switch', 'agents', agent)}`));
+  for (const point of sixPoints) { await clickAt(point); await wait(150); }
+  await done();
+  const sixAfter = await placesNow('table-library-agents', 'data-key');
   await a.shot('rows-agents-short');
-  same('on a list of six, click 1 opens Row 2 by its exact height and clicks 2–4 join the run, moving the four closed rows to Off without Put in order',
+  same('on a list of six, click 1 opens Row 2 by its exact height and clicks 2–4 at fixed points 150 ms apart move 0px, changing exactly the four rows aimed at',
     [changed(sixStates, await states('.ov-row[data-key]')), agents.map(agent => existsSync(join(home, '.claude/agents', `${agent}.md`))),
-      sixAfterFirst.top - sixBefore.top, await sectionsNow(a, 'agents'), await a.exists('#put-in-order'), await headerSays()],
+      sixAfterFirst.top - sixBefore.top, agents.map(agent => sixAfterFirst.at[rowPart('', 'agents', agent)] - sixBefore.at[rowPart('', 'agents', agent)]),
+      agents.map(agent => sixAfter.at[rowPart('', 'agents', agent)]), await headerSays()],
     [agents.slice(0, 4).map(agent => rowPart('', 'agents', agent)), [false, false, false, false, true, true],
-      sixShift, [['on', agents.slice(4)], ['off', agents.slice(0, 4)]], false, '4 agents are off: ag-1, ag-2, ag-3 and ag-4.']);
+      sixShift, agents.map(() => sixShift), agents.map(agent => sixAfterFirst.at[rowPart('', 'agents', agent)]), '4 agents are off: ag-1, ag-2, ag-3 and ag-4.']);
   // The last agent deleted from Central Knot: the page is empty, and the result is said once, in the header.
   for (const agent of agents) for (const id of [`#${rowPart('open', 'agents', agent)}`, `#${rowPart('delete', 'agents', agent)}`, `#${rowPart('delete-confirm', 'agents', agent)}`]) await a.click(id);
   same('the last agent deleted: the page is empty, and its result is said once, in the header', [await a.exists('.ov-row[data-key]'), await a.run(`document.querySelectorAll('[data-outcome]').length`), await a.exists('#header [data-outcome]')], [false, 1, true]);
   await openKind(a, 'mcp');
   const table = 'table-library-mcp', row = key => `.ov-row[data-key="${rowPart('', 'mcp', key)}"]`;
-  // Closed srv-39 turned On moves straight to On; open srv-40 turned On stays under Off (count 0, no note, room kept) until closed.
+  // The two Off servers turned On, at the bottom of the list: they stay under Off, which counts none and says nothing of them.
+  // Refresh, with the list at its top and that result's band above it, puts them under On.
   await putAt(table, row('srv-40'), 500);
   const offHeading = () => a.run(`Math.round(document.querySelector('.ov-section[data-section="off"]').getBoundingClientRect().height)`), offTall = await offHeading();
-  await clickAt(await middleOf(`#${rowPart('switch', 'mcp', 'srv-39')}`)); await a.settle();
-  same('closed srv-39 turned On moves straight to On without Put in order', [(await sectionsNow(a, 'mcp')).at(-1), await a.exists('#put-in-order')], [['off', ['srv-40']], false]);
-  await a.click(`#${rowPart('open', 'mcp', 'srv-40')}`);
-  await clickAt(await middleOf(`#${rowPart('switch', 'mcp', 'srv-40')}`)); await a.settle();
+  for (const key of ['srv-39', 'srv-40']) { await clickAt(await middleOf(`#${rowPart('switch', 'mcp', key)}`)); await a.settle(); }
   await a.shot('rows-mcp-heading-no-note');
-  same('MCP servers: open row turned On stays under Off, which says 0 and has no note, its room kept', [(await sectionsNow(a, 'mcp')).at(-1), await switchOn(a, 'mcp', 'srv-40'), await headingSays(a, 'off'), await offHeading()], [['off', ['srv-40']], true, 'Off0', offTall]);
-  await a.click(`#${rowPart('open', 'mcp', 'srv-40')}`);
-  same('closing open srv-40 puts it under On without Refresh', await sectionsNow(a, 'mcp'), [['on', servers], ['found', found]]);
+  same('MCP servers: rows turned On stay under Off, which says 0 and has no note, its room kept', [(await sectionsNow(a, 'mcp')).at(-1), await switchOn(a, 'mcp', 'srv-40'), await headingSays(a, 'off'), await offHeading()], [['off', ['srv-39', 'srv-40']], true, 'Off0', offTall]);
   await a.run(`document.getElementById('${table}').scrollTop = 0`);
   await a.click('#header-refresh');
-  // Four closed rows at the top of a long list: click 1 opens Row 2 cleanly; clicks 2–4 join the run, moving each closed row to Off while scroll stays 0, and after the 8s fade the list top returns cleanly.
+  same('Refresh puts them under On', await sectionsNow(a, 'mcp'), [['on', servers], ['found', found]]);
+  // Four rows at the top of a long list: click 1 opens Row 2 cleanly; clicks 2–4 at fixed points 150 ms apart while the banner is
+  // open move 0px, each drawn Off at once, scroll stays 0, and after the 8s fade the list returns to its exact quiet top.
   const atTop = ['srv-03', 'srv-04', 'srv-05', 'srv-06'], topBefore = await placesNow(table, 'data-key'), topStates = await states('.ov-row[data-key]');
   const resultIn = () => a.run(`document.querySelector('#header [data-outcome]') ? 'header' : document.querySelector('[data-outcome]') ? 'elsewhere' : 'none'`), drawnAtOnce = [];
   // Sample in the renderer, from the idle draw of the fourth click. Screenshots and CDP round trips can take
@@ -14292,34 +14285,66 @@ fs.writeFileSync(record, JSON.stringify(now));
   await clickAt(await middleOf(`#${rowPart('switch', 'mcp', atTop[0])}`));
   drawnAtOnce.push(await a.run(`document.activeElement?.getAttribute('aria-checked')`));
   await done();
-  const topBannerH = await bannerHeight(), topWithBanner = await placesNow(table, 'data-key');
-  for (const key of atTop.slice(1)) { await clickAt(await middleOf(`#${rowPart('switch', 'mcp', key)}`)); drawnAtOnce.push(await a.run(`document.activeElement?.getAttribute('aria-checked')`)); await done(); }
+  const topBannerH = await bannerHeight(), topWithBanner = await placesNow(table, 'data-key'), topPoints = [];
+  for (const key of atTop.slice(1)) topPoints.push(await middleOf(`#${rowPart('switch', 'mcp', key)}`));
+  for (const point of topPoints) { await clickAt(point); drawnAtOnce.push(await a.run(`document.activeElement?.getAttribute('aria-checked')`)); await wait(150); }
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
   await done();
   await a.shot('rows-mcp-top');
   const topAfter = await placesNow(table, 'data-key'), inClaude = () => Object.keys(JSON.parse(readFileSync(claudeJson, 'utf8')).mcpServers ?? {});
-  same('at the top of a long list, click 1 opens Row 2 and clicks 2–4 join the run, moving the four closed rows to Off; scroll stays 0 and the header says the four once',
+  same('at the top of a long list, click 1 opens Row 2 and clicks 2–4 at fixed points 150 ms apart move 0px, drawn Off at once; scroll stays 0 and the header says the four once',
     [drawnAtOnce, changed(topStates, await states('.ov-row[data-key]')), atTop.filter(key => inClaude().includes(key)),
-      topWithBanner.top - topBefore.top, (await sectionsNow(a, 'mcp')).at(-1), topAfter.scroll, await resultIn(), await headerSays()],
+      topWithBanner.top - topBefore.top, ['srv-03', 'srv-08'].map(key => topAfter.at[rowPart('', 'mcp', key)]), topAfter.scroll, await resultIn(), await headerSays()],
     [atTop.map(() => 'false'), atTop.map(key => rowPart('', 'mcp', key)), [],
-      topBannerH, ['off', atTop], topBefore.scroll, 'header', fourOff]);
-  // A result with no problem goes by itself 8 seconds after the run's last click, and the list top returns to its exact quiet place.
+      topBannerH, ['srv-03', 'srv-08'].map(key => topWithBanner.at[rowPart('', 'mcp', key)]), topBefore.scroll, 'header', fourOff]);
+  // A result with no problem goes by itself 8 seconds after the run's last click, and every row returns to its exact quiet place.
   const headerResult = '#header .header-result', deadline = performance.now() + 30000;
   while (await a.exists(headerResult) && performance.now() < deadline) await wait(100);
   same('the result is still in the header seven seconds after the last click ends', await a.run('window.ckResultAtSevenSeconds'), fourOff);
-  same('a result with no problem goes by itself, and the list top returns to its quiet place, to the pixel',
-    [await a.exists(headerResult), (await placesNow(table, 'data-key')).top], [false, topBefore.top]);
+  same('a result with no problem goes by itself, and every row returns to its quiet place, to the pixel',
+    [await a.exists(headerResult), await placesNow(table, 'data-key')], [false, topBefore]);
+  // Keyboard Space on a closed row holds it in place with visible focus, Tab reaches the next row's switch in view, and Put in order regroups it.
+  const sendKey = async (key, code, vk) => {
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, text: key === ' ' && type === 'keyDown' ? ' ' : undefined });
+    await a.settle();
+  };
+  await a.run(`document.getElementById('${rowPart('switch', 'mcp', 'srv-07')}').focus()`);
+  await sendKey(' ', 'Space', 32);
+  await done();
+  const keyAfterSpace = await a.run(`(() => {
+    const el = document.activeElement, box = el?.closest?.('.scroll');
+    const r = el?.getBoundingClientRect?.(), v = box?.getBoundingClientRect?.();
+    const rowEl = document.querySelector(${JSON.stringify(row('srv-07'))});
+    return { id: el?.id ?? null, visible: !!r && !!v && r.top >= v.top && r.bottom <= v.bottom && r.height > 0,
+      section: rowEl?.parentElement?.querySelector('[data-section]')?.dataset.section ?? null, pill: rowEl?.querySelector('.row-now')?.textContent?.trim() ?? null, put: !!document.getElementById('put-in-order') };
+  })()`);
+  const keyTabIds = [];
+  for (let i = 0; i < 6; i++) {
+    await sendKey('Tab', 'Tab', 9);
+    const nowId = await a.run(`document.activeElement?.id ?? ''`);
+    keyTabIds.push(nowId);
+    if (nowId === rowPart('switch', 'mcp', 'srv-08')) break;
+  }
+  const nextVisible = await a.run(`(() => { const el = document.activeElement, box = el?.closest?.('.scroll'), r = el?.getBoundingClientRect?.(), v = box?.getBoundingClientRect?.(); return !!r && !!v && r.top >= v.top && r.bottom <= v.bottom && r.height > 0; })()`);
+  same('keyboard Space holds closed srv-07 in place with Now off, Put in order, and visible focus, and Tab reaches srv-08’s switch in view',
+    [keyAfterSpace, keyTabIds.at(-1), nextVisible],
+    [{ id: rowPart('switch', 'mcp', 'srv-07'), visible: true, section: 'on', pill: 'Now off', put: true }, rowPart('switch', 'mcp', 'srv-08'), true]);
+  await a.click('#put-in-order');
+  await done();
+  same('Put in order regroups srv-07 and srv-03..srv-06 into Off and clears Put in order',
+    [(await sectionsNow(a, 'mcp')).at(-1), await a.exists('#put-in-order')], [['off', [...atTop, 'srv-07']], false]);
+  await a.click('#outcome-undo');
+  await done();
   await a.click('#nav-overview'); await openKind(a, 'mcp');
-  // An open row switched in the middle of the list, the page's first click: Row 2 opens cleanly, shifting list and rows by exact banner height while scroll stays and the open row stays under On.
-  await a.click(`#${rowPart('open', 'mcp', 'srv-20')}`);
+  // A switch in the middle of the list, the page's first click: Row 2 opens cleanly, shifting list and rows by exact banner height while scroll stays.
   await putAt(table, row('srv-20'), 300);
   const before = await placesNow(table, 'data-key');
   await a.shot('rows-mcp-before');
   await clickAt(await middleOf(`#${rowPart('switch', 'mcp', 'srv-20')}`)); await a.settle();
   const after = await placesNow(table, 'data-key'), midShift = await bannerHeight();
   await a.shot('rows-mcp-after');
-  same('an open row’s switch clicked in the middle opens Row 2 by its exact height with scroll unchanged, the row drawn Off under On, the focus on its switch, the result in the header',
-    [after.top - before.top, after.scroll, after.at[rowPart('', 'mcp', 'srv-19')] - before.at[rowPart('', 'mcp', 'srv-19')], after.at[rowPart('', 'mcp', 'srv-20')] - before.at[rowPart('', 'mcp', 'srv-20')], await switchOn(a, 'mcp', 'srv-20'), (await sectionsNow(a, 'mcp'))[0][1].includes('srv-20'), await focused(), await resultIn()],
+  same('a switch clicked in the middle opens Row 2 by its exact height with scroll unchanged, the row drawn Off under On, the focus on its switch, the result in the header',
+    [after.top - before.top, after.scroll, after.at[rowPart('', 'mcp', 'srv-21')] - before.at[rowPart('', 'mcp', 'srv-21')], after.at[rowPart('', 'mcp', 'srv-20')] - before.at[rowPart('', 'mcp', 'srv-20')], await switchOn(a, 'mcp', 'srv-20'), (await sectionsNow(a, 'mcp'))[0][1].includes('srv-20'), await focused(), await resultIn()],
     [midShift, before.scroll, midShift, midShift, false, true, rowPart('switch', 'mcp', 'srv-20'), 'header']);
   // He scrolls on, past it; a background refresh (a server added to Claude Code's file) draws the page again: his scroll stays,
   // the focus goes back on srv-20's switch without scrolling to it, and the new server goes where the order puts it.
@@ -14328,45 +14353,41 @@ fs.writeFileSync(record, JSON.stringify(now));
   addServers('new-server');
   for (let tries = 0; tries < 80 && !(await a.exists(row('new-server'))); tries++) await wait(100);
   same('a background refresh after he scrolls on leaves his scroll alone, the focus on that switch, and the new server under Found', [(await placesNow(table, 'data-key')).scroll, await focused(), (await sectionsNow(a, 'mcp')).find(([role]) => role === 'found')?.[1]], [scrolled, rowPart('switch', 'mcp', 'srv-20'), [...found, 'new-server']]);
-  await a.click(`#${rowPart('open', 'mcp', 'srv-20')}`);
-  // Five closed rows clicked one after another change and move straight to Off.
+  // Five rows, one after another: click 1 ensures Row 2 is open, then the next four clicked at pre-recorded fixed points change exactly those rows.
   await putAt(table, row('srv-22'), 200);
   const five = ['srv-22', 'srv-23', 'srv-24', 'srv-25', 'srv-26'], statesBefore = await states('.ov-row[data-key]');
-  for (const key of five) { await clickAt(await middleOf(`#${rowPart('switch', 'mcp', key)}`)); await a.settle(); }
+  await clickAt(await middleOf(`#${rowPart('switch', 'mcp', five[0])}`)); await a.settle();
+  const points = [];
+  for (const key of five.slice(1)) points.push(await middleOf(`#${rowPart('switch', 'mcp', key)}`));
+  for (const point of points) { await clickAt(point); await a.settle(); }
   await a.shot('rows-mcp-five');
-  same('five rows clicked one after another are the five that change', changed(statesBefore, await states('.ov-row[data-key]')), five.map(key => rowPart('', 'mcp', key)));
-  // Sorted by Last updated, Add on an open found server in the middle of Found: Add gives it a time, and while open it keeps its place among its neighbours until closed.
+  same('five rows clicked one after another, each where it was before its run’s fixed clicks, are the five that change', changed(statesBefore, await states('.ov-row[data-key]')), five.map(key => rowPart('', 'mcp', key)));
+  // Sorted by Last updated, Add on a found server in the middle of Found: Add gives it a time, and it keeps its place among its neighbours.
   const sortBy = async value => { await a.run(`(() => { const select = document.querySelector('#item-order'); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change')); })()`); await a.settle(); };
   await sortBy('updated');
   await sizeTo(a, ...SMALLEST);
-  await a.click(`#${rowPart('open', 'mcp', 'fnd-b')}`);
   await putAt(table, row('fnd-b'), 150);
   const foundBefore = await placesNow(table, 'data-key');
   await clickAt(await middleOf(`#${rowPart('add', 'mcp', 'fnd-b')}`)); await a.settle();
   const foundAfter = await placesNow(table, 'data-key');
-  same('sorted by Last updated, an open found server taken in by its Add keeps its place among its neighbours until closed', [await switchOn(a, 'mcp', 'fnd-b'), (await sectionsNow(a, 'mcp')).find(([role]) => role === 'found')?.[1], foundAfter.at[rowPart('', 'mcp', 'fnd-b')] - foundAfter.top],
-    [true, [...found, 'new-server'], foundBefore.at[rowPart('', 'mcp', 'fnd-b')] - foundBefore.top]);
-  await a.click(`#${rowPart('open', 'mcp', 'fnd-b')}`);
-  // So does an open server with a time of its own, turned Off, until closed.
-  await a.click(`#${rowPart('open', 'mcp', 'srv-10')}`);
+  same('sorted by Last updated, a found server taken in by its Add keeps its place among its neighbours', [await switchOn(a, 'mcp', 'fnd-b'), [...found, 'new-server'].map(key => foundAfter.at[rowPart('', 'mcp', key)] - foundAfter.top)],
+    [true, [...found, 'new-server'].map(key => foundBefore.at[rowPart('', 'mcp', key)] - foundBefore.top)]);
+  // So does a server with a time of its own, turned Off.
   await putAt(table, row('srv-10'), 150);
   const timedBefore = await placesNow(table, 'data-key');
   await clickAt(await middleOf(`#${rowPart('switch', 'mcp', 'srv-10')}`)); await a.settle();
   const timedAfter = await placesNow(table, 'data-key');
-  same('…and so does an open server with a time, turned Off, until closed', [await switchOn(a, 'mcp', 'srv-10'), (await sectionsNow(a, 'mcp'))[0][1].includes('srv-10'), timedAfter.at[rowPart('', 'mcp', 'srv-10')] - timedAfter.top], [false, true, timedBefore.at[rowPart('', 'mcp', 'srv-10')] - timedBefore.top]);
-  await a.click(`#${rowPart('open', 'mcp', 'srv-10')}`);
+  same('…and so does a server with a time, turned Off', [await switchOn(a, 'mcp', 'srv-10'), ['srv-10', 'srv-11'].map(key => timedAfter.at[rowPart('', 'mcp', key)] - timedAfter.top)], [false, ['srv-10', 'srv-11'].map(key => timedBefore.at[rowPart('', 'mcp', key)] - timedBefore.top)]);
   await sizeTo(a, 1280, 800);
   await sortBy('name');
-  // Every row is already under its own heading, and stays so on the next visit; an open row turned Off stays under On until Refresh.
+  // The next visit, then Refresh, put every row under its own heading.
   const offNow = [...atTop, 'srv-10', 'srv-20', ...five];
   await a.click('#nav-overview'); await openKind(a, 'mcp');
   same('the next visit puts each row under its own heading', await sectionsNow(a, 'mcp'), [['on', ['fnd-b', ...servers.filter(key => !offNow.includes(key))]], ['found', ['fnd-a', 'fnd-c', 'fnd-d', 'new-server']], ['off', offNow]]);
-  await a.click(`#${rowPart('open', 'mcp', 'srv-02')}`);
   await clickAt(await middleOf(`#${rowPart('switch', 'mcp', 'srv-02')}`)); await a.settle();
   const pinnedThere = (await sectionsNow(a, 'mcp'))[0][1].includes('srv-02') && !(await switchOn(a, 'mcp', 'srv-02'));
   await a.click('#header-refresh');
-  same('an open row turned Off stays under On until Refresh, which puts it under Off', [pinnedThere, (await sectionsNow(a, 'mcp')).at(-1)], [true, ['off', ['srv-02', ...offNow].sort()]]);
-  await a.click(`#${rowPart('open', 'mcp', 'srv-02')}`);
+  same('a row turned Off stays under On until Refresh, which puts it under Off', [pinnedThere, (await sectionsNow(a, 'mcp')).at(-1)], [true, ['off', ['srv-02', ...offNow].sort()]]);
 
   // Opening a row moves the list the least that shows its details (matrix.ts openRow). Each row is opened with a redraw in the
   // frame after (the Sort chosen again), as a background read may land, and measured once the list rests: its top from the
@@ -14407,12 +14428,9 @@ fs.writeFileSync(record, JSON.stringify(now));
   await letRunGo();
   same('clicked again while its click waits, a row is taken back: drawn as it was at once, and nothing is written for it', [drawnOff, drawnBack, await switchOn(a, 'mcp', 'srv-31'), entry31(), inClaude().includes('srv-30')], [false, true, true, was31, false]);
   // Clicked twice, 150 ms apart: whether the second lands while the first runs or after it, the row ends as the second says, and
-  // nothing is refused (the second asks from the state its row was drawn in). Open srv-33 so it stays at at33 even if click 1 commits before click 2.
-  await a.click(`#${rowPart('open', 'mcp', 'srv-33')}`);
-  await stillList(a, table);
+  // nothing is refused (the second asks from the state its row was drawn in).
   const at33 = await middleOf(`#${rowPart('switch', 'mcp', 'srv-33')}`);
   await clickAt(at33); await wait(150); await clickAt(at33); await done();
-  await a.click(`#${rowPart('open', 'mcp', 'srv-33')}`);
   same('clicked twice, a row ends as the second click says, and nothing is refused, however far apart the clicks land', [await switchOn(a, 'mcp', 'srv-33'), inClaude().includes('srv-33'), await a.exists('#header .problem-line')], [true, true, false]);
   // Three clicks, the second refused in its turn: srv-35 is turned Off behind the page's back (as another window would) before its
   // click runs, so its click, made from the page as it was, is refused. The first and third are done; its row shows what is true.
@@ -14456,11 +14474,11 @@ fs.writeFileSync(record, JSON.stringify(now));
   const [x38, y38] = await middleOf(`#${rowPart('switch', 'mcp', 'srv-38')}`);
   await a.run(`document.getElementById('${rowPart('switch', 'mcp', 'srv-38')}').dataset.pressed = 'yes'`);
   for (const type of ['mouseMoved', 'mousePressed']) await a.send('Input.dispatchMouseEvent', { type, x: x38, y: y38, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-  await a.run(`document.getElementById('${rowPart('switch', 'mcp', 'srv-39')}').click()`);
+  await a.run(`document.getElementById('${rowPart('switch', 'mcp', 'srv-32')}').click()`);
   const redrawn = await a.run(`document.getElementById('${rowPart('switch', 'mcp', 'srv-38')}').dataset.pressed !== 'yes'`);
   await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x38, y: y38, button: 'left', clickCount: 1 });
   await done();
-  same('a press released after a redraw replaced its switch still counts as its click', [redrawn, await switchOn(a, 'mcp', 'srv-38'), await switchOn(a, 'mcp', 'srv-39')], [true, false, false]);
+  same('a press released after a redraw replaced its switch still counts as its click', [redrawn, await switchOn(a, 'mcp', 'srv-38'), await switchOn(a, 'mcp', 'srv-32')], [true, false, false]);
   // So does a Space on the focused switch (a button clicks at the key's release) when the page is drawn again between its key-down
   // and its key-up, as a background read or the clicks before it ending may. `repeats`: the key held, the keyboard repeating its
   // key-down after the redraw (Chromium arms the switch now there for a click of its own); `blur`: the window loses the focus before
@@ -14814,13 +14832,12 @@ fs.writeFileSync(record, JSON.stringify(now));
     editServers(inFile[6])();
     await clickAt(await middleOf(`#${rowPart('switch', 'mcp', servers[1])}`));
     await letRunGo();
-    const afterWithResult = await placesNow(table, 'data-key'), resultH = await bannerHeight(), above = [rowPart('', 'mcp', 'fnd-b'), rowPart('', 'mcp', servers[0])];
-    same('a click’s completion brings a notice with its result: .header-bar stays 48px, only Row 2 shifts rows above the moved closed row, and closed srv-02 moves to Off',
+    const afterWithResult = await placesNow(table, 'data-key'), resultH = await bannerHeight();
+    same('a click’s completion brings a notice with its result: .header-bar stays 48px and only Row 2 shifts the list',
       [await until(() => told([inFile[6]])), afterWithResult.top - beforeClick.top, afterWithResult.scroll,
-        above.map(k => afterWithResult.at[k] - resultH),
-        (await sectionsNow(a, 'mcp')).at(-1)?.[1].includes(servers[1]),
+        Object.fromEntries(Object.entries(afterWithResult.at).map(([k, v]) => [k, v - resultH])),
         await a.run(`document.querySelector('#header > .header-bar').offsetHeight`)],
-      [true, resultH, beforeClick.scroll, above.map(k => beforeClick.at[k]), true, 48]);
+      [true, resultH, beforeClick.scroll, beforeClick.at, 48]);
     await a.run(`document.querySelector('#outcome-dismiss')?.click()`); await a.settle();
     await putAt(table, row(servers[24]), 300);
     still('scrolled deep: a notice arrives, and no row moves', await across(table, editServers(inFile[8]), [inFile[8]]));
@@ -18373,29 +18390,27 @@ async function usageFlow() {
   same('its one Undo puts both back On, every file byte for byte, and the chip offers them again',
     [filesOf(['standup', 'spare']), (await sectionsNow(a, 'skills'))[0][1], await withFilter(a, () => a.all('.toolbar .chip', '[e.dataset.tip, e.querySelector(".chip-count")?.textContent]'))],
     [before, ['notes', 'idle', 'standup', 'fresh', 'spare'], [['No use seen in 30 days', '2']]]);
-  // With the chip on, an open row turned Off by its own switch stays listed where it was while a closed row leaves the chip; the chip stays on while the open row holds it.
+  // With the chip on, rows turned Off by their own switch stay listed where they were, and the chip stays on, until the list is
+  // drawn afresh; then All again for what follows.
   const chipNamed = async name => { if (name === 'No use seen in 30 days') await openFilter(a); await a.run(`[...document.querySelectorAll('.chip')].find(chip => chip.dataset.tip === ${JSON.stringify(name)})?.click()`); };
   await chipNamed('No use seen in 30 days'); await a.settle();
-  await a.click(`#${rowPart('open', 'skills', 'standup')}`);
   await a.click(`#${rowPart('switch', 'skills', 'standup')}`);
   const chipOn = () => withFilter(a, () => a.run(`document.querySelector('.chip-on')?.dataset.tip`));
   const afterOne = [await sectionsNow(a, 'skills'), await chipOn()];
   await a.clickInRun(`#${rowPart('switch', 'skills', 'spare')}`);
   same('spare, clicked soon after standup, joins its run: said once, with Everyday changed', await headerResultWords(a), '2 skills are off: standup and spare. Codex still reads spare another way. Everyday · changed');
   await a.shot('usage-chip-pinned');
-  same('with the chip on, open standup stays listed while closed spare leaves the chip, and the chip stays on', [afterOne, [await sectionsNow(a, 'skills'), await chipOn()], await switchOn(a, 'skills', 'standup')],
-    [[[['on', ['standup', 'spare']]], 'No use seen in 30 days'], [[['on', ['standup']]], 'No use seen in 30 days'], false]);
-  await a.click('#outcome-undo');
-  await a.settle();
-  same('Undo puts both back on the chip’s list', [await sectionsNow(a, 'skills'), await chipOn()], [[['on', ['standup', 'spare']]], 'No use seen in 30 days']);
-  // Turn these off, with open standup already pinned on the chip's list: every row takes its own group, and the chip lets go.
+  same('with the chip on, rows turned Off by their own switch stay listed where they were, and the chip stays on', [afterOne, [await sectionsNow(a, 'skills'), await chipOn()], [await switchOn(a, 'skills', 'standup'), await switchOn(a, 'skills', 'spare')]],
+    [[[['on', ['standup', 'spare']]], 'No use seen in 30 days'], [[['on', ['standup', 'spare']]], 'No use seen in 30 days'], [false, false]]);
+  for (const key of ['standup', 'spare']) await a.clickInRun(`#${rowPart('switch', 'skills', key)}`);
+  same('turned on again in the same run, each row is said as the run left it', await a.text('#header [data-outcome] .band-text'), '2 skills are on: standup and spare.');
+  // Turn these off, with standup already pinned on the chip's list: every row takes its own group, and the chip lets go.
   await a.click(`#${rowPart('switch', 'skills', 'standup')}`);
   await a.click('#turn-unused-off');
   // With nothing left for a chip to narrow, no chip is on or drawn.
   same('Turn these off lets the pinned rows go: every row under its own heading, and no chip on', [await sectionsNow(a, 'skills'), (await chipOn()) ?? 'none'], [[['on', ['notes', 'idle', 'fresh']], ['off', ['standup', 'spare']]], 'none']);
   await a.click('#outcome-undo');
   await a.click(`#${rowPart('switch', 'skills', 'standup')}`);
-  await a.click(`#${rowPart('open', 'skills', 'standup')}`);
   same('its Undo puts spare back; standup is turned on again by its switch', [await switchOn(a, 'skills', 'standup'), await switchOn(a, 'skills', 'spare'), (await chipOn()) ?? 'none'], [true, true, 'none']);
   // A reading that fails shows nothing from the one before, and opens the band to say so (a dev run only: it reaches main to make the request fail).
   const main = a.inspect ? await mainHelpers(a.inspect) : undefined;
@@ -19118,9 +19133,8 @@ async function usageFlow() {
     await a.click('#outcome-undo');
     await uxDone(a);
     same('ux1a: Undo restores all 6 skills', await uxUntil(() => uxSkills.every(k => jsonOrNothing(uxRecord('skills'))?.items?.[k]?.on === true)), true);
-    // Singular mixed set (1 from a plugin): open plug-audit and turn it off temporarily to verify "6 in this action · 1 from a plugin" beside Turn 6 off everywhere,
-    // and displaced open Library row shows Now off pill beside its name at 40px height, then clears when restored.
-    await a.click(`#${rowPart('open', 'agents', 'plug-audit')}`);
+    // Singular mixed set (1 from a plugin): turn plug-audit off temporarily to verify "6 in this action · 1 from a plugin" beside Turn 6 off everywhere,
+    // and displaced pinned Library row shows Now off pill beside its name at 40px height, then clears when restored.
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
     const pinnedPlugAudit = await a.run(`(() => {
@@ -19128,7 +19142,7 @@ async function usageFlow() {
       const pill = row?.querySelector('.ov-name-main .row-now');
       return { text: pill?.textContent?.trim() ?? null, height: row ? Math.round(row.getBoundingClientRect().height) : 0 };
     })()`);
-    same('ux1a: mixed singular set says 6 in this action · 1 from a plugin beside Turn 6 off everywhere, and displaced open plug-audit shows Now off pill at 40px',
+    same('ux1a: mixed singular set says 6 in this action · 1 from a plugin beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
       [(await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim(), pinnedPlugAudit],
       ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
     await captureUx1a('band-singular');
@@ -19137,7 +19151,6 @@ async function usageFlow() {
     same('ux1a: turning plug-audit back on clears its Now off pill',
       await a.run(`document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'agents', 'plug-audit'))}] .row-now')?.textContent?.trim() ?? null`),
       null);
-    await a.click(`#${rowPart('open', 'agents', 'plug-audit')}`);
     await a.click('#header-refresh');
     await uxDone(a);
 
@@ -20356,23 +20369,21 @@ async function searchFlow() {
   same('one heading, Sort says Best match with no arrows to press, its one tooltip saying the chosen sort comes back, no date column, the kind switch counts what is found, and a row found by its text shows that text from a few words before the match',
     [await sections(), await sort(), await b.exists('.order svg'), /comes back when Find is cleared/.test(await b.run(`document.querySelector('.order').title`)), await b.run(`document.querySelector('#item-order').title`), await b.exists('.ov-when'), [checklist, id('skills', 'archive-notes'), id('agents', 'scribe'), id('mcp', 'release-feed')].every(key => foundRows.includes(key)), await counts(), await excerpt(checklist)],
     [['results'], ['best', 'Best match', true], false, true, '', false, true, { all: '5', skills: '3', mcp: '1', agents: '1' }, 'In its text: …and write the changelog.']);
-  // An open row found by its text switched: it keeps its place through the click and another view, and so does every row.
-  await press(`#${rowPart('open', 'skills', 'release-checklist')}`);
+  // A row found by its text switched: it keeps its place through the click and another view, and so does every row.
   const before = [await keys(), await places()];
   await press(`#${rowPart('switch', 'skills', 'release-checklist')}`);
   await done();
   // The next view brings changelog-writer, a better match by its name: it goes below the rows held.
   await anotherView('changelog-writer', doc('changelog-writer', 'Drafts release entries.', 'Group the merged work by area.'));
-  const [keysNow, placesNow] = [await keys(), await places()], upTo = before[0].indexOf(checklist) + 1;
-  same('the switched open row, Off now, and every other row keep their order through another view, rows up to it keep their pixel places, and the better match it brings goes below them',
-    [keysNow, placesNow.slice(0, upTo), await b.run(`document.getElementById(${JSON.stringify(rowPart('switch', 'skills', 'release-checklist'))})?.getAttribute('aria-checked')`)],
-    [[...before[0], id('skills', 'changelog-writer')], before[1].slice(0, upTo), 'false']);
+  const [keysNow, placesNow] = [await keys(), await places()];
+  same('the switched row, Off now, and every other row keep their places through another view, and the better match it brings goes below them',
+    [keysNow, placesNow.slice(0, before[1].length), await b.run(`document.getElementById(${JSON.stringify(rowPart('switch', 'skills', 'release-checklist'))})?.getAttribute('aria-checked')`)],
+    [[...before[0], id('skills', 'changelog-writer')], before[1], 'false']);
   await b.run(`document.querySelector('#find').focus()`);
   await b.press('Escape');
   same('Escape: Find empty, the chosen Sort back and changeable, the headings back', [await b.run(`document.querySelector('#find').value`), await sort(), (await sections()).includes('off')], ['', ['updated', 'Last updated', false], true]);
   await press(`#${rowPart('switch', 'skills', 'release-checklist')}`);
   await done();
-  await press(`#${rowPart('open', 'skills', 'release-checklist')}`);
   await sortTo('name');
 
   // A background view every few seconds with Find holding text: the same rows, in the same order and places, and no other list
@@ -20400,7 +20411,6 @@ async function searchFlow() {
   // edited back, comes in below that, as any new row does.
   const afterView = async change => { const reads = await published(); change(); check('a view lands and its index is published', await until(async () => (await published()) > reads, 30000)); await b.settle(); };
   const diary = join(S.claude, 'release-diary/SKILL.md');
-  await press(`#${rowPart('open', 'mcp', 'release-feed')}`);
   await press(`#${rowPart('switch', 'mcp', 'release-feed')}`);
   await done();
   await afterView(() => writeFileSync(diary, doc('release-diary', 'A note a day.', 'Copy the day’s notes here.')));
@@ -20415,7 +20425,6 @@ async function searchFlow() {
   same('a text changed and changed back before the list was drawn: the rows held are let go, nothing left to put in order', await b.exists('#put-in-order'), false);
   await press(`#${rowPart('switch', 'mcp', 'release-feed')}`);
   await done();
-  if (await b.exists(`.ov-row.open[data-key="${rowPart('', 'mcp', 'release-feed')}"]`)) await press(`#${rowPart('open', 'mcp', 'release-feed')}`);
 
   // In a development run, main's handlers through its debugger: one ask per change of the text, an older ask's answer dropped,
   // no index yet, a publication asked again and drawn only when the answer differs, and no read of the home.
@@ -20777,12 +20786,7 @@ async function libraryFlow() {
   })()`);
   const tops = () => a.run(`${JSON.stringify(ids)}.map(id => Math.round(document.querySelector('.ov-row[data-key="' + id + '"]').getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom))`);
   const wasRel = await a.run(`${JSON.stringify(ids)}.map(id => Math.round(document.querySelector('.ov-row[data-key="' + id + '"]').getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom))`);
-  if (main) {
-    check('the skill’s write lands first, and the page shows it: its row flashes', await until(async () => (await a.run('window.flashedRows')).includes(ids[0])));
-    same('once the first write has landed, closed review (skill) moves straight to Off while pending review (agent) and docs stay under On',
-      await a.run(`(${JSON.stringify(ids)}).map(id => document.querySelector('.ov-row[data-key="' + id + '"]')?.closest('[role="rowgroup"]')?.querySelector('.ov-section')?.dataset.section)`),
-      ['off', 'on', 'on']);
-  }
+  if (main) { check('the skill’s write lands first, and the page shows it: its row flashes', await until(async () => (await a.run('window.flashedRows')).includes(ids[0]))); same('once the first write has landed, the three rows keep their places below the header', await tops(), wasRel); }
   await a.run(`document.getElementById('library-kind-skills').click()`);
   await done(a);
   // The result goes by itself 8 s after it lands unless the pointer or the focus is in it (app.ts heldInHeader): the focus waits
@@ -20886,10 +20890,9 @@ async function libraryFlow() {
     held.close();
     await find(a, 'body');
   }
-  await press(`#${rowPart('open', 'skills', 'idle')}`);
   await press(`#${rowPart('switch', 'skills', 'idle')}`);
   await done(a);
-  same('open idle, off now, keeps its place by its pin, and the heading, the kind switch and the band count tidy alone',
+  same('idle, off now, keeps its place by its pin, and the heading, the kind switch and the band count tidy alone',
     [await a.all('.ov-row[data-key]', 'e.dataset.key'), await a.text('.ov-section[data-section="results"] .ov-section-count'), (await counts(a)).all, (await a.text('#unused-band .usage-lead') ?? '') === '1 with no use seen in 30 days.'],
     [[rowPart('', 'skills', 'idle'), rowPart('', 'skills', 'tidy')], '1', '1', true]);
   await press('#turn-unused-off');
@@ -20906,7 +20909,6 @@ async function libraryFlow() {
   await letGo('unused');
   await press(`#${rowPart('switch', 'skills', 'idle')}`);
   await done(a);
-  if (await a.exists(`#${rowPart('open', 'skills', 'idle')}[aria-expanded="true"]`)) await press(`#${rowPart('open', 'skills', 'idle')}`);
   // The Overview's Most used names zulu (kit's skill) and alpha (kit's agent): with Find hiding zulu, its link lets Find go and opens it, and alpha has its file mark there, on the Library and on Claude Code's Agents tab.
   const zuluUse = `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'kit:zulu' } }, { type: 'tool_use', name: 'Agent', input: { subagent_type: 'kit:alpha' } }] }, timestamp: ago(1).toISOString() })}\n`;
   for (const session of ['s4', 's5']) writeFileSync(join(A.home, `.claude/projects/-work/${session}.jsonl`), zuluUse);
@@ -21183,7 +21185,6 @@ async function libraryFlow() {
   await until(() => tb.exists(`#${rowPart('switch', 'skills', 'beta')}`));
   const placeOf = () => tb.run(`(() => { const h = document.querySelector('#header').getBoundingClientRect().bottom; return [Math.round(document.querySelector('[id^="table-library-"]').getBoundingClientRect().top - h), Math.round(document.querySelector('${row('skills', 'beta')}').getBoundingClientRect().top - h)]; })()`);
   const clickMovesNothing = async (where, refused) => {
-    await tb.click(`#${rowPart('open', 'skills', 'beta')}`);
     const before = await placeOf();
     if (refused) chmodSync(T.claude, 0o555);
     await tb.click(`#${rowPart('switch', 'skills', 'beta')}`);
@@ -21191,11 +21192,10 @@ async function libraryFlow() {
     const withResult = await placeOf();
     await tb.run(`document.querySelector('#outcome-dismiss')?.click()`);
     await tb.settle();
-    same(`${where}, an open row’s switch click${refused ? ' a tool refuses' : ''} keeps the toolbar height and relative row position unchanged, with its Row-2 result and without`, [withResult, await placeOf()], [before, before]);
+    same(`${where}, a switch’s click${refused ? ' a tool refuses' : ''} keeps the toolbar height and relative row position unchanged, with its Row-2 result and without`, [withResult, await placeOf()], [before, before]);
     chmodSync(T.claude, 0o755);
     await tb.click(`#${rowPart('switch', 'skills', 'beta')}`);
     await done(tb);
-    await tb.click(`#${rowPart('open', 'skills', 'beta')}`);
     await tb.click('#header-refresh');
   };
   for (const [width, height] of [[860, 600], [1316, 822]]) for (const refused of [false, true]) {
@@ -33446,7 +33446,6 @@ async function libraryToolbarFlow() {
       await sizeTo(a, waitBoundW, 819);
       if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
       const rowSel = `.ov-row[data-key="${rowPart('', 'skills', 'workflow-02')}"]`;
-      await a.click(`#${rowPart('open', 'skills', 'workflow-02')}`);
       const beforeWait = await a.run(`({ waiting: !!document.querySelector('.apply-waiting'), slotW: Math.round(document.querySelector('.order-slot').getBoundingClientRect().width), top: Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().top - document.querySelector('#header').getBoundingClientRect().bottom), rows: document.querySelector('.ov-page .toolbar').classList.contains('bar-wrap') ? 2 : 1 })`);
       await a.click(`#${rowPart('switch', 'skills', 'workflow-02')}`);
       await done(a);
@@ -33528,7 +33527,6 @@ async function libraryToolbarFlow() {
     // Real click on Put in order lets held rows go without changing order-slot width.
     const slotHeld = b1316.orderSlotWidth;
     await a.click('#put-in-order');
-    if (await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'workflow-02')}"]`)) await a.click(`#${rowPart('open', 'skills', 'workflow-02')}`);
     await withSidebarOpen(a, 1316, 819, async () => {
       const afterPut = await measureBar();
       same('clicking Put in order clears Put in order, keeps Sort visible, and preserves identical order-slot width',
@@ -33593,43 +33591,47 @@ async function libraryToolbarFlow() {
   await a.click('#notices-close');
   await a.click('#sidebar-toggle');
   await letNoticesGo(a);
-  // 6b. Tool-tab Row-2 result keeps full `← Harnesses / Claude Code` breadcrumb intact at 860×560 (sidebar open); closed toggle regroups straight to Not in Claude Code without heading pin notes, while open toggle holds with Now off/Now on until closed.
+  // 6b. Tool-tab Row-2 result keeps full `← Harnesses / Claude Code` breadcrumb intact at 860×560 (sidebar open); toggle holds with Now off/Now on and quiet heading (no heading pin notes), keyboard Space -> Tab keeps visible focus inside the scroll viewport, and Refresh regroups cleanly.
   await withSidebarOpen(a, 860, 560, async () => {
+    const sendKey = async (key, code, vk) => {
+      for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, text: key === ' ' && type === 'keyDown' ? ' ' : undefined });
+      await a.settle();
+    };
     const onHeadH = await a.run(`Math.round(document.querySelector('.ov-section[data-section="on"]').getBoundingClientRect().height)`);
     const rowSel = `.ov-row[data-key="${rowPart('', 'skills', 'workflow-01')}"]`;
     const beforeRowH = await a.run(`Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().height)`);
-    await a.click(`#${rowPart('switch', 'skills', 'workflow-01')}`);
-    await done(a);
-    const closedMoved = await a.run(`(() => ({
-      putGone: !document.getElementById('put-in-order-on'),
-      pillGone: !document.querySelector(${JSON.stringify(rowSel)} + ' .row-now'),
-      inAway: [...document.querySelectorAll('.ov-section[data-section="away"] ~ .ov-row[data-key]')].some(n => n.dataset.key === ${JSON.stringify(rowPart('', 'skills', 'workflow-01'))}),
-    }))()`);
-    same('closed tool-tab toggle regroups workflow-01 into Not in Claude Code on commit with no heading Put in order or Now off pill', closedMoved, { putGone: true, pillGone: true, inAway: true });
-    await a.click('#outcome-undo');
-    await done(a);
-    // Open row stays in place under On with Now off while open (and quiet heading), then moves straight to Not in Claude Code when closed.
-    await a.click(`#${rowPart('open', 'skills', 'workflow-01')}`);
-    await a.click(`#${rowPart('switch', 'skills', 'workflow-01')}`);
+    await a.run(`document.getElementById('${rowPart('switch', 'skills', 'workflow-01')}').focus()`);
+    await sendKey(' ', 'Space', 32);
     await done(a);
     const tabPin = await a.run(`(() => {
       const head = document.querySelector('.ov-section[data-section="on"]');
       const bar = document.querySelector('#header > .header-bar'), word = document.querySelector('#header .crumb-word'), name = document.querySelector('#header .title-harness, #header #harness-picker');
       const r = document.querySelector(${JSON.stringify(rowSel)}), pill = r?.querySelector('.ov-name-main .row-now');
+      const el = document.activeElement, box = el?.closest?.('.scroll'), er = el?.getBoundingClientRect?.(), v = box?.getBoundingClientRect?.();
       return {
         barH: bar?.offsetHeight ?? 0,
         crumbWord: (word?.offsetWidth ?? 0) > 0,
         crumbName: (name?.offsetWidth ?? 0) > 0,
         headH: Math.round(head?.getBoundingClientRect().height ?? 0),
         hasHeadingPinNote: !!(head?.querySelector('#put-in-order-on') || (head?.textContent ?? '').includes('Just changed')),
-        focused: document.activeElement?.id ?? null,
+        focused: el?.id ?? null,
+        visible: !!er && !!v && er.top >= v.top && er.bottom <= v.bottom && er.height > 0,
         rowH: Math.round(r?.getBoundingClientRect().height ?? 0),
         pill: pill?.textContent?.trim() ?? null,
       };
     })()`);
-    same('open tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, full Harnesses / Claude Code crumb, quiet On heading at unchanged height, Now off pill at unchanged 40px row height, and switch focus',
-      [tabPin.barH, tabPin.crumbWord, tabPin.crumbName, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.focused, tabPin.rowH, tabPin.pill, await a.run(CUT_OFF)],
-      [48, true, true, onHeadH, false, rowPart('switch', 'skills', 'workflow-01'), beforeRowH, 'Now off', []]);
+    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, full Harnesses / Claude Code crumb, quiet On heading at unchanged height, Now off pill at unchanged 40px row height, and visible switch focus inside the scroll viewport',
+      [tabPin.barH, tabPin.crumbWord, tabPin.crumbName, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.pill, await a.run(CUT_OFF)],
+      [48, true, true, onHeadH, false, rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, 'Now off', []]);
+    // Tab from the held row reaches workflow-02's switch cleanly inside the scroll viewport.
+    let reached = '';
+    for (let i = 0; i < 6; i++) {
+      await sendKey('Tab', 'Tab', 9);
+      reached = await a.run(`document.activeElement?.id ?? ''`);
+      if (reached === rowPart('switch', 'skills', 'workflow-02')) break;
+    }
+    const nextVis = await a.run(`(() => { const el = document.activeElement, box = el?.closest?.('.scroll'), r = el?.getBoundingClientRect?.(), v = box?.getBoundingClientRect?.(); return !!r && !!v && r.top >= v.top && r.bottom <= v.bottom && r.height > 0; })()`);
+    same('Tab after toggling workflow-01 reaches workflow-02’s switch visibly inside the scroll viewport', [reached, nextVis], [rowPart('switch', 'skills', 'workflow-02'), true]);
     /** Pictures (--shots) of Claude Code's Skills tab as it is: 1316 dark and 860 light, the sidebar open; then 860×560 again. */
     const tabShots = async name => {
       if (!shots) return;
@@ -33645,26 +33647,29 @@ async function libraryToolbarFlow() {
       await sizeTo(a, 860, 560);
     };
     await tabShots('tab-now-off');
-    await a.click(`#${rowPart('open', 'skills', 'workflow-01')}`);
+    // Refresh regroups workflow-01 into Not in Claude Code and clears Now off.
+    await a.click('#header-refresh');
     await done(a);
-    const afterClose = await a.run(`(() => ({
+    const afterRefresh = await a.run(`(() => ({
+      putGone: !document.getElementById('put-in-order-on'),
       pillGone: !document.querySelector(${JSON.stringify(rowSel)} + ' .row-now'),
       inAway: [...document.querySelectorAll('.ov-section[data-section="away"] ~ .ov-row[data-key]')].some(n => n.dataset.key === ${JSON.stringify(rowPart('', 'skills', 'workflow-01'))}),
     }))()`);
-    same('closing workflow-01 regroups it into Not in Claude Code and clears Now off pill', afterClose, { pillGone: true, inAway: true });
-    // Open under Not in Claude Code, then turned on there again: stays under that heading with Now on pill at unchanged 40px row height until closed.
-    await a.click(`#${rowPart('open', 'skills', 'workflow-01')}`);
+    same('Refresh regroups workflow-01 into Not in Claude Code and clears Now off pill', afterRefresh, { putGone: true, pillGone: true, inAway: true });
+    // Turning it back on while under Not in Claude Code holds it there with Now on pill at unchanged 40px row height.
     await a.click(`#${rowPart('switch', 'skills', 'workflow-01')}`);
     await done(a);
-    same('turning open workflow-01 back on under Not in Claude Code shows Now on pill at 40px height with nothing cut off',
+    same('turning workflow-01 back on while held under Not in Claude Code shows Now on pill at 40px height with nothing cut off',
       [await a.run(`document.querySelector(${JSON.stringify(rowSel)} + ' .ov-name-main .row-now')?.textContent?.trim() ?? null`),
         await a.run(`Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().height)`),
         await a.run(CUT_OFF)],
       ['Now on', beforeRowH, []]);
     await tabShots('tab-now-on');
-    await a.click(`#${rowPart('open', 'skills', 'workflow-01')}`);
+    await a.click('#header-refresh');
     await done(a);
-    same('closing workflow-01 regroups it into On and clears Now on pill', await a.exists(`${rowSel} .row-now`), false);
+    same('Refresh regroups workflow-01 into On and clears Now on pill',
+      [await a.exists(`${rowSel} .row-now`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'workflow-01')}')?.getAttribute('aria-checked')`)],
+      [false, 'true']);
   });
   await openKind(a, 'all');
   // 7. Long source name never pushes From anywhere out of sight at 860 or 1316: label elides with full hover title, clear stays whole (both standalone and combined empty band).

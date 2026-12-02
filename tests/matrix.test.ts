@@ -71,10 +71,13 @@ const { dispatch } = installDom({
   serverEntry: async (_home: string, key: string, tool?: string) => ({ files: [tool === 'codex-cli' ? 'config.toml' : '.claude.json'], directory: '/home', holder: tool === 'codex-cli' ? 'mcp_servers' : 'mcpServers', text: `{ "server": "${key}", "tool": "${tool}" }` }),
   pluginItemTexts: async (_plugin: string, _market: string, kind: string, name: string) => [{ tool: 'claude-cli', text: kind === 'mcp' ? `{\n  "command": "${name}"\n}` : `Prompt for ${name}.` }],
 }, { byId: id => (drawnTree ? findById(drawnTree, id) ?? null : null) });
-Object.assign(globalThis, { Node: class { static [Symbol.hasInstance](x: unknown) { return !!x && typeof x === 'object' && 'tag' in x; } } });
+Object.assign(globalThis, {
+  Node: class { static [Symbol.hasInstance](x: unknown) { return !!x && typeof x === 'object' && 'tag' in x; } },
+  CSS: { escape: (value: string) => value },
+});
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first, before matrix.ts.
 await import('../src/settingspage.ts');
-const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readHomeOnce, setRenderer, state, unpin } = await import('../src/app.ts');
+const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readHomeOnce, runSwitches, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
@@ -82,7 +85,7 @@ const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
 const { selecting, startSelecting, stopSelecting } = await import('../src/selection.ts');
 const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
-const { market, resultOn, retire, turnFromLine } = await import('../src/pluginstate.ts');
+const { market, resultOn, retire, turnFromLine, turnPlugin } = await import('../src/pluginstate.ts');
 const app = state;
 
 const findAll = (node: unknown, match: (el: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] => {
@@ -2315,7 +2318,7 @@ test('An opened plugin’s row says once, in its plugin’s strip, that what is 
   findById(tree, `open-${from}`)!.click();
 });
 
-test('an open row its switch moved across headings on a tool’s tab or the Library says Now on or Now off beside its name once a read has it so, never while its click waits or under Library Find; closing it or Put in order regroups it', async () => {
+test('a row its own switch moved across headings on a tool’s tab or the Library says Now on or Now off beside its name once a read has it so, never while its click waits or under Library Find; Put in order or unpinning takes it away', async () => {
   installFiveToolFixture();
   noClicks();
   sentToMain.skills.length = 0;
@@ -2329,65 +2332,49 @@ test('an open row its switch moved across headings on a tool’s tab or the Libr
   };
   const before = app.home!;
   try {
-    // Tool tab: open off-one before switching it On -> stays under Off with Now on (no heading pin note), moves and clears on close.
+    // Tool tab: closed rows switched On / Off stay under their old headings with Now on / Now off and quiet headings (no Just changed / Put in order), clearing once unpinned.
     const release = holdPass();
-    press(findById(drawTab(), 'open-skills-off-one'));
     press(findById(drawTab(), 'switch-skills-off-one'));
-    nextRefresh = async () => homeWithRow(before, 'off-one', { on: true, except: others, copies: { 'claude-cli': makeCopy('off-one') },
-      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } }, makeItem('off-one', true, others));
+    press(findById(drawTab(), 'switch-skills-alpha'));
+    nextRefresh = async () => homeWithRow(homeWithRow(before, 'off-one', { on: true, except: others, copies: { 'claude-cli': makeCopy('off-one') },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } }, makeItem('off-one', true, others)),
+    'alpha', OUT_OF_CLAUDE, makeItem('alpha', true, ['codex-cli', 'claude-cli']));
     const waiting = drawTab();
-    assert.equal(now(waiting, 'skills-off-one'), null, 'while the click waits, no row claims a state the read hasn’t shown');
+    assert.deepEqual([now(waiting, 'skills-off-one'), now(waiting, 'skills-alpha')], [null, null], 'while the clicks wait, no row claims a state the read hasn’t shown');
     release();
     await settled();
     const moved = drawTab();
-    assert.deepEqual([now(moved, 'skills-off-one'), now(moved, 'skills-found-one')], ['Now on', null]);
+    assert.deepEqual([now(moved, 'skills-off-one'), now(moved, 'skills-alpha'), now(moved, 'skills-found-one')], ['Now on', 'Now off', null]);
     const offHead = findNode(moved, el => el.attrs['data-section'] === 'off')!;
-    assert.deepEqual(findAll(offHead, el => el.className.includes('ov-section-after')).map(textOf), [], 'tool tab heading omits Just changed / Put in order');
-    press(findById(moved, 'open-skills-off-one'));
-    assert.equal(now(drawTab(), 'skills-off-one'), null, 'closing the row regroups it and clears Now on');
+    const onHead = findNode(moved, el => el.attrs['data-section'] === 'on')!;
+    assert.deepEqual(findAll(offHead, el => el.className.includes('ov-section-after')).map(textOf), [], 'tool tab Off heading omits Just changed / Put in order');
+    assert.deepEqual(findAll(onHead, el => el.className.includes('ov-section-after')).map(textOf), [], 'tool tab On heading omits Just changed / Put in order');
+    unpin();
+    const ordered = drawTab();
+    assert.deepEqual([now(ordered, 'skills-off-one'), now(ordered, 'skills-alpha')], [null, null]);
 
-    // Tool tab: open alpha before switching it Off -> stays under On with Now off until closed.
-    const afterOffOne = app.home!;
-    press(findById(drawTab(), 'open-skills-alpha'));
-    nextRefresh = async () => homeWithRow(afterOffOne, 'alpha', OUT_OF_CLAUDE, makeItem('alpha', true, ['codex-cli', 'claude-cli']));
-    press(findById(drawTab(), 'switch-skills-alpha'));
-    await settled();
-    const movedAlpha = drawTab();
-    assert.equal(now(movedAlpha, 'skills-alpha'), 'Now off');
-    press(findById(movedAlpha, 'open-skills-alpha'));
-    assert.equal(now(drawTab(), 'skills-alpha'), null);
-
-    // Library: open displaced rows show Now on / Now off beside their names (distinct from .row-tag), clear on Put in order, and never draw under Library Find Results.
+    // Library: displaced pinned rows also show Now on / Now off beside their names (distinct from .row-tag), clear on Put in order, and never draw under Library Find Results.
     installFiveToolFixture();
     noClicks();
     Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 90, outcome: undefined, busy: undefined });
     openKind('skills');
     const libBefore = app.home!;
     const releaseLib = holdPass();
-    press(findById(drawLib(), 'open-skills-off-one'));
     press(findById(drawLib(), 'switch-skills-off-one'));
-    nextRefresh = async () => homeWithRow(libBefore, 'off-one', { on: true, except: [], copies: { 'claude-cli': makeCopy('off-one') },
-      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } }, makeItem('off-one', true, []));
-    assert.equal(now(drawLib(), 'skills-off-one'), null, 'Library never shows Now on while click is waiting');
+    press(findById(drawLib(), 'switch-skills-alpha'));
+    nextRefresh = async () => homeWithRow(homeWithRow(libBefore, 'off-one', { on: true, except: [], copies: { 'claude-cli': makeCopy('off-one') },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } }, makeItem('off-one', true, [])),
+    'alpha', { on: false, except: [], copies: {},
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] } }, makeItem('alpha', false, []));
+    assert.deepEqual([now(drawLib(), 'skills-off-one'), now(drawLib(), 'skills-alpha')], [null, null], 'Library never shows Now on/off while clicks wait');
     releaseLib();
     await settled();
-    const libMovedOn = drawLib();
-    assert.deepEqual([now(libMovedOn, 'skills-off-one'), now(libMovedOn, 'skills-found-one')], ['Now on', null]);
-    assert.equal(findAll(libMovedOn, el => el.className.split(/\s+/).includes('row-now') && el.className.split(/\s+/).includes('row-tag')).length, 0, '.row-now stays distinct from .row-tag');
-    press(findById(libMovedOn, 'put-in-order'));
-    assert.equal(now(drawLib(), 'skills-off-one'), null);
-
-    const libWithOn = app.home!;
-    press(findById(drawLib(), 'open-skills-alpha'));
-    nextRefresh = async () => homeWithRow(libWithOn, 'alpha', { on: false, except: [], copies: {},
-      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] } }, makeItem('alpha', false, []));
-    press(findById(drawLib(), 'switch-skills-alpha'));
-    await settled();
-    const libMovedOff = drawLib();
-    assert.equal(now(libMovedOff, 'skills-alpha'), 'Now off');
-    press(findById(libMovedOff, 'put-in-order'));
+    const libMoved = drawLib();
+    assert.deepEqual([now(libMoved, 'skills-off-one'), now(libMoved, 'skills-alpha'), now(libMoved, 'skills-found-one')], ['Now on', 'Now off', null]);
+    assert.equal(findAll(libMoved, el => el.className.split(/\s+/).includes('row-now') && el.className.split(/\s+/).includes('row-tag')).length, 0, '.row-now stays distinct from .row-tag');
+    press(findById(libMoved, 'put-in-order'));
     const libOrdered = drawLib();
-    assert.equal(now(libOrdered, 'skills-alpha'), null);
+    assert.deepEqual([now(libOrdered, 'skills-off-one'), now(libOrdered, 'skills-alpha')], [null, null]);
     // Under Library Find's single Results heading, even a pinned displaced row does not draw .row-now.
     const findEl = findById(libOrdered, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
     nextSearch = async () => ({ ready: true, home: '/tool-page-unit', rows: [{ id: 'skills-alpha' }] });
@@ -3149,7 +3136,7 @@ test('W13: libraryHarnessSwitch hides contradictory Off switch for observed Open
   const offCardEl = findById(offHead, 'section-off-info-card')!;
   assert.equal(findAll(offHead, el => el.classList.contains('ov-section-reader-note')).length, 0, 'Off heading stays quiet without inline reader note');
   assert.equal(textOf(offHead).replace(textOf(offCardEl), '').includes('OpenCode'), false, 'Off heading outside (?) card omits OpenCode text');
-  assert.ok(textOf(offCardEl).includes('If on, OpenCode reads eligible skills too.'));
+  assert.ok(textOf(offCardEl).includes('If on, OpenCode reads them too.'));
   assert.deepEqual(findAll(sharedRow, el => el.classList.contains('row-tag')).map(textOf), []);
   assert.deepEqual(findAll(plainRow, el => el.classList.contains('row-tag')).map(textOf), []);
   assert.deepEqual(findAll(plugRow, el => el.classList.contains('row-tag')).map(textOf), ['from the plugin kit']);
@@ -4208,7 +4195,7 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     assert.equal(textOf(findNode(mixedOffHead, el => el.classList.contains('ov-section-title'))!), 'Off');
     assert.equal(findAll(mixedOffHead, el => el.classList.contains('ov-section-reader-note')).length, 0);
     assert.equal(textOf(mixedOffHead).replace(textOf(mixedOffCard), '').includes('OpenCode'), false);
-    assert.ok(textOf(mixedOffCard).includes('If on, OpenCode reads eligible skills too.'));
+    assert.ok(textOf(mixedOffCard).includes('If on, OpenCode reads them too.'));
     const readRow = findAll(mixedTab, el => el.attrs['data-key'] === 'skills-off-read')[0]!;
     assert.deepEqual(findAll(readRow, el => el.classList.contains('row-tag')).map(textOf), [], 'per-row OpenCode tag stays off rows');
     assert.match(findById(readRow, 'switch-skills-off-read')!.attrs['aria-label'] ?? '', /OpenCode reads it from there too\./);
@@ -4223,17 +4210,17 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     state.home = { ...baseHome, sync: { ...baseHome.sync, managed: six }, skills: { ...baseHome.skills, tools: six, items: [onSkill, offWithReader, offReadMulti], library: { ...baseHome.skills.library, 'off-read-multi': makeItem('off-read-multi', false) }, readsFrom: { 'opencode-cli': 'claude-cli' } } } as HomeView;
     const distinctTab = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
     const distinctCardText = textOf(findById(distinctTab, 'section-off-info-card')!);
-    assert.ok(distinctCardText.includes('If on, Pi and OpenCode read eligible skills too.'), distinctCardText);
+    assert.ok(distinctCardText.includes('If on, Pi and OpenCode read them too.'), distinctCardText);
     assert.equal(distinctCardText.includes('read it too'), false, 'distinct eligible reader sets must not emit unqualified union');
     assert.match(findById(distinctTab, 'switch-skills-off-read')!.attrs['aria-label'] ?? '', /OpenCode reads it from there too\./);
     assert.match(findById(distinctTab, 'switch-skills-off-read-multi')!.attrs['aria-label'] ?? '', /Pi and OpenCode read it from there too\./);
 
-    // Unmixed Off section also puts the qualified reader note in the Off card, and pinning a row shows no tool-tab heading Put in order.
+    // Unmixed Off section also puts the reader note in the Off card, and pinning a row shows no tool-tab heading Put in order.
     const offRead2: LibraryFacts = makeFact('off-read-2', { readBy: { 'claude-cli': ['opencode-cli'] } });
     state.home = { ...baseHome, sync: { ...baseHome.sync, managed: six }, skills: { ...baseHome.skills, tools: six, items: [onSkill, offWithReader, offRead2], library: { ...baseHome.skills.library, 'off-read-2': makeItem('off-read-2', false) }, readsFrom: { 'opencode-cli': 'claude-cli' } } } as HomeView;
     let unmixedTab!: FakeNode;
     drawPage(() => { unmixedTab = itemsTable('skills', 'claude-cli') as unknown as FakeNode; });
-    assert.ok(textOf(findById(unmixedTab, 'section-off-info-card')!).includes('If on, OpenCode reads eligible skills too.'));
+    assert.ok(textOf(findById(unmixedTab, 'section-off-info-card')!).includes('If on, OpenCode reads them too.'));
     pin(pinnedRows(state.pinned.list), 'skills-off-read', 'off');
     state.home.skills.library['off-read'] = makeItem('off-read', true, ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']);
     state.home.skills.items = [onSkill, { ...offWithReader, on: true, copies: { 'claude-cli': makeCopy('off-read') } }, offRead2];
@@ -4241,7 +4228,7 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     drawPage(() => { pinnedTab = itemsTable('skills', 'claude-cli') as unknown as FakeNode; });
     const pinnedHeadText = textOf(findAll(pinnedTab, el => el.dataset.section === 'off')[0]!);
     assert.equal(pinnedHeadText.includes('Put in order'), false, 'tool-tab Off heading omits Put in order');
-    assert.ok(textOf(findById(pinnedTab, 'section-off-info-card')!).includes('If on, OpenCode reads eligible skills too.'));
+    assert.ok(textOf(findById(pinnedTab, 'section-off-info-card')!).includes('If on, OpenCode reads them too.'));
     unpin();
   } finally {
     stopSelecting();
@@ -4340,6 +4327,7 @@ test('Find promotes exact uninstalled catalog hits above Results (outside counts
     nextRefresh = async () => home;
     turnFromLine({ home: home.home, source: '/market-a', marketName: 'market-a', plugin: 'audit-kit', tool: 'codex-cli', act: 'install', item: { kind: 'skill', name: 'audit-check' }, page: 'library' });
     await settled();
+    app.outcome = undefined;
     assert.ok(resultOn('codex-cli', { kind: 'skill', name: 'audit-check' }, { plugin: 'audit-kit', marketName: 'market-a', source: '/market-a' }), 'market-a sees its own line result');
     assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'audit-check' }, { plugin: 'audit-kit', marketName: 'market-b', source: '/market-b' }), undefined, 'market-b does not inherit market-a line result or Undo');
     retire('audit-kit', { marketName: 'market-b' });
@@ -4401,12 +4389,14 @@ test('tool-tab plugin rows drop the Whole plugin chip while keeping switch scope
   assert.match(extSw.attrs.title ?? '', /Switched off in Copilot CLI’s own settings\./, 'striped externally-off switch hover names externally-off tool');
 });
 
-test('changed closed rows regroup on commit without Put in order, open changed rows stay until closed, and closing an open row keeps an independent usage hold', async () => {
+test('rows changed by their switch hold in place (closed, open details, or open file alone) with Now on/off, no tool-tab heading note, and regroup on Put in order or leaving the page', async () => {
   installFiveToolFixture();
   noClicks();
   Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 224, outcome: undefined, busy: undefined });
   openKind('skills');
   const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
+  const drawTab = () => { let tree!: FakeNode; drawPage(() => { tree = itemsTable('skills', 'claude-cli') as unknown as FakeNode; }); drawnTree = tree; return tree; };
+  setRenderer(() => { drawLib(); });
   const sectionOfRow = (tree: FakeNode, key: string) => {
     for (const group of findAll(tree, el => el.attrs.role === 'rowgroup')) {
       const sec = findNode(group, el => el.classList.contains('ov-section'))?.dataset.section;
@@ -4416,31 +4406,56 @@ test('changed closed rows regroup on commit without Put in order, open changed r
   };
   const before = app.home!, prevUsage = app.usage;
   try {
-    // 1. Closed row turned On moves immediately to On on commit without pinning or Put in order.
+    // 1. Library closed row turned On holds under Off with Now on and Put in order; Put in order regroups it under On.
+    const swOffOne = findById(drawLib(), 'switch-skills-off-one')!;
     nextRefresh = async () => homeWithRow(before, 'off-one', { on: true, except: [], copies: { 'claude-cli': makeCopy('off-one') },
       plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } }, makeItem('off-one', true, []));
-    press(findById(drawLib(), 'switch-skills-off-one'));
+    press(swOffOne);
     await settled();
-    const afterClosed = drawLib();
-    assert.equal(sectionOfRow(afterClosed, 'skills-off-one'), 'on', 'closed row moves straight to On on commit');
-    assert.equal(findById(afterClosed, 'put-in-order'), undefined, 'closed row change shows no Put in order');
+    const heldClosed = drawLib();
+    assert.equal(sectionOfRow(heldClosed, 'skills-off-one'), 'off', 'closed row holds under Off after its write lands');
+    assert.equal(textOf(findNode(findNode(heldClosed, el => el.attrs['data-key'] === 'skills-off-one'), el => el.classList.contains('row-now'))), 'Now on');
+    assert.ok(findById(heldClosed, 'put-in-order'), 'Library shows Put in order while closed row is held');
+    press(findById(heldClosed, 'put-in-order'));
+    assert.equal(sectionOfRow(drawnTree!, 'skills-off-one'), 'on', 'Put in order regroups closed row under On');
+    assert.equal(findById(drawnTree!, 'put-in-order'), undefined, 'Put in order clears once rows are in order');
 
-    // 2. Open row turned Off stays under On with Now off and Put in order until closed, then moves to Off.
+    // 2. Row open by its file alone also holds under its old heading (shared isOpenId predicate) until Put in order or leaving the page.
     const withOn = app.home!;
-    press(findById(afterClosed, 'open-skills-alpha'));
+    press(findById(drawLib(), 'file-skills-alpha'));
+    await settled();
     nextRefresh = async () => homeWithRow(withOn, 'alpha', { on: false, except: [], copies: {},
       plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] } }, makeItem('alpha', false, []));
     press(findById(drawLib(), 'switch-skills-alpha'));
     await settled();
-    const whileOpen = drawLib();
-    assert.equal(sectionOfRow(whileOpen, 'skills-alpha'), 'on', 'open changed row stays under On while open');
-    assert.ok(findById(whileOpen, 'put-in-order'), 'Library shows Put in order while held open row is open');
-    press(findById(whileOpen, 'open-skills-alpha'));
-    const afterClose = drawLib();
-    assert.equal(sectionOfRow(afterClose, 'skills-alpha'), 'off', 'closing the open row moves it to Off');
-    assert.equal(findById(afterClose, 'put-in-order'), undefined, 'closing the held row clears Put in order');
+    const heldFile = drawLib();
+    assert.equal(sectionOfRow(heldFile, 'skills-alpha'), 'on', 'row open by its file alone holds under On with Now off');
+    assert.equal(textOf(findNode(findNode(heldFile, el => el.attrs['data-key'] === 'skills-alpha'), el => el.classList.contains('row-now'))), 'Now off');
+    assert.ok(findById(heldFile, 'put-in-order'), 'Library shows Put in order while file-open row is held');
+    // Leaving the list for another page/tab releases pins; drawing Library again regroups alpha under Off.
+    drawPage(() => {});
+    assert.equal(sectionOfRow(drawLib(), 'skills-alpha'), 'off', 'leaving the page regroups held rows on return');
 
-    // 3. Independent usage hold (holdOrder) survives opening and closing a row.
+    // 3. Tool tab closed row holds under On with Now off and NO heading pin note (#put-in-order-* / Just changed).
+    Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 225 });
+    setRenderer(() => { drawTab(); });
+    const tabBefore = app.home!;
+    nextRefresh = async () => homeWithRow(tabBefore, 'off-one', { on: true, except: ['claude-cli'], copies: {},
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] } }, makeItem('off-one', true, ['claude-cli']));
+    press(findById(drawTab(), 'switch-skills-off-one'));
+    await settled();
+    const heldTab = drawTab();
+    assert.equal(sectionOfRow(heldTab, 'skills-off-one'), 'on', 'tool tab closed row holds under On after its write lands');
+    assert.equal(textOf(findNode(findNode(heldTab, el => el.attrs['data-key'] === 'skills-off-one'), el => el.classList.contains('row-now'))), 'Now off');
+    const onHead = findNode(heldTab, el => el.dataset.section === 'on');
+    assert.equal(findById(heldTab, 'put-in-order-on'), undefined, 'tool tab heading has no Put in order note');
+    assert.doesNotMatch(textOf(onHead), /Just changed|Put in order/, 'tool tab heading stays quiet while a row is held');
+    unpin();
+    assert.equal(sectionOfRow(drawTab(), 'skills-off-one'), 'away', 'unpinning regroups the tool-tab row under Not in Claude Code');
+
+    // 4. Usage hold (holdOrder) stays held until Put in order.
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 226 });
+    setRenderer(() => { drawLib(); });
     const origStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
     const bag = new Map<string, string>();
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => bag.get(k) ?? null, setItem: (k: string, v: string) => { bag.set(k, String(v)); }, removeItem: (k: string) => { bag.delete(k); } } });
@@ -4457,19 +4472,128 @@ test('changed closed rows regroup on commit without Put in order, open changed r
       app.usage = { state: 'ready', gen: 2, data: { at: nowIso, tools: [{ tool: 'claude-cli', sessions: 10, recent: 10, from: OLD_AT, tells: { skill: 'sure', mcp: 'sure', agent: 'sure' }, used: [{ kind: 'skill', name: 'off-one', sessions: [0], last: nowIso }, { kind: 'skill', name: 'alpha', sessions: [0, 1, 2, 3, 4, 5, 6, 7, 8], last: nowIso }] }] } };
       const heldByUsage = drawLib();
       assert.ok(findById(heldByUsage, 'put-in-order'), 'usage refresh holds order and shows Put in order');
-      press(findById(heldByUsage, 'open-skills-off-one'));
-      press(findById(drawLib(), 'open-skills-off-one'));
-      assert.ok(findById(drawLib(), 'put-in-order'), 'closing a row keeps independent usage hold intact');
+      press(findById(heldByUsage, 'put-in-order'));
+      assert.equal(findById(drawnTree!, 'put-in-order'), undefined, 'Put in order releases usage hold');
     } finally {
       if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
       else delete (globalThis as Record<string, unknown>).localStorage;
     }
   } finally {
     unpin();
+    setRenderer(() => {});
     nextRefresh = undefined;
     app.usage = prevUsage;
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list' });
     const orderSel = findById(drawLib(), 'item-order') as (FakeNode & { value: string; onchange?: (e: unknown) => void }) | undefined;
     if (orderSel) { orderSel.value = 'name'; orderSel.onchange?.({ target: orderSel }); }
+  }
+});
+
+test('line results and rendered Undo match two spellings of one source, never match a personal row without a plugin target, and survive acting on another marketplace namesake', async () => {
+  const eastListing = 'https://github.com/Acme/Market-East.git';
+  const eastInstall = 'acme/market-east';
+  const westListing = 'https://github.com/Acme/Market-West.git';
+  const westInstall = 'acme/market-west';
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli'];
+  const emptyKind = { tools, items: [] as LibraryFacts[], library: {} as Record<string, LibraryItem>, access: { allowed: true }, gate: { state: 'ready' as const }, problems: [], notices: [], unread: [] };
+  const home = {
+    home: '/line-result-isolation-unit', mode: 'actual', label: 'Line result test', syncOn: true, readId: 301,
+    sync: { managed: tools, present: tools, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: false, caughtUp: [] },
+    skills: emptyKind,
+    mcp: emptyKind,
+    agents: {
+      ...emptyKind,
+      items: [makeFact('same-agent', { on: true, copies: { 'claude-cli': makeCopy('same-agent'), 'copilot-cli': makeCopy('same-agent') } })],
+      library: { 'same-agent': makeItem('same-agent', true, []) },
+    },
+    pluginItems: [
+      { tool: 'claude-cli', plugin: 'alpha', marketName: 'market-east', source: eastInstall, version: '1.0.0', listed: true, items: [{ kind: 'agent', name: 'same-agent', description: 'East agent.' }, { kind: 'agent', name: 'east-only', description: 'East only.' }] },
+      { tool: 'copilot-cli', plugin: 'alpha', marketName: 'market-east', source: eastInstall, version: '1.0.0', listed: true, items: [{ kind: 'agent', name: 'east-only', description: 'East only.' }] },
+      { tool: 'claude-cli', plugin: 'alpha', marketName: 'market-west', source: westInstall, version: '1.0.0', listed: true, items: [{ kind: 'agent', name: 'same-agent', description: 'West agent.' }, { kind: 'agent', name: 'west-only', description: 'West only.' }] },
+    ],
+    profiles: { profiles: [], plugins: [] },
+  } as unknown as HomeView;
+  const eastMarket = {
+    source: eastListing, origins: ['central-knot' as const], name: 'market-east', kind: 'git' as const, sourceLabel: 'Acme/Market-East',
+    plugins: [{ name: 'alpha', description: 'East alpha.', components: { skills: 0, commands: 0, agents: 2, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } }],
+    states: { alpha: { 'claude-cli': { state: 'installed' as const, path: '/east/claude', version: '1.0.0' }, 'copilot-cli': { state: 'installed' as const, path: '/east/copilot', version: '1.0.0' } } },
+    switches: { alpha: { tools: { 'claude-cli': { wanted: true, has: 'whole' as const, takes: true }, 'copilot-cli': { wanted: true, has: 'whole' as const, takes: true } } } },
+  };
+  const westMarket = {
+    source: westListing, origins: ['central-knot' as const], name: 'market-west', kind: 'git' as const, sourceLabel: 'Acme/Market-West',
+    plugins: [{ name: 'alpha', description: 'West alpha.', components: { skills: 0, commands: 0, agents: 2, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } }],
+    states: { alpha: { 'claude-cli': { state: 'installed' as const, path: '/west/claude', version: '1.0.0' }, 'copilot-cli': { state: 'installed' as const, path: '/west/copilot', version: '1.0.0' } } },
+    switches: { alpha: { tools: { 'claude-cli': { wanted: true, has: 'whole' as const, takes: true }, 'copilot-cli': { wanted: true, has: 'whole' as const, takes: true } } } },
+  };
+  const mockPlugins = { home: home.home, tools, clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [], marketplaces: [eastMarket, westMarket] };
+  const undoTurnCalls: unknown[][] = [];
+  nextPlugins = async () => mockPlugins;
+  nextRefresh = async () => home;
+  nextTurnPlugin = async (source, plugin, _what, tool) => ({
+    done: [{ source, tool: tool ?? 'copilot-cli', plugin, report: { tool: tool ?? 'copilot-cli', outcome: 'plugin-off', changed: true, message: 'Turned off.', runs: [] } }],
+    back: [{ source, marketName: String(source).includes('East') ? 'market-east' : 'market-west', plugin, tool: tool ?? 'copilot-cli', action: 'plugin-on' }],
+  });
+  nextUndoPluginTurn = async (...args) => {
+    undoTurnCalls.push(args);
+    return { done: [{ source: args[0], tool: 'copilot-cli', plugin: args[1], report: { tool: 'copilot-cli', outcome: 'plugin-on', changed: true, message: 'Turned back on.', runs: [] } }] };
+  };
+  app.home = home;
+  Object.assign(app, { page: 'library', libraryKind: 'agents', libraryView: 'list', visit: 226, outcome: undefined, busy: undefined });
+  openKind('agents');
+  const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
+  setRenderer(() => { drawLib(); });
+
+  const origQS = document.querySelector;
+  document.querySelector = ((selector: string) => drawnTree?.querySelector(selector) ?? null) as typeof document.querySelector;
+  try {
+    drawLib();
+    await settled();
+
+    // 1. Open East's row and trigger a line action on East (source spelled as full HTTPS URL with capitals & .git).
+    press(findById(drawLib(), 'open-agents-alpha@market-east/same-agent'));
+    turnFromLine({ home: home.home, source: eastListing, marketName: 'market-east', plugin: 'alpha', tool: 'copilot-cli', act: 'keep-out', item: { kind: 'agent', name: 'same-agent' }, page: 'library' });
+    await settled();
+    assert.equal(app.outcome, undefined, 'line result stays on East’s visible line instead of falling back to header');
+
+    // 2. Absent target (personal item of the same name) MUST NOT show East's line result or rendered Undo.
+    press(findById(drawLib(), 'open-agents-same-agent'));
+    const personalTree = drawLib();
+    assert.equal(findNode(personalTree, el => el.classList.contains('details-tool-result')), undefined, 'personal item without plugin target shows no plugin line result');
+    assert.equal(findById(personalTree, 'line-undo-agents-same-agent-copilot-cli'), undefined, 'personal item without plugin target renders no plugin Undo button');
+
+    // 3. West's namesake row MUST NOT show East's line result or Undo.
+    press(findById(drawLib(), 'open-agents-alpha@market-west/same-agent'));
+    assert.equal(findNode(drawLib(), el => el.classList.contains('details-tool-result')), undefined, 'West row does not show East line result');
+
+    // 4. Acting on West from a closed row (runSwitches) AND from Plugins (turnPlugin) MUST NOT retire East's line result or Undo.
+    await runSwitches([{ source: westInstall, marketName: 'market-west', plugin: 'alpha', tool: 'copilot-cli', action: 'plugin-off' }]);
+    turnPlugin(westMarket, 'alpha', 'off', 'copilot-cli');
+    await settled();
+
+    // 5. East's row (install source spelled 'acme/market-east', different from listing 'https://github.com/Acme/Market-East.git')
+    //    STILL renders East's line result AND pressing its rendered Undo button executes East's Undo against East's source.
+    // Test with market.view temporarily absent too (so only the row's 'acme/market-east' spelling is compared to East's 'https://github.com/Acme/Market-East.git' result).
+    const savedView = market.read.data;
+    market.read.data = undefined;
+    press(findById(drawLib(), 'open-agents-alpha@market-east/same-agent'));
+    const eastTree = drawLib();
+    const eastUndo = findById(eastTree, 'line-undo-agents-alpha@market-east/same-agent-copilot-cli');
+    assert.ok(findNode(eastTree, el => el.classList.contains('details-tool-result')), 'East row matches two spellings of one source');
+    assert.ok(eastUndo, 'East row renders its Undo button even when tool install spells source differently from listing');
+    market.read.data = savedView;
+    const beforeUndoCount = undoTurnCalls.length;
+    press(eastUndo);
+    await settled();
+    assert.equal(undoTurnCalls.length, beforeUndoCount + 1, 'pressing the rendered Undo button executes undoPluginTurn');
+    assert.equal(undoTurnCalls.at(-1)?.[0], eastListing, 'rendered Undo button acts on East’s marketplace source');
+  } finally {
+    document.querySelector = origQS;
+    retire('alpha');
+    setRenderer(() => {});
+    nextPlugins = undefined;
+    nextRefresh = undefined;
+    nextTurnPlugin = undefined;
+    nextUndoPluginTurn = undefined;
   }
 });
 

@@ -187,8 +187,9 @@ export function inOrder<Row extends Pick<ItemRow, 'kind' | 'key' | 'versions'>>(
 /**
  * One row pinned on a list, whose own switch (or Add) was clicked there: the group it was drawn in before its first click
  * there, and its rank in the list's order then (rankIn), so it keeps its place among its neighbours too (Add gives a found
- * item a time). A click never moves a row: it stays where it was, drawn in its new state, while the person works down the list.
- * Nor does a usage reading that lands: on a list ordered by usage (byUsage), every row is pinned where it is first (matrix.ts holdOrder).
+ * item a time). A row changed by its switch holds its place, drawn in its new state, until Put in order, leaving the page,
+ * Refresh, a new Find, a filter or Sort change, or Select's batch (matrix.ts pinRow, app.ts pinnedRows). Nor does a usage
+ * reading that lands move rows: on a list ordered by usage (byUsage), every row is pinned where it is first (matrix.ts holdOrder).
  * On the Library while its Find has text, every row drawn is pinned, with no rank, in the order drawn: the order the rows were
  * pinned in is their order there (matrix.ts holdFound, foundOrder).
  */

@@ -65,6 +65,27 @@ export const isHttps = (value: unknown): value is string => typeof value === 'st
 /** True when a marketplace source names a folder on this computer (an absolute path), not a URL or owner/repo. */
 export const isFolder = (source: string) => /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(source.trim());
 
+/** Git hosts whose repository paths ignore case (github.com/Owner/Repo is github.com/owner/repo). */
+const CASELESS_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org']);
+/** One spelling for one repository or folder, so the same marketplace is recognised however it was typed (MKT-07). */
+export function sourceKey(value: string, resolveFolder?: (folder: string) => string): string {
+  let text = value.trim();
+  if (isFolder(text)) return resolveFolder ? resolveFolder(text) : text.replace(/[\\/]+$/, '') || text;
+  const repo = githubRepo(text);
+  if (repo) return `github.com/${repo.toLowerCase()}`;
+  const scp = text.match(/^([\w.-]+)@([\w.-]+):(.+)$/);
+  if (scp) text = `ssh://${scp[1]}@${scp[2]}/${scp[3]}`;
+  try {
+    const url = new URL(text);
+    const host = url.hostname.toLowerCase();
+    const path = url.pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
+    // Only hosts known to ignore case in repository paths fold it; on any other server /Team/tools and /team/tools may be two repositories.
+    return `${host}${url.port ? `:${url.port}` : ''}/${CASELESS_HOSTS.has(host) ? path.toLowerCase() : path}`;
+  } catch { return text; }
+}
+/** Whether two spellings name one repository or folder (sourceKey). */
+export const sameSource = (first: string, second: string): boolean => sourceKey(first) === sourceKey(second);
+
 /** An agent's or command's name from its file's name: without `.md`, and without Copilot's `.agent.md` (`reviewer.agent.md` is `reviewer`). */
 export const nameOfFile = (file: string) => file.replace(/\.md$/, '').replace(/\.agent$/, '');
 

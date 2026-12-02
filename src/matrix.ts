@@ -172,7 +172,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
   const readsFrom = facts.kind === 'skill' ? state.home?.skills.readsFrom ?? {} : {}, readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === facts.tool);
   const name = nameOf(row);
-  const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool);
+  const target: PluginTarget = { plugin: facts.plugin, marketName: facts.marketName, source: facts.source ?? (isPluginRow(row) ? row.installs[facts.tool]?.source ?? Object.values(row.installs).find(each => each?.source)?.source : facts.through?.install.source) };
+  const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool, target);
   const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
     item: { kind: facts.kind, name }, ...(facts.yours?.length ? { yours: facts.yours } : {}), ...(only ? { only } : {}), page: 'library' });
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
@@ -238,7 +239,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
 /** A Put only handoff waiting for the Library's refreshed Find answer before migrating View.comparing (keepOpenAcross). */
 interface PendingOpen {
   view: View; from: string; to: string; key: string; pluginRowKey: string; kind: PageKind; part: PartKind;
-  name: string; tool: HarnessId; fromBtnId: string; hadFocus: boolean; visit: number; home: string; readId: number; openedAt: number; find: string;
+  name: string; tool: HarnessId; target: PluginTarget; fromBtnId: string; hadFocus: boolean; visit: number; home: string; readId: number; openedAt: number; find: string;
 }
 let pendingOpen: PendingOpen | undefined;
 /** The table currently on screen matching `t`'s view (Library segment kinds may have changed while a click ran), or undefined if the view was left. */
@@ -294,7 +295,7 @@ function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
   pendingOpen = undefined;
   const dest = drawnRows(cur, pinnedHere(cur)).shown.find(each => idOf(each) === p.to);
   if (!dest) return 'dropped';
-  moveResultToLine(p.tool, { kind: p.part, name: p.name }, rowPluginTarget(dest, p.tool));
+  moveResultToLine(p.tool, { kind: p.part, name: p.name }, p.target);
   completeHandoff(cur, p.to, p.part, p.name, p.tool, p.fromBtnId, p.hadFocus);
   return 'moved';
 }
@@ -322,7 +323,8 @@ function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
     const ans = answerFor(cur);
     const stale = !ans || findAnswer.state === 'reading' || (ans.readId !== undefined ? ans.readId < state.home.readId : ans.hits.has(from));
     if (searching(cur) && dest && picked(cur, dest) && stale) {
-      pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find };
+      const target: PluginTarget = { plugin: row.plugin, marketName: row.marketName, source: row.installs[tool]?.source ?? Object.values(row.installs).find(each => each?.source)?.source };
+      pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find };
     }
   };
 }
@@ -340,20 +342,12 @@ function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, 
   return [arm, question];
 }
 
-/** Marketplace-qualified plugin identity of a row's tool line, so same-name items from two marketplaces never share a result or Undo. */
-function rowPluginTarget(row: ItemRow | PluginRow, tool: HarnessId): PluginTarget | undefined {
-  if (isPluginRow(row)) return { plugin: row.plugin, marketName: row.marketName, source: row.installs[tool]?.source ?? Object.values(row.installs).find(each => each?.source)?.source };
-  const at = row.plugin?.[tool];
-  if (at) return { plugin: at.plugin, marketName: at.marketplace, source: state.home?.pluginItems?.find(each => each.tool === tool && each.plugin === at.plugin && each.marketName === at.marketplace)?.source };
-  const all = rowPlugins(row);
-  return all.length === 1 ? { plugin: all[0]!.plugin, marketName: all[0]!.marketName, source: all[0]!.installs.find(each => each.source)?.source } : undefined;
-}
 /**
  * A line's result (pluginstate.ts LineResult) on the tool's line of a row's item, whatever row shows it: a line of its own under the
  * tool's (in the usage line's place), its mark, its words with the one next step, its Undo, and × to close it.
  */
-function resultLine(row: ItemRow | PluginRow, tool: Tool) {
-  const said = resultOn(tool as HarnessId, { kind: partOfPage[kindOf(row)], name: nameOf(row) }, rowPluginTarget(row, tool as HarnessId));
+function resultLine(row: ItemRow | PluginRow, tool: Tool, target?: PluginTarget) {
+  const said = resultOn(tool as HarnessId, { kind: partOfPage[kindOf(row)], name: nameOf(row) }, target);
   if (!said) return null;
   const undoId = elId('line-undo', row, tool);
   const runUndo = () => {
@@ -1270,9 +1264,9 @@ function pluginDock(t: Table, row: PluginRow) {
  * them, and so does `id`'s own file, which would otherwise be drawn in its details' place.
  */
 function markOpen(view: View, id: string | undefined) {
-  if (view.comparing && view.comparing !== id) releaseOpenPins();
+  const was = view.comparing;
   if (pendingOpen?.view === view) pendingOpen = undefined;
-  if (view.openFile && (view.openFile.id === id || fileInDetails(view, view.comparing))) view.openFile = undefined;
+  if (view.openFile && (view.openFile.id === id || fileInDetails(view, was))) view.openFile = undefined;
   Object.assign(view, { comparing: id, openedOn: state.visit, openedAt: state.said.seq });
 }
 /** Moves the table the least needed to show the box under `id`, never past the row's top (less its scroll margin), at once. */
@@ -1373,7 +1367,7 @@ function movedTag(t: Table, skill: ItemRow, heading: Role) {
 }
 function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
   const id = idOf(skill), name = skill.name ?? skill.key, open = t.view.comparing === id && !fileInDetails(t.view, id);
-  const closed = t.view.comparing !== id && !(t.view.openFile?.id === id && !t.view.openFile.occurrenceId);
+  const closed = !isOpenId(t.view, id);
   const libTag = libraryTag(t, skill, heading);
   const awayFound = heading === 'away' && drawnAsAdd(skill) && canAdd(skill);
   return h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell', title: skill.description ? `${name}: ${skill.description}` : name },
@@ -2201,10 +2195,10 @@ function tableOf(name: keyof typeof views, kinds: PageKind[], harness?: Tool, fi
   if (searching(t) && ((!answer && findAnswer.state === 'reading') || (answer?.readId !== undefined && answer.readId > state.home.readId))) return t;
   const { shown, plugins } = drawnRows(t, pins), drawn = [...shown, ...plugins];
   const holds = (id: string) => drawn.some(row => idOf(row) === id);
-  if (view.comparing && view.openedOn !== state.visit && rowsIn(t).some(skill => idOf(skill) === view.comparing && isDiffering(skill))) { view.comparing = undefined; releaseOpenPins(); }
+  if (view.comparing && view.openedOn !== state.visit && rowsIn(t).some(skill => idOf(skill) === view.comparing && isDiffering(skill))) view.comparing = undefined;
   const deferOpen = !!pendingOpen && holdsPending(pendingOpen, view) && searching(t);
   if (!deferOpen && pendingOpen?.view === view) pendingOpen = undefined;
-  if (view.comparing && !deferOpen && !holds(view.comparing)) { view.comparing = undefined; releaseOpenPins(); }
+  if (view.comparing && !deferOpen && !holds(view.comparing)) view.comparing = undefined;
   if (view.confirmDelete && !holds(view.confirmDelete)) view.confirmDelete = undefined;
   const walkAt = walkingAt();
   const walkIdNow = walkAt && t.kinds.includes(walkAt.kind) ? rowId(walkAt.kind, walkAt.key) : undefined;
@@ -2363,26 +2357,19 @@ function foundOrder(t: Table, rows: (ItemRow | PluginRow)[], pins: Pinned<Role>)
 }
 /** The Library's list while its Find has text, as drawTable draws it (drawnRows, in foundOrder): what holdFound holds and Put in order compares. */
 const foundRows = (t: Table, pins: Pinned<Role>) => { const { shown, plugins } = drawnRows(t, pins); return foundOrder(t, [...shown, ...plugins], pins); };
-/** Pins created by usage refreshes (holdOrder), kept independent from open-row pins so closing a row never drops a usage hold. */
-const usageHeld = new WeakMap<Pinned<string | number>, Set<string>>();
-const markUsagePin = (pins: Pinned<string | number>, id: string) => { let held = usageHeld.get(pins); if (!held) usageHeld.set(pins, held = new Set()); held.add(id); };
-const isOpenRow = (t: Table, row: ItemRow | PluginRow) => (filesView(t) ? state.item === row.key : t.view.comparing === idOf(row));
-/** Releases every row pinned for an open-row edit while preserving any independent usage-refresh hold. */
-function releaseOpenPins() {
-  const pins = state.pinned, keep = usageHeld.get(pins);
-  for (const id of [...pins.rows.keys()]) if (!keep?.has(id)) pins.rows.delete(id);
-}
-/** While the Library's Find has text, an open-row click or a reading as it lands (holdOrder) holds every row drawn where it is (itemrow.ts pin). */
-function holdFound(t: Table, fromUsage = false) {
+/** One open-row predicate across usage cells and tags: open by its details or by its standalone file panel. */
+const isOpenId = (view: View, id: string) => view.comparing === id || (view.openFile?.id === id && !view.openFile.occurrenceId);
+/** While the Library's Find has text, a row switch click or a reading as it lands (holdOrder) holds every row drawn where it is (itemrow.ts pin). */
+function holdFound(t: Table) {
   const pins = pinnedHere(t);
-  for (const row of foundRows(t, pins)) { const id = idOf(row); pin(pins, id, 'results'); if (fromUsage) markUsagePin(pins, id); }
+  for (const row of foundRows(t, pins)) pin(pins, idOf(row), 'results');
 }
 /** A hold in force follows each new answer (askFind): a row held that it no longer finds is let go for good, and a row it brings is held below, as drawn. */
 function followHold() {
   const t = useTableShown(), hits = t && hitsFor(t), pins = t && pinnedHere(t);
   if (!t || !hits || !pins?.rows.size) return;
-  for (const id of pins.rows.keys()) if (!hits.has(id)) { pins.rows.delete(id); usageHeld.get(pins)?.delete(id); }
-  holdFound(t, !!(usageHeld.get(pins)?.size));
+  for (const id of pins.rows.keys()) if (!hits.has(id)) pins.rows.delete(id);
+  holdFound(t);
 }
 
 // ---------- Find's group "In plugins you don't have" (searchdocs.ts catalogDocs) ----------
@@ -2395,7 +2382,7 @@ function followHold() {
  */
 const catalogHits = (t: Table) => (t.view.filter === 'all' && ['anywhere', 'plugins'].includes(t.view.from) ? answerFor(t)?.catalog.filter(hit => t.kinds.includes(pageOfPart[hit.kind!])) ?? [] : undefined);
 /** The catalog hits revealed and ready with item details (shared by catalogGroup and drawTable). */
-const shownCatalog = (t: Table, hits?: SearchHit[]): CatalogTarget[] => (hits ? hits.slice(0, t.view.revealed).filter(hit => hit.item).map(hit => ({ kind: 'catalog', hit })) : []);
+const shownCatalog = (t: Table, hits?: SearchHit[], limit = t.view.revealed): CatalogTarget[] => (hits ? hits.slice(0, limit).filter(hit => hit.item).map(hit => ({ kind: 'catalog', hit })) : []);
 /**
  * The group, after the Library's own results while Find has text: "Nothing in your Library matches" above it where nothing of
  * his does; its heading, with the count of its matches, how to get one, and how much is read (coverageLine), the heading shown
@@ -2403,7 +2390,7 @@ const shownCatalog = (t: Table, hits?: SearchHit[]): CatalogTarget[] => (hits ? 
  * "Show 10 more" while there are more.
  */
 function catalogGroup(t: Table, hits: SearchHit[], { section = 'catalog', title = 'In plugins you don’t have', limit = t.view.revealed, left = Math.max(0, hits.length - limit), coverage = true, showNone = true } = {}) {
-  const rows = hits.slice(0, limit).filter(hit => hit.item).map((hit): CatalogTarget => ({ kind: 'catalog', hit })), said = coverage ? coverageLine() : undefined;
+  const rows = shownCatalog(t, hits, limit), said = coverage ? coverageLine() : undefined;
   if (rows.length) wantView(state.home?.readId);
   const reading = said && said.map(part => sectionNote(true, part));
   const more = () => { t.view.revealed += MORE; rerender(); askAgain(); };
@@ -2565,8 +2552,9 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   const open = docked() && view.comparing && !underRow(t, view.comparing) ? shown.find(isOpen) : undefined;
   const openRow = docked() && !open ? plugins.find(isOpen) : undefined;
   // Off goes last, under its own heading. Of the rest, the rows a harness's page is about (it has a copy) split into On and
-  // Found; the others, only other tools have. A row whose own switch was clicked here stays under the heading it was under.
-  // Under each, its rows in the chosen order (itemrow.ts inOrder), then the rows whose own heading it is.
+  // Found; the others, only other tools have. A row pinned here (pinRow on a switch click, or holdOrder on a usage refresh)
+  // stays under the heading it was under until Put in order, leaving the page, Refresh, a new Find, a filter or Sort change,
+  // or Select's batch (app.ts pinnedRows). Under each, its rows in the chosen order (itemrow.ts inOrder), then the rows whose own heading it is.
   const under = (role: Role) => [inOrder(shown.filter(skill => placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins), shown.filter(skill => sectionOf(t, skill) === role)] as const;
   const on = under('on'), foundHere = under('found'), away = under('away'), off = under('off');
   // Every row drawn, in its order on screen, but the catalog's (pinned rows the chip dropped too): what Select's mode lists (selection.ts).
@@ -2747,9 +2735,9 @@ function turnTicked(on: boolean, clicks: Click[], already: number, leaves: Liste
 const nameOf = (row: ItemRow | PluginRow) => row.name ?? row.key;
 
 /**
- * A click on this page other than a row's own switch or Add (a tool's switch in an opened row, Delete, Make current; Turn these
- * off is one per kind: turnTheseOff): it pins no row (flip does), so once its result is shown a row not pinned already is under
- * its own heading.
+ * A click on this page applied at once (an opened row's per-tool switch, Delete, Make current, a copy choice; Turn these off and
+ * Select's batches are one per kind: applyByKind): `click` itself pins no row (row switches and an opened row's per-tool switches
+ * call `pinRow` before acting), so Delete, Make current and copy choices let the row take its own heading at once.
  */
 const click = (what: Click) => { void applyClick(what); };
 
@@ -2877,7 +2865,7 @@ function pluginRowSwitch(t: Table, row: PluginRow) {
   const capable = tools(), covered = new Set(onTools.filter(tool => capable.includes(tool))).size;
   const partial = wanted === undefined && (t.tool ? on && onTools.length < items.length : covered > 0 && covered < capable.length);
   return toggle({ on: wanted ?? on, partial, label: pending || label, disabled: queueOff(homeStops()), id: elId('switch', row), onchange: next => {
-    if (searching(t) && isOpenRow(t, row)) holdFound(t);
+    pinRow(t, row);
     if (takeBack(kind, row.key, t.tool)) { rerender(); return; }
     // Drawn as a click on it asks, it is clicked from that state, and worked out in its turn; else from what each tool has now.
     const plugins = turnEvery(items, next);
@@ -2905,20 +2893,18 @@ function pluginRowSwitch(t: Table, row: PluginRow) {
 const turningLabel = (name: string, on: boolean, where?: string, more = '') =>
   [`${name}${where ? ` in ${where}` : ''}: being turned ${on ? 'on' : 'off'}.`, more].filter(Boolean).join(' ');
 
-/** Pins an open clicked row until it closes; closed rows are unpinned so they move to their new group on commit. */
-function pinRow(t: Table, skill: ItemRow) {
-  const pins = pinnedHere(t), id = idOf(skill);
-  usageHeld.get(pins)?.delete(id);
-  if (!isOpenRow(t, skill)) { pins.rows.delete(id); return; }
+/** Holds a switched row in place under its old heading (or Find's order) until Put in order, Refresh, a filter/Sort/Find change, Select's batch, or leaving the page (app.ts pinnedRows). */
+function pinRow(t: Table, row: ItemRow | PluginRow) {
+  const pins = pinnedHere(t);
   if (searching(t)) holdFound(t);
-  else pin(pins, id, sectionOf(t, skill), rankIn(skill, chosenOrder(t), itemOf, usageIn(t)));
+  else if (!isPluginRow(row)) pin(pins, idOf(row), sectionOf(t, row), rankIn(row, chosenOrder(t), itemOf, usageIn(t)));
 }
 
 /**
  * The switch's click: off everywhere, or on everywhere (a found item taken in, after a copy choice where its copies differ). It
  * joins the page's list (app.ts queueClick), its row drawn in its new state at once and worked out in its turn, from the view as
- * the clicks before it left it; a second click while it waits takes it back (clicklist.ts takeBack). An open row stays pinned
- * until it closes (pinRow); a closed row moves to its new group on commit.
+ * the clicks before it left it; a second click while it waits takes it back (clicklist.ts takeBack). Its row holds its place
+ * until Put in order, Refresh, a filter/Sort/Find change, Select's batch, or leaving the page (pinRow, app.ts pinnedRows).
  */
 function flip(t: Table, skill: ItemRow, on: boolean) {
   const { kind, key } = skill;
@@ -2951,11 +2937,6 @@ function itemSwitch(t: Table, skill: ItemRow, prefix = '') {
   return t.tool && inLibrary(itemOf(skill)) ? tabSwitch(t, t.tool, skill, id) : librarySwitch(t, skill, id);
 }
 
-/**
- * The switch of an item in Central Knot: on (applied to every harness it isn't kept out of; partial, drawn striped, where it
- * is kept out of some or switched off in a tool's own settings: style.css .switch-partial), or off (in Central Knot only). While a
- * click on its row is unfinished, it is drawn as that click asks (clicklist.ts wantedOn); the tools' marks stay what is on disk.
- */
 /** Why a striped Library switch is partial: kept out of some tools, switched off in a tool's own settings, or off in a plugin. */
 function partialWhy(skill: ItemRow, item: LibraryItem | undefined, tools: Tool[], through: PluginItemAt[]): string {
   const out = item?.on ? tools.filter(tool => item.except.includes(tool as HarnessId)) : [];
@@ -2967,6 +2948,11 @@ function partialWhy(skill: ItemRow, item: LibraryItem | undefined, tools: Tool[]
     plugOff.length ? `Off in the plugin in ${toolsInWords(plugOff)}.` : '',
   ].filter(Boolean).join(' ');
 }
+/**
+ * The switch of an item in Central Knot: on (applied to every harness it isn't kept out of; partial, drawn striped, where it
+ * is kept out of some or switched off in a tool's own settings: style.css .switch-partial), or off (in Central Knot only). While a
+ * click on its row is unfinished, it is drawn as that click asks (clicklist.ts wantedOn); the tools' marks stay what is on disk.
+ */
 function librarySwitch(t: Table, skill: ItemRow, id: string) {
   const item = itemOf(skill), wanted = wantedOn(skill.kind, skill.key), on = wanted ?? libraryPlace(item) === 'on', tools = toolsFor(t, skill.kind);
   const through = throughItems(t, skill);
@@ -3324,7 +3310,7 @@ type UsedSection = Role | 'plugins';
 function usedCell(t: Table, row: ItemRow | PluginRow, heading: UsedSection) {
   if (!reading(t)) return h('div.ov-used.ov-used-pending', { role: 'cell' });
   const figure = figureOf(t, row);
-  const id = idOf(row), open = t.view.comparing === id || (t.view.openFile?.id === id && !t.view.openFile.occurrenceId);
+  const open = isOpenId(t.view, idOf(row));
   if (!open && !searching(t) && chosenOrder(t) === 'name' && t.view.filter !== 'unused'
     && (heading === 'found' || heading === 'plugins' || heading === 'off') && (!figure || 'noneSeen' in figure)) {
     return h('div.ov-used', { role: 'cell' });
@@ -3610,14 +3596,12 @@ export function holdOrder() {
   const t = useTableShown();
   if (!t) return;
   // While the Library's Find has text, its rows go by best match, which a reading doesn't change: only the chip can move them.
-  if (searching(t)) { if (t.view.filter === 'unused') holdFound(t, true); return; }
+  if (searching(t)) { if (t.view.filter === 'unused') holdFound(t); return; }
   const order = chosenOrder(t);
   if (!byUsage(order) && t.view.filter !== 'unused') return;
   const pins = pinnedHere(t);
   for (const skill of filesView(t) ? rowsIn(t) : rowsIn(t).filter(each => picked(t, each))) {
-    const id = idOf(skill);
-    pin(pins, id, sectionOf(t, skill), rankIn(skill, order, itemOf, usageIn(t)));
-    markUsagePin(pins, id);
+    pin(pins, idOf(skill), sectionOf(t, skill), rankIn(skill, order, itemOf, usageIn(t)));
   }
 }
 /** Whether each row says when it was last updated: while the rows go by it (not while the Library's Find has text: they go by best match). */
@@ -3656,8 +3640,8 @@ function orderChoice(t: Table) {
 const listedIds = (t: Table, pins: Pinned<Role>) => (searching(t) ? foundRows(t, pins).map(idOf) : (['on', 'found', 'away', 'off'] as Role[]).flatMap(role =>
   inOrder(rowsIn(t).filter(skill => (picked(t, skill) || pins.rows.has(idOf(skill))) && placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins).map(idOf)));
 /**
- * Whether rows on this list are held where they were (an open row's click pinned it, or a reading as it landed: holdOrder), so that
- * putting them in order would move one: the one place that says so. Put in order lets them go (orderPutSlot on the Library toolbar).
+ * Whether rows on this list are held where they were (a row's switch pinned it, pinRow, or a usage reading as it landed,
+ * holdOrder), so that putting them in order would move one: the one place that says so. Put in order lets them go (orderPutSlot on the Library toolbar).
  */
 const rowsHeld = (t: Table) => pinnedHere(t).rows.size > 0 && listedIds(t, pinnedHere(t)).join('\n') !== listedIds(t, noPins()).join('\n');
 /** A row's time while the rows go by it: how long ago (itemrow.ts lastUpdated), the day and time in its tooltip; empty with none. */
@@ -3676,8 +3660,8 @@ function offCard(readersNote = ''): string {
 
 /**
  * Rows under one heading: On, Found, Off, or (on a harness's page) Not in <Tool>. `rows`: the rows drawn under it, in their
- * order (drawTable); `truly`: the rows whose own heading it is, whose picked rows its count counts. They differ while an open
- * changed row is held in place until closed (pinRow). Standing words sit behind `infoMark`; the live Found note speaks only
+ * order (drawTable); `truly`: the rows whose own heading it is, whose picked rows its count counts. They differ while a changed
+ * row is held in place (pinRow). Standing words sit behind `infoMark`; the live Found note speaks only
  * while every drawn row is truly a matching row of this heading (otherwise its room stays hidden so no row below moves).
  */
 function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
@@ -3688,7 +3672,7 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   const own = rows.every(skill => matching.includes(skill));
   const about = own ? matching : rows;
   const offReaders = claudeSkills && role === 'off' ? [...new Set(rows.flatMap(skill => tabOffReaders(t, skill, 'off') ?? []))].sort(byToolOrder) : [];
-  const offReaderNote = offReaders.length ? `If on, ${andList(offReaders.map(each => names[each]))} ${offReaders.length === 1 ? 'reads' : 'read'} eligible skills too.` : '';
+  const offReaderNote = offReaders.length ? `If on, ${andList(offReaders.map(each => names[each]))} ${offReaders.length === 1 ? 'reads' : 'read'} them too.` : '';
   const card = role === 'found' ? foundCard() : role === 'off' ? offCard(offReaderNote) : role === 'away' ? awayCard(t) : '';
   const mark = card ? infoMark(`section-${role}-info`, label, card) : null;
   const note = role === 'found' ? foundNote(about) : '';
@@ -3828,7 +3812,17 @@ function placeWholeAlt(skill: ItemRow, tool: Tool) {
     item: { kind: facts.kind, name: nameOf(skill) }, ...(facts.yours?.length ? { yours: facts.yours } : {}), page: 'library' };
   const alt = smallAction(whole.alt.label, elId('line-all', skill, tool), () => turnFromLine(aim), '.details-tool-alt', off);
   if (!off) alt.title = whole.title;
-  return { alt, busy, follows: { plugin, marketName } };
+  return { alt, busy, follows: { plugin, marketName }, target: { plugin, marketName, source: facts.source } };
+}
+/** Proven marketplace-qualified plugin target for an ordinary library row linked to a plugin; undefined for personal or ambiguous items. */
+function itemPluginTarget(skill: ItemRow, item: LibraryItem | undefined): PluginTarget | undefined {
+  const link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
+  if (!plugin || !marketName) return undefined;
+  const proven = item ? canonicalPluginSource(skill, item, plugin, marketName) : null;
+  if (proven) return { plugin, marketName, source: proven };
+  const listed = (market.view?.marketplaces ?? []).filter(entry => entry.name === marketName && entry.plugins.some(each => each.name === plugin));
+  if (listed.length === 1 && (!item || !mismatchesCanonical(skill, item, plugin, marketName, listed[0]!))) return { plugin, marketName, source: listed[0]!.source };
+  return listed.length ? undefined : { plugin, marketName };
 }
 
 /**
@@ -3851,7 +3845,7 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool): { text?: string; 
   }
   if (whole?.busy) parts.push({ text: whole.busy });
   if (reload) parts.push({ text: reload });
-  return { parts, control: throughPluginHere(skill, tool) ? null : libraryHarnessSwitch(t, lib, skill, tool), result: resultLine(skill, tool), ...(whole ? { alt: whole.alt, follows: whole.follows } : {}) };
+  return { parts, control: throughPluginHere(skill, tool) ? null : libraryHarnessSwitch(t, lib, skill, tool), result: resultLine(skill, tool, whole?.target ?? itemPluginTarget(skill, item)), ...(whole ? { alt: whole.alt, follows: whole.follows } : {}) };
 }
 
 /**
@@ -4191,7 +4185,7 @@ export function skillsBrowser(more: (skill: ItemRow) => { where: Node[]; content
   const listRow = (skill: ItemRow) => h(`button.list-row${skill === shownDetail ? '.selected' : ''}`, {
     type: 'button', id: elId('list', skill), 'data-key': idOf(skill), 'aria-pressed': String(skill === shownDetail),
     'aria-label': `${skill.name ?? skill.key}, ${placeNames[standingOf(skill)].toLowerCase()}`,
-    onclick: () => { if (skill.key !== state.item) releaseOpenPins(); select(skill.key); },
+    onclick: () => select(skill.key),
   },
     middle(skill.name ?? skill.key, 12, 'list-name'),
     // The same marks as the table's rows, smaller.
