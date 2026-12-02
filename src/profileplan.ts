@@ -769,18 +769,19 @@ export const changes = (turns: { on: unknown[]; off: unknown[] }) => turns.on.le
  * switch turns (`plugs`: its pluginPlan; after a switch, those its entry turned: entryPlugs):
  * - his item's (`loadsElsewhere`), a plugin's copy only while `plugs` turns that plugin's item nowhere: where it turns it, that item
  *   is in the switch's own count, said once there (turned on, or turned off with where it stays on);
- * - a plugin's (from its copies' own fields), each copy on now or that its turn turns on, and not one it turns off.
+ * - a plugin's (from its copies' own fields), each copy on now or that its turn turns on (including Claude Code `along`), and not one it turns off.
  * Asked before a switch it projects; after one, it reads back.
  */
-export function keptOn(item: LiveItem | PluginLive, plugs: readonly Pick<PluginTurn, 'id' | 'on' | 'off'>[] = []): KeptOn {
+export function keptOn(item: LiveItem | PluginLive, plugs: readonly Pick<PluginTurn, 'id' | 'on' | 'off' | 'along'>[] = []): KeptOn {
   if (!('copies' in item)) {
     const turned = new Set(plugs.filter(turn => turn.on.length || turn.off.length).map(turn => turn.id));
     const kept = (item.loadsElsewhere ?? []).filter(each => !each.through || !turned.has(each.through)), ways = new Set(kept.map(each => each.way));
     return { tools: kept.map(each => each.tool), ...(ways.size === 1 && kept[0]!.way ? { how: kept[0]!.way } : {}) };
   }
   const turn = plugs.find(each => each.id === item.id);
-  const tools = item.copies.filter(copy => (copy.on || !!turn?.on.includes(copy.tool)) && copy.way !== 'unread' && !turn?.off.includes(copy.tool)).map(copy => copy.tool);
-  return { tools, ...(tools.some(tool => turn?.on.includes(tool)) ? { turnsOn: true as const } : {}) };
+  const comingOn = (tool: HarnessId) => !!turn?.on.includes(tool) || !!turn?.along?.includes(tool);
+  const tools = item.copies.filter(copy => (copy.on || comingOn(copy.tool)) && copy.way !== 'unread' && !turn?.off.includes(copy.tool)).map(copy => copy.tool);
+  return { tools, ...(tools.some(comingOn) ? { turnsOn: true as const } : {}) };
 }
 
 /** How items of his still load (keptOn), said once: the way they all share, else "another way". */
@@ -933,7 +934,9 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
     return pack(`In use · ${parts.join(', ')}`, `In use · ${plural(count, 'item')} on${more}${rest}${keep}`, `In use · ${plural(count, 'item')} on${rest}`);
   }
   if (!count) return pack('0 items', `0 items${keep}`);
-  const kept = stillLoadWords(turns.off.map(item => keptOn(item, plugs)), plugs.filter(turn => turn.off.length).map(turn => keptOn(plugins.find(item => item.id === turn.id)!, plugs)));
+  const ownKept = turns.off.map(item => keptOn(item, plugs)).filter(each => each.tools.length);
+  const plugKept = plugs.filter(turn => turn.off.length).map(turn => keptOn(plugins.find(item => item.id === turn.id)!, plugs)).filter(each => each.tools.length);
+  const kept = stillLoadWords(ownKept, plugKept);
   const wholeCount = wholeCounts({ installs: whole });
   const said = changeWords(counted, wholeCount, 'will', kept);
   if (!said) { const held = heldWords(plugs, plugins); return pack(`Can’t switch · ${held.short}`, `Not in use · ${held.text}`); }
@@ -942,7 +945,11 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
   const onlyWhole = [wholeCount.on && `${plural(wholeCount.on, 'plugin')} on`, wholeCount.off && `${plural(wholeCount.off, 'plugin')} off`].filter(Boolean);
   const unlisted = [counted.on.length && `${plural(counted.on.length, 'plugin item')} on`, counted.off.length && `${plural(counted.off.length, 'plugin item')} off`].filter(Boolean);
   const turned = listedParts.length ? listedParts : onlyWhole.length ? onlyWhole : unlisted;
-  const line = [turned.length ? `Switching turns ${turned.join(', ')}` : 'Switching', retoolWords(counted.retooled, 'line')].filter(Boolean).join(' · ');
+  const keptCount = ownKept.length + plugKept.length;
+  const loadClause = !keptCount ? '' : ownKept.every(each => each.how === 'plugin')
+    ? (keptCount === 1 ? '1 loads via a plugin' : `${keptCount} load via plugins`)
+    : `${keptCount} still ${keptCount === 1 ? 'loads' : 'load'} elsewhere`;
+  const line = [turned.length ? `Switching turns ${turned.join(', ')}` : 'Switching', loadClause, retoolWords(counted.retooled, 'line')].filter(Boolean).join(' · ');
   return pack(line, `Switching ${said}${keep}`, `Switching ${changeWords({ ...listed, retooled: counted.retooled }, { on: 0, off: 0 }, 'will')}`);
 }
 
@@ -959,14 +966,14 @@ type Retool = Pick<ExceptSwitched, 'wasExcept' | 'nowExcept'>;
 /**
  * How many items' tools alone a switch changes, in words: where each only leaves the same one or two tools, those tools in the
  * rows' words ("4 items out of Codex", after: "4 items now out of Codex"), else counted ("4 items change tools"); '' for none.
- * `line`: the header's short form, without "items".
+ * `line`: the header's short form, without "items" ("4 left out of Codex").
  */
 export function retoolWords(list: readonly Retool[], tense: 'will' | 'did' | 'line'): string {
   if (!list.length) return '';
   const gone = (each: Retool) => each.nowExcept.filter(tool => !each.wasExcept.includes(tool)), [first] = list;
   const only = list.every(each => sameTools(gone(each), gone(first!)) && each.wasExcept.every(tool => each.nowExcept.includes(tool))) && gone(first!).length <= 2;
   const count = tense === 'line' ? String(list.length) : plural(list.length, 'item'), where = andList(gone(first!).sort(byToolOrder).map(tool => toolNames[tool]));
-  if (only && where) return `${count} ${tense === 'did' ? 'now ' : ''}out of ${where}`;
+  if (only && where) return `${count} ${tense === 'did' ? 'now ' : tense === 'line' ? 'left ' : ''}out of ${where}`;
   return `${count} ${tense === 'did' ? 'changed' : list.length === 1 ? 'changes' : 'change'} tools`;
 }
 

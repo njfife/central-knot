@@ -1413,3 +1413,151 @@ test('W13: Profiles distinguishes profile-wide vs per-item tool scope, appends "
     setRenderer(() => {});
   }
 });
+
+test('W14: per-row .pf-state-empty collapse (All + Changes + in-use plugin state), alphabetical All groups preserving withBrought/Find/section-ticks/Changes, and outline Rename + neutral Delete… trigger', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const rowOf = (id: string) => findNode(rendered, el => el.dataset?.item === id);
+    const stateOf = (id: string) => findNode(rowOf(id), el => el.classList.contains('pf-state'));
+    const skillItems = () => all(rendered, el => !!el.dataset?.item && el.dataset.item.includes('skill:')).map(el => el.dataset.item);
+
+    // 1. Mixed All (switching preview): empty state cells get .pf-state-empty, real state keeps 2 tracks, header stays non-empty.
+    const switching = toolsHome({ out: { 'skill:notes': ['codex-cli', 'pi-cli'], 'skill:pager': ['codex-cli'] } });
+    switching.skills.library.draft = { ...switching.skills.library.draft!, on: true };
+    app.home = switching;
+    app.page = 'profiles';
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([
+      findNode(rendered, el => el.classList.contains('pf-table'))?.classList.contains('pf-no-state'),
+      findNode(findNode(rendered, el => el.classList.contains('pf-head')), el => el.classList.contains('pf-state'))?.classList.contains('pf-state-empty'),
+      stateOf('skill:pager')?.classList.contains('pf-state-empty'),
+      stateOf('skill:draft')?.classList.contains('pf-state-empty'),
+      stateOf('skill:notes')?.classList.contains('pf-state-empty'),
+    ], [false, false, true, false, false], 'mixed All marks only blank data-row state cells with .pf-state-empty');
+
+    // Changes view: plain Turns off elided by cellWords gets .pf-state-empty while Out of Codex/Pi stays visible.
+    findById(rendered, 'profile-changes')!.click();
+    assert.deepEqual([
+      textOf(stateOf('skill:draft')),
+      stateOf('skill:draft')?.classList.contains('pf-state-empty'),
+      textOf(stateOf('skill:notes')),
+      stateOf('skill:notes')?.classList.contains('pf-state-empty'),
+    ], ['', true, 'Out of Codex and Pi', false], 'Changes marks elided plain state cells empty while keeping per-tool state');
+    findById(rendered, 'profile-all-items')!.click();
+
+    // Mixed in-use All (Quiet): triage carries Off · on in Claude Code (no .pf-state-moves, still NOT empty), while blank issues & notes get .pf-state-empty.
+    const issuesId = 'plugin:skill:alpha@team/issues';
+    const quiet = toolsHome({ id: 'quiet', name: 'Quiet', items: ['skill:notes', 'skill:pager', issuesId] }, {
+      pluginItems: [
+        { tool: 'claude-cli', plugin: 'alpha', marketName: 'team', source: '/market', listed: true, items: [{ kind: 'skill', name: 'issues', description: '' }, { kind: 'skill', name: 'triage', description: '' }] },
+        { tool: 'codex-cli', plugin: 'alpha', marketName: 'team', source: '/market', listed: true, skillsOff: ['triage'], items: [{ kind: 'skill', name: 'issues', description: '' }, { kind: 'skill', name: 'triage', description: '' }] },
+      ],
+    });
+    app.home = quiet;
+    profileState.open = 'quiet';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([
+      stateOf(triage)?.classList.contains('pf-state-moves'),
+      stateOf(triage)?.classList.contains('pf-state-empty'),
+      stateOf(issuesId)?.classList.contains('pf-state-empty'),
+      stateOf('skill:notes')?.classList.contains('pf-state-empty'),
+    ], [false, false, true, true], 'in-use plugin row with Off · on in Claude Code is not empty while blank sibling and own rows are');
+
+    // CSS contract for per-row empty state collapse.
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.pf-row:not\(\.pf-head\):has\(>\s*\.pf-state-empty\)\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/, 'per-row empty state collapses to 1 track');
+    assert.match(css, /\.pf-row:not\(\.pf-head\)\s*>\s*\.pf-state-empty\s*\{[^}]*display:\s*none/, 'per-row empty state cell hides cleanly');
+
+    // 2. Alphabetical display order in All: shuffled personal rows, case-insensitive tie stability, interleaved plugins,
+    // withBrought keeping children contiguous under root, cross-kind parent sorting child as root, Find hiding parent sorting child as root,
+    // section tick retaining original saved ID order, and pinned Changes order untouched.
+    const item = (key: string, name: string, on = true) => ({ key, name, description: '', on, hash: 'h', versions: [], except: [], applied: {}, own: {} });
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+    const kind = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const writeId = 'plugin:skill:writing@team/write';
+    const brainId = 'plugin:skill:writing@team/brainstorm';
+    const outlineId = 'plugin:skill:writing@team/outline';
+    const midId = 'plugin:skill:solo@team/mid';
+    const trackerId = 'plugin:mcp:tracker@team/api';
+    const crossTriageId = 'plugin:skill:tracker@team/triage';
+    const orderHome = {
+      home: '/home-w14-order', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kind({ zeta: item('zeta', 'Zeta', false), bLow: item('bLow', 'beta', true), bCap: item('bCap', 'Beta', true), storm: item('storm', 'z-storm', false), alpha: item('alpha', 'alpha', true) }),
+      mcp: kind({}),
+      agents: kind({}),
+      pluginItems: [
+        { tool: 'claude-cli', plugin: 'writing', marketName: 'team', source: '/m', listed: true, off: true, items: [{ kind: 'skill', name: 'brainstorm', description: '' }, { kind: 'skill', name: 'outline', description: '' }, { kind: 'skill', name: 'write', description: '' }] },
+        { tool: 'claude-cli', plugin: 'solo', marketName: 'team', source: '/m', listed: true, items: [{ kind: 'skill', name: 'mid', description: '' }] },
+        { tool: 'claude-cli', plugin: 'tracker', marketName: 'team', source: '/m', listed: true, items: [{ kind: 'mcp', name: 'api', description: '' }, { kind: 'skill', name: 'triage', description: '' }] },
+      ],
+      profiles: { profiles: [{ id: 'ord', name: 'Order', items: ['skill:zeta', writeId, trackerId], switchesPluginItems: true }], plugins: [] },
+    } as unknown as HomeView;
+    app.home = orderHome;
+    profileState.open = 'ord';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual(skillItems(), [
+      'skill:alpha', 'skill:bLow', 'skill:bCap', midId, crossTriageId, writeId, brainId, outlineId, 'skill:storm', 'skill:zeta',
+    ], 'All sorts personal & plugin roots case-insensitively with stable ties, keeps brought children contiguous, and sorts cross-kind child as root');
+    assert.deepEqual(all(rendered, el => el.classList.contains('pf-beneath')).map(el => el.dataset.item), [brainId, outlineId],
+      'only same-kind brought children are .pf-beneath; cross-kind triage sorts as a root');
+
+    // Find hiding parent (`write`) makes visible child (`brainstorm`) sort as a root ahead of `z-storm`.
+    const findEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'storm';
+    findEl.oninput?.({ target: findEl });
+    assert.deepEqual([skillItems(), all(rendered, el => el.classList.contains('pf-beneath')).map(el => el.dataset.item)],
+      [[brainId, 'skill:storm'], []], 'Find hiding parent sorts visible child as a root without .pf-beneath');
+    findById(rendered, 'profile-find-clear')!.click();
+
+    // Section tick saves IDs in original unsorted [...list, ...plugged] order, not display-sorted order.
+    savedProfiles = [];
+    (findById(rendered, 'pf-all-skill') as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: true } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual((savedProfiles[0] as { items?: string[] }).items, [
+      'skill:zeta', writeId, trackerId, 'skill:bLow', 'skill:bCap', 'skill:storm', 'skill:alpha', brainId, midId, outlineId, crossTriageId,
+    ], 'section tick keeps original saved ID order');
+
+    // Changes view keeps pinned plan order (zeta turning on, then bLow/bCap/alpha turning off in library insertion order), not alphabetical.
+    findById(rendered, 'profile-changes')!.click();
+    assert.deepEqual(all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item),
+      ['skill:zeta', brainId, outlineId, writeId, 'skill:bLow', 'skill:bCap', 'skill:alpha', midId],
+      'Changes retains pinned plan order untouched');
+    findById(rendered, 'profile-all-items')!.click();
+
+    // 3. Button hierarchy: Rename is outline small, Delete… at rest is neutral ghost small (no text-danger), confirmation Delete stays red.
+    for (const [label, homeData, id] of [['non-active', orderHome, 'ord'], ['active in-use', quiet, 'quiet']] as const) {
+      app.home = homeData;
+      profileState.open = id;
+      profileState.confirmDelete = undefined;
+      profileState.renaming = undefined;
+      rendered = profilesPage() as unknown as FakeNode;
+      const renameBtn = findById(rendered, 'profile-rename')!;
+      const deleteBtn = findById(rendered, 'profile-delete')!;
+      assert.deepEqual([
+        renameBtn.classList.contains('btn') && renameBtn.classList.contains('outline') && renameBtn.classList.contains('small'),
+        renameBtn.classList.contains('ghost'),
+        deleteBtn.classList.contains('btn') && deleteBtn.classList.contains('ghost') && deleteBtn.classList.contains('small'),
+        deleteBtn.classList.contains('text-danger'),
+        textOf(deleteBtn),
+      ], [true, false, true, false, 'Delete…'], `${label}: Rename is outline small and resting Delete… is neutral ghost`);
+      deleteBtn.click();
+      const confirmBtn = findById(rendered, 'profile-delete-confirm')!;
+      assert.deepEqual([confirmBtn.classList.contains('outline'), confirmBtn.classList.contains('text-danger'), textOf(confirmBtn)],
+        [true, true, 'Delete'], `${label}: Delete confirmation keeps danger styling`);
+      findById(rendered, 'profile-delete-cancel')!.click();
+    }
+  } finally {
+    profileState.open = undefined;
+    profileState.changes = undefined;
+    profileState.confirmDelete = undefined;
+    profileState.renaming = undefined;
+    setRenderer(() => {});
+  }
+});

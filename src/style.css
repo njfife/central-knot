@@ -2546,9 +2546,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-scroll { display: flex; flex-direction: column; container-type: inline-size; }
 .pf-table { display: flex; flex-direction: column; }
 .pf-row { display: grid; grid-template-columns: minmax(0, 1fr) clamp(208px, 26cqi, 280px); align-items: center; min-height: 37px; box-shadow: inset 0 -1px 0 var(--control-line); }
-/* When every visible All row has an empty state cell, collapse the second track so descriptions span the full width. */
-.pf-table.pf-no-state .pf-row { grid-template-columns: minmax(0, 1fr); }
-.pf-table.pf-no-state .pf-row > .pf-state { display: none; }
+/* When every visible All row or an individual data row has an empty state cell, collapse the second track so descriptions and row tools span the full width. */
+.pf-table.pf-no-state .pf-row, .pf-row:not(.pf-head):has(> .pf-state-empty) { grid-template-columns: minmax(0, 1fr); }
+.pf-table.pf-no-state .pf-row > .pf-state, .pf-row:not(.pf-head) > .pf-state-empty { display: none; }
 .pf-row:not(.pf-head):hover { background: var(--hover); }
 .pf-row:not(.pf-head):focus-within { background: var(--hover); }
 /* The Profiles row an item's file is open under (profilespage.ts), tinted with its panel as one block. */
