@@ -373,12 +373,12 @@ function turnItems(items: readonly TurnTarget[], on: boolean, owner?: TurnOwner,
   });
 }
 
-/** What Remove keeps, said before it and after it. */
+/** What Remove keeps, said in the confirmation before removing a source. */
 const removeWords = () => `Its ${broughtNames()} stay in Central Knot as they are, On or Off, with their versions; they are no longer from it.`;
 
 const remove = (source: SourceView) => busy('Removing the source…', async () => {
   const result = await api().removeSource(source.id, state.home!.home);
-  await settle(result, { text: `Removed ${linkLabel(source.link)}. ${removeWords()}`, warns: false });
+  await settle(result, { text: `Removed ${linkLabel(source.link)}. Its items stay in Central Knot.`, warns: false });
 });
 
 /**
@@ -471,7 +471,7 @@ const NOT_COMING_INFO = 'A whole plugin installs only from a marketplace that li
 function stateWords(name: SourceName, preview: boolean, hasSwitch = false): { text: string; warns?: boolean; info?: string | readonly string[] } {
   const called = name.name ?? name.key, next = preview ? 'Add' : 'the next Sync this source';
   switch (name.state) {
-    case 'nothing': case 'same': return { text: hasSwitch ? 'In Central Knot' : name.on ? 'In Central Knot, On' : 'In Central Knot, Off' };
+    case 'nothing': case 'same': return { text: hasSwitch ? (name.on ? 'On' : 'Off') : name.on ? 'In Central Knot, On' : 'In Central Knot, Off' };
     case 'make': return { text: preview ? 'Comes in, Off' : 'Comes in, Off, at the next Sync this source' };
     case 'link': return { text: `Already in Central Knot, the same: ${next} links it to this source` };
     case 'update': return { text: preview ? 'Came from this link before and is unchanged: Add links it again, and the source’s version becomes current' : `Changed at the source: ${next} makes that the current version` };
@@ -479,7 +479,7 @@ function stateWords(name: SourceName, preview: boolean, hasSwitch = false): { te
     // first two are a click's own and the last three a plugin's (library.ts A PLUGIN), never a Git source's row.
     case 'wait': case 'merge': case 'keep': case 'let-go': case 'take': case 'alike': return { warns: true, text: 'Update waiting', info: WAIT_INFO };
     case 'drop': return { text: `No longer at the source: ${next} turns it off`, warns: true };
-    case 'differs': return { text: `Not brought in: Central Knot already has a different ${called}. To take this one instead, delete yours from Central Knot on ${nouns(name.kind).title} (that also takes it out of every tool it is on in), then ${preview ? 'once the source is added, Add on its row' : 'Add on this row'}.`, warns: true };
+    case 'differs': return { text: `Not brought in: Central Knot already has a different ${called}. To take this one instead, delete yours in the Library (that also takes it out of every tool it is on in), then ${preview ? 'once the source is added, press Add on its row' : 'press Add on this row'}.`, warns: true };
     case 'another': return { text: `Not brought in: Central Knot has ${called} from ${name.why ? linkLabel(name.why) : 'another source'}`, warns: true };
     case 'deleted': return { text: `Not brought in: deleted from Central Knot.${preview ? ' Once the source is added, Add on its row brings it back, or Restore in History.' : ''}`, warns: true };
     case 'unreadable': return { text: `Can’t be read: ${name.why}. ${preview ? 'Add can’t bring it in.' : `Until it can, this source turns no ${nouns(name.kind).one} off.`}`, warns: true };
@@ -637,7 +637,7 @@ function previewPanel(preview: SourcePreview) {
   return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': `What ${label} holds` },
     h('div.source-preview-head', {}, h('strong.source-link', { title: preview.link }, label), h('span.source-where.tone-muted', {}, whereWords(preview))),
     preview.refused ? sayLine('circle-alert', 'tone-danger', preview.refused) : null,
-    preview.holds === 'plugin' ? sayLine('puzzle', 'tone-muted', `The link holds a plugin: its ${broughtNames()} come in as this source’s, each with a switch of its own, and follow the link as any source’s do.`) : null,
+    preview.holds === 'plugin' ? sayLine('puzzle', 'tone-muted', 'This link holds a plugin. Each item below comes in separately, or says why not.') : null,
     notComingLine(preview.notComing, 'source-preview-not-coming-info'),
     preview.names.length ? h('ul.source-names', {}, preview.names.map(name => nameRow(name, true, 'look', undefined, undefined, preview.token))) : null,
     h('div.source-preview-actions', { 'data-info-block': true },

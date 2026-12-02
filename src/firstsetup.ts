@@ -45,18 +45,18 @@ export function setupLead(home: HomeView): HTMLElement | null {
 }
 
 /**
- * What the question's (?) says: where Yes puts what it adds ("It" where Yes adds one item), and what its one Undo covers, a
- * chosen copy only where one may be chosen.
+ * What the question's (?) says: where Yes puts what it adds ("It" where Yes adds one item), that future additions are added too
+ * when Yes adds existing items now and differing copies always wait for a choice, and what its one Undo covers (a chosen copy only where one may be chosen).
  */
-const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it. ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
+const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it.${takes ? ' Items found later are added too; copies that differ wait for your choice.' : ' Copies that differ wait for your choice.'} ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
 
 /**
- * The first-launch question: a plain heading with its (?), one short explanation (`#setup-explanation`), a compact breakdown
- * when anything was found — counting what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row
+ * The first-launch question: a plain heading with its (?), a short explanation (`#setup-explanation`) only when nothing is ready
+ * to add now, a compact breakdown when anything was found — counting what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row
  * new to Central Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one
  * Central Knot holds already — leading with `T of F ready to add` or `F item(s) found`, followed by nonzero exceptions including
- * the differing count and its inline Choose copies while the walkthrough is closed; then any stopped-kind reason (`.setup-text`),
- * and the two actions with `You can undo this.`. No's words are its hover; what is on is said to stay on only where something is.
+ * the differing count and its inline Choose copy / Choose copies while the walkthrough is closed; then any stopped-kind reason (`.setup-text`),
+ * and the two actions with `New items are added too. You can undo this.` (or `You can undo this.` when `takes === 0`). No's words are its hover; what is on is said to stay on only where something is.
  * Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: an open walkthrough
  * (copiesLine, under it in overview.ts needsYou) and Automatic sync off (needsYou's, with Sync once).
  */
@@ -67,7 +67,7 @@ function question(home: HomeView) {
   const found = foundIn(held) + fromPlugins;
   const stopped = KINDS.filter(kind => !ready.includes(kind) && home[kind].items.some(item => item.takeInAnswers)).map(kind => kindNouns[kind].many);
   const ask = takes ? 'Add the items you already have to your other tools?' : 'Add new items to your tools as they turn up?';
-  const explanation = takes ? 'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.'
+  const explanation = takes ? ''
     : found ? 'None of the items found is ready to add now. You can add items yourself.'
     : 'Nothing new in your tools now. You can add items yourself.';
   const waits = stopped.length ? `Found ${andList(stopped)} wait until their record can be used.` : '';
@@ -77,7 +77,7 @@ function question(home: HomeView) {
   // While the question is shown, its breakdown owns the differing count and Choose copies (suppressed while #walkthrough is open).
   const walkOpen = !!(walking() && walk.home === home.home && walkingAt());
   const differing: Child[] = [`${choosing} ${choosing === 1 ? 'needs' : 'need'} a copy choice`,
-    ...(walkOpen ? [] : [' ', button({ variant: 'link', size: 'micro', label: 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })])];
+    ...(walkOpen ? [] : [' ', button({ variant: 'link', size: 'micro', label: choosing === 1 ? 'Choose copy' : 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })])];
   const sharedNames = held.reduce((count, kind) => {
     const pluginRows = pageRows(home, kind).rows, partKind = partOfPage[kind];
     if (!pluginRows.length) return count;
@@ -95,14 +95,14 @@ function question(home: HomeView) {
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
     h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0, sharedNames))),
-    h('p.setup-explanation', { id: 'setup-explanation' }, explanation),
+    explanation ? h('p.setup-explanation', { id: 'setup-explanation' }, explanation) : null,
     breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,
     h('div.setup-actions', {},
       button({ variant: 'primary', label: 'Synchronize everything', id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
       button({ variant: 'outline', label: 'No, I’ll add items myself', id: 'setup-no', disabled: acting(), attrs: { title: no, 'aria-description': no },
         onclick: () => void leaveOff() }),
-      h('span.setup-undo', { id: 'setup-undo-note' }, 'You can undo this.')));
+      h('span.setup-undo', { id: 'setup-undo-note' }, takes ? 'New items are added too. You can undo this.' : 'You can undo this.')));
 }
 
 /** A home that waits for Resume: Resume comes first (any click resumes, as on the item lists), and the question after it. */
@@ -119,9 +119,10 @@ const hasPersonalFound = (home: HomeView) => heldKinds(home).some(kind => {
   return facts.some(fact => !inLibrary(library[fact.key]));
 });
 
-function openFoundItems() {
-  openKind('all');
-  const heading = document.querySelector<HTMLElement>('#table-library-all [data-section="found"]');
+/** Opens the Library at a kind's (or All's) Found section and moves focus there; used by first setup's band and the Overview's kind cards. */
+export function openFoundItems(which: PageKind | 'all' = 'all') {
+  if (which === 'all') openKind('all'); else openKind(which);
+  const heading = document.querySelector<HTMLElement>(`#table-library-${which} [data-section="found"]`);
   if (!heading) return;
   heading.tabIndex = -1;
   scrollIntoBox(heading, 'start', 12);
@@ -135,7 +136,7 @@ const leaveOff = () => busy('Leaving it off…', async () => {
   const turnOn = { label: 'Turn on', id: 'setup-turn-on',
     title: 'Add what is found in your tools to the tools that lack it, and new items as they turn up. You can undo it.', run: () => void switchSyncEverything(true) };
   const choose = state.home && hasPersonalFound(state.home)
-    ? { label: 'Choose items to add', id: 'setup-choose-items', title: 'Open the Library at the items found in your tools so you can add the ones you want.', run: openFoundItems }
+    ? { label: 'Choose items to add', id: 'setup-choose-items', title: 'Open the Library at the items found in your tools so you can add the ones you want.', run: () => openFoundItems() }
     : undefined;
   tell({ page: 'overview', band: true, text: 'Synchronize everything is off.', ...(choose ? { act: choose, next: turnOn } : { act: turnOn }) });
 });

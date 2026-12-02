@@ -1284,8 +1284,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-table tbody tr:last-child > * { border-bottom: 0; }
 .tools-table thead th { font-size: 11.5px; font-weight: 600; line-height: 1.3; color: var(--ink-soft); vertical-align: bottom; }
 .tools-table .num { width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* With room, each count's head ("MCP servers") on one line; on a wide window every column takes a share, so a number stays under its head. */
-@container content (width >= 760px) { .tools-table .num { width: 100px; } }
+/* With room, "MCP servers" stays on one line while Skills/Agents stay trim so tool versions fit; on a wide window every column takes a share. */
+@container content (width >= 760px) { .tools-table .num { width: 72px; } .tools-table .tools-mcp { width: 100px; } }
 /* Plugins holds "Items only (?)" for tools that take a plugin's items alone. */
 .tools-table .tools-plugins { width: 112px; }
 .tools-table thead th.num { white-space: normal; }
@@ -1297,6 +1297,13 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-table .tools-sessions { width: 190px; padding-left: 20px; white-space: nowrap; }
 /* In the sessions column, left-aligned, a dash starts where its neighbours' figures do. */
 .tools-table .tools-sessions .tools-dash { margin-left: -4px; }
+@container content (width < 760px) {
+  .tools-table th, .tools-table td { padding: 8px; }
+  .tools-table .num { width: 56px; }
+  .tools-table .tools-mcp { width: 62px; }
+  .tools-table .tools-plugins { width: 102px; }
+  .tools-table .tools-sessions { width: 170px; padding-left: 12px; }
+}
 @container content (width >= 1200px) { .tools-table .num { width: 11%; } .tools-table .tools-sessions { width: 21%; } }
 .tools-count { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .tools-tool { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; padding: 0; border: 0; background: transparent; color: var(--ink);
@@ -2193,11 +2200,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .md-link:focus-visible { outline: 2px solid var(--focus); border-radius: 3px; }
 .md-image { color: var(--ink-faint); font-style: italic; }
 
-/* Settings: Central Knot's own preferences, left-aligned at a readable measure; only the hints keep a tighter prose cap */
+/* Settings: Central Knot's own preferences, using the window's width; only the prose keeps a reading measure. */
 /* Text starts 16px in, as on every other page; the rows reach 8px further each side so their hover fill has room. */
 .settings-scroll { padding: 14px max(0px, calc(8px - var(--scrollbar))) 14px 8px; display: flex; flex-direction: column; gap: 14px; }
-.settings-section { container-type: inline-size; max-width: 800px; }
-.settings-scroll > #settings-kept { max-width: 800px; }
+.settings-section { container-type: inline-size; }
 .settings-section > .eyebrow { padding: 0 8px 4px; border-bottom: 1px solid var(--line); }
 .setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; padding: 9px 8px; border-bottom: 1px solid var(--line); }
 /* As on the app's list rows: pointing anywhere on a wide row, or focus inside it, lights it all, tying its text to a control far to the right. */
@@ -2312,6 +2318,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .base-choice { display: flex; flex-direction: column; gap: 6px; padding-left: 22px; }
 .base-choice .ins-actions { margin-top: 0; }
 .base-choice .ins-actions > .btn.link { padding-left: 0; }
+.base-matching-line { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--ink-soft); }
 .base-matching summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; margin-left: -6px; border-radius: 6px; font-size: 12.5px; color: var(--ink-soft); cursor: pointer; }
 .base-matching summary::-webkit-details-marker { display: none; }
 .base-matching summary:hover { color: var(--ink); background: var(--hover); }
@@ -2796,16 +2803,18 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-card-path { display: flex; min-width: 0; font-size: 12px; color: var(--ink-soft); margin-top: auto; padding: 0 14px 10px; }
 .harness-card-path > .path-text { min-width: 0; max-width: 100%; }
 .harness-card-next { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-/* Compact footer: a tool's Manage switch (managecard.ts) and middle-cut config path share one row on installed cards
-   (managed and left-out) so switches stay level across a row; when a left-out tool's question opens beneath the switch,
-   the footer wraps so Manage takes full width above the path. */
+/* Compact footer: a tool's Manage switch (managecard.ts) and middle-cut config path share one row on managed cards so
+   switches stay level across a row; on a left-out card, or when its question opens beneath the switch, the footer wraps
+   so Manage and the path stay readable. */
 .harness-card-foot { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: auto 14px 0; padding: 8px 0 10px; border-top: 1px solid var(--line); }
-.harness-card-foot:has(.manage-question) { flex-wrap: wrap; }
+.harness-card-foot:has(.manage-question), .harness-card-out .harness-card-foot { flex-wrap: wrap; align-items: flex-start; }
 .harness-manage { display: flex; flex-direction: column; gap: 6px; flex: none; min-width: 0; }
+.harness-card-out .harness-manage { flex: 0 1 auto; max-width: 100%; }
 .harness-manage:has(> .manage-question) { flex: 1 0 100%; }
 .harness-manage-head { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: 12.5px; font-weight: 600; }
 .harness-manage-head > .info-wrap { margin-left: -4px; flex: none; }
-.harness-card-foot > .harness-card-path { margin: 0 0 0 auto; padding: 0; flex: 0 1 auto; min-width: 0; }
+.harness-manage-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
+.harness-card-foot > .harness-card-path { margin: 0 0 0 auto; padding: 0; flex: 0 1 auto; min-width: 0; line-height: 20px; }
 
 /* A harness's page: the window header carries "Harnesses / <harness>", its name a picker of the managed ones; below it, its tabs. */
 .page-title:has(.title-crumb) { display: flex; align-items: center; gap: 8px; min-width: 0; }
