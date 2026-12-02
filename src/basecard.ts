@@ -351,6 +351,7 @@ export function baseCard(files: InstructionFile[]) {
   const chosenTools = toolCount(chosen);
   const matching = chosen.filter(file => file.base!.state === 'same');
   const matchingTools = toolCount(matching);
+  const matchLabel = matchingTools === 1 ? '1 tool matches the base' : `${matchingTools} tools match the base`;
   const needing = chosen.filter(file => file.base!.state !== 'same');
   const others = files.filter(file => !file.base?.chosen);
   const hasBase = !!base.text.trim();
@@ -383,7 +384,9 @@ export function baseCard(files: InstructionFile[]) {
         h('div.base-columns', {},
           h('div.base-column', {},
             needing.length ? h('ul.plain-list.base-tool-list', {}, needing.map(file => toolRow(file, locked, lockAttrs))) : null,
-            matching.length ? h('details.base-matching', {
+            matching.length && !needing.length
+              ? h('p.base-matching-line', { id: 'base-matching' }, icon('check', 13, 'tone-success'), matchLabel)
+              : matching.length ? h('details.base-matching', {
               id: 'base-matching', open: shown.has('matching'),
               ontoggle: (event: Event) => {
                 if ((event.currentTarget as HTMLDetailsElement).open) shown.add('matching');
@@ -391,7 +394,7 @@ export function baseCard(files: InstructionFile[]) {
               },
             },
               h('summary', { id: 'base-matching-toggle' }, icon('check', 13, 'tone-success'),
-                matchingTools === 1 ? '1 tool matches the base' : `${matchingTools} tools match the base`,
+                matchLabel,
                 icon('chevron-right', 12, 'base-matching-chevron')),
               h('ul.plain-list.base-tool-list', {}, matching.map(file => toolRow(file, locked, lockAttrs)))) : null,
             others.length && chosen.length ? h('p.ins-empty', {}, `Not added to ${toolList(others.map(file => file.tool))}.`) : null),
