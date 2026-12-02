@@ -25,6 +25,8 @@ export interface FakeNode {
   replaceChildren: (...kids: unknown[]) => void;
   append: (...kids: unknown[]) => void;
   after: (...kids: unknown[]) => void;
+  replaceWith: (...kids: unknown[]) => void;
+  remove: () => void;
   focus: (opts?: { preventScroll?: boolean }) => void;
   blur: () => void;
   scrollTo: () => void;
@@ -133,7 +135,30 @@ export const makeElement = (tag = 'div'): FakeNode => {
       this.children.push(...kids);
       for (const kid of kids) if (kid && typeof kid === 'object' && 'tag' in kid) (kid as FakeNode).parent = this;
     },
-    after() {},
+    after(...kids: unknown[]) {
+      const parent = this.parent;
+      if (!parent) return;
+      const at = parent.children.indexOf(this);
+      if (at < 0) return;
+      parent.children.splice(at + 1, 0, ...kids);
+      for (const kid of kids) if (kid && typeof kid === 'object' && 'tag' in kid) (kid as FakeNode).parent = parent;
+    },
+    replaceWith(...kids: unknown[]) {
+      const parent = this.parent;
+      if (!parent) return;
+      const at = parent.children.indexOf(this);
+      if (at < 0) return;
+      parent.children.splice(at, 1, ...kids);
+      this.parent = undefined;
+      for (const kid of kids) if (kid && typeof kid === 'object' && 'tag' in kid) (kid as FakeNode).parent = parent;
+    },
+    remove() {
+      const parent = this.parent;
+      if (!parent) return;
+      const at = parent.children.indexOf(this);
+      if (at >= 0) parent.children.splice(at, 1);
+      this.parent = undefined;
+    },
     focus() {
       if (!canFocus(this)) return;
       this.focused++;
