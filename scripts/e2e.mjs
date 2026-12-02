@@ -6425,7 +6425,7 @@ async function practiceFlow() {
     return [!document.body.classList.contains('rail'), Math.round(sb.width), Math.round(sb.width - box.width),
       Math.round(box.right - parseFloat(getComputedStyle(row).paddingRight) - document.querySelector('#open-log-folder').getBoundingClientRect().right),
       Math.round(document.querySelector('#setting-log-title').getBoundingClientRect().left - pb.left),
-      app.height <= 38, hint?.textContent === 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.' && !!hb && hb.height <= 42 && hint.scrollWidth <= hint.clientWidth + 1, box.bottom <= pb.bottom + 1];
+      app.height <= 38, hint?.textContent === 'Adds new items found in your tools.' && !!hb && hb.height <= 42 && hint.scrollWidth <= hint.clientWidth + 1, box.bottom <= pb.bottom + 1];
   })()`), [true, 800, 0, 0, 16, true, true, true]);
   // At 860×560 (both rail and open sidebar), both This home rows fit completely above the scrollport bottom at scrollTop 0, and the subtitle stays unclipped.
   for (const openSidebar of [false, true]) {
@@ -7367,6 +7367,23 @@ async function repoBaseFlow() {
     && await first.run(`document.getElementById('repo-connect')?.title`) === 'Connecting changes nothing in your tools. You choose when to Pull or Push.'
     && await first.run(`(() => { const d = document.getElementById('repo-what-goes-where'), s = document.getElementById('repo-what-goes-where-toggle'), l = document.querySelector('.repo-layout'); return d?.open === false && l?.checkVisibility() === false && d.getBoundingClientRect().height <= s.getBoundingClientRect().height + 2; })()`), startPage);
   await checkCard(first, 'repo-url-info', URL_INFO_CARD, 'Repo address (?) card holds clone and SSH examples');
+  // Associated labels (including "Branch optional") stay visible at minimum width in light appearance, and Show in folder is absent while disconnected.
+  await sizeTo(first, ...SMALLEST);
+  await first.run(`window.centralKnot.setAppearance('light')`);
+  await wait(80);
+  same('at 860×560 light, disconnected Git repo shows Repo address and Branch optional associated labels with positive rects and omits Show in folder', await first.run(`(() => {
+    const checkLabel = id => {
+      const input = document.getElementById(id), label = input?.labels?.[0] ?? document.querySelector('label[for="' + id + '"]');
+      if (!label) return { ok: false };
+      const r = label.getBoundingClientRect(), style = getComputedStyle(label);
+      const hint = label.querySelector('.repo-field-hint'), hr = hint?.getBoundingClientRect();
+      return { ok: style.display !== 'none' && label.checkVisibility() === true && r.width > 0 && r.height > 0, text: label.textContent.trim(), hintOk: !hint || (hint.checkVisibility() === true && hr.width > 0 && hr.height > 0 && hint.textContent.trim() === 'optional') };
+    };
+    return [checkLabel('repo-url'), checkLabel('repo-branch'), !!document.getElementById('repo-show-folder')];
+  })()`), [{ ok: true, text: 'Repo address', hintOk: true }, { ok: true, text: 'Branchoptional', hintOk: true }, false]);
+  await first.run(`window.centralKnot.setAppearance('system')`);
+  await wait(80);
+  await fullSize(first);
   if (shots) {
     await first.run(`document.activeElement?.blur?.()`);
     await first.click('#repo-url-info');
@@ -7410,6 +7427,7 @@ async function repoBaseFlow() {
     && (await first.text('#repo-state') ?? '').includes('Up to date with the repo')
     && (await first.text('#repo-check'))?.trim() === 'Check again'
     && await first.exists('#repo-check:not([disabled])')
+    && await first.run(`(() => { const b = document.getElementById('repo-show-folder'), r = b?.getBoundingClientRect(); return !!b && b.textContent.trim() === 'Show in folder' && /Show in folder.*this computer’s copy/i.test(b.getAttribute('aria-label') ?? '') && b.checkVisibility() === true && r.width > 0 && r.height > 0; })()`)
     && await first.run(`(() => { const d = document.getElementById('repo-what-goes-where'), l = d?.querySelector('.repo-layout'); return !!d && d.closest('#repo-scroll') !== null && d.open === false && l?.checkVisibility() === false; })()`), connectedPageText);
   await first.click('#repo-what-goes-where-toggle');
   await sizeTo(first, ...SMALLEST);
@@ -7720,6 +7738,19 @@ async function sourcesFlow() {
   check('the Sources page opens empty, with its field and No sources yet', await a.exists('#source-link') && /No sources yet/.test(emptyPage), emptyPage);
   await checkCard(a, 'source-link-info', LINK_CARD, 'link field info card');
   await checkCard(a, 'source-empty-info', EMPTY_CARD, 'No sources yet info card');
+  same('Library sources submit button reads Preview source', (await a.text('#source-look'))?.trim(), 'Preview source');
+  await sizeTo(a, ...SMALLEST);
+  await a.run(`window.centralKnot.setAppearance('light')`);
+  await wait(80);
+  same('at 860×560 light, Library sources shows the associated GitHub or GitLab link label with a positive rect', await a.run(`(() => {
+    const input = document.getElementById('source-link'), label = input?.labels?.[0] ?? document.querySelector('label[for="source-link"]');
+    if (!label) return { ok: false };
+    const r = label.getBoundingClientRect(), style = getComputedStyle(label);
+    return { ok: style.display !== 'none' && label.checkVisibility() === true && r.width > 0 && r.height > 0, text: label.textContent.trim() };
+  })()`), { ok: true, text: 'GitHub or GitLab link' });
+  await a.run(`window.centralKnot.setAppearance('system')`);
+  await wait(80);
+  await fullSize(a);
   await type('https://github.com/stephenturner/skill-deslop/tree/main');
   await a.run(`document.querySelector('#source-link').focus()`);
   await a.press('Enter');
@@ -7766,8 +7797,8 @@ async function sourcesFlow() {
   same('in Central Knot, Off, in no tool', [record()?.on, Object.values(roots).some(root => existsSync(join(home, root, 'deslop')))], [false, false]);
   const id = await a.run(`document.querySelector('.source-row').dataset.source`);
   const rowText = await a.text('.source-row') ?? '';
-  check('its row says In Central Knot, Off with an inline switch, renames Check now to Sync this source, drops the standing paragraph and folds branch/folder/commit behind Details · read',
-    /In Central Knot, Off/.test(await a.text('.source-row .source-name[data-key="deslop"]') ?? '')
+  check('its row says In Central Knot with an inline switch (Off), renames Check now to Sync this source, drops the standing paragraph and folds branch/folder/commit behind Details · read',
+    (await a.text('.source-row .source-name[data-key="deslop"] .source-name-state'))?.trim() === 'In Central Knot'
     && await a.run(`(() => { const s = document.getElementById('source-switch-${id}-skill-deslop'); return s?.getAttribute('role') === 'switch' && s?.getAttribute('aria-checked') === 'false'; })()`) === true
     && !(await a.exists(`#source-turn-on-${id}-skill-deslop`))
     && (await a.text(`#source-check-${id}`))?.trim() === 'Sync this source'
@@ -7804,7 +7835,7 @@ async function sourcesFlow() {
     await until(() => Object.values(roots).every(root => existsSync(join(home, root, 'deslop/SKILL.md'))))
     && await until(async () => /deslop is on in all 3 tools\./.test(await a.text('.band-done .band-text') ?? '')
       && await a.run(`document.getElementById('source-switch-${id}-skill-deslop')?.getAttribute('aria-checked') === 'true'`))
-    && await a.exists('#outcome-undo') && /In Central Knot, On/.test(await a.text('.source-row .source-name[data-key="deslop"]') ?? ''), [await a.text('.band-done'), await a.text('.source-row')]);
+    && await a.exists('#outcome-undo') && (await a.text('.source-row .source-name[data-key="deslop"] .source-name-state'))?.trim() === 'In Central Knot', [await a.text('.band-done'), await a.text('.source-row')]);
   await a.click('#outcome-undo');
   check('Undo turns deslop back Off on disk, flips the switch back to Off, and returns focus to the switch',
     await until(() => Object.values(roots).every(root => !existsSync(join(home, root, 'deslop'))))
@@ -10570,7 +10601,7 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 30 && !(await a.exists('#setting-sync-everything')); tries++) await wait(100);
   same('Settings › This home: Synchronize everything is off, shows its clearer subtitle, keeps live aria-describedby, says what it would add now, and lists waiting items in an action-led fold',
     [await ruleOn(), await ruleSays(), await a.text('#setting-sync-everything-hint'), await a.text('#setting-waiting-toggle'), await a.run(`document.getElementById('setting-sync-everything-info')?.getAttribute('aria-label')`), await a.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`)],
-    ['false', 'Turning it on puts the 2 items found in your tools into every tool Central Knot manages now.', 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.', 'Choose a copy for 1 found item', 'About Synchronize everything', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice']);
+    ['false', '2 items ready to add.', 'Adds new items found in your tools.', 'Choose a copy for 1 found item', 'About Synchronize everything', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice']);
   await checkCard(a, 'setting-sync-everything-info', /Automatic sync in the status bar keeps what’s already in Central Knot in step\./, 'Synchronize everything card');
   await fitsAtMinimum(a, 'Settings with Synchronize everything off');
   await a.shot('everything-off');
@@ -10763,7 +10794,7 @@ async function syncEverythingFlow() {
     [uRecord().syncEverything, existsSync(join(uCodex, 'notes')), readNow(join(uClaude, 'notes/SKILL.md')), readNow(join(uClaude, 'review/SKILL.md')), readNow(join(uCodex, 'review/SKILL.md')), 'files' in (JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers ?? {}), /\[mcp_servers\.files\]/.test(readNow(join(uHome, '.codex/config.toml'))), await uBand(),
       await b.all('.setting-added .setting-message', 'e.textContent'), await b.exists('#nav-library .nav-unseen'), await b.exists('#setting-taken-out-toggle'), await b.text('#setting-waiting-toggle'), (await b.text('#setting-sync-everything-notice'))?.trim()],
     [false, false, text('notes', 'Take notes.'), text('review', 'Review gently.'), text('review', 'Review hard.'), false, true, [twoUndone, null, null, false, false],
-      [], false, false, 'Choose a copy for 1 found item', 'Turning it on puts the 2 items found in your tools into every tool Central Knot manages now.']);
+      [], false, false, 'Choose a copy for 1 found item', '2 items ready to add.']);
   check('no Overview-style #setup-choose link appears anywhere on Settings', !(await b.exists('#settings-scroll #setup-choose')));
   await b.click('#nav-history');
   for (let tries = 0; tries < 30 && !(await b.exists('.history-row[data-kind="everything"]')); tries++) await wait(100);
@@ -10814,7 +10845,7 @@ async function syncEverythingFlow() {
   await waitBand('true', 'Synchronize everything is on');
   same('with Automatic sync off, the band shows its second sentence and Undo without reloads, the row keeps its subtitle beside the Paused notice, and no dead added line or Undo shows',
     [await uBand(), await b.text('#setting-sync-everything-hint'), await b.text('#setting-sync-everything-notice .setting-message-text'), await b.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], 'Adds new items found in your tools to Central Knot. Automatic sync keeps items already in Central Knot up to date across tools.', 'Paused: Automatic sync is off.', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice', [], []]);
+    [['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], 'Adds new items found in your tools.', 'Paused: Automatic sync is off.', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice', [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -11450,14 +11481,25 @@ async function syncEverythingFlow() {
     const allFourUndone = { aOrig: true, bOrig: true, aCodex: false, bCodex: false, mcpOrig: true, mcpClaude: false, agentOrig: true, agentCodex: false };
     const waitRepoSettled = async (label, wantUpToDate) => {
       await c.click('#nav-repo');
-      await waitUntil(label, async () => {
-        const s = await c.text('#repo-state') ?? '';
-        return wantUpToDate
-          ? s.includes('Up to date with the repo') && await c.exists('#repo-check:not([disabled])')
-          : s.includes('Changes to push') && !/Checking/i.test(s);
-      }, 100);
-      await c.settle();
-      return await c.text('#repo-state') ?? '';
+      if (wantUpToDate) {
+        const clicked = await waitUntil(`${label}: #repo-check enabled`, () => c.run(`(() => {
+          const btn = document.querySelector('#repo-check:not([disabled])');
+          if (!btn) return false;
+          btn.click();
+          return true;
+        })()`), 100);
+        if (!clicked) return '';
+        return (await waitUntil(label, () => c.run(`(() => {
+          const note = document.getElementById('repo-checked-note');
+          const btn = document.querySelector('#repo-check:not([disabled])');
+          const state = document.getElementById('repo-state')?.textContent ?? '';
+          return note && btn && state.includes('Up to date with the repo') ? state : '';
+        })()`), 100)) || '';
+      }
+      return (await waitUntil(label, () => c.run(`(() => {
+        const state = document.getElementById('repo-state')?.textContent ?? '';
+        return state.includes('Changes to push') && !/Checking/i.test(state) ? state : '';
+      })()`), 100)) || '';
     };
     same('clean-undo before switch-on: Everyday in use, baseline items only, and repo up to date (0 outgoing)',
       [await cNavProfile(), liveSeeded(), fourDisk(), (await waitRepoSettled('clean-undo before switch-on: repo settled up to date', true)).includes('Up to date with the repo')],
@@ -11978,8 +12020,10 @@ async function firstSetupFlow() {
     try {
       for (let tries = 0; tries < 40 && !(await m.exists('#setup-no')); tries++) await wait(100);
       if (!hasOn) {
-        same('first-launch breakdown notes 1 found item sharing a name with a plugin item',
-          (await m.text('#setup-breakdown') ?? '').includes('1 found item shares a name with a plugin item'), true);
+        same('first-launch overlap note lives in #setup-question-info-card and stays out of #setup-breakdown',
+          [(await m.text('#setup-breakdown') ?? '').includes('shares a name with'),
+            (await m.text('#setup-question-info-card') ?? '').includes('1 found item shares a name with a plugin item.')],
+          [false, true]);
       }
       if (hasOn) {
         same('seed already-on in Library before No', await m.run(`window.centralKnot.applySkills([{ key: 'already-on', on: true, except: [] }], false, ${JSON.stringify(manual.home)}).then(r => r.stopped ?? 'ok')`), 'ok');
@@ -12000,6 +12044,54 @@ async function firstSetupFlow() {
         ['true', [true, -1, true], beforeNo]);
       same(`no page errors, manual Choose items to add (${hasOn ? 'On above Found' : 'Found only'})`, m.pageErrors, []);
     } finally { await m.quit(); }
+  }
+
+  // Confirmed plugin-row fold vs same-name standalone plugin row on first-setup Yes:
+  // 1) Claude plugin sql-kit provides sql-reviewer with matching content to Codex's Found sql-reviewer -> folds on Yes and banner names it.
+  // 2) Claude plugin kit provides alpha while Claude Code itself holds personal alpha -> stays standalone on Yes and banner omits fold sentence.
+  for (const shouldFold of [true, false]) {
+    const foldHome = homeFor(`setup-fold-${shouldFold ? 'consolidates' : 'standalone'}`);
+    if (shouldFold) {
+      saved(skill(foldHome.claude, 'notes', text('notes', 'Take notes.')), 5);
+      writeClaudeInstall(foldHome.home, 'team-market', 'sql-kit', '1.0.0', {
+        'agents/sql-reviewer.md': '---\nname: sql-reviewer\ndescription: Reviews SQL.\n---\n\nReviews SQL.\n',
+      });
+      mkdirSync(join(foldHome.home, '.codex/agents'), { recursive: true });
+      writeFileSync(join(foldHome.home, '.codex/agents/sql-reviewer.toml'), 'name = "sql-reviewer"\ndescription = "Reviews SQL."\ndeveloper_instructions = "Reviews SQL."\n');
+      utimesSync(join(foldHome.home, '.codex/agents/sql-reviewer.toml'), ago(5), ago(5));
+    } else {
+      saved(skill(foldHome.claude, 'alpha', text('alpha', 'Personal alpha.')), 5);
+      writeClaudeInstall(foldHome.home, 'team-market', 'kit', '1.0.0', {
+        'skills/alpha/SKILL.md': text('alpha', 'Plugin alpha.'),
+      });
+    }
+    const foldData = join(scratch, `setup-data-fold-${shouldFold ? 'consolidates' : 'standalone'}`);
+    opened(foldHome.home, foldData);
+    const f = await launch(foldData, [], real);
+    try {
+      for (let tries = 0; tries < 40 && !(await f.exists('#setup-yes')); tries++) await wait(100);
+      const beforeCount = Number((await f.text('#nav-library .nav-count'))?.trim());
+      same(`first-launch overlap (${shouldFold ? 'folds' : 'stays standalone'}) sits in #setup-question-info-card, not #setup-breakdown`,
+        [(await f.text('#setup-breakdown') ?? '').includes('shares a name with'),
+          (await f.text('#setup-question-info-card') ?? '').includes('1 found item shares a name with a plugin item.'),
+          beforeCount],
+        [false, true, shouldFold ? 3 : 2]);
+      await f.click('#setup-yes');
+      for (let tries = 0; tries < 60 && !(await f.text('[data-outcome] .band-text') ?? '').includes('Synchronize everything is on'); tries++) await wait(100);
+      await f.settle();
+      const afterCount = Number((await f.text('#nav-library .nav-count'))?.trim());
+      const bandText = (await f.text('[data-outcome] .band-text'))?.trim();
+      if (shouldFold) {
+        same('confirmed plugin fold drops Library and Agents row counts by 1 and names the folded plugin entry in the banner',
+          [beforeCount - afterCount, (await f.text('.kind-card:has(#overview-agents) .kind-card-summary > span:first-child'))?.trim(), bandText],
+          [1, '1 agent · 1 on · 1 from plugins', 'Synchronize everything is on: it added 2 items. 1 plugin entry now shares a Library row with its matching item.']);
+      } else {
+        same('same-name plugin row that stays standalone keeps row count unchanged and omits the fold sentence',
+          [beforeCount - afterCount, bandText],
+          [0, 'Synchronize everything is on: it added 1 item.']);
+      }
+      same(`no page errors, first-setup fold (${shouldFold ? 'consolidates' : 'standalone'})`, f.pageErrors, []);
+    } finally { await f.quit(); }
   }
 }
 
@@ -15897,8 +15989,9 @@ async function overviewFlow() {
   const longBox = () => a.run(`(() => {
     const name = ${topName('skills', longName)}, mark = document.querySelector('${fileMark('skills', longName)}'), count = name.closest('p').lastElementChild.getBoundingClientRect();
     const box = name.getBoundingClientRect(), at = mark.getBoundingClientRect(), card = name.closest('.kind-card').getBoundingClientRect();
+    const gap = Math.round(at.left - box.right);
     return { oneLine: box.height <= 21, oneRun: name.children.length === 0, cutOnlyWithoutRoom: name.scrollWidth <= name.clientWidth || Math.round(count.left - at.right) <= 8,
-      markWhole: at.left >= box.right && at.right <= count.left && at.right <= card.right };
+      markWhole: at.left >= box.right && at.right <= count.left && at.right <= card.right && Math.round(at.width) === 20 && gap >= 2 && gap <= 8 };
   })()`);
   const longAt = {};
   for (const [width, height] of [[1316, 819], SMALLEST]) {
@@ -16065,6 +16158,27 @@ async function overviewFlow() {
       (await oc.text('#walkthrough .compare-note') ?? '').includes('OpenCode reads this skill from Claude Code’s skills folder.'), true);
     same('no page errors, Overview OpenCode shared-folder note', oc.pageErrors, []);
   } finally { await oc.quit(); }
+
+  // Isolated actual-home startup on Overview: keeps the permanent home fact in the status bar while quieting the redundant "Opened ..." echo.
+  const quietHome = join(scratch, 'overview-quiet-actual'), quietData = join(scratch, 'overview-quiet-data');
+  standIns(quietHome);
+  skill(join(quietHome, '.claude/skills'), 'notes');
+  mkdirSync(quietData, { recursive: true });
+  writeFileSync(join(quietData, 'app-settings.json'), JSON.stringify({ home: { mode: 'actual' } }));
+  const q = await launch(quietData, flag('--electron') ? ['--as-released'] : [], quietHome);
+  try {
+    same('actual-home launch on Overview keeps the home fact visible and quiets the redundant Opened status echo', await q.run(`(() => {
+      const homeEl = document.getElementById('home-label'), said = document.getElementById('announcement'), mark = document.getElementById('message-mark');
+      return {
+        homeText: homeEl?.textContent?.trim() ?? '',
+        homeVisible: !!homeEl && homeEl.checkVisibility() === true,
+        quiet: !!said?.classList.contains('visually-hidden'),
+        markHidden: !mark || mark.hidden === true,
+        spokenStartsWithOpened: (said?.dataset.text ?? '').startsWith('Opened '),
+      };
+    })()`), { homeText: process.platform === 'darwin' ? 'This Mac’s home' : 'This computer’s home', homeVisible: true, quiet: true, markHidden: true, spokenStartsWithOpened: true });
+    same('no page errors, quiet actual-home launch', q.pageErrors, []);
+  } finally { await q.quit(); }
 }
 
 /**
@@ -18187,7 +18301,7 @@ async function usageFlow() {
     [['4 days ago', 'Used 4 days ago · 1 session. Open the row for each tool’s figure.'], 'used 4 days ago · 1 session']);
   await a.shot('usage-plugin-row');
   // Absent plugin copy whose history is wholly unread keeps Use unknown inline; Antigravity shows Use unknown (?); short history shows history from <date>.
-  const codexSessions = join(home, '.codex/sessions'), agyDir = join(home, '.gemini'), piDir = join(home, '.pi');
+  const codexSessions = join(home, '.codex/sessions'), agyDir = join(home, '.gemini'), piDir = join(home, '.pi'), openCodeDir = join(home, '.config/opencode');
   chmodSync(codexSessions, 0o000);
   mkdirSync(join(agyDir, 'config/skills'), { recursive: true });
   mkdirSync(join(piDir, 'agent/skills'), { recursive: true });
@@ -18209,13 +18323,58 @@ async function usageFlow() {
       && (await figures()).standup === 'no use seen' && /^No use seen · records from [A-Z][a-z]{2} \d+\./.test((await titles()).standup ?? ''),
       [await a.text(byId(piId)), (await figures()).standup, (await titles()).standup]);
     await a.click(byId(rowPart('open', 'skills', 'standup')));
-    // The Overview with this reading: Antigravity, whose history isn't read, has a dash whose (?) says so (overview.ts sessionsCell).
+    // Also bring OpenCode into this Overview check so Pi, OpenCode, and Antigravity are all verified together in YOUR TOOLS.
+    mkdirSync(join(openCodeDir, 'skills'), { recursive: true });
+    await a.click('#header-refresh');
+    // The Overview with this reading: Antigravity sessions says Not read, Pi/OpenCode/Antigravity plugins say Items only (with Label-in-Name), Antigravity agents stays a dash, and Codex sessions stays ?.
     await a.click('#nav-overview');
     const agySessions = '#overview-antigravity-cli-sessions-reason';
-    for (let tries = 0; tries < 50 && !(await a.exists(agySessions)); tries++) await wait(100);
-    same('Antigravity’s Sessions, 30 days cell is a dash whose (?) says its history isn’t read',
-      [await a.text(agySessions), await a.run(`document.querySelector('${agySessions}')?.getAttribute('aria-label')`), (await a.text(`${agySessions}-card`))?.trim()],
-      ['—', 'About Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.']);
+    for (let tries = 0; tries < 50 && (!(await a.exists(agySessions)) || !(await a.exists('#overview-opencode-cli-plugins-reason'))); tries++) await wait(100);
+    same('YOUR TOOLS shows Not read for Antigravity sessions, Items only for Pi/OpenCode/Antigravity plugins (with Label-in-Name), — for Antigravity agents, and ? for unread Codex sessions',
+      [await a.text(agySessions), await a.run(`document.querySelector('${agySessions}')?.getAttribute('aria-label')`), (await a.text(`${agySessions}-card`))?.trim(),
+        await a.text('#overview-pi-cli-plugins-reason'), await a.run(`document.querySelector('#overview-pi-cli-plugins-reason')?.getAttribute('aria-label')`), (await a.text('#overview-pi-cli-plugins-reason-card'))?.trim(),
+        await a.text('#overview-opencode-cli-plugins-reason'), await a.run(`document.querySelector('#overview-opencode-cli-plugins-reason')?.getAttribute('aria-label')`), (await a.text('#overview-opencode-cli-plugins-reason-card'))?.trim(),
+        await a.text('#overview-antigravity-cli-plugins-reason'), await a.run(`document.querySelector('#overview-antigravity-cli-plugins-reason')?.getAttribute('aria-label')`), (await a.text('#overview-antigravity-cli-plugins-reason-card'))?.trim(),
+        await a.text('#overview-antigravity-cli-agents-reason'),
+        (await a.text('.tools-table tr[data-tool="codex-cli"] .tools-sessions'))?.trim()],
+      ['Not read', 'Not read, about Antigravity sessions', 'Central Knot doesn’t read Antigravity’s session history yet.',
+        'Items only', 'Items only, about Pi Plugins', 'Pi takes a plugin’s items, not the plugin',
+        'Items only', 'Items only, about OpenCode Plugins', 'OpenCode takes a plugin’s items, not the plugin',
+        'Items only', 'Items only, about Antigravity Plugins', 'Antigravity takes a plugin’s items, not the plugin',
+        '—', '?']);
+    // At 860×560 with both rail and open sidebar, every new label/icon (including OpenCode), every count column, and every tool name stays inside its cell bounds.
+    for (const openSidebar of [false, true]) {
+      await sizeTo(a, ...SMALLEST);
+      const railNow = await a.run(`document.body.classList.contains('rail')`);
+      if (openSidebar ? railNow : !railNow) await a.click('#sidebar-toggle');
+      await a.settle();
+      same(`YOUR TOOLS fits every label, icon, count column, and tool name within its cell bounds at 860×560 (${openSidebar ? 'open sidebar' : 'rail'})`, await a.run(`(() => {
+        const bad = [];
+        const inside = (child, cell, tag) => {
+          const r = child.getBoundingClientRect(), c = cell.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0 || r.left < c.left - 1 || r.right > c.right + 1 || r.top < c.top - 1 || r.bottom > c.bottom + 1) bad.push(tag + ':' + JSON.stringify({ r: [Math.round(r.left), Math.round(r.right)], c: [Math.round(c.left), Math.round(c.right)] }));
+        };
+        for (const id of ['overview-pi-cli-plugins-reason', 'overview-opencode-cli-plugins-reason', 'overview-antigravity-cli-plugins-reason', 'overview-antigravity-cli-agents-reason', 'overview-antigravity-cli-sessions-reason']) {
+          const btn = document.getElementById(id), cell = btn?.closest('td');
+          if (!btn || !cell) { bad.push('missing:' + id); continue; }
+          inside(btn, cell, id);
+          const svg = btn.querySelector('svg');
+          if (!svg) bad.push('nosvg:' + id); else inside(svg, cell, id + '-svg');
+        }
+        for (const cell of document.querySelectorAll('.tools-table th.num, .tools-table td.num')) {
+          if (cell.scrollWidth > cell.clientWidth + 1) bad.push('num-overflow:' + cell.textContent.trim());
+        }
+        for (const th of document.querySelectorAll('.tools-table tbody th')) {
+          const name = th.querySelector('.tools-tool-name');
+          if (name) inside(name, th, 'tool:' + name.textContent.trim());
+          if (th.scrollWidth > th.clientWidth + 1) bad.push('tool-overflow:' + th.textContent.trim());
+        }
+        return [document.body.classList.contains('rail') === ${!openSidebar}, bad];
+      })()`), [true, []]);
+      same(`Overview YOUR TOOLS has nothing cut off at 860×560 (${openSidebar ? 'open sidebar' : 'rail'})`, await a.run(CUT_OFF), []);
+      if (openSidebar ? railNow : !railNow) await a.click('#sidebar-toggle');
+    }
+    await fullSize(a);
     await shotAt(a, 'overview-antigravity-sessions-1316-dark', [1316, 822], 'dark', async () => {
       await a.run(`document.querySelector('${agySessions}').scrollIntoView({ block: 'center' })`);
       await a.click(agySessions);
@@ -18226,6 +18385,7 @@ async function usageFlow() {
     chmodSync(codexSessions, 0o755);
     rmSync(agyDir, { recursive: true, force: true });
     rmSync(piDir, { recursive: true, force: true });
+    rmSync(openCodeDir, { recursive: true, force: true });
   }
   await a.click('#header-refresh');
   await collectNow();
@@ -18436,7 +18596,7 @@ async function usageFlow() {
     const end = usage.getBoundingClientRect().right - parseFloat(getComputedStyle(usage).paddingRight);
     return { marks: marks.length, gapsBelow: marks.slice(1).map((box, at) => Math.round(box.top - marks[at].bottom)),
       nameToMark: names.map((box, at) => Math.round(marks[at].left - box.right)),
-      markCols: new Set(marks.map(box => Math.round(box.left))).size,
+      markWidths: marks.map(box => Math.round(box.width)),
       sessionRights: new Set(sessions.map(box => Math.round(box.right))).size,
       sorted: [/^Used in 30 days/.test(line?.textContent ?? ''), Math.abs(end - (link?.getBoundingClientRect().right ?? 0)) <= 1, !line?.querySelector('.kind-card-top-name')],
       cardRows: new Set([...document.querySelectorAll('.kind-card')].map(card => Math.round(card.getBoundingClientRect().top))).size, rail: document.body.classList.contains('rail') };
@@ -18444,10 +18604,10 @@ async function usageFlow() {
   const apart = {};
   for (const [width, height] of [[1316, 819], SMALLEST]) { await sizeTo(a, width, height); apart[width] = await marksApart(); }
   await fullSize(a);
-  same('at 1316 and 860 the three marks align in one fixed column (>= 4 px vertically, >= 8 px from names) with right-aligned session counts',
-    [apart[1316].marks, apart[1316].gapsBelow.every(gap => gap >= 4), apart[1316].markCols, apart[1316].nameToMark.every(gap => gap >= 8), apart[1316].sessionRights,
-      apart[860].gapsBelow.every(gap => gap >= 4), apart[860].markCols, apart[860].nameToMark.every(gap => gap >= 8), apart[860].sessionRights],
-    [3, true, 1, true, 1, true, 1, true, 1]);
+  same('at 1316 and 860 the three 20 px marks sit right beside each name (2–8 px gap, >= 4 px vertically) with right-aligned session counts',
+    [apart[1316].marks, apart[1316].gapsBelow.every(gap => gap >= 4), apart[1316].markWidths.every(w => w === 20), apart[1316].nameToMark.every(gap => gap >= 2 && gap <= 8), apart[1316].sessionRights,
+      apart[860].gapsBelow.every(gap => gap >= 4), apart[860].markWidths.every(w => w === 20), apart[860].nameToMark.every(gap => gap >= 2 && gap <= 8), apart[860].sessionRights],
+    [3, true, true, true, 1, true, true, true, 1]);
   same('at 1316 and 860 Most used → ends the “Used in 30 days” line, at its right end, on no name’s line', [apart[1316].sorted, apart[860].sorted], [[true, true, true], [true, true, true]]);
   same('at 1316 with the sidebar open and at 860 with it a rail, the three kind cards stand side by side, their usage lines whole (style.css: from 780 px of content)',
     [apart[1316].rail, apart[1316].cardRows, apart[860].rail, apart[860].cardRows], [false, 1, true, 1]);

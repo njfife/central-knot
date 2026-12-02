@@ -204,9 +204,10 @@ function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, to
   return h('div.kind-card-usage', { id: `overview-${kind}-usage` },
     used ? h('p.kind-card-line', {}, used, sorted) : null,
     top.map((each, at) => h('p.kind-card-top-row', {},
-      h('button.kind-card-link.kind-card-top-name', { type: 'button', id: `overview-${kind}-top-${at}`,
-        title: `${each.name}: open its row in the Library`, onclick: () => openKind(kind, { key: each.key }) }, each.name),
-      each.file?.mark ?? h('span', { 'aria-hidden': 'true' }),
+      h('span.kind-card-top-item', {},
+        h('button.kind-card-link.kind-card-top-name', { type: 'button', id: `overview-${kind}-top-${at}`,
+          title: `${each.name}: open its row in the Library`, onclick: () => openKind(kind, { key: each.key }) }, each.name),
+        each.file?.mark),
       h('span.kind-card-top-sessions', {}, plural(each.sessions, 'session')))));
 }
 
@@ -307,7 +308,7 @@ function usageStrip(kinds: readonly PageKind[]) {
 function sessionsCell(tool: HarnessId, history: ToolHistory | undefined, read: boolean) {
   if (firstReadingRuns()) return h('td.tools-sessions.tone-faint', {}, '…');
   if (!history) return h(`td.tools-sessions${read ? '.tone-faint' : ''}`, {}, read
-    ? dash({ id: `overview-${tool}-sessions-reason`, label: `${toolNames[tool]} sessions`, text: `Central Knot doesn’t read ${toolNames[tool]}’s session history yet.` }) : null);
+    ? dash({ id: `overview-${tool}-sessions-reason`, label: `${toolNames[tool]} sessions`, text: `Central Knot doesn’t read ${toolNames[tool]}’s session history yet.`, face: 'Not read' }) : null);
   if (history.goes === 'unread') return h('td.tools-sessions.tone-muted', {}, '?');
   if (history.goes === 'partial') return h('td.tools-sessions', {}, `${history.recent} ?`);
   if (history.goes === 'none') return h('td.tools-sessions.tone-muted', {}, 'no sessions');
@@ -315,15 +316,19 @@ function sessionsCell(tool: HarnessId, history: ToolHistory | undefined, read: b
   return h('td.tools-sessions', {}, h('strong.tools-count', {}, String(history.recent)), since);
 }
 
-/** Why a count cell is "—", as the tool's card on Harnesses says it: its (?)'s id, what it is about, and its words. */
-interface DashWhy { id: string; label: string; text: string }
+/** Why a count cell is not a figure, as the tool's card on Harnesses says it: its (?)'s id, what it is about, its words, and optional face (default "—"). */
+interface DashWhy { id: string; label: string; text: string; face?: string }
 /**
- * A count cell: the figure, "?" where what it holds isn't all known, or "—" where the tool takes none of it, with a (?) that says
+ * A count cell: the figure, "?" where what it holds isn't all known, or "—" / `why.face` where the tool takes none of it, with a (?) that says
  * why (`why`: the kind isn't handled for that tool, or it takes a plugin's items, not the plugin).
  */
-const countCell = (shown: string, why: DashWhy) => h(`td.num${shown === '—' ? '.tone-faint' : ''}`, {}, shown === '—' ? dash(why) : shown);
-/** A cell's "—" with its (?), which says why. */
-const dash = (why: DashWhy) => infoMark(why.id, why.label, why.text, { face: ['—', icon('circle-question-mark', 14)], look: 'tools-dash' });
+const countCell = (shown: string, why: DashWhy, extra = '') => h(`td.num${extra ? `.${extra}` : ''}${shown === '—' ? '.tone-faint' : ''}`, {}, shown === '—' ? dash(why) : shown);
+/** A cell's "—" (or short label) with its (?), which says why; a worded face leads the button's accessible name. */
+const dash = (why: DashWhy) => {
+  const wrap = infoMark(why.id, why.label, why.text, { face: [why.face ?? '—', icon('circle-question-mark', 14)], look: 'tools-dash' });
+  if (why.face) wrap.querySelector('button')?.setAttribute('aria-label', `${why.face}, about ${why.label}`);
+  return wrap;
+};
 const pluginsShown = (plugins: PluginsInstalled) => (plugins.state === 'unsupported' ? '—' : plugins.state === 'unknown' ? '?' : String(plugins.count));
 
 /**
@@ -348,12 +353,12 @@ function toolsTable(home: HomeView) {
     h('h2.eyebrow', { id: 'overview-tools-title' }, 'Your tools'),
     h('table.tools-table', {},
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Tool'), ...kinds.map(kind => h('th.num', { scope: 'col' }, kindNouns[kind].title)),
-        plugins ? h('th.num', { scope: 'col' }, 'Plugins') : null, h('th.tools-sessions', { scope: 'col' }, `Sessions, ${USAGE_DAYS} days`))),
+        plugins ? h('th.num.tools-plugins', { scope: 'col' }, 'Plugins') : null, h('th.tools-sessions', { scope: 'col' }, `Sessions, ${USAGE_DAYS} days`))),
       h('tbody', {}, ...rows.map(row => h('tr', { 'data-tool': row.tool },
         h('th', { scope: 'row' }, h('button.tools-tool', { type: 'button', id: `overview-tool-${row.tool}`, onclick: () => { showPage('harnesses'); goHarness(row.tool); } },
           brandMark(row.tool, 14), h('span.tools-tool-name', {}, toolNames[row.tool])), version(row.tool) ? h('span.tools-version', {}, version(row.tool)!) : null),
         ...row.kinds.map(([kind, count]) => countCell(count, why(row.tool, kind, kindNouns[kind].title, kindNotUsed(row.tool, kind)))),
-        row.plugins ? countCell(row.plugins, why(row.tool, 'plugins', 'Plugins', takesItemsOnly(toolNames[row.tool]))) : null,
+        row.plugins ? countCell(row.plugins, { ...why(row.tool, 'plugins', 'Plugins', takesItemsOnly(toolNames[row.tool])), face: 'Items only' }, 'tools-plugins') : null,
         sessionsCell(row.tool, row.history, !!sums))))),
     key ? h('p.tools-table-note', { id: 'overview-tools-key' }, key) : null,
     out.length ? h('p.tools-table-note', { id: 'overview-left-out' }, `${toolList(out)} ${out.length === 1 ? 'is' : 'are'} installed and left out: `,

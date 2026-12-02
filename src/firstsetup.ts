@@ -48,7 +48,7 @@ export function setupLead(home: HomeView): HTMLElement | null {
  * What the question's (?) says: where Yes puts what it adds ("It" where Yes adds one item), and what its one Undo covers, a
  * chosen copy only where one may be chosen.
  */
-const yesInfo = (takes: number, choosing: boolean) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it. ${oneUndoCovers('Undo', choosing)}`;
+const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it. ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
 
 /**
  * The first-launch question: a plain heading with its (?), one short explanation (`#setup-explanation`), a compact breakdown
@@ -90,12 +90,11 @@ function question(home: HomeView) {
     ...(choosing ? [differing] : []),
     ...(onHold ? [[`${onHold} on hold`]] : []),
     ...(left ? [[`${left} left as is`]] : []),
-    ...(sharedNames ? [[sharedNames === 1 ? '1 found item shares a name with a plugin item' : `${sharedNames} found items share names with plugin items`]] : []),
   ] : [];
   const breakdown = parts.flatMap((part, at) => (at ? [' · ', ...part] : part));
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
-    h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0))),
+    h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0, sharedNames))),
     h('p.setup-explanation', { id: 'setup-explanation' }, explanation),
     breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,

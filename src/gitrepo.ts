@@ -540,7 +540,7 @@ async function buildView(context: ShareContext, { base, syncOn }: RepoOptions): 
   }
   const { incoming, outgoing } = sides ? classify(sides, state.unfinished, syncOn) : { incoming: [], outgoing: [] };
   return {
-    connected: true, access, url: state.url, branch: state.branch, base: await describeCommit(dir, state.base),
+    connected: true, access, url: state.url, branch: state.branch, localPath: dir, base: await describeCommit(dir, state.base),
     latest: await describeCommit(dir, sides ? sides.latestId : (await commitOf(dir, `refs/remotes/origin/${state.branch}`)) ?? state.base),
     pulledAt: state.pulledAt, pushedAt: state.pushedAt, checkedAt: state.checkedAt, problem: state.problem, held, incoming, outgoing,
     pushBlocked: sides && sides.latestId !== state.base ? PULL_FIRST : undefined, branchGone: sides?.branchGone,
