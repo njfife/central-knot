@@ -244,9 +244,9 @@ test('an alpha is offered a newer beta, as another app', () => {
   const linuxControl = updateIndicator(linuxView)!;
   assert.deepEqual([linuxControl.look, linuxControl.glyph, linuxControl.label, linuxControl.does, linuxControl.busy], ['elsewhere', 'circle-arrow-down', 'Update available', 'settings', false]);
   assert.equal(linuxControl.name, 'Central Knot Beta 0.8.0 beta 1 is available. Open Settings');
-  assert.equal(linuxControl.title, 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate AppImage, downloaded from its release page: in Settings, turn off Start at sign-in if it’s on, and quit Central Knot before opening the new AppImage. Click to open Settings.');
+  assert.equal(linuxControl.title, 'Central Knot Beta 0.8.0 beta 1 is available as a separate AppImage. Before opening it: 1. in Settings, turn off Start at sign-in if it’s on, 2. quit Central Knot. Click to open Settings.');
   assert.deepEqual(updateStatus(macView), { text: 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app: download its disk image from the release page and drag Central Knot Beta into Applications.', tone: 'info', page: macOffer!.page });
-  assert.deepEqual(updateStatus(linuxView), { text: 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in if it’s on, and quit Central Knot before opening the new AppImage.', tone: 'info', page: linuxOffer!.page });
+  assert.deepEqual(updateStatus(linuxView), { text: 'Central Knot Beta 0.8.0 beta 1 is available as a separate AppImage. Before opening it: 1. turn off Start at sign-in if it’s on, 2. quit Central Knot.', tone: 'info', page: linuxOffer!.page });
   assert.equal(otherAppOffer({ ...linuxView, checking: true }), updateStatus(linuxView)!.text, 'otherAppOffer stays available while a re-check runs');
   assert.equal(otherAppOffer({ ...linuxView, checked: { at: 2, failed: 'Couldn’t check.' } }), updateStatus(linuxView)!.text, 'and after a failed check');
   assert.equal(otherAppOffer({ ...macView, reason: { key: 'applications', text: 'Move Central Knot to the Applications folder first.' }, checked: { at: 2, failed: 'Couldn’t check.' } }), updateStatus(macView)!.text);

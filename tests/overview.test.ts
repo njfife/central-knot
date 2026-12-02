@@ -49,6 +49,7 @@ const { announcement, dispatch } = installDom(api, { byId: id => (id === 'nav-ov
 const { closeResult, setRenderer, startHome, state, switchSyncEverything } = await import('../src/app.ts');
 const { walkthroughBand } = await import('../src/firstsetup.ts');
 const { overviewPage } = await import('../src/overview.ts');
+const { libraryPage } = await import('../src/pages.ts');
 
 const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
 const emptyKind = { tools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
@@ -104,10 +105,11 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
     state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [] } };
     draw();
     assert.equal(textOf(findById(rendered, 'setup-question-title')), 'Add the items you already have to your other tools?');
-    assert.equal(textOf(findById(rendered, 'setup-explanation')), 'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.');
+    assert.equal(findById(rendered, 'setup-explanation'), undefined);
     assert.equal(textOf(findById(rendered, 'setup-breakdown')), '1 of 1 ready to add');
     assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose Synchronize everything, additions wait for Automatic sync or Sync once.');
-    assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. Undo takes back the items it added, but for any changed since.');
+    assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'New items are added too. You can undo this.');
+    assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.');
     assert.equal(textOf(findById(rendered, 'overview-skills-usage')), '');
     assert.equal(findById(rendered, 'overview-kept'), undefined);
   } finally {
@@ -188,8 +190,9 @@ async function onCopies(run: (base: string) => Promise<void>, more?: (base: stri
 }
 
 test('Choose copies on the Overview: the walkthrough takes the line’s place, a copy’s file opens inside its question, a choice goes on to the next item’s latest copy, and the last chosen ends it, nothing waiting, the focus on the Overview’s button', () => onCopies(async () => {
-  assert.deepEqual([textOf(findById(rendered, 'setup-question-title')), textOf(findById(rendered, 'setup-explanation')), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), !!findById(findById(rendered, 'setup-breakdown'), 'setup-choose')],
-    ['Add new items to your tools as they turn up?', 'None of the items found is ready to add now. You can add items yourself.', undefined, '2 items found · 2 need a copy choice Choose copies', true]);
+  assert.deepEqual([textOf(findById(rendered, 'setup-question-title')), textOf(findById(rendered, 'setup-explanation')), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), !!findById(findById(rendered, 'setup-breakdown'), 'setup-choose'), textOf(findById(rendered, 'setup-question-info-card'))],
+    ['Add new items to your tools as they turn up?', 'None of the items found is ready to add now. You can add items yourself.', undefined, '2 items found · 2 need a copy choice Choose copies', true,
+      'Each item goes to the tools that lack it and can take it. Copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.']);
   press('setup-choose');
   assert.deepEqual([state.page, walkAt(), !!findById(band(), 'walk-use-skills-review-claude-cli'), findById(rendered, 'setup-choosing'), findById(rendered, 'setup-choose'), textOf(findById(rendered, 'setup-breakdown')), focused()],
     ['overview', ' · 1 of 2', true, undefined, undefined, '2 items found · 2 need a copy choice', 'walk-use-skills-review-codex-cli']);
@@ -221,13 +224,13 @@ test('Choose copies on the Overview: a card’s mark says Open, the first word o
   assert.deepEqual(says(), ['Open', 'Open Codex’s copy of review', 'false']);
 }));
 
-test('Choose copies, Skip, then the last chosen: the walk ends, the breakdown counts the skipped item, and its inline Choose copies has the focus', () => onCopies(async () => {
+test('Choose copies, Skip, then the last chosen: the walk ends, the breakdown counts the skipped item, and its inline Choose copy has the focus', () => onCopies(async () => {
   press('setup-choose');
   press('walk-skip');
   assert.deepEqual([walkAt(), focused()], [' · 2 of 2', 'walk-use-skills-tidy-codex-cli']);
   await choose('walk-use-skills-tidy-codex-cli');
   assert.deepEqual([band(), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), focused()],
-    [undefined, undefined, '1 of 2 ready to add · 1 needs a copy choice Choose copies', 'setup-choose']);
+    [undefined, undefined, '1 of 2 ready to add · 1 needs a copy choice Choose copy', 'setup-choose']);
 }));
 
 test('Use the latest for the rest moves only the walk it was pressed in: left and opened again while it runs, the new walk stays at what still waits, and the press keeps its result and Undo', () => onCopies(async () => {
@@ -422,7 +425,7 @@ test('first launch cards say none synced yet while setup asks, none synced once 
   }
 });
 
-test('Overview kind card sync state reports N not synced when On and Found rows coexist, preserves precedence, and excludes retained Off and standalone plugin rows', async () => {
+test('Overview kind card sync state links N found, not added to Library Found for that kind, preserves precedence, and excludes retained Off and standalone plugin rows', async () => {
   const base = await mkdtemp('/tmp/ck-overview-sync-state-');
   try {
     state.page = 'overview';
@@ -438,21 +441,50 @@ test('Overview kind card sync state reports N not synced when On and Found rows 
     const liveOn = { key: 'alpha', name: 'alpha', on: true, except: [], applied: { 'claude-cli': 'h-alpha', 'codex-cli': 'h-alpha' } };
     const liveOff = { key: 'kept-off', name: 'kept-off', on: false, except: [], applied: {} };
     const tombstone = { key: 'local-two', name: 'local-two', on: false, deleted: { at: '2026-11-28T00:00:00Z' }, except: [], applied: {} };
-    const stateNode = () => findNode(findNode(rendered, el => el.classList.contains('kind-card') && !!findById(el, 'overview-skills')), el => el.classList.contains('kind-card-state'));
-    const stateInfo = () => {
-      const node = stateNode();
-      return node ? { text: textOf(node), classes: node.className.split(/\s+/).filter(Boolean), hasIcon: !!node.querySelector('svg') } : null;
+    const stateNode = (kind: 'skills' | 'mcp' | 'agents' = 'skills') => findNode(findNode(rendered, el => el.classList.contains('kind-card') && !!findById(el, `overview-${kind}`)), el => el.classList.contains('kind-card-state'));
+    const stateInfo = (kind: 'skills' | 'mcp' | 'agents' = 'skills') => {
+      const node = stateNode(kind);
+      const btn = node ? findNode(node, el => el.tag === 'button') : undefined;
+      const text = node ? textOf(node) : '';
+      const ariaLabel = btn?.attrs['aria-label'] ?? null;
+      return node ? { text, classes: node.className.split(/\s+/).filter(Boolean), hasIcon: !!node.querySelector('svg'), linkId: btn?.attrs.id ?? null, ariaLabel, containsVisible: ariaLabel ? ariaLabel.includes(text) : null, linkClasses: btn ? btn.className.split(/\s+/).filter(Boolean) : [] } : null;
     };
 
-    // On + ordinary Found: quiet muted "1 not synced" without glyph (even when syncOn is true).
-    state.home = { ...home, syncOn: true, skills: { ...home.skills, items: [onFact, foundOne], library: { alpha: liveOn } } } as unknown as HomeView;
+    // On + ordinary Found: Found shortcut link inside .kind-card-state.tone-muted, elevated with .kind-card-link and accessible name containing visible text + kind.
+    const onMcp = makeFact('docs', { on: true });
+    const foundMcp = makeFact('local-srv');
+    state.home = { ...home, syncOn: true, skills: { ...home.skills, items: [onFact, foundOne], library: { alpha: liveOn } }, mcp: { ...home.mcp, items: [onMcp, foundMcp], library: { docs: liveOn } } } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: '1 not synced', classes: ['kind-card-state', 'tone-muted'], hasIcon: false });
+    assert.deepEqual(stateInfo('skills'), { text: '1 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', ariaLabel: '1 found, not added, Skills', containsVisible: true, linkClasses: ['kind-card-link', 'kind-card-sorted'] });
+    assert.deepEqual(stateInfo('mcp'), { text: '1 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-mcp-found', ariaLabel: '1 found, not added, MCP servers', containsVisible: true, linkClasses: ['kind-card-link', 'kind-card-sorted'] });
 
-    // On + ordinary Found + surviving copy of a tombstoned key (rule leaves it out): counts both (2 not synced).
+    // Clicking the Found shortcut opens Library at that kind and moves keyboard focus to its Found section heading.
+    const prevQuery = document.querySelector;
+    setRenderer(() => { rendered = (state.page === 'library' ? libraryPage() : overviewPage()) as unknown as FakeNode; });
+    (document as unknown as { querySelector: (sel: string) => FakeNode | null }).querySelector = sel => {
+      const match = /^#([^\s]+)\s+\[data-section="([^"]+)"\]$/.exec(sel);
+      if (!match || !rendered) return null;
+      const scope = findById(rendered, match[1]!);
+      return scope ? findNode(scope, el => el.attrs['data-section'] === match[2]) ?? null : null;
+    };
+    try {
+      findById(rendered, 'overview-skills-found')!.click();
+      assert.equal(state.page, 'library');
+      assert.equal(state.libraryKind, 'skills');
+      const table = findById(rendered, 'table-library-skills')!;
+      const heading = findNode(table, el => el.attrs['data-section'] === 'found')!;
+      assert.equal(heading.tabIndex, -1);
+      assert.equal(document.activeElement as unknown as FakeNode, heading);
+    } finally {
+      (document as unknown as { querySelector: typeof prevQuery }).querySelector = prevQuery;
+      setRenderer(draw);
+      state.page = 'overview';
+    }
+
+    // On + ordinary Found + surviving copy of a tombstoned key (rule leaves it out): counts both (2 found, not added).
     state.home = { ...home, syncOn: false, skills: { ...home.skills, items: [onFact, foundOne, foundTwo], library: { alpha: liveOn, 'local-two': tombstone } } } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: '2 not synced', classes: ['kind-card-state', 'tone-muted'], hasIcon: false });
+    assert.deepEqual(stateInfo(), { text: '2 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', ariaLabel: '2 found, not added, Skills', containsVisible: true, linkClasses: ['kind-card-link', 'kind-card-sorted'] });
 
     // On + retained Off + standalone plugin row (zero Found facts): green All in sync.
     state.home = {
@@ -461,20 +493,20 @@ test('Overview kind card sync state reports N not synced when On and Found rows 
       skills: { ...home.skills, items: [onFact, retainedOff], library: { alpha: liveOn, 'kept-off': liveOff } },
     } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: 'All in sync', classes: ['kind-card-state', 'tone-success'], hasIcon: true });
+    assert.deepEqual(stateInfo(), { text: 'All in sync', classes: ['kind-card-state', 'tone-success'], hasIcon: true, linkId: null, ariaLabel: null, containsVisible: null, linkClasses: [] });
 
     // Pending change (including Off item with pending removal) takes precedence over Found and copy choices.
     const pendingOff = makeFact('kept-off', { on: false, plan: { write: [], remove: ['claude-cli'], ownCopy: [], current: [] } });
     const copyChoice = makeFact('clash', { takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } } });
     state.home = { ...home, skills: { ...home.skills, items: [onFact, pendingOff, foundOne, copyChoice], library: { alpha: liveOn, 'kept-off': liveOff } } } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: '1 change waiting to sync', classes: ['kind-card-state', 'tone-warning'], hasIcon: true });
+    assert.deepEqual(stateInfo(), { text: '1 change waiting to sync', classes: ['kind-card-state', 'tone-warning'], hasIcon: true, linkId: null, ariaLabel: null, containsVisible: null, linkClasses: [] });
 
-    // On + 4 Found items including a differing copy: reports "4 not synced" (quiet muted, no glyph).
+    // On + 4 Found items including a differing copy: reports "4 found, not added" link.
     const foundThree = makeFact('local-three', { takeInAnswers: { click: { take: { harness: 'claude-cli', hash: 'h-local-three' } }, rule: { take: { harness: 'claude-cli', hash: 'h-local-three' } } } });
     state.home = { ...home, syncOn: true, skills: { ...home.skills, items: [onFact, foundOne, foundTwo, foundThree, copyChoice], library: { alpha: liveOn, 'local-two': tombstone } } } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: '4 not synced', classes: ['kind-card-state', 'tone-muted'], hasIcon: false });
+    assert.deepEqual(stateInfo(), { text: '4 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', ariaLabel: '4 found, not added, Skills', containsVisible: true, linkClasses: ['kind-card-link', 'kind-card-sorted'] });
 
     // Defensive: On + zero Found facts with a copy-choice fact never claims All in sync.
     const libChoice = makeFact('clash', { takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } } });
@@ -755,7 +787,7 @@ test('startHome quiets only empty or benign no-change actual-home launches on Ov
   }
 });
 
-test('first-setup Synchronize everything appends verified folded plugin-entry count (1 entry, 2-into-1 entries) and omits it when same-name plugin stays standalone', async () => {
+test('first-setup Synchronize everything keeps its banner concise without a folded plugin-entry note', async () => {
   const base = await mkdtemp('/tmp/ck-overview-folded-');
   try {
     const baseHome = await homeWithNotes(base);
@@ -790,17 +822,16 @@ test('first-setup Synchronize everything appends verified folded plugin-entry co
     const onePlug = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] }];
     assert.equal(
       await runCase(onePlug, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit', marketplace: 'team' } }), onePlug, 'ev-1'),
-      'Synchronize everything is on: it added 1 item. 1 plugin entry now shares a Library row with its matching item.',
+      'Synchronize everything is on: it added 1 item.',
     );
 
-    // Two distinct standalone plugin rows folding onto ONE personal row count as 2 entries!
     const twoPlugs = [
       { tool: 'claude-cli', plugin: 'kit-a', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] },
       { tool: 'copilot-cli', plugin: 'kit-b', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] },
     ];
     assert.equal(
       await runCase(twoPlugs, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit-a', marketplace: 'team' }, 'copilot-cli': { plugin: 'kit-b', marketplace: 'team' } }), twoPlugs, 'ev-2'),
-      'Synchronize everything is on: it added 1 item. 2 plugin entries now share Library rows with their matching items.',
+      'Synchronize everything is on: it added 1 item.',
     );
 
     // Same-name plugin stays standalone (no fact.plugin link): no folded sentence appended.
@@ -818,6 +849,29 @@ test('first-setup Synchronize everything appends verified folded plugin-entry co
     setResult = undefined;
     historyEvents = [];
     state.outcome = undefined;
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('first-setup Choose items to add wraps openFoundItems so an event argument still opens Library All', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-choose-all-');
+  try {
+    state.page = 'overview';
+    state.libraryKind = 'skills';
+    const home = await homeWithNotes(base);
+    state.home = home;
+    answered = { ...home, sync: { ...home.sync, syncEverything: false } };
+    draw();
+    findById(rendered, 'setup-no')!.click();
+    await idle();
+    assert.equal(state.outcome?.act?.id, 'setup-choose-items');
+    (state.outcome!.act!.run as (arg?: unknown) => void)({ type: 'click' });
+    assert.equal(state.page, 'library');
+    assert.equal(state.libraryKind, 'all');
+  } finally {
+    answered = undefined;
+    state.outcome = undefined;
+    state.page = 'overview';
     await rm(base, { recursive: true, force: true });
   }
 });

@@ -583,7 +583,8 @@ test('capability reasons live on a keyboard-accessible dash mark naming whose li
   assert.equal(pluginsVal.classList.contains('harness-count-span'), true);
   assert.equal(pluginsVal.classList.contains('tone-faint'), false);
   assert.equal(pluginsDash.tag, 'button');
-  assert.equal(textOf(pluginsDash), '—');
+  assert.equal(textOf(pluginsDash), 'Items only');
+  assert.equal(pluginsDash.attrs['aria-label'], 'Items only, about Pi Plugins');
   assert.equal(pluginsDash.attrs['aria-describedby'], 'harness-pi-cli-plugins-reason-card');
   assert.equal(textOf(pluginsCard), 'Pi takes a plugin’s items, not the plugin');
   assert.equal(findNode(pluginsRow, el => el.classList.contains('harness-count-note')), undefined);
@@ -736,11 +737,15 @@ test('wrapper ids stay distinct from the managed heading id, Manage shares the f
 
   const copilotCard = findById(rendered, 'harness-card-copilot-cli')!;
   assert.equal(copilotCard.classList.contains('harness-card-out'), true);
+  assert.equal(copilotCard.attrs['aria-label'], 'Copilot CLI: not managed');
   assert.equal(findById(rendered, 'harness-copilot-cli'), undefined);
   assert.equal(findById(rendered, 'harness-copilot-cli-instructions'), undefined);
   assert.equal(findNode(copilotCard, el => el.classList.contains('harness-card-next')), undefined);
-  assert.equal(textOf(copilotCard).includes('Left out'), false);
-  assert.equal(textOf(copilotCard).includes('Not managed'), true);
+  assert.equal(findNode(claudeCard, el => el.classList.contains('harness-manage-note')), undefined);
+  assert.equal(textOf(findNode(copilotCard, el => el.classList.contains('harness-manage-label'))), 'Not managed');
+  assert.equal(textOf(findNode(copilotCard, el => el.classList.contains('harness-manage-note'))), 'Central Knot writes nothing here.');
+  assert.equal(textOf(copilotCard).includes('Left out of sync'), false);
+  assert.match(findById(copilotCard, 'manage-copilot-cli')?.attrs['aria-label'] ?? '', /^Manage Copilot CLI: off\./);
   assert.equal(textOf(findById(copilotCard, 'manage-copilot-cli-info-card')),
     'Central Knot leaves Copilot CLI out of sync. Its switch asks before managing it again.');
   const copilotFoot = findNode(copilotCard, el => el.classList.contains('harness-card-foot'))!;
