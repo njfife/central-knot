@@ -40,9 +40,11 @@ async function setup() {
     keep: async () => [],
     turn: work => { turns++; return work(); },
   };
-  const publish = (sequence: number, more: { minApp?: string } = {}) => publishRelease({ source, out: feed, work: join(base, 'work'), sequence, now: new Date('2026-11-11T12:00:00Z'), ...more });
+  const publishAt = '2026-11-11T12:00:00Z';
+  const publish = (sequence: number, more: { minApp?: string } = {}) => publishRelease({ source, out: feed, work: join(base, 'work'), sequence, now: new Date(publishAt), ...more });
+  const publishedDay = new Date(publishAt).toLocaleString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   const skill = (plugin = 'docs', folder = `plugins/${plugin}`) => readFile(join(bundledMarketplace(data), folder, `skills/${plugin}/SKILL.md`), 'utf8');
-  return { base, source, feed, data, host, asked, publish, skill, turns: () => turns, cleanup: () => rm(base, { recursive: true, force: true }) };
+  return { base, source, feed, data, host, asked, publish, publishedDay, skill, turns: () => turns, cleanup: () => rm(base, { recursive: true, force: true }) };
 }
 
 test('a feed’s address is a folder’s, over http or https; anything else is none', () => {
@@ -63,11 +65,11 @@ test('a newer release published to the feed is taken; the same one again is not'
     await market(box.source, { docs: '1.1.0', release: '0.4.1' });
     const published = await box.publish(2);
     assert.ok('release' in published, JSON.stringify(published));
-    assert.match(published.report, /^Published team-tools: November 11, 2026 \(Folder: source\), sequence 2\n/);
+    assert.match(published.report, new RegExp(`^Published team-tools: ${box.publishedDay} \\(Folder: source\\), sequence 2\\n`));
     // A download the app was quit in the middle of, some time ago, is cleared on the way.
     await writeFile(join(box.data, 'bundled/download-left-behind.tgz'), 'half');
     const taken = await checkFeed(box.host);
-    assert.deepEqual([taken.outcome, taken.message, taken.active?.release.sequence], ['updated', 'Now has the plugins published on November 11, 2026.', 2]);
+    assert.deepEqual([taken.outcome, taken.message, taken.active?.release.sequence], ['updated', `Now has the plugins published on ${box.publishedDay}.`, 2]);
     assert.match(await box.skill(), /docs 1\.1\.0/);
     assert.equal(box.turns(), 1, 'the swap took its turn in the queue');
     // Read from the feed's own folder: the manifest, then the archive it names.
@@ -79,7 +81,7 @@ test('a newer release published to the feed is taken; the same one again is not'
     // A second release the same day says its time too, so it can be told from the one in use.
     await market(box.source, { docs: '1.2.0', release: '0.4.1' });
     assert.ok('release' in await box.publish(3));
-    assert.match((await checkFeed(box.host)).message, /^Now has the plugins published on November 11, 2026(,| at) \d+:\d\d [AP]M\.$/);
+    assert.match((await checkFeed(box.host)).message, new RegExp(`^Now has the plugins published on ${box.publishedDay}(,| at) \\d+:\\d\\d [AP]M\\.$`));
   } finally { await box.cleanup(); }
 });
 
@@ -100,7 +102,7 @@ test('a broken publish leaves the last good plugins in place and says why', asyn
     };
     // The archive was cut short on the way up.
     await truncate(join(box.feed, published.release.archive), 200);
-    await stays(/^Newer plugins \(November 11, 2026\) are published, but they didn’t arrive whole, so they weren’t used\. The ones here stay in use, and the app tries again by itself\.$/, /Its archive is not the one its manifest describes/);
+    await stays(new RegExp(`^Newer plugins \\(${box.publishedDay}\\) are published, but they didn’t arrive whole, so they weren’t used\\. The ones here stay in use, and the app tries again by itself\\.$`), /Its archive is not the one its manifest describes/);
     // While the feed still names that archive, it is not downloaded again: the same is said from memory.
     const requests = box.asked.length;
     await stays(/they didn’t arrive whole/, /Its archive is not the one its manifest describes/);
@@ -161,7 +163,7 @@ test('a release that needs a newer app waits for it', async () => {
     await market(box.source, { docs: '2.0.0', release: '0.4.1' });
     assert.ok('release' in await box.publish(2, { minApp: '0.6.0' }));
     const held = await checkFeed(box.host);
-    assert.deepEqual([held.outcome, held.message], ['held', 'Newer plugins (November 11, 2026) are published, but they need this app at 0.6.0 or newer. They arrive once the app is updated.']);
+    assert.deepEqual([held.outcome, held.message], ['held', `Newer plugins (${box.publishedDay}) are published, but they need this app at 0.6.0 or newer. They arrive once the app is updated.`]);
     assert.match(await box.skill(), /docs 1\.0\.0/);
     assert.equal((await checkFeed({ ...box.host, appVersion: '0.6.0' })).outcome, 'updated');
     assert.match(await box.skill(), /docs 2\.0\.0/);
