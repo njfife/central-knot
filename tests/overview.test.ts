@@ -1019,6 +1019,14 @@ test('infoMark pointer-leave timer stays open while focus is inside an interacti
     plainCard.onpointerleave?.({ pointerType: 'mouse' });
     mock.timers.tick(250);
     assert.equal(plainOpen(), false, 'pointer-leave timer still closes text-only card after 200ms');
+
+    // 3. Real DOM elements expose HTMLCollection (iterable array-like without .some) on .children: plain spans stay tooltip and nested controls still get region.
+    const htmlCollection = <T>(...items: T[]) => ({ ...items, length: items.length, [Symbol.iterator]: function* () { yield* items; } });
+    const htmlCollectionSpan = Object.assign(h('span.plugin-icons-only-note', {}, 'Note'), { children: htmlCollection() }) as unknown as HTMLElement;
+    const spanWrap = infoMark('test-span-mark', 'Every tool', ['Lead.', htmlCollectionSpan]) as unknown as FakeNode;
+    assert.equal(findById(spanWrap, 'test-span-mark-card')?.attrs.role, 'tooltip');
+    const nestedWrap = infoMark('test-nested-mark', 'status message', [Object.assign(h('span', {}), { children: htmlCollection(linkEl) }) as unknown as HTMLElement]) as unknown as FakeNode;
+    assert.equal(findById(nestedWrap, 'test-nested-mark-card')?.attrs.role, 'region');
   } finally {
     closeInfoCard();
     extraIds.clear();

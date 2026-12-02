@@ -533,7 +533,7 @@ export function infoMark(id: string, label: string, text: Child | readonly Child
   const body: Child[] = Array.isArray(text) && text.every((line): line is string => typeof line === 'string')
     ? text.flatMap((line, at) => (at ? ['\n', h('span.info-line', {}, line)] : [h('span.info-line', {}, line)]))
     : Array.isArray(text) ? [...text] : [text as Child];
-  const hasControl = (node: unknown): boolean => !!node && typeof node === 'object' && (/^(a|button|input|select|textarea)$/i.test(String((node as { tagName?: string; tag?: string }).tagName ?? (node as { tag?: string }).tag ?? '')) || !!(node as Element).querySelector?.('a, button, input, select, textarea') || ((node as { children?: unknown[] }).children ?? []).some(hasControl));
+  const hasControl = (node: unknown): boolean => !!node && typeof node === 'object' && (/^(a|button|input|select|textarea)$/i.test(String((node as { tagName?: string; tag?: string }).tagName ?? (node as { tag?: string }).tag ?? '')) || !!(node as Element).querySelector?.('a, button, input, select, textarea') || Array.from((node as { children?: ArrayLike<unknown> }).children ?? []).some(hasControl));
   const cardRole = body.some(hasControl) ? { role: 'region', 'aria-label': label.replace(/^./, first => first.toUpperCase()) } : { role: 'tooltip' };
   const card = h('span.info-card', { id: infoCardId(id), ...cardRole, popover: 'manual', onpointerenter: enter, onpointerleave: leave,
     onfocusout: (event: FocusEvent) => { if (openCard?.id === id && !openCard.pinned && !mark.contains(event.relatedTarget as Node | null) && !card.contains(event.relatedTarget as Node | null)) closeInfoCard(); } }, ...body);
