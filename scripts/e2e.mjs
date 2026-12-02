@@ -913,7 +913,7 @@ async function harnessFlow() {
   await a.click('#nav-harnesses');
   const list = await a.text('#harnesses-scroll') ?? '';
   check('Harnesses sums up each tool found with actual unsynced counts and no standing introductions or zero-count filler',
-    ['Claude Code', 'Copilot CLI', 'Codex'].every(name => list.includes(name)) && /\d+ not synced/.test(list)
+    ['Claude Code', 'Copilot CLI', 'Codex'].every(name => list.includes(name)) && /\d+ found, not added/.test(list)
     && !/none synced|all synced|none yet|none installed|Each AI coding tool and what it has\./.test(list), list.slice(0, 400));
   const modeMark = await a.run(`(() => { const el = document.getElementById('tools-mode-info'), r = el?.getBoundingClientRect(); return [el && r ? Math.round(r.width) >= 20 && Math.round(r.height) >= 20 : false, !!document.getElementById('tools-open-real')]; })()`);
   same('Practice copy note uses compact (?) mark with measurable hit target and no standing link', modeMark, [true, false]);
@@ -1155,7 +1155,7 @@ async function harnessFlow() {
         const ocS = row('opencode-cli', 'Skills');
         return [codexP?.textContent ?? null, codexP?.getAttribute('aria-description') ?? null, [...(ocS?.querySelectorAll('.harness-count-part') ?? [])].map(e => e.textContent)];
       })()`),
-      ['0', '0 installed plugins', ['3 not synced', '1 via Claude Code']]);
+      ['0', '0 installed plugins', ['3 found, not added', '1 via Claude Code']]);
     // Check 860×528, 1316×822 (all six Manage switches above fold), and wide window (1728×1117 in 3 × 2), plus copilot-instructions.md on one line.
     for (const [w, h] of [SMALLEST, [1316, 822], [1728, 1117]]) {
       await sizeTo(s, w, h);
@@ -1186,7 +1186,7 @@ async function harnessFlow() {
     same('at 860×560 with rail, the first four harness cards fit above the scrollport bottom at scrollTop 0',
       await s.run(`(() => { const sc = document.getElementById('harnesses-scroll'); sc.scrollTop = 0; const sb = sc.getBoundingClientRect().bottom; const cards = [...document.querySelectorAll('.harness-card')].slice(0, 4); return [document.body.classList.contains('rail'), cards.length, cards.every(c => c.getBoundingClientRect().bottom <= sb + 1)]; })()`),
       [true, 4, true]);
-    // 1316×822 with sidebar open: 3-part Skills breakdown ("10 synced · 2 not synced · 3 from plugins") stays whole on one baseline inside its note track, unread rows carry passive warning spans with a separate unread-reason mark, and at 860×560 (rail and open sidebar) every phrase stays whole and unclipped inside its note track.
+    // 1316×822 with sidebar open: 3-part Skills breakdown ("10 synced · 2 found, not added · 3 from plugins") keeps every phrase whole and unclipped inside its note track, unread rows carry passive warning spans with a separate unread-reason mark, and at 860×560 (rail and open sidebar) every phrase stays whole and unclipped inside its note track.
     for (let i = 1; i <= 8; i++) skill(join(sHome, '.claude/skills'), `sync-${i}`, text(`sync-${i}`, `Sync ${i}.`));
     await s.run(`window.centralKnot.applySkills([${Array.from({ length: 8 }, (_, i) => `{ key: 'sync-${i + 1}', on: true, except: [] }`).join(', ')}], false, ${JSON.stringify(sHome)})`);
     writeClaudeInstall(sHome, 'team', 'kit', '1.0.0', { 'skills/p1/SKILL.md': text('p1'), 'skills/p2/SKILL.md': text('p2'), 'skills/p3/SKILL.md': text('p3') });
@@ -1204,7 +1204,8 @@ async function harnessFlow() {
         return [...r.getClientRects()].map(b => ({ left: Math.round(b.left * 10) / 10, right: Math.round(b.right * 10) / 10, top: Math.round(b.top * 10) / 10, width: Math.round(b.width * 10) / 10 }));
       });
       const tops = rects.map(list => [...new Set(list.map(b => Math.round(b.top)))]);
-      const singleBaseline = tops.every(t => t.length === 1) && new Set(tops.flat()).size === 1;
+      const whole = tops.every(t => t.length === 1);
+      const lines = new Set(tops.flat()).size;
       const inside = !!nr && parts.every(p => { const b = p.getBoundingClientRect(); return b.left >= nr.left - 1 && b.right <= nr.right + 1; });
       const interLoaded = [...document.fonts].filter(f => /inter/i.test(f.family)).map(f => ({ family: f.family, status: f.status, weight: f.weight }));
       const unread = row('copilot-cli', 'MCP servers');
@@ -1213,7 +1214,8 @@ async function harnessFlow() {
       return {
         sidebarOpen: !document.body.classList.contains('rail'),
         texts: parts.map(p => p.textContent),
-        singleBaseline,
+        whole,
+        lines,
         inside,
         noteWidth: nr ? Math.round(nr.width * 10) / 10 : null,
         rects,
@@ -1221,10 +1223,11 @@ async function harnessFlow() {
         unread: [uv?.tagName, uv?.classList.contains('harness-count-warn'), un?.tagName, un?.classList.contains('harness-count-warn'), un?.textContent, un ? getComputedStyle(un).cursor : null, um?.tagName, um?.classList.contains('info-mark')],
       };
     })()`);
-    check('at 1316×822 with sidebar open, a 3-part Skills breakdown fits on one baseline within its note track and unread rows keep passive warning spans with a separate unread-reason mark',
+    check('at 1316×822 with sidebar open, a 3-part Skills breakdown keeps every phrase whole and unclipped within its note track and unread rows keep passive warning spans with a separate unread-reason mark',
       rich1316.sidebarOpen === true
-        && JSON.stringify(rich1316.texts) === JSON.stringify(['10 synced', '2 not synced', '3 from plugins'])
-        && rich1316.singleBaseline === true
+        && JSON.stringify(rich1316.texts) === JSON.stringify(['10 synced', '2 found, not added', '3 from plugins'])
+        && rich1316.whole === true
+        && rich1316.lines <= 2
         && rich1316.inside === true
         && JSON.stringify(rich1316.unread) === JSON.stringify(['SPAN', true, 'SPAN', true, 'couldn’t be read', 'default', 'BUTTON', true]),
       rich1316);
@@ -1250,7 +1253,7 @@ async function harnessFlow() {
         return { rail: document.body.classList.contains('rail'), texts: parts.map(p => p.textContent), whole, inside, noteWidth: nr ? Math.round(nr.width * 10) / 10 : null, rects };
       })()`);
       check(`at 860×560 (${openSidebar ? 'open sidebar' : 'rail'}), every 3-part Skills phrase stays whole and unclipped within its note track`,
-        narrowRich.rail === !openSidebar && JSON.stringify(narrowRich.texts) === JSON.stringify(['10 synced', '2 not synced', '3 from plugins']) && narrowRich.whole && narrowRich.inside,
+        narrowRich.rail === !openSidebar && JSON.stringify(narrowRich.texts) === JSON.stringify(['10 synced', '2 found, not added', '3 from plugins']) && narrowRich.whole && narrowRich.inside,
         narrowRich);
       if (openSidebar ? railNow : !railNow) await s.click('#sidebar-toggle');
     }
@@ -2075,8 +2078,11 @@ async function manageFlow() {
   check('the band says Codex is left out and its copies stay', (await a.text('.band-done .band-text') ?? '').startsWith('Codex is left out: Central Knot writes nothing there now.'), await a.text('.band-done'));
   same('turning it off wrote nothing in Codex', codex(), before);
   const card = await a.text('#harness-card-codex-cli');
-  check('its card says Left out of sync without repeating Not managed, puts its explanation behind Left out of sync (?), opens nothing, and never says Not found or Install',
-    card.includes('Left out of sync') && !card.includes('Not managed') && !(await a.exists('#harness-card-codex-cli .harness-card-next'))
+  check('its card says Not managed with its quiet note beside the switch, puts its explanation behind Not managed (?), opens nothing, and never says Not found or Install',
+    card.includes('Not managed') && !card.includes('Left out of sync')
+    && (await a.text('#harness-card-codex-cli .harness-manage-note')) === 'Central Knot writes nothing here.'
+    && !(await a.exists('#harness-card-claude-cli .harness-manage-note'))
+    && !(await a.exists('#harness-card-codex-cli .harness-card-next'))
     && (await a.text('#manage-codex-cli-info-card')) === 'Central Knot leaves Codex out of sync. Its switch asks before managing it again.'
     && !/Not found|Install/.test(card) && !(await a.exists('#harness-codex-cli')), card);
   same('its card says nothing of what turning it on would do until the switch is pressed', await a.exists('#manage-codex-cli-text'), false);
@@ -7377,9 +7383,9 @@ async function repoBaseFlow() {
   const BRANCH_GONE_CARD = 'That branch is no longer in the repo. Push puts this computer’s saved commit back as the branch.';
   const PULL_ONLY_CARD = 'Pull brings the repo’s changes into your tools, each with Undo in History. Nothing moves until you click Pull.';
   const PUSH_ONLY_CARD = 'Push commits this computer’s ready Library and base changes to the repo; other files stay as they are. Nothing moves until you click Push.';
-  const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git\nConnect makes a local copy. Review any incoming Library or base-instruction changes before choosing Pull.';
+  const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
   const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
-  const CONNECT_SCOPE = 'Choose when to Pull or Push.';
+  const CONNECT_SCOPE = 'Connect makes a local copy and changes nothing in the repo or your tools. You choose when to Pull or Push.';
   const LIBRARY_NOTE = 'Only Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions go to the repo. Push skips items it can’t read or copy and leaves their repo copies as they are.';
 
   // Not connected: standing intro gone; 1-line scope note on Connect card; sign-in note under Repo address; clone/SSH behind its (?); Connect's note only its hover; paths and Library scope words folded behind What goes where.
@@ -8196,7 +8202,7 @@ async function sourcesFlow() {
   await until(() => a.exists('#source-preview'));
   const pluginLook = await a.text('#source-preview') ?? '';
   check('a link to a plugin’s own folder lists its skill, says it holds a plugin and that its 2 commands and its hooks are not brought in (with its card, not the old paragraph), and offers Add', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'pdf'
-    && /This link holds a plugin: supported skills, agents and MCP servers are handled separately\./.test(pluginLook)
+    && /This link holds a plugin: its skills, agents and MCP servers come in as separate items\./.test(pluginLook)
     && /Not brought in: its 2 commands and its hooks\./.test(pluginLook)
     && !pluginLook.includes('Central Knot installs plugins only from a marketplace')
     && (await a.text('#source-add'))?.trim() === 'Add 1 skill', pluginLook);
@@ -10391,8 +10397,8 @@ async function realHomeFlow() {
   await a.click('#header-refresh');
   await a.click(byId(rowPart('add', 'skills', 'linked')));
   await a.click('#nav-harnesses');
-  same('taking linked in leaves 12 skills on Claude Code’s card and 12 not synced there',
-    [await a.text('.harness-card:has(#harness-claude-cli) .harness-count-value'), await a.text('.harness-card:has(#harness-claude-cli) .harness-count-note')], ['12', '12 not synced']);
+  same('taking linked in leaves 12 skills on Claude Code’s card and 12 found, not added there',
+    [await a.text('.harness-card:has(#harness-claude-cli) .harness-count-value'), await a.text('.harness-card:has(#harness-claude-cli) .harness-count-note')], ['12', '12 found, not added']);
   if (shots) { await sizeTo(a, 1280, 800); await a.shot('claude-card-linked-on'); await fullSize(a); }
   await openKind(a, 'skills');
   const wrongHome = await a.run(`window.centralKnot.applySkills([{ key: 'rich', on: true, except: [] }], false, '/somewhere/else')`);
@@ -10749,6 +10755,11 @@ async function syncEverythingFlow() {
   const unseenOnLibrary = () => a.run(`document.querySelector('#nav-library .nav-unseen')?.title ?? ''`);
   for (let tries = 0; tries < 300 && !/fresh/.test(await unseenOnLibrary()); tries++) await wait(100);
   same('a notice no page has shown stays until shown: the sidebar’s Library names both passes’ notices, of every kind', await unseenOnLibrary(), '3 automatic changes: notes, fresh, files');
+  const libCountOnSettings = Number((await a.text('#nav-library .nav-count'))?.trim());
+  const libCountWord = `${libCountOnSettings} ${libCountOnSettings === 1 ? 'item' : 'items'}`;
+  same('Library sidebar row title and aria-label name the count and unseen automatic changes together',
+    await a.run(`(() => { const r = document.getElementById('nav-library'); return [r?.title, r?.getAttribute('aria-label'), r?.querySelector('.nav-count')?.title]; })()`),
+    [`Library: ${libCountWord} · 3 automatic changes: notes, fresh, files`, `Library: ${libCountWord} · 3 automatic changes: notes, fresh, files`, libCountWord]);
   await a.shot('everything-on');
   // Added lines on Settings: each held item's name gets a file mark; at 860 one press opens its text under that line, a second mark moves it, Escape closes it, nothing cut off.
   const setTheme = (page, value) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
@@ -10914,7 +10925,7 @@ async function syncEverythingFlow() {
     [['Synchronize everything is on: it added 2 items.', 'Undo', twoHelp, true, false], text('notes', 'Take notes.'), 'files-mcp']);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
-  const twoUndone = 'Undone: switched off. 2 items are out of Central Knot; each tool keeps its own.';
+  const twoUndone = 'Undone: switched off. 2 items are out of Central Knot; each tool they were found in keeps its own.';
   same('Settings inline Undo turns the rule off, takes back both kinds cleanly with 0 removed items, restores Found eligibility, leaves originals and conflict, clears undone taken-in lines, and reads as History’s',
     [uRecord().syncEverything, existsSync(join(uCodex, 'notes')), readNow(join(uClaude, 'notes/SKILL.md')), readNow(join(uClaude, 'review/SKILL.md')), readNow(join(uCodex, 'review/SKILL.md')), 'files' in (JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers ?? {}), /\[mcp_servers\.files\]/.test(readNow(join(uHome, '.codex/config.toml'))), await uBand(),
       await b.all('.setting-added .setting-message', 'e.textContent'), await b.exists('#nav-library .nav-unseen'), await b.exists('#setting-taken-out-toggle'), await b.text('#setting-waiting-toggle'), (await b.text('#setting-sync-everything-notice'))?.trim()],
@@ -10947,7 +10958,7 @@ async function syncEverythingFlow() {
   await waitBand('false', 'Undone:');
   same('inline Undo takes back all 3 untouched take-ins cleanly, clears their lines, leaves 0 removed items, and leaves the edited skill in without keeping a dead line',
     [uRecord().syncEverything, existsSync(join(uCodex, 'later')), existsSync(join(uCodex, 'notes')), 'files' in (JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers ?? {}), readNow(join(uClaude, 'edited/SKILL.md')), await b.text('[data-outcome] .band-text'), await b.all('.setting-added .setting-message', 'e.textContent'), await b.exists('#setting-taken-out-toggle')],
-    [false, false, false, false, text('edited', 'Edited by hand.'), 'Undone: switched off. 3 items are out of Central Knot; each tool keeps its own. Left in: edited (changed since).', [], false]);
+    [false, false, false, false, text('edited', 'Edited by hand.'), 'Undone: switched off. 3 items are out of Central Knot; each tool they were found in keeps its own. Left in: edited (changed since).', [], false]);
   // Individual/added-line Undo (not aggregate switch-off Undo) still puts later, notes and files into Removed items (for the fold tests below).
   await b.click('#sync-everything-on');
   await waitBand('true', 'Synchronize everything is on');
@@ -11712,7 +11723,7 @@ async function firstSetupFlow() {
   same('a home never asked: the question leads with a plain heading, omits the redundant explanation when items are ready, shows a scannable breakdown with single Choose copies and no duplicate banner, You can undo this. beside its buttons, (?) with destination, future additions and Undo, and no lead above it',
     [await a.text('#setup-question-title'), await a.exists('#setup-explanation'), await a.text('#setup-breakdown'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
     ['Add the items you already have to your other tools?', false, '2 of 4 ready to add · 2 need a copy choice Choose copies', false, 1, 'You can undo this.',
-      'Each item goes to the tools that lack it and can take it. New items found in your tools later are added too. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
+      'Each item goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
   // Probed before the answer, then left, so what Yes counts below is as it was.
   await a.click('#setup-choose');
   same('its Choose copies opens the walkthrough in #overview-needs, suppressing the inline Choose copies while open, at review, 1 of 2, the focus on its latest copy (Codex’s)',
@@ -11817,7 +11828,7 @@ async function firstSetupFlow() {
   same('its Undo takes notes back out of Codex, leaves review (chosen, with its own Undo) as it is, and stores the rule off',
     [existsSync(join(codex, 'notes')), readNow(join(claude, 'review/SKILL.md')), record().syncEverything], [false, text('review', 'Review hard.'), false]);
   same('its entry says what it did and offers Restore; the switch-on’s says Undone', [await a.text(`${ruleRow} .history-about`), await a.text(`${ruleRow} .history-actions button`), await a.all(`${ruleRow} .history-done`)],
-    ['Undone: switched off. 2 items are out of Central Knot; each tool keeps its own. Left in: review (you chose its copy: it has its own Undo).', 'Restore', ['Undone']]);
+    ['Undone: switched off. 2 items are out of Central Knot; each tool they were found in keeps its own. Left in: review (you chose its copy: it has its own Undo).', 'Restore', ['Undone']]);
   await fitsAtMinimum(a, 'History after the one Undo');
   await a.shot('setup-undone');
   await a.click(`${ruleRow} .history-actions button`);
@@ -15940,11 +15951,12 @@ async function overviewFlow() {
   await openKind(a, 'skills');
   await a.click(`#${rowPart('add', 'skills', 'notes')}`);
   await a.click('#nav-overview');
-  same('with an On skill and an ordinary Found skill beside a plugin skill, Skills shows muted 1 found, not added link above the card click overlay',
+  same('with an On skill and an ordinary Found skill beside a plugin skill, Skills shows muted 1 found, not added link above the card click overlay with kind-specific accessible name, and Library row hover says item count',
     [await cardStateInfo('skills'),
-      await a.run(`(() => { const b = document.getElementById('overview-skills-found'), r = b?.getBoundingClientRect(); const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null; return [!!b, !!hit && b.contains(hit)]; })()`),
+      await a.run(`(() => { const b = document.getElementById('overview-skills-found'), r = b?.getBoundingClientRect(); const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null; return [!!b, !!hit && b.contains(hit), b?.getAttribute('aria-label')]; })()`),
+      await a.run(`(() => { const r = document.getElementById('nav-library'); const n = r?.querySelector('.nav-count')?.textContent?.trim(); return [r?.title, r?.getAttribute('aria-label'), r?.querySelector('.nav-count')?.title, n]; })()`),
       (await a.text('.kind-card:has(#overview-mcp) .kind-card-summary'))?.trim()],
-    [['1 found, not added', true, true], [true, true], '1 server · none synced']);
+    [['1 found, not added', true, true], [true, true, '1 skill found, not added'], ['Library: 4 items', 'Library: 4 items', '4 items', '4'], '1 server · none synced']);
   await a.click('#overview-skills-found');
   same('clicking 1 found, not added opens Library Skills at Found and focuses its Found heading',
     await a.run(`(() => { const h = document.querySelector('#table-library-skills [data-section="found"]'); return [document.querySelector('#nav-library')?.getAttribute('aria-current'), !!document.getElementById('table-library-skills'), !!h && document.activeElement === h]; })()`),
@@ -19717,11 +19729,11 @@ async function keepSessionCostsFlow() {
     await a.click('#nav-sessions');
     for (let tries = 0; tries < 100 && !(await a.exists('#sessions-heading')); tries++) await wait(100);
     await wait(2000);
-    const keptTail = 'each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. No message text is kept; Stop keeping costs saves nothing more, hides the 7-day view and leaves the saved costs in that folder.';
+    const keptTail = off => `each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. No message text is kept; ${off} saves nothing more, hides the 7-day view and leaves the saved costs in that folder.`;
     const startCard = await a.text('#sessions-keep-info-card');
     same('before the click: Keep button and its two-sentence info card match verbatim with no Stop button or Settings redirect',
       [await a.text('#sessions-keep-start'), startCard, (startCard?.match(/[.!?](?:\s|$)/g) ?? []).length, /Settings/.test(startCard ?? ''), await a.exists('#sessions-collecting'), await a.exists('#sessions-keep-stop')],
-      ['Keep costs for a 7-day view', `Adds a 7-day view here, keeping ${keptTail}`, 2, false, false, false]);
+      ['Keep costs for a 7-day view', `Adds a 7-day view here, keeping ${keptTail('Stop keeping costs')}`, 2, false, false, false]);
     same('before the click: no sessions folder, no lock, no keepSessionCosts entry',
       [existsSync(sessionsDirA), existsSync(join(sessionsDirA, 'lock.sqlite')), jsonOrNothing(settingsPath)?.keepSessionCosts ?? null],
       [false, false, null]);
@@ -19767,7 +19779,7 @@ async function keepSessionCostsFlow() {
     }));
     same('after the first sweep: Stop keeping costs sits in Start’s place with present-tense card and status bar says keeping',
       [afterFirst.start, afterFirst.collecting, afterFirst.stop, afterFirst.stopDescribed, afterFirst.infoCard, afterFirst.result, afterFirst.announcement],
-      [false, false, 'Stop keeping costs', 'sessions-keep-info-card', `Keeps ${keptTail}`, false, 'Keeping session costs for this home.']);
+      [false, false, 'Stop keeping costs', 'sessions-keep-info-card', `Keeps ${keptTail('Stop keeping costs')}`, false, 'Keeping session costs for this home.']);
     const saved1 = jsonOrNothing(settingsPath)?.keepSessionCosts ?? {};
     same('consent saved on for Home A alone', [saved1[canonA], Object.hasOwn(saved1, canonB)], [true, false]);
     const kept1 = jsonOrNothing(monthFileA);
@@ -19816,7 +19828,7 @@ async function keepSessionCostsFlow() {
       [await a.run(`!!document.querySelector('#keep-session-costs')?.closest('section')?.querySelector('#settings-home')`),
         await a.run(`document.querySelector('#keep-session-costs')?.getAttribute('aria-checked')`),
         settingsCard, (settingsCard?.match(/[.!?](?:\s|$)/g) ?? []).length],
-      [true, 'true', `Keeps ${keptTail}`, 2]);
+      [true, 'true', `Keeps ${keptTail('Turning this off')}`, 2]);
     await captureAndCheck(a, 'settings-row', false, '#setting-session-costs');
     await captureCard(a, '#setting-session-costs-info', '#setting-session-costs-info-card', 'settings-card', '#setting-session-costs');
     const beforeOffBytes = readFileSync(monthFileA, 'utf8');

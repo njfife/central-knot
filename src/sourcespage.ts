@@ -637,7 +637,9 @@ function previewPanel(preview: SourcePreview) {
   return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': `What ${label} holds` },
     h('div.source-preview-head', {}, h('strong.source-link', { title: preview.link }, label), h('span.source-where.tone-muted', {}, whereWords(preview))),
     preview.refused ? sayLine('circle-alert', 'tone-danger', preview.refused) : null,
-    preview.holds === 'plugin' ? sayLine('puzzle', 'tone-muted', `This link holds a plugin: supported ${broughtNames()} are handled separately.`) : null,
+    preview.holds === 'plugin' ? sayLine('puzzle', 'tone-muted', !preview.refused && preview.names.length
+      ? `This link holds a plugin: its ${broughtNames()} come in as separate items.`
+      : `This link holds a plugin: only ${broughtNames()} can come in as separate items.`) : null,
     notComingLine(preview.notComing, 'source-preview-not-coming-info'),
     preview.names.length ? h('ul.source-names', {}, preview.names.map(name => nameRow(name, true, 'look', undefined, undefined, preview.token))) : null,
     h('div.source-preview-actions', { 'data-info-block': true },

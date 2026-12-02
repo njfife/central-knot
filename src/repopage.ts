@@ -634,14 +634,11 @@ function connectForm(allowed: boolean) {
     // The address takes the width; the branch, one word, sits beside it when there is room.
     h('div.repo-fields', {},
       field('repo-url', 'Repo address', 'https://github.com/you/agent-config.git', repo.draftUrl, text => { repo.draftUrl = text; }, {
-        info: infoMark('repo-url-info', 'Repo address', [
-          'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git',
-          'Connect makes a local copy. Review any incoming Library or base-instruction changes before choosing Pull.',
-        ]),
+        info: infoMark('repo-url-info', 'Repo address', 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git'),
         below: 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.',
       }),
       field('repo-branch', 'Branch', 'Default branch', repo.draftBranch, text => { repo.draftBranch = text; }, { hint: 'optional' })),
-    h('p.repo-field-below', { id: 'repo-connect-scope' }, 'Choose when to Pull or Push.'),
+    h('p.repo-field-below', { id: 'repo-connect-scope' }, 'Connect makes a local copy and changes nothing in the repo or your tools. You choose when to Pull or Push.'),
     h('div.repo-connect-actions', {},
       button({ variant: 'primary', size: 'small', icon: 'git-branch', label: 'Connect', id: 'repo-connect', disabled: !ready(), onclick: go,
         attrs: { title: 'Connecting changes nothing in your tools. You choose when to Pull or Push.' } })));

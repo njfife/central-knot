@@ -19,10 +19,10 @@ const { forgetRepoPrompts, loadRepo, repo, repoPage } = await import('../src/rep
 
 const UP_TO_DATE_CARD = 'Nothing to pull or push. Check again asks the repo for new commits now.';
 const BRANCH_GONE_CARD = 'That branch is no longer in the repo. Push puts this computer’s saved commit back as the branch.';
-const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git\nConnect makes a local copy. Review any incoming Library or base-instruction changes before choosing Pull.';
+const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
 const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
 const REPO_SCOPE = 'Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions';
-const CONNECT_SCOPE = 'Choose when to Pull or Push.';
+const CONNECT_SCOPE = 'Connect makes a local copy and changes nothing in the repo or your tools. You choose when to Pull or Push.';
 const LIBRARY_NOTE = `Only ${REPO_SCOPE} go to the repo. Push skips items it can’t read or copy and leaves their repo copies as they are.`;
 const PULL_FIRST = 'The repo has changes this computer doesn’t have yet. Pull them first, then push.';
 

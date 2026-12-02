@@ -1286,11 +1286,21 @@ test('Library sources labels submit button Preview source, labels saved switch r
     draw();
     assert.deepEqual(allNodes(findById(rendered, 'source-preview'), el => el.classList.contains('source-name-state')).map(textOf), ['In Central Knot, On', 'In Central Knot, Off']);
 
-    // Plugin source preview names supported kinds separately, including a preview with nothing to add.
-    const pluginEmpty: SourcePreview = { link: 'https://github.com/team/hooks-only', repository: 'https://github.com/team/hooks-only', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [], notComing: { commands: 0, hooks: true, lspServers: 0, bin: false }, refused: 'Nothing to add.', token: 'tok-plugin' };
+    // Plugin source preview says its kinds come in as separate items when addable, and qualifies "only ... can come in" when nothing can be added.
+    const pluginItem: SourceName = { kind: 'skill', key: 'pdf', name: 'pdf', state: 'make', there: { folder: 'pdf', folderName: 'pdf', files: ['SKILL.md'] } };
+    sources.preview = { link: 'https://github.com/team/plugin-ok', repository: 'https://github.com/team/plugin-ok', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [pluginItem], notComing: { commands: 0, hooks: true, lspServers: 0, bin: false }, token: 'tok-plugin-ok' };
+    draw();
+    assert.match(textOf(findById(rendered, 'source-preview')), /This link holds a plugin: its skills, agents and MCP servers come in as separate items\./);
+
+    const pluginEmpty: SourcePreview = { link: 'https://github.com/team/hooks-only', repository: 'https://github.com/team/hooks-only', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [], notComing: { commands: 0, hooks: true, lspServers: 0, bin: false }, refused: 'The plugin at its root holds no skill, agent or MCP server.', token: 'tok-plugin' };
     sources.preview = pluginEmpty;
     draw();
-    assert.match(textOf(findById(rendered, 'source-preview')), /This link holds a plugin: supported skills, agents and MCP servers are handled separately\./);
+    assert.match(textOf(findById(rendered, 'source-preview')), /This link holds a plugin: only skills, agents and MCP servers can come in as separate items\./);
+
+    const pluginAllRefused: SourcePreview = { link: 'https://github.com/team/local-only', repository: 'https://github.com/team/local-only', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [{ kind: 'mcp', key: 'srv', name: 'srv', state: 'leftOut', why: 'it runs local files' }], refused: 'No skill, agent or MCP server there can be brought in: each one’s line says why.', token: 'tok-plugin-refused' };
+    sources.preview = pluginAllRefused;
+    draw();
+    assert.match(textOf(findById(rendered, 'source-preview')), /This link holds a plugin: only skills, agents and MCP servers can come in as separate items\./);
     sources.preview = undefined;
 
     // Remove confirmation keeps full explanation; remove result band is shortened.

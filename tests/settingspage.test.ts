@@ -19,6 +19,7 @@ let rendered: FakeNode | undefined;
 let redraws = 0;
 let historyReads = 0;
 let saveHistoryImpl: (days: HistoryDays) => Promise<HistoryWindowSaved> = async days => ({ settings: { ...settings, historyDays: days }, pruned: 'done' });
+let setPluginTextImpl: (on: boolean) => Promise<AppPreferences> = async on => { settings = { ...settings, pluginText: on }; return { ...settings }; };
 let checkPluginUpdatesImpl: () => Promise<PluginUpdatesView> = async () => pluginUpdates.view!;
 let historyEvents: HistoryEvent[] = [];
 /** History's read fails while this is true (main answers nothing). */
@@ -43,6 +44,7 @@ let settings: AppPreferences = {
 const api = {
   getSettings: async () => ({ ...settings }),
   setHistoryDays: (days: HistoryDays) => saveHistoryImpl(days),
+  setPluginText: (on: boolean) => setPluginTextImpl(on),
   history: async () => { historyReads++; return historyFails ? null : { events: historyEvents, days: settings.historyDays }; },
   selectHome: async () => nextHome,
   refresh: async () => refreshHome ?? state.home!,
@@ -1196,5 +1198,42 @@ test('Settings single-item bands (Add, 1-item Undo and Restore) mark their item 
     state.outcome = undefined;
     resetPageData(state.history);
     historyEvents = [];
+  }
+});
+
+test('Settings Keep session costs (?) uses Turning this off instead of Sessions’ Stop keeping costs', async () => {
+  settings = { ...settings, pluginText: true };
+  await loadSettings();
+  draw();
+  assert.equal(textOf(findById(rendered, 'setting-session-costs-info-card')),
+    'Keeps each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. '
+    + 'No message text is kept; Turning this off saves nothing more, hides the 7-day view and leaves the saved costs in that folder.');
+});
+
+test('Read plugin items for Find announcements and failure fallback name plugin items for Find', async () => {
+  const savedSet = setPluginTextImpl;
+  try {
+    settings = { ...settings, pluginText: true };
+    await loadSettings();
+    draw();
+    findById(rendered, 'plugin-text-on')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.said.text, 'Central Knot no longer reads plugin items for Find. What it read is kept.');
+
+    draw();
+    findById(rendered, 'plugin-text-on')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.said.text, 'Central Knot reads plugin items for Find from now on.');
+
+    setPluginTextImpl = async () => { throw new Error('disk full'); };
+    draw();
+    findById(rendered, 'plugin-text-on')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    draw();
+    assert.match(textOf(findById(rendered, 'setting-plugin-text-message')), /Plugin items for Find are still read\./);
+  } finally {
+    setPluginTextImpl = savedSet;
+    settings = { ...settings, pluginText: true };
+    await loadSettings();
   }
 });

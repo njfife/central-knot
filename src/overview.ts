@@ -226,7 +226,7 @@ function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
   if (!facts.some(fact => fact.on)) return null;
   const found = facts.filter(fact => !inLibrary(library[fact.key])).length;
   if (found) return h('span.kind-card-state.tone-muted', {},
-    h('button.kind-card-link.kind-card-sorted', { type: 'button', id: `overview-${kind}-found`, title: `Open ${kindNouns[kind].title} in the Library at Found`, onclick: () => openFoundItems(kind) },
+    h('button.kind-card-link.kind-card-sorted', { type: 'button', id: `overview-${kind}-found`, 'aria-label': `${plural(found, kindNouns[kind].one, kindNouns[kind].many)} found, not added`, title: `Open ${kindNouns[kind].title} in the Library at Found`, onclick: () => openFoundItems(kind) },
       `${found} found, not added`, icon('arrow-right', 12)));
   return facts.some(asksWhichCopy) ? null : h('span.kind-card-state.tone-success', {}, icon('check', 13), 'All in sync');
 }

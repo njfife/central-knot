@@ -6,7 +6,7 @@
 // is held in app.ts state.sessions (pagedata.ts). 7 days, once drawn, ask the keeper for a sweep (main.ts sessions:sweep →
 // sessionkeep.ts sweepNow) and, while in view, are read again whenever an attempt of the keeper's ends (keeperNews), and once
 // when the window is shown again (windowBack); such a read asks for none. Beside the choice sits
-// "Keep costs for a 7-day view" while off, "Collecting…" while sweeping, or "Stop keeping" once kept, both buttons sharing one
+// "Keep costs for a 7-day view" while off, "Collecting…" while sweeping, or "Stop keeping costs" once kept, both buttons sharing one
 // infoMark (sessionkeep.ts); any refusal shows verbatim inline. This module makes the period's local midnights from the calendar
 // (boundsOf) and says the rows: every dollar figure, token sum and session total is sessionrow.ts's (nested agent counts are
 // summed from row.children), and the tools read are presence.ts SESSION_TOOLS. What a person needs is on the page; the heading's
@@ -21,7 +21,7 @@ import { outcomeBand } from './matrix.ts';
 import { clockTime, plural } from './model.ts';
 import { readPageData, resetPageData } from './pagedata.ts';
 import { SESSION_TOOLS } from './presence.ts';
-import { saveFailure, SESSION_COSTS_KEPT } from './settingspage.ts';
+import { saveFailure, sessionCostsKept } from './settingspage.ts';
 import { andList, orList, toolNames } from './words.ts';
 import type { CostSum, DayRows, ModelCost, PeriodDay, PeriodRows, SessionRow, UnpricedBy } from './sessionrow.ts';
 import type { HarnessId, HomeView, SessionCostsView } from './types.ts';
@@ -319,14 +319,14 @@ async function changeKeeping(on: boolean): Promise<void> {
   rerender();
 }
 
-/** Beside the period's choice: "Keep costs for a 7-day view" while off, "Collecting…" while a sweep runs, "Stop keeping" once kept, both sharing one info mark. */
+/** Beside the period's choice: "Keep costs for a 7-day view" while off, "Collecting…" while a sweep runs, "Stop keeping costs" once kept, both sharing one info mark. */
 function keepControl(home: HomeView): HTMLElement {
   const costs = home.sessionCosts;
   if (costs?.collecting) return h('span.sessions-collecting', { id: 'sessions-collecting', role: 'status' }, 'Collecting…');
   const on = !!costs?.on, label = on ? 'Stop keeping costs' : 'Keep costs for a 7-day view';
   return h('span.sessions-keep', { 'data-info-block': true },
     button({ variant: 'outline', label, id: on ? 'sessions-keep-stop' : 'sessions-keep-start', disabled: keepingBusy(), onclick: () => void changeKeeping(!on), attrs: { 'aria-describedby': infoCardId('sessions-keep-info') } }),
-    infoMark('sessions-keep-info', label, `${on ? 'Keeps' : 'Adds a 7-day view here, keeping'} ${SESSION_COSTS_KEPT}`));
+    infoMark('sessions-keep-info', label, `${on ? 'Keeps' : 'Adds a 7-day view here, keeping'} ${sessionCostsKept('Stop keeping costs')}`));
 }
 
 /** Verbatim refusal or settings save failure shown inline beneath the top bar. */

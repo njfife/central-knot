@@ -509,10 +509,10 @@ function showTextRead(view: PluginTextView) {
 }
 window.centralKnot.onPluginTextChanged(showTextRead);
 
-/** Turns the reading of what plugins hold on or off; turned off, what was read is kept. */
+/** Turns Read plugin items for Find on or off; turned off, what was read is kept. */
 async function choosePluginText(on: boolean): Promise<void> {
-  const kept = current ? `What plugins hold is still ${current.pluginText ? 'read' : 'not read'}.` : '';
-  if (await save('plugin-text', () => window.centralKnot.setPluginText(on), kept)) announce(on ? 'Central Knot reads what plugins hold from now on.' : 'Central Knot no longer reads what plugins hold. What it read is kept.', true);
+  const kept = current ? `Plugin items for Find are still ${current.pluginText ? 'read' : 'not read'}.` : '';
+  if (await save('plugin-text', () => window.centralKnot.setPluginText(on), kept)) announce(on ? 'Central Knot reads plugin items for Find from now on.' : 'Central Knot no longer reads plugin items for Find. What it read is kept.', true);
 }
 /** The first download, estimated: about 0.1 MB a plugin kept outside its marketplace (measured 2026-11-19: 26 to 29 MB on the wire for 277). */
 const firstSize = (plugins: number) => { const mb = plugins * 0.1; return mb < 1 ? 'under 1 MB' : `about ${mb < 10 ? Math.round(mb) : Math.round(mb / 5) * 5} MB`; };
@@ -674,8 +674,8 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
   return { row, bandPanel: file && band.includes(file.mark) ? file.panel : null };
 }
 
-/** Shared end of the disclosure sentence that each keep-costs info card (Sessions and Settings) begins. */
-export const SESSION_COSTS_KEPT = 'each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. No message text is kept; Stop keeping costs saves nothing more, hides the 7-day view and leaves the saved costs in that folder.';
+/** Shared end of the disclosure sentence that each keep-costs info card (Sessions and Settings) begins, taking its page's off-phrase. */
+export const sessionCostsKept = (off: string) => `each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. No message text is kept; ${off} saves nothing more, hides the 7-day view and leaves the saved costs in that folder.`;
 
 /** Turns keeping session costs on or off for the open home (sessionkeep.ts). */
 async function chooseSessionCosts(on: boolean): Promise<void> {
@@ -695,7 +695,7 @@ function sessionCostsRow(): HTMLElement {
   return settingRow('session-costs', 'Keep session costs', undefined,
     toggle({ on: !!costs?.on, label: 'Keep session costs', onchange: chosen => void chooseSessionCosts(chosen), disabled: keepingBusy(), id: 'keep-session-costs',
       attrs: { 'aria-describedby': notice ? `${infoCardId('setting-session-costs-info')} setting-session-costs-notice` : infoCardId('setting-session-costs-info'), title: null } }),
-    notice, undefined, `Keeps ${SESSION_COSTS_KEPT}`);
+    notice, undefined, `Keeps ${sessionCostsKept('Turning this off')}`);
 }
 
 /** What a settings file that couldn't be read at launch led to (types.ts HomeView settingsUnread), said first on the Overview (overview.ts needsYou) and here. */

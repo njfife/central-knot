@@ -63,10 +63,12 @@ function applyLayout(): { rail: boolean; wide: boolean } {
 }
 
 /** A page's row: its name, how many it holds, and a dot while a change sync made on its own is unseen. `countTitle` says the
- * count in words (the tooltip, the rail's included, and screen readers); `look` greys it (`quiet`: the Git repo's counts while
- * unreachable) or puts it in amber (`alert`: MCP sign-ins needed), shown as a compact count on the rail too. */
+ * count in words (the tooltip, the rail's included, and screen readers, joined with the dot's words when shown); `look` greys it
+ * (`quiet`: the Git repo's counts while unreachable) or puts it in amber (`alert`: MCP sign-ins needed), shown as a compact count on the rail too. */
 function navRow(page: Page, label: string, glyph: IconName, count?: number | string, countTitle?: string, look?: 'quiet' | 'alert' | 'alert-saved') {
-  const current = state.page === page, news = unseen(page), named = countTitle ? `${label}: ${countTitle}` : label;
+  const current = state.page === page, news = unseen(page);
+  const detail = [countTitle, news.length ? unseenText(news) : ''].filter(Boolean).join(' · ');
+  const named = detail ? `${label}: ${detail}` : label;
   const countLook = count === 0 || look === 'quiet' ? '.nav-count-zero' : look === 'alert-saved' ? '.nav-count-warn.nav-count-saved' : look === 'alert' ? '.nav-count-warn' : '';
   return h('button.nav-row', {
     type: 'button', id: `nav-${page}`, 'aria-current': current ? 'page' : undefined, 'aria-label': named, title: named,
@@ -128,13 +130,14 @@ function renderSidebar() {
   const row = (page: Extract<HomeKind, Page>, glyph: IconName) => (absent.includes(page) ? null : navRow(page, titles[page], glyph));
   // The Library's total: every row of the kinds a tool here can hold, a plugin's items included, whatever its filters say.
   const held = home ? heldKinds(home) : [];
+  const libraryCount = home && held.length ? held.reduce((sum, kind) => sum + rowCount(home, kind), 0) : undefined;
   // The MCP sign-ins needed now, the MCP sign-in page's own count, on every page.
   const needed = home && !absent.includes('mcp') ? neededInHome(home, state.mcpSignin, pagePlatform(navigator.userAgent)) : undefined;
   const neededTitle = needed ? (needed.savedAt ? `${needed.words} · checked ${timeOrDay(needed.savedAt)}` : needed.words) : undefined;
   region('nav').replaceChildren(...[
     navRow('overview', titles.overview, 'layout-grid'),
     navRow('harnesses', titles.harnesses, 'boxes'),
-    home && !held.length ? null : navRow('library', titles.library, 'layers', home ? held.reduce((sum, kind) => sum + rowCount(home, kind), 0) : undefined),
+    home && !held.length ? null : navRow('library', titles.library, 'layers', libraryCount, libraryCount !== undefined ? plural(libraryCount, 'item') : undefined),
     // Each MCP server's sign-in in each tool, as the tools' own commands say it, where a tool here can hold MCP servers.
     absent.includes('mcp') ? null : navRow('mcpsignin', titles.mcpsignin, 'plug', needed?.count, neededTitle, needed ? (needed.savedAt ? 'alert-saved' : 'alert') : undefined),
     row('instructions', 'pencil-line'),

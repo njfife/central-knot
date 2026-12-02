@@ -108,7 +108,7 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
     assert.equal(findById(rendered, 'setup-explanation'), undefined);
     assert.equal(textOf(findById(rendered, 'setup-breakdown')), '1 of 1 ready to add');
     assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose Synchronize everything, additions wait for Automatic sync or Sync once.');
-    assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. New items found in your tools later are added too. Undo takes back the items it added, but for any changed since.');
+    assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.');
     assert.equal(textOf(findById(rendered, 'overview-skills-usage')), '');
     assert.equal(findById(rendered, 'overview-kept'), undefined);
   } finally {
@@ -439,17 +439,20 @@ test('Overview kind card sync state links N found, not added to Library Found fo
     const liveOn = { key: 'alpha', name: 'alpha', on: true, except: [], applied: { 'claude-cli': 'h-alpha', 'codex-cli': 'h-alpha' } };
     const liveOff = { key: 'kept-off', name: 'kept-off', on: false, except: [], applied: {} };
     const tombstone = { key: 'local-two', name: 'local-two', on: false, deleted: { at: '2026-11-28T00:00:00Z' }, except: [], applied: {} };
-    const stateNode = () => findNode(findNode(rendered, el => el.classList.contains('kind-card') && !!findById(el, 'overview-skills')), el => el.classList.contains('kind-card-state'));
-    const stateInfo = () => {
-      const node = stateNode();
+    const stateNode = (kind: 'skills' | 'mcp' | 'agents' = 'skills') => findNode(findNode(rendered, el => el.classList.contains('kind-card') && !!findById(el, `overview-${kind}`)), el => el.classList.contains('kind-card-state'));
+    const stateInfo = (kind: 'skills' | 'mcp' | 'agents' = 'skills') => {
+      const node = stateNode(kind);
       const btn = node ? findNode(node, el => el.tag === 'button') : undefined;
-      return node ? { text: textOf(node), classes: node.className.split(/\s+/).filter(Boolean), hasIcon: !!node.querySelector('svg'), linkId: btn?.attrs.id ?? null, linkClasses: btn ? btn.className.split(/\s+/).filter(Boolean) : [] } : null;
+      return node ? { text: textOf(node), classes: node.className.split(/\s+/).filter(Boolean), hasIcon: !!node.querySelector('svg'), linkId: btn?.attrs.id ?? null, ariaLabel: btn?.attrs['aria-label'] ?? null, linkClasses: btn ? btn.className.split(/\s+/).filter(Boolean) : [] } : null;
     };
 
-    // On + ordinary Found: Found shortcut link inside .kind-card-state.tone-muted, elevated with .kind-card-link.
-    state.home = { ...home, syncOn: true, skills: { ...home.skills, items: [onFact, foundOne], library: { alpha: liveOn } } } as unknown as HomeView;
+    // On + ordinary Found: Found shortcut link inside .kind-card-state.tone-muted, elevated with .kind-card-link and kind-specific accessible name.
+    const onMcp = makeFact('docs', { on: true });
+    const foundMcp = makeFact('local-srv');
+    state.home = { ...home, syncOn: true, skills: { ...home.skills, items: [onFact, foundOne], library: { alpha: liveOn } }, mcp: { ...home.mcp, items: [onMcp, foundMcp], library: { docs: liveOn } } } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: '1 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', linkClasses: ['kind-card-link', 'kind-card-sorted'] });
+    assert.deepEqual(stateInfo('skills'), { text: '1 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', ariaLabel: '1 skill found, not added', linkClasses: ['kind-card-link', 'kind-card-sorted'] });
+    assert.deepEqual(stateInfo('mcp'), { text: '1 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-mcp-found', ariaLabel: '1 MCP server found, not added', linkClasses: ['kind-card-link', 'kind-card-sorted'] });
 
     // Clicking the Found shortcut opens Library at that kind and moves keyboard focus to its Found section heading.
     const prevQuery = document.querySelector;
@@ -477,7 +480,7 @@ test('Overview kind card sync state links N found, not added to Library Found fo
     // On + ordinary Found + surviving copy of a tombstoned key (rule leaves it out): counts both (2 found, not added).
     state.home = { ...home, syncOn: false, skills: { ...home.skills, items: [onFact, foundOne, foundTwo], library: { alpha: liveOn, 'local-two': tombstone } } } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: '2 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', linkClasses: ['kind-card-link', 'kind-card-sorted'] });
+    assert.deepEqual(stateInfo(), { text: '2 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', ariaLabel: '2 skills found, not added', linkClasses: ['kind-card-link', 'kind-card-sorted'] });
 
     // On + retained Off + standalone plugin row (zero Found facts): green All in sync.
     state.home = {
@@ -486,20 +489,20 @@ test('Overview kind card sync state links N found, not added to Library Found fo
       skills: { ...home.skills, items: [onFact, retainedOff], library: { alpha: liveOn, 'kept-off': liveOff } },
     } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: 'All in sync', classes: ['kind-card-state', 'tone-success'], hasIcon: true, linkId: null, linkClasses: [] });
+    assert.deepEqual(stateInfo(), { text: 'All in sync', classes: ['kind-card-state', 'tone-success'], hasIcon: true, linkId: null, ariaLabel: null, linkClasses: [] });
 
     // Pending change (including Off item with pending removal) takes precedence over Found and copy choices.
     const pendingOff = makeFact('kept-off', { on: false, plan: { write: [], remove: ['claude-cli'], ownCopy: [], current: [] } });
     const copyChoice = makeFact('clash', { takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } } });
     state.home = { ...home, skills: { ...home.skills, items: [onFact, pendingOff, foundOne, copyChoice], library: { alpha: liveOn, 'kept-off': liveOff } } } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: '1 change waiting to sync', classes: ['kind-card-state', 'tone-warning'], hasIcon: true, linkId: null, linkClasses: [] });
+    assert.deepEqual(stateInfo(), { text: '1 change waiting to sync', classes: ['kind-card-state', 'tone-warning'], hasIcon: true, linkId: null, ariaLabel: null, linkClasses: [] });
 
     // On + 4 Found items including a differing copy: reports "4 found, not added" link.
     const foundThree = makeFact('local-three', { takeInAnswers: { click: { take: { harness: 'claude-cli', hash: 'h-local-three' } }, rule: { take: { harness: 'claude-cli', hash: 'h-local-three' } } } });
     state.home = { ...home, syncOn: true, skills: { ...home.skills, items: [onFact, foundOne, foundTwo, foundThree, copyChoice], library: { alpha: liveOn, 'local-two': tombstone } } } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: '4 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', linkClasses: ['kind-card-link', 'kind-card-sorted'] });
+    assert.deepEqual(stateInfo(), { text: '4 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', ariaLabel: '4 skills found, not added', linkClasses: ['kind-card-link', 'kind-card-sorted'] });
 
     // Defensive: On + zero Found facts with a copy-choice fact never claims All in sync.
     const libChoice = makeFact('clash', { takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } } });
@@ -842,6 +845,29 @@ test('first-setup Synchronize everything keeps its banner concise without a fold
     setResult = undefined;
     historyEvents = [];
     state.outcome = undefined;
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('first-setup Choose items to add wraps openFoundItems so an event argument still opens Library All', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-choose-all-');
+  try {
+    state.page = 'overview';
+    state.libraryKind = 'skills';
+    const home = await homeWithNotes(base);
+    state.home = home;
+    answered = { ...home, sync: { ...home.sync, syncEverything: false } };
+    draw();
+    findById(rendered, 'setup-no')!.click();
+    await idle();
+    assert.equal(state.outcome?.act?.id, 'setup-choose-items');
+    (state.outcome!.act!.run as (arg?: unknown) => void)({ type: 'click' });
+    assert.equal(state.page, 'library');
+    assert.equal(state.libraryKind, 'all');
+  } finally {
+    answered = undefined;
+    state.outcome = undefined;
+    state.page = 'overview';
     await rm(base, { recursive: true, force: true });
   }
 });

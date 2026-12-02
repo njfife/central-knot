@@ -688,7 +688,7 @@ test('plugin count hides installed and bare counts describe what they count with
   assert.equal(textOf(claudeSkillsVal), '3');
   assert.equal(claudeSkillsVal.attrs['aria-description'], undefined);
   const claudeSkillParts = findAll(claudeSkills, el => el.classList.contains('harness-count-part')).map(textOf);
-  assert.deepEqual(claudeSkillParts, ['1 synced', '1 not synced', '1 from plugins']);
+  assert.deepEqual(claudeSkillParts, ['1 synced', '1 found, not added', '1 from plugins']);
 
   const copilotPluginsVal = findNode(rowIn(findById(rendered, 'harness-card-copilot-cli')!, 'Plugins'), el => el.classList.contains('harness-count-value'))!;
   assert.equal(copilotPluginsVal.attrs['aria-description'], '1 installed plugin');
@@ -737,11 +737,14 @@ test('wrapper ids stay distinct from the managed heading id, Manage shares the f
 
   const copilotCard = findById(rendered, 'harness-card-copilot-cli')!;
   assert.equal(copilotCard.classList.contains('harness-card-out'), true);
+  assert.equal(copilotCard.attrs['aria-label'], 'Copilot CLI: not managed');
   assert.equal(findById(rendered, 'harness-copilot-cli'), undefined);
   assert.equal(findById(rendered, 'harness-copilot-cli-instructions'), undefined);
   assert.equal(findNode(copilotCard, el => el.classList.contains('harness-card-next')), undefined);
-  assert.equal(textOf(copilotCard).includes('Left out of sync'), true);
-  assert.equal(textOf(copilotCard).includes('Not managed'), false);
+  assert.equal(findNode(claudeCard, el => el.classList.contains('harness-manage-note')), undefined);
+  assert.equal(textOf(findNode(copilotCard, el => el.classList.contains('harness-manage-label'))), 'Not managed');
+  assert.equal(textOf(findNode(copilotCard, el => el.classList.contains('harness-manage-note'))), 'Central Knot writes nothing here.');
+  assert.equal(textOf(copilotCard).includes('Left out of sync'), false);
   assert.match(findById(copilotCard, 'manage-copilot-cli')?.attrs['aria-label'] ?? '', /^Manage Copilot CLI: off\./);
   assert.equal(textOf(findById(copilotCard, 'manage-copilot-cli-info-card')),
     'Central Knot leaves Copilot CLI out of sync. Its switch asks before managing it again.');
@@ -835,9 +838,9 @@ test('Harnesses shows Plugins 0 when known-zero (preserving ? when unread) and r
   const ocSkills = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
   assert.equal(textOf(findNode(ocSkills, el => el.classList.contains('harness-count-value'))), '4');
   const ocParts = findAll(ocSkills, el => el.classList.contains('harness-count-part')).map(textOf);
-  assert.deepEqual(ocParts, ['2 not synced', '2 via Claude Code']);
+  assert.deepEqual(ocParts, ['2 found, not added', '2 via Claude Code']);
 
-  // Pure uniform cross-tool reads: no "not synced" at all.
+  // Pure uniform cross-tool reads: no "found, not added" at all.
   app.home = makeHome({ managed: ['claude-cli', 'opencode-cli'], skills: [viaClaude('s1'), viaClaude('s2')] });
   rendered = harnessesPage() as unknown as FakeNode;
   const ocUniform = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
@@ -849,7 +852,7 @@ test('Harnesses shows Plugins 0 when known-zero (preserving ? when unread) and r
   const ocMixed = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
   assert.equal(textOf(findNode(ocMixed, el => el.classList.contains('harness-count-note'))), '2 read from other tools');
 
-  // Symlink / ~/.agents/skills (no loads.in) or self-tool loads.in stay in "not synced", never "read from other tools".
+  // Symlink / ~/.agents/skills (no loads.in) or self-tool loads.in stay in "found, not added", never "read from other tools".
   const viaSelf = {
     key: 'self-link', name: 'self-link', description: '', copies: {}, on: false, except: [], cannot: {}, edited: [],
     loads: { 'opencode-cli': { folder: 'self-link', name: 'self-link', skillFile: '/home/.config/opencode/skills/self-link/SKILL.md', in: 'opencode-cli' as const, switchedOff: false } },
@@ -857,7 +860,7 @@ test('Harnesses shows Plugins 0 when known-zero (preserving ? when unread) and r
   app.home = makeHome({ managed: ['claude-cli', 'opencode-cli'], skills: [viaUnknown('s1'), viaSelf] });
   rendered = harnessesPage() as unknown as FakeNode;
   const ocLocalLinks = rowIn(findById(rendered, 'harness-card-opencode-cli')!, 'Skills')!;
-  assert.equal(textOf(findNode(ocLocalLinks, el => el.classList.contains('harness-count-note'))), '2 not synced');
+  assert.equal(textOf(findNode(ocLocalLinks, el => el.classList.contains('harness-count-note'))), '2 found, not added');
 });
 
 test('Harnesses Plugins tab shows Update to <target> in <tool> when a known newer release exists (folder or cached external manifest), and keeps generic Update in <tool> for same-version content refreshes or unknown version', () => {

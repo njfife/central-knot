@@ -41,7 +41,7 @@ const api = {
 
 installDom(api);
 
-const { SESSION_COSTS_KEPT } = await import('../src/settingspage.ts');
+const { sessionCostsKept } = await import('../src/settingspage.ts');
 const { setRenderer, state, switchSessionCosts } = await import('../src/app.ts');
 const { sessionsPage } = await import('../src/sessionspage.ts');
 
@@ -231,24 +231,26 @@ const renderDay = (home: HomeView, data: DayRows | PeriodRows, day: 'today' | 'w
   return sessionsPage(home) as unknown as FakeNode;
 };
 
-test('keep control updates its button and card opening between off and on, sharing SESSION_COSTS_KEPT without naming "collection"', () => {
+test('keep control updates its button and card opening between off and on, sharing sessionCostsKept without naming "collection"', () => {
   state.page = 'sessions';
   state.sessionsDay = 'today';
   state.sessions = { state: 'ready', data: undefined, gen: 0 };
 
+  const sessionsTail = sessionCostsKept('Stop keeping costs');
   const off = sessionsPage(fakeHome(false, 6)) as unknown as FakeNode;
   assert.equal(textOf(findById(off, 'sessions-keep-start')), 'Keep costs for a 7-day view');
   assert.equal(findById(off, 'sessions-keep-start')!.attrs['aria-describedby'], 'sessions-keep-info-card');
-  assert.equal(textOf(findById(off, 'sessions-keep-info-card')), `Adds a 7-day view here, keeping ${SESSION_COSTS_KEPT}`);
+  assert.equal(textOf(findById(off, 'sessions-keep-info-card')), `Adds a 7-day view here, keeping ${sessionsTail}`);
 
   const on = sessionsPage(fakeHome(true, 7)) as unknown as FakeNode;
   assert.equal(textOf(findById(on, 'sessions-keep-stop')), 'Stop keeping costs');
   assert.equal(findById(on, 'sessions-keep-stop')!.attrs['aria-describedby'], 'sessions-keep-info-card');
   assert.ok(findById(on, 'sessions-keep-info'));
-  assert.equal(textOf(findById(on, 'sessions-keep-info-card')), `Keeps ${SESSION_COSTS_KEPT}`);
-  assert.match(SESSION_COSTS_KEPT, /token counts and costs in this home’s Central Knot folder\./);
-  assert.match(SESSION_COSTS_KEPT, /Stop keeping costs saves nothing more, hides the 7-day view and leaves the saved costs in that folder\./);
-  assert.doesNotMatch(SESSION_COSTS_KEPT, /collection|estimated prices|saved figures/i);
+  assert.equal(textOf(findById(on, 'sessions-keep-info-card')), `Keeps ${sessionsTail}`);
+  assert.match(sessionsTail, /token counts and costs in this home’s Central Knot folder\./);
+  assert.match(sessionsTail, /Stop keeping costs saves nothing more, hides the 7-day view and leaves the saved costs in that folder\./);
+  assert.match(sessionCostsKept('Turning this off'), /Turning this off saves nothing more, hides the 7-day view and leaves the saved costs in that folder\./);
+  assert.doesNotMatch(sessionsTail, /collection|estimated prices|saved figures/i);
 });
 
 test('all-unpriced heading and tool totals state why, keep count and price dates, and do not repeat unread history', () => {

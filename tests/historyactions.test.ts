@@ -365,13 +365,15 @@ test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entr
   const deleted = entry({ id: 'gone', kind: 'deleted', gaveBack: ['claude-cli'], losers: [{ tool: 'codex-cli', hash: 'b' }] });
   // An Undo an earlier build recorded, which left in a server found in Claude Code (LeftIn `claude-code`), still says so.
   const undo = rule('undo', false, { everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: ['gone'], left: [{ item: 'docs', why: 'claude-code' }], keptIn: [] } } });
-  assert.equal(everythingSentence(undo).text, 'Undone: switched off. 1 item is out of Central Knot; each tool keeps its own. Left in: docs (found in Claude Code: no Undo).');
+  assert.equal(everythingSentence(undo).text, 'Undone: switched off. 1 item is out of Central Knot; each tool it was found in keeps its own. Left in: docs (found in Claude Code: no Undo).');
   const twoUndone = rule('undo2', false, { everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: ['gone', 'gone2'], left: [], keptIn: [] } } });
-  assert.equal(everythingSentence(twoUndone).text, 'Undone: switched off. 2 items are out of Central Knot; each tool keeps its own.');
+  assert.equal(everythingSentence(twoUndone).text, 'Undone: switched off. 2 items are out of Central Knot; each tool they were found in keeps its own.');
   const giveBackFailed = rule('undo-fail', false, { everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: ['gone'], left: [], keptIn: ['codex-cli'], giveBackFailed: true } } });
   assert.equal(everythingSentence(giveBackFailed).text, 'Undone: switched off. 1 item is out of Central Knot. Codex isn’t managed now, so it keeps Central Knot’s copy until it is.');
+  const stayedOnOne = rule('undo-keep-on-one', true, { everything: { ruleOn: true, undo: { switchedOff: false, itemUndos: ['gone'], left: [], keptIn: [] } } });
+  assert.equal(everythingSentence(stayedOnOne).text, 'Undone: 1 item is out of Central Knot; each tool it was found in keeps its own.');
   const stayedOn = rule('undo-keep-on', true, { everything: { ruleOn: true, undo: { switchedOff: false, itemUndos: ['gone', 'gone2'], left: [], keptIn: [] } } });
-  assert.equal(everythingSentence(stayedOn).text, 'Undone: 2 items are out of Central Knot; each tool keeps its own.');
+  assert.equal(everythingSentence(stayedOn).text, 'Undone: 2 items are out of Central Knot; each tool they were found in keeps its own.');
   const stayedOnZero = rule('undo-zero', true, { everything: { ruleOn: true, undo: { switchedOff: false, itemUndos: [], left: [], keptIn: [] } } });
   assert.equal(everythingSentence(stayedOnZero).text, 'Undone: nothing was taken back.');
   assert.equal(everythingAction(rule('on', true), [rule('on', true), ruleTook('t1'), ruleTook('t2')], about())?.help,

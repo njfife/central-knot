@@ -2808,12 +2808,14 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
    switches stay level across a row; on a left-out card, or when its question opens beneath the switch, the footer wraps
    so Manage and the path stay readable. */
 .harness-card-foot { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: auto 14px 0; padding: 8px 0 10px; border-top: 1px solid var(--line); }
-.harness-card-foot:has(.manage-question), .harness-card-out .harness-card-foot { flex-wrap: wrap; }
+.harness-card-foot:has(.manage-question), .harness-card-out .harness-card-foot { flex-wrap: wrap; align-items: flex-start; }
 .harness-manage { display: flex; flex-direction: column; gap: 6px; flex: none; min-width: 0; }
+.harness-card-out .harness-manage { flex: 0 1 auto; max-width: 100%; }
 .harness-manage:has(> .manage-question) { flex: 1 0 100%; }
 .harness-manage-head { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: 12.5px; font-weight: 600; }
 .harness-manage-head > .info-wrap { margin-left: -4px; flex: none; }
-.harness-card-foot > .harness-card-path { margin: 0 0 0 auto; padding: 0; flex: 0 1 auto; min-width: 0; }
+.harness-manage-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
+.harness-card-foot > .harness-card-path { margin: 0 0 0 auto; padding: 0; flex: 0 1 auto; min-width: 0; line-height: 20px; }
 
 /* A harness's page: the window header carries "Harnesses / <harness>", its name a picker of the managed ones; below it, its tabs. */
 .page-title:has(.title-crumb) { display: flex; align-items: center; gap: 8px; min-width: 0; }

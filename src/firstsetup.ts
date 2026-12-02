@@ -46,9 +46,9 @@ export function setupLead(home: HomeView): HTMLElement | null {
 
 /**
  * What the question's (?) says: where Yes puts what it adds ("It" where Yes adds one item), that future additions are added too
- * when Yes adds existing items now, and what its one Undo covers, a chosen copy only where one may be chosen.
+ * while differing copies wait when Yes adds existing items now, and what its one Undo covers, a chosen copy only where one may be chosen.
  */
-const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it.${takes ? ' New items found in your tools later are added too.' : ''} ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
+const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it.${takes ? ' Items found later are added too; copies that differ wait for your choice.' : ''} ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
 
 /**
  * The first-launch question: a plain heading with its (?), a short explanation (`#setup-explanation`) only when nothing is ready
@@ -119,6 +119,7 @@ const hasPersonalFound = (home: HomeView) => heldKinds(home).some(kind => {
   return facts.some(fact => !inLibrary(library[fact.key]));
 });
 
+/** Opens the Library at a kind's (or All's) Found section and moves focus there; used by first setup's band and the Overview's kind cards. */
 export function openFoundItems(which: PageKind | 'all' = 'all') {
   if (which === 'all') openKind('all'); else openKind(which);
   const heading = document.querySelector<HTMLElement>(`#table-library-${which} [data-section="found"]`);
@@ -135,7 +136,7 @@ const leaveOff = () => busy('Leaving it off…', async () => {
   const turnOn = { label: 'Turn on', id: 'setup-turn-on',
     title: 'Add what is found in your tools to the tools that lack it, and new items as they turn up. You can undo it.', run: () => void switchSyncEverything(true) };
   const choose = state.home && hasPersonalFound(state.home)
-    ? { label: 'Choose items to add', id: 'setup-choose-items', title: 'Open the Library at the items found in your tools so you can add the ones you want.', run: openFoundItems }
+    ? { label: 'Choose items to add', id: 'setup-choose-items', title: 'Open the Library at the items found in your tools so you can add the ones you want.', run: () => openFoundItems() }
     : undefined;
   tell({ page: 'overview', band: true, text: 'Synchronize everything is off.', ...(choose ? { act: choose, next: turnOn } : { act: turnOn }) });
 });

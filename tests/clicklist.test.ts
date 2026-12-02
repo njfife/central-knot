@@ -3655,7 +3655,7 @@ test('First setup’s question counts as found only what is found in his tools: 
   home.skills.items.push(ready('alpha') as never, ready('beta') as never);
   const lead2 = setupLead(home)!;
   assert.deepEqual([textOf(findById(lead2, 'setup-question-title')), findById(lead2, 'setup-explanation'), textOf(findById(lead2, 'setup-breakdown')), textOf(findById(lead2, 'setup-question-info-card'))],
-    ['Add the items you already have to your other tools?', undefined, '2 of 2 ready to add', 'Each item goes to the tools that lack it and can take it. New items found in your tools later are added too. Undo takes back the items it added, but for any changed since.']);
+    ['Add the items you already have to your other tools?', undefined, '2 of 2 ready to add', 'Each item goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.']);
   // One item: still leads with 1 of 1 ready to add.
   home.skills.items.pop();
   const lead1 = setupLead(home)!;

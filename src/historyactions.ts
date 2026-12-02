@@ -564,7 +564,7 @@ const leftSaid = (left: LeftIn[]) => andList([...new Set(left.map(entry => entry
   return `${andList(names)} (${leftWords[why][names.length === 1 ? 0 : 1]})`;
 }));
 const itemsSaid = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`;
-const keptOwn = (count: number) => (count === 1 ? 'each tool it was found in keeping its own copy' : 'each tool they were found in keeping its own');
+const keptOwn = (count: number, finite = false) => `each tool ${count === 1 ? 'it was' : 'they were'} found in ${finite ? 'keeps' : 'keeping'} its own${!finite && count === 1 ? ' copy' : ''}`;
 /** Tools not managed now that a take-in taken back wrote: "Codex isn’t managed now, so it keeps Central Knot’s copy until it is". */
 const keptSaid = (tools: HarnessId[]) => (tools.length === 1 ? `${toolName(tools[0])} isn’t managed now, so it keeps Central Knot’s copy until it is`
   : `${andList(tools.map(toolName))} aren’t managed now, so they keep Central Knot’s copies until they are`);
@@ -575,7 +575,7 @@ export function everythingSentence(event: HistoryEvent): { glyph: IconName; text
   if (!undo) return ruleOn ? { glyph: 'refresh-cw', text: `Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. ${oneUndoCovers('Its Undo')}` }
     : { glyph: 'circle-minus', text: 'Switched off: what turns up in a tool waits on its page for Add.' };
   const count = undo.itemUndos.length;
-  const out = count ? `${itemsSaid(count)} ${count === 1 ? 'is' : 'are'} out of Central Knot${undo.giveBackFailed ? '' : '; each tool keeps its own'}` : 'nothing was taken back';
+  const out = count ? `${itemsSaid(count)} ${count === 1 ? 'is' : 'are'} out of Central Knot${undo.giveBackFailed ? '' : `; ${keptOwn(count, true)}`}` : 'nothing was taken back';
   const body = undo.switchedOff ? (count ? `switched off. ${out}` : `switched off; ${out}`) : out;
   return { glyph: 'undo-2', text: `Undone: ${body}.${undo.left.length ? ` Left in: ${leftSaid(undo.left)}.` : ''}${undo.keptIn.length ? ` ${keptSaid(undo.keptIn)}.` : ''}` };
 }

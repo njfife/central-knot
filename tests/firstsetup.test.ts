@@ -227,7 +227,7 @@ test('Yes in a home like the owner’s: only new files are written, nothing ther
     assert.deepEqual([(await recordOf(box))?.syncEverything, asksNow(await homeView(box))], [false, undefined]);
     const undo = (await history(box)).find(event => event.id === undone.made![0])!;
     assert.deepEqual([undo.everything?.undo?.itemUndos.length, undo.everything?.undo?.left, everythingSentence(undo).text],
-      [37, [], 'Undone: switched off. 37 items are out of Central Knot; each tool keeps its own.']);
+      [37, [], 'Undone: switched off. 37 items are out of Central Knot; each tool they were found in keeps its own.']);
     assert.equal((await history(box)).find(event => event.id === switchOn.id)?.undoneBy, undo.id);
     // Each take-in is marked undone by the entry its own Undo made, as History shows it ("Undone"), and those are what it took back.
     const takeIns = (await history(box)).filter(event => event.cause === 'sync-everything');
@@ -435,7 +435,7 @@ test('The one Undo after later changes: each take-in edited, turned Off, deleted
     assert.deepEqual(plan.takeBack.map(event => event.item).sort(), ['docs', 'other', 'plain']);
     const undone = await everythingEntryAction(box.context, tools, switchOn.id);
     const undo = (await history(box)).find(event => event.id === undone.made![0])!;
-    assert.equal(everythingSentence(undo).text, 'Undone: switched off. 3 items are out of Central Knot; each tool keeps its own. Left in: '
+    assert.equal(everythingSentence(undo).text, 'Undone: switched off. 3 items are out of Central Knot; each tool they were found in keeps its own. Left in: '
       + 'deleted (deleted from Central Knot since), edited (changed since), offed (turned off since), shared (a copy it was found in taken over since) '
       + 'and first and second (you chose their copies: each has its own Undo).');
     const after = await filesIn(box), docsPut = ['.copilot/mcp-config.json', '.codex/config.toml'];
@@ -463,7 +463,7 @@ test('A switch-on’s Undo after Settings switched the rule off and on again tak
     const library = (await skillsView(box.context, tools)).library;
     assert.deepEqual([library.first.deleted !== undefined, library.second.on && !library.second.deleted, (await recordOf(box))?.syncEverything], [true, true, true]);
     const undo = (await history(box)).find(event => event.everything?.undo)!;
-    assert.deepEqual([undo.everything?.undo?.switchedOff, everythingSentence(undo).text], [false, 'Undone: 1 item is out of Central Knot; each tool keeps its own.']);
+    assert.deepEqual([undo.everything?.undo?.switchedOff, everythingSentence(undo).text], [false, 'Undone: 1 item is out of Central Knot; each tool it was found in keeps its own.']);
     // The later switch-on still takes back what it took in since, and switches the rule off.
     assert.equal(everythingAction(again, await history(box), await entryItems(box, tools))?.help, 'Switch Synchronize everything off and take back the 1 item it took in since, each tool it was found in keeping its own copy');
     // Refresh / background pass while the later switch stays On does NOT silently re-add `first` (its older-interval Undo had switchOff === false).
