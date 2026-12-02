@@ -26,7 +26,7 @@ import { itemKey, wantedIn } from './library.ts';
 import { caughtUpNames, groupBy, noticeNames, plural, withSetAside } from './model.ts';
 import { button, h, scrollIntoBox } from './dom.ts';
 import { readFlag, writeFlag } from './flags.ts';
-import { pageRows, pluginItemCount } from './pluginrows.ts';
+import { pluginItemCount } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { clickResults, heldWhole, keptBack } from './clickplan.ts';
 import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
@@ -57,7 +57,7 @@ declare global { interface Window { centralKnot: DesktopApi } }
 const api = () => window.centralKnot;
 
 /** Every page, in the sidebar's order. The Library lists every kind of item (matrix.ts libraryTable), its segment `state.libraryKind`. */
-export const pages = ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'plugins', 'profiles', 'history', 'sessions', 'sources', 'repo', 'settings'] as const;
+export const pages = ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'plugins', 'profiles', 'history', 'sessions', 'sources', 'repo', 'settings'] as const;
 export type Page = typeof pages[number];
 
 const platform = pagePlatform(navigator.userAgent);
@@ -1262,7 +1262,7 @@ export const selectOff = (): string | undefined => (state.page === 'library' && 
 export const writeOff = (stops: boolean): string | boolean => acting() ?? selectOff() ?? stops;
 
 /**
- * Reads what a page shows beyond the home itself: History, Settings, Instructions, Sessions or Plugins, into its slot
+ * Reads what a page shows beyond the home itself: History, Settings, Instructions, the hooks page, Sessions or Plugins, into its slot
  * (pagedata.ts), never as an action: the page says it is reading, and anything else can go on meanwhile. `fresh` reads
  * each marketplace anew.
  */
@@ -1270,6 +1270,7 @@ function loadPageData(page: Page, { fresh = false, readId }: { fresh?: boolean; 
   if (page === 'history') return Promise.all([loadHistory(), loadSettings()]).then(() => undefined);
   if (page === 'settings') return loadSettings().then(() => undefined);
   if (page === 'instructions') return loadInstructions(readId);
+  if (page === 'hooks') return loadInstructions(readId ?? state.home?.readId, true);
   if (page === 'sessions') return loadSessions(readId);
   // Harnesses sums up each tool's instruction file and installs, as Instructions and Plugins read them. It only counts installs,
   // so its Refresh reads the tools again without fetching every marketplace anew (Plugins' Refresh does that).
@@ -1768,9 +1769,9 @@ const settleDraft = () => {
   Object.assign(edit, { from: { ...edit.from, path: file.path, text }, text, hash: file.hash });
 };
 
-/** Reads each tool's instruction file into its slot; the page redraws once the answer is the newest. */
-export const loadInstructions = async (readId?: number): Promise<void> => {
-  const reading = readPageData(state.instructions, () => readInstructionsAndBase(readId, true));
+/** Reads each tool's instruction file into its slot; `readOnly` (the hooks page) skips base recovery and the base read. */
+export const loadInstructions = async (readId?: number, readOnly = false): Promise<void> => {
+  const reading = readPageData(state.instructions, () => readInstructionsAndBase(readId, true, readOnly));
   rerender();
   const result = await reading;
   if (result === 'dropped') return;
@@ -1781,10 +1782,10 @@ export const loadInstructions = async (readId?: number): Promise<void> => {
 /** The files again after a save, as an action read them. */
 const rereadInstructions = async () => { const files = await readInstructionsAndBase(); if (files) { putPageData(state.instructions, files); settleDraft(); } };
 
-/** Each tool's instruction file, with the base read beside it (state.base) and kept hook results staged before strips draw. */
-async function readInstructionsAndBase(readId?: number, hooks = false) {
-  const [files, base] = await Promise.all([api().instructions(readId), api().instructionBase()]);
-  state.base = base ?? undefined;
+/** Each tool's instruction file, with the base read beside it (state.base, omitted when `readOnly`) and kept hook results staged before strips draw. */
+async function readInstructionsAndBase(readId?: number, hooks = false, readOnly = false) {
+  const [files, base] = await Promise.all([readOnly ? api().instructions(readId, true) : api().instructions(readId), readOnly ? Promise.resolve(undefined) : api().instructionBase()]);
+  if (!readOnly) state.base = base ?? undefined;
   if (hooks && files) await loadHookResults(files);
   return files;
 }
@@ -2155,16 +2156,6 @@ export async function everythingSwitchedOn(event: string | undefined, home: stri
   return { added: everythingPlan(entry, events, about).added, undo };
 }
 
-/** Prior standalone plugin rows that now fold onto a personal row in `after` (counted per plugin entry). */
-function foldedPluginRows(before: HomeView, after: HomeView): number {
-  return KINDS.reduce((count, kind) => {
-    const standalone = new Set(pageRows(before, kind).rows.map(row => row.key));
-    if (!standalone.size) return count;
-    const nowFolded = new Set([...pageRows(after, kind).folded.values()].flat().map(row => row.key));
-    return count + [...standalone].filter(key => nowFolded.has(key)).length;
-  }, 0);
-}
-
 /**
  * Synchronize everything, the open home's standing rule, on or off: Settings' switch, first setup's Yes (`answering`: refused once
  * the home has an answer, everything.ts setSyncEverything) and the band after its No. Turned on, main's next pass adds what is
@@ -2178,7 +2169,7 @@ export async function switchSyncEverything(on: boolean, answering = false) {
   const visit = state.visit;
   let opened = false;
   await busy(on ? 'Turning on Synchronize everything…' : 'Turning off Synchronize everything…', async page => {
-    const before = state.home!, home = before.home;
+    const home = state.home!.home;
     const set = await api().setSyncEverything(on, home, answering);
     if (set.view) setHome(set.view);
     if (set.stopped) {
@@ -2190,10 +2181,8 @@ export async function switchSyncEverything(on: boolean, answering = false) {
       return;
     }
     const { added, undo } = await everythingSwitchedOn(set.event, home), syncOn = !!state.home?.syncOn;
-    const folded = answering && syncOn && added > 0 && set.view?.home === home ? foldedPluginRows(before, set.view) : 0;
-    const foldedNote = !folded ? '' : folded === 1 ? ' 1 plugin entry now shares a Library row with its matching item.' : ` ${folded} plugin entries now share Library rows with their matching items.`;
     const text = !syncOn ? 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.'
-      : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.${foldedNote}`;
+      : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.`;
     const once = { label: 'Sync once', id: 'outcome-sync-once', title: 'Add what is found now; Automatic sync stays off', run: () => void syncNow() };
     tellWritten({ page, band: true, settingsBand: true, ...(undo && set.event ? { everythingUndo: set.event } : {}), text, ...(syncOn ? { act: undo } : { act: once, next: undo }) }, syncOn ? set.reloads : [], !!set.event);
     if (syncOn && page === 'overview' && state.page === 'overview' && state.home?.home === home) opened = beginWalk(state.home);

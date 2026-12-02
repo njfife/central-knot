@@ -373,10 +373,10 @@ export const noUndoNote = (last: LastRun | undefined, hasUndo: boolean): string 
 
 /**
  * Where a plugin run or problem belongs: Plugins (`'plugins'`); a bare tool id, that tool's Plugins tab under Harnesses;
- * Instructions (`'instructions'`); `'instructions:<tool>'`, that tool's Instructions tab. The first two say it in the window's
- * header, the Instructions ones in a band on the page (pluginspage.ts runBand).
+ * the hooks page (`'hooks'`); Instructions (`'instructions'`); `'instructions:<tool>'`, that tool's Instructions tab. The
+ * first two say it in the window's header, the band places in a band on the page (pluginspage.ts runBand).
  */
-export type RunPlace = 'plugins' | HarnessId | 'instructions' | `instructions:${HarnessId}`;
+export type RunPlace = 'plugins' | HarnessId | 'hooks' | 'instructions' | `instructions:${HarnessId}`;
 
 /** Single-item placement metadata (Put only), shared by clicks, result lines and Undo. */
 export interface OnlyRun { kind: ItemKind; key: string; name: string; tool: HarnessId; switchId?: string; fallbackId?: string }

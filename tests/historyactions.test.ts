@@ -361,13 +361,21 @@ test('An added line’s Undo says what is out of Central Knot again, what went a
 
 test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entry offers Restore while it can put an item back, passing over one touched since', () => {
   assert.equal(everythingSentence(rule('on', true)).text, 'Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. Its Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.');
-  assert.equal(everythingSentence(rule('off', false)).text, 'Switched off: what turns up in a tool waits on its page for Add.');
+  assert.equal(everythingSentence(rule('off', false)).text, 'Switched off: what turns up in a tool waits in the Library for Add.');
   const deleted = entry({ id: 'gone', kind: 'deleted', gaveBack: ['claude-cli'], losers: [{ tool: 'codex-cli', hash: 'b' }] });
   // An Undo an earlier build recorded, which left in a server found in Claude Code (LeftIn `claude-code`), still says so.
   const undo = rule('undo', false, { everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: ['gone'], left: [{ item: 'docs', why: 'claude-code' }], keptIn: [] } } });
-  assert.equal(everythingSentence(undo).text, 'Undone: switched off, and 1 item it took in is out of Central Knot again, each tool it was found in keeping its own copy. Left in: docs (found in Claude Code: no Undo).');
+  assert.equal(everythingSentence(undo).text, 'Undone: switched off. 1 item is out of Central Knot; each tool it was found in keeps its own. Left in: docs (found in Claude Code: no Undo).');
   const twoUndone = rule('undo2', false, { everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: ['gone', 'gone2'], left: [], keptIn: [] } } });
-  assert.equal(everythingSentence(twoUndone).text, 'Undone: switched off, and 2 items it took in are out of Central Knot again, each tool they were found in keeping its own.');
+  assert.equal(everythingSentence(twoUndone).text, 'Undone: switched off. 2 items are out of Central Knot; each tool they were found in keeps its own.');
+  const giveBackFailed = rule('undo-fail', false, { everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: ['gone'], left: [], keptIn: ['codex-cli'], giveBackFailed: true } } });
+  assert.equal(everythingSentence(giveBackFailed).text, 'Undone: switched off. 1 item is out of Central Knot. Codex isn’t managed now, so it keeps Central Knot’s copy until it is.');
+  const stayedOnOne = rule('undo-keep-on-one', true, { everything: { ruleOn: true, undo: { switchedOff: false, itemUndos: ['gone'], left: [], keptIn: [] } } });
+  assert.equal(everythingSentence(stayedOnOne).text, 'Undone: 1 item is out of Central Knot; each tool it was found in keeps its own.');
+  const stayedOn = rule('undo-keep-on', true, { everything: { ruleOn: true, undo: { switchedOff: false, itemUndos: ['gone', 'gone2'], left: [], keptIn: [] } } });
+  assert.equal(everythingSentence(stayedOn).text, 'Undone: 2 items are out of Central Knot; each tool they were found in keeps its own.');
+  const stayedOnZero = rule('undo-zero', true, { everything: { ruleOn: true, undo: { switchedOff: false, itemUndos: [], left: [], keptIn: [] } } });
+  assert.equal(everythingSentence(stayedOnZero).text, 'Undone: nothing was taken back.');
   assert.equal(everythingAction(rule('on', true), [rule('on', true), ruleTook('t1'), ruleTook('t2')], about())?.help,
     'Switch Synchronize everything off and take back the 2 items it took in since, each tool they were found in keeping its own');
   assert.deepEqual(everythingAction(undo, [deleted, undo], about(item({ deleted: { at } }))), { label: 'Restore', help: 'Switch Synchronize everything on again and put back the 1 item this took out of Central Knot, which the switch-on’s Undo then takes back again' });
@@ -377,7 +385,7 @@ test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entr
   assert.deepEqual([restorePlan(undo, touched, about(item({ deleted: { at } }))).passed, everythingAction(undo, touched, about(item({ deleted: { at } })))], [['reviewer'], undefined]);
   // A pass that removed its copy from a tool managed again since (`in-line`) changed nothing of the item: it still comes back.
   assert.deepEqual(restorePlan(undo, [deleted, undo, entry({ id: 'line', kind: 'deleted', cause: 'in-line', losers: [] })], about(item({ deleted: { at } }))).back.map(event => event.id), ['gone']);
-  assert.equal(everythingSentence(rule('undo', false, { everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: [], left: [], keptIn: [] } } })).text, 'Undone: switched off; nothing it took in was taken back.');
+  assert.equal(everythingSentence(rule('undo', false, { everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: [], left: [], keptIn: [] } } })).text, 'Undone: switched off; nothing was taken back.');
 });
 
 test('Use the plugin’s (library.ts TAKE): its entry says what happened; its Undo makes his version current, his own, On and kept out as before, while it carries the link; then Use the version before this; its Undo’s entry offers nothing', () => {

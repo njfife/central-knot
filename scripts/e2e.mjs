@@ -1021,9 +1021,9 @@ async function harnessFlow() {
   await a.click('button#harness-copilot-cli.harness-card-head');
   await a.click('#harness-tab-skills');
   await a.click('#nav-overview');
-  // While first setup's question is asked, its breakdown holds the differing count and Choose copies; after No, the standalone line says it waits.
-  same('while first setup’s question is asked, its breakdown carries the differing count and single Choose copies with no duplicate banner',
-    [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add · 1 needs a copy choice Choose copies$/.test(await a.text('#setup-breakdown') ?? ''), await a.run('document.querySelectorAll("#setup-choose").length')],
+  // While first setup's question is asked, its breakdown holds the differing count and Choose copy / Choose copies; after No, the standalone line says it waits.
+  same('while first setup’s question is asked, its breakdown carries the differing count and single Choose copy with no duplicate banner',
+    [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add · 1 needs a copy choice Choose copy$/.test(await a.text('#setup-breakdown') ?? ''), await a.run('document.querySelectorAll("#setup-choose").length')],
     [true, false, true, 1]);
   await a.click('#setup-no');
   same('answered No, the line names the sole waiting item and offers the small outline Choose copy CTA with full aria-label',
@@ -1128,10 +1128,13 @@ async function harnessFlow() {
       probe.remove();
       return ['harness-antigravity-cli-agents-reason', 'harness-pi-cli-plugins-reason'].map(id => {
         const el = document.getElementById(id), r = el?.getBoundingClientRect(), svg = el?.querySelector('svg');
-        return el && r ? [Math.round(r.width) >= 20, Math.round(r.height) >= 20, !!svg, getComputedStyle(el).color === markInk] : null;
+        return el && r ? [Math.round(r.width) >= 20, Math.round(r.height) >= 20, !!svg, getComputedStyle(el).color === markInk, el.textContent.trim(), el.getAttribute('aria-label')] : null;
       });
     })()`);
-    same('capability dashes carry the (?) mark in the page’s (?) ink with measurable targets', dashLook, [[true, true, true, true], [true, true, true, true]]);
+    same('capability marks carry the (?) mark in the page’s (?) ink with measurable targets, showing — for unsupported kinds and Items only for plugin items', dashLook, [
+      [true, true, true, true, '—', 'About Antigravity Agents'],
+      [true, true, true, true, 'Items only', 'Items only, about Pi Plugins'],
+    ]);
     // Existing instruction filename opens that tool's Instructions tab by click and keyboard; no file yet stays plain.
     same('copilot-instructions.md link names its destination on hover and Pi’s no file yet has no button',
       [await s.run(`document.getElementById('harness-copilot-cli-instructions')?.title ?? null`), await s.exists('#harness-pi-cli-instructions')],
@@ -1218,7 +1221,7 @@ async function harnessFlow() {
         unread: [uv?.tagName, uv?.classList.contains('harness-count-warn'), un?.tagName, un?.classList.contains('harness-count-warn'), un?.textContent, un ? getComputedStyle(un).cursor : null, um?.tagName, um?.classList.contains('info-mark')],
       };
     })()`);
-    check('at 1316×822 with sidebar open, a 3-part Skills breakdown fits on one baseline within its note track and unread rows keep passive warning spans with a separate unread-reason mark',
+    check('at 1316×822 with sidebar open, a 3-part Skills breakdown stays whole on one baseline inside its note track and unread rows keep passive warning spans with a separate unread-reason mark',
       rich1316.sidebarOpen === true
         && JSON.stringify(rich1316.texts) === JSON.stringify(['10 synced', '2 not synced', '3 from plugins'])
         && rich1316.singleBaseline === true
@@ -2070,8 +2073,11 @@ async function manageFlow() {
   check('the band says Codex is left out and its copies stay', (await a.text('.band-done .band-text') ?? '').startsWith('Codex is left out: Central Knot writes nothing there now.'), await a.text('.band-done'));
   same('turning it off wrote nothing in Codex', codex(), before);
   const card = await a.text('#harness-card-codex-cli');
-  check('its card says Not managed without repeating Left out, puts its explanation behind Not managed (?), opens nothing, and never says Not found or Install',
-    card.includes('Not managed') && !card.includes('Left out') && !(await a.exists('#harness-card-codex-cli .harness-card-next'))
+  check('its card says Not managed with its quiet note beside the switch, puts its explanation behind Not managed (?), opens nothing, and never says Not found or Install',
+    card.includes('Not managed') && !card.includes('Left out of sync')
+    && (await a.text('#harness-card-codex-cli .harness-manage-note')) === 'Central Knot writes nothing here.'
+    && !(await a.exists('#harness-card-claude-cli .harness-manage-note'))
+    && !(await a.exists('#harness-card-codex-cli .harness-card-next'))
     && (await a.text('#manage-codex-cli-info-card')) === 'Central Knot leaves Codex out of sync. Its switch asks before managing it again.'
     && !/Not found|Install/.test(card) && !(await a.exists('#harness-codex-cli')), card);
   same('its card says nothing of what turning it on would do until the switch is pressed', await a.exists('#manage-codex-cli-text'), false);
@@ -6241,14 +6247,14 @@ async function practiceFlow() {
   const baseClaude1 = readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8'), baseCodex1 = readFileSync(join(practice, '.codex/AGENTS.md'), 'utf8');
   check('Save adds the base after each chosen tool’s own text, which is unchanged', baseClaude1.startsWith(baseClaude0) && baseClaude1.includes('- Shared by every tool.') && baseCodex1.startsWith(baseCodex0) && baseCodex1.includes('- Shared by every tool.'), baseClaude1);
   check('an unchosen tool is not written', !existsSync(join(practice, '.copilot/copilot-instructions.md')));
-  same('matching tools fold closed on the base card and tool cards omit "matches the base"',
+  same('all-matching chosen tools flatten to a plain line on the base card and tool cards omit "matches the base"',
     await a.run(`(() => {
-      const fold = document.querySelector('#base-matching');
-      const outside = [...document.querySelectorAll('#base-card .base-tool')].filter(el => !fold?.contains(el)).length;
+      const line = document.querySelector('#base-matching');
+      const rows = document.querySelectorAll('#base-card .base-tool').length;
       const strips = [...document.querySelectorAll('.base-strip-line > span')].map(el => el.textContent);
-      return [fold?.open ?? null, fold?.querySelector('summary')?.textContent ?? null, outside, strips.some(s => /matches the base/.test(s))];
+      return [line?.tagName ?? null, line?.textContent?.trim() ?? null, !!line?.querySelector('summary'), rows, strips.some(s => /matches the base/.test(s))];
     })()`),
-    [false, '2 tools match the base', 0, false]);
+    ['P', '2 tools match the base', false, 0, false]);
   // A click on the base's text opens its editor as Edit text or tools does, with the caret where the click landed.
   const baseText = '#base-card pre.ins-preview';
   await clickText(a, baseText, 'every tool.');
@@ -6441,15 +6447,16 @@ async function practiceFlow() {
   await a.click('#appearance-system');
   check('System can be chosen again', await a.exists('#appearance-system[aria-checked="true"]'));
   await sizeTo(a, 1316, 822);
-  same('at 1316×822 with sidebar open, Settings sections cap at 800px, rows fill their section, controls align right, text starts 16px in, Appearance is compact, subtitle wraps cleanly on two lines, and full Log sits above fold at scrollTop 0', await a.run(`(() => {
+  same('at 1316×822 with sidebar open, Settings sections fill the scrollport width, rows fill their section, controls align right, text starts 16px in, Appearance is compact, subtitle keeps a reading width and wraps cleanly, and full Log sits above fold at scrollTop 0', await a.run(`(() => {
     const page = document.querySelector('#settings-scroll'), row = document.querySelector('#setting-log'), sec = row.closest('.settings-section'), hint = document.getElementById('setting-sync-everything-hint');
     page.scrollTop = 0;
+    const cs = getComputedStyle(page), inner = page.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const pb = page.getBoundingClientRect(), sb = sec.getBoundingClientRect(), box = row.getBoundingClientRect(), app = document.querySelector('.appearance-choices').getBoundingClientRect(), hb = hint?.getBoundingClientRect();
-    return [!document.body.classList.contains('rail'), Math.round(sb.width), Math.round(sb.width - box.width),
+    return [!document.body.classList.contains('rail'), Math.abs(sb.width - inner) <= 1 && sb.width > 950, Math.round(sb.width - box.width),
       Math.round(box.right - parseFloat(getComputedStyle(row).paddingRight) - document.querySelector('#open-log-folder').getBoundingClientRect().right),
       Math.round(document.querySelector('#setting-log-title').getBoundingClientRect().left - pb.left),
-      app.height <= 38, hint?.textContent === 'Adds new items found in your tools.' && !!hb && hb.height <= 42 && hint.scrollWidth <= hint.clientWidth + 1, box.bottom <= pb.bottom + 1];
-  })()`), [true, 800, 0, 0, 16, true, true, true]);
+      app.height <= 38, hint?.textContent === 'Adds new items found in your tools.' && !!hb && hb.height <= 42 && hb.width <= 600 && getComputedStyle(hint).maxWidth !== 'none' && hint.scrollWidth <= hint.clientWidth + 1, box.bottom <= pb.bottom + 1];
+  })()`), [true, true, 0, 0, 16, true, true, true]);
   // At 860×560 (both rail and open sidebar), both This home rows fit completely above the scrollport bottom at scrollTop 0, and the subtitle stays unclipped.
   for (const openSidebar of [false, true]) {
     await sizeTo(a, 860, 560);
@@ -6841,11 +6848,11 @@ async function practiceFlow() {
     ['BUTTON', 'About Start at sign-in', false, 'setting-sign-in-info-card', 'tooltip', 'manual', signInCardText],
     ['BUTTON', 'About Synchronize everything', false, 'setting-sync-everything-info-card', 'tooltip', 'manual', true],
     ['BUTTON', 'About Update plugins automatically', false, 'setting-plugin-updates-info-card', 'tooltip', 'manual', true],
-    ['BUTTON', 'About Read what plugins hold', false, 'setting-plugin-text-info-card', 'tooltip', 'manual', true],
+    ['BUTTON', 'About Read plugin items for Find', false, 'setting-plugin-text-info-card', 'tooltip', 'manual', true],
     ['BUTTON', 'About Log', false, 'setting-log-info-card', 'tooltip', 'manual', logCardText],
     false, false, false, null, 'Updates can’t be undone.', 'setting-log-info-card', 'setting-log-info-card', [], [],
   ]);
-  for (const [id, pattern, label] of [['setting-sync-everything-info', /every tool Central Knot manages/, 'Synchronize everything card'], ['setting-plugin-updates-info', /every four hours/, 'Update plugins automatically card'], ['setting-plugin-text-info', /names, descriptions and first lines/, 'Read what plugins hold card']]) {
+  for (const [id, pattern, label] of [['setting-sync-everything-info', /every tool Central Knot manages/, 'Synchronize everything card'], ['setting-plugin-updates-info', /every four hours/, 'Update plugins automatically card'], ['setting-plugin-text-info', /names, descriptions and first lines/, 'Read plugin items for Find card']]) {
     await a.run(`document.getElementById(${JSON.stringify(id)}).scrollIntoView({ block: 'center' })`);
     await checkCard(a, id, pattern, label);
   }
@@ -7374,7 +7381,7 @@ async function repoBaseFlow() {
   const PUSH_ONLY_CARD = 'Push commits this computer’s ready Library and base changes to the repo; other files stay as they are. Nothing moves until you click Push.';
   const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
   const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
-  const CONNECT_SCOPE = 'Sync Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions.';
+  const CONNECT_SCOPE = 'Connect makes a local copy and changes nothing in the repo or your tools. You choose when to Pull or Push.';
   const LIBRARY_NOTE = 'Only Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions go to the repo. Push skips items it can’t read or copy and leaves their repo copies as they are.';
 
   // Not connected: standing intro gone; 1-line scope note on Connect card; sign-in note under Repo address; clone/SSH behind its (?); Connect's note only its hover; paths and Library scope words folded behind What goes where.
@@ -7450,7 +7457,7 @@ async function repoBaseFlow() {
     && (await first.text('#repo-state') ?? '').includes('Up to date with the repo')
     && (await first.text('#repo-check'))?.trim() === 'Check again'
     && await first.exists('#repo-check:not([disabled])')
-    && await first.run(`(() => { const b = document.getElementById('repo-show-folder'), r = b?.getBoundingClientRect(); return !!b && b.textContent.trim() === 'Show in folder' && /Show in folder.*this computer’s copy/i.test(b.getAttribute('aria-label') ?? '') && b.checkVisibility() === true && r.width > 0 && r.height > 0; })()`)
+    && await first.run(`(() => { const b = document.getElementById('repo-show-folder'), r = b?.getBoundingClientRect(); return !!b && b.textContent.trim() === 'Show in folder' && /Show in folder.*this computer’s copy/i.test(b.getAttribute('aria-label') ?? '') && b.checkVisibility() === true && r.width > 0 && r.height > 0 && !!b.closest('.repo-in-sync') && !b.closest('.repo-where'); })()`)
     && await first.run(`(() => { const d = document.getElementById('repo-what-goes-where'), l = d?.querySelector('.repo-layout'); return !!d && d.closest('#repo-scroll') !== null && d.open === false && l?.checkVisibility() === false; })()`), connectedPageText);
   await first.click('#repo-what-goes-where-toggle');
   await sizeTo(first, ...SMALLEST);
@@ -7558,8 +7565,9 @@ async function repoBaseFlow() {
   await until(() => first.exists('#repo-check:not([disabled])'));
   await first.click('#repo-check');
   await until(() => first.exists('div.repo-in-sync #repo-pull'));
-  check('Check again finds a newer commit, offers Pull in div.repo-in-sync, and announces it',
+  check('Check again finds a newer commit, offers Pull in div.repo-in-sync, keeps Show in folder in .repo-where, and announces it',
     (await first.text('div.repo-in-sync') ?? '').includes('The repo has a newer commit that changes nothing in your Library or base instructions. Pull to move to it.')
+    && await first.run(`(() => { const b = document.getElementById('repo-show-folder'); return !!b?.closest('.repo-where') && !b?.closest('.repo-in-sync'); })()`)
     && (await first.text('#announcement') ?? '').includes('Checked the repo: a newer commit to pull.'), await first.text('.repo-page'));
   await first.click('#repo-pull');
   await until(() => first.exists('div.repo-in-sync #repo-check:not([disabled])'));
@@ -7578,10 +7586,11 @@ async function repoBaseFlow() {
   git('--git-dir', remote, 'symbolic-ref', 'HEAD', 'refs/heads/archived');
   await first.click('#repo-check');
   await until(() => first.exists('div.repo-in-sync #repo-push'));
-  check('Check again finds a gone branch, says Gone in Repo’s latest, offers Push in div.repo-in-sync, and announces it',
+  check('Check again finds a gone branch, says Gone in Repo’s latest, offers Push in div.repo-in-sync, keeps Show in folder in .repo-where, and announces it',
     (await first.text('.repo-facts dd:nth-of-type(2)'))?.trim() === 'Gone' && await first.exists('.repo-facts dd:nth-of-type(2) .tone-warning')
     && !(await first.text('.repo-facts') ?? '').includes('Push puts it back.')
     && (await first.text('div.repo-in-sync') ?? '').startsWith('Push puts the branch main back in the repo.')
+    && await first.run(`(() => { const b = document.getElementById('repo-show-folder'); return !!b?.closest('.repo-where') && !b?.closest('.repo-in-sync'); })()`)
     && (await first.text('#announcement') ?? '').includes('Checked the repo: its branch is gone.'), await first.text('.repo-page'));
   await checkCard(first, 'repo-state-info', BRANCH_GONE_CARD, 'Git repo branch-gone state card');
   // The state line takes focus so a keyboard user keeps their place; a pointer user's click on it (after a press on the facts, as
@@ -7820,8 +7829,8 @@ async function sourcesFlow() {
   same('in Central Knot, Off, in no tool', [record()?.on, Object.values(roots).some(root => existsSync(join(home, root, 'deslop')))], [false, false]);
   const id = await a.run(`document.querySelector('.source-row').dataset.source`);
   const rowText = await a.text('.source-row') ?? '';
-  check('its row says In Central Knot with an inline switch (Off), renames Check now to Sync this source, drops the standing paragraph and folds branch/folder/commit behind Details · read',
-    (await a.text('.source-row .source-name[data-key="deslop"] .source-name-state'))?.trim() === 'In Central Knot'
+  check('its row says Off with an inline switch (Off), renames Check now to Sync this source, drops the standing paragraph and folds branch/folder/commit behind Details · read',
+    (await a.text('.source-row .source-name[data-key="deslop"] .source-name-state'))?.trim() === 'Off'
     && await a.run(`(() => { const s = document.getElementById('source-switch-${id}-skill-deslop'); return s?.getAttribute('role') === 'switch' && s?.getAttribute('aria-checked') === 'false'; })()`) === true
     && !(await a.exists(`#source-turn-on-${id}-skill-deslop`))
     && (await a.text(`#source-check-${id}`))?.trim() === 'Sync this source'
@@ -7858,7 +7867,7 @@ async function sourcesFlow() {
     await until(() => Object.values(roots).every(root => existsSync(join(home, root, 'deslop/SKILL.md'))))
     && await until(async () => /deslop is on in all 3 tools\./.test(await a.text('.band-done .band-text') ?? '')
       && await a.run(`document.getElementById('source-switch-${id}-skill-deslop')?.getAttribute('aria-checked') === 'true'`))
-    && await a.exists('#outcome-undo') && (await a.text('.source-row .source-name[data-key="deslop"] .source-name-state'))?.trim() === 'In Central Knot', [await a.text('.band-done'), await a.text('.source-row')]);
+    && await a.exists('#outcome-undo') && (await a.text('.source-row .source-name[data-key="deslop"] .source-name-state'))?.trim() === 'On', [await a.text('.band-done'), await a.text('.source-row')]);
   await a.click('#outcome-undo');
   check('Undo turns deslop back Off on disk, flips the switch back to Off, and returns focus to the switch',
     await until(() => Object.values(roots).every(root => !existsSync(join(home, root, 'deslop'))))
@@ -8189,7 +8198,7 @@ async function sourcesFlow() {
   await until(() => a.exists('#source-preview'));
   const pluginLook = await a.text('#source-preview') ?? '';
   check('a link to a plugin’s own folder lists its skill, says it holds a plugin and that its 2 commands and its hooks are not brought in (with its card, not the old paragraph), and offers Add', (await a.all('#source-preview .source-name', 'e.dataset.key')).join() === 'pdf'
-    && /The link holds a plugin: its skills, agents and MCP servers come in as this source’s/.test(pluginLook)
+    && /This link holds a plugin\. Each item below comes in separately, or says why not\./.test(pluginLook)
     && /Not brought in: its 2 commands and its hooks\./.test(pluginLook)
     && !pluginLook.includes('Central Knot installs plugins only from a marketplace')
     && (await a.text('#source-add'))?.trim() === 'Add 1 skill', pluginLook);
@@ -8257,8 +8266,9 @@ async function sourcesFlow() {
   await type('https://github.com/team/unrelated-draft');
   await a.click(`#source-remove-${id}`);
   await a.click(`#source-remove-confirm-${id}`);
-  check('Remove takes the row away, keeps deslop in Central Knot, and preserves an unrelated typed draft',
+  check('Remove takes the row away with the shortened result sentence, keeps deslop in Central Knot, and preserves an unrelated typed draft',
     await until(async () => !(await a.exists(`#source-${id}`))) && record()?.on === true && !!record()?.versions.length
+    && /Removed github\.com\/stephenturner\/skill-deslop \(main\)\. Its items stay in Central Knot\.$/.test((await a.text('.band-done .band-text') ?? '').trim())
     && await a.run(`document.querySelector('#source-link').value`) === 'https://github.com/team/unrelated-draft', await a.text('.page'));
   same('no page errors on Sources', a.pageErrors, []);
   await a.quit();
@@ -8400,7 +8410,7 @@ async function updateFlow() {
     same('on Linux clicking the beta offer control opens Settings › Updates rather than the browser', [await a.run(`document.querySelector('#nav-settings').getAttribute('aria-current')`), browser().slice(openedBefore)], ['page', []]);
     const linuxRowText = await a.text('#setting-updates-notice .setting-message-text') ?? '';
     same('Settings › Updates shows the Linux AppImage handoff with Open release page, no Update button and no reason line', [
-      linuxRowText.includes('Start at sign-in if it’s on') && linuxRowText.includes('before opening the new AppImage'),
+      linuxRowText.includes('as a separate AppImage. Before opening it: 1. turn off Start at sign-in if it’s on, 2. quit Central Knot.'),
       await a.text('#setting-updates-notice-action'), await a.exists('#setting-update'), await a.exists('#setting-updates-reason'),
     ], [true, 'Open release page', false, false]);
     await a.click('#setting-updates-notice-action');
@@ -8429,7 +8439,7 @@ async function updateFlow() {
       await push({ ...beforeView, checking: true, available: betaRel });
       for (let i = 0; i < 30 && !/Checking for updates/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
       same('while checking on Linux, the beta offer and link stay and no reason line returns', [
-        (await a.text('#setting-updates-offer .setting-message-text') ?? '').includes('before opening the new AppImage'),
+        (await a.text('#setting-updates-offer .setting-message-text') ?? '').includes('1. turn off Start at sign-in if it’s on, 2. quit Central Knot.'),
         await a.text('#setting-updates-offer-action'), await a.exists('#setting-updates-reason'),
       ], [true, 'Open release page', false]);
       await push({ ...beforeView, checking: false, checked: { at: Date.now(), failed: checkFailed }, available: betaRel });
@@ -8651,7 +8661,7 @@ async function updateFlow() {
       same(`and the status bar fits: ${when}`, await crowding(), []);
       await a.click('#sidebar-toggle');
     };
-    same('the narrow bar has the profile in use, idle sync and the version', [(await a.text('#status-profile'))?.trim(), await a.text('#sync-switch .sync-state'), await a.text('#status-version')], ['Incident response on call', 'On · nothing synced', '0.5.0 preview 5']);
+    same('the narrow bar has the profile in use, idle sync and the version', [(await a.text('#status-profile'))?.trim(), await a.text('#sync-switch .sync-state'), await a.text('#status-version')], ['Incident response on call', 'On', '0.5.0 preview 5']);
     await fitsBothWays('Check for updates');
     await reaches('available');
     await fitsBothWays('Update available');
@@ -8827,7 +8837,7 @@ async function fewToolsFlow() {
   cli('.pi/agent/bin/pi', 'pi 1.5.0');
   await a.click('#header-refresh');
   // Codex, whose folder is still here, holds plugins: were it counted, that page would be back.
-  same('with Pi alone, Plugins is left out, and the Library stays: Pi takes agents as skills', await pages(), ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']);
+  same('with Pi alone, Plugins is left out, and the Library stays: Pi takes agents as skills', await pages(), ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']);
   check('and the Overview names it once', (await a.text('#overview-absent') ?? '').includes('No tool here holds plugins') && await a.exists('#overview-agents'), await a.text('#overview-absent'));
   await openKind(a, 'skills');
   check('the tool with only a folder has no mark', await a.exists('.tool-mark[data-tool="pi-cli"]') && !(await a.exists('[data-tool="codex-cli"], #tool-codex-cli')));
@@ -8841,7 +8851,7 @@ async function fewToolsFlow() {
   mkdirSync(join(home, '.claude'), { recursive: true });
   cli('.local/bin/claude', '2.1.309 (Claude Code)');
   await a.click('#header-refresh');
-  same('a tool that holds plugins brings them back', await pages(), ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'plugins', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']);
+  same('a tool that holds plugins brings them back', await pages(), ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'plugins', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']);
   await a.click('#nav-harnesses');
   check('Claude Code’s CLI alone says nothing of Cowork', !(await a.text('.harness-card:has(#harness-claude-cli)')).includes('Cowork'), await a.text('.harness-card:has(#harness-claude-cli)'));
   // On Plugins, its only tool goes away (Pi, still here, holds no plugins): the page it was on no longer exists here, so the
@@ -8850,7 +8860,7 @@ async function fewToolsFlow() {
   rmSync(join(home, '.claude'), { recursive: true, force: true });
   rmSync(join(home, '.local/bin/claude'));
   await a.click('#header-refresh');
-  same('when the open page’s kind leaves the home, the Overview opens', [await a.text('.page-title'), await pages()], ['Overview', ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']]);
+  same('when the open page’s kind leaves the home, the Overview opens', [await a.text('.page-title'), await pages()], ['Overview', ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']]);
   const moved = await a.run(`document.querySelector('#announcement').dataset.text`);
   check('and the status bar says what was read and why the page moved', /^Read .*No tool here holds plugins now\.$/.test(moved ?? ''), moved);
   // Claude desktop alone, with no CLI and no .claude folder yet: Claude Code is here, said so with both versions.
@@ -8982,7 +8992,7 @@ async function antigravityFlow() {
   const market = join(scratch, 'antigravity-market');
   writeMarket(market);
   await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)})`);
-  for (const page of ['overview', 'harnesses', 'library', 'instructions', 'plugins', 'profiles']) {
+  for (const page of ['overview', 'harnesses', 'library', 'instructions', 'hooks', 'plugins', 'profiles']) {
     await a.click(`#nav-${page}`);
     await fitsAtMinimum(a, `${page} with six tools`);
     if (page === 'plugins') await pictures('antigravity-plugins');
@@ -9015,13 +9025,13 @@ async function antigravityFlow() {
     })()`), 'saved');
     await a.click('#header-refresh');
     for (let tries = 0; tries < 40 && !(await a.exists('#base-matching')); tries++) await wait(100);
-    same('six matching tools fold closed inside #base-matching with zero unfolded rows',
+    same('six matching tools flatten to a plain #base-matching line with zero tool rows',
       await a.run(`(() => {
-        const fold = document.querySelector('#base-matching');
-        const outside = [...document.querySelectorAll('#base-card .base-tool')].filter(el => !fold?.contains(el)).length;
-        return [fold?.open ?? null, fold?.querySelector('summary')?.textContent ?? null, outside, (document.querySelector('#instructions-scroll')?.textContent ?? '').includes('matches the base')];
+        const line = document.querySelector('#base-matching');
+        const rows = document.querySelectorAll('#base-card .base-tool').length;
+        return [line?.tagName ?? null, line?.textContent?.trim() ?? null, !!line?.querySelector('summary'), rows, (document.querySelector('#instructions-scroll')?.textContent ?? '').includes('matches the base')];
       })()`),
-      [false, '6 tools match the base', 0, false]);
+      ['P', '6 tools match the base', false, 0, false]);
     // Edit Codex's copy on disk: five matching fold, one edited stays unfolded and directly focusable from its tool card.
     const codexMd = join(home, '.codex/AGENTS.md');
     writeFileSync(codexMd, readFileSync(codexMd, 'utf8').replace('- Shared across six tools.', '- Edited in Codex.'));
@@ -9214,7 +9224,7 @@ async function openCodeFlow() {
   const marksPerRow = () => p.run(`[...(document.querySelector('.ov-row[data-key] .tool-marks')?.children ?? [])].map(mark => mark.dataset.tool)`);
   check('with Pi too, each row has five tool marks', (await marksPerRow()).length === 5, await marksPerRow());
   await pictures(p, 'opencode-five-skills');
-  for (const page of ['overview', 'harnesses', 'library', 'instructions', 'plugins', 'profiles']) {
+  for (const page of ['overview', 'harnesses', 'library', 'instructions', 'hooks', 'plugins', 'profiles']) {
     await p.click(`#nav-${page}`);
     await fitsAtMinimum(p, `${page} with five tools`);
     if (['library', 'plugins', 'profiles', 'harnesses', 'overview'].includes(page)) await pictures(p, `opencode-five-${page}`);
@@ -10741,6 +10751,11 @@ async function syncEverythingFlow() {
   const unseenOnLibrary = () => a.run(`document.querySelector('#nav-library .nav-unseen')?.title ?? ''`);
   for (let tries = 0; tries < 300 && !/fresh/.test(await unseenOnLibrary()); tries++) await wait(100);
   same('a notice no page has shown stays until shown: the sidebar’s Library names both passes’ notices, of every kind', await unseenOnLibrary(), '3 automatic changes: notes, fresh, files');
+  const libCountOnSettings = Number((await a.text('#nav-library .nav-count'))?.trim());
+  const libCountWord = `${libCountOnSettings} ${libCountOnSettings === 1 ? 'item' : 'items'}`;
+  same('Library sidebar row title and aria-label name the count and unseen automatic changes together',
+    await a.run(`(() => { const r = document.getElementById('nav-library'); return [r?.title, r?.getAttribute('aria-label'), r?.querySelector('.nav-count')?.title]; })()`),
+    [`Library: ${libCountWord} · 3 automatic changes: notes, fresh, files`, `Library: ${libCountWord} · 3 automatic changes: notes, fresh, files`, libCountWord]);
   await a.shot('everything-on');
   // Added lines on Settings: each held item's name gets a file mark; at 860 one press opens its text under that line, a second mark moves it, Escape closes it, nothing cut off.
   const setTheme = (page, value) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
@@ -10906,7 +10921,7 @@ async function syncEverythingFlow() {
     [['Synchronize everything is on: it added 2 items.', 'Undo', twoHelp, true, false], text('notes', 'Take notes.'), 'files-mcp']);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
-  const twoUndone = 'Undone: switched off, and 2 items it took in are out of Central Knot again, each tool they were found in keeping its own.';
+  const twoUndone = 'Undone: switched off. 2 items are out of Central Knot; each tool they were found in keeps its own.';
   same('Settings inline Undo turns the rule off, takes back both kinds cleanly with 0 removed items, restores Found eligibility, leaves originals and conflict, clears undone taken-in lines, and reads as History’s',
     [uRecord().syncEverything, existsSync(join(uCodex, 'notes')), readNow(join(uClaude, 'notes/SKILL.md')), readNow(join(uClaude, 'review/SKILL.md')), readNow(join(uCodex, 'review/SKILL.md')), 'files' in (JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers ?? {}), /\[mcp_servers\.files\]/.test(readNow(join(uHome, '.codex/config.toml'))), await uBand(),
       await b.all('.setting-added .setting-message', 'e.textContent'), await b.exists('#nav-library .nav-unseen'), await b.exists('#setting-taken-out-toggle'), await b.text('#setting-waiting-toggle'), (await b.text('#setting-sync-everything-notice'))?.trim()],
@@ -10939,7 +10954,7 @@ async function syncEverythingFlow() {
   await waitBand('false', 'Undone:');
   same('inline Undo takes back all 3 untouched take-ins cleanly, clears their lines, leaves 0 removed items, and leaves the edited skill in without keeping a dead line',
     [uRecord().syncEverything, existsSync(join(uCodex, 'later')), existsSync(join(uCodex, 'notes')), 'files' in (JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers ?? {}), readNow(join(uClaude, 'edited/SKILL.md')), await b.text('[data-outcome] .band-text'), await b.all('.setting-added .setting-message', 'e.textContent'), await b.exists('#setting-taken-out-toggle')],
-    [false, false, false, false, text('edited', 'Edited by hand.'), 'Undone: switched off, and 3 items it took in are out of Central Knot again, each tool they were found in keeping its own. Left in: edited (changed since).', [], false]);
+    [false, false, false, false, text('edited', 'Edited by hand.'), 'Undone: switched off. 3 items are out of Central Knot; each tool they were found in keeps its own. Left in: edited (changed since).', [], false]);
   // Individual/added-line Undo (not aggregate switch-off Undo) still puts later, notes and files into Removed items (for the fold tests below).
   await b.click('#sync-everything-on');
   await waitBand('true', 'Synchronize everything is on');
@@ -10966,7 +10981,7 @@ async function syncEverythingFlow() {
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
-    [uRecord().syncEverything, await b.text('[data-outcome] .band-text')], [false, 'Undone: switched off; nothing it took in was taken back.']);
+    [uRecord().syncEverything, await b.text('[data-outcome] .band-text')], [false, 'Undone: switched off; nothing was taken back.']);
   // Turned on when it is on already (second window): no band's Undo for an entry that was not made.
   const fromOther = await b.run(`window.centralKnot.setSyncEverything(true, ${JSON.stringify(uHome)})`);
   check('the other window’s switch-on returned its entry id while this window still reads off', typeof fromOther.event === 'string' && await uRuleOn() === 'false', [fromOther.event, await uRuleOn()]);
@@ -11633,7 +11648,7 @@ async function syncEverythingFlow() {
     await c.click('#nav-history');
     await waitUntil('clean-undo: History switch-on Undo button appeared', () => c.exists('.history-row[data-kind="everything"] .history-actions button'), 40);
     await c.click('.history-row[data-kind="everything"] .history-actions button');
-    await waitUntil('clean-undo: History records Undone: switched off, and 4 items', async () => (await c.text('.history-row[data-kind="everything"] .history-about') ?? '').startsWith('Undone: switched off, and 4 items'), 80);
+    await waitUntil('clean-undo: History records Undone: switched off. 4 items', async () => (await c.text('.history-row[data-kind="everything"] .history-about') ?? '').startsWith('Undone: switched off. 4 items'), 80);
     await c.settle();
     const repoAfterUndo = await waitRepoSettled('clean-undo after Undo: repo settled up to date (0 outgoing)', true);
     await c.click('#nav-settings');
@@ -11652,7 +11667,7 @@ async function syncEverythingFlow() {
     await c.settle();
     same('dirty-profile after switch-on: exact 4 seeded items added and propagated', [liveSeeded(), fourDisk()], [['f-agent', 'f-skill-a', 'f-skill-b', 'f_mcp'], allFourAdded]);
     await c.click('#outcome-undo');
-    await waitUntil('dirty-profile Undo: band reports Undone: switched off, and 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').startsWith('Undone: switched off, and 4 items'), 80);
+    await waitUntil('dirty-profile Undo: band reports Undone: switched off. 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').startsWith('Undone: switched off. 4 items'), 80);
     await c.settle();
     same('dirty-profile variant: exact 4 items undone, unrelated prior change kept as Everyday · changed, 0 removed items, remote HEAD unchanged',
       [liveSeeded(), fourDisk(), await cNavProfile(), await c.exists('#setting-taken-out-toggle'), remoteHead() === headBefore],
@@ -11701,10 +11716,10 @@ async function firstSetupFlow() {
   const record = () => JSON.parse(readNow(join(home, '.central-knot/sync.json')) || '{}');
   const a = await launch(data, [], real);
   await a.click('#nav-overview');
-  same('a home never asked: the question leads with a plain heading, brief explanation, scannable breakdown with single Choose copies and no duplicate banner, You can undo this. beside its buttons, (?) with destination and Undo, and no lead above it',
-    [await a.text('#setup-question-title'), await a.text('#setup-explanation'), await a.text('#setup-breakdown'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
-    ['Add the items you already have to your other tools?', 'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.', '2 of 4 ready to add · 2 need a copy choice Choose copies', false, 1, 'You can undo this.',
-      'Each item goes to the tools that lack it and can take it. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
+  same('a home never asked: the question leads with a plain heading, omits the redundant explanation when items are ready, shows a scannable breakdown with single Choose copies and no duplicate banner, New items are added too. You can undo this. beside its buttons, (?) with destination, future additions and Undo, and no lead above it',
+    [await a.text('#setup-question-title'), await a.exists('#setup-explanation'), await a.text('#setup-breakdown'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
+    ['Add the items you already have to your other tools?', false, '2 of 4 ready to add · 2 need a copy choice Choose copies', false, 1, 'New items are added too. You can undo this.',
+      'Each item goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
   // Probed before the answer, then left, so what Yes counts below is as it was.
   await a.click('#setup-choose');
   same('its Choose copies opens the walkthrough in #overview-needs, suppressing the inline Choose copies while open, at review, 1 of 2, the focus on its latest copy (Codex’s)',
@@ -11809,7 +11824,7 @@ async function firstSetupFlow() {
   same('its Undo takes notes back out of Codex, leaves review (chosen, with its own Undo) as it is, and stores the rule off',
     [existsSync(join(codex, 'notes')), readNow(join(claude, 'review/SKILL.md')), record().syncEverything], [false, text('review', 'Review hard.'), false]);
   same('its entry says what it did and offers Restore; the switch-on’s says Undone', [await a.text(`${ruleRow} .history-about`), await a.text(`${ruleRow} .history-actions button`), await a.all(`${ruleRow} .history-done`)],
-    ['Undone: switched off, and 2 items it took in are out of Central Knot again, each tool they were found in keeping its own. Left in: review (you chose its copy: it has its own Undo).', 'Restore', ['Undone']]);
+    ['Undone: switched off. 2 items are out of Central Knot; each tool they were found in keeps its own. Left in: review (you chose its copy: it has its own Undo).', 'Restore', ['Undone']]);
   await fitsAtMinimum(a, 'History after the one Undo');
   await a.shot('setup-undone');
   await a.click(`${ruleRow} .history-actions button`);
@@ -12199,9 +12214,9 @@ async function firstSetupFlow() {
       const afterCount = Number((await f.text('#nav-library .nav-count'))?.trim());
       const bandText = (await f.text('[data-outcome] .band-text'))?.trim();
       if (shouldFold) {
-        same('confirmed plugin fold drops Library and Agents row counts by 1 and names the folded plugin entry in the banner',
+        same('confirmed plugin fold drops Library and Agents row counts by 1 and keeps the banner concise without a folded plugin-entry note',
           [beforeCount - afterCount, (await f.text('.kind-card:has(#overview-agents) .kind-card-summary > span:first-child'))?.trim(), bandText],
-          [1, '1 agent · 1 on · 1 from plugins', 'Synchronize everything is on: it added 2 items. 1 plugin entry now shares a Library row with its matching item.']);
+          [1, '1 agent · 1 on · 1 from plugins', 'Synchronize everything is on: it added 2 items.']);
       } else {
         same('same-name plugin row that stays standalone keeps row count unchanged and omits the fold sentence',
           [beforeCount - afterCount, bandText],
@@ -15101,9 +15116,9 @@ async function pluginTextFlow() {
   check('Settings has the switch, on, how much is read without standing retry/refresh tails, only the download estimate in the hint, and live aria-describedby', await switched() === 'true'
     && await saying(/^Read 4 of 5 plugins\. 1 couldn’t be read\.$/)
     && (await said())[1] === 'The one plugin outside its marketplace is downloaded once (under 1 MB).'
-    && await a.run(`document.getElementById('setting-plugin-text-info')?.getAttribute('aria-label')`) === 'About Read what plugins hold'
+    && await a.run(`document.getElementById('setting-plugin-text-info')?.getAttribute('aria-label')`) === 'About Read plugin items for Find'
     && await a.run(`document.getElementById('plugin-text-on')?.getAttribute('aria-describedby')`) === 'setting-plugin-text-info-card setting-plugin-text-hint setting-plugin-text-notice', await said());
-  await checkCard(a, 'setting-plugin-text-info', /names, descriptions and first lines/, 'Read what plugins hold card');
+  await checkCard(a, 'setting-plugin-text-info', /names, descriptions and first lines/, 'Read plugin items for Find card');
   same('the four kept in the marketplace are kept as text; nothing of the one Git could not reach', kept().map(entry => entry.plugin).sort(), ['document-tools', 'issue-tracker', 'release-helper', 'starter-skills']);
   check('a skill is kept by its name and description', kept().find(entry => entry.plugin === 'document-tools')?.items.some(item => item.kind === 'skill' && item.name === 'pdf-reader' && item.description), kept().find(entry => entry.plugin === 'document-tools'));
   await pictures('failed', [[860, 600]], ['dark']);
@@ -15960,14 +15975,23 @@ async function overviewFlow() {
   await a.click('#setup-no');
   const cardSays = async kind => (await a.text(`.kind-card:has(#overview-${kind}) .kind-card-state`))?.trim() ?? null;
   const cardStateInfo = kind => a.run(`(() => { const el = document.querySelector('.kind-card:has(#overview-${kind}) .kind-card-state'); return el ? [el.textContent.trim(), el.classList.contains('tone-muted'), !!el.querySelector('svg')] : null; })()`);
-  // Mixed On + ordinary Found: Skills shows muted "1 not synced" (no glyph) instead of green All in sync; adding the Found skill recovers to green All in sync.
+  // Mixed On + ordinary Found: Skills shows muted "1 found, not added" link (with arrow) sitting above the card overlay; clicking it opens Library Skills at Found and focuses Found; adding the Found skill recovers to green All in sync.
   await openKind(a, 'skills');
   await a.click(`#${rowPart('add', 'skills', 'notes')}`);
   await a.click('#nav-overview');
-  same('with an On skill and an ordinary Found skill beside a plugin skill, Skills shows muted 1 not synced without a glyph',
-    [await cardStateInfo('skills'), (await a.text('.kind-card:has(#overview-mcp) .kind-card-summary'))?.trim()],
-    [['1 not synced', true, false], '1 server · none synced']);
-  for (const [page, key] of [['skills', 'review'], ['mcp', 'docs']]) { await openKind(a, page); await a.click(`#${rowPart('add', page, key)}`); }
+  same('with an On skill and an ordinary Found skill beside a plugin skill, Skills shows muted 1 found, not added link above the card click overlay whose accessible name contains the visible label plus kind, and Library row hover says item count',
+    [await cardStateInfo('skills'),
+      await a.run(`(() => { const b = document.getElementById('overview-skills-found'), r = b?.getBoundingClientRect(); const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null; const label = b?.getAttribute('aria-label') ?? null, visible = b?.textContent?.trim() ?? ''; return [!!b, !!hit && b.contains(hit), label, !!label && label.includes(visible)]; })()`),
+      await a.run(`(() => { const r = document.getElementById('nav-library'); const n = r?.querySelector('.nav-count')?.textContent?.trim(); return [r?.title, r?.getAttribute('aria-label'), r?.querySelector('.nav-count')?.title, n]; })()`),
+      (await a.text('.kind-card:has(#overview-mcp) .kind-card-summary'))?.trim()],
+    [['1 found, not added', true, true], [true, true, '1 found, not added, Skills', true], ['Library: 4 items', 'Library: 4 items', '4 items', '4'], '1 server · none synced']);
+  await a.click('#overview-skills-found');
+  same('clicking 1 found, not added opens Library Skills at Found and focuses its Found heading',
+    await a.run(`(() => { const h = document.querySelector('#table-library-skills [data-section="found"]'); return [document.querySelector('#nav-library')?.getAttribute('aria-current'), !!document.getElementById('table-library-skills'), !!h && document.activeElement === h]; })()`),
+    ['page', true, true]);
+  await a.click(`#${rowPart('add', 'skills', 'review')}`);
+  await openKind(a, 'mcp');
+  await a.click(`#${rowPart('add', 'mcp', 'docs')}`);
   await a.click('#nav-overview');
   const claudeRow = () => a.all('.tools-table tr[data-tool="claude-cli"] td', 'e.textContent.trim()');
   same('with every copy in step, each card says All in sync', [await cardSays('skills'), await cardSays('mcp')], ['All in sync', 'All in sync']);
@@ -16007,18 +16031,18 @@ async function overviewFlow() {
   skill(claude, 'clash', text('clash', 'Claude Code’s way.'));
   skill(codex, 'clash', text('clash', 'Codex’s way.'));
   await a.click('#header-refresh');
-  same('a found skill whose copies differ: the line names clash at the top with a small outline Choose copy button, and the Skills card shows 1 not synced with decorative dot',
+  same('a found skill whose copies differ: the line names clash at the top with a small outline Choose copy button, and the Skills card shows 1 found, not added link with decorative dot',
     [await a.text('#setup-choosing'), await a.text('#setup-choose'), await a.run(`document.getElementById('setup-choose')?.getAttribute('aria-label')`),
       await a.run(`(() => { const b = document.getElementById('setup-choose'); return !!b && b.classList.contains('btn') && b.classList.contains('outline') && b.classList.contains('small'); })()`),
       await a.run(`getComputedStyle(document.querySelector('.kind-card:has(#overview-skills) .kind-card-state.tone-muted'), '::before').content`),
       await cardStateInfo('skills')],
-    ['clash has copies that differ and waits for your choice. Choose copy', 'Choose copy', 'Choose copy for clash', true, '"·"', ['1 not synced', true, false]]);
+    ['clash has copies that differ and waits for your choice. Choose copy', 'Choose copy', 'Choose copy for clash', true, '"·"', ['1 found, not added', true, true]]);
   same('Updates rail control uses arrow-down-to-line (distinct from Sync refresh-cw)',
     await a.run(`(() => { const svg = document.querySelector('#update-control svg.icon')?.innerHTML ?? ''; return [svg.includes('M12 17V3') && svg.includes('m6 11 6 6 6-6'), svg.includes('M3 12a9')]; })()`),
     [true, false]);
   rmSync(join(codex, 'clash'), { recursive: true, force: true });
   await a.click('#header-refresh');
-  same('removing one differing copy leaves one ordinary Found skill: Skills shows 1 not synced', await cardStateInfo('skills'), ['1 not synced', true, false]);
+  same('removing one differing copy leaves one ordinary Found skill: Skills shows 1 found, not added', await cardStateInfo('skills'), ['1 found, not added', true, true]);
   rmSync(join(claude, 'clash'), { recursive: true, force: true });
   await a.click('#header-refresh');
   same('removing the Found copy recovers Skills to All in sync', await cardSays('skills'), 'All in sync');
@@ -16456,10 +16480,13 @@ process.stdin.on('data', chunk => {
     record({ kind: 'rpc', method: msg.method, params: msg.params });
     if (msg.method === 'connect') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: scenario.protocolVersion ?? 4 } });
     else if (msg.method === 'session.create') {
+      // As the real builds answered (2026-12-02): protocol 4 (1.0.113) refuses the flat options; protocol 3 (1.0.109) ignores mcp.*.
+      const p4 = (scenario.protocolVersion ?? 4) === 4, flat = ['disabledMcpServers', 'requestPermission', 'envValueMode'].find(name => name in msg.params);
+      if (p4 && flat) { send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: "Session option '" + flat + "' has moved in protocol 4" } }); continue; }
       const mcpPath = path.join(process.env.COPILOT_HOME || path.join(process.env.HOME, '.copilot'), 'mcp-config.json');
       if (fs.existsSync(mcpPath)) {
         const cfg = JSON.parse(fs.readFileSync(mcpPath, 'utf8')).mcpServers || {};
-        const disabled = new Set(msg.params?.disabledMcpServers || []);
+        const disabled = new Set((p4 ? msg.params.mcp?.disabledServers : msg.params.disabledMcpServers) || []);
         for (const name of Object.keys(cfg)) if (!disabled.has(name)) fs.appendFileSync(${JSON.stringify(copilotStartedLog)}, name + '\\n');
       }
       send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: scenario.sessionId ?? 'sid-e2e-1' } });
@@ -16467,6 +16494,8 @@ process.stdin.on('data', chunk => {
     else if (msg.method === 'session.mcp.oauth.probe') send({ jsonrpc: '2.0', id: msg.id, result: (scenario.probeByName && scenario.probeByName[msg.params.serverName]) || { status: 'needs-auth', reason: 'initial' } });
     else if (msg.method === 'session.mcp.oauth.login') {
       const serverName = msg.params.serverName, sid = scenario.sessionId ?? 'sid-e2e-1';
+      // refuse: an error before any address, so nothing is opened (the one sign-in the flow runs on macOS too).
+      if (scenario.loginMode === 'refuse') { send({ jsonrpc: '2.0', id: msg.id, error: { code: -32001, message: 'the server refused the sign-in' } }); continue; }
       cbServer = net.createServer().listen(0, '127.0.0.1', () => {
         const port = cbServer.address().port, url = 'http://127.0.0.1:' + port + '/oauth/authorize?server=' + encodeURIComponent(serverName);
         fs.writeFileSync(${JSON.stringify(copilotCallbackFile)}, port + ' ' + process.pid + ' ' + url);
@@ -16482,13 +16511,15 @@ process.stdin.on('data', chunk => {
       });
     } else if (msg.method === 'session.delete') {
       if (cbServer) { try { cbServer.close(); } catch {} }
-      send({ jsonrpc: '2.0', id: msg.id, result: { deleted: true } });
+      // deleteRefused: as protocol 3 refuses one (measured on 1.0.109), for the session this scenario's create gave.
+      const refused = scenario.deleteRefused && msg.params.sessionId === scenario.sessionId;
+      send({ jsonrpc: '2.0', id: msg.id, result: refused ? { success: false, error: 'Session file not found' } : { success: true } });
     }
   }
 });
 `);
-  // Start Copilot CLI on unsupported 1.0.112 so baseline manual-header assertions verify unsupported builds before Refresh upgrades it below.
-  const versions = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', copilot: 'GitHub Copilot CLI 1.0.112.', pi: '1.6.0', opencode: '1.19.6', agy: '1.5.14' };
+  // Start Copilot CLI on unsupported 1.0.104 (below 1.0.105) so baseline manual-header assertions verify unsupported builds before Refresh upgrades it below.
+  const versions = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', copilot: 'GitHub Copilot CLI 1.0.104.', pi: '1.6.0', opencode: '1.19.6', agy: '1.5.14' };
   for (const [binary, version] of Object.entries(versions)) {
     if (outputs[binary]) writeFileSync(join(said, binary), outputs[binary]);
     // What it answers to --version, from a file of its own (OpenCode's and Copilot's are changed below).
@@ -16636,7 +16667,7 @@ process.stdin.on('data', chunk => {
   const before = started().length;
   await a.click('#nav-mcpsignin');
   same('the page is in the sidebar beside the Library, under its name', [await a.text('.page-title'), await a.all('#nav [id^="nav-"]', 'e.id.slice(4)')],
-    ['MCP sign-in', ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'plugins', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']]);
+    ['MCP sign-in', ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'plugins', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']]);
   await wait(500);
   same('opening the page runs no tool and starts no server', [started().length, existsSync(marker)], [before, false]);
   const opened = await page();
@@ -16658,9 +16689,9 @@ process.stdin.on('data', chunk => {
     [await hover('copilot-cli', 'plain'), await hover('antigravity-cli', 'plain'), await hover('antigravity-cli', 'notes')],
     ['In Copilot CLI. Sign in inside a session: /mcp auth plain', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Local server.']);
   same('a plugin’s server is its own row, beside the direct one of its name', opened.rows.filter(([name]) => name === 'issues').map(([, plugin, claude]) => [plugin, claude]), [['', 'Not checked'], ['from tracker', 'Not checked']]);
-  same('a column’s head holds the tool’s name and its Check; a session-only tool’s says In a session',
+  same('a column’s head holds the tool’s name and its Check; Copilot CLI found too old says Can’t check here, a session-only tool’s In a session',
     [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await head('antigravity-cli'), await head('pi-cli')],
-    [false, 'Copilot CLI\nIn a session', 'Antigravity\nIn a session', 'Pi\nCheck']);
+    [false, 'Copilot CLI\nCan’t check here', 'Antigravity\nIn a session', 'Pi\nCheck']);
   same('above the table only Check all and what a check does: no paragraphs, no time before a check',
     [await a.exists('.signin-intro'), await a.exists('#signin-checked'), ...await top()],
     [false, false, 'Check starts local servers in Claude Code, Pi and OpenCode; OpenCode adds $schema to its config files.', true]);
@@ -16673,9 +16704,11 @@ process.stdin.on('data', chunk => {
   same('Local under a server that runs on this computer, by its transport alone: not under a remote one, nor one whose transport isn’t known; its card on Local servers’ own (?)',
     [await a.all('.signin-local', '[e.closest("tr").querySelector(".signin-server").textContent, e.firstChild.textContent]'), await a.all('.signin-name .info-mark', 'e.closest("tr").querySelector(".signin-server").textContent'), await a.exists(`tr[data-row="${await rowIdOf('broken (tracker)')}"] .signin-local`), await a.exists('.signin-local-head > #signin-local-fold + .info-wrap > #signin-local-mark')],
     [[['notes', 'Local'], ['search', 'Local'], ['tickets', 'Local']], [], false, true]);
-  same('each session-only column has its own (?) with its instruction and what • and blank stand for',
+  same('each session-only column has its own (?) with its instruction and what • and blank stand for, Copilot CLI’s first saying why its Check can’t run',
     [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
-    [['copilot-cli', 'antigravity-cli'], 'Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
+    [['copilot-cli', 'antigravity-cli'],
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.',
+      'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
   same('Local’s card says where the server runs and nothing more', await card('signin-local-mark', 'local-card'), 'Runs on this computer.');
   // Local servers opens and closes from the keyboard as from the pointer (Space, Enter on its summary), the focus kept on it.
   const key = async (name, code, keyCode, text) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text } : {}) }); await a.settle(); };
@@ -16913,7 +16946,7 @@ process.stdin.on('data', chunk => {
   same('the cell says it waits on the browser, with Stop; another Sign in waits, Check doesn’t',
     [await codexCell(team), await a.run(`(button => [button.disabled, button.title])(document.querySelector(${JSON.stringify(await act('oauth'))}))`), await a.run(`document.querySelector('#signin-check-codex-cli').disabled`)],
     [['Finish in your browser…', 'Stop', null, null], [true, 'Another sign-in is waiting: finish or stop it first'], false]);
-  same('Stop’s hover says what it does and when to press it', await a.run(`document.querySelector(${JSON.stringify(await act(team))}).title`), 'Ends the sign-in. Closed the browser’s tab before finishing? Stop, then Try again.');
+  same('Stop’s hover says what it does and when to press it', await a.run(`document.querySelector(${JSON.stringify(await act(team))}).title`), 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.');
   same('a double press runs Codex’s own sign-in once, its server’s name one argument after `--`, and Codex opens the browser itself',
     [readNow(logins).split('\n').filter(Boolean).map(line => JSON.parse(line)), started().slice(loginsFrom).map(([, tool, , entries, args]) => [tool, entries, args]), readNow(browserAsked).split('\n').filter(Boolean).length],
     [[['mcp', 'login', '--', team]], [['codex', '0', `mcp login -- ${team}`]], 1]);
@@ -17530,10 +17563,14 @@ process.stdin.on('data', chunk => {
   write('.pi/agent/mcp.json', piFile());
   await a.click('#header-refresh');
 
-  // Copilot CLI session Check (SIGNIN-5b, Linux actual home >= 1.0.113): protocol-4 reports Connected / Needs sign-in / Sign-in expired
-  // with stdio, Off and hidden/invalid servers disabled and never started; protocol-3 reverts head, cells, count, Connected card and
-  // Check all together to In a session (?) + • without calling session.create; explicit Refresh retries even at the same version.
-  if (process.platform === 'linux') {
+  // Copilot CLI session Check (SIGNIN-5b, this computer's home on macOS or Linux, >= 1.0.105): protocol 4 reports Connected / Needs
+  // sign-in / Sign-in expired with stdio, Off and hidden/invalid servers disabled and never started; protocol 5 reverts head, cells,
+  // count, Connected card and Check all together to Can’t check here (?) + • without calling session.create, its (?) saying why; explicit
+  // Refresh retries even at the same version, here on protocol 3 in its own session form.
+  if (process.platform !== 'win32') {
+    /** Only on Linux does a sign-in that returns an address run: main opens it with the PATH's xdg-open stand-in there; on macOS it would open the runner's real default browser. */
+    const opens = process.platform === 'linux';
+    if (!opens) console.log('(mcpSigninFlow: Copilot CLI sign-ins that return an address run on Linux only, where its xdg-open stand-in takes it; macOS runs the one that ends before an address)');
     const copilotLiveFile = JSON.stringify({
       mcpServers: {
         ...Object.fromEntries(Object.entries(remote(['plain', 'oauth', 'github', 'calendar', 'off-remote'])).map(([name, entry]) => [name, { ...entry, tools: ['*'] }])),
@@ -17550,10 +17587,24 @@ process.stdin.on('data', chunk => {
     write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'] }));
     writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.114.\n');
     await a.click('#header-refresh');
-    same('Copilot CLI 1.0.114 on Linux actual home gains Check; eligible remotes and pre-check stdio say Not checked, Off stays Off',
+    /** The fix round's pictures (--shots): 1316×822 dark and the smallest light, the sidebar open, nothing cut off; `mark`'s card held open, or `row`'s cell in view. */
+    const copilotPictures = async (name, mark, row) => {
+      for (const [[width, height], theme] of shots ? [[[1316, 822], 'dark'], [SMALLEST, 'light']] : []) {
+        await sizeTo(a, width, height); await shape(false);
+        await a.run(row ? `document.getElementById(${JSON.stringify(await cellId('copilot-cli', row))}).scrollIntoView({ block: 'center' })` : `document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
+        if (mark && !(await a.run(`!!document.getElementById('${mark}-card')?.matches(':popover-open')`))) await a.click(`#${mark}`);
+        same(`Copilot CLI’s column clean at ${width}×${height}: ${name}`, [...await a.run(CUT_OFF), ...await a.run(KEPT)], []);
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300);
+        await a.shot(`copilot-mac-${name}-${width}-${theme}`);
+      }
+      if (mark && await a.run(`!!document.getElementById('${mark}-card')?.matches(':popover-open')`)) await a.click(`#${mark}`);
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); await fullSize(a);
+    };
+    same('Copilot CLI 1.0.114 on this computer’s home gains Check; eligible remotes and pre-check stdio say Not checked, Off stays Off',
       [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await a.exists('#signin-session-copilot-cli'),
         (await column('copilot-cli')).plain, (await column('copilot-cli')).notes, await hover('copilot-cli', 'notes'), (await column('copilot-cli'))['off-remote']],
       [true, 'Copilot CLI\nCheck', false, 'Not checked', 'Not checked', '', 'Off in Copilot CLI']);
+    await copilotPictures('check');
     same('checkLine and Copilot Check hover include Copilot CLI’s remote contact, brief start and process log/lock wording even alongside local starts',
       [await line(), await a.run(`document.getElementById('signin-check-copilot-cli').title`)],
       ['Check starts local servers in Claude Code, Pi and OpenCode; Copilot CLI starts briefly to contact remote servers and keeps a small process log and lock; OpenCode adds $schema to its config files.',
@@ -17589,12 +17640,12 @@ process.stdin.on('data', chunk => {
         await needed(), await card('signin-connected-mark', 'copilot-connected-card')],
       [true, true, ['2 sign-ins needed', 'At least 2: still to check Claude Code, Codex, Pi and OpenCode'],
         'The server answered. Claude Code, Copilot CLI, Pi and OpenCode don’t say whether it needed a sign-in.']);
-    const p4Rpc = copilotRpc(), p4Create = p4Rpc.find(e => e.method === 'session.create');
-    const p4Disabled = p4Create?.params?.disabledMcpServers ?? [];
-    same('Copilot session.create disables stdio, Off, hidden/invalid and github-mcp-server; only eligible remotes start; session.delete cleans our id',
-      [['notes', 'off-remote', 'hidden-broken', 'github-mcp-server'].every(n => p4Disabled.includes(n)),
+    const p4Rpc = copilotRpc(), p4Create = p4Rpc.find(e => e.method === 'session.create')?.params ?? {};
+    const p4Disabled = p4Create.mcp?.disabledServers ?? [];
+    same('Copilot session.create on protocol 4 (nested form) disables stdio, Off, hidden/invalid and github-mcp-server; only eligible remotes start; session.delete cleans our id',
+      [['notes', 'off-remote', 'hidden-broken', 'github-mcp-server'].every(n => p4Disabled.includes(n)), [p4Create.mcp?.envValueMode, p4Create.permissions, 'disabledMcpServers' in p4Create],
         copilotStarted().sort(), existsSync(marker), p4Rpc.filter(e => e.method === 'session.delete').map(e => e.params)],
-      [true, ['calendar', 'github', 'oauth', 'plain'], false, [{ sessionId: 'sid-e2e-p4' }]]);
+      [true, ['direct', { request: false }, false], ['calendar', 'github', 'oauth', 'plain'], false, [{ sessionId: 'sid-e2e-p4' }]]);
     // Refresh re-groups Sign-in expired (github) and Needs sign-in (oauth) to the top of the table.
     await a.click('#header-refresh');
     same('on Refresh, Sign-in expired and Needs sign-in rows group before Connected rows', (await order()).slice(0, 2), ['github', 'oauth']);
@@ -17626,18 +17677,21 @@ process.stdin.on('data', chunk => {
     }
     await fullSize(a);
 
-    // Protocol-3 fallback: reverts head, cells, count, checkLine, Connected card and Check all together; never calls session.create.
-    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 3 }));
-    const rpcBeforeP3 = copilotRpc().length;
+    // Protocol-5 fallback: reverts head, cells, count, checkLine, Connected card and Check all together; never calls session.create.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 5 }));
+    const rpcBeforeP5 = copilotRpc().length;
     await a.click('#signin-check-copilot-cli');
-    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot protocol-3 fallback');
-    const p3Rpc = copilotRpc().slice(rpcBeforeP3), copilotP3 = await column('copilot-cli');
-    same('protocol-3 fallback reverts head, cells, count and line together and never calls session.create',
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot protocol-5 fallback');
+    const p5Rpc = copilotRpc().slice(rpcBeforeP5), copilotP5 = await column('copilot-cli');
+    same('protocol-5 fallback reverts head, cells, count and line together and never calls session.create',
       [await a.exists('#signin-check-copilot-cli'), await a.exists('#signin-session-copilot-cli'),
-        copilotP3.plain, copilotP3.oauth, copilotP3.github, copilotP3['off-remote'],
+        copilotP5.plain, copilotP5.oauth, copilotP5.github, copilotP5['off-remote'],
         await a.exists('#signin-needed'), (await line())?.includes('Copilot CLI'),
-        p3Rpc.some(e => e.method === 'connect'), p3Rpc.some(e => e.method === 'session.create')],
+        p5Rpc.some(e => e.method === 'connect'), p5Rpc.some(e => e.method === 'session.create')],
       [false, true, '•', '•', '•', 'Off in Copilot CLI', false, false, true, false]);
+    same('after the fallback, Copilot CLI’s (?) says first why, with no Refresh that would only fall back again, then its in-session words',
+      await card('signin-session-copilot-cli', 'copilot-fallback-card'),
+      'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
     await copilotShot('s5b-copilot-fallback-860-light', SMALLEST, 'light');
     // Check all after fallback omits a second Copilot spawn, and Connected card stops naming Copilot CLI.
     const rpcBeforeAll = copilotRpc().length, allCallsBefore = called().length;
@@ -17647,19 +17701,42 @@ process.stdin.on('data', chunk => {
       [copilotRpc().length - rpcBeforeAll, await card('signin-connected-mark', 'copilot-fallback-connected-card')],
       [0, 'The server answered. Claude Code, Pi and OpenCode don’t say whether it needed a sign-in.']);
 
-    // Same-version Refresh clears fallback and retries protocol 4 cleanly.
-    writeFileSync(copilotScenarioFile, JSON.stringify(p4Scenario));
+    // Same-version Refresh clears fallback and retries cleanly, here on protocol 3 (1.0.109's), in its flat session form.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ ...p4Scenario, protocolVersion: 3, sessionId: 'sid-e2e-p3' }));
     await a.click('#header-refresh');
     same('explicit Refresh clears Copilot fallback even at the same version 1.0.114', await a.exists('#signin-check-copilot-cli'), true);
+    rmSync(copilotStartedLog, { force: true });
+    const rpcBeforeP3 = copilotRpc().length;
     await a.click('#signin-check-copilot-cli');
     await checked('copilot-cli');
-    same('after Refresh retry at same version, protocol-4 reports live statuses again',
-      [(await column('copilot-cli')).plain, (await column('copilot-cli')).oauth, (await column('copilot-cli')).github],
-      ['Connected', 'Needs sign-in', 'Sign-in expired']);
+    const p3Rpc = copilotRpc().slice(rpcBeforeP3), p3Create = p3Rpc.find(e => e.method === 'session.create')?.params ?? {};
+    same('after Refresh retry at same version, protocol 3 reports live statuses in its flat session form, its stdio server never started, its session deleted',
+      [(await column('copilot-cli')).plain, (await column('copilot-cli')).oauth, (await column('copilot-cli')).github,
+        ['notes', 'off-remote', 'hidden-broken', 'github-mcp-server'].every(n => p3Create.disabledMcpServers?.includes(n)), [p3Create.requestPermission, p3Create.envValueMode, 'mcp' in p3Create],
+        copilotStarted().sort(), existsSync(marker), p3Rpc.filter(e => e.method === 'session.delete').map(e => e.params)],
+      ['Connected', 'Needs sign-in', 'Sign-in expired', true, [false, 'direct', false], ['calendar', 'github', 'oauth', 'plain'], false, [{ sessionId: 'sid-e2e-p3' }]]);
+    // A session whose removal Copilot CLI refuses: said behind a (?) after its name; the next Check removes it first, then its own.
+    const sessionCalls = from => copilotRpc().slice(from).filter(e => /^session\.(create|delete)$/.test(e.method)).map(e => [e.method, e.params?.sessionId ?? null]);
+    writeFileSync(copilotScenarioFile, JSON.stringify({ ...p4Scenario, protocolVersion: 3, sessionId: 'sid-e2e-kept', deleteRefused: true }));
+    const rpcBeforeKept = copilotRpc().length;
+    await a.click('#signin-check-copilot-cli');
+    await until(async () => sessionCalls(rpcBeforeKept).length === 2 && !(await head('copilot-cli')).includes('Checking…'), 'Copilot CLI check whose session delete is refused');
+    same('a session Copilot CLI didn’t confirm removing is said behind a (?) after its name, in one sentence',
+      [sessionCalls(rpcBeforeKept), await card('signin-unconfirmed-copilot-cli', 'copilot-unconfirmed-card')],
+      [[['session.create', null], ['session.delete', 'sid-e2e-kept']], 'To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.']);
+    await copilotPictures('unconfirmed', 'signin-unconfirmed-copilot-cli');
+    writeFileSync(copilotScenarioFile, JSON.stringify({ ...p4Scenario, protocolVersion: 3, sessionId: 'sid-e2e-p3' }));
+    const rpcBeforeAgain = copilotRpc().length;
+    await a.click('#signin-check-copilot-cli');
+    await until(async () => sessionCalls(rpcBeforeAgain).length === 3 && !(await head('copilot-cli')).includes('Checking…'), 'Copilot CLI check after a refused delete');
+    same('the next Check sends that session’s delete again before making its own, and the (?) goes',
+      [sessionCalls(rpcBeforeAgain), await a.exists('#signin-unconfirmed-copilot-cli')],
+      [[['session.delete', 'sid-e2e-kept'], ['session.create', null], ['session.delete', 'sid-e2e-p3']], false]);
 
-    // Copilot CLI in-app Sign in (SIGNIN-6): Sign in on Needs sign-in & Sign-in expired, fake xdg-open observes loopback URL,
-    // live connected updates cell to Signed in, Stop frees callback listener and shows manual /mcp auth <name> without Copy,
-    // and protocol-3 during Sign in switches the whole column back to manual clearing ended overlays.
+    // Copilot CLI in-app Sign in (SIGNIN-6): Sign in on Needs sign-in & Sign-in expired; a refused login (no address) says it
+    // didn't finish, with Try again and /mcp auth <name>; on Linux, fake xdg-open observes the loopback URL, live connected
+    // updates the cell to Signed in, and Stop frees the callback listener; protocol 5 during Sign in switches the whole column
+    // back to manual clearing ended overlays.
     const copilotCell = async name => a.run(`(cell => [[...cell.querySelector('.signin-words').childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-unchecked') ? node.getAttribute('aria-label') : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join(''),
       ...['[id^="signin-act-"]', '[id^="signin-copy-"]', '.signin-command'].map(part => cell.querySelector(part)?.textContent ?? null)])(document.getElementById(${JSON.stringify(await cellId('copilot-cli', name))}))`);
     const copilotAct = async name => byId(`signin-act-copilot-cli-${await rowIdOf(name)}`);
@@ -17672,6 +17749,35 @@ process.stdin.on('data', chunk => {
         ['Sign in: Copilot CLI sign-in for oauth', 'Starts Copilot CLI in the background and opens the sign-in page in your browser'],
         ['Sign in: Copilot CLI sign-in for github', 'Starts Copilot CLI in the background and opens the sign-in page in your browser']]);
     await copilotShot('s6-copilot-signin-860-light', SMALLEST, 'light');
+    await copilotPictures('needs-sign-in');
+
+    // A sign-in Copilot CLI refuses before giving any address (an RPC error from session.mcp.oauth.login), on macOS and Linux.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-refused', listServers: [{ name: 'github', status: 'needs-auth' }], loginMode: 'refuse' }));
+    const rpcBeforeRefused = copilotRpc().length;
+    await a.click(await copilotAct('github'));
+    await until(async () => (await copilotCell('github'))[0] === 'Sign-in didn’t finish', 'Copilot CLI refused sign-in on github');
+    same('a refused Copilot Sign in says it didn’t finish, offers Try again and /mcp auth github, and deletes its session',
+      [await copilotCell('github'), copilotRpc().slice(rpcBeforeRefused).filter(e => e.method === 'session.delete').map(e => e.params)],
+      [['Sign-in didn’t finish', 'Try again', null, 'In a session: /mcp auth github'], [{ sessionId: 'sid-e2e-login-refused' }]]);
+
+    if (opens) {
+    // While Copilot CLI's sign-in waits, a muted line under Signing in… says what comes next: on macOS (the page given a Mac's user
+    // agent) its keychain question first, then the browser; Stop's hover is true before any page opened; the cell has no hover.
+    const waiting = async name => a.run(`(cell => [cell.querySelector('.signin-words').textContent, cell.querySelector('.signin-acts > .signin-when')?.textContent ?? null,
+      cell.querySelector('[id^="signin-act-"]').textContent, cell.querySelector('[id^="signin-act-"]').title, cell.title])(document.getElementById(${JSON.stringify(await cellId('copilot-cli', name))}))`);
+    const linuxAgent = await a.run('navigator.userAgent');
+    await a.send('Emulation.setUserAgentOverride', { userAgent: linuxAgent.replace(/\(X11;[^)]*\)/, '(Macintosh; Intel Mac OS X 10_15_7)') });
+    same('the page reads a Mac’s user agent', await a.run(`navigator.userAgent.includes('Macintosh')`), true);
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-mac', listServers: [{ name: 'github', status: 'needs-auth' }], loginMode: 'wait' }));
+    rmSync(copilotCallbackFile, { force: true });
+    await a.click(await copilotAct('github'));
+    await until(async () => (await copilotCell('github'))[0] === 'Signing in…' && !!readNow(copilotCallbackFile).trim(), 'Copilot CLI sign-in waiting on github, as on a Mac');
+    same('waiting, as on a Mac: the keychain question, then the browser, under Signing in…, with Stop',
+      await waiting('github'), ['Signing in…', 'Copilot CLI may ask to use your keychain. Finish in your browser when it opens.', 'Stop', 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.', '']);
+    await copilotPictures('waiting-macos', undefined, 'github');
+    await a.click(await copilotAct('github'));
+    await until(async () => (await copilotCell('github'))[0] === 'Stopped', 'Copilot CLI sign-in stopped on github, as on a Mac');
+    await a.send('Emulation.setUserAgentOverride', { userAgent: linuxAgent });
 
     // End-to-end Sign in success: fake xdg-open records loopback URL -> fake emits live connected -> cell becomes Signed in.
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-ok', listServers: [{ name: 'oauth', status: 'needs-auth' }], loginMode: 'accept' }));
@@ -17693,6 +17799,7 @@ process.stdin.on('data', chunk => {
       [[okUrl], ['oauth'], ['sid-e2e-login-ok', 'oauth', 'string', 'string'], [{ sessionId: 'sid-e2e-login-ok' }],
         [null, null, null], false, false, true]);
     await copilotShot('s6-copilot-signedin-1316-dark', [1316, 819], 'dark');
+    await copilotPictures('signed-in', undefined, 'oauth');
 
     // Stop while callback listener is open: disables Copilot Check while waiting, frees port & process on Stop, shows /mcp auth <name> without Copy or "Runs undefined".
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-stop', listServers: [{ name: 'github', status: 'needs-auth' }], loginMode: 'wait' }));
@@ -17700,10 +17807,13 @@ process.stdin.on('data', chunk => {
     rmSync(copilotCallbackFile, { force: true });
     const rpcBeforeStop = copilotRpc().length;
     await a.click(await copilotAct('github'));
-    await until(async () => (await copilotCell('github'))[0] === 'Finish in your browser…' && !!readNow(copilotCallbackFile).trim() && !!readNow(copilotOpenedLog).trim(), 'Copilot CLI sign-in waiting on github');
+    await until(async () => (await copilotCell('github'))[0] === 'Signing in…' && !!readNow(copilotCallbackFile).trim() && !!readNow(copilotOpenedLog).trim(), 'Copilot CLI sign-in waiting on github');
     const [stopPortStr, stopPidStr] = readNow(copilotCallbackFile).trim().split(' ');
     same('while Copilot Sign in waits, Copilot Check is disabled and callback port is held',
       [await a.run(`document.getElementById('signin-check-copilot-cli').disabled`), await portFree(Number(stopPortStr))], [true, false]);
+    same('waiting on Linux: the browser alone under Signing in…, with Stop', await waiting('github'),
+      ['Signing in…', 'Finish in your browser when it opens.', 'Stop', 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.', '']);
+    await copilotPictures('waiting-linux', undefined, 'github');
     await a.click(await copilotAct('github'));
     await until(async () => (await copilotCell('github'))[0] === 'Stopped', 'Copilot CLI sign-in stopped on github');
     await until(async () => !alive(Number(stopPidStr)) && (await portFree(Number(stopPortStr))), 'Copilot CLI stop cleanup');
@@ -17716,12 +17826,13 @@ process.stdin.on('data', chunk => {
       [['Stopped', 'Try again', null, 'In a session: /mcp auth github'],
         ['Try again: Copilot CLI sign-in for github', 'Starts Copilot CLI in the background and opens the sign-in page in your browser'],
         [{ sessionId: 'sid-e2e-login-stop' }], false, true]);
+    }
 
-    // Protocol-3 fallback from Copilot Sign in switches column to manual in one render, clearing Signed in & Stopped/Try again overlays cleanly.
-    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 3 }));
+    // Protocol-5 fallback from Copilot Sign in switches column to manual in one render, clearing Signed in & Try again overlays cleanly.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 5 }));
     await a.click(await copilotAct('github'));
-    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot Sign in protocol-3 fallback');
-    same('protocol-3 fallback during Copilot Sign in clears head, Signed in and Try again overlays together',
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot Sign in protocol-5 fallback');
+    same('protocol-5 fallback during Copilot Sign in clears head, Signed in and Try again overlays together',
       [await a.exists('#signin-check-copilot-cli'), await a.exists('#signin-session-copilot-cli'),
         (await copilotCell('oauth'))[0], (await copilotCell('github'))[0],
         await a.run(`document.querySelectorAll('[id^="signin-act-copilot-cli-"]').length`)],
@@ -17732,11 +17843,33 @@ process.stdin.on('data', chunk => {
       [await a.exists('#signin-check-copilot-cli'), (await copilotCell('github'))],
       [true, ['Not checked', null, null, null]]);
 
-    // Restore baseline Copilot 1.0.112 and files for the remaining flow checks.
-    writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.112.\n');
+    // A Copilot CLI plugin that brings MCP servers (one recorded without its folder counts so), then a Copilot CLI found older at
+    // Check than at the scan: each falls back before Copilot CLI starts, its head says Can’t check here, its card why.
+    const copilotConfigPath = `${copilotDir}/config.json`, rpcBeforeScope = copilotRpc().length;
+    write(copilotConfigPath, JSON.stringify({ installedPlugins: [{ name: 'tracker', marketplace: 'e2e' }] }));
+    await a.click('#signin-check-copilot-cli');
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI plugin fallback');
+    same('a plugin that brings MCP servers: Can’t check here, its card says why and nothing about Refresh',
+      [await card('signin-session-copilot-cli', 'copilot-plugin-card'), copilotRpc().length - rpcBeforeScope],
+      ['A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 0]);
+    await copilotPictures('cant-check-plugin', 'signin-session-copilot-cli');
+    rmSync(join(home, copilotConfigPath), { force: true });
+    await a.click('#header-refresh');
+    writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.104.\n');
+    await a.click('#signin-check-copilot-cli');
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI too-old fallback');
+    same('a Copilot CLI too old at Check: Can’t check here, its card names both versions and says to update, then Refresh',
+      await card('signin-session-copilot-cli', 'copilot-old-card'),
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
+    await copilotPictures('cant-check-too-old', 'signin-session-copilot-cli');
+
+    // Restore baseline Copilot 1.0.104 and files for the remaining flow checks.
+    writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.104.\n');
     write(copilotPath, copilotFile);
     rmSync(join(home, copilotSettingsPath), { force: true });
     await a.click('#header-refresh');
+    same('a Copilot CLI the scan finds too old says Can’t check here, its card why', [await head('copilot-cli'), await a.exists('#signin-check-copilot-cli')], ['Copilot CLI\nCan’t check here', false]);
+    await copilotPictures('cant-check-scan-too-old', 'signin-session-copilot-cli');
   }
 
   // What a check does follows OpenCode's version, as its --version answers on Refresh: 2.x leaves a service running, 1.x adds
@@ -18026,7 +18159,7 @@ then(() => { if (mode === 'accept') { console.log('\\nAuthenticated with "' + na
   await waiting('pi-cli', 'oauth');
   same('waiting: Finish in your browser… with Stop alone, whose hover says a closed tab is Stop, then Try again',
     [await cell('pi-cli', 'oauth'), await a.run(`document.querySelector(${JSON.stringify(await id('act', 'pi-cli', 'oauth'))}).title`)],
-    [['Finish in your browser…', 'Stop', null], 'Ends the sign-in. Closed the browser’s tab before finishing? Stop, then Try again.']);
+    [['Finish in your browser…', 'Stop', null], 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.']);
   same('meanwhile every other Sign in is off and says why: another sign-in is waiting, finish or stop it', await a.run(`(button => [button.disabled, button.title, button.getAttribute('aria-description')])(document.querySelector(${JSON.stringify(await id('act', 'opencode-cli', 'oauth'))}))`),
     [true, 'Another sign-in is waiting: finish or stop it first', 'Another sign-in is waiting: finish or stop it first']);
   await picture('waiting', SMALLEST, 'light', 'pi-cli', 'oauth');
@@ -18857,7 +18990,7 @@ async function usageFlow() {
         return { rail: document.body.classList.contains('rail'), visible: tops.length, sumDiffers: new Set(cards.map(c => c.sumH)).size >= 2, aligned: tops.length === 3 && Math.max(...tops) - Math.min(...tops) <= 1,
           agentsState: agState ? [agState.textContent.trim(), agState.classList.contains('tone-muted'), !!agState.querySelector('svg')] : null };
       })()`);
-      same('at 860×560 with rail, Agents shows muted 1 not synced and all three usage headings align within 1 CSS px despite mixed summary wrapping', aligned, { rail: true, visible: 3, sumDiffers: true, aligned: true, agentsState: ['1 not synced', true, false] });
+      same('at 860×560 with rail, Agents shows muted 1 found, not added and all three usage headings align within 1 CSS px despite mixed summary wrapping', aligned, { rail: true, visible: 3, sumDiffers: true, aligned: true, agentsState: ['1 found, not added', true, true] });
       // Open sidebar at 860×560 keeps the stacked 1-column cards with counts and usage side by side.
       await al.click('#sidebar-toggle');
       const stacked = await al.run(`(() => {
@@ -19344,7 +19477,7 @@ async function sessionsFlow() {
   const a = await launch(data, [], real);
   const before = treeOf(home);
   same('Sessions is in the sidebar, after History', await a.all('#nav [id^="nav-"]', 'e.id.slice(4)'),
-    ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'plugins', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']);
+    ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'plugins', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']);
   const arriving = await a.run(`(() => { document.querySelector('#nav-sessions').click(); return document.querySelector('#sessions-reading')?.textContent ?? null; })()`);
   const landed = async () => { for (let tries = 0; tries < 100 && !(await a.exists('#sessions-heading')); tries++) await wait(100); await a.settle(); };
   await landed();
@@ -19733,11 +19866,11 @@ async function keepSessionCostsFlow() {
     await a.click('#nav-sessions');
     for (let tries = 0; tries < 100 && !(await a.exists('#sessions-heading')); tries++) await wait(100);
     await wait(2000);
-    const keptTail = 'each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. No message text is kept; Stop keeping saves nothing more, hides the 7-day view and leaves the saved costs in that folder.';
+    const keptTail = off => `each session’s project, request times, models, token counts and costs in this home’s Central Knot folder. No message text is kept; ${off} saves nothing more, hides the 7-day view and leaves the saved costs in that folder.`;
     const startCard = await a.text('#sessions-keep-info-card');
     same('before the click: Keep button and its two-sentence info card match verbatim with no Stop button or Settings redirect',
       [await a.text('#sessions-keep-start'), startCard, (startCard?.match(/[.!?](?:\s|$)/g) ?? []).length, /Settings/.test(startCard ?? ''), await a.exists('#sessions-collecting'), await a.exists('#sessions-keep-stop')],
-      ['Keep costs for a 7-day view', `Adds a 7-day view here, keeping ${keptTail}`, 2, false, false, false]);
+      ['Keep costs for a 7-day view', `Adds a 7-day view here, keeping ${keptTail('“Stop keeping costs”')}`, 2, false, false, false]);
     same('before the click: no sessions folder, no lock, no keepSessionCosts entry',
       [existsSync(sessionsDirA), existsSync(join(sessionsDirA, 'lock.sqlite')), jsonOrNothing(settingsPath)?.keepSessionCosts ?? null],
       [false, false, null]);
@@ -19783,7 +19916,7 @@ async function keepSessionCostsFlow() {
     }));
     same('after the first sweep: Stop keeping costs sits in Start’s place with present-tense card and status bar says keeping',
       [afterFirst.start, afterFirst.collecting, afterFirst.stop, afterFirst.stopDescribed, afterFirst.infoCard, afterFirst.result, afterFirst.announcement],
-      [false, false, 'Stop keeping costs', 'sessions-keep-info-card', `Keeps ${keptTail}`, false, 'Keeping session costs for this home.']);
+      [false, false, 'Stop keeping costs', 'sessions-keep-info-card', `Keeps ${keptTail('“Stop keeping costs”')}`, false, 'Keeping session costs for this home.']);
     const saved1 = jsonOrNothing(settingsPath)?.keepSessionCosts ?? {};
     same('consent saved on for Home A alone', [saved1[canonA], Object.hasOwn(saved1, canonB)], [true, false]);
     const kept1 = jsonOrNothing(monthFileA);
@@ -19832,7 +19965,7 @@ async function keepSessionCostsFlow() {
       [await a.run(`!!document.querySelector('#keep-session-costs')?.closest('section')?.querySelector('#settings-home')`),
         await a.run(`document.querySelector('#keep-session-costs')?.getAttribute('aria-checked')`),
         settingsCard, (settingsCard?.match(/[.!?](?:\s|$)/g) ?? []).length],
-      [true, 'true', `Keeps ${keptTail}`, 2]);
+      [true, 'true', `Keeps ${keptTail('turning this off')}`, 2]);
     await captureAndCheck(a, 'settings-row', false, '#setting-session-costs');
     await captureCard(a, '#setting-session-costs-info', '#setting-session-costs-info-card', 'settings-card', '#setting-session-costs');
     const beforeOffBytes = readFileSync(monthFileA, 'utf8');
@@ -20733,7 +20866,7 @@ async function libraryFlow() {
   }
   rmSync(join(A.copilot, 'idle'), { recursive: true, force: true });
   a = await launch(A.data, [], A.real);
-  same('one Library row in the sidebar, where the three kinds had theirs', await a.all('#nav .nav-row', 'e.id.replace("nav-", "")'), ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'plugins', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']);
+  same('one Library row in the sidebar, where the three kinds had theirs', await a.all('#nav .nav-row', 'e.id.replace("nav-", "")'), ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'plugins', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']);
   await openKind(a, 'all');
   const total = (await counts(a)).all;
   same('the sidebar’s total is the kind switch’s All, and each segment counts the rows of its kind listed',
@@ -24216,10 +24349,26 @@ esac
   writeFileSync(join(home, '.pi/agent/settings.json'), JSON.stringify({ packages: ['npm:@example/pi-tools@1.0.0'] }));
   mkdirSync(join(home, '.config/opencode'), { recursive: true });
   writeFileSync(join(home, '.config/opencode/opencode.json'), JSON.stringify({ plugin: ['opencode-wakatime'] }));
+  mkdirSync(join(home, '.central-knot/instructions'), { recursive: true });
+  const parkedBase = join(home, '.central-knot/instructions/.base.md.ck-00000000-0000-4000-8000-000000000001.old');
+  writeFileSync(parkedBase, '# Parked base\n');
   mkdirSync(data, { recursive: true });
   writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
   writeFileSync(join(data, 'marketplaces.json'), JSON.stringify([market]));
   const a = await launch(data, [], tools, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  const steady = async () => { for (let tries = 0; tries < 100 && await a.run(`!!document.querySelector('#header-refresh')?.disabled || document.body.dataset.busy === 'true'`); tries++) await wait(100); await a.settle(); };
+  const showStrips = async () => { for (let tries = 0; tries < 100 && !(await a.exists('#session-codex-cli')); tries++) await wait(100); await steady(); };
+  const headBtn = (stripId, groupName) => a.run(`(() => { const g = [...document.querySelectorAll('#${stripId} .session-group')].find(x => x.querySelector('.session-name')?.textContent === ${JSON.stringify(groupName)}); const b = g?.querySelector('.session-head button'); return b ? { id: b.id, text: b.textContent, title: b.title, disabled: b.disabled } : null; })()`);
+  // Cold open of Instruction hooks reads and does nothing else: parked base stays parked, plugins.json is not created, no CLI runs.
+  await steady();
+  const coldBefore = tree(home);
+  await a.click('#nav-hooks');
+  await showStrips();
+  for (let tries = 0; tries < 100 && (await headBtn('session-claude-cli', 'release-helper'))?.disabled !== false; tries++) await wait(100);
+  same('cold open of Instruction hooks modifies no file under home, leaves parked base and absent plugins.json untouched, and runs no CLI',
+    [tree(home), existsSync(parkedBase), existsSync(join(home, '.central-knot/plugins.json')), existsSync(join(home, 'claude-calls.txt'))],
+    [coldBefore, true, false, false]);
+  rmSync(parkedBase, { force: true });
   // The base, as the Instructions page saves it, for Claude Code: its strip, and the text it replaced as an earlier version.
   same('the base is saved into Claude Code’s file', await a.run(`(async () => { const api = window.centralKnot; const home = (await api.refresh()).home; const base = await api.instructionBase();
     const seen = Object.fromEntries((await api.instructions()).map(file => [file.tool, { path: file.path, hash: file.hash }]));
@@ -24231,12 +24380,10 @@ esac
     [...group.querySelectorAll('.session-hook')].map(hook => [hook.querySelector('.session-when').textContent, hook.querySelector('.session-command').textContent]),
     [...group.querySelectorAll('.session-warning')].map(line => line.textContent)])`);
   const names = tool => groups(tool).then(list => list.map(([plugin]) => plugin));
-  const steady = async () => { for (let tries = 0; tries < 100 && await a.run(`!!document.querySelector('#header-refresh')?.disabled || document.body.dataset.busy === 'true'`); tries++) await wait(100); await a.settle(); };
-  const showStrips = async () => { for (let tries = 0; tries < 100 && !(await a.exists('#session-codex-cli')); tries++) await wait(100); await steady(); };
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await a.click('#header-refresh');
   await showStrips();
-  same('Claude Code’s strip: your own hooks, then each plugin with hooks that can add text, by name, a group each', await names('claude-cli'),
+  same('Claude Code’s card: your own hooks, then each plugin with hooks that can add text, by name, a group each', await names('claude-cli'),
     ['yours,', 'changelog', 'deps-watch', 'document-tools', 'garbled-hooks', 'issue-tracker', 'lint-guard', 'local-only', 'onboarding', 'pr-reviewer', 'release-helper', 'security-scan', 'standup-notes', 'style-guide', 'test-runner', 'vanished']);
   const claude = Object.fromEntries((await groups('claude-cli')).map(([plugin, ...rest]) => [plugin, rest]));
   same('each hook beneath its plugin: when it runs, as its matcher says, and its command as written, arguments kept', [claude['yours,'], claude['release-helper'], claude['issue-tracker'], claude['standup-notes']], [
@@ -24249,12 +24396,11 @@ esac
     [[], ['Can’t read its hooks or turn it off here: its files are missing; check its folder or reinstall it in Claude Code.']],
     [[], [`Its hooks couldn’t be read: …${join(home, '.claude/plugins/cache', name, 'garbled-hooks/1.0.0/hooks/hooks.json').slice(home.length)}`]],
     [[true, join(home, '.claude/plugins/cache', name, 'garbled-hooks/1.0.0/hooks/hooks.json')], [true, null]]]);
-  same('the hooks strip has its heading with no standing prose paragraph and no removed Instructions phrases',
-    [await a.text('#session-claude-cli .session-title'), await a.all('#session-claude-cli .session-about'),
-      await a.run(`[...document.querySelectorAll('.session-hook')].some(hook => /known only/.test(hook.textContent))`),
-      await a.run(`(() => { const text = document.querySelector('#instructions-scroll')?.textContent ?? ''; const strip = [...document.querySelectorAll('.base-strip')].some(el => el.textContent.includes('matches the base')); return [...['shown as they are, not changed here', 'Only that tool reads these.'].filter(phrase => text.includes(phrase)), ...(strip ? ['matches the base'] : [])]; })()`)],
-    ['Hooks that can add text', [], false, []]);
-  const headBtn = (stripId, groupName) => a.run(`(() => { const g = [...document.querySelectorAll('#${stripId} .session-group')].find(x => x.querySelector('.session-name')?.textContent === ${JSON.stringify(groupName)}); const b = g?.querySelector('.session-head button'); return b ? { id: b.id, text: b.textContent, title: b.title, disabled: b.disabled } : null; })()`);
+  same('Instruction hooks cards use plain tool titles with no "Hooks that can add text" heading or standing prose',
+    [await a.text('#session-claude-cli .tool-title'), await a.run(`(document.querySelector('#hooks-scroll')?.textContent ?? '').includes('Hooks that can add text')`),
+      await a.all('#session-claude-cli .session-about'),
+      await a.run(`[...document.querySelectorAll('.session-hook')].some(hook => /known only/.test(hook.textContent))`)],
+    ['Claude Code', false, [], false]);
   const groupWhy = (stripId, groupName) => a.run(`([...document.querySelectorAll('#${stripId} .session-group')].find(x => x.querySelector('.session-name')?.textContent === ${JSON.stringify(groupName)})?.querySelector('.session-why')?.textContent ?? null)`);
   for (let tries = 0; tries < 100 && (await headBtn('session-claude-cli', 'release-helper'))?.disabled !== false; tries++) await wait(100);
   const helperHead = await headBtn('session-claude-cli', 'release-helper'), vanishedHead = await headBtn('session-claude-cli', 'vanished');
@@ -24286,69 +24432,112 @@ esac
       localWhy?.markId ? await a.run(`!!document.getElementById(${JSON.stringify(`${localWhy.markId}-card`)})?.matches(':popover-open')`) : null],
     [false, 'Can’t be turned off here', true,
       { open: true, text: 'Claude Code doesn’t list its marketplace; run claude plugin disable local-only@other --scope user.', fits: true }, false]);
-  same('on the card: the file, the base strip, the files read with it, this strip, then Earlier versions', await a.run(`(() => { const card = document.querySelector('article[aria-label="Claude Code instructions"]');
-    const parts = ['.ins-body > :first-child', '.base-strip', '#ins-parts-claude-cli', '#session-claude-cli', 'details.ins-versions'].map(selector => card.querySelector(selector));
-    return [parts.map(part => !!part), parts.every((part, at) => at === 0 || (parts[at - 1].compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING))]; })()`), [[true, true, true, true, true], true]);
-  same('Codex’s strip: “Can’t be run here” on its (?), whose card has the chosen-folder reason then its note, then the same plugin in Codex’s form, when each runs as its matcher says',
-    [await a.text('#session-hooks-info-codex-cli'), await a.text('#session-hooks-info-codex-cli-card'), await groups('codex-cli')],
-    ['Can’t be run here', '“See what it adds” works only on this computer’s home. Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
-  same('Copilot CLI with only a prompt hook: no row, no standing paragraph, its (?) says why',
-    [await groups('copilot-cli'), await a.run(`document.querySelectorAll('#session-copilot-cli .session-strip-head > p:not(.session-run-warn)').length`), await a.text('#session-hooks-info-copilot-cli-card')],
-    [[], 0, 'Copilot CLI ignores what prompt hooks print.']);
-  same('in another folder, no See what it adds button and no standing run warning appear anywhere, and the first strip’s (?) says why',
+  same('in another folder, the page (?) says Can’t be run here with chosen-folder reason, scope and Copilot prompt-hook note; no Copilot card; Codex card keeps only its trust note',
     [await a.run(`document.querySelectorAll('button[data-hook-run]').length`), await a.run(`document.querySelectorAll('.session-run-warn').length`),
-      await a.text('#session-hooks-info-card')],
-    [0, 0, '“See what it adds” works only on this computer’s home. This lists session-start and prompt hooks, not URL, MCP, project or organisation.']);
-  same('Pi’s and OpenCode’s extensions by name, under each tool’s own word, with no standing prose paragraph', [await a.text('#session-pi-cli .session-title'), await names('pi-cli'), await a.text('#session-opencode-cli .session-title'), await names('opencode-cli'),
-    await a.exists('#session-pi-cli .session-about'), await a.exists('#session-opencode-cli .session-about')], ['Packages that can add text', ['npm:@example/pi-tools@1.0.0'], 'Plugins that can add text', ['opencode-wakatime'],
-    false, false]);
-  same('OpenCode extensions show their declaring config path with full path title and Show in folder link while Pi keeps bare package names',
-    [await a.text('#session-opencode-cli .session-in'), await a.run(`document.querySelector('#session-opencode-cli .session-in .path-text')?.title ?? null`),
-      await a.text('#session-opencode-cli .details-path-show'), await a.exists('#session-pi-cli .session-in'), await a.exists('#session-pi-cli .details-path-show')],
-    [`listed in …${join(home, '.config/opencode/opencode.json').slice(home.length)}`, join(home, '.config/opencode/opencode.json'), 'Show in folder', false, false]);
-  // Per-card Hooks ↓ jump: gated on titled cards with >= 1 hook row (Claude Code & Codex), absent on prompt-only Copilot CLI, Pi, OpenCode, and untitled Harnesses tab; works with companion file open, and fits beside a deliberately long tool path at 860×560.
-  same('per-card Hooks ↓ jump appears only on titled cards whose Hooks strip has >= 1 hook row',
-    [await a.text('#ins-hooks-claude-cli'), await a.text('#ins-hooks-codex-cli'),
-      await a.exists('#ins-hooks-copilot-cli'), await a.exists('#ins-hooks-pi-cli'), await a.exists('#ins-hooks-opencode-cli')],
-    ['Hooks ↓', 'Hooks ↓', false, false, false]);
+      await a.text('#hooks-info'), await a.text('#hooks-info-card'),
+      await a.exists('#session-copilot-cli'),
+      await a.text('#session-hooks-info-codex-cli'), await a.text('#session-hooks-info-codex-cli-card'), await groups('codex-cli')],
+    [0, 0,
+      'Can’t be run here', '“See what it adds” works only on this computer’s home. This lists session-start and prompt hooks, not URL, MCP, project or organisation. Pi’s packages and OpenCode’s plugins are listed because they can add text too. Copilot CLI ignores what prompt hooks print.',
+      false,
+      '', 'Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
+  same('Pi’s and OpenCode’s cards put the settings path once under the head and use View entry on named packages/plugins',
+    [await a.text('#session-pi-cli .tool-title'), await names('pi-cli'), await a.text('#session-pi-cli .session-in'),
+      await a.run(`document.querySelectorAll('#session-pi-cli .session-in').length`),
+      await a.run(`document.querySelector('#session-pi-cli .session-in .path-text')?.title ?? null`), await a.text('#session-pi-cli button[data-hook-source]'),
+      await a.text('#session-opencode-cli .tool-title'), await names('opencode-cli'), await a.text('#session-opencode-cli .session-in'),
+      await a.run(`document.querySelectorAll('#session-opencode-cli .session-in').length`),
+      await a.run(`document.querySelector('#session-opencode-cli .session-in .path-text')?.title ?? null`), await a.text('#session-opencode-cli button[data-hook-source]')],
+    ['Pi', ['npm:@example/pi-tools@1.0.0'], `Packages listed in …${join(home, '.pi/agent/settings.json').slice(home.length)}`, 1, join(home, '.pi/agent/settings.json'), 'View entry',
+      'OpenCode', ['opencode-wakatime'], `Plugins listed in …${join(home, '.config/opencode/opencode.json').slice(home.length)}`, 1, join(home, '.config/opencode/opencode.json'), 'View entry']);
+  for (const [sel, expectOwner, expectEntry, openLabel] of [
+    ['#session-pi-cli button[data-hook-source]', 'Listed in', '"npm:@example/pi-tools@1.0.0"', 'Hide entry'],
+    ['#session-opencode-cli button[data-hook-source]', 'Listed in', '"opencode-wakatime"', 'Hide entry'],
+    ['#session-claude-cli .session-group:has(.session-warning) button[data-hook-source]', 'garbled-hooks/1.0.0/hooks/hooks.json', '{ "hooks":', 'Hide source'],
+  ]) {
+    const btnId = await a.run(`document.querySelector(${JSON.stringify(sel)})?.id ?? null`);
+    await a.click(byId(btnId));
+    for (let tries = 0; tries < 50 && !(await a.exists(`#${btnId.replace(/-btn$/, '-panel')} pre`)); tries++) await wait(100);
+    const panelSel = `#${btnId.replace(/-btn$/, '-panel')}`;
+    const info = await a.run(`(() => { const p = document.querySelector(${JSON.stringify(panelSel)}); return { label: document.getElementById(${JSON.stringify(btnId)})?.textContent ?? '', owner: p?.querySelector('.content-owner')?.textContent ?? '', pre: p?.querySelector('pre')?.textContent ?? '', show: p?.querySelector('.details-path-show')?.textContent ?? '' }; })()`);
+    check(`View source/entry for ${expectEntry} opens shared panel with ${openLabel}, Show in folder and exact text`,
+      info.label === openLabel && info.owner.includes(expectOwner) && info.show === 'Show in folder' && info.pre.includes(expectEntry), info);
+    await a.press('Escape');
+    check(`Escape closes ${expectEntry} panel and returns focus to button`,
+      !(await a.exists(panelSel)) && await a.run(`document.activeElement?.id === ${JSON.stringify(btnId)}`));
+  }
+  // Instructions cards carry a closed head fold (Show/Hide) instead of Hooks ↓; opened, #session-<tool> sits right under header.ins-head.
+  await a.click('#nav-instructions');
+  for (let tries = 0; tries < 100 && !(await a.exists('#hooks-fold-claude-cli')); tries++) await wait(100);
+  await steady();
+  same('Instructions cards keep no removed phrases, omit Hooks ↓, and carry closed head folds (absent on prompt-only Copilot CLI)',
+    [await a.run(`(() => { const text = document.querySelector('#instructions-scroll')?.textContent ?? ''; const strip = [...document.querySelectorAll('.base-strip')].some(el => el.textContent.includes('matches the base')); return [...['shown as they are, not changed here', 'Only that tool reads these.'].filter(phrase => text.includes(phrase)), ...(strip ? ['matches the base'] : [])]; })()`),
+      await a.exists('#ins-hooks-claude-cli'), await a.exists('#instructions-scroll .session-strip'),
+      await a.text('#hooks-fold-claude-cli'), await a.text('#hooks-fold-codex-cli'), await a.exists('#hooks-fold-copilot-cli'),
+      await a.text('#hooks-fold-pi-cli'), await a.text('#hooks-fold-opencode-cli')],
+    [[], false, false, 'Show', 'Show', false, 'Show', 'Show']);
   const companionToggle = await a.run(`document.querySelector('#ins-parts-claude-cli button[aria-expanded]')?.id ?? null`);
   check('Claude Code companion file toggle exists', !!companionToggle, companionToggle);
   await a.click(byId(companionToggle));
-  same('companion file is expanded before jumping to Hooks', await a.run(`(() => {
-    const btn = document.getElementById(${JSON.stringify(companionToggle)});
-    return [btn?.getAttribute('aria-expanded'), !!document.getElementById(${JSON.stringify(`${companionToggle}-text`)})];
-  })()`), ['true', true]);
-  await a.run(`document.getElementById('instructions-scroll').scrollTop = 0`);
-  await a.click('#ins-hooks-claude-cli');
-  same('clicking Hooks ↓ on Claude Code with companion file open scrolls #session-claude-cli into view and focuses it',
+  await a.click('#hooks-fold-claude-cli');
+  same('opening Claude Code’s fold puts #session-claude-cli right after header.ins-head, keeps companion file open and focus on Hide',
     await a.run(`(() => {
-      const sc = document.getElementById('instructions-scroll').getBoundingClientRect(), sec = document.getElementById('session-claude-cli'), r = sec.getBoundingClientRect();
-      const btn = document.getElementById(${JSON.stringify(companionToggle)});
-      return [btn?.getAttribute('aria-expanded') === 'true', !!document.getElementById(${JSON.stringify(`${companionToggle}-text`)}), r.top >= sc.top - 1 && r.top < sc.bottom, document.activeElement === sec];
+      const card = document.querySelector('article[aria-label="Claude Code instructions"]');
+      const head = document.getElementById('ins-head-claude-cli'), btn = document.getElementById('hooks-fold-claude-cli');
+      const parts = ['#ins-head-claude-cli', '#session-claude-cli', '.ins-body > :first-child', '.base-strip', '#ins-parts-claude-cli', 'details.ins-versions'].map(s => card.querySelector(s));
+      const comp = document.getElementById(${JSON.stringify(companionToggle)});
+      return [head?.nextElementSibling?.id, parts.every(Boolean), parts.every((p, i) => i === 0 || (parts[i - 1].compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        btn?.textContent, btn?.getAttribute('aria-expanded'), document.activeElement?.id, comp?.getAttribute('aria-expanded')];
     })()`),
-    [true, true, true, true]);
+    ['session-claude-cli', true, true, 'Hide', 'true', 'hooks-fold-claude-cli', 'true']);
+  await a.click('#hooks-fold-claude-cli');
+  same('clicking Hide closes the fold and keeps focus on Show',
+    [await a.exists('#session-claude-cli'), await a.text('#hooks-fold-claude-cli'), await a.run(`document.activeElement?.id`)],
+    [false, 'Show', 'hooks-fold-claude-cli']);
   await a.click(byId(companionToggle));
-  await fitsAtMinimum(a, 'Instructions Hooks ↓ + long displayed path header fit', async () => {
+  await fitsAtMinimum(a, 'Instructions hooks fold + long displayed path header fit', async () => {
     const fit = await a.run(`(() => {
       const head = document.getElementById('ins-head-claude-cli'), title = document.getElementById('ins-title-claude-cli');
-      const hooks = document.getElementById('ins-hooks-claude-cli'), edit = document.getElementById('ins-edit-claude-cli');
-      const pathHead = head?.querySelector('.path-text .middle-head'), pathEl = head?.querySelector('.path-text');
-      if (!head || !title || !hooks || !edit || !pathHead || !pathEl) return { ok: false };
-      const orig = pathHead.textContent;
-      pathHead.textContent = '/Users/example/workspaces/very-long-organization-name/project-configuration-backup/.claude/';
-      const hr = head.getBoundingClientRect(), tr = title.getBoundingClientRect(), kr = hooks.getBoundingClientRect(), pr = pathEl.getBoundingClientRect(), er = edit.getBoundingClientRect();
-      const sameRow = Math.abs(tr.top - kr.top) <= 6 && Math.abs(tr.top - er.top) <= 6 && Math.abs(tr.top - pr.top) <= 6;
-      const ordered = tr.right <= kr.left + 1 && kr.right <= pr.left + 1 && pr.right <= er.left + 1 && er.right <= hr.right + 1;
-      const uncut = title.scrollWidth <= title.clientWidth + 1 && hooks.scrollWidth <= hooks.clientWidth + 1 && edit.scrollWidth <= edit.clientWidth + 1 && pr.width > 40;
-      pathHead.textContent = orig;
-      return { ok: true, sameRow, ordered, uncut };
+      const titleRow = head?.querySelector('.ins-title'), fold = head?.querySelector('.hooks-fold'), edit = document.getElementById('ins-edit-claude-cli');
+      const pathHead = head?.querySelector('.path-text .middle-head'), pathEl = head?.querySelector('.path-text'), labelEl = document.getElementById('hooks-fold-label-claude-cli');
+      if (!head || !title || !titleRow || !fold || !edit || !pathHead || !pathEl || !labelEl) return { ok: false };
+      const kids = [...titleRow.children];
+      const orderOk = kids.indexOf(title) < kids.indexOf(pathEl) && kids.indexOf(pathEl) < kids.indexOf(fold);
+      const origPath = pathHead.textContent, origLabel = labelEl.innerHTML;
+      pathHead.textContent = '~/workspaces/long-org/config-backup/.claude';
+      labelEl.innerHTML = '2 hooks can also add text · <span class="tone-warning">some couldn’t be read</span>';
+      const pill = document.createElement('span');
+      pill.className = 'ins-saved-group';
+      pill.innerHTML = '<span class="ins-missing ins-saved">Saved</span><button class="btn link micro" type="button">Undo save</button>';
+      titleRow.append(pill);
+      const hr = head.getBoundingClientRect(), tr = title.getBoundingClientRect(), fr = fold.getBoundingClientRect(), pr = pathEl.getBoundingClientRect(), er = edit.getBoundingClientRect();
+      const wrapped = fr.top >= pr.bottom - 2 && Math.abs(er.top - tr.top) <= 8 && er.right <= hr.right + 1;
+      const uncut = title.scrollWidth <= title.clientWidth + 1 && fold.scrollWidth <= fold.clientWidth + 1 && edit.scrollWidth <= edit.clientWidth + 1 && pr.width > 120;
+      const noX = document.getElementById('instructions-scroll').scrollWidth <= document.getElementById('instructions-scroll').clientWidth + 1;
+      pill.remove();
+      pathHead.textContent = origPath;
+      labelEl.innerHTML = origLabel;
+      return { ok: true, orderOk, wrapped, uncut, noX };
     })()`);
-    same('at 860×528, Claude Code title, Hooks ↓, deliberately long path, and Edit fit cleanly on one header row', fit, { ok: true, sameRow: true, ordered: true, uncut: true });
+    same('at 860×528, Instructions orders name, path, fold; with longest fold, long path and Saved pill, fold wraps cleanly without crushing path', fit, { ok: true, orderOk: true, wrapped: true, uncut: true, noX: true });
   });
   await a.click('#nav-harnesses'); await a.click('#harness-claude-cli'); await a.click('#harness-tab-instructions');
-  same('Harnesses untitled Instructions tab omits Hooks ↓', await a.exists('#ins-hooks-claude-cli'), false);
-  await a.click('#nav-instructions');
-  for (let tries = 0; tries < 40 && !(await a.exists('#session-claude-cli')); tries++) await wait(100);
+  for (let tries = 0; tries < 100 && !(await a.exists('#hooks-fold-claude-cli')); tries++) await wait(100);
+  same('Harnesses untitled Instructions tab carries closed fold after path and toggles in place',
+    await a.run(`(() => {
+      const title = document.querySelector('#ins-head-claude-cli .ins-title');
+      const kids = [...(title?.children ?? [])];
+      const pi = kids.findIndex(c => c.classList.contains('path-text')), fi = kids.findIndex(c => c.classList.contains('hooks-fold'));
+      return [pi >= 0 && fi === pi + 1, !document.getElementById('ins-hooks-claude-cli'), !document.getElementById('session-claude-cli')];
+    })()`),
+    [true, true, true]);
+  await a.click('#hooks-fold-claude-cli');
+  same('opening fold on untitled Instructions tab mounts #session-claude-cli and keeps focus on Hide',
+    [await a.exists('#session-claude-cli'), await a.text('#hooks-fold-claude-cli'), await a.run(`document.activeElement?.id`)],
+    [true, 'Hide', 'hooks-fold-claude-cli']);
+  await a.click('#hooks-fold-claude-cli');
+  await a.click('#nav-hooks');
+  await showStrips();
   same('one plugin has one mark in every tool, a dot hidden from a screen reader', await a.run(`(() => { const marks = [...document.querySelectorAll('.session-group')].filter(group => group.querySelector('.session-name').textContent === 'release-helper')
     .map(group => group.querySelector('.origin-mark')); return [marks.length, new Set(marks.map(mark => mark.className)).size, marks.every(mark => mark.getAttribute('aria-hidden') === 'true' && getComputedStyle(mark).borderRadius === '50%')]; })()`), [2, 1, true]);
   // Examples 1, 4, 6 and 11: View source on Instructions (own hook with keyboard/Escape/wrapping/scroll, installed plugin copies, cat script, missing script).
@@ -24389,7 +24578,7 @@ esac
         if (!script || !row || !btn) return null;
         script.scrollIntoView();
         script.focus();
-        const scroll = document.querySelector('#instructions-scroll');
+        const scroll = document.querySelector('#hooks-scroll');
         return [
           document.activeElement === script,
           script.scrollHeight > script.clientHeight,
@@ -24446,12 +24635,12 @@ esac
   check('a missing script shows its path and that it couldn’t be read', /hooks\/prompt\.mjs/.test(missingHookSource ?? '') && /This file couldn’t be read\./.test(missingHookSource ?? ''), missingHookSource);
   if (missingHookBtn) await a.click(byId(missingHookBtn));
   // The very long command wraps whole at the smallest window, the sidebar open or as a rail; and so at every size pictured.
-  const wraps = () => a.run(`(() => { const command = [...document.querySelectorAll('#session-claude-cli .session-command')].find(each => each.textContent.includes('deep-folder')); command.scrollIntoView(); const box = command.getBoundingClientRect(), card = command.closest('.ins-card').getBoundingClientRect();
+  const wraps = () => a.run(`(() => { const command = [...document.querySelectorAll('#session-claude-cli .session-command')].find(each => each.textContent.includes('deep-folder')); command.scrollIntoView(); const box = command.getBoundingClientRect(), card = command.closest('.card').getBoundingClientRect();
     return [command.scrollWidth <= command.clientWidth + 1, box.height > 40, box.right <= card.right + 1]; })()`);
   await sizeTo(a, ...SMALLEST);
   same('at 860×560 the long command wraps inside its card', await wraps(), [true, true, true]);
   await fullSize(a);
-  await fitsAtMinimum(a, 'Instructions with each tool’s strip');
+  await fitsAtMinimum(a, 'Instruction hooks page with each tool’s card');
   /** Pictures of `selector` scrolled to the top (or, with `end`, its end at the bottom), light and dark, at each size given, never mid-refresh. */
   const pictures = async (label, selector, sizes, end = false) => {
     if (!shots) return;
@@ -24523,28 +24712,31 @@ esac
       !/No script file found/.test(otherSrc ?? '') && /Declared in .*hooks\/hooks\.json · the marketplace’s copy · PreToolUse/.test(otherSrc ?? '') && /echo checked/.test(otherSrc ?? ''), otherSrc);
     await a.click(byId(pluginHookBtns[2]));
   }
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await showStrips();
-  same('Instructions keeps the same strips on return', [await a.run(`document.querySelector('.nav-row[aria-current=page]')?.id`), (await names('claude-cli')).length, (await names('codex-cli')).length], ['nav-instructions', 16, 1]);
-  // Turn off release-helper in Claude Code right from its group while scrolled down: band with parts and Undo appears above cards (focused) without jumping the scroller, Codex keeps its group; leaving and returning keeps Undo; Undo brings it back and restores focus.
+  same('Instruction hooks keeps the same cards on return', [await a.run(`document.querySelector('.nav-row[aria-current=page]')?.id`), (await names('claude-cli')).length, (await names('codex-cli')).length], ['nav-hooks', 16, 1]);
+  // Turn off release-helper in Claude Code right from its group while scrolled down: band with parts and Undo appears under Claude Code's remaining rows (focused) without jumping the scroller, Codex keeps its group; leaving and returning keeps Undo; Undo brings it back and restores focus.
   const helperOffId = (await headBtn('session-claude-cli', 'release-helper'))?.id;
   await a.run(`document.getElementById(${JSON.stringify(helperOffId)})?.closest('.session-group')?.scrollIntoView({ block: 'start' })`);
   await a.settle();
-  const scrollBefore = await a.run(`document.getElementById('instructions-scroll')?.scrollTop ?? 0`);
+  const scrollBefore = await a.run(`document.getElementById('hooks-scroll')?.scrollTop ?? 0`);
   await a.click(byId(helperOffId));
   for (let tries = 0; tries < 300 && (await a.run(`document.body.dataset.busy === 'true'`) || (await names('claude-cli')).includes('release-helper') || !(await a.exists('#plugins-undo'))); tries++) await wait(100);
   await a.settle();
-  const scrollAfter = await a.run(`document.getElementById('instructions-scroll')?.scrollTop ?? 0`);
-  same('turning off from Claude Code’s card runs disable alone, removes Claude Code’s group while Codex’s stays, keeps scroll place, shows the band with its parts and Undo, and focuses Undo',
+  const scrollAfter = await a.run(`document.getElementById('hooks-scroll')?.scrollTop ?? 0`);
+  same('turning off from Claude Code’s card runs disable alone, removes Claude Code’s group while Codex’s stays, keeps scroll place, shows the band under Claude Code’s rows with Undo, and focuses Undo',
     [readNow(join(home, 'claude-calls.txt')).trim().split('\n'), (await names('claude-cli')).includes('release-helper'), (await names('claude-cli')).length, await names('codex-cli'),
-      /release-helper: turned off in Claude Code, with its 3 hooks\./.test(await a.text('#plugins-result') ?? ''), await a.run(`document.activeElement?.id`), scrollBefore > 50 && Math.abs(scrollAfter - scrollBefore) <= 2],
-    [[`plugin disable release-helper@${name} --scope user`], false, 15, ['release-helper'], true, 'plugins-undo', true]);
+      await a.exists('#session-claude-cli #plugins-result'),
+      /release-helper: turned off in Claude Code, with its 3 hooks\./.test(await a.text('#session-claude-cli #plugins-result') ?? ''), await a.run(`document.activeElement?.id`), scrollBefore > 50 && Math.abs(scrollAfter - scrollBefore) <= 2],
+    [[`plugin disable release-helper@${name} --scope user`], false, 15, ['release-helper'], true, true, 'plugins-undo', true]);
   const pluginSnapshot = () => [readNow(join(home, '.claude/settings.json')), readNow(join(home, '.central-knot/plugins.json'))];
   const fromInstructions = pluginSnapshot();
-  await a.click('#nav-overview');
-  await a.click('#nav-instructions');
+  await a.click('#nav-plugins');
+  await steady();
+  same('Plugin marketplaces shows nothing of Instruction hooks’ Turn off band', [await a.exists('#plugins-result'), await a.exists('.plugin-run')], [false, false]);
+  await a.click('#nav-hooks');
   await showStrips();
-  same('leaving Instructions before Undo and coming back keeps the band and Undo', [await a.exists('#plugins-result'), await a.exists('#plugins-undo')], [true, true]);
+  same('leaving Instruction hooks before Undo and coming back keeps the band under Claude Code’s rows and Undo', [await a.exists('#session-claude-cli #plugins-result'), await a.exists('#plugins-undo')], [true, true]);
   // Another group's window can hold the system focus on a grouped run; emulate focus around the Undo and the read after it only.
   await a.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   try {
@@ -24553,7 +24745,7 @@ esac
     await a.settle();
     const offNow = `document.getElementById(${JSON.stringify(helperOffId)})`;
     for (let tries = 0; tries < 100 && await a.run(`!!${offNow}?.disabled`); tries++) await wait(100);
-    same('Undo puts release-helper back on Claude Code’s strip and returns focus to its button',
+    same('Undo puts release-helper back on Claude Code’s card and returns focus to its button',
       [(await names('claude-cli')).includes('release-helper'), await a.run(`document.activeElement?.id`)], [true, helperOffId]);
     // An automatic read of the home reads the marketplaces again: the button is drawn disabled meanwhile, and has the focus again after.
     if (a.inspect) {
@@ -24566,11 +24758,37 @@ esac
       same('an automatic read after Undo draws its button disabled while the marketplaces are read, then gives it the focus back',
         [await a.run(`(window.ckOffWatch.disconnect(), window.ckOffDisabled)`), await a.run(`document.activeElement?.id`)], [true, helperOffId]);
       main.close();
-    } else console.log('No main-process inspector: skipping the automatic read after Instructions’ Undo.');
+    } else console.log('No main-process inspector: skipping the automatic read after Instruction hooks’ Undo.');
+    // On Instructions, turning off from Claude Code's opened fold puts the band under its rows in the fold; closing the fold moves it to the top; Undo reopens the fold and restores focus; Plugin marketplaces shows nothing of it.
+    await a.click('#nav-instructions');
+    for (let tries = 0; tries < 100 && !(await a.exists('#hooks-fold-claude-cli')); tries++) await wait(100);
+    await a.click('#hooks-fold-claude-cli');
+    for (let tries = 0; tries < 100 && (await headBtn('session-claude-cli', 'release-helper'))?.disabled !== false; tries++) await wait(100);
+    await a.click(byId(helperOffId));
+    for (let tries = 0; tries < 300 && (await a.run(`document.body.dataset.busy === 'true'`) || (await names('claude-cli')).includes('release-helper') || !(await a.exists('#plugins-undo'))); tries++) await wait(100);
+    await a.settle();
+    same('turning off from Claude Code’s opened fold on Instructions shows the band under its rows in the fold',
+      [await a.exists('#session-claude-cli #plugins-result'), await a.exists('.bands #plugins-result')], [true, false]);
+    await a.click('#nav-plugins');
+    await steady();
+    same('Plugin marketplaces shows nothing of Instructions’ fold Turn off band', [await a.exists('#plugins-result'), await a.exists('.plugin-run')], [false, false]);
+    await a.click('#nav-instructions');
+    for (let tries = 0; tries < 100 && !(await a.exists('#session-claude-cli #plugins-result')); tries++) await wait(100);
+    await a.click('#hooks-fold-claude-cli');
+    same('closing the fold moves the band above the cards',
+      [await a.exists('#session-claude-cli'), await a.exists('.bands #plugins-result')], [false, true]);
+    await a.click('#plugins-undo');
+    for (let tries = 0; tries < 300 && (await a.run(`document.body.dataset.busy === 'true'`) || !(await a.exists('#session-claude-cli'))); tries++) await wait(100);
+    await a.settle();
+    for (let tries = 0; tries < 100 && await a.run(`!!${offNow}?.disabled`); tries++) await wait(100);
+    same('Undo from a closed fold reopens Claude Code’s fold, puts release-helper back and focuses its Turn off button',
+      [await a.exists('#session-claude-cli'), (await names('claude-cli')).includes('release-helper'), await a.run(`document.activeElement?.id`)],
+      [true, true, helperOffId]);
+    await a.click('#hooks-fold-claude-cli');
   } finally {
     await a.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   }
-  // Compare the files written by Instructions with one press of Claude Code's Plugins tab switch, then leave it off as the rest of this flow expects.
+  // Compare the files written by Instruction hooks with one press of Claude Code's Plugins tab switch, then leave it off as the rest of this flow expects.
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
   await a.click('#harness-tab-plugins');
@@ -24579,14 +24797,16 @@ esac
   await a.click(tabSw);
   for (let tries = 0; tries < 300 && (await a.run(`document.body.dataset.busy === 'true'`) || (await a.run(`document.querySelector(${JSON.stringify(tabSw)})?.getAttribute('aria-checked')`)) !== 'false'); tries++) await wait(100);
   await a.settle();
-  same('turning off from Instructions leaves the exact same files as the Plugins tab switch', fromInstructions, pluginSnapshot());
-  await a.click('#nav-instructions');
+  same('turning off from Instruction hooks leaves the exact same files as the Plugins tab switch', fromInstructions, pluginSnapshot());
+  await a.click('#nav-hooks');
   await showStrips();
-  same('a Plugins tab turn’s result and Undo stay off Instructions', [await a.exists('#plugins-result'), await a.exists('.plugin-run')], [false, false]);
-  // A tool's own Instructions tab under Harnesses has the same strip and Turn off / Undo in place.
+  same('a Plugins tab turn’s result and Undo stay off Instruction hooks', [await a.exists('#plugins-result'), await a.exists('.plugin-run')], [false, false]);
+  // A tool's own Instructions tab under Harnesses has the same fold and Turn off / Undo in place.
   await a.click(byId('nav-harnesses'));
   await a.click(byId('harness-codex-cli'));
   await a.click(byId('harness-tab-instructions'));
+  for (let tries = 0; tries < 100 && !(await a.exists('#hooks-fold-codex-cli')); tries++) await wait(100);
+  await a.click('#hooks-fold-codex-cli');
   for (let tries = 0; tries < 100 && !(await a.exists('#session-codex-cli')); tries++) await wait(100);
   same('Codex’s Instructions tab has its strip without standing prose', [(await groups('codex-cli'))[0]?.[1].length, await a.exists('#session-codex-cli .session-about')], [2, false]);
   same('nor does Codex’s Instructions tab carry another place’s result', [await a.exists('#plugins-result'), await a.exists('.plugin-run')], [false, false]);
@@ -24778,7 +24998,7 @@ async function hookRunFlow() {
   }));
   writeFileSync(join(codexPluginRoot, 'hooks/codex-hello.sh'), '#!/bin/sh\nprintf "codex-root=%s\\ncodex-data=%s\\n" "$PLUGIN_ROOT" "$PLUGIN_DATA"\n', { mode: 0o755 });
   const codexConfig = join(home, '.codex/config.toml');
-  writeFileSync(codexConfig, `[features]\ncodex_hooks = false\n\n[marketplaces.${marketName}]\nsource = ${JSON.stringify(market)}\n\n[plugins."release-helper@${marketName}"]\nenabled = true\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "~/bin/codex-hook.sh"\n`);
+  writeFileSync(codexConfig, `[features]\nhooks = true\n\n[marketplaces.${marketName}]\nsource = ${JSON.stringify(market)}\n\n[plugins."release-helper@${marketName}"]\nenabled = true\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "~/bin/codex-hook.sh"\n`);
   mkdirSync(join(home, '.copilot/hooks'), { recursive: true });
   writeFileSync(join(home, '.copilot/hooks/prompt-only.json'), JSON.stringify({ version: 1, hooks: { userPromptSubmitted: [{ type: 'command', bash: './prompt-only.sh' }] } }));
   writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'actual' }, closeExplained: true }));
@@ -24819,9 +25039,17 @@ async function hookRunFlow() {
   const bothSizes = [[860, 560, false], [1316, 820, false]];
 
   await a.click('#nav-instructions');
-  await waitFor(`!!document.querySelector('#session-codex-cli')`);
+  await waitFor(`!!document.querySelector('#hooks-fold-claude-cli')`);
   await steady();
-  // Under 2,000 inner px (1316 and 1728, sidebar open), all three tool cards sit one a row at full inner width, and head/strip fill the card while preview keeps the 1,226 px measure.
+  // At 860×560, Claude Code's fold toggle is visible inside #instructions-scroll on arrival.
+  await sizeTo(a, 860, 560);
+  await steady();
+  check('at 860×560, #hooks-fold-claude-cli is inside #instructions-scroll’s visible box on arrival', await a.run(`(() => {
+    const sc = document.getElementById('instructions-scroll')?.getBoundingClientRect();
+    const btn = document.getElementById('hooks-fold-claude-cli')?.getBoundingClientRect();
+    return !!sc && !!btn && btn.top >= sc.top - 1 && btn.bottom <= sc.bottom + 1 && btn.left >= sc.left - 1 && btn.right <= sc.right + 1;
+  })()`));
+  // Under 2,000 inner px (1316 and 1728, sidebar open), all three tool cards sit one a row at full inner width, and head fills the card while preview keeps the 1,226 px measure.
   const measureCards = async (width, height) => {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
@@ -24831,10 +25059,33 @@ async function hookRunFlow() {
       const base = Math.round(document.getElementById('base-card')?.getBoundingClientRect().width ?? 0);
       const inner = cards.map(c => Math.round(c.clientWidth - 32));
       const heads = cards.map(c => Math.round(c.querySelector('.ins-head')?.getBoundingClientRect().width ?? 0));
-      const strips = cards.map(c => Math.round(c.querySelector('.session-strip')?.getBoundingClientRect().width ?? 0));
       const preview = Math.round(document.querySelector('.ins-tool-cards .ins-preview')?.getBoundingClientRect().width ?? 0);
-      // Per strip: whether every row's actions align flush with the row and strip right edge without overlapping its lead, and whether each list spans the strip.
-      const hooks = cards.filter(c => c.querySelector('.session-hook')).map(c => {
+      return { cards: cards.length, rows: new Set(cards.map(c => Math.round(c.getBoundingClientRect().top))).size,
+        widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base, inner, heads, preview };
+    })()`);
+  };
+  const at1316 = await measureCards(1316, 819);
+  check('at 1316×819 (sidebar open) the three tool cards sit one a row at full inner width with nothing cut off',
+    at1316.cards === 3 && at1316.rows === 3 && at1316.widths.every(w => w >= 1000 && Math.abs(w - at1316.base) <= 1) && (await a.run(CUT_OFF)).length === 0, at1316);
+  const at1728 = await measureCards(1728, 1080);
+  check('at 1728×1080 (sidebar open) each tool card’s head spans the full card width while preview keeps the 1,226 px measure',
+    at1728.rows === 3 && at1728.heads.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
+    && at1728.preview <= 1226 && (await a.run(CUT_OFF)).length === 0, at1728);
+  // Opening Claude Code's fold on Instructions runs nothing.
+  await a.click('#hooks-fold-claude-cli');
+  await waitFor(`!!document.querySelector('#session-claude-cli')`);
+  await a.click('#hooks-fold-claude-cli');
+  // Move to Instruction hooks for the rows' flush-right checks and all row-run checks.
+  await a.click('#nav-hooks');
+  await waitFor(`!!document.querySelector('#session-codex-cli')`);
+  await steady();
+  const measureHooksPage = async (width, height) => {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await steady();
+    return a.run(`(() => {
+      const cards = [...document.querySelectorAll('#hooks-scroll > .session-strip.card')];
+      return cards.filter(c => c.querySelector('.session-hook')).map(c => {
         const rows = [...c.querySelectorAll('.session-hook')], acts = rows.map(r => r.querySelector(':scope > .hook-actions').getBoundingClientRect());
         const groups = c.querySelector('.session-groups').getBoundingClientRect();
         return {
@@ -24844,56 +25095,73 @@ async function hookRunFlow() {
           flush: [...c.querySelectorAll('.session-hooks')].every(el => Math.abs(el.getBoundingClientRect().right - groups.right) <= 1),
         };
       });
-      return { cards: cards.length, rows: new Set(cards.map(c => Math.round(c.getBoundingClientRect().top))).size,
-        widths: cards.map(c => Math.round(c.getBoundingClientRect().width)), base, inner, heads, strips, preview, hooks };
     })()`);
   };
-  const at1316 = await measureCards(1316, 819);
-  check('at 1316×819 (sidebar open) the three tool cards sit one a row at full inner width with nothing cut off',
-    at1316.cards === 3 && at1316.rows === 3 && at1316.widths.every(w => w >= 1000 && Math.abs(w - at1316.base) <= 1) && (await a.run(CUT_OFF)).length === 0, at1316);
-  const at1728 = await measureCards(1728, 1080);
-  check('at 1728×1080 (sidebar open) each tool card’s head and hooks strip span the full card width while preview keeps the 1,226 px measure',
-    at1728.rows === 3 && at1728.heads.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
-    && at1728.strips.every((w, i) => w > 1300 && Math.abs(w - at1728.inner[i]) <= 2)
-    && at1728.preview <= 1226 && (await a.run(CUT_OFF)).length === 0, at1728);
-  check('at 1316 and 1728 each strip’s actions align flush with its row and strip right edge, and its rows span the strip',
-    [at1316, at1728].every(at => at.hooks.length && at.hooks.every(x => x.rightFlush && x.noOverlap && x.aligned && x.flush)), [at1316.hooks, at1728.hooks]);
+  const hooksAt1316 = await measureHooksPage(1316, 819);
+  const hooksAt1728 = await measureHooksPage(1728, 1080);
+  check('at 1316 and 1728 on Instruction hooks each card’s actions align flush with its row and card right edge, and its rows span the card',
+    [hooksAt1316, hooksAt1728].every(list => list.length && list.every(x => x.rightFlush && x.noOverlap && x.aligned && x.flush)), [hooksAt1316, hooksAt1728]);
   await fullSize(a);
 
-  // Check 5: nothing runs by itself on opening, Refresh, or a redraw landing.
+  // Check 5: nothing runs by itself on opening Instruction hooks, opening a fold on Instructions, Refresh, or a redraw landing.
   await a.click('#header-refresh');
   await steady();
   await waitFor(`!!document.querySelector('#session-claude-cli')`);
-  await redrawUnder(a, '#session-claude-cli .session-title');
-  same('nothing ran on opening Instructions, Refresh, or a redraw landing', [markerCount(), existsSync(pluginMarker)], [0, false]);
+  await redrawUnder(a, '#session-claude-cli .tool-title');
+  same('nothing ran on opening Instruction hooks, opening a fold, Refresh, or a redraw landing', [markerCount(), existsSync(pluginMarker)], [0, false]);
+  // Item 2 & Last 8: read-only routes carrying a stale readId reuse the open home's latest snapshot without starting version probes or touching files in home or data.
+  const snapFiles = (rootDir, appData = false) => {
+    const out = new Map();
+    const walk = (dir, rel) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name))) {
+        const sub = rel ? `${rel}/${entry.name}` : entry.name;
+        if (appData && !rel && !entry.name.endsWith('.json') && entry.name !== 'plugins' && entry.name !== 'native') continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full, sub);
+        else if (entry.isFile()) out.set(sub, readFileSync(full, 'base64'));
+      }
+    };
+    walk(rootDir, '');
+    return out;
+  };
+  const diffSnaps = (before, after) => [...new Set([...before.keys(), ...after.keys()])].filter(k => before.get(k) !== after.get(k));
+  const staleLog = join(home, 'stale-probe.log'), claudeBin = join(home, '.local/bin/claude'), origClaudeBin = readFileSync(claudeBin, 'utf8');
+  const oldReadId = await a.run('(async () => (await window.centralKnot.look())?.readId)()');
+  const nextReadId = await a.run('(async () => (await window.centralKnot.look())?.readId)()');
+  writeFileSync(`${claudeBin}.new`, `#!/bin/sh\necho "claude $*" >> ${JSON.stringify(staleLog)}\n${origClaudeBin.replace(/^#!\/bin\/sh\n/, '')}`, { mode: 0o755 });
+  renameSync(`${claudeBin}.new`, claudeBin);
+  const homeBeforeStale = snapFiles(home), dataBeforeStale = snapFiles(data, true);
+  const staleReadRes = await a.run(`(async () => { const i = await window.centralKnot.instructions(${oldReadId}, true); const p = await window.centralKnot.plugins(false, ${oldReadId}, true); return [Array.isArray(i) && i.length > 0, !!p?.marketplaces?.length]; })()`);
+  await wait(250);
+  const homeAfterStale = snapFiles(home), dataAfterStale = snapFiles(data, true);
+  same('read-only routes with a stale readId reuse the open home’s snapshot, start no version probe, and change no home or data files',
+    [nextReadId > oldReadId, staleReadRes, existsSync(staleLog), diffSnaps(homeBeforeStale, homeAfterStale), diffSnaps(dataBeforeStale, dataAfterStale)],
+    [true, [true, true], false, [], []]);
+  writeFileSync(claudeBin, origClaudeBin, { mode: 0o755 });
 
-  // Check 3: single standing line on runnable strips (true for both button states), no standing note, at most one (?) a strip.
+  // Check 3: single standing line at page top (#hooks-run-warn), none in cards, (?) ids hooks-info and session-hooks-info-<tool>.
   const runWarn = 'Runs locally (may change files); nothing is added to any session.';
-  const codexRunWarn = runWarn;
+  const runWarnNamed = '“See what it adds” runs locally (may change files); nothing is added to any session.';
   const codexRunCard = 'Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.';
   const helpCardText = 'This lists session-start and prompt hooks, not URL, MCP, project or organisation. “See what it adds” uses your home or the hook’s folder, and plugin hooks can change installed files.';
-  same('standing warning is the muted 1-liner on Claude Code and Codex strips and absent on Copilot CLI prompt-only strip',
-    [await a.text('#session-claude-cli .session-run-warn'), await a.text('#session-codex-cli .session-run-warn'), await a.text('#session-copilot-cli .session-run-warn'),
-      await a.run(`getComputedStyle(document.querySelector('#session-claude-cli .session-run-warn')).fontWeight`)],
-    [runWarn, codexRunWarn, null, '400']);
-  same('Codex runnable strip and Copilot CLI prompt-only strip draw no standing note; each (?) holds its note',
-    [await a.run(`document.querySelectorAll(':is(#session-codex-cli, #session-copilot-cli) .session-strip-head > p:not(.session-run-warn)').length`),
-      await a.text('#session-hooks-info-codex-cli-card'), await a.text('#session-hooks-info-copilot-cli-card'),
-      await a.run(`document.querySelectorAll('#session-copilot-cli button[data-hook-run]').length`)],
-    [0, codexRunCard, 'Copilot CLI ignores what prompt hooks print.', 0]);
+  same('one standing warning #hooks-run-warn at page top, none inside cards, no Copilot prompt-only card',
+    [await a.text('#hooks-run-warn'), await a.run(`document.querySelectorAll('.session-strip .session-run-warn').length`),
+      await a.exists('#session-copilot-cli'),
+      await a.run(`getComputedStyle(document.querySelector('#hooks-run-warn')).fontWeight`)],
+    [runWarnNamed, 0, false, '400']);
+  same('Codex card draws its (?) with its trust note, and page (?) ends with Copilot CLI’s prompt-hook note',
+    [await a.text('#session-hooks-info-codex-cli-card'), await a.text('#hooks-info-card')],
+    [codexRunCard, `${helpCardText} Copilot CLI ignores what prompt hooks print.`]);
   const helpInfo = await a.run(`(() => {
-    const perStrip = [...document.querySelectorAll('.session-strip')].map(s => s.querySelectorAll('.info-mark').length);
-    const ids = [...document.querySelectorAll('.session-strip .info-mark')].map(m => m.id);
-    const card = document.getElementById('session-hooks-info-card')?.textContent ?? '';
-    return { maxPerStrip: Math.max(0, ...perStrip), ids, card, words: card.trim().split(/\\s+/).length };
+    const perCard = [...document.querySelectorAll('.session-strip')].map(s => s.querySelectorAll('.info-mark').length);
+    const ids = [...document.querySelectorAll('#hooks-scroll .info-mark')].map(m => m.id);
+    return { maxPerCard: Math.max(0, ...perCard), ids };
   })()`);
-  check('at most one (?) mark per strip, first strip keeps T1.23 wording <= 30 words, Copilot and Codex each have a mark',
-    helpInfo.maxPerStrip === 1 && JSON.stringify(helpInfo.ids) === JSON.stringify(['session-hooks-info', 'session-hooks-info-copilot-cli', 'session-hooks-info-codex-cli'])
-    && helpInfo.words <= 30 && helpInfo.card === helpCardText, helpInfo);
-  await a.run(`document.querySelector('#session-claude-cli')?.scrollIntoView({ block: 'start' })`);
-  await a.click('#session-hooks-info');
-  check('opening T1.23 info card clears the standing run warning and stays above the status bar', await a.run(`(() => {
-    const card = document.getElementById('session-hooks-info-card'), warn = document.querySelector('#session-claude-cli .session-run-warn');
+  same('at most one (?) per card, page (?) is #hooks-info and Codex carries #session-hooks-info-codex-cli',
+    helpInfo, { maxPerCard: 1, ids: ['hooks-info', 'session-hooks-info-codex-cli'] });
+  await a.click('#hooks-info');
+  check('opening #hooks-info clears #hooks-run-warn and stays above the status bar', await a.run(`(() => {
+    const card = document.getElementById('hooks-info-card'), warn = document.getElementById('hooks-run-warn');
     if (!card?.matches(':popover-open') || !warn) return false;
     const r = card.getBoundingClientRect(), w = warn.getBoundingClientRect();
     const statusTop = document.getElementById('status')?.getBoundingClientRect().top ?? innerHeight;
@@ -24903,19 +25171,18 @@ async function hookRunFlow() {
   await a.press('Escape');
   const pluginRow = await rowOf('session-claude-cli', 'hello.sh');
   const codexPluginRow = await rowOf('session-codex-cli', 'codex-hello.sh');
-  same('installed plugin hook rows on Instructions have Run it and View source for Claude Code and Codex',
+  same('installed plugin hook rows on Instruction hooks have See what it adds and View source for Claude Code and Codex',
     [!!pluginRow?.srcId, !!pluginRow?.runId, !!codexPluginRow?.srcId, !!codexPluginRow?.runId],
     [true, true, true, true]);
 
-  // Picture: before clicking Run it (860 sidebar open + 1316×820 sidebar open, light & dark), plugin row before, and T1.23 card open.
+  // Picture: before clicking Run it (860 sidebar open + 1316×820 sidebar open, light & dark), plugin row before, and #hooks-info card open.
   await pictures('before', '#session-claude-cli', bothSizes);
   await pictures('plugin-before', `#session-claude-cli .session-group:has(#${pluginRow.runId})`, bothSizes);
   if (shots) {
     await sizeTo(a, 1316, 820);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
-    await a.run(`document.querySelector('#session-claude-cli')?.scrollIntoView({ block: 'start' })`);
     await steady();
-    await a.click('#session-hooks-info');
+    await a.click('#hooks-info');
     await steady();
     for (const scheme of ['light', 'dark']) {
       await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
@@ -24940,7 +25207,7 @@ async function hookRunFlow() {
     await a.run(`document.getElementById(${JSON.stringify(pluginRow.runId)})?.closest('.session-hook')?.scrollIntoView({ block: 'start' })`);
     await a.settle();
     same(`plugin hook result fits without horizontal overflow at ${w}×${h} with sidebar open`,
-      await a.run(`(() => { const sc = document.getElementById('instructions-scroll'); return sc.scrollWidth <= sc.clientWidth + 1; })()`), true);
+      await a.run(`(() => { const sc = document.getElementById('hooks-scroll'); return sc.scrollWidth <= sc.clientWidth + 1; })()`), true);
   }
   await fullSize(a);
   await pictures('plugin-result', `#session-claude-cli .session-group:has(#${pluginRow.runId})`, bothSizes);
@@ -24967,12 +25234,12 @@ async function hookRunFlow() {
   const twoIds = await rowOf('session-claude-cli', 'two-lines.sh');
   await a.run(`document.getElementById(${JSON.stringify(twoIds.runId)})?.scrollIntoView({ block: 'center' })`);
   await a.settle();
-  const scrollBefore = await a.run(`document.getElementById('instructions-scroll')?.scrollTop ?? 0`);
+  const scrollBefore = await a.run(`document.getElementById('hooks-scroll')?.scrollTop ?? 0`);
   await a.run(`document.getElementById(${JSON.stringify(twoIds.runId)})?.focus()`);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
   await waitFor(`(() => { const b = document.getElementById(${JSON.stringify(twoIds.runId)}); return b && b.textContent === 'Collect again' && !!b.closest('.session-hook')?.querySelector('.hook-run'); })()`);
   const addsText = await a.run(`document.getElementById(${JSON.stringify(twoIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run')?.textContent ?? ''`);
-  const scrollAfter = await a.run(`document.getElementById('instructions-scroll')?.scrollTop ?? 0`);
+  const scrollAfter = await a.run(`document.getElementById('hooks-scroll')?.scrollTop ?? 0`);
   check('Enter on Run it shows Would add with Collected time, hover tool/place, both lines, no Run again, and page stays still when row is already in view',
     /^Would add Collected today at /.test(addsText) && await metaTitleOf(twoIds.runId) === 'as Claude Code, run in ~'
     && !addsText.includes('Run again') && !/\d+\.\d s/.test(addsText)
@@ -25024,7 +25291,7 @@ async function hookRunFlow() {
   // HOOK-RESULT-A real-window check: leave and return keeps result on FIRST draw with Collected day & time, hover detail, Collect again and Clear link without re-running; fits at 860 and 1316 (light & dark).
   await a.click('#nav-overview');
   await waitFor(`document.querySelector('.nav-row[aria-current=page]')?.id === 'nav-overview'`);
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await waitFor(`!!document.getElementById(${JSON.stringify(twoIds.runId)})`);
   const keptOnReturn = await a.run(`(() => { const b = document.getElementById(${JSON.stringify(twoIds.runId)});
     const p = b?.closest('.session-hook')?.querySelector('.hook-run');
@@ -25041,7 +25308,7 @@ async function hookRunFlow() {
     await a.run(`document.getElementById(${JSON.stringify(twoIds.runId)})?.closest('.session-hook')?.scrollIntoView({ block: 'start' })`);
     await a.settle();
     same(`kept result fits without overflow and aligns flush right with its hook actions at ${w}×${h} with sidebar open`,
-      await a.run(`(() => { const sc = document.getElementById('instructions-scroll');
+      await a.run(`(() => { const sc = document.getElementById('hooks-scroll');
         const row = document.getElementById(${JSON.stringify(twoIds.runId)})?.closest('.session-hook');
         const actions = row?.querySelector('.hook-actions');
         const box = row?.querySelector('.hook-run');
@@ -25052,8 +25319,24 @@ async function hookRunFlow() {
   }
   await fullSize(a);
   await pictures('kept-result', `#session-claude-cli .session-hook:has(#${twoIds.runId})`, bothSizes);
-  await a.run(`document.getElementById(${JSON.stringify(twoIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Clear this result"]')?.click()`);
-  await waitFor(`document.getElementById(${JSON.stringify(twoIds.runId)})?.textContent === 'See what it adds'`);
+  // A result collected on Instruction hooks is there, kept, in Claude Code's opened fold on Instructions; Clear on one is gone on the other.
+  await a.click('#nav-instructions');
+  await waitFor(`!!document.querySelector('#hooks-fold-claude-cli')`);
+  await a.click('#hooks-fold-claude-cli');
+  await waitFor(`!!document.querySelector('#session-claude-cli .hook-run')`);
+  const foldTwo = await rowOf('session-claude-cli', 'two-lines.sh');
+  const foldKept = await a.run(`(() => { const b = document.getElementById(${JSON.stringify(foldTwo?.runId)});
+    return { btn: b?.textContent ?? '', text: b?.closest('.session-hook')?.querySelector('.hook-run')?.textContent ?? '' }; })()`);
+  check('result collected on Instruction hooks shows kept in Claude Code’s opened fold on Instructions with Collect again',
+    foldKept.btn === 'Collect again' && foldKept.text.includes('First line from hook\nSecond line from hook') && markerCount() === 4, foldKept);
+  await a.run(`document.getElementById(${JSON.stringify(foldTwo.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Clear this result"]')?.click()`);
+  await waitFor(`document.getElementById(${JSON.stringify(foldTwo.runId)})?.textContent === 'See what it adds'`);
+  await a.click('#hooks-fold-claude-cli');
+  await a.click('#nav-hooks');
+  await waitFor(`!!document.getElementById(${JSON.stringify(twoIds.runId)})`);
+  same('Clear inside Instructions’ fold clears the kept result on Instruction hooks too',
+    await a.run(`(() => { const b = document.getElementById(${JSON.stringify(twoIds.runId)}); return [b?.textContent, !!b?.closest('.session-hook')?.querySelector('.hook-run')]; })()`),
+    ['See what it adds', false]);
 
   // Check 2 & 7: JSON hook with Show all it printed + Standard error folds kept across redraw.
   const jsonIds = await rowOf('session-claude-cli', 'json-extra.sh');
@@ -25091,7 +25374,7 @@ async function hookRunFlow() {
     await a.run(`document.getElementById(${JSON.stringify(longIds.runId)})?.closest('.session-hook')?.scrollIntoView({ block: 'start' })`);
     await a.settle();
     same(`long output box caps height, keeps Clear button, and scrolls without overflow at ${w}×${h} dark`,
-      await a.run(`(() => { const sc = document.getElementById('instructions-scroll');
+      await a.run(`(() => { const sc = document.getElementById('hooks-scroll');
         const box = document.getElementById(${JSON.stringify(longIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run');
         const pre = box?.querySelector('pre'), close = box?.querySelector('button[aria-label="Clear this result"]');
         return [sc.scrollWidth <= sc.clientWidth + 1, pre.getBoundingClientRect().height <= 322, pre.scrollHeight > pre.clientHeight, !!close]; })()`),
@@ -25106,7 +25389,7 @@ async function hookRunFlow() {
   // Long kept result folds to 6 lines + Show all on first draw on return and expands in place on click.
   await a.click('#nav-overview');
   await waitFor(`document.querySelector('.nav-row[aria-current=page]')?.id === 'nav-overview'`);
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await waitFor(`!!document.getElementById(${JSON.stringify(longIds.runId)})`);
   same('returning shows long kept result folded to 6 lines with Show all on first draw',
     await a.run(`(() => { const box = document.getElementById(${JSON.stringify(longIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run');
@@ -25161,7 +25444,7 @@ async function hookRunFlow() {
   await a.run(`document.getElementById(${JSON.stringify(stopRowIds.runId)})?.scrollIntoView({ block: 'center' })`);
   await a.settle();
   same('at 860 wide with sidebar open, Running… + Stop + View source fit with command wrapped and buttons on first line',
-    await a.run(`(() => { const sc = document.getElementById('instructions-scroll');
+    await a.run(`(() => { const sc = document.getElementById('hooks-scroll');
       const row = document.getElementById(${JSON.stringify(stopRowIds.runId)})?.closest('.session-hook');
       const cmd = row?.querySelector('.session-command');
       const actions = row?.querySelector('.hook-actions');
@@ -25201,15 +25484,29 @@ async function hookRunFlow() {
     /^Couldn’t start: \/nonexistent-ck-hook-bin-xyz not found\. Tried today at /.test(missingRes) && await metaTitleOf(missingIds.runId) === 'as Claude Code' && !missingRes.includes('Run again'), missingRes);
   await pictures('result-timeout-stopped-missing', `#session-claude-cli .session-hook:has(#${(await rowOf('session-claude-cli', 'slow-limit.sh')).runId})`);
 
-  // Check 2: Codex refusal (hooks turned off in config.toml), then Codex plugin hook runs with trust note and no data folder created.
+  // Check 2: Codex refusal backstop (turned off after page read), then after Refresh Codex card drops See what it adds & trust (?), then re-enabled runs with trust note.
+  const codexOffToml = `[features]\ncodex_hooks = false\n\n[marketplaces.${marketName}]\nsource = ${JSON.stringify(market)}\n\n[plugins."release-helper@${marketName}"]\nenabled = true\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "~/bin/codex-hook.sh"\n`;
+  writeFileSync(codexConfig, codexOffToml);
   const codexRefused = await runAndWait('session-codex-cli', 'codex-hook.sh');
-  check('Codex hooks-off refusal says Not run: + main’s words',
+  check('Codex hooks-off backstop refusal says Not run: + main’s words',
     codexRefused.includes('Not run: hooks are turned off in Codex’s settings ([features] codex_hooks = false).') && !codexRefused.includes('Run again'), codexRefused);
   const codexPluginRefused = await runAndWait('session-codex-cli', 'codex-hello.sh');
   check('Codex plugin hook also refuses when tool hooks are disabled',
     codexPluginRefused.includes('Not run: hooks are turned off in Codex’s settings ([features] codex_hooks = false).'), codexPluginRefused);
   await pictures('result-codex-refused', '#session-codex-cli');
+  await a.click('#header-refresh');
+  await steady();
+  await waitFor(`!!document.querySelector('#session-codex-cli') && document.querySelectorAll('#session-codex-cli button[data-hook-run]').length === 0`);
+  same('after Refresh with Codex hooks turned off, Codex omits See what it adds and its trust (?) while keeping View source',
+    [await a.run(`document.querySelectorAll('#session-codex-cli button[data-hook-run]').length`),
+      await a.run(`document.querySelectorAll('#session-codex-cli button[data-hook-source]').length`),
+      await a.exists('#session-hooks-info-codex-cli'),
+      (await a.text('#session-codex-cli')).includes('Hooks are turned off in Codex’s settings.')],
+    [0, 2, false, true]);
   writeFileSync(codexConfig, `[features]\nhooks = true\n\n[marketplaces.${marketName}]\nsource = ${JSON.stringify(market)}\n\n[plugins."release-helper@${marketName}"]\nenabled = true\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "~/bin/codex-hook.sh"\n`);
+  await a.click('#header-refresh');
+  await steady();
+  await waitFor(`document.querySelectorAll('#session-codex-cli button[data-hook-run]').length === 2`);
   const codexPluginRes = await runAndWait('session-codex-cli', 'codex-hello.sh');
   check('Codex installed plugin hook runs with Collected time, visible tool & plugin version, hover metadata, PLUGIN_ROOT, PLUGIN_DATA, trust note and no data folder created',
     /^Would add Collected today at /.test(codexPluginRes) && codexPluginRes.includes('Codex · plugin 0.4.1') && await metaTitleOf(codexPluginRow.runId) === 'as Codex, plugin 0.4.1, run in ~'
@@ -25224,12 +25521,12 @@ async function hookRunFlow() {
     .map(r => r.querySelector('button[data-hook-run]')?.id)`);
   check('same command in two places gets distinct Run it ids', dupIds.length === 2 && dupIds[0] !== dupIds[1], dupIds);
   await sizeTo(a, 1316, 820);
-  await a.run(`document.getElementById('instructions-scroll').scrollTop = 0`);
+  await a.run(`document.getElementById('hooks-scroll').scrollTop = 0`);
   await a.run(`document.getElementById(${JSON.stringify(dupIds[1])})?.scrollIntoView({ block: 'end' })`);
   await a.click(byId(dupIds[1]));
   await waitFor(`!!document.getElementById(${JSON.stringify(dupIds[1])})?.closest('.session-hook')?.querySelector('.hook-run')`);
   same('low row’s result is scrolled into view on arrival',
-    await a.run(`(() => { const sc = document.getElementById('instructions-scroll').getBoundingClientRect();
+    await a.run(`(() => { const sc = document.getElementById('hooks-scroll').getBoundingClientRect();
       const head = document.getElementById(${JSON.stringify(dupIds[1])}).closest('.session-hook').querySelector('.hook-run-head').getBoundingClientRect();
       return head.top >= sc.top - 1 && head.bottom <= sc.bottom + 1; })()`), true);
   await fullSize(a);
@@ -25247,7 +25544,7 @@ async function hookRunFlow() {
   await waitFor(`!!document.querySelector('#session-copilot-cli button[data-hook-run]')`);
   const copilotPluginRow = await rowOf('session-copilot-cli', 'hello.sh');
   same('Copilot CLI installed plugin hook offers See what it adds beside View source, no standing note, and (?) holds only Copilot CLI’s output rule',
-    [!!copilotPluginRow?.srcId, !!copilotPluginRow?.runId, await a.run(`document.querySelectorAll('#session-copilot-cli .session-strip-head > p:not(.session-run-warn)').length`), await a.text('#session-hooks-info-copilot-cli-card'), existsSync(copilotPluginData)],
+    [!!copilotPluginRow?.srcId, !!copilotPluginRow?.runId, await a.run(`document.querySelectorAll('#session-copilot-cli .hooks-card-head > p:not(.session-run-warn)').length`), await a.text('#session-hooks-info-copilot-cli-card'), existsSync(copilotPluginData)],
     [true, true, 0, 'Copilot CLI uses only top-level additionalContext from start-of-session hooks (not hookSpecificOutput) and ignores what prompt hooks print.', false]);
   const copPluginRes = await runAndWait('session-copilot-cli', 'hello.sh');
   check('Copilot CLI installed plugin hook runs with plugin root cwd, visible tool & plugin version, verbatim data dir created, COPILOT_HOOK_DIR, and PLUGIN_DATA unset',
@@ -25262,7 +25559,7 @@ async function hookRunFlow() {
   await a.run(`document.getElementById(${JSON.stringify(copilotPluginRow.runId)})?.closest('.session-group')?.scrollIntoView({ block: 'start' })`);
   await steady();
   same('Copilot CLI plugin hook result fits at 860×560 with sidebar open without horizontal overflow',
-    await a.run(`(() => { const sc = document.getElementById('instructions-scroll'); return sc.scrollWidth <= sc.clientWidth + 1; })()`), true);
+    await a.run(`(() => { const sc = document.getElementById('hooks-scroll'); return sc.scrollWidth <= sc.clientWidth + 1; })()`), true);
   if (shots) await a.shot('copilot-plugin-row-860x560-light');
   await a.run(`document.querySelector('#session-copilot-cli')?.scrollIntoView({ block: 'start' })`);
   await steady();
@@ -25295,7 +25592,7 @@ async function hookRunFlow() {
   await a.settle();
   const awayTop = await a.run(`document.querySelector('#session-codex-cli')?.getBoundingClientRect().top ?? 0`);
   await waitFor(`(() => { const b = document.getElementById(${JSON.stringify(lateIds.runId)}); return b && b.textContent === 'Collect again' && !!b.closest('.session-hook')?.querySelector('.hook-run'); })()`, 8000);
-  const awayAfter = await a.run(`(() => { const sc = document.getElementById('instructions-scroll').getBoundingClientRect();
+  const awayAfter = await a.run(`(() => { const sc = document.getElementById('hooks-scroll').getBoundingClientRect();
     const row = document.getElementById(${JSON.stringify(lateIds.runId)}).closest('.session-hook').getBoundingClientRect();
     return { codexTop: document.querySelector('#session-codex-cli')?.getBoundingClientRect().top ?? 0, rowOffTop: row.bottom <= sc.top + 1 }; })()`);
   check('scrolled-away row does not jump the visible card when its result arrives',
@@ -25309,7 +25606,7 @@ async function hookRunFlow() {
   await waitFor(`document.getElementById(${JSON.stringify(lateIds.runId)})?.closest('.session-hook')?.querySelector('.hook-run')?.textContent?.includes('Stopped.')`);
   await a.click('#nav-overview');
   await waitFor(`document.querySelector('.nav-row[aria-current=page]')?.id === 'nav-overview'`);
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await waitFor(`!!document.getElementById(${JSON.stringify(lateIds.runId)})`);
   const stopReturnFirst = await a.run(`(() => { const row = document.getElementById(${JSON.stringify(lateIds.runId)})?.closest('.session-hook');
     const nextTop = row?.nextElementSibling?.getBoundingClientRect().top ?? 0;
@@ -25327,16 +25624,16 @@ async function hookRunFlow() {
   await waitFor(`document.getElementById(${JSON.stringify(lateIds.runId)})?.textContent === 'Running…'`);
   await a.click('#home-fixture');
   await steady();
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await steady();
   await wait(3300);
   same('Practice copy has no Run it and drops late result from previous home',
     [await a.run(`document.querySelectorAll('button[data-hook-run]').length`), await a.run(`document.querySelectorAll('.hook-run').length`)], [0, 0]);
 
-  // Switch back to actual home: two-lines.sh and prompt hook dup.sh kept results are in the strip on first draw; editing on disk refuses Collect again.
+  // Switch back to actual home: two-lines.sh and prompt hook dup.sh kept results are in the card on first draw; editing on disk refuses Collect again.
   await a.click('#home-actual');
   await steady();
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await waitFor(`!!document.querySelector('#session-claude-cli button[data-hook-run]')`);
   const backFirst = await a.run(`(() => {
     const two = document.getElementById(${JSON.stringify(twoIds.runId)});
@@ -25437,24 +25734,24 @@ async function hookRunFlow() {
   }
   await fullSize(a);
   await pictures('plugin-hooks-result', '#plugin-session-hooks', bothSizes);
-  // Item 1 sequence B: collect on plugin page, Clear there, open Instructions -> not kept on Instructions.
+  // Item 1 sequence B: collect on plugin page, Clear there, open Instruction hooks -> not kept on Instruction hooks.
   await a.click('#plugin-session-hooks .hook-run button[aria-label="Clear this result"]');
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await waitFor(`!!document.getElementById(${JSON.stringify(pluginRow.runId)})`);
   await steady();
-  same('closing a plugin-page run leaves no kept result on Instructions',
+  same('closing a plugin-page run leaves no kept result on Instruction hooks',
     await a.run(`(() => { const b = document.getElementById(${JSON.stringify(pluginRow.runId)}); return [b?.textContent, !!b?.closest('.session-hook')?.querySelector('.hook-run')]; })()`),
     ['See what it adds', false]);
-  // Item 1 sequence A: collect on Instructions, collect again on plugin page with changed output -> Instructions keeps its own result (not replaced).
+  // Item 1 sequence A: collect on Instruction hooks, collect again on plugin page with changed output -> Instruction hooks keeps its own result (not replaced).
   await runAndWait('session-claude-cli', 'hello.sh');
   writeFileSync(claudeSettings, initialClaudeJson.replace('Tuesday-releases', 'From-plugin-page'));
   await a.click('#nav-plugins');
   await waitFor(`!!document.querySelector('#plugin-session-hooks button[data-hook-run]')`);
   const pluginPageReplaced = await runAndWait('plugin-session-hooks', 'hello.sh');
   check('plugin page run sees updated option', pluginPageReplaced.includes('note=From-plugin-page'), pluginPageReplaced);
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await waitFor(`!!document.getElementById(${JSON.stringify(pluginRow.runId)})`);
-  check('collecting on plugin page does not replace the kept result on Instructions',
+  check('collecting on plugin page does not replace the kept result on Instruction hooks',
     (await a.run(`document.getElementById(${JSON.stringify(pluginRow.runId)})?.closest('.session-hook')?.querySelector('.hook-run')?.textContent ?? ''`)).includes('note=Tuesday-releases'));
   await a.run(`document.getElementById(${JSON.stringify(pluginRow.runId)})?.closest('.session-hook')?.querySelector('.hook-run button[aria-label="Clear this result"]')?.click()`);
   writeFileSync(claudeSettings, initialClaudeJson);
@@ -25562,10 +25859,10 @@ async function hookRunFlow() {
   same('without Codex CLI, As Codex disappears and Claude Code and Copilot CLI remain runnable',
     await a.run(`(() => { const s = document.getElementById('plugin-hook-tool'); return [[...(s?.options ?? [])].map(o => o.textContent), document.querySelector('#plugin-session-hooks .session-command')?.textContent]; })()`),
     [['As Claude Code', 'As Copilot CLI'], '${CLAUDE_PLUGIN_ROOT}/hooks/hello.sh']);
-  await a.click('#nav-instructions');
+  await a.click('#nav-hooks');
   await waitFor(`!!document.querySelector('#session-codex-cli')`);
   await steady();
-  same('Instructions strip whose tool has no command line hides Run it and says “Can’t be run here” on its (?), whose card says why before Codex’s note',
+  same('Instruction hooks card whose tool has no command line hides See what it adds and says “Can’t be run here” on its (?), whose card says why before Codex’s note',
     [await a.run(`document.querySelectorAll('#session-codex-cli button[data-hook-run]').length`),
       await a.text('#session-codex-cli .session-run-warn'),
       await a.text('#session-hooks-info-codex-cli'),
@@ -25628,13 +25925,15 @@ async function hookRunFlow() {
   await a.click('#header-refresh');
   await steady();
 
-  // Tool's Instructions tab (Harnesses -> Claude Code -> Instructions): Run it works with single standing warning, pictures at 860 & 1316.
+  // Tool's Instructions tab (Harnesses -> Claude Code -> Instructions): fold opens in place, Run it works with standing warning, pictures at 860 & 1316.
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
   await a.click('#harness-tab-instructions');
+  await waitFor(`!!document.querySelector('#hooks-fold-claude-cli')`);
+  await a.click('#hooks-fold-claude-cli');
   await waitFor(`!!document.querySelector('#session-claude-cli button[data-hook-run]')`);
-  same('tool’s Instructions tab with runnable plugin hook shows single standing warning',
-    await a.text('#session-claude-cli .session-run-warn'), runWarn);
+  same('tool’s Instructions tab fold with runnable plugin hook shows named standing warning',
+    await a.text('#session-claude-cli .session-run-warn'), runWarnNamed);
   const tabTwoBefore = await rowOf('session-claude-cli', 'two-lines.sh');
   const countBeforeTab = markerCount();
   check('tool’s Instructions tab shows two-lines.sh’s kept result on first draw with Collect again without re-running',
@@ -25655,12 +25954,14 @@ async function hookRunFlow() {
   same('at 1316×820 with sidebar open nothing overflows on tool’s Instructions tab',
     await a.run(`(() => { const sc = document.getElementById('harness-body'); return sc.scrollWidth <= sc.clientWidth + 1; })()`), true);
   await fullSize(a);
-  // Item 2 real-window check: switching tool during Refresh still shows the new tab's kept result on first draw.
+  // Item 2 real-window check: switching tool during Refresh still shows the new tab's kept result when its fold opens.
   await a.click('#header-refresh');
   await waitFor(`!document.getElementById('harness-picker')?.disabled`);
   await pickHarness(a, 'codex-cli');
+  await waitFor(`!!document.querySelector('#hooks-fold-codex-cli')`);
+  await a.click('#hooks-fold-codex-cli');
   await waitFor(`!!document.querySelector('#session-codex-cli button[data-hook-run]')`);
-  check('switching to Codex during Refresh shows Codex’s kept result on first draw',
+  check('switching to Codex during Refresh shows Codex’s kept result on opening fold',
     (await a.text('#session-codex-cli .hook-run') ?? '').includes(`codex-root=${codexPluginRoot}`));
   await steady();
 
@@ -25679,7 +25980,7 @@ async function hookRunFlow() {
 
   // Real-window restart check: fresh Electron launch shows kept result on FIRST draw without re-running and keeps forgotten/plugin-closed hook cleared.
   const a2 = await launch(data, ['--practice-copy'], home, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
-  await a2.click('#nav-instructions');
+  await a2.click('#nav-hooks');
   for (let tries = 0; tries < 100 && !await a2.run(`!!document.querySelector('#session-claude-cli button[data-hook-run]')`); tries++) await wait(50);
   const afterRestart = await a2.run(`['two-lines.sh', 'hello.sh'].map(cmd => {
     const r = [...document.querySelectorAll('#session-claude-cli .session-hook')].find(x => x.querySelector('.session-command')?.textContent.includes(cmd));

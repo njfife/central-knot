@@ -106,7 +106,7 @@ export type SyncGate =
 
 export interface DestinationResult { item: string; harness?: HarnessId; /** `switched`: disabled or enabled there with the tool's own switch. */ outcome: 'written' | 'kept' | 'held' | 'removed' | 'switched' | 'stayed' | 'failed'; message: string; /** A held or failed removal. */ removal?: boolean; replaced?: true; chooseAgain?: true; /** A refusal made before anything was changed, the record included: the click did nothing. */ unchanged?: true; /** `switched`: which way. */ disabled?: boolean; /** `held`: its copies differ, so it waits for a choice of copy (not a failure). */ differs?: true; /** `written`, but the tool's own settings keep it out there (librarypass.ts Kind.follow). */ switchedOff?: true; /** What the write or removal also changed in the tool's own settings, in words (Kind.follow). */ settingsChanged?: string; /** The kind of the item, where a pass of the whole home tells it (homepass.ts passTells), so two kinds' items of one name stay apart. */ of?: 'skills' | 'mcp' | 'agents'; }
 
-export interface HomeView { mode: HomeMode; label: string; home: string; snapshots: Snapshot[]; /** The home as a whole: its tools, access, its record's gate and what the background did. */ sync: SyncView; /** Skills: those in Central Knot's library (library.ts) and those found in a tool. */ skills: LibraryView; /** MCP servers: those in Central Knot's library (library.ts) and those found in a tool. */ mcp: LibraryView; /** Agents: those in Central Knot's library (library.ts) and those found in a harness. */ agents: LibraryView; /** The Sync switch (SYN-03): off stops background writes; explicit actions still run. */ syncOn: boolean; /** The plugins installed whole in this home's tools, with what each brings. */ pluginItems?: InstalledPlugin[]; /** The tools whose own record of their plugins can't be read (plugins.ts recordReadable): what they have installed isn't known. */ pluginRecordsUnread?: HarnessId[]; /** This computer's home only: apps found here that run the tools or read their files (T3 Code, VS Code). */ otherApps?: OtherApp[]; /** Other builds of Central Knot on this Mac (otherbuilds.ts): while one is found this build is held (model.ts holdingBuild) and the window shows only the held screen. Unset where they aren't looked for (main.ts buildsContext: only an installed app on a Mac, or a test with its stand-ins) and where an Applications folder can't be read. */ otherBuilds?: OtherBuild[]; /** Where this copy of the app runs from, when that is not the top of an Applications folder (otherbuilds.ts runsOutside): it replaces no build from there. */ runsOutside?: string; /** What this build said on taking the home's record over at this view's look, where it carried the other build's choices (main.ts lookForOthers, takeOverHome): the page says it once. */ tookOver?: string; /** Central Knot's own settings file couldn't be read at this launch (main.ts loadAppSettings): the Overview and Settings say so this launch, until closed on Settings (settingspage.ts keptNote). `keptAs`: where it is kept aside; absent, it is still in place. */ settingsUnread?: { keptAs?: string }; /** Whether this build offers the Practice copy (dev builds and tests only). */ practice: boolean; /** The read this view was built from, to pass back for a request made right after (DesktopApi.plugins). */ readId: number; /** Profiles: named sets of library items to have On (profileplan.ts). */ profiles: ProfilesView; /** Whether session costs are kept for this home and whether a sweep runs (sessionkeep.ts). */ sessionCosts?: SessionCostsView; /** Saved MCP sign-in check outcomes for this home from app-settings.json (mcpsignin.ts); absent for Practice. */ signinKept?: SavedSigninRecord[] }
+export interface HomeView { mode: HomeMode; label: string; home: string; snapshots: Snapshot[]; /** The home as a whole: its tools, access, its record's gate and what the background did. */ sync: SyncView; /** Skills: those in Central Knot's library (library.ts) and those found in a tool. */ skills: LibraryView; /** MCP servers: those in Central Knot's library (library.ts) and those found in a tool. */ mcp: LibraryView; /** Agents: those in Central Knot's library (library.ts) and those found in a harness. */ agents: LibraryView; /** The Sync switch (SYN-03): off stops background writes; explicit actions still run. */ syncOn: boolean; /** The plugins installed whole in this home's tools, with what each brings. */ pluginItems?: InstalledPlugin[]; /** The tools whose own record of their plugins can't be read (plugins.ts recordReadable): what they have installed isn't known. */ pluginRecordsUnread?: HarnessId[]; /** The specific plugin-record files that couldn't be read for each tool in `pluginRecordsUnread` (plugins.ts unreadableRecordFiles). */ pluginRecordUnreadPaths?: Partial<Record<HarnessId, string[]>>; /** The tools whose own settings currently turn hooks off (pluginitems.ts sessionSettings ownHooksDisabled). */ hooksDisabled?: HarnessId[]; /** This computer's home only: apps found here that run the tools or read their files (T3 Code, VS Code). */ otherApps?: OtherApp[]; /** Other builds of Central Knot on this Mac (otherbuilds.ts): while one is found this build is held (model.ts holdingBuild) and the window shows only the held screen. Unset where they aren't looked for (main.ts buildsContext: only an installed app on a Mac, or a test with its stand-ins) and where an Applications folder can't be read. */ otherBuilds?: OtherBuild[]; /** Where this copy of the app runs from, when that is not the top of an Applications folder (otherbuilds.ts runsOutside): it replaces no build from there. */ runsOutside?: string; /** What this build said on taking the home's record over at this view's look, where it carried the other build's choices (main.ts lookForOthers, takeOverHome): the page says it once. */ tookOver?: string; /** Central Knot's own settings file couldn't be read at this launch (main.ts loadAppSettings): the Overview and Settings say so this launch, until closed on Settings (settingspage.ts keptNote). `keptAs`: where it is kept aside; absent, it is still in place. */ settingsUnread?: { keptAs?: string }; /** Whether this build offers the Practice copy (dev builds and tests only). */ practice: boolean; /** The read this view was built from, to pass back for a request made right after (DesktopApi.plugins). */ readId: number; /** Profiles: named sets of library items to have On (profileplan.ts). */ profiles: ProfilesView; /** Whether session costs are kept for this home and whether a sweep runs (sessionkeep.ts). */ sessionCosts?: SessionCostsView; /** Saved MCP sign-in check outcomes for this home from app-settings.json (mcpsignin.ts); absent for Practice. */ signinKept?: SavedSigninRecord[] }
 
 /** Session-cost keeping state for the open home (sessionkeep.ts). */
 export interface SessionCostsView { home: string; on: boolean; collecting: boolean; refused?: string; /** Monotonic counter raised by `sessionkeep.ts` whenever published state changes; an older `seq` never replaces a newer one for the same home (`app.ts keepUnshown`, `applySessionCosts`). */ seq?: number }
@@ -228,8 +228,8 @@ export interface DesktopApi {
   restore(eventId: string, home: string, choice?: string): Promise<ApplyResult>;
   /** Batch Undo of one kind in one pass: a taken-in notice's, on Settings or in the notices card (`added`), or Use the latest's (`chosen`), or (`putBack`) its Restore (everything.ts undoAdded). */
   undoAdded(kind: 'skills' | 'mcp' | 'agents', eventIds: string[], home: string, putBack: boolean, mode?: BatchUndo): Promise<UndoneAdded>;
-  /** Each tool's own instruction file (INS-01). */
-  instructions(readId?: number): Promise<InstructionFile[] | null>;
+  /** Each tool's own instruction file (INS-01); `readOnly` skips parked base recovery for read-only views. */
+  instructions(readId?: number, readOnly?: boolean): Promise<InstructionFile[] | null>;
   /** One version of an agent as Central Knot's library holds it: its name, description and prompt; null when it is no longer kept. */
   agentVersion(key: string, hash: string): Promise<{ name: string; description: string; prompt: string } | null>;
   /** One agent's file in a managed tool of the home open, as that tool has it, with its folder (agents.ts agentToolFile). */
@@ -297,8 +297,8 @@ export interface DesktopApi {
   /** Stops the draft being written, if one is. */
   cancelDraft(): Promise<void>;
   undoBase(undo: BaseUndo, home: string): Promise<BaseResult>;
-  /** Marketplaces and installs; `fresh` fetches every Git marketplace again, and `readId` (a view's) reuses the read that view was built from, when it is the latest. */
-  plugins(fresh?: boolean, readId?: number): Promise<PluginsView | null>;
+  /** Marketplaces and installs; `fresh` fetches every Git marketplace again, `readId` reuses that read when latest, and `local` reads only disk state without writing records, spawning CLIs or fetching catalogs. */
+  plugins(fresh?: boolean, readId?: number, local?: boolean): Promise<PluginsView | null>;
   /** Adds a marketplace; `source` is how it was stored, so the page can open exactly that one. */
   /** `already`: the marketplace was on the Plugins page before (on Central Knot's list, or added in a tool). */
   addMarketplace(source: string): Promise<{ problem?: string; view?: PluginsView; source?: string; already?: true }>;
@@ -363,8 +363,8 @@ export interface DesktopApi {
   pluginItems(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
   /** One skill's or agent's file as each tool's installed copy of a plugin has it, read when its row is opened. */
   pluginItemTexts(plugin: string, marketName: string, kind: PartKind, name: string): Promise<{ tool: HarnessId; text: string }[]>;
-  /** One hook's declaring entry and the script its command names, read from disk on click (hooksource.ts). Nothing is run. */
-  hookSource(home: string, ref: HookSourceRef): Promise<HookSource>;
+  /** One hook's declaring entry and script, a Pi/OpenCode settings entry (plus local file), or an unreadable settings/hooks file main itself found, read on click (hooksource.ts). Nothing is run. */
+  hookSource(home: string, ref: HookSourceAsk): Promise<HookSource>;
   /** Runs one hook's command once as its tool would on click (hookrun.ts); only on this computer's own home. */
   hookRun(home: string, ref: HookSourceRef, remember?: boolean): Promise<HookRunResult>;
   /** Stops a hook run currently under way for this home and hook identity (hookrun.ts). */
@@ -1033,6 +1033,11 @@ export type HookSourceOwner =
   | { from: 'marketplace'; marketName: string; plugin: string };
 /** Which hook the page asks main to read or run (hook:source / hook:run); main re-finds it on disk and checks its declaration fingerprint. */
 export type HookSourceRef = { declaredIn: string; event: string; at: number; command: string; fingerprint: string } & HookSourceOwner;
+/** Any source the page asks main to show on click (hook:source): a hook, a Pi/OpenCode extension entry, or an unreadable settings/hooks file. */
+export type HookSourceAsk =
+  | HookSourceRef
+  | { from: 'extension'; tool: 'pi-cli' | 'opencode-cli'; name: string; at: number }
+  | { from: 'unread'; tool: HarnessId; path: string; plugin?: string; marketName?: string };
 /** One hook's declaring entry and script (hooksource.ts readHookSource), or why it couldn't be read. */
 export interface HookSource {
   problem?: string; file?: string; entry?: string;
@@ -1149,15 +1154,18 @@ export type SigninSaid = { is: 'no-sign-in' | 'signed-in' | 'connected' | 'needs
 export type SavedSigninOutcome = SigninSaid['is'] | 'not-reported';
 /** One compact persisted MCP sign-in answer for a copy in one checkable tool (mcpsignin.ts readSavedSignin). */
 export interface SavedSigninRecord { serverKey: string; tool: HarnessId; outcome: SavedSigninOutcome; checkedAt: string }
-/** One tool's MCP sign-in check: what it said of each server, by its own name for it; or that it couldn't be run or didn't end in time; or the first line of an answer in a shape not known; or a manual fallback when Copilot CLI's version, protocol or plugin scope is unsupported. */
-export type SigninAnswer = { servers: Record<string, SigninSaid> } | { failed: 'missing' | 'timeout' } | { unreadable: string } | { fallback: true; reason: string; version?: string };
+/**
+ * One tool's MCP sign-in check: what it said of each server, by its own name for it; or that it couldn't be run or didn't end in time; or the first line of an answer in a shape not known; or a manual fallback when Copilot CLI's version, protocol or plugin scope is unsupported.
+ * `unconfirmed`: Copilot CLI didn't confirm removing the session Central Knot made for it (copilotmcp.ts deleteUnconfirmed).
+ */
+export type SigninAnswer = ({ servers: Record<string, SigninSaid> } | { failed: 'missing' | 'timeout' } | { unreadable: string } | { fallback: true; reason: string; version?: string }) & { unconfirmed?: true };
 /**
  * How a sign-in ended (mcpsigninrun.ts startSignin, mcpsignin.ts signinEnd): its tool said it signed in; its tool ended otherwise
  * (`unfinished`: the line that says why); it was stopped, or no command line was found (`failed`); the port its tool listens on
  * for the browser's answer was in use (`portInUse`: that port); main started nothing (`notStarted`: why); or Copilot CLI's
- * version, protocol or effective server scope required falling back the column to manual (`fallback`).
+ * version, protocol or effective server scope required falling back the column to manual (`fallback`). `unconfirmed`: as SigninAnswer's.
  */
-export type SigninEnd = { signedIn: true } | { unfinished: string } | { failed: 'timeout' | 'stopped' | 'missing' } | { portInUse: number } | { notStarted: string } | { fallback: true; reason: string; version?: string };
+export type SigninEnd = ({ signedIn: true } | { unfinished: string } | { failed: 'timeout' | 'stopped' | 'missing' } | { portInUse: number } | { notStarted: string } | { fallback: true; reason: string; version?: string }) & { unconfirmed?: true };
 /** One reading of a home's session history, made when the page collects usage (app.ts collectUsage): when, and every tool's. */
 export interface UsageReading { at: string; tools: ToolUsage[] }
 
@@ -1358,8 +1366,10 @@ export interface InstructionFile {
   ownHooksDisabled?: string;
   /** Pi's packages and OpenCode's plugins, each as its settings list it (pluginitems.ts sessionSettings): code that can add to its sessions. */
   extensions?: string[];
-  /** The settings file that declared OpenCode's `extensions`, when any were found (opencode.jsonc or opencode.json). */
+  /** The settings file that declared Pi's or OpenCode's `extensions`, when any were found (settings.json, opencode.jsonc or opencode.json). */
   extensionsSettings?: string;
+  /** Entries of `extensions` that point to an existing local file on disk (so the page offers View source rather than View entry). */
+  extensionFiles?: string[];
   /** Set when this tool gets the base instructions (`chosen`) or its file holds a base block: its own text, its copy of the base,
    *  and how that copy compares (see BaseHeld.state). */
   base?: BaseHeld;

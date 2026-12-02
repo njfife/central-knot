@@ -27,7 +27,7 @@ import { CLOSE_GRACE_MS } from './launch.ts';
 import { addsText, pickStartSource } from './pluginoutcomes.ts';
 import { run, type RunResult } from './plugins.ts';
 import { takesPlugins, type PluginTool } from './presence.ts';
-import { HOOK_RUN_ACTUAL_ONLY } from './sessionhooks.ts';
+import { HOOK_RUN_ACTUAL_ONLY, hooksTurnedOff } from './sessionhooks.ts';
 import { readJsonc } from './textedit.ts';
 import type { DeclaredHook, HarnessId, HookRunResult, HookSourceRef } from './types.ts';
 import { record } from './values.ts';
@@ -374,7 +374,7 @@ async function executeHook(ctx: HookRunContext, ref: Extract<HookSourceRef, { fr
   if (afterFind) return afterFind;
   if ('problem' in found) return hookRunRefused(found.problem);
   if (ref.from === 'installed' && found.pluginOff) return hookRunRefused(`${ref.plugin} is turned off in ${toolNames[ref.tool]}.`);
-  if (found.hooksDisabled) return hookRunRefused(`Hooks are turned off in ${toolNames[ref.tool]}’s settings (${found.hooksDisabled}).`);
+  if (found.hooksDisabled) return hookRunRefused(`${hooksTurnedOff(ref.tool)} (${found.hooksDisabled}).`);
   pluginVersion = found.pluginVersion;
   const toolRoot = toolConfigRoot(ctx, ref.tool);
   const { hook } = found;

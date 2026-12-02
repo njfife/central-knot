@@ -548,7 +548,8 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
   await import('../src/settingspage.ts');
   const { state } = await import('../src/app.ts');
   const viewMod: any = await import('../src/hooksourceview.ts');
-  const { instructionCard } = await import('../src/instructionspage.ts');
+  const { toolHooks } = await import('../src/hookspage.ts');
+  const { sessionStrip } = await import('../src/sessionhooks.ts');
   state.home = {
     home: '/tmp/home-a', mode: 'custom', label: 'A', snapshots: [], pluginItems: [],
     sync: { managed: ['claude-cli'], writes: {}, access: { allowed: true, reason: '' } },
@@ -589,12 +590,13 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
     readers: 'Claude Code', notes: [], versions: [],
     ownHooks: [{ declaredIn: declPath, event: 'SessionStart', at: 0, launch: { shell: '~/bin/greet.sh' } }],
   } as any;
-  const insCard = instructionCard(insFile);
+  const drawStrip = () => toolHooks(insFile, sessionStrip('claude-cli', [], insFile)!, null);
+  const insCard = drawStrip();
   const insSrcBtn = findAll(insCard, n => 'data-hook-source' in (n.attrs ?? {}))[0];
   assert.ok(insSrcBtn, 'Instructions row renders View source');
   insSrcBtn.onclick();
   await new Promise(resolve => setTimeout(resolve, 10));
-  const insCardOpen = instructionCard(insFile);
+  const insCardOpen = drawStrip();
   const hookSourcePanel = findAll(insCardOpen, n => n.className === 'hook-source')[0];
   const shows = findAll(hookSourcePanel, n => (n.className ?? '').split(/\s+/).includes('details-path-show'));
   assert.equal(shows.length, 2, 'Show in folder renders for both script and declaration paths on Instructions row');
@@ -635,4 +637,74 @@ test('Items 5 and 6: distinct row ids for duplicate inline hooks, and reset on h
   assert.equal(typeof viewMod.pruneHookSources, 'function');
   viewMod.pruneHookSources();
   assert.equal(viewMod.hookSourceControls(errRef, 'hook-source-err-0').length, 1);
+});
+
+test('Item 4: readHookSource reads Pi/OpenCode settings entries, existing local files, and unreadable settings while refusing forged paths and hook:run', async () => {
+  const hs = await import('../src/hooksource.ts') as any;
+  assert.equal(typeof hs.parseHookSourceAsk, 'function', 'parseHookSourceAsk exported');
+  const root = await mkdtemp(join(tmpdir(), 'ck-hooksource-ext-'));
+  try {
+    const piSettings = join(root, '.pi/agent/settings.json');
+    const piLocal = join(root, '.pi/agent/local-ext.ts');
+    const piDir = join(root, '.pi/agent/local-dir');
+    const ocSettings = join(root, '.config/opencode/opencode.json');
+    const ocLocal = join(root, '.config/opencode/my-plugin.ts');
+    const badClaude = join(root, '.claude/settings.json');
+    const secretFile = join(root, 'unrelated.txt');
+    await mkdir(piDir, { recursive: true });
+    await put(piLocal, 'export default function ext() { return "pi"; }\n');
+    await put(piSettings, '{\n  "packages": [\n    "npm:@example/pi-context@1.0.0",\n    {\n      "source": "./local-ext.ts",\n      "extensions": ["index.ts"]\n    },\n    "./local-dir",\n    "./missing.ts"\n  ]\n}\n');
+    await put(ocLocal, 'export const plugin = "oc";\n');
+    await put(ocSettings, `{\n  "plugin": [\n    "opencode-context",\n    "file://${ocLocal}"\n  ]\n}\n`);
+    await put(badClaude, '{ "hooks": broken\n');
+    await put(secretFile, 'do not read\n');
+    const ctx = { home: root, mode: 'actual' as const, dataDir: join(root, 'data') };
+
+    // parseHookRef rejects extension and unread refs so hook:run / hook:last never accept them.
+    const piNpmRef = { from: 'extension', tool: 'pi-cli', name: 'npm:@example/pi-context@1.0.0', at: 0 };
+    const unreadRef = { from: 'unread', tool: 'claude-cli', path: badClaude };
+    assert.equal(hs.parseHookRef(piNpmRef), undefined, 'parseHookRef rejects extension refs');
+    assert.equal(hs.parseHookRef(unreadRef), undefined, 'parseHookRef rejects unread refs');
+    assert.deepEqual(hs.parseHookSourceAsk(piNpmRef), piNpmRef);
+    assert.deepEqual(hs.parseHookSourceAsk(unreadRef), unreadRef);
+
+    // Pi string package: entry text, no script.
+    const piNpm = await hs.readHookSource(ctx, piNpmRef);
+    assert.deepEqual(piNpm, { file: piSettings, entry: '"npm:@example/pi-context@1.0.0"' });
+
+    // Pi object package pointing to an existing local file: script + dedented object entry.
+    const piObj = await hs.readHookSource(ctx, { from: 'extension', tool: 'pi-cli', name: './local-ext.ts', at: 1 });
+    assert.equal(piObj.file, piSettings);
+    assert.equal(piObj.entry, '{\n  "source": "./local-ext.ts",\n  "extensions": ["index.ts"]\n}');
+    assert.deepEqual(piObj.script, { path: piLocal, text: 'export default function ext() { return "pi"; }\n' });
+
+    // Pi directory or missing file: entry only, no error script block.
+    const piDirRes = await hs.readHookSource(ctx, { from: 'extension', tool: 'pi-cli', name: './local-dir', at: 2 });
+    assert.deepEqual(piDirRes, { file: piSettings, entry: '"./local-dir"' });
+    const piMissRes = await hs.readHookSource(ctx, { from: 'extension', tool: 'pi-cli', name: './missing.ts', at: 3 });
+    assert.deepEqual(piMissRes, { file: piSettings, entry: '"./missing.ts"' });
+
+    // OpenCode plugin name and file:// URL to existing local file.
+    const ocPkg = await hs.readHookSource(ctx, { from: 'extension', tool: 'opencode-cli', name: 'opencode-context', at: 0 });
+    assert.deepEqual(ocPkg, { file: ocSettings, entry: '"opencode-context"' });
+    const ocFile = await hs.readHookSource(ctx, { from: 'extension', tool: 'opencode-cli', name: `file://${ocLocal}`, at: 1 });
+    assert.equal(ocFile.file, ocSettings);
+    assert.equal(ocFile.entry, `"file://${ocLocal}"`);
+    assert.deepEqual(ocFile.script, { path: ocLocal, text: 'export const plugin = "oc";\n' });
+
+    // Unreadable settings file: raw text returned as-is; forged path outside ownHooksUnread refused.
+    const badRes = await hs.readHookSource(ctx, unreadRef);
+    assert.deepEqual(badRes, { file: badClaude, entry: '{ "hooks": broken\n' });
+    const forged = await hs.readHookSource(ctx, { from: 'unread', tool: 'claude-cli', path: secretFile });
+    assert.equal(forged.entry, undefined);
+    assert.ok(forged.problem, 'forged unread path is refused');
+
+    // Last 2: sessionSettings reports only existing local files in extensionFiles so View entry vs View source matches what opens.
+    const piSet = await sessionSettings('pi-cli', join(root, '.pi/agent'), root) as any;
+    const ocSet = await sessionSettings('opencode-cli', join(root, '.config/opencode'), root) as any;
+    assert.deepEqual(piSet.extensionFiles, ['./local-ext.ts']);
+    assert.deepEqual(ocSet.extensionFiles, [`file://${ocLocal}`]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

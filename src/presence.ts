@@ -75,6 +75,9 @@ export const mcpTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 
 export type SessionTool = 'claude-cli' | 'codex-cli';
 export const SESSION_TOOLS: readonly SessionTool[] = ['claude-cli', 'codex-cli'];
 
+/** The tools whose own settings pluginitems.ts sessionSettings reads for hooks, packages or plugins that can add text. Antigravity's hooks are not read yet. */
+export const hookTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+
 /** Whether a tool holds a kind of item: every tool a skill, MCP servers and agents those mcpTools and agentTools name. */
 export const holds = (tool: HarnessId, kind: 'skill' | 'mcp' | 'agent') => kind === 'skill' || (kind === 'mcp' ? mcpTools : agentTools as HarnessId[]).includes(tool);
 
@@ -82,7 +85,7 @@ export const holds = (tool: HarnessId, kind: 'skill' | 'mcp' | 'agent') => kind 
 export const takesPlugins = (tool: unknown): tool is PluginTool => pluginTools.some(entry => entry === tool);
 
 /** A kind of item a home's tools hold, each with its own page. Every tool holds skills and an instruction file. */
-export type HomeKind = 'skills' | 'mcp' | 'agents' | 'instructions' | 'plugins';
+export type HomeKind = 'skills' | 'mcp' | 'agents' | 'instructions' | 'plugins' | 'hooks';
 
 /** What a home's view says about its tools: all of them, and those that hold MCP servers and agents. */
 interface ToolsHeld { skills: { tools: HarnessId[] }; mcp: { tools: HarnessId[] }; agents: { tools: HarnessId[] } }
@@ -92,11 +95,12 @@ interface ToolsHeld { skills: { tools: HarnessId[] }; mcp: { tools: HarnessId[] 
  * as an option. A home with no tools at all holds none of them.
  */
 export function absentKindsIn(view: ToolsHeld): HomeKind[] {
-  if (!view.skills.tools.length) return ['skills', 'mcp', 'agents', 'instructions', 'plugins'];
+  if (!view.skills.tools.length) return ['skills', 'mcp', 'agents', 'instructions', 'plugins', 'hooks'];
   const absent: HomeKind[] = [];
   if (!view.mcp.tools.length) absent.push('mcp');
   if (!view.agents.tools.length) absent.push('agents');
   if (!view.skills.tools.some(takesPlugins)) absent.push('plugins');
+  if (!view.skills.tools.some(tool => hookTools.includes(tool))) absent.push('hooks');
   return absent;
 }
 
