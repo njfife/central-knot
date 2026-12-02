@@ -23495,7 +23495,7 @@ async function selectFlow() {
   // History kept for 7 days: what the question says, from the start, with History never opened.
   mkdirSync(join(scratch, 'select-data'), { recursive: true });
   writeFileSync(join(scratch, 'select-data/app-settings.json'), JSON.stringify({ historyDays: 7 }));
-  const a = await launch(join(scratch, 'select-data'), flag('--electron') ? ['--as-released'] : [], home, { CK_TEST_HOME_ONLY: 'claude,copilot,codex' });
+  const a = await launch(join(scratch, 'select-data'), flag('--electron') ? ['--as-released'] : [], home, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
   await a.click('#nav-overview');
   await a.click('#setup-yes');
   for (let tries = 0; tries < 100 && !(await a.exists('#walkthrough')); tries++) await wait(100);
@@ -23972,7 +23972,7 @@ async function selectFlow() {
   writeFileSync(join(keyed, '.claude.json'), `${JSON.stringify({ mcpServers: { 'kit@local-market/search': { type: 'http', url: 'https://own.example.test/mcp' } } }, null, 2)}\n`);
   writeClaudeInstall(keyed, 'local-market', 'kit', '1.0.0', { '.mcp.json': JSON.stringify({ mcpServers: { search: { type: 'http', url: 'https://plugin.example.test/mcp' } } }) });
   toolClis(keyed);
-  const k = await launch(join(scratch, 'select-key-data'), flag('--electron') ? ['--as-released'] : [], keyed, { CK_TEST_HOME_ONLY: 'claude,copilot,codex' });
+  const k = await launch(join(scratch, 'select-key-data'), flag('--electron') ? ['--as-released'] : [], keyed, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
   await k.click('#nav-overview');
   await k.click('#setup-yes');
   await openKind(k, 'all');
@@ -24038,7 +24038,7 @@ async function selectFlow() {
   skill(join(solo, '.claude/skills'), 'solo');
   toolClis(solo);
   const o = await launch(join(scratch, 'select-solo-data'), flag('--electron') ? ['--as-released'] : [], solo,
-    { CK_TEST_HOME_ONLY: 'claude,copilot,codex', CK_TEST_APPS: soloMac.root, CK_TEST_OWN_BUNDLE: join(soloMac.applications, 'Central Knot.app') });
+    { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy', CK_TEST_APPS: soloMac.root, CK_TEST_OWN_BUNDLE: join(soloMac.applications, 'Central Knot.app') });
   await o.click('#nav-overview');
   await o.click('#setup-yes');
   for (let tries = 0; tries < 100 && !(await o.exists(`#${rowPart('switch', 'skills', 'solo')}`)); tries++) { await openKind(o, 'all'); await wait(100); }
@@ -24081,7 +24081,7 @@ async function selectFlow() {
   const empty = join(scratch, 'home-select-empty');
   mkdirSync(join(empty, '.claude/skills'), { recursive: true });
   toolClis(empty);
-  const p = await launch(join(scratch, 'select-practice-data'), [], empty, { CK_TEST_HOME_ONLY: 'claude,copilot,codex' });
+  const p = await launch(join(scratch, 'select-practice-data'), [], empty, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
   await openKind(p, 'all');
   await p.click('#library-select');
   await p.click('.ov-row:not(.ov-plugin-row)[data-key] .ov-name');
@@ -27245,7 +27245,7 @@ async function profilePluginsFlow() {
     mkdirSync(infData, { recursive: true });
     writeFileSync(join(infData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: infHome }, closeExplained: true }));
     writeFileSync(join(infData, 'marketplaces.json'), JSON.stringify([infMarket]));
-    const inf = await launch(infData, [], infTools, { CK_TEST_HOME_ONLY: 'claude,copilot' });
+    const inf = await launch(infData, [], infTools, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
     const infDone = async () => { for (let tries = 0; tries < 200 && await inf.run(`document.body.dataset.busy === 'true' || /(Waiting to|Turning|Putting|Installing) /.test(document.body.textContent ?? '')`); tries++) await wait(100); await inf.settle(); };
     const infWaitEnabled = async sel => { for (let tries = 0; tries < 80 && !(await inf.exists(`${sel}:not([disabled])`)); tries++) await wait(100); };
     const infRecord = () => JSON.parse(readNow(join(infHome, '.central-knot/plugins.json')) || '{}').plugins?.find(p => p.plugin === relPlugin);
@@ -32391,7 +32391,7 @@ async function pluginItemSwitchesFlow() {
   for (const dir of ['.claude', '.config/opencode', '.gemini/config']) mkdirSync(join(home, dir), { recursive: true });
   put(join(data, 'marketplaces.json'), JSON.stringify([market]));
   put(join(data, 'app-settings.json'), JSON.stringify({ home: canWriteRealHome ? { mode: 'actual' } : { mode: 'custom', path: home }, closeExplained: true }));
-  const a = await launch(data, [], home, { CK_TEST_HOME_ONLY: 'claude,pi,opencode,agy' });
+  const a = await launch(data, [], home, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
   const done = async () => { for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const until = async fn => { for (let tries = 0; tries < 100 && !(await fn()); tries++) await wait(100); };
   const sw = (plugin, tool, kind, key) => `#pitem-0-${plugin}-${tool}-${kind}-${key}`;
