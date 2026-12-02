@@ -43,8 +43,8 @@ const custom = isCustom(inputs) ? await stage(inputs).catch(error => { console.e
 // The release tag this build is made from (package-app.mjs tagHere). A custom build records none: the standard app's releases
 // are not its own, and it never updates from them (ORG-07).
 const tag = custom ? '' : tagHere(release);
-// The app this package is: a custom build's own, or the one the tag's release line is (src/updates.ts lineApp). An alpha tag
-// (v0.6.0-alpha.1) makes "Central Knot Alpha", with its own bundle id and downloads; any other tag, or none, the standard app.
+// The app this package is: a custom build's own, or the one the tag's release line is (src/updates.ts lineApp). An alpha or
+// beta tag makes its own app, bundle id and downloads; previews, finals and untagged builds make the standard app.
 const own = custom?.build ?? lineApp(releaseLine(tag));
 const appName = own.name;
 let icon = 'assets/icon.icns';
@@ -68,8 +68,8 @@ if (custom) {
 }
 await mkdir('release', { recursive: true });
 // The two downloads a release line's package writes. Every other Mac download in release/ (the other line's, an earlier
-// version's, a custom build's) is removed first and named, so release/ holds exactly the files its release carries: an alpha's
-// release that also carried the standard app's zip would be offered to every installed preview (src/updates.ts otherDownloads).
+// version's, a custom build's) is removed first and named, so release/ holds exactly the files its release carries: an alpha
+// or beta release that also carried the standard app's zip would be offered to every installed preview (src/updates.ts otherDownloads).
 // A custom build's package removes nothing.
 const downloads = [macDownload(appName, version, 'zip'), macDownload(appName, version, 'dmg')];
 const removed = custom ? [] : otherDownloads(await readdir('release'), downloads);
@@ -105,7 +105,7 @@ if (custom) {
   console.log(`\n${custom.report}\nPackage: ${archive} (${signed}), report in ${report}`);
 } else {
   // The download for people: a disk image to drag the app out of into Applications. The zip stays: it is what the app's
-  // own updater downloads (src/updates.ts looks for it by this name, its own app's: an alpha never takes the standard app's).
+  // own updater downloads (src/updates.ts looks for each release by that line's app's name).
   const dmg = `release/${downloads[1]}`;
   buildDmg({ bundle, dmg, name: appName, identity, notaryProfile: notarize ? notaryProfile : undefined });
   console.log(`Package: ${appName} (${own.bundleId}), ${tag ? `release ${tag}` : 'no release tag'} (${signed}). Upload exactly these: ${dmg} ${archive}`);

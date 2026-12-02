@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, rmSync, statSync, watch } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CHECK_EVERY_MS, FIRST_CHECK_MS, FRESH_MS, RESTART_MS, STALLED_MS, updateFlow, type PendingUpdate } from '../src/updateflow.ts';
-import { prepareUnfinished } from '../src/updates.ts';
+import { prepareUnfinished, updateTurnedOtherApp } from '../src/updates.ts';
 import type { UpdateRelease, UpdateView } from '../src/types.ts';
 import { realBeat, within } from './within.ts';
 
@@ -68,12 +68,13 @@ function installed(t: TestContext, { tag = 'v0.5.0-preview.6', untagged = false,
     late: (_error?: Error): void => undefined,
     log: [] as string[],
     view: undefined as UpdateView | undefined,
+    views: [] as UpdateView[],
     temp,
     tick: (ms: number) => t.mock.timers.tick(ms),
   };
   const flow = updateFlow({
     log: line => world.log.push(line),
-    send: view => { world.view = view; changed(); },
+    send: view => { world.view = view; world.views.push(view); changed(); },
     hasPage: () => world.page,
     queued: work => work(),
     pending: () => world.pending,
@@ -166,6 +167,39 @@ test('on Linux a newer release with an AppImage is offered, and Update downloads
   world.download = () => { downloads += 1; return bytes(1000); };
   const after = await flow.install();
   assert.deepEqual([downloads, after.step, world.prepared, world.saves], [0, undefined, [], []]);
+});
+
+test('on a Mac, a release of another app is never downloaded, even if it replaces a same-app offer at the click', async t => {
+  const asset = (tag: string, app: string) => ({
+    tag_name: tag, draft: false, prerelease: true, html_url: `https://github.com/njfife/central-knot/releases/tag/${tag}`,
+    assets: [{ name: `${app}-${tag.replace(/^v|-.*$/g, '')}-mac-arm64.zip`, browser_download_url: `https://fixture.test/download/${tag}/zip`, size: 1000 }],
+  });
+  const alpha9 = asset('v0.7.0-alpha.9', 'Central-Knot-Alpha');
+  const beta1 = asset('v0.8.0-beta.1', 'Central-Knot-Beta');
+  const { world, flow } = installed(t, { tag: 'v0.7.0-alpha.8', platform: 'darwin' });
+  world.list = [alpha9];
+  await flow.view();
+  world.tick(FIRST_CHECK_MS);
+  await world.until('the alpha offer', () => world.view?.available?.tag === 'v0.7.0-alpha.9');
+  let downloads = 0;
+  world.download = () => { downloads += 1; return bytes(1000); };
+  // Between the check and the click, beta 1 is published: the fresh read at Update clears progress and publishes the page offer instead.
+  world.list = [beta1, alpha9];
+  await flow.install();
+  await world.until('the beta page offer', () => world.view?.step === undefined || world.view?.step === 'ready');
+  assert.deepEqual([world.view?.available?.tag, world.view?.available?.otherApp, world.view?.step, world.view?.progress, world.view?.failed], ['v0.8.0-beta.1', 'Central Knot Beta', undefined, undefined, undefined]);
+  assert.deepEqual(updateTurnedOtherApp(world.views.at(-2), world.views.at(-1)!), {
+    text: 'Central Knot Beta 0.8.0 beta 1 is available instead. Central Knot wasn’t changed.',
+    label: 'Open release page',
+    page: 'https://github.com/njfife/central-knot/releases/tag/v0.8.0-beta.1',
+  }, 'status bar replaces the download promise with the beta offer and its release page link');
+  assert.deepEqual([downloads, world.prepared, world.saves, readdirSync(world.temp)], [0, [], [], []], 'nothing downloaded, prepared, saved, or unpacked');
+  // Calling install once another app's release is already offered does nothing at entry either, and does not repeat the status bar announcement.
+  const readsBefore = world.reads;
+  const after = await flow.install();
+  assert.equal(updateTurnedOtherApp(world.views.at(-1), after), undefined);
+  assert.deepEqual([world.reads, downloads, after.step, after.progress, after.failed, world.prepared, world.saves, readdirSync(world.temp)],
+    [readsBefore, 0, undefined, undefined, undefined, [], [], []]);
 });
 
 test('a build that wasn’t made from a release never checks', async t => {

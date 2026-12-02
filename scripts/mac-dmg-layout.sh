@@ -1,12 +1,12 @@
 #!/bin/bash
 # Makes an app's assets/dmg/<its download name>/DS_Store again: the Finder view of the disk image's window (size, icon places,
 # background picture) that scripts/mac-dmg.mjs copies into that app's disk images. Run on a Mac after changing the layout
-# below or the picture's size, once for each app: scripts/mac-dmg-layout.sh "Central Knot", scripts/mac-dmg-layout.sh
-# "Central Knot Alpha". It names the disk's contents by volume and file name, so it is made under the app's own name.
+# below or the picture's size, once for each app: scripts/mac-dmg-layout.sh "Central Knot", "Central Knot Alpha", or
+# "Central Knot Beta". It names the disk's contents by volume and file name, so it is made under the app's own name.
 # It needs python3 and the network once (dmgbuild, into a throwaway folder); it doesn't need Finder or a signed-in desktop.
 set -eu
 cd "$(dirname "$0")/.."
-name=${1:?"Give the name of the app as packaged: Central Knot, or Central Knot Alpha."}
+name=${1:?"Give the name of the app as packaged: Central Knot, Central Knot Alpha, or Central Knot Beta."}
 look="assets/dmg/${name// /-}"
 [ -f "$look/background.png" ] || { echo "No $look/background.png: draw the window's picture first (background.svg beside it)." >&2; exit 2; }
 work=$(mktemp -d); trap 'hdiutil detach "$work/volume" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT

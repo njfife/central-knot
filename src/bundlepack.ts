@@ -10,7 +10,7 @@ import { BUILD_ID, CARRIED_FOLDER, CUSTOM_FILE, RELEASE_FILE, feedAddress, fileD
 import { CODEX_MANIFEST, MANIFEST, sourceLabel } from './catalogdetail.ts';
 import { parseCatalog, readCatalog, readRemotePlugin, type PluginContext } from './plugins.ts';
 import { isFolder, record, text } from './values.ts';
-import { downloadName, lineApp } from './updates.ts';
+import { downloadName, releaseApps } from './updates.ts';
 import type { CatalogPlugin } from './types.ts';
 
 // ---------- The build's optional inputs ----------
@@ -82,8 +82,8 @@ export function describeBuild(inputs: BuildInputs): CustomBuild {
   const name = inputs.appName.trim();
   // The name is also the app's file name, so nothing a file name can't hold as written.
   if (!name || name.length > 60 || /[\\/:?*"<>|\n\r\t]/.test(name) || name.startsWith('.') || name.endsWith('.')) throw new Error('--app-name is the app’s name as people see it, and its file’s name: up to 60 characters, without / \\ : ? * " < > | or line breaks, and not starting or ending with a period.');
-  // Nor a release line's app's name (the standard app's or the alpha's, updates.ts lineApp): its file would take that app's place.
-  for (const taken of [STANDARD_NAME, lineApp('alpha').name]) {
+  // Nor a release line's app's name (updates.ts releaseApps): its file would take that app's place.
+  for (const { name: taken } of releaseApps()) {
     if (downloadName(name).toLowerCase() === downloadName(taken).toLowerCase()) throw new Error(`--app-name can’t be “${taken}”: under that name the build’s file would take that app’s place in Applications.`);
   }
   const id = inputs.appId ?? slug(name);

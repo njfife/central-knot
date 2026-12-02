@@ -8376,8 +8376,9 @@ async function updateFlow() {
     await a.click('#sidebar-toggle');
     same('and open, it fits with its words whole', [await a.run(`document.body.classList.contains('rail')`), await sidebarFit()], [false, []]);
     // With --shots: the control on Skills and Settings' row, at 860×600 (the sidebar open) and 1316×819, dark and light.
+    const shotOnly = process.env.CK_SHOT_ONLY ? new Set(process.env.CK_SHOT_ONLY.split(',')) : null;
     const theme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
-    if (shots) for (const [width, height] of [[860, 600], [1316, 819]]) for (const look of ['dark', 'light']) {
+    if (shots && !shotOnly) for (const [width, height] of [[860, 600], [1316, 819]]) for (const look of ['dark', 'light']) {
       await sizeTo(a, width, height);
       await theme(look);
       await openKind(a, 'skills');
@@ -8387,6 +8388,99 @@ async function updateFlow() {
       await a.shot(`update-notice-settings-${width}-${look}`);
     }
     same('no page errors on Linux', a.pageErrors, []);
+    await a.quit();
+    // An alpha offered a newer beta (another app): on Linux the outlined control opens Settings › Updates (where the AppImage handoff sentence and Open release page sit, with no Update button and no reason line), and the live announcement names the beta.
+    const betaPage = 'https://github.com/njfife/central-knot/releases/tag/v0.8.0-beta.1';
+    const openedBefore = browser().length;
+    releases.splice(0, 1, { tag: 'v0.8.0-beta.1', zip, asset: 'Central-Knot-Beta-0.8.0-linux-x86_64.AppImage' });
+    a = await launch(join(scratch, 'update-linux-beta'), ['--practice-copy'], HOME, { ...as('v0.7.0-alpha.8'), PATH: `${bin}:${join(scratch, 'bin')}:/usr/bin:/bin` });
+    same('an alpha offered a beta: the control becomes outlined Update available', await reaches('elsewhere'), 'elsewhere');
+    same('the beta offer control is outlined', await a.run(`getComputedStyle(document.getElementById('update-control')).boxShadow.includes('inset')`), true);
+    same('the live announcement names Central Knot Beta', await a.text('#update-news'), 'Central Knot Beta 0.8.0 beta 1 is available.');
+    await openKind(a, 'skills');
+    await a.click('#update-control');
+    same('on Linux clicking the beta offer control opens Settings › Updates rather than the browser', [await a.run(`document.querySelector('#nav-settings').getAttribute('aria-current')`), browser().slice(openedBefore)], ['page', []]);
+    const linuxRowText = await a.text('#setting-updates-notice .setting-message-text') ?? '';
+    same('Settings › Updates shows the Linux AppImage handoff with Open release page, no Update button and no reason line', [
+      linuxRowText.includes('Start at sign-in if it’s on') && linuxRowText.includes('before opening the new AppImage'),
+      await a.text('#setting-updates-notice-action'), await a.exists('#setting-update'), await a.exists('#setting-updates-reason'),
+    ], [true, 'Open release page', false, false]);
+    await a.click('#setting-updates-notice-action');
+    for (let i = 0; i < 40 && browser().length <= openedBefore; i++) await wait(250);
+    same('Open release page opens the beta’s release page, and nothing was downloaded', [browser().slice(openedBefore), fixture.served], [[betaPage], []]);
+    const betaShots = async prefix => {
+      if (!shots || (shotOnly && !shotOnly.has('beta-offer'))) return;
+      await shotAt(a, `${prefix}-1316-dark`, [1316, 822], 'dark', async () => {
+        await a.run(`document.getElementById('setting-updates').scrollIntoView({ block: 'center' })`);
+        await a.run(`document.activeElement?.blur?.()`);
+      });
+      await shotAt(a, `${prefix}-860-light`, SMALLEST, 'light', async () => {
+        if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+        await a.run(`document.getElementById('setting-updates').scrollIntoView({ block: 'center' })`);
+        await a.run(`document.activeElement?.blur?.()`);
+      });
+    };
+    await betaShots('beta-offer-linux');
+    if (a.main) {
+      const main = await a.main();
+      const push = view => main.run(`(contents => (Object.getPrototypeOf(contents).send.call(contents, 'updates:changed', ${JSON.stringify(view)}), true))(electron.BrowserWindow.getAllWindows()[0].webContents)`);
+      const beforeView = await a.run(`window.centralKnot.updates()`);
+      const betaRel = { tag: 'v0.8.0-beta.1', download: 'https://example.test/b.zip', size: 1000, page: betaPage, otherApp: 'Central Knot Beta' };
+      const checkFailed = 'Couldn’t check for updates: GitHub couldn’t be reached. Central Knot tries again later.';
+      // Linux: while a re-check runs and after it fails, the beta handoff sentence and Open release page stay visible with no reason line.
+      await push({ ...beforeView, checking: true, available: betaRel });
+      for (let i = 0; i < 30 && !/Checking for updates/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
+      same('while checking on Linux, the beta offer and link stay and no reason line returns', [
+        (await a.text('#setting-updates-offer .setting-message-text') ?? '').includes('before opening the new AppImage'),
+        await a.text('#setting-updates-offer-action'), await a.exists('#setting-updates-reason'),
+      ], [true, 'Open release page', false]);
+      await push({ ...beforeView, checking: false, checked: { at: Date.now(), failed: checkFailed }, available: betaRel });
+      for (let i = 0; i < 30 && !/Couldn’t check/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
+      same('after a failed check on Linux, Settings keeps the handoff sentence and link beside the failure, with no reason line', [
+        (await a.text('#setting-updates-notice .setting-message-text') ?? '').includes('Couldn’t check for updates'),
+        (await a.text('#setting-updates-offer .setting-message-text') ?? '').includes('Start at sign-in if it’s on'),
+        await a.text('#setting-updates-offer-action'), await a.exists('#setting-updates-reason'),
+      ], [true, true, 'Open release page', false]);
+      if (shots && (!shotOnly || shotOnly.has('beta-offer'))) {
+        await shotAt(a, 'beta-offer-linux-failed-860-light', SMALLEST, 'light', async () => {
+          if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+          await a.run(`document.getElementById('setting-updates').scrollIntoView({ block: 'center' })`);
+          await a.run(`document.activeElement?.blur?.()`);
+        });
+      }
+      // A Mac alpha outside Applications hides its own reason line beside another app's offer, both settled and after a failed check.
+      const macAppsReason = { key: 'applications', text: 'Move Central Knot to the Applications folder first.' };
+      await push({ shown: true, version: beforeView.version, tag: 'v0.7.0-alpha.8', checking: false, reason: macAppsReason, available: betaRel });
+      for (let i = 0; i < 30 && !/disk image from the release page/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
+      same('no own reason line shows beside another app’s offer on a Mac copy that can’t update itself', [
+        (await a.text('#setting-updates-notice .setting-message-text') ?? '').includes('drag Central Knot Beta into Applications'),
+        await a.text('#setting-updates-notice-action'), await a.exists('#setting-update'), await a.exists('#setting-updates-reason'),
+      ], [true, 'Open release page', false, false]);
+      await betaShots('beta-offer');
+      await push({ shown: true, version: beforeView.version, tag: 'v0.7.0-alpha.8', checking: false, reason: macAppsReason, checked: { at: Date.now(), failed: checkFailed }, available: betaRel });
+      for (let i = 0; i < 30 && !/Couldn’t check/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
+      same('after a failed check on a Mac copy outside Applications, the Mac handoff and link stay with no own reason line', [
+        (await a.text('#setting-updates-offer .setting-message-text') ?? '').includes('drag Central Knot Beta into Applications'),
+        await a.text('#setting-updates-offer-action'), await a.exists('#setting-updates-reason'),
+      ], [true, 'Open release page', false]);
+      // Click-time race: an in-flight download that stops when a fresh read finds the beta says so in the status bar with a release page link.
+      await push({ shown: true, version: beforeView.version, tag: 'v0.7.0-alpha.8', checking: false, available: { tag: 'v0.7.0-alpha.9', download: 'https://example.test/a.zip', size: 1000, page: 'https://github.com/njfife/central-knot/releases/tag/v0.7.0-alpha.9' }, step: 'downloading', progress: 0 });
+      same('in-flight download enters working state before the race resolves', await reaches('working', 20), 'working');
+      await push({ shown: true, version: beforeView.version, tag: 'v0.7.0-alpha.8', checking: false, available: betaRel });
+      same('race ending in beta offer returns control to elsewhere', await reaches('elsewhere', 20), 'elsewhere');
+      same('the status bar replaces the download message with the beta offer and its release page link', [
+        await a.run(`document.getElementById('announcement')?.dataset.text`),
+        await a.run(`document.getElementById('announcement')?.classList.contains('visually-hidden')`),
+        await a.run(`document.getElementById('said-link')?.hidden`),
+        await a.text('#said-link'),
+      ], ['Central Knot Beta 0.8.0 beta 1 is available instead. Central Knot wasn’t changed.', false, false, 'Open release page']);
+      await a.click('#said-link');
+      for (let i = 0; i < 40 && browser().length <= openedBefore + 1; i++) await wait(250);
+      same('clicking the status bar link opens the beta’s release page', browser().slice(openedBefore), [betaPage, betaPage]);
+      await push(beforeView);
+      main.close();
+    } else console.log('updateFlow: skipped in-process Mac reason, retained-offer failure, and race status-bar checks on packaged Linux run');
+    same('no page errors on Linux beta offer', a.pageErrors, []);
     await a.quit();
     a = await launch(join(scratch, 'update-untagged'), ['--practice-copy'], HOME, { CK_UPDATE_RELEASES: fixture.releasesUrl });
     await a.click('#nav-settings');

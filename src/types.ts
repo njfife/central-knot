@@ -1479,9 +1479,10 @@ export interface PluginUpdatesView {
 export type UpdateReason = 'dev' | 'untagged' | 'unsigned' | 'applications' | 'readonly' | 'linux';
 /**
  * A newer release: its tag, this platform's download of it (where and how many bytes: a Mac's zip, which the updater installs;
- * Linux's AppImage, which nothing downloads yet) and its page, which has the release notes.
+ * Linux's AppImage, which nothing downloads yet), its page, which has the release notes, and `otherApp` when it belongs to
+ * another app than this build (derived when found: this copy never installs it, only opens its page).
  */
-export interface UpdateRelease { tag: string; download: string; size: number; page: string }
+export interface UpdateRelease { tag: string; download: string; size: number; page: string; otherApp?: string }
 /**
  * Updates as the main process has them. `shown`: false where there are no releases (not macOS or Linux), and nothing is said anywhere.
  * `tag`: the release tag this build was made from; `reason`: why it can't update itself. `checked`: the last check, and why

@@ -112,6 +112,13 @@ macTest('A custom build running from elsewhere is found only where the open home
   assert.deepEqual(await lookForBuilds(context, STANDARD_BUILD), [], 'this build’s own id, named by the record, is not another build');
 }));
 
+macTest('Central Knot Beta running from Downloads is found by its bundle id, without being installed or named by the record', () => aMac(async ({ stand, downloads, context, runs }) => {
+  const beta = stand.bundle(downloads, 'Central Knot Beta', 'com.centralknot.beta');
+  await runs([{ bundleId: 'com.centralknot.beta', path: beta, quits: true }]);
+  assert.deepEqual(await lookForBuilds(context), [{ build: 'com.centralknot.beta', name: 'Central Knot Beta', running: [beta] }]);
+  assert.deepEqual(await lookForBuilds({ ...context, own: ALPHA_BUILD }), [{ build: 'com.centralknot.beta', name: 'Central Knot Beta', running: [beta] }]);
+}));
+
 macTest('Where whether a build runs can’t be told, the look leaves `running` unset; where an Applications folder can’t be read there is no answer', () => aMac(async ({ stand, mine, context }) => {
   const alpha = stand.bundle(stand.applications, ALPHA, ALPHA_BUILD);
   rmSync(mine, { recursive: true });

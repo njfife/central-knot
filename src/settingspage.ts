@@ -21,7 +21,7 @@ import { plural } from './model.ts';
 import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextView, SignInPlace } from './types.ts';
 import { addedUndo, entriesNow, everythingPlan } from './historyactions.ts';
 import { libraryWords, sentences } from './libraryrow.ts';
-import { buildWords, releasesPage, tagWords, updateStatus } from './updates.ts';
+import { buildWords, otherAppOffer, releasesPage, tagWords, updateStatus } from './updates.ts';
 import { checkNow, settingUpdateButton, unsavedWork, updates } from './updateview.ts';
 import { checkPluginsNow, checkedWords, pluginUpdates } from './pluginupdateview.ts';
 import { kindNouns, pageNames } from './words.ts';
@@ -435,15 +435,22 @@ function updatesRow(): HTMLElement | null {
   const shown = updates.checking && !view.step ? { ...view, checking: true, failed: undefined } : view;
   const { page: about, ...status } = (held ? { text: `${tagWords(view.available!.tag)} is ready. ${held}`, tone: 'info' as const, page: view.available!.page } : updateStatus(shown)) ?? {};
   const page = view.available?.page;
-  const notice: RowMessage | undefined = 'text' in status ? { ...status, action: about && !view.reason ? { label: status.tone === 'failure' ? 'Open the release page' : 'Release notes', run: () => void window.centralKnot.openExternal(about) } : undefined } : undefined;
-  const why = view.reason && messageLine({ text: view.reason.text, tone: 'attention', action: { label: page ? `Open ${tagWords(view.available!.tag)}’s page` : 'Open the releases page', run: () => void window.centralKnot.openExternal(page ?? releasesPage) } },
-    { id: 'setting-updates-reason', announce: false });
-  const described = ['setting-updates-hint', notice && 'setting-updates-notice', why && 'setting-updates-reason'].filter(Boolean).join(' ');
+  const other = otherAppOffer(view);
+  const otherNotice = !!other && 'tone' in status && status.tone === 'info';
+  const openOffer = page ? { label: 'Open release page', run: () => void window.centralKnot.openExternal(page) } : undefined;
+  const notice: RowMessage | undefined = 'text' in status ? { ...status, action: otherNotice
+    ? openOffer
+    : !other && about && !view.reason ? { label: status.tone === 'failure' ? 'Open the release page' : 'Release notes', run: () => void window.centralKnot.openExternal(about) } : undefined } : undefined;
+  const below = other
+    ? (!otherNotice ? messageLine({ text: other, tone: 'info', action: openOffer }, { id: 'setting-updates-offer', announce: false }) : undefined)
+    : (view.reason ? messageLine({ text: view.reason.text, tone: 'attention', action: { label: page ? `Open ${tagWords(view.available!.tag)}’s page` : 'Open the releases page', run: () => void window.centralKnot.openExternal(page ?? releasesPage) } },
+      { id: 'setting-updates-reason', announce: false }) : undefined);
+  const described = ['setting-updates-hint', notice && 'setting-updates-notice', below?.id].filter(Boolean).join(' ');
   return settingRow('updates', 'Updates', hint,
     h('div.setting-actions', {},
       settingUpdateButton(),
       checks ? button({ variant: 'outline', label: 'Check now', name: 'Check now for updates', id: 'check-updates', disabled: updates.checking || view.checking || !!view.step, onclick: () => void checkNow(), attrs: { 'aria-describedby': described } }) : null),
-    notice, why || undefined);
+    notice, below);
 }
 
 /** Turns automatic plugin updates on or off. Turned on, main checks at once if the last check is long enough ago. */

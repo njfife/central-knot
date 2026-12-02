@@ -11,7 +11,7 @@
 import { announce, baseDraftTyped, keepingFocus, rerender, showPage, state, toolDraftTyped } from './app.ts';
 import { button, h, icon } from './dom.ts';
 import { market } from './pluginstate.ts';
-import { buildWords, restartWaits, tagWords, updateButton, updateIndicator, updateStatus, type Indicator } from './updates.ts';
+import { buildWords, offeredTitle, restartWaits, tagWords, updateButton, updateIndicator, updateStatus, updateTurnedOtherApp, type Indicator } from './updates.ts';
 import type { UpdateView } from './types.ts';
 
 /** The update state as main last told it (undefined until read); a check or a restart the page asked for and awaits. */
@@ -77,9 +77,11 @@ export function takeUpdates(view: UpdateView) {
   }
   if (view.available && view.available.tag !== before?.available?.tag) {
     const news = document.getElementById('update-news');
-    if (news) news.textContent = `Central Knot ${tagWords(view.available.tag)} is available.`;
+    if (news) news.textContent = `${offeredTitle(view.available, true)} is available.`;
   }
   if (view.failed && view.failed !== before?.failed) { announce(view.failed); updates.restarting = false; }
+  const turned = updateTurnedOtherApp(before, view);
+  if (turned) announce(turned.text, false, { label: turned.label, run: () => openPage(turned.page) });
   if (view.step === 'ready' && before?.step !== 'ready') {
     const held = unsavedWork();
     // What would be lost comes first: the status bar drops a message's later sentences when they don't fit.

@@ -23,8 +23,8 @@ for (const family of families) {
 
 // A custom build (ORG-01, ORG-06): CK_CUSTOM_BUILD names a folder staged by scripts/custom-build.mjs. Its identity file and
 // the release it carries go in beside the code, and the app calls itself by the build's own name and shows its own mark.
-// An alpha: CK_APP_NAME is its name ("Central Knot Alpha"), set only by scripts/package-mac.mjs from the release tag
-// (src/updates.ts lineApp); the app calls itself by it, and is otherwise the standard app's code.
+// An alpha or beta: CK_APP_NAME is its name ("Central Knot Alpha" or "Central Knot Beta"), set by scripts/package-app.mjs
+// from the release tag (src/updates.ts lineApp); the app calls itself by it, and is otherwise the standard app's code.
 // Without either the build is the standard app, and whatever an earlier custom build left in dist/ is removed.
 await rm(join('dist', CUSTOM_FILE), { force: true });
 await rm(join('dist', CARRIED_FOLDER), { recursive: true, force: true });
