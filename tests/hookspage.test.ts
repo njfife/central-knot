@@ -5,13 +5,15 @@
 // on untitled harness tabs, and every page state (reading, failed, reread failed, empty, chosen folder, extensions-only,
 // disabled hooks, and unreadable Pi/OpenCode settings).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { instructionsView } from '../src/instructions.ts';
 import { createMarketplaces, type MarketplaceEngine } from '../src/marketplaces.ts';
+import { addMarketplace, parseCatalog } from '../src/plugins.ts';
 import type { HarnessId, HomeView, InstalledPlugin, InstructionFile, Snapshot } from '../src/types.ts';
 import { findById, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
@@ -24,7 +26,7 @@ await import('../src/settingspage.ts');
 const { state, setRenderer, showPage } = await import('../src/app.ts');
 const { instructionCard } = await import('../src/instructionspage.ts');
 const hooksMod = await import('../src/hookspage.ts') as any;
-const { resetMarket } = await import('../src/pluginstate.ts');
+const { market, resetMarket } = await import('../src/pluginstate.ts');
 const { resetHookSources } = await import('../src/hooksourceview.ts');
 
 const findAll = (node: unknown, pred: (n: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] => {
@@ -76,7 +78,7 @@ test('opening Instruction hooks cold reads and does nothing else: parked base st
     const shareCtx = { home, mode: 'actual' as const, allowActualWrites: true, build: 'dev', buildName: 'Central Knot', settingsPath: join(dataDir, 'app-settings.json'), read: async () => snapshots, realHome: home };
     const started: string[] = [];
     const engine: MarketplaceEngine = {
-      findClis: async (local?: boolean) => { if (!local) started.push('findClis:full'); return { binaries: { 'claude-cli': '/bin/true' }, apps: {} }; },
+      findClis: async () => ({ binaries: { 'claude-cli': '/bin/true' }, apps: {} }),
       checkAccess: async () => { started.push('checkAccess'); return { state: 'ok' }; },
       addMarketplace: async () => { started.push('addMarketplace'); return { outcome: 'added', message: '', runs: [] }; },
       readCatalog: async () => { started.push('readCatalog'); return { name: 'team', source: remoteSource, kind: 'git', fetchedAt: '', plugins: [] }; },
@@ -136,6 +138,7 @@ test('opening Instruction hooks cold reads and does nothing else: parked base st
     assert.equal(typeof hooksMod.hooksPage, 'function', 'hooksPage must be exported from src/hookspage.ts');
 
     showPage('hooks' as any);
+    for (let i = 0; i < 100 && market.read.state === 'reading'; i++) await new Promise(done => setTimeout(done, 10));
     await settled();
     rendered = hooksMod.hooksPage();
 
@@ -268,6 +271,250 @@ test('a card’s fold is shut until Show, and opened it is the page’s own draw
     assert.match(textOf(findById(edgePage, 'session-pi-cli')), /Its packages couldn’t be read\./);
     assert.doesNotMatch(textOf(edgePage), /No hooks that can add text were found/);
   } finally {
+    setRenderer(() => {});
+  }
+});
+
+const unixOnly = process.platform === 'win32' ? 'POSIX shell stub' : false;
+const writeFixtureMarket = async (folder: string, name: string) => {
+  await put(join(folder, '.claude-plugin/marketplace.json'), JSON.stringify({ name, owner: { name: 'Fixture' }, plugins: [{ name: 'release-helper', source: './plugins/release-helper', version: '0.4.1', description: 'Fixture' }] }));
+  await put(join(folder, 'plugins/release-helper/.claude-plugin/plugin.json'), JSON.stringify({ name: 'release-helper', version: '0.4.1' }));
+};
+const writeFixtureInstall = async (home: string, market: string, plugin: string, version: string, hooksJson: string) => {
+  const installPath = join(home, '.claude/plugins/cache', market, plugin, version);
+  await put(join(installPath, '.claude-plugin/plugin.json'), JSON.stringify({ name: plugin, version }));
+  await put(join(installPath, 'hooks/hooks.json'), hooksJson);
+  await put(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { [`${plugin}@${market}`]: [{ scope: 'user', installPath, version }] } }));
+};
+
+test('Item 1: local-only read after a cached refusal and CLI upgrade starts no subprocess', { skip: unixOnly }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ck-hooks-r1-refusal-'));
+  const home = join(root, 'home'), opened = join(root, 'backup'), dataDir = join(root, 'data'), folder = join(root, 'market');
+  const cli = join(home, '.local/bin/claude'), calls = join(root, 'calls');
+  const prevHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    await mkdir(join(home, '.local/bin'), { recursive: true });
+    await mkdir(join(opened, '.claude'), { recursive: true });
+    await mkdir(dataDir, { recursive: true });
+    await writeFixtureMarket(folder, 'fixture');
+    await writeFile(join(dataDir, 'marketplaces.json'), JSON.stringify([folder]));
+    const writeStub = async (version: string, replacement = false) => {
+      const target = replacement ? `${cli}.new` : cli;
+      await writeFile(target, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\nif [ "$1" = "--version" ]; then echo '${version}'; exit 0; fi\necho 'Invalid marketplace.json'\nexit 9\n`, { mode: 0o755 });
+      return target;
+    };
+    await writeStub('2.1.327');
+    const catalog = await parseCatalog(folder, folder, 'folder');
+    const refusal = await addMarketplace({ home, dataDir, binaries: { 'claude-cli': cli } }, catalog, 'claude-cli');
+    assert.equal(refusal.outcome, 'failed');
+    await rename(await writeStub('2.1.328', true), cli);
+
+    await writeFixtureInstall(opened, 'fixture', 'release-helper', '0.4.1',
+      JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo fixture' }] }] } }));
+    await writeFile(join(opened, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ fixture: { source: { source: 'git', url: folder } } }));
+    const markets = createMarketplaces({
+      home: () => ({ home: opened, actual: false }),
+      read: async () => ({ tools: ['claude-cli'], snapshots: [] }),
+      writeAccess: async () => ({ allowed: true }),
+      dataDir,
+      pickFolder: async () => undefined,
+      openExternal: async () => {},
+    });
+    const before = await readFile(calls, 'utf8');
+    const view = await markets.view(false, 1, true);
+    assert.ok(view.marketplaces.some(entry => entry.name === 'fixture'));
+    const ran = (await readFile(calls, 'utf8')).slice(before.length);
+    assert.equal(ran, '', 'local-only read after cached refusal and CLI upgrade must start no subprocess');
+  } finally {
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Item 3: local-only read finds a CLI installed only on the login shell’s PATH so Turn off is offered', { skip: unixOnly }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ck-hooks-r1-loginpath-'));
+  const home = join(root, 'home'), dataDir = join(root, 'data'), market = join(root, 'market'), pathBin = join(home, '.npm-global/bin'), shellBin = join(root, 'shell-bin');
+  try {
+    await mkdir(pathBin, { recursive: true });
+    await mkdir(shellBin, { recursive: true });
+    await mkdir(dataDir, { recursive: true });
+    await writeFixtureMarket(market, 'fixture');
+    await writeFixtureInstall(home, 'fixture', 'release-helper', '0.4.1',
+      JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo hi' }] }] } }));
+    await writeFile(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ fixture: { source: { source: 'git', url: market } } }));
+    await writeFile(join(dataDir, 'marketplaces.json'), JSON.stringify([market]));
+    const loginShell = join(shellBin, 'login-shell');
+    await writeFile(loginShell, `#!/bin/sh\nprintf '__central_knot_path__%s__central_knot_path__' '${pathBin}'\n`, { mode: 0o755 });
+    await writeFile(join(pathBin, 'claude'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.327" && exit 0\nexit 9\n', { mode: 0o755 });
+    const probe = `
+      import { createMarketplaces } from './src/marketplaces.ts';
+      const markets = createMarketplaces({
+        home: () => ({ home: ${JSON.stringify(home)}, actual: true }),
+        read: async () => ({ tools: ['claude-cli'], snapshots: [{ harness: 'claude-cli', harnessName: 'Claude Code', surface: 'CLI', mode: 'actual', label: 'Home', root: ${JSON.stringify(join(home, '.claude'))}, detection: 'Installed', probe: { state: 'ok', version: '2.1.327', detail: '' }, discovery: 'ready', skills: [], issues: [] }] }),
+        writeAccess: async () => ({ allowed: true }),
+        dataDir: ${JSON.stringify(dataDir)},
+        pickFolder: async () => undefined,
+        openExternal: async () => {},
+      });
+      const view = await markets.view(false, 1, true);
+      console.log(JSON.stringify({ clis: view.clis }));
+    `;
+    const out = execFileSync(process.execPath, ['--input-type=module', '-e', probe], {
+      cwd: join(import.meta.dirname, '..'),
+      env: { HOME: home, PATH: '/usr/bin:/bin', SHELL: loginShell, CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' },
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(out.trim());
+    assert.equal(parsed.clis['claude-cli'], true, 'local view finds Claude Code on the login shell’s PATH');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Items 4, 5, 6, 7, 8, 9: Pi/OpenCode/unread View source, Codex hooks-off gating, page help, empty unread record, head order, and no lone (?) fold head', async t => {
+  const { canRun } = await import('../src/hooksourceview.ts');
+  const snap = (harness: HarnessId): Snapshot => ({
+    harness, harnessName: harness, surface: 'CLI', mode: 'actual', label: 'Home', root: `/h/.${harness}`,
+    detection: 'Installed', probe: { state: 'ok', version: '2.0.0', detail: '' }, discovery: 'ready', skills: [], issues: [],
+  });
+  const claudeOwn = { declaredIn: '/h/.claude/settings.json', event: 'SessionStart', at: 0, launch: { shell: '~/bin/brief.sh' } };
+  const codexOwn = { declaredIn: '/h/.codex/hooks.json', event: 'SessionStart', at: 0, launch: { shell: '~/bin/codex.sh' } };
+  const claudeFile = { tool: 'claude-cli', path: '/h/.claude/CLAUDE.md', exists: true, text: '# Hi', hash: 'h1', readers: 'Claude Code', notes: [], versions: [], ownHooks: [claudeOwn] } as unknown as InstructionFile;
+  const claudeUnread = { ...claudeFile, ownHooks: [], ownHooksUnread: ['/h/.claude/settings.json'] } as unknown as InstructionFile;
+  const codexOff = { tool: 'codex-cli', path: '/h/.codex/AGENTS.md', exists: true, text: '# Hi', hash: 'h2', readers: 'Codex', notes: [], versions: [], ownHooks: [codexOwn], ownHooksDisabled: '[features] hooks = false' } as unknown as InstructionFile;
+  const piFile = { tool: 'pi-cli', path: '/h/.pi/agent/AGENTS.md', exists: true, text: '', hash: 'h3', readers: 'Pi', notes: [], versions: [], extensions: ['npm:@example/pi-context@1.0.0'], extensionsSettings: '/h/.pi/agent/settings.json' } as unknown as InstructionFile;
+  const ocFile = { tool: 'opencode-cli', path: '/h/.config/opencode/AGENTS.md', exists: true, text: '', hash: 'h4', readers: 'OpenCode', notes: [], versions: [], extensions: ['opencode-context'], extensionsSettings: '/h/.config/opencode/opencode.json' } as unknown as InstructionFile;
+
+  const sourceCalls: unknown[] = [];
+  apiHandlers.hookSource = async (_home: string, ref: any) => {
+    sourceCalls.push(ref);
+    if (ref.from === 'extension') return { file: ref.tool === 'pi-cli' ? '/h/.pi/agent/settings.json' : '/h/.config/opencode/opencode.json', entry: JSON.stringify(ref.name) };
+    if (ref.from === 'unread') return { file: ref.path, entry: '{ broken' };
+    return { problem: 'nope' };
+  };
+
+  const resetHome = () => {
+    resetMarket();
+    resetHookSources();
+    state.home = {
+      home: '/h', mode: 'actual', label: 'Home', readId: 3,
+      snapshots: [snap('claude-cli'), snap('codex-cli'), snap('pi-cli'), snap('opencode-cli')],
+      pluginItems: [],
+      sync: { managed: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'], present: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'], access: { allowed: true }, gate: { state: 'ok' } },
+      skills: { tools: [], items: [], found: [], issues: [] },
+      mcp: { tools: [], items: [], found: [], issues: [] },
+      agents: { tools: [], items: [], found: [], issues: [] },
+    } as unknown as HomeView;
+  };
+
+  try {
+    await t.test('Item 5: Codex with hooks turned off suppresses See what it adds, page run warning, and trust (?)', () => {
+      resetHome();
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      state.instructions.data = [claudeUnread, codexOff];
+      const codexRef = { from: 'own' as const, tool: 'codex-cli' as const, declaredIn: '/h/.codex/hooks.json', event: 'SessionStart', at: 0, command: '~/bin/codex.sh', fingerprint: 'fp' };
+      assert.equal(canRun(codexRef), false, 'canRun returns false when tool hooks are turned off in settings');
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assert.equal(findById(rendered, 'hooks-run-warn'), undefined, 'page standing run warning omitted when no row can run');
+      assert.equal(findAll(rendered, n => 'data-hook-run' in n.attrs).length, 0, 'turned-off Codex rows offer no See what it adds');
+      assert.equal(findById(rendered, 'session-hooks-info-codex-cli'), undefined, 'turned-off Codex card has no trust (?)');
+      assert.equal(findAll(findById(rendered, 'session-codex-cli'), n => 'data-hook-source' in n.attrs).length, 1, 'View source remains on turned-off Codex hook');
+    });
+
+    await t.test('Item 4: unread settings, Pi package, and OpenCode plugin each get View source reading on click with Escape closing & refocusing', async () => {
+      resetHome();
+      sourceCalls.length = 0;
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      state.instructions.data = [claudeUnread, piFile, ocFile];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assert.equal(sourceCalls.length, 0, 'drawing unread, Pi, and OpenCode rows reads nothing');
+      const unreadBtn = findAll(findById(rendered, 'session-claude-cli'), n => 'data-hook-source' in n.attrs)[0]!;
+      assert.ok(unreadBtn, 'unread settings group renders View source');
+      assert.equal(textOf(unreadBtn), 'View source');
+      unreadBtn.click();
+      await settled();
+      const unreadPanel = findAll(findById(rendered, 'session-claude-cli'), n => n.classList.contains('hook-source'))[0]!;
+      assert.ok(unreadPanel, 'unread View source opens shared hook-source panel');
+      assert.match(textOf(unreadPanel), /settings\.json.*Show in folder.*\{ broken/);
+      (unreadPanel as any).onkeydown?.({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+      assert.equal(findAll(findById(rendered, 'session-claude-cli'), n => n.classList.contains('hook-source')).length, 0, 'Escape closes unread source panel');
+      assert.equal((document.activeElement as unknown as FakeNode)?.id, unreadBtn.id, 'Escape returns focus to View source button');
+
+      for (const [stripId, settingsName, entryText] of [['session-pi-cli', 'settings.json', '"npm:@example/pi-context@1.0.0"'], ['session-opencode-cli', 'opencode.json', '"opencode-context"']] as const) {
+        const extBtn: FakeNode | undefined = findAll(findById(rendered, stripId), n => 'data-hook-source' in n.attrs)[0];
+        assert.ok(extBtn, `${stripId} renders View source`);
+        extBtn.click();
+        await settled();
+        const extPanel: FakeNode | undefined = findAll(findById(rendered, stripId), n => n.classList.contains('hook-source'))[0];
+        assert.ok(extPanel, `${stripId} opens shared hook-source panel`);
+        assert.match(textOf(extPanel), new RegExp(`Listed in .*${settingsName.replace('.', '\\.')}.*Show in folder`));
+        assert.ok(textOf(extPanel).includes(entryText), `${stripId} panel shows entry text`);
+        (extPanel as any).onkeydown?.({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+        assert.equal(findAll(findById(rendered, stripId), n => n.classList.contains('hook-source')).length, 0, `Escape closes ${stripId} panel`);
+        assert.equal((document.activeElement as unknown as FakeNode)?.id, extBtn.id, `Escape refocuses ${stripId} button`);
+      }
+    });
+
+    await t.test('Item 6: What is listed here (?) mentions Pi packages and OpenCode plugins when present', () => {
+      resetHome();
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      state.instructions.data = [piFile, ocFile];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assert.match(textOf(findById(rendered, 'hooks-info-card')), /Pi’s packages and OpenCode’s plugins are listed because they can add text too\./);
+    });
+
+    await t.test('Item 7: empty page with unreadable plugin record names the tool instead of saying nothing was found', () => {
+      resetHome();
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      state.home!.pluginRecordsUnread = ['claude-cli'];
+      state.instructions.data = [{ ...claudeFile, ownHooks: [] }];
+      const unreadEmpty = hooksMod.hooksPage() as FakeNode;
+      assert.match(textOf(unreadEmpty), /Claude Code’s installed plugins couldn’t be read, so its plugins’ hooks aren’t listed\./);
+      assert.doesNotMatch(textOf(unreadEmpty), /No hooks that can add text were found/);
+    });
+
+    await t.test('Item 8: titled Instructions card orders name, path, then fold in .ins-title', () => {
+      resetHome();
+      state.page = 'instructions';
+      state.instructions.state = 'ready';
+      state.instructions.data = [claudeFile];
+      const titledCard = instructionCard(claudeFile) as unknown as FakeNode;
+      const titledRow = findAll(titledCard, n => n.classList.contains('ins-title'))[0]!;
+      const kids = titledRow.children.filter((c): c is FakeNode => typeof c !== 'string');
+      const nameIdx = kids.findIndex(c => c.classList.contains('tool-title'));
+      const pathIdx = kids.findIndex(c => c.classList.contains('path-text'));
+      const foldIdx = kids.findIndex(c => c.classList.contains('hooks-fold'));
+      assert.ok(nameIdx >= 0 && pathIdx > nameIdx && foldIdx > pathIdx, `titled card orders name (${nameIdx}), path (${pathIdx}), then fold (${foldIdx})`);
+    });
+
+    await t.test('Item 9: unread-only fold and Codex hooks-off fold open with no lone (?) head line', () => {
+      resetHome();
+      state.home!.home = '/h-item9';
+      state.page = 'instructions';
+      state.instructions.state = 'ready';
+      state.instructions.data = [claudeUnread, codexOff];
+      setRenderer(() => { rendered = instructionCard(claudeUnread) as unknown as FakeNode; });
+      rendered = instructionCard(claudeUnread) as unknown as FakeNode;
+      findById(rendered, 'hooks-fold-claude-cli')!.click();
+      assert.ok(findById(rendered, 'session-claude-cli'), 'unread-only fold actually opened');
+      assert.equal(findAll(rendered, n => n.classList.contains('hooks-fold-head')).length, 0, 'unread-only fold has no lone (?) head line');
+      assert.equal(findById(rendered, 'session-hooks-info-claude-cli'), undefined, 'unread-only fold draws no orphan (?)');
+
+      setRenderer(() => { rendered = instructionCard(codexOff) as unknown as FakeNode; });
+      rendered = instructionCard(codexOff) as unknown as FakeNode;
+      findById(rendered, 'hooks-fold-codex-cli')!.click();
+      assert.ok(findById(rendered, 'session-codex-cli'), 'Codex hooks-off fold actually opened');
+      assert.equal(findAll(rendered, n => n.classList.contains('hooks-fold-head')).length, 0, 'Codex hooks-off fold has no lone (?) head line');
+      assert.equal(findById(rendered, 'session-hooks-info-codex-cli'), undefined, 'Codex hooks-off fold draws no trust (?)');
+    });
+  } finally {
+    delete apiHandlers.hookSource;
     setRenderer(() => {});
   }
 });

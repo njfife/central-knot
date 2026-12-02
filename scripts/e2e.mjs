@@ -24275,16 +24275,32 @@ esac
       await a.exists('#session-copilot-cli'),
       await a.text('#session-hooks-info-codex-cli'), await a.text('#session-hooks-info-codex-cli-card'), await groups('codex-cli')],
     [0, 0,
-      'Can’t be run here', '“See what it adds” works only on this computer’s home. This lists session-start and prompt hooks, not URL, MCP, project or organisation. Copilot CLI ignores what prompt hooks print.',
+      'Can’t be run here', '“See what it adds” works only on this computer’s home. This lists session-start and prompt hooks, not URL, MCP, project or organisation. Pi’s packages and OpenCode’s plugins are listed because they can add text too. Copilot CLI ignores what prompt hooks print.',
       false,
       '', 'Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
-  same('Pi’s and OpenCode’s cards use plain tool names and list each package/plugin with its config path',
+  same('Pi’s and OpenCode’s cards use plain tool names and list each package/plugin with its config path and View source',
     [await a.text('#session-pi-cli .tool-title'), await names('pi-cli'), await a.text('#session-pi-cli .session-in'),
-      await a.run(`document.querySelector('#session-pi-cli .session-in .path-text')?.title ?? null`), await a.exists('#session-pi-cli .details-path-show'),
+      await a.run(`document.querySelector('#session-pi-cli .session-in .path-text')?.title ?? null`), await a.text('#session-pi-cli button[data-hook-source]'),
       await a.text('#session-opencode-cli .tool-title'), await names('opencode-cli'), await a.text('#session-opencode-cli .session-in'),
-      await a.run(`document.querySelector('#session-opencode-cli .session-in .path-text')?.title ?? null`), await a.text('#session-opencode-cli .details-path-show')],
-    ['Pi', ['npm:@example/pi-tools@1.0.0'], `a package listed in …${join(home, '.pi/agent/settings.json').slice(home.length)}`, join(home, '.pi/agent/settings.json'), false,
-      'OpenCode', ['opencode-wakatime'], `a plugin listed in …${join(home, '.config/opencode/opencode.json').slice(home.length)}`, join(home, '.config/opencode/opencode.json'), 'Show in folder']);
+      await a.run(`document.querySelector('#session-opencode-cli .session-in .path-text')?.title ?? null`), await a.text('#session-opencode-cli button[data-hook-source]')],
+    ['Pi', ['npm:@example/pi-tools@1.0.0'], `a package listed in …${join(home, '.pi/agent/settings.json').slice(home.length)}`, join(home, '.pi/agent/settings.json'), 'View source',
+      'OpenCode', ['opencode-wakatime'], `a plugin listed in …${join(home, '.config/opencode/opencode.json').slice(home.length)}`, join(home, '.config/opencode/opencode.json'), 'View source']);
+  for (const [sel, expectOwner, expectEntry] of [
+    ['#session-pi-cli button[data-hook-source]', 'Listed in', '"npm:@example/pi-tools@1.0.0"'],
+    ['#session-opencode-cli button[data-hook-source]', 'Listed in', '"opencode-wakatime"'],
+    ['#session-claude-cli .session-group:has(.session-warning) button[data-hook-source]', 'garbled-hooks/1.0.0/hooks/hooks.json', '{ "hooks":'],
+  ]) {
+    const btnId = await a.run(`document.querySelector(${JSON.stringify(sel)})?.id ?? null`);
+    await a.click(byId(btnId));
+    for (let tries = 0; tries < 50 && !(await a.exists(`#${btnId.replace(/-btn$/, '-panel')} pre`)); tries++) await wait(100);
+    const panelSel = `#${btnId.replace(/-btn$/, '-panel')}`;
+    const info = await a.run(`(() => { const p = document.querySelector(${JSON.stringify(panelSel)}); return { owner: p?.querySelector('.content-owner')?.textContent ?? '', pre: p?.querySelector('pre')?.textContent ?? '', show: p?.querySelector('.details-path-show')?.textContent ?? '' }; })()`);
+    check(`View source for ${expectEntry} opens shared panel with Show in folder and exact text`,
+      info.owner.includes(expectOwner) && info.show === 'Show in folder' && info.pre.includes(expectEntry), info);
+    await a.press('Escape');
+    check(`Escape closes ${expectEntry} panel and returns focus to View source`,
+      !(await a.exists(panelSel)) && await a.run(`document.activeElement?.id === ${JSON.stringify(btnId)}`));
+  }
   // Instructions cards carry a closed head fold (Show/Hide) instead of Hooks ↓; opened, #session-<tool> sits right under header.ins-head.
   await a.click('#nav-instructions');
   for (let tries = 0; tries < 100 && !(await a.exists('#hooks-fold-claude-cli')); tries++) await wait(100);
@@ -24317,19 +24333,28 @@ esac
   await fitsAtMinimum(a, 'Instructions hooks fold + long displayed path header fit', async () => {
     const fit = await a.run(`(() => {
       const head = document.getElementById('ins-head-claude-cli'), title = document.getElementById('ins-title-claude-cli');
-      const fold = head?.querySelector('.hooks-fold'), edit = document.getElementById('ins-edit-claude-cli');
-      const pathHead = head?.querySelector('.path-text .middle-head'), pathEl = head?.querySelector('.path-text');
-      if (!head || !title || !fold || !edit || !pathHead || !pathEl) return { ok: false };
-      const orig = pathHead.textContent;
-      pathHead.textContent = '/Users/example/workspaces/very-long-organization-name/project-configuration-backup/.claude/';
+      const titleRow = head?.querySelector('.ins-title'), fold = head?.querySelector('.hooks-fold'), edit = document.getElementById('ins-edit-claude-cli');
+      const pathHead = head?.querySelector('.path-text .middle-head'), pathEl = head?.querySelector('.path-text'), labelEl = document.getElementById('hooks-fold-label-claude-cli');
+      if (!head || !title || !titleRow || !fold || !edit || !pathHead || !pathEl || !labelEl) return { ok: false };
+      const kids = [...titleRow.children];
+      const orderOk = kids.indexOf(title) < kids.indexOf(pathEl) && kids.indexOf(pathEl) < kids.indexOf(fold);
+      const origPath = pathHead.textContent, origLabel = labelEl.innerHTML;
+      pathHead.textContent = '~/workspaces/long-org/config-backup/.claude';
+      labelEl.innerHTML = '2 hooks can also add text · <span class="tone-warning">some couldn’t be read</span>';
+      const pill = document.createElement('span');
+      pill.className = 'ins-saved-group';
+      pill.innerHTML = '<span class="ins-missing ins-saved">Saved</span><button class="btn link micro" type="button">Undo save</button>';
+      titleRow.append(pill);
       const hr = head.getBoundingClientRect(), tr = title.getBoundingClientRect(), fr = fold.getBoundingClientRect(), pr = pathEl.getBoundingClientRect(), er = edit.getBoundingClientRect();
-      const sameRow = Math.abs(tr.top - fr.top) <= 6 && Math.abs(tr.top - er.top) <= 6 && Math.abs(tr.top - pr.top) <= 6;
-      const ordered = tr.right <= fr.left + 1 && fr.right <= pr.left + 1 && pr.right <= er.left + 1 && er.right <= hr.right + 1;
-      const uncut = title.scrollWidth <= title.clientWidth + 1 && fold.scrollWidth <= fold.clientWidth + 1 && edit.scrollWidth <= edit.clientWidth + 1 && pr.width > 40;
-      pathHead.textContent = orig;
-      return { ok: true, sameRow, ordered, uncut };
+      const wrapped = fr.top >= pr.bottom - 2 && Math.abs(er.top - tr.top) <= 8 && er.right <= hr.right + 1;
+      const uncut = title.scrollWidth <= title.clientWidth + 1 && fold.scrollWidth <= fold.clientWidth + 1 && edit.scrollWidth <= edit.clientWidth + 1 && pr.width > 120;
+      const noX = document.getElementById('instructions-scroll').scrollWidth <= document.getElementById('instructions-scroll').clientWidth + 1;
+      pill.remove();
+      pathHead.textContent = origPath;
+      labelEl.innerHTML = origLabel;
+      return { ok: true, orderOk, wrapped, uncut, noX };
     })()`);
-    same('at 860×528, Claude Code title, hooks fold, deliberately long path, and Edit fit cleanly on one header row', fit, { ok: true, sameRow: true, ordered: true, uncut: true });
+    same('at 860×528, Instructions orders name, path, fold; with longest fold, long path and Saved pill, fold wraps cleanly without crushing path', fit, { ok: true, orderOk: true, wrapped: true, uncut: true, noX: true });
   });
   await a.click('#nav-harnesses'); await a.click('#harness-claude-cli'); await a.click('#harness-tab-instructions');
   for (let tries = 0; tries < 100 && !(await a.exists('#hooks-fold-claude-cli')); tries++) await wait(100);
@@ -24808,7 +24833,7 @@ async function hookRunFlow() {
   }));
   writeFileSync(join(codexPluginRoot, 'hooks/codex-hello.sh'), '#!/bin/sh\nprintf "codex-root=%s\\ncodex-data=%s\\n" "$PLUGIN_ROOT" "$PLUGIN_DATA"\n', { mode: 0o755 });
   const codexConfig = join(home, '.codex/config.toml');
-  writeFileSync(codexConfig, `[features]\ncodex_hooks = false\n\n[marketplaces.${marketName}]\nsource = ${JSON.stringify(market)}\n\n[plugins."release-helper@${marketName}"]\nenabled = true\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "~/bin/codex-hook.sh"\n`);
+  writeFileSync(codexConfig, `[features]\nhooks = true\n\n[marketplaces.${marketName}]\nsource = ${JSON.stringify(market)}\n\n[plugins."release-helper@${marketName}"]\nenabled = true\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "~/bin/codex-hook.sh"\n`);
   mkdirSync(join(home, '.copilot/hooks'), { recursive: true });
   writeFileSync(join(home, '.copilot/hooks/prompt-only.json'), JSON.stringify({ version: 1, hooks: { userPromptSubmitted: [{ type: 'command', bash: './prompt-only.sh' }] } }));
   writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'actual' }, closeExplained: true }));
@@ -24919,6 +24944,16 @@ async function hookRunFlow() {
   await waitFor(`!!document.querySelector('#session-claude-cli')`);
   await redrawUnder(a, '#session-claude-cli .tool-title');
   same('nothing ran on opening Instruction hooks, opening a fold, Refresh, or a redraw landing', [markerCount(), existsSync(pluginMarker)], [0, false]);
+  // Item 2: read-only routes carrying a stale readId reuse the open home's latest snapshot without starting version probes.
+  const staleLog = join(home, 'stale-probe.log'), claudeBin = join(home, '.local/bin/claude'), origClaudeBin = readFileSync(claudeBin, 'utf8');
+  const oldReadId = await a.run('(async () => (await window.centralKnot.look())?.readId)()');
+  const nextReadId = await a.run('(async () => (await window.centralKnot.look())?.readId)()');
+  writeFileSync(`${claudeBin}.new`, `#!/bin/sh\necho "claude $*" >> ${JSON.stringify(staleLog)}\n${origClaudeBin.replace(/^#!\/bin\/sh\n/, '')}`, { mode: 0o755 });
+  renameSync(`${claudeBin}.new`, claudeBin);
+  const staleReadRes = await a.run(`(async () => { const i = await window.centralKnot.instructions(${oldReadId}, true); const p = await window.centralKnot.plugins(false, ${oldReadId}, true); return [Array.isArray(i) && i.length > 0, !!p?.marketplaces?.length]; })()`);
+  await wait(250);
+  same('read-only routes with a stale readId reuse the open home’s snapshot and start no version probe', [nextReadId > oldReadId, staleReadRes, existsSync(staleLog)], [true, [true, true], false]);
+  writeFileSync(claudeBin, origClaudeBin, { mode: 0o755 });
 
   // Check 3: single standing line at page top (#hooks-run-warn), none in cards, (?) ids hooks-info and session-hooks-info-<tool>.
   const runWarn = 'Runs locally (may change files); nothing is added to any session.';
@@ -25265,15 +25300,29 @@ async function hookRunFlow() {
     /^Couldn’t start: \/nonexistent-ck-hook-bin-xyz not found\. Tried today at /.test(missingRes) && await metaTitleOf(missingIds.runId) === 'as Claude Code' && !missingRes.includes('Run again'), missingRes);
   await pictures('result-timeout-stopped-missing', `#session-claude-cli .session-hook:has(#${(await rowOf('session-claude-cli', 'slow-limit.sh')).runId})`);
 
-  // Check 2: Codex refusal (hooks turned off in config.toml), then Codex plugin hook runs with trust note and no data folder created.
+  // Check 2: Codex refusal backstop (turned off after page read), then after Refresh Codex card drops See what it adds & trust (?), then re-enabled runs with trust note.
+  const codexOffToml = `[features]\ncodex_hooks = false\n\n[marketplaces.${marketName}]\nsource = ${JSON.stringify(market)}\n\n[plugins."release-helper@${marketName}"]\nenabled = true\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "~/bin/codex-hook.sh"\n`;
+  writeFileSync(codexConfig, codexOffToml);
   const codexRefused = await runAndWait('session-codex-cli', 'codex-hook.sh');
-  check('Codex hooks-off refusal says Not run: + main’s words',
+  check('Codex hooks-off backstop refusal says Not run: + main’s words',
     codexRefused.includes('Not run: hooks are turned off in Codex’s settings ([features] codex_hooks = false).') && !codexRefused.includes('Run again'), codexRefused);
   const codexPluginRefused = await runAndWait('session-codex-cli', 'codex-hello.sh');
   check('Codex plugin hook also refuses when tool hooks are disabled',
     codexPluginRefused.includes('Not run: hooks are turned off in Codex’s settings ([features] codex_hooks = false).'), codexPluginRefused);
   await pictures('result-codex-refused', '#session-codex-cli');
+  await a.click('#header-refresh');
+  await steady();
+  await waitFor(`!!document.querySelector('#session-codex-cli') && document.querySelectorAll('#session-codex-cli button[data-hook-run]').length === 0`);
+  same('after Refresh with Codex hooks turned off, Codex omits See what it adds and its trust (?) while keeping View source',
+    [await a.run(`document.querySelectorAll('#session-codex-cli button[data-hook-run]').length`),
+      await a.run(`document.querySelectorAll('#session-codex-cli button[data-hook-source]').length`),
+      await a.exists('#session-hooks-info-codex-cli'),
+      (await a.text('#session-codex-cli')).includes('Hooks are turned off in Codex’s settings.')],
+    [0, 2, false, true]);
   writeFileSync(codexConfig, `[features]\nhooks = true\n\n[marketplaces.${marketName}]\nsource = ${JSON.stringify(market)}\n\n[plugins."release-helper@${marketName}"]\nenabled = true\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "~/bin/codex-hook.sh"\n`);
+  await a.click('#header-refresh');
+  await steady();
+  await waitFor(`document.querySelectorAll('#session-codex-cli button[data-hook-run]').length === 2`);
   const codexPluginRes = await runAndWait('session-codex-cli', 'codex-hello.sh');
   check('Codex installed plugin hook runs with Collected time, visible tool & plugin version, hover metadata, PLUGIN_ROOT, PLUGIN_DATA, trust note and no data folder created',
     /^Would add Collected today at /.test(codexPluginRes) && codexPluginRes.includes('Codex · plugin 0.4.1') && await metaTitleOf(codexPluginRow.runId) === 'as Codex, plugin 0.4.1, run in ~'

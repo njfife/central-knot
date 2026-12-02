@@ -400,22 +400,20 @@ test('OpenCode extensions render declaring config provenance without a trailing 
   const openCodeName = findNode(openCodeStrip, el => el.classList.contains('session-name'))!;
   const openCodeIn = findNode(openCodeStrip, el => el.classList.contains('session-in'))!;
   const openCodePath = findNode(openCodeIn, el => el.classList.contains('path-text'))!;
-  const openCodeReveal = findNode(openCodeStrip, el => el.classList.contains('details-path-show'))!;
+  const openCodeSource = findNode(openCodeStrip, el => 'data-hook-source' in el.attrs)!;
   assert.equal(textOf(openCodeName), 'opencode-context', 'OpenCode extension name has no trailing comma');
   assert.equal(textOf(openCodeIn), 'a plugin listed in ~/.config/opencode/opencode.jsonc');
   assert.equal(openCodePath.attrs.title, openCodeConfig);
-  assert.equal(textOf(openCodeReveal), 'Show in folder');
-  shownFiles.length = 0;
-  openCodeReveal.click();
-  assert.deepEqual(shownFiles, [openCodeConfig], 'OpenCode Show in folder reveals exact .jsonc config path');
+  assert.equal(textOf(openCodeSource), 'View source');
+  assert.equal(findNode(openCodeStrip, el => el.classList.contains('details-path-show')), undefined, 'Show in folder sits inside View source panel, not bare on the row');
 
   // Also works for .json config path.
   const openCodeJson = '/home/.config/opencode/opencode.json';
   setupBase([makeFile('opencode-cli', 'same', { extensions: ['opencode-wakatime'], extensionsSettings: openCodeJson })]);
   const jsonPage = hooksPage() as unknown as FakeNode;
-  shownFiles.length = 0;
-  findNode(findById(jsonPage, 'session-opencode-cli')!, el => el.classList.contains('details-path-show'))!.click();
-  assert.deepEqual(shownFiles, [openCodeJson], 'OpenCode Show in folder reveals exact .json config path');
+  const jsonStrip = findById(jsonPage, 'session-opencode-cli')!;
+  assert.equal(findNode(jsonStrip, el => el.classList.contains('path-text'))!.attrs.title, openCodeJson);
+  assert.equal(textOf(findNode(jsonStrip, el => 'data-hook-source' in el.attrs)!), 'View source');
 
   const claudeStrip = findById(rendered, 'session-claude-cli')!;
   assert.equal(textOf(findNode(claudeStrip, el => el.classList.contains('session-name'))), 'yours,');
@@ -425,7 +423,7 @@ test('OpenCode extensions render declaring config provenance without a trailing 
   const piStrip = findById(rendered, 'session-pi-cli')!;
   assert.equal(textOf(findNode(piStrip, el => el.classList.contains('session-name'))), 'npm:@example/pi-tools@1.0.0');
   assert.equal(textOf(findNode(piStrip, el => el.classList.contains('session-in'))), 'a package listed in ~/.pi/agent/settings.json');
-  assert.equal(findNode(piStrip, el => el.classList.contains('details-path-show')), undefined, 'Pi keeps no config reveal link');
+  assert.equal(textOf(findNode(piStrip, el => 'data-hook-source' in el.attrs)!), 'View source');
 });
 
 test('Instruction cards replace Hooks ↓ with a closed head fold that opens #session-<tool> directly after the head', async () => {

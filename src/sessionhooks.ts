@@ -147,16 +147,17 @@ const hookStripHelpParts = (tool: HarnessId | undefined, runnable: boolean): str
 /** Information-mark card text on a hooks strip (≤2 sentences, ≤30 words). */
 export const hookStripHelp = (tool: HarnessId, runnable: boolean): string => hookStripHelpParts(tool, runnable).join(' ');
 
-/** Information-mark card text at the top of the hooks page, adding Copilot CLI's prompt-hook note when its strip is note-only. */
-export const hooksPageHelp = (anyRunnable: boolean, copilotPromptOnly = false): string => [
+/** Information-mark card text at the top of the hooks page, adding Pi/OpenCode and Copilot CLI notes when present. */
+export const hooksPageHelp = (anyRunnable: boolean, copilotPromptOnly = false, hasExtensions = false): string => [
   ...hookStripHelpParts(undefined, anyRunnable),
+  ...(hasExtensions ? ['Pi’s packages and OpenCode’s plugins are listed because they can add text too.'] : []),
   ...(copilotPromptOnly ? [sessionTextCardNote('copilot-cli', false)!] : []),
 ].join(' ');
 
 /** Standing text for one hooks strip's (?) card: at most two whole sentences, in order (why not runnable, tool note, then first-strip help if room). */
 export function hookStripCard(tool: HarnessId, strip: Pick<SessionStrip, 'note'>,
-  info: { first: boolean; anyRunnable: boolean; cantRun?: string; runnable?: boolean }): string | undefined {
-  const note = tool === 'codex-cli' && !info.cantRun && (info.runnable ?? info.anyRunnable) ? CODEX_RUN_TRUST : strip.note;
+  info: { first: boolean; anyRunnable: boolean; cantRun?: string; runnable?: boolean; hooksOff?: boolean }): string | undefined {
+  const note = info.hooksOff ? undefined : tool === 'codex-cli' && !info.cantRun && (info.runnable ?? info.anyRunnable) ? CODEX_RUN_TRUST : strip.note;
   const parts = [info.cantRun, note, ...(info.first ? hookStripHelpParts(tool, info.anyRunnable) : [])]
     .filter((part): part is string => !!part).slice(0, 2);
   return parts.length ? parts.join(' ') : undefined;

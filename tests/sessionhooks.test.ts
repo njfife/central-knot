@@ -273,4 +273,10 @@ test('the fold says what a tool’s hooks are, and HOOK_RUN_WARN_NAMED names the
   assert.deepEqual(hookFoldLabel('pi-cli', piUnread, {}), { warn: 'Packages couldn’t be read' });
   const ocUnread = sessionStrip('opencode-cli', [], { ownHooksUnread: ['/h/.config/opencode/opencode.json'] });
   assert.deepEqual(hookFoldLabel('opencode-cli', ocUnread, {}), { warn: 'Plugins couldn’t be read' });
+  // Item 5 & Item 6: hooks-off Codex card omits trust note; hooksPageHelp mentions Pi packages and OpenCode plugins when present.
+  const { hookStripCard, hooksPageHelp } = sessionHooks as any;
+  const codexStrip = sessionStrip('codex-cli', [], { ownHooks: [declared('SessionStart', '~/bin/c.sh')] })!;
+  assert.equal(hookStripCard('codex-cli', codexStrip, { first: false, anyRunnable: false, runnable: false, hooksOff: true }), undefined, 'Item 5: hooks-off Codex card omits trust note');
+  assert.match(hooksPageHelp(false, false, true), /Pi’s packages and OpenCode’s plugins are listed because they can add text too\./, 'Item 6: hooksPageHelp includes packages and plugins sentence when present');
+  assert.doesNotMatch(hooksPageHelp(false, false, false), /Pi’s packages/, 'Item 6: hooksPageHelp omits packages and plugins sentence when absent');
 });
