@@ -99,8 +99,8 @@ test('Per-call timeout rejects one call while stream continues, EOF rejects all 
 // ---------- Fake Copilot CLI sandbox ----------
 
 interface FakeScenario {
-  /** What `connect` reports: a number, or `'none'` for a reply without one. */
-  protocolVersion?: number | 'none';
+  /** What `connect` reports: a number, a number given as text, or `'none'` for a reply without one. */
+  protocolVersion?: number | string;
   eofBeforeConnect?: boolean;
   sessionId?: string;
   hangCreate?: boolean;
@@ -349,9 +349,10 @@ test('Version below 1.0.105, missing, or non-semver returns manual fallback with
   } finally { await sb.cleanup(); }
 });
 
-test('Protocol 2, protocol 5, no protocol, and premature EOF return manual fallback without calling session.create, cleaning up process and temp dir', { timeout: 15_000 }, async () => {
+test('Protocol 2, protocol 5, protocol "3" as text, no protocol, and premature EOF return manual fallback without calling session.create, cleaning up process and temp dir', { timeout: 15_000 }, async () => {
   const runtimes: [string, FakeScenario][] = [
-    ['protocol 2', { protocolVersion: 2 }], ['protocol 5', { protocolVersion: 5 }], ['no protocol', { protocolVersion: 'none' }], ['EOF before connect', { eofBeforeConnect: true }],
+    ['protocol 2', { protocolVersion: 2 }], ['protocol 5', { protocolVersion: 5 }], ['protocol "3" as text', { protocolVersion: '3' }],
+    ['no protocol', { protocolVersion: 'none' }], ['EOF before connect', { eofBeforeConnect: true }],
   ];
   for (const [label, scenario] of runtimes) {
     const sb = await makeSandbox(scenario, { mcp: oneRemote });
@@ -547,6 +548,15 @@ test('session.delete failure, protocol 3’s `success: false` and hang are bound
       await assert.rejects(readdir(logged.find(e => e.kind === 'spawn')!.cwd as string), { code: 'ENOENT' });
       for (const pid of await sb.pids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false, `${deleteMode}: pid ${pid} gone`); }
       assert.equal(await readFile(join(sb.copilotHome, 'mcp-config.json'), 'utf8'), beforeMcp);
+
+      // The next Check in this home, in this run of the app, sends that id's delete once more before it makes its own session.
+      await writeFile(join(sb.state, 'scenario.json'), JSON.stringify({ sessionId: 'sid-next', listServers: [{ name: 'docs', status: 'connected' }] }));
+      const again = await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, stopGraceMs: 150 });
+      assert.deepEqual(again, { servers: { docs: { is: 'connected' } } }, `${deleteMode}: the next Check`);
+      const sessionCalls = (await sb.calls()).slice(logged.length).filter(e => /^session\.(create|delete)$/.test(String(e.method)));
+      assert.deepEqual(sessionCalls.map(e => [e.method, (e.params as { sessionId?: string } | undefined)?.sessionId]), [
+        ['session.delete', `sid-del-${deleteMode}`], ['session.create', undefined], ['session.delete', 'sid-next'],
+      ], `${deleteMode}: the old id first, then its own`);
     } finally { await sb.cleanup(); }
   }
 });
@@ -676,6 +686,21 @@ test('Every session id Copilot CLI gives is deleted: one answered just after Sto
     assert.deepEqual(logs, ['Copilot CLI MCP session deletion could not be confirmed: runtime exited before session.create replied']);
     assert.deepEqual(await deletesOf(gone), []);
   } finally { await gone.cleanup(); }
+
+  // 4. Stop while session.create is unanswered, its reply coming after with no id: said as it is when the reply comes before Stop.
+  const blank = await makeSandbox({ protocolVersion: 3, sessionId: '', holdCreate: true }, { mcp: oneRemote });
+  try {
+    const abort = new AbortController(), logs: string[] = [];
+    const run = checkCopilotMcp({
+      home: blank.home, version: '1.0.109', binary: blank.binary, env: blank.env, signal: abort.signal, deleteTimeoutMs: 3000, stopGraceMs: 150, log: line => logs.push(line),
+    });
+    await ready(blank, 'create-ready.txt');
+    abort.abort();
+    await writeFile(join(blank.state, 'create-release.txt'), 'reply');
+    assert.deepEqual(await run, { failed: 'stopped', deleteUnconfirmed: true });
+    assert.deepEqual(logs, ['Copilot CLI MCP session deletion could not be confirmed: session.create returned no sessionId']);
+    assert.deepEqual(await deletesOf(blank), []);
+  } finally { await blank.cleanup(); }
 });
 
 test('Coalesced session.event frames with session.create and session.mcp.list preserve connected and needs-auth transitions', { timeout: 15_000 }, async () => {

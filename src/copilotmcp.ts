@@ -26,6 +26,9 @@ const SESSION_FORMS: Partial<Record<number, (workingDirectory: string, disabled:
   4: (workingDirectory, disabled) => ({ workingDirectory, mcp: { disabledServers: disabled, envValueMode: 'direct' }, permissions: { request: false } }),
 };
 
+/** Ids of sessions this run of the app made whose delete wasn't confirmed, by Copilot home: deleted once more at the next session there. */
+const UNDELETED = new Map<string, Set<string>>();
+
 const COPILOT_ARGS = ['--headless', '--no-auto-update', '--stdio', '--no-auto-login', '--log-level', 'error'];
 const BUILTIN_SERVER = 'github-mcp-server';
 const STDERR_MAX = 8192, HEADER_MAX = 64 * 1024, FRAME_MAX = 16 * 1024 * 1024;
@@ -317,7 +320,8 @@ export async function copilotScope(
 /**
  * Runs `use` in an owned headless Copilot session, created in the form its protocol takes; deletes every id session.create gives
  * (our ids only), one answered after Stop or the deadline included, within a bounded wait (`lateCreate`), counting it deleted only
- * on a reply that says so; stops the group and clears the temp dir.
+ * on a reply that says so, else sending its delete once more at the next session in that home (UNDELETED); stops the group and
+ * clears the temp dir.
  */
 export async function withCopilotSession<T extends Record<string, unknown>>(
   options: CopilotSessionOptions,
@@ -336,8 +340,10 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
 
   let leftRunning: boolean | undefined, sessionId: string | undefined, creating: Promise<Record<string, unknown>> | undefined;
   let deleteUnconfirmed: true | undefined;
-  const failDelete = (why: string) => {
+  const where = options.override ?? options.home;
+  const failDelete = (why: string, id?: string) => {
     deleteUnconfirmed = true;
+    if (id) UNDELETED.set(where, (UNDELETED.get(where) ?? new Set()).add(id));
     options.log?.(`Copilot CLI MCP session deletion could not be confirmed: ${why}`);
   };
 
@@ -383,10 +389,14 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
     let outcome: T | { fallback: true; reason: string } | { failed: 'missing' | 'timeout' | 'stopped' };
     try {
       const connected = await rpc.call('connect', { supportedTaskKinds: [] }, leftMs(), signal);
-      const sessionForm = SESSION_FORMS[connected?.protocolVersion as number];
+      const protocol = connected?.protocolVersion;
+      const sessionForm = typeof protocol === 'number' ? SESSION_FORMS[protocol] : undefined;
       if (!sessionForm) {
         outcome = { fallback: true, reason: 'unsupported-protocol' };
       } else {
+        const undeleted = [...UNDELETED.get(where) ?? []];
+        UNDELETED.delete(where);
+        for (const id of undeleted) await rpc.call('session.delete', { sessionId: id }, deleteMs, signal).catch(() => undefined);
         // Not given `signal`: a reply after Stop or the deadline is still read, for its id to be deleted (finally, lateCreate).
         creating = rpc.call('session.create', sessionForm(folder, options.disabledMcpServers));
         creating.catch(() => undefined);
@@ -436,9 +446,9 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
         const deleted = await rpc.call('session.delete', { sessionId }, deleteMs).then(
           reply => reply?.success === true || text(reply?.error) || 'session.delete did not say it deleted',
           (e: unknown) => (e instanceof Error ? e.message : String(e)));
-        if (deleted !== true) failDelete(options.redactLogs ? (deleted.includes('timed out') ? 'session.delete timed out' : 'session.delete failed') : deleted);
+        if (deleted !== true) failDelete(options.redactLogs ? (deleted.includes('timed out') ? 'session.delete timed out' : 'session.delete failed') : deleted, sessionId);
       } else if (sessionId) {
-        failDelete('runtime exited before session.delete');
+        failDelete('runtime exited before session.delete', sessionId);
       }
       rpc.close(new Error('Copilot session ended'));
       try { child.stdin.end(); } catch { /* already closed */ }
@@ -467,12 +477,12 @@ const orAbort = <T>(call: Promise<T>, signal: AbortSignal) => new Promise<T>((re
 
 /**
  * What a session.create left unanswered at Stop, the deadline or an error says within `ms`: the id it gives, to delete; nothing
- * when it refused (an RPC error: no session made) or gave no id; else why no id came (`lost`), for the log.
+ * when it refused (an RPC error: no session made); else why no id came (`lost`), for the log, as a reply before Stop is.
  */
 async function lateCreate(call: Promise<Record<string, unknown>>, ms: number): Promise<{ id?: string; lost?: string }> {
   let timer: NodeJS.Timeout | undefined;
   const waited = new Promise<{ lost: string }>(done => { timer = setTimeout(() => done({ lost: 'session.create did not reply' }), ms); });
-  const answered = call.then(reply => (text(reply?.sessionId) ? { id: text(reply.sessionId) } : {}),
+  const answered = call.then(reply => (text(reply?.sessionId) ? { id: text(reply.sessionId) } : { lost: 'session.create returned no sessionId' }),
     (e: unknown) => (e instanceof Error && e.name === 'RpcError' ? {} : { lost: 'runtime exited before session.create replied' }));
   try { return await Promise.race([answered, waited]); } finally { clearTimeout(timer); }
 }

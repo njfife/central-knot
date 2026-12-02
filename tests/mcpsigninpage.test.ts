@@ -263,6 +263,13 @@ test('MCP sign-in wires Copilot CLI Check on actual homes, reverts head+cells+co
   assert.equal(findById(page, 'signin-cell-copilot-cli-exp')!.classList.contains('tone-warning'), true);
   assert.equal(textOf(findById(page, 'signin-connected-mark-card')), 'The server answered. Claude Code and Copilot CLI don’t say whether it needed a sign-in.');
   assert.equal(labelText(findById(page, 'signin-needed')), '1 sign-in needed');
+  assert.equal(findById(page, 'signin-unconfirmed-copilot-cli'), undefined);
+  // A check whose session Copilot CLI didn't confirm removing: a (?) after its name says so.
+  checkHandler = async () => ({ servers: { plain: { is: 'connected' }, exp: { is: 'expired' } }, unconfirmed: true });
+  findById(page, 'signin-check-copilot-cli')!.click();
+  await flush();
+  page = rendered!;
+  assert.equal(textOf(findById(page, 'signin-unconfirmed-copilot-cli-card')), 'Copilot CLI didn’t confirm removing the session Central Knot made.');
 
   // Fallback reverts head, cells, count, Connected card, and Check all together in the same render.
   checkHandler = async (tool, _home, names) => {
@@ -276,10 +283,13 @@ test('MCP sign-in wires Copilot CLI Check on actual homes, reverts head+cells+co
   page = rendered!;
   assert.equal(findById(page, 'signin-check-copilot-cli'), undefined);
   assert.ok(findById(page, 'signin-session-copilot-cli'));
+  // Its head says it gave up, unlike Antigravity's, which never could check; its card says why first.
+  const headWords = (tool: HarnessId) => labelText(findNode(findNode(page, el => el.tag === 'th' && el.dataset.tool === tool), el => el.classList.contains('signin-when')));
+  assert.deepEqual([headWords('copilot-cli'), headWords('antigravity-cli')], ['Can’t check here', 'In a session']);
   assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), '•');
   assert.equal(findById(page, 'signin-needed'), undefined);
   assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')),
-    'Check doesn’t know this Copilot CLI’s protocol yet. Refresh to try again. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
+    'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
   assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.');
   // Check all omits Copilot CLI after fallback, and Connected card stops naming Copilot CLI.
   calls.length = 0;

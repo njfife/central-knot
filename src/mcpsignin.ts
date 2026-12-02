@@ -47,9 +47,10 @@ export function canCheckSignin(
   context: { mode: HomeMode; platform: string; version?: string; checks?: SigninChecks },
 ): boolean {
   if (listCommand[tool]) return true;
-  const fellBack = !!(context.checks?.columns[tool]?.answer && 'fallback' in context.checks.columns[tool]!.answer);
-  return tool === 'copilot-cli' && context.mode === 'actual' && copilotRunsOn(context.platform) && !fellBack && isSupportedCopilotVersion(context.version);
+  return tool === 'copilot-cli' && context.mode === 'actual' && copilotRunsOn(context.platform) && !columnFellBack(context.checks, tool) && isSupportedCopilotVersion(context.version);
 }
+/** Whether `tool`'s column fell back from a live Check or Sign in (applyCopilotFallback): its head then says Can't check here. */
+export const columnFellBack = (checks: SigninChecks | undefined, tool: HarnessId) => { const answer = checks?.columns[tool]?.answer; return !!answer && 'fallback' in answer; };
 /** Observed CLI version of `tool` from discovery snapshots (`undefined` unless probed ok). */
 export const snapshotVersion = (home: Pick<HomeView, 'snapshots'>, tool: HarnessId): string | undefined => {
   const probe = home.snapshots?.find(snapshot => snapshot.harness === tool)?.probe;
@@ -312,7 +313,7 @@ export function signinStarted(checks: SigninChecks, tool: HarnessId, row: Signin
  */
 export function applyCopilotFallback(
   checks: SigninChecks,
-  fallback: { fallback: true; reason: string; version?: string },
+  fallback: { fallback: true; reason: string; version?: string; unconfirmed?: true },
   at: string,
   began?: string,
   version?: string,
@@ -320,7 +321,7 @@ export function applyCopilotFallback(
   const colVersion = version ?? fallback.version;
   checks.columns['copilot-cli'] = {
     at, ...(began ? { began } : {}),
-    answer: { fallback: true, reason: fallback.reason, ...(fallback.version ? { version: fallback.version } : {}) },
+    answer: { fallback: true, reason: fallback.reason, ...(fallback.version ? { version: fallback.version } : {}), ...(fallback.unconfirmed ? { unconfirmed: true } : {}) },
     asked: [], ...(colVersion ? { version: colVersion } : {}),
   };
   delete checks.failed?.['copilot-cli'];
@@ -569,7 +570,9 @@ export interface CellSays { words: string; when?: string; tone?: 'muted' | 'warn
    */
   need?: boolean;
   /** A sign-in's button (cellNow): Sign in or Try again, which runs `runs`, or Stop while one waits. */
-  act?: { label: 'Sign in' | 'Try again' | 'Stop'; runs?: string } }
+  act?: { label: 'Sign in' | 'Try again' | 'Stop'; runs?: string };
+  /** A muted line under the words while Copilot CLI's sign-in waits: what comes next (COPILOT_WAIT). */
+  note?: string }
 export const SAID = { 'no-sign-in': 'No sign-in needed', 'signed-in': 'Signed in', connected: 'Connected' };
 const SESSION_MARKS = '• means the tool has the server; blank means it doesn’t.';
 /** Where each session-only tool's sign-in shows: its head's (?) card, and its mark's hover in a server's cell (Antigravity has no command known for it). */
@@ -581,27 +584,37 @@ export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (serve
   },
   'antigravity-cli': { card: `Sign-in shows only inside a session. ${SESSION_MARKS}`, hover: () => 'In Antigravity. Sign-in shows only inside a session.' },
 };
-/** Why Check can't run, by the reason Copilot CLI's column fell back for (copilotmcp.ts, mcpsigninrun.ts); any other: its answer. */
-const FELL_BACK: Record<string, string> = {
-  'unsupported-protocol': 'Check doesn’t know this Copilot CLI’s protocol yet.',
-  'plugin-mcp': 'Check can’t run here: a Copilot CLI plugin brings MCP servers, or couldn’t be read.',
-  'unreadable-config': 'Check couldn’t read Copilot CLI’s settings.',
-};
-const belowFloor = (version: string) => `Check needs Copilot CLI ${COPILOT_MIN_VERSION} or later; this one is ${version}.`;
 /**
- * The sentence Copilot CLI's In a session card says first, where Check could otherwise run (this computer's home, copilotRunsOn):
- * why it can't. Its column's fallback, named with the version its own --version gave, then Refresh, which clears it; else a
- * discovered version below COPILOT_MIN_VERSION. Nothing for any other tool or place, or a version not read.
+ * Why Copilot CLI's column can't check, by the reason it fell back for (copilotmcp.ts, mcpsigninrun.ts); any other: its answer.
+ * A way out only where one exists: none while a plugin brings servers or the version isn't supported, as Check would fall back again.
  */
-export function inSessionWhy(tool: HarnessId, context: { mode: HomeMode; platform: string; version?: string; checks?: SigninChecks }): string | undefined {
-  if (tool !== 'copilot-cli' || context.mode !== 'actual' || !copilotRunsOn(context.platform)) return undefined;
+const FELL_BACK: Record<string, string> = {
+  'plugin-mcp': 'A Copilot CLI plugin brings its own MCP servers, or couldn’t be read, so Central Knot can’t check or sign in here.',
+  'unsupported-protocol': 'Central Knot doesn’t support this version of Copilot CLI yet.',
+  'runtime-error': 'Copilot CLI stopped before finishing. Refresh, then Check again.',
+  'unexpected-server': 'Copilot CLI listed an MCP server Central Knot didn’t expect. Refresh, then Check again.',
+  'unreadable-config': 'Couldn’t read Copilot CLI’s settings. Refresh, then Check again.',
+};
+/** Said where Copilot CLI didn't confirm removing the session Central Knot made (SigninAnswer, SigninEnd `unconfirmed`). */
+export const UNCONFIRMED = 'Copilot CLI didn’t confirm removing the session Central Knot made.';
+/** A Copilot CLI version's reason: unread, or under COPILOT_MIN_VERSION, with what to do; none for a supported one. */
+const versionWhy = (version?: string) => (!version || !SEMVER.test(version) ? 'Couldn’t read Copilot CLI’s version. Refresh to try again.'
+  : isSupportedCopilotVersion(version) ? undefined : `Central Knot needs Copilot CLI ${COPILOT_MIN_VERSION} or later; this one is ${version}. Update Copilot CLI, then Refresh.`);
+/**
+ * What Copilot CLI's head card says first, where it could otherwise check (this computer's home, copilotRunsOn): why it can't.
+ * Its column's fallback (named with the version its own --version gave) and whether its session's removal was confirmed; else
+ * the version the computer's scan found, under COPILOT_MIN_VERSION or unread. Nothing for any other tool or place, nor where the
+ * scan found no Copilot CLI.
+ */
+export function inSessionWhy(tool: HarnessId, context: { home: Pick<HomeView, 'mode' | 'snapshots'>; platform: string; checks?: SigninChecks }): string | undefined {
+  if (tool !== 'copilot-cli' || context.home.mode !== 'actual' || !copilotRunsOn(context.platform)) return undefined;
   const answer = context.checks?.columns[tool]?.answer;
   if (answer && 'fallback' in answer) {
-    const said = answer.reason !== 'unsupported-version' ? FELL_BACK[answer.reason] ?? 'Copilot CLI’s answer to Check couldn’t be read.'
-      : answer.version && SEMVER.test(answer.version) ? belowFloor(answer.version) : 'Check couldn’t read Copilot CLI’s version.';
-    return `${said} Refresh to try again.`;
+    const said = answer.reason === 'unsupported-version' ? versionWhy(answer.version) : FELL_BACK[answer.reason] ?? 'Couldn’t read Copilot CLI’s answer. Refresh, then Check again.';
+    return answer.unconfirmed ? `${said} ${UNCONFIRMED}` : said;
   }
-  return context.version && SEMVER.test(context.version) && !isSupportedCopilotVersion(context.version) ? belowFloor(context.version) : undefined;
+  const probe = context.home.snapshots?.find(snapshot => snapshot.harness === tool)?.probe;
+  return probe && probe.state !== 'missing' && probe.state !== 'not-run' ? versionWhy(probe.state === 'ok' ? probe.version : undefined) : undefined;
 }
 
 /**
@@ -786,14 +799,16 @@ function endWords(tool: HarnessId, end: FailedSigninEnd): string {
   if ('portInUse' in end) return `Port ${end.portInUse} is in use`;
   return { timeout: `Not finished in ${SIGNIN_LIMIT_MS / 60_000} minutes`, stopped: 'Stopped', missing: `No ${toolNames[tool]} command line here` }[end.failed];
 }
-const COPILOT_WAIT = 'The sign-in page opens in your browser once Copilot CLI gives its address. Your system may ask first to let Copilot CLI use its keychain.';
+/** What comes next while Copilot CLI's sign-in waits, by platform: macOS may first ask about its keychain (the app does nothing there). */
+const COPILOT_WAIT = (platform?: string) => (platform === 'darwin' ? 'macOS may ask whether Copilot CLI may use your keychain. Then finish in your browser when it opens.'
+  : 'Finish in your browser when it opens.');
 /**
  * A cell as the page shows it, and whether it needs him: a sign-in under way there (Stop); else the newest that ended and still
  * shows there (SigninRun says which: Signed in, with its time when not already shown in the visible page summary `summaryAt`;
  * else what happened, Try again where offered and either the terminal command to copy or Copilot's in-session help); else its
- * column's answer (cellSays), whose need of a sign-in offers Sign in where `offers`.
+ * column's answer (cellSays), whose need of a sign-in offers Sign in where `offers`. `platform`: the page's (COPILOT_WAIT).
  */
-export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean, summaryAt?: string): CellSays {
+export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean, summaryAt?: string, platform?: string): CellSays {
   const colAnswer = checks.columns[tool]?.answer;
   const colChecked = (!!colAnswer && 'servers' in colAnswer) || (!colAnswer && !!checks.saved?.some(rec => rec.tool === tool));
   if (signinWaits(checks, tool, row)) {
@@ -802,8 +817,8 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
     const cell = row.cells[tool], run = checks.signins![signinKey(tool, row.id)]!;
     const same = !!cell && !cell.off && !run.gone && run.copy === cellKey(row, cell);
     const need = same || (cell ? cellSays(tool, row, answerFor(checks, tool, row), checkable, colChecked).need : false);
-    // Copilot CLI's: the page can't tell when its address came, nor whether the system first asks to let it use its keychain.
-    const words = tool === 'copilot-cli' ? { words: 'Signing in…', title: COPILOT_WAIT } : { words: 'Finish in your browser…' };
+    // Copilot CLI's: the page can't tell when its address came, so what comes next is said under the words.
+    const words = tool === 'copilot-cli' ? { words: 'Signing in…', note: COPILOT_WAIT(platform) } : { words: 'Finish in your browser…' };
     return { ...words, act: { label: 'Stop' }, heed: true, ...(need === undefined ? {} : { need }) };
   }
   const said = cellSays(tool, row, answerFor(checks, tool, row), checkable, colChecked), cell = row.cells[tool]!;
@@ -816,11 +831,11 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
     const when = timeOrDay(run.at!), hidden = checks.checking?.tool === tool || !!checks.failed?.[tool];
     const headAt = summaryAt ?? checks.all;
     const head = hidden || !headAt ? undefined : timeOrDay(headAt);
-    return { words: SAID['signed-in'], ...(when === head ? {} : { when }), need: false };
+    return { words: SAID['signed-in'], ...(when === head ? {} : { when }), ...(run.end!.unconfirmed ? { why: UNCONFIRMED } : {}), need: false };
   }
   // The port's cell has nothing to copy: its command run in a terminal meets the same port; Copilot's shows its in-session command and gates Try again on `offers`.
   const failedEnd = run.end as FailedSigninEnd;
-  const command = signInCommand(tool, cell.name!), why = endWhy(tool, failedEnd);
+  const command = signInCommand(tool, cell.name!), why = [endWhy(tool, failedEnd), failedEnd.unconfirmed && UNCONFIRMED].filter(Boolean).join(' ') || undefined;
   const line = !command ? IN_SESSION[tool]?.retry?.(cell.name!) : undefined;
   return {
     words: endWords(tool, failedEnd), tone: 'warning', ...(why ? { why } : {}), ...(line ? { line } : {}),

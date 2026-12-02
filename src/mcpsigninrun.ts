@@ -95,9 +95,10 @@ function resolvePath(where: CheckWhere, signal: AbortSignal, timeoutMs?: number)
   });
 }
 
-/** Maps CopilotCheckResult to SigninAnswer, preserving own keys (`__proto__`), renaming `note` → `why`, supplying `unread.line`, and discarding `stopped`. */
+/** Maps CopilotCheckResult to SigninAnswer, preserving own keys (`__proto__`), renaming `note` → `why` and `deleteUnconfirmed` → `unconfirmed`, supplying `unread.line`, and discarding `stopped`. */
 function adaptCopilotResult(result: CopilotCheckResult, version: string): SigninAnswer | undefined {
-  if ('fallback' in result) return { fallback: true, reason: result.reason, version };
+  const unconfirmed = result.deleteUnconfirmed ? { unconfirmed: true as const } : {};
+  if ('fallback' in result) return { fallback: true, reason: result.reason, version, ...unconfirmed };
   if ('failed' in result) return result.failed === 'stopped' ? undefined : { failed: result.failed };
   return {
     servers: Object.fromEntries(Object.entries(result.servers).map(([name, state]): [string, SigninSaid] => [
@@ -108,6 +109,7 @@ function adaptCopilotResult(result: CopilotCheckResult, version: string): Signin
           ? { is: 'unread', line: 'Copilot CLI returned an unrecognized MCP server state' }
           : { is: state.is },
     ])),
+    ...unconfirmed,
   };
 }
 
@@ -310,9 +312,10 @@ async function runCopilotSignin(
   const name = last.rows.find(row => row.id === ask.row)!.cells[ask.tool]!.name!;
   const override = 'copilotOverride' in last.where ? last.where.copilotOverride : envOverride(harnesses['copilot-cli'], process.env);
   const result = await signinCopilotMcp({ home: last.where.home, override, version: probed.version, serverName: name, binary, env, openUrl: last.openUrl, signal, limitMs: leftMs(), log });
-  if ('fallback' in result) return { fallback: true, reason: result.reason, version: probed.version };
-  if ('failed' in result) return result.failed === 'ineligible' ? { notStarted: 'Changed since the page showed it' } : { failed: result.failed };
-  return 'signedIn' in result ? { signedIn: true } : { unfinished: result.unfinished };
+  const unconfirmed = result.deleteUnconfirmed ? { unconfirmed: true as const } : {};
+  if ('fallback' in result) return { fallback: true, reason: result.reason, version: probed.version, ...unconfirmed };
+  if ('failed' in result) return result.failed === 'ineligible' ? { notStarted: 'Changed since the page showed it' } : { failed: result.failed, ...unconfirmed };
+  return { ...('signedIn' in result ? { signedIn: true as const } : { unfinished: result.unfinished }), ...unconfirmed };
 }
 
 async function runSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs: number, signal: AbortSignal, log?: (line: string) => void): Promise<SigninEnd> {

@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, COPILOT_MIN_VERSION, createSigninKeeper, followView, grouped, hasOwnPort, inSessionWhy, isCheckableTool, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, mergeSavedSignin, neededInHome, offersSignin, readAnswer, readSavedSignin, readSavedSigninMap, rowNeedsSignin, savedCellKey, shellLine, signInArgs, signInCommand,
+import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, columnCheckedAt, columnFellBack, connectedCard, COPILOT_MIN_VERSION, createSigninKeeper, followView, grouped, hasOwnPort, inSessionWhy, isCheckableTool, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, mergeSavedSignin, neededInHome, offersSignin, readAnswer, readSavedSignin, readSavedSigninMap, rowNeedsSignin, savedCellKey, shellLine, signInArgs, signInCommand,
   signinColumns, signinEnd, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import { timeOrDay } from '../src/model.ts';
@@ -1043,14 +1043,19 @@ test('Copilot CLI capability decision is pure and unified: an actual home on mac
   assert.deepEqual((['claude-cli', 'pi-cli', 'opencode-cli', 'codex-cli'] as HarnessId[]).map(tool => offersSignin(tool, true, 'darwin')), [false, false, false, true]);
 });
 
-test('Copilot CLI’s In a session card says first why Check can’t run: a fallback’s reason (the version its --version gave) and Refresh, or a version under 1.0.105; none on Windows', () => {
-  const fellBack = (reason: string, version?: string): SigninChecks => ({
-    home: '/h', columns: { 'copilot-cli': { at: '2026-12-02T10:00:00Z', answer: { fallback: true, reason, ...(version ? { version } : {}) }, asked: [], version: '1.0.109' } },
+test('Copilot CLI’s card says first why it can’t check here: a fallback’s reason, with a way out only where one exists, or a version under 1.0.105 or unread at the scan; none on Windows', () => {
+  const fellBack = (reason: string, version?: string, unconfirmed?: true): SigninChecks => ({
+    home: '/h', columns: { 'copilot-cli': { at: '2026-12-02T10:00:00Z', answer: { fallback: true, reason, ...(version ? { version } : {}), ...(unconfirmed ? { unconfirmed } : {}) }, asked: [], version: '1.0.109' } },
   });
-  const why = (checks: SigninChecks | undefined, version = '1.0.109', platform = 'darwin', mode: HomeMode = 'actual', tool: HarnessId = 'copilot-cli') =>
-    inSessionWhy(tool, { mode, platform, version, checks });
+  const scanned = (probe: { state: string; version?: string }, mode: HomeMode = 'actual') => ({ mode, snapshots: [{ harness: 'copilot-cli', probe }] }) as unknown as HomeView;
+  const ok = (version: string) => scanned({ state: 'ok', version });
+  const why = (checks: SigninChecks | undefined, home = ok('1.0.109'), platform = 'darwin', tool: HarnessId = 'copilot-cli') => inSessionWhy(tool, { home, platform, checks });
+  const old = 'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh.';
+  const unread = 'Couldn’t read Copilot CLI’s version. Refresh to try again.';
   assert.deepEqual([
-    why(undefined, '1.0.104'),
+    why(undefined, ok('1.0.104')),
+    why(undefined, scanned({ state: 'timeout' })),
+    why(undefined, scanned({ state: 'malformed' })),
     why(fellBack('unsupported-version', '1.0.104')),
     why(fellBack('unsupported-version')),
     why(fellBack('unsupported-protocol', '1.0.109')),
@@ -1058,23 +1063,29 @@ test('Copilot CLI’s In a session card says first why Check can’t run: a fall
     why(fellBack('unreadable-config', '1.0.109')),
     why(fellBack('runtime-error', '1.0.109')),
     why(fellBack('unexpected-server', '1.0.109')),
+    why(fellBack('something-new', '1.0.109')),
+    why(fellBack('runtime-error', '1.0.109', true)),
   ], [
-    'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104.',
-    'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Refresh to try again.',
-    'Check couldn’t read Copilot CLI’s version. Refresh to try again.',
-    'Check doesn’t know this Copilot CLI’s protocol yet. Refresh to try again.',
-    'Check can’t run here: a Copilot CLI plugin brings MCP servers, or couldn’t be read. Refresh to try again.',
-    'Check couldn’t read Copilot CLI’s settings. Refresh to try again.',
-    'Copilot CLI’s answer to Check couldn’t be read. Refresh to try again.',
-    'Copilot CLI’s answer to Check couldn’t be read. Refresh to try again.',
+    old, unread, unread, old, unread,
+    'Central Knot doesn’t support this version of Copilot CLI yet.',
+    'A Copilot CLI plugin brings its own MCP servers, or couldn’t be read, so Central Knot can’t check or sign in here.',
+    'Couldn’t read Copilot CLI’s settings. Refresh, then Check again.',
+    'Copilot CLI stopped before finishing. Refresh, then Check again.',
+    'Copilot CLI listed an MCP server Central Knot didn’t expect. Refresh, then Check again.',
+    'Couldn’t read Copilot CLI’s answer. Refresh, then Check again.',
+    'Copilot CLI stopped before finishing. Refresh, then Check again. Copilot CLI didn’t confirm removing the session Central Knot made.',
   ]);
   // Nothing stops it, or another place's rule keeps it In a session: no sentence.
-  assert.deepEqual([why(undefined), why({ home: '/h', columns: {} }, 'unknown'), why(undefined, '1.0.104', 'win32'), why(fellBack('unsupported-protocol', '1.0.109'), '1.0.109', 'win32'),
-    why(undefined, '1.0.104', 'linux', 'custom'), why(undefined, '1.5.14', 'linux', 'actual', 'antigravity-cli')], [undefined, undefined, undefined, undefined, undefined, undefined]);
-  // The fallback keeps the version its own --version gave; discovery's (newer) only stamps when it goes stale.
+  assert.deepEqual([why(undefined), why({ home: '/h', columns: {} }, scanned({ state: 'missing' })), why(undefined, scanned({ state: 'not-run' })), why(undefined, ok('1.0.104'), 'win32'),
+    why(fellBack('unsupported-protocol', '1.0.109'), ok('1.0.109'), 'win32'), why(undefined, scanned({ state: 'ok', version: '1.0.104' }, 'custom'), 'linux'),
+    why(undefined, ok('1.5.14'), 'linux', 'antigravity-cli')], [undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
+  // The fallback keeps the version its own --version gave, and that its session's removal wasn't confirmed; discovery's (newer)
+  // version only stamps when it goes stale. Its head says Can't check here (fellBack); a column that never checked doesn't.
   const checks: SigninChecks = { home: '/h', columns: {} };
-  applyCopilotFallback(checks, { fallback: true, reason: 'unsupported-version', version: '1.0.104' }, '2026-12-02T10:01:00Z', '2026-12-02T10:00:55Z', '1.0.109');
-  assert.deepEqual([checks.columns['copilot-cli']!.version, why(checks)], ['1.0.109', 'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Refresh to try again.']);
+  assert.equal(columnFellBack(checks, 'copilot-cli'), false);
+  applyCopilotFallback(checks, { fallback: true, reason: 'unsupported-version', version: '1.0.104', unconfirmed: true }, '2026-12-02T10:01:00Z', '2026-12-02T10:00:55Z', '1.0.109');
+  assert.deepEqual([checks.columns['copilot-cli']!.version, why(checks), columnFellBack(checks, 'copilot-cli')],
+    ['1.0.109', `${old} Copilot CLI didn’t confirm removing the session Central Knot made.`, true]);
 });
 
 test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first, Local for a stdio copy and In a session for missing-url/builtin/plugin ones (a mark in a column that doesn’t check), live check for divergent remote', () => {
@@ -1601,6 +1612,14 @@ test('Copilot CLI offers Sign in on macOS and Linux actual writable homes with s
   assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, false, true), {
     words: 'Sign-in didn’t finish', tone: 'warning', why: 'Could not open the sign-in page in your browser.', line: 'In a session: /mcp auth oauth-copy', heed: true, need: true,
   });
+  // The session Central Knot made, its removal not confirmed by Copilot CLI: said behind the result's (?), after what it said.
+  const unconfirmed = 'Copilot CLI didn’t confirm removing the session Central Knot made.';
+  oauthRun.end = { unfinished: 'Could not open the sign-in page in your browser.', unconfirmed: true };
+  assert.equal(cellNow(checks, 'copilot-cli', oauth, true, true).why, `Could not open the sign-in page in your browser. ${unconfirmed}`);
+  oauthRun.end = { failed: 'stopped', unconfirmed: true };
+  assert.equal(cellNow(checks, 'copilot-cli', oauth, true, true).why, unconfirmed);
+  oauthRun.end = { signedIn: true, unconfirmed: true };
+  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true, oauthRun.at), { words: 'Signed in', why: unconfirmed, need: false });
 
   // Another row signed in earlier.
   const expRun = signinStarted(checks, 'copilot-cli', exp, '1.0.114');
@@ -1644,9 +1663,10 @@ test('followView fences in-flight Copilot SigninRun on explicit Refresh or versi
   assert.equal(liveRun2.stale, 'version');
   followView(checks, h115, { refresh: true });
   assert.equal(liveRun2.stale, 'version');
-  // Copilot CLI's sign-in waiting: the page can't tell when its address came, so Signing in…, the keychain named in the hover.
-  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), { words: 'Signing in…', act: { label: 'Stop' }, heed: true, need: true,
-    title: 'The sign-in page opens in your browser once Copilot CLI gives its address. Your system may ask first to let Copilot CLI use its keychain.' });
+  // Copilot CLI's sign-in waiting: the page can't tell when its address came, so Signing in…, and under it what comes next there.
+  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true, undefined, 'darwin'), { words: 'Signing in…', act: { label: 'Stop' }, heed: true, need: true,
+    note: 'macOS may ask whether Copilot CLI may use your keychain. Then finish in your browser when it opens.' });
+  assert.equal(cellNow(checks, 'copilot-cli', oauth, true, true, undefined, 'linux').note, 'Finish in your browser when it opens.');
   liveRun2.at = '2026-11-29T10:04:00Z';
   liveRun2.end = { signedIn: true };
   assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), { words: 'Not checked', tone: 'muted' });
@@ -1773,7 +1793,7 @@ test('startSignin dispatches Copilot CLI via signinCopilotMcp with COPILOT_HOME,
     const quitWait = freshRun.stopChecks();
     assert.ok(quitWait, 'Quit tracks live Copilot sign-in through cleanup');
     await quitWait;
-    assert.deepEqual(await quitSign, { failed: 'stopped' });
+    assert.deepEqual(await quitSign, { failed: 'stopped', unconfirmed: true }, 'its session.delete never answered');
     await assert.rejects(readdir(spawnEntry.cwd as string), { code: 'ENOENT' });
     for (const pid of await fakeQuit.pids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
     await until(async () => !(await portTaken(quitPort)));

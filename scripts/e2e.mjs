@@ -16457,7 +16457,9 @@ process.stdin.on('data', chunk => {
       });
     } else if (msg.method === 'session.delete') {
       if (cbServer) { try { cbServer.close(); } catch {} }
-      send({ jsonrpc: '2.0', id: msg.id, result: { success: true } });
+      // deleteRefused: as protocol 3 refuses one (measured on 1.0.109), for the session this scenario's create gave.
+      const refused = scenario.deleteRefused && msg.params.sessionId === scenario.sessionId;
+      send({ jsonrpc: '2.0', id: msg.id, result: refused ? { success: false, error: 'Session file not found' } : { success: true } });
     }
   }
 });
@@ -16651,7 +16653,7 @@ process.stdin.on('data', chunk => {
   same('each session-only column has its own (?) with its instruction and what • and blank stand for, Copilot CLI’s first saying why its Check can’t run',
     [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
     [['copilot-cli', 'antigravity-cli'],
-      'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.',
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.',
       'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
   same('Local’s card says where the server runs and nothing more', await card('signin-local-mark', 'local-card'), 'Runs on this computer.');
   // Local servers opens and closes from the keyboard as from the pointer (Space, Enter on its summary), the focus kept on it.
@@ -16890,7 +16892,7 @@ process.stdin.on('data', chunk => {
   same('the cell says it waits on the browser, with Stop; another Sign in waits, Check doesn’t',
     [await codexCell(team), await a.run(`(button => [button.disabled, button.title])(document.querySelector(${JSON.stringify(await act('oauth'))}))`), await a.run(`document.querySelector('#signin-check-codex-cli').disabled`)],
     [['Finish in your browser…', 'Stop', null, null], [true, 'Another sign-in is waiting: finish or stop it first'], false]);
-  same('Stop’s hover says what it does and when to press it', await a.run(`document.querySelector(${JSON.stringify(await act(team))}).title`), 'Ends the sign-in. Closed the browser’s tab before finishing? Stop, then Try again.');
+  same('Stop’s hover says what it does and when to press it', await a.run(`document.querySelector(${JSON.stringify(await act(team))}).title`), 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.');
   same('a double press runs Codex’s own sign-in once, its server’s name one argument after `--`, and Codex opens the browser itself',
     [readNow(logins).split('\n').filter(Boolean).map(line => JSON.parse(line)), started().slice(loginsFrom).map(([, tool, , entries, args]) => [tool, entries, args]), readNow(browserAsked).split('\n').filter(Boolean).length],
     [[['mcp', 'login', '--', team]], [['codex', '0', `mcp login -- ${team}`]], 1]);
@@ -17509,7 +17511,7 @@ process.stdin.on('data', chunk => {
 
   // Copilot CLI session Check (SIGNIN-5b, this computer's home on macOS or Linux, >= 1.0.105): protocol 4 reports Connected / Needs
   // sign-in / Sign-in expired with stdio, Off and hidden/invalid servers disabled and never started; protocol 5 reverts head, cells,
-  // count, Connected card and Check all together to In a session (?) + • without calling session.create, its (?) saying why; explicit
+  // count, Connected card and Check all together to Can’t check here (?) + • without calling session.create, its (?) saying why; explicit
   // Refresh retries even at the same version, here on protocol 3 in its own session form.
   if (process.platform !== 'win32') {
     /** Only on Linux does a sign-in that returns an address run: main opens it with the PATH's xdg-open stand-in there; on macOS it would open the runner's real default browser. */
@@ -17531,10 +17533,24 @@ process.stdin.on('data', chunk => {
     write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'] }));
     writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.114.\n');
     await a.click('#header-refresh');
+    /** The fix round's pictures (--shots): 1316×822 dark and the smallest light, the sidebar open, nothing cut off; `mark`'s card held open, or `row`'s cell in view. */
+    const copilotPictures = async (name, mark, row) => {
+      for (const [[width, height], theme] of shots ? [[[1316, 822], 'dark'], [SMALLEST, 'light']] : []) {
+        await sizeTo(a, width, height); await shape(false);
+        await a.run(row ? `document.getElementById(${JSON.stringify(await cellId('copilot-cli', row))}).scrollIntoView({ block: 'center' })` : `document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
+        if (mark && !(await a.run(`!!document.getElementById('${mark}-card')?.matches(':popover-open')`))) await a.click(`#${mark}`);
+        same(`Copilot CLI’s column clean at ${width}×${height}: ${name}`, [...await a.run(CUT_OFF), ...await a.run(KEPT)], []);
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300);
+        await a.shot(`copilot-mac-${name}-${width}-${theme}`);
+      }
+      if (mark && await a.run(`!!document.getElementById('${mark}-card')?.matches(':popover-open')`)) await a.click(`#${mark}`);
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); await fullSize(a);
+    };
     same('Copilot CLI 1.0.114 on this computer’s home gains Check; eligible remotes and pre-check stdio say Not checked, Off stays Off',
       [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await a.exists('#signin-session-copilot-cli'),
         (await column('copilot-cli')).plain, (await column('copilot-cli')).notes, await hover('copilot-cli', 'notes'), (await column('copilot-cli'))['off-remote']],
       [true, 'Copilot CLI\nCheck', false, 'Not checked', 'Not checked', '', 'Off in Copilot CLI']);
+    await copilotPictures('check');
     same('checkLine and Copilot Check hover include Copilot CLI’s remote contact, brief start and process log/lock wording even alongside local starts',
       [await line(), await a.run(`document.getElementById('signin-check-copilot-cli').title`)],
       ['Check starts local servers in Claude Code, Pi and OpenCode; Copilot CLI starts briefly to contact remote servers and keeps a small process log and lock; OpenCode adds $schema to its config files.',
@@ -17611,7 +17627,7 @@ process.stdin.on('data', chunk => {
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 5 }));
     const rpcBeforeP5 = copilotRpc().length;
     await a.click('#signin-check-copilot-cli');
-    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot protocol-5 fallback');
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot protocol-5 fallback');
     const p5Rpc = copilotRpc().slice(rpcBeforeP5), copilotP5 = await column('copilot-cli');
     same('protocol-5 fallback reverts head, cells, count and line together and never calls session.create',
       [await a.exists('#signin-check-copilot-cli'), await a.exists('#signin-session-copilot-cli'),
@@ -17619,9 +17635,9 @@ process.stdin.on('data', chunk => {
         await a.exists('#signin-needed'), (await line())?.includes('Copilot CLI'),
         p5Rpc.some(e => e.method === 'connect'), p5Rpc.some(e => e.method === 'session.create')],
       [false, true, '•', '•', '•', 'Off in Copilot CLI', false, false, true, false]);
-    same('after the fallback, Copilot CLI’s (?) says first why, and Refresh, then its in-session words',
+    same('after the fallback, Copilot CLI’s (?) says first why, with no Refresh that would only fall back again, then its in-session words',
       await card('signin-session-copilot-cli', 'copilot-fallback-card'),
-      'Check doesn’t know this Copilot CLI’s protocol yet. Refresh to try again. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
+      'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
     await copilotShot('s5b-copilot-fallback-860-light', SMALLEST, 'light');
     // Check all after fallback omits a second Copilot spawn, and Connected card stops naming Copilot CLI.
     const rpcBeforeAll = copilotRpc().length, allCallsBefore = called().length;
@@ -17645,6 +17661,23 @@ process.stdin.on('data', chunk => {
         ['notes', 'off-remote', 'hidden-broken', 'github-mcp-server'].every(n => p3Create.disabledMcpServers?.includes(n)), [p3Create.requestPermission, p3Create.envValueMode, 'mcp' in p3Create],
         copilotStarted().sort(), existsSync(marker), p3Rpc.filter(e => e.method === 'session.delete').map(e => e.params)],
       ['Connected', 'Needs sign-in', 'Sign-in expired', true, [false, 'direct', false], ['calendar', 'github', 'oauth', 'plain'], false, [{ sessionId: 'sid-e2e-p3' }]]);
+    // A session whose removal Copilot CLI refuses: said behind a (?) after its name; the next Check removes it first, then its own.
+    const sessionCalls = from => copilotRpc().slice(from).filter(e => /^session\.(create|delete)$/.test(e.method)).map(e => [e.method, e.params?.sessionId ?? null]);
+    writeFileSync(copilotScenarioFile, JSON.stringify({ ...p4Scenario, protocolVersion: 3, sessionId: 'sid-e2e-kept', deleteRefused: true }));
+    const rpcBeforeKept = copilotRpc().length;
+    await a.click('#signin-check-copilot-cli');
+    await until(async () => sessionCalls(rpcBeforeKept).length === 2 && !(await head('copilot-cli')).includes('Checking…'), 'Copilot CLI check whose session delete is refused');
+    same('a session Copilot CLI didn’t confirm removing is said behind a (?) after its name, in one sentence',
+      [sessionCalls(rpcBeforeKept), await card('signin-unconfirmed-copilot-cli', 'copilot-unconfirmed-card')],
+      [[['session.create', null], ['session.delete', 'sid-e2e-kept']], 'Copilot CLI didn’t confirm removing the session Central Knot made.']);
+    await copilotPictures('unconfirmed', 'signin-unconfirmed-copilot-cli');
+    writeFileSync(copilotScenarioFile, JSON.stringify({ ...p4Scenario, protocolVersion: 3, sessionId: 'sid-e2e-p3' }));
+    const rpcBeforeAgain = copilotRpc().length;
+    await a.click('#signin-check-copilot-cli');
+    await until(async () => sessionCalls(rpcBeforeAgain).length === 3 && !(await head('copilot-cli')).includes('Checking…'), 'Copilot CLI check after a refused delete');
+    same('the next Check sends that session’s delete again before making its own, and the (?) goes',
+      [sessionCalls(rpcBeforeAgain), await a.exists('#signin-unconfirmed-copilot-cli')],
+      [[['session.delete', 'sid-e2e-kept'], ['session.create', null], ['session.delete', 'sid-e2e-p3']], false]);
 
     // Copilot CLI in-app Sign in (SIGNIN-6): Sign in on Needs sign-in & Sign-in expired; a refused login (no address) says it
     // didn't finish, with Try again and /mcp auth <name>; on Linux, fake xdg-open observes the loopback URL, live connected
@@ -17662,6 +17695,7 @@ process.stdin.on('data', chunk => {
         ['Sign in: Copilot CLI sign-in for oauth', 'Starts Copilot CLI in the background and opens the sign-in page in your browser'],
         ['Sign in: Copilot CLI sign-in for github', 'Starts Copilot CLI in the background and opens the sign-in page in your browser']]);
     await copilotShot('s6-copilot-signin-860-light', SMALLEST, 'light');
+    await copilotPictures('needs-sign-in');
 
     // A sign-in Copilot CLI refuses before giving any address (an RPC error from session.mcp.oauth.login), on macOS and Linux.
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-refused', listServers: [{ name: 'github', status: 'needs-auth' }], loginMode: 'refuse' }));
@@ -17673,6 +17707,24 @@ process.stdin.on('data', chunk => {
       [['Sign-in didn’t finish', 'Try again', null, 'In a session: /mcp auth github'], [{ sessionId: 'sid-e2e-login-refused' }]]);
 
     if (opens) {
+    // While Copilot CLI's sign-in waits, a muted line under Signing in… says what comes next: on macOS (the page given a Mac's user
+    // agent) its keychain question first, then the browser; Stop's hover is true before any page opened; the cell has no hover.
+    const waiting = async name => a.run(`(cell => [cell.querySelector('.signin-words').textContent, cell.querySelector('.signin-acts > .signin-when')?.textContent ?? null,
+      cell.querySelector('[id^="signin-act-"]').textContent, cell.querySelector('[id^="signin-act-"]').title, cell.title])(document.getElementById(${JSON.stringify(await cellId('copilot-cli', name))}))`);
+    const linuxAgent = await a.run('navigator.userAgent');
+    await a.send('Emulation.setUserAgentOverride', { userAgent: linuxAgent.replace(/\(X11;[^)]*\)/, '(Macintosh; Intel Mac OS X 10_15_7)') });
+    same('the page reads a Mac’s user agent', await a.run(`navigator.userAgent.includes('Macintosh')`), true);
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-mac', listServers: [{ name: 'github', status: 'needs-auth' }], loginMode: 'wait' }));
+    rmSync(copilotCallbackFile, { force: true });
+    await a.click(await copilotAct('github'));
+    await until(async () => (await copilotCell('github'))[0] === 'Signing in…' && !!readNow(copilotCallbackFile).trim(), 'Copilot CLI sign-in waiting on github, as on a Mac');
+    same('waiting, as on a Mac: the keychain question, then the browser, under Signing in…, with Stop',
+      await waiting('github'), ['Signing in…', 'macOS may ask whether Copilot CLI may use your keychain. Then finish in your browser when it opens.', 'Stop', 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.', '']);
+    await copilotPictures('waiting-macos', undefined, 'github');
+    await a.click(await copilotAct('github'));
+    await until(async () => (await copilotCell('github'))[0] === 'Stopped', 'Copilot CLI sign-in stopped on github, as on a Mac');
+    await a.send('Emulation.setUserAgentOverride', { userAgent: linuxAgent });
+
     // End-to-end Sign in success: fake xdg-open records loopback URL -> fake emits live connected -> cell becomes Signed in.
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-ok', listServers: [{ name: 'oauth', status: 'needs-auth' }], loginMode: 'accept' }));
     rmSync(copilotOpenedLog, { force: true });
@@ -17693,6 +17745,7 @@ process.stdin.on('data', chunk => {
       [[okUrl], ['oauth'], ['sid-e2e-login-ok', 'oauth', 'string', 'string'], [{ sessionId: 'sid-e2e-login-ok' }],
         [null, null, null], false, false, true]);
     await copilotShot('s6-copilot-signedin-1316-dark', [1316, 819], 'dark');
+    await copilotPictures('signed-in', undefined, 'oauth');
 
     // Stop while callback listener is open: disables Copilot Check while waiting, frees port & process on Stop, shows /mcp auth <name> without Copy or "Runs undefined".
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-stop', listServers: [{ name: 'github', status: 'needs-auth' }], loginMode: 'wait' }));
@@ -17704,6 +17757,9 @@ process.stdin.on('data', chunk => {
     const [stopPortStr, stopPidStr] = readNow(copilotCallbackFile).trim().split(' ');
     same('while Copilot Sign in waits, Copilot Check is disabled and callback port is held',
       [await a.run(`document.getElementById('signin-check-copilot-cli').disabled`), await portFree(Number(stopPortStr))], [true, false]);
+    same('waiting on Linux: the browser alone under Signing in…, with Stop', await waiting('github'),
+      ['Signing in…', 'Finish in your browser when it opens.', 'Stop', 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.', '']);
+    await copilotPictures('waiting-linux', undefined, 'github');
     await a.click(await copilotAct('github'));
     await until(async () => (await copilotCell('github'))[0] === 'Stopped', 'Copilot CLI sign-in stopped on github');
     await until(async () => !alive(Number(stopPidStr)) && (await portFree(Number(stopPortStr))), 'Copilot CLI stop cleanup');
@@ -17721,7 +17777,7 @@ process.stdin.on('data', chunk => {
     // Protocol-5 fallback from Copilot Sign in switches column to manual in one render, clearing Signed in & Try again overlays cleanly.
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 5 }));
     await a.click(await copilotAct('github'));
-    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot Sign in protocol-5 fallback');
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot Sign in protocol-5 fallback');
     same('protocol-5 fallback during Copilot Sign in clears head, Signed in and Try again overlays together',
       [await a.exists('#signin-check-copilot-cli'), await a.exists('#signin-session-copilot-cli'),
         (await copilotCell('oauth'))[0], (await copilotCell('github'))[0],
@@ -17732,6 +17788,26 @@ process.stdin.on('data', chunk => {
     same('explicit Refresh after Sign in fallback restores Check with Not checked and no zombie Try again',
       [await a.exists('#signin-check-copilot-cli'), (await copilotCell('github'))],
       [true, ['Not checked', null, null, null]]);
+
+    // A Copilot CLI plugin that brings MCP servers (one recorded without its folder counts so), then a Copilot CLI found older at
+    // Check than at the scan: each falls back before Copilot CLI starts, its head says Can’t check here, its card why.
+    const copilotConfigPath = `${copilotDir}/config.json`, rpcBeforeScope = copilotRpc().length;
+    write(copilotConfigPath, JSON.stringify({ installedPlugins: [{ name: 'tracker', marketplace: 'e2e' }] }));
+    await a.click('#signin-check-copilot-cli');
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI plugin fallback');
+    same('a plugin that brings MCP servers: Can’t check here, its card says why and nothing about Refresh',
+      [await card('signin-session-copilot-cli', 'copilot-plugin-card'), copilotRpc().length - rpcBeforeScope],
+      ['A Copilot CLI plugin brings its own MCP servers, or couldn’t be read, so Central Knot can’t check or sign in here. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 0]);
+    await copilotPictures('cant-check-plugin', 'signin-session-copilot-cli');
+    rmSync(join(home, copilotConfigPath), { force: true });
+    await a.click('#header-refresh');
+    writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.104.\n');
+    await a.click('#signin-check-copilot-cli');
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI too-old fallback');
+    same('a Copilot CLI too old at Check: Can’t check here, its card names both versions and says to update, then Refresh',
+      await card('signin-session-copilot-cli', 'copilot-old-card'),
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
+    await copilotPictures('cant-check-too-old', 'signin-session-copilot-cli');
 
     // Restore baseline Copilot 1.0.104 and files for the remaining flow checks.
     writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.104.\n');
@@ -18027,7 +18103,7 @@ then(() => { if (mode === 'accept') { console.log('\\nAuthenticated with "' + na
   await waiting('pi-cli', 'oauth');
   same('waiting: Finish in your browser… with Stop alone, whose hover says a closed tab is Stop, then Try again',
     [await cell('pi-cli', 'oauth'), await a.run(`document.querySelector(${JSON.stringify(await id('act', 'pi-cli', 'oauth'))}).title`)],
-    [['Finish in your browser…', 'Stop', null], 'Ends the sign-in. Closed the browser’s tab before finishing? Stop, then Try again.']);
+    [['Finish in your browser…', 'Stop', null], 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.']);
   same('meanwhile every other Sign in is off and says why: another sign-in is waiting, finish or stop it', await a.run(`(button => [button.disabled, button.title, button.getAttribute('aria-description')])(document.querySelector(${JSON.stringify(await id('act', 'opencode-cli', 'oauth'))}))`),
     [true, 'Another sign-in is waiting: finish or stop it first', 'Another sign-in is waiting: finish or stop it first']);
   await picture('waiting', SMALLEST, 'light', 'pi-cli', 'oauth');
