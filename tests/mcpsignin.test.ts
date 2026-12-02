@@ -1063,17 +1063,19 @@ test('Copilot CLI’s card says first why it can’t check here: a fallback’s 
     why(fellBack('unreadable-config', '1.0.109')),
     why(fellBack('runtime-error', '1.0.109')),
     why(fellBack('unexpected-server', '1.0.109')),
+    why(fellBack('unusable-reply', '1.0.109')),
     why(fellBack('something-new', '1.0.109')),
     why(fellBack('runtime-error', '1.0.109', true)),
   ], [
     old, unread, unread, old, unread,
     'Central Knot doesn’t support this version of Copilot CLI yet.',
-    'A Copilot CLI plugin brings its own MCP servers, or couldn’t be read, so Central Knot can’t check or sign in here.',
+    'A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again.',
     'Couldn’t read Copilot CLI’s settings. Refresh, then Check again.',
     'Copilot CLI stopped before finishing. Refresh, then Check again.',
     'Copilot CLI listed an MCP server Central Knot didn’t expect. Refresh, then Check again.',
-    'Couldn’t read Copilot CLI’s answer. Refresh, then Check again.',
-    'Copilot CLI stopped before finishing. Refresh, then Check again. Copilot CLI didn’t confirm removing the session Central Knot made.',
+    'Copilot CLI couldn’t finish. Refresh, then Check again.',
+    'Copilot CLI couldn’t finish. Refresh, then Check again.',
+    'Copilot CLI stopped before finishing. Refresh, then Check again. To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.',
   ]);
   // Nothing stops it, or another place's rule keeps it In a session: no sentence.
   assert.deepEqual([why(undefined), why({ home: '/h', columns: {} }, scanned({ state: 'missing' })), why(undefined, scanned({ state: 'not-run' })), why(undefined, ok('1.0.104'), 'win32'),
@@ -1085,7 +1087,7 @@ test('Copilot CLI’s card says first why it can’t check here: a fallback’s 
   assert.equal(columnFellBack(checks, 'copilot-cli'), false);
   applyCopilotFallback(checks, { fallback: true, reason: 'unsupported-version', version: '1.0.104', unconfirmed: true }, '2026-12-02T10:01:00Z', '2026-12-02T10:00:55Z', '1.0.109');
   assert.deepEqual([checks.columns['copilot-cli']!.version, why(checks), columnFellBack(checks, 'copilot-cli')],
-    ['1.0.109', `${old} Copilot CLI didn’t confirm removing the session Central Knot made.`, true]);
+    ['1.0.109', `${old} To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.`, true]);
 });
 
 test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first, Local for a stdio copy and In a session for missing-url/builtin/plugin ones (a mark in a column that doesn’t check), live check for divergent remote', () => {
@@ -1227,6 +1229,8 @@ async function copilotFakeStandIn(sandbox: Awaited<ReturnType<typeof standIns>>,
   hangVersion?: boolean;
   gateVersion?: boolean;
   hangDelete?: boolean;
+  /** session.mcp.list never answers. */
+  hangList?: boolean;
   deleteDelayMs?: number;
   loginMode?: 'accept' | 'wait' | 'refuse';
   listenLoopback?: boolean;
@@ -1278,6 +1282,7 @@ const cfg = ${JSON.stringify({
     protocolVersion: options.protocolVersion ?? 4,
     hangCreate: !!options.hangCreate,
     hangDelete: !!options.hangDelete,
+    hangList: !!options.hangList,
     deleteDelayMs: options.deleteDelayMs ?? 0,
     loginMode: options.loginMode ?? 'accept',
     listenLoopback: !!options.listenLoopback,
@@ -1315,7 +1320,7 @@ process.stdin.on('data', chunk => {
         return;
       }
       send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sid-runner-1' } });
-    } else if (msg.method === 'session.mcp.list') send({ jsonrpc: '2.0', id: msg.id, result: { servers: cfg.listServers } });
+    } else if (msg.method === 'session.mcp.list') { if (!cfg.hangList) send({ jsonrpc: '2.0', id: msg.id, result: { servers: cfg.listServers } }); }
     else if (msg.method === 'session.mcp.oauth.probe') send({ jsonrpc: '2.0', id: msg.id, result: cfg.probeByName[msg.params.serverName] || { status: 'needs-auth', reason: 'initial' } });
     else if (msg.method === 'session.mcp.oauth.login') {
       const serverName = msg.params.serverName;
@@ -1441,6 +1446,16 @@ test('checkSignin dispatches Copilot CLI via checkCopilotMcp with COPILOT_HOME, 
     assert.deepEqual(await checkSignin({ ...where, copilotOverride: fakeOld.copilotHome }, 'copilot-cli', ['plain']), { fallback: true, reason: 'unsupported-version', version: '1.0.104' });
     assert.deepEqual(await fakeOld.calls(), []);
   } finally { await sandbox.done(); }
+});
+
+test('A Copilot CLI Check that runs out of time keeps the fact that its session’s removal wasn’t confirmed', { skip: noCopilotCheckHere, timeout: 15_000 }, async () => {
+  const sandbox = await standIns();
+  try {
+    const fake = await copilotFakeStandIn(sandbox, { version: '1.0.114', hangList: true, hangDelete: true, mcpServers: { plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' } } });
+    const where = { ...sandbox.where(true), copilotVersion: '1.0.114', copilotOverride: fake.copilotHome };
+    assert.deepEqual(await checkSignin(where, 'copilot-cli', ['plain'], 1500), { failed: 'timeout', unconfirmed: true });
+    for (const pid of await fake.pids()) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false); }
+  } finally { await closeBrowsers(sandbox); await sandbox.done(); }
 });
 
 test('Copilot CLI check and sign-in mutually exclude in both directions synchronously, and stopCopilotCheck aborts live runtime and discards cancellation', { skip: noCopilotCheckHere, timeout: 15_000 }, async () => {
@@ -1613,7 +1628,7 @@ test('Copilot CLI offers Sign in on macOS and Linux actual writable homes with s
     words: 'Sign-in didn’t finish', tone: 'warning', why: 'Could not open the sign-in page in your browser.', line: 'In a session: /mcp auth oauth-copy', heed: true, need: true,
   });
   // The session Central Knot made, its removal not confirmed by Copilot CLI: said behind the result's (?), after what it said.
-  const unconfirmed = 'Copilot CLI didn’t confirm removing the session Central Knot made.';
+  const unconfirmed = 'To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.';
   oauthRun.end = { unfinished: 'Could not open the sign-in page in your browser.', unconfirmed: true };
   assert.equal(cellNow(checks, 'copilot-cli', oauth, true, true).why, `Could not open the sign-in page in your browser. ${unconfirmed}`);
   oauthRun.end = { failed: 'stopped', unconfirmed: true };
@@ -1665,7 +1680,7 @@ test('followView fences in-flight Copilot SigninRun on explicit Refresh or versi
   assert.equal(liveRun2.stale, 'version');
   // Copilot CLI's sign-in waiting: the page can't tell when its address came, so Signing in…, and under it what comes next there.
   assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true, undefined, 'darwin'), { words: 'Signing in…', act: { label: 'Stop' }, heed: true, need: true,
-    note: 'macOS may ask whether Copilot CLI may use your keychain. Then finish in your browser when it opens.' });
+    note: 'Copilot CLI may ask to use your keychain. Finish in your browser when it opens.' });
   assert.equal(cellNow(checks, 'copilot-cli', oauth, true, true, undefined, 'linux').note, 'Finish in your browser when it opens.');
   liveRun2.at = '2026-11-29T10:04:00Z';
   liveRun2.end = { signedIn: true };

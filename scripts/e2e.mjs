@@ -16635,9 +16635,9 @@ process.stdin.on('data', chunk => {
     [await hover('copilot-cli', 'plain'), await hover('antigravity-cli', 'plain'), await hover('antigravity-cli', 'notes')],
     ['In Copilot CLI. Sign in inside a session: /mcp auth plain', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Local server.']);
   same('a plugin’s server is its own row, beside the direct one of its name', opened.rows.filter(([name]) => name === 'issues').map(([, plugin, claude]) => [plugin, claude]), [['', 'Not checked'], ['from tracker', 'Not checked']]);
-  same('a column’s head holds the tool’s name and its Check; a session-only tool’s says In a session',
+  same('a column’s head holds the tool’s name and its Check; Copilot CLI found too old says Can’t check here, a session-only tool’s In a session',
     [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await head('antigravity-cli'), await head('pi-cli')],
-    [false, 'Copilot CLI\nIn a session', 'Antigravity\nIn a session', 'Pi\nCheck']);
+    [false, 'Copilot CLI\nCan’t check here', 'Antigravity\nIn a session', 'Pi\nCheck']);
   same('above the table only Check all and what a check does: no paragraphs, no time before a check',
     [await a.exists('.signin-intro'), await a.exists('#signin-checked'), ...await top()],
     [false, false, 'Check starts local servers in Claude Code, Pi and OpenCode; OpenCode adds $schema to its config files.', true]);
@@ -17669,7 +17669,7 @@ process.stdin.on('data', chunk => {
     await until(async () => sessionCalls(rpcBeforeKept).length === 2 && !(await head('copilot-cli')).includes('Checking…'), 'Copilot CLI check whose session delete is refused');
     same('a session Copilot CLI didn’t confirm removing is said behind a (?) after its name, in one sentence',
       [sessionCalls(rpcBeforeKept), await card('signin-unconfirmed-copilot-cli', 'copilot-unconfirmed-card')],
-      [[['session.create', null], ['session.delete', 'sid-e2e-kept']], 'Copilot CLI didn’t confirm removing the session Central Knot made.']);
+      [[['session.create', null], ['session.delete', 'sid-e2e-kept']], 'To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.']);
     await copilotPictures('unconfirmed', 'signin-unconfirmed-copilot-cli');
     writeFileSync(copilotScenarioFile, JSON.stringify({ ...p4Scenario, protocolVersion: 3, sessionId: 'sid-e2e-p3' }));
     const rpcBeforeAgain = copilotRpc().length;
@@ -17719,7 +17719,7 @@ process.stdin.on('data', chunk => {
     await a.click(await copilotAct('github'));
     await until(async () => (await copilotCell('github'))[0] === 'Signing in…' && !!readNow(copilotCallbackFile).trim(), 'Copilot CLI sign-in waiting on github, as on a Mac');
     same('waiting, as on a Mac: the keychain question, then the browser, under Signing in…, with Stop',
-      await waiting('github'), ['Signing in…', 'macOS may ask whether Copilot CLI may use your keychain. Then finish in your browser when it opens.', 'Stop', 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.', '']);
+      await waiting('github'), ['Signing in…', 'Copilot CLI may ask to use your keychain. Finish in your browser when it opens.', 'Stop', 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.', '']);
     await copilotPictures('waiting-macos', undefined, 'github');
     await a.click(await copilotAct('github'));
     await until(async () => (await copilotCell('github'))[0] === 'Stopped', 'Copilot CLI sign-in stopped on github, as on a Mac');
@@ -17797,7 +17797,7 @@ process.stdin.on('data', chunk => {
     await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI plugin fallback');
     same('a plugin that brings MCP servers: Can’t check here, its card says why and nothing about Refresh',
       [await card('signin-session-copilot-cli', 'copilot-plugin-card'), copilotRpc().length - rpcBeforeScope],
-      ['A Copilot CLI plugin brings its own MCP servers, or couldn’t be read, so Central Knot can’t check or sign in here. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 0]);
+      ['A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 0]);
     await copilotPictures('cant-check-plugin', 'signin-session-copilot-cli');
     rmSync(join(home, copilotConfigPath), { force: true });
     await a.click('#header-refresh');
@@ -17814,6 +17814,8 @@ process.stdin.on('data', chunk => {
     write(copilotPath, copilotFile);
     rmSync(join(home, copilotSettingsPath), { force: true });
     await a.click('#header-refresh');
+    same('a Copilot CLI the scan finds too old says Can’t check here, its card why', [await head('copilot-cli'), await a.exists('#signin-check-copilot-cli')], ['Copilot CLI\nCan’t check here', false]);
+    await copilotPictures('cant-check-scan-too-old', 'signin-session-copilot-cli');
   }
 
   // What a check does follows OpenCode's version, as its --version answers on Refresh: 2.x leaves a service running, 1.x adds

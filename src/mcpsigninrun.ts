@@ -95,11 +95,15 @@ function resolvePath(where: CheckWhere, signal: AbortSignal, timeoutMs?: number)
   });
 }
 
-/** Maps CopilotCheckResult to SigninAnswer, preserving own keys (`__proto__`), renaming `note` → `why` and `deleteUnconfirmed` → `unconfirmed`, supplying `unread.line`, and discarding `stopped`. */
+/**
+ * Maps CopilotCheckResult to SigninAnswer, preserving own keys (`__proto__`), renaming `note` → `why` and `deleteUnconfirmed` →
+ * `unconfirmed` (kept on a timed-out Check too), supplying `unread.line`, and discarding `stopped`: only a home switch or Quit
+ * stops a Check, and main.ts then gives the page nothing.
+ */
 function adaptCopilotResult(result: CopilotCheckResult, version: string): SigninAnswer | undefined {
   const unconfirmed = result.deleteUnconfirmed ? { unconfirmed: true as const } : {};
   if ('fallback' in result) return { fallback: true, reason: result.reason, version, ...unconfirmed };
-  if ('failed' in result) return result.failed === 'stopped' ? undefined : { failed: result.failed };
+  if ('failed' in result) return result.failed === 'stopped' ? undefined : { failed: result.failed, ...unconfirmed };
   return {
     servers: Object.fromEntries(Object.entries(result.servers).map(([name, state]): [string, SigninSaid] => [
       name,

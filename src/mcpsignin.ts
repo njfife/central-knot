@@ -49,7 +49,7 @@ export function canCheckSignin(
   if (listCommand[tool]) return true;
   return tool === 'copilot-cli' && context.mode === 'actual' && copilotRunsOn(context.platform) && !columnFellBack(context.checks, tool) && isSupportedCopilotVersion(context.version);
 }
-/** Whether `tool`'s column fell back from a live Check or Sign in (applyCopilotFallback): its head then says Can't check here. */
+/** Whether `tool`'s column fell back from a live Check or Sign in (applyCopilotFallback): it can't check again until Refresh. */
 export const columnFellBack = (checks: SigninChecks | undefined, tool: HarnessId) => { const answer = checks?.columns[tool]?.answer; return !!answer && 'fallback' in answer; };
 /** Observed CLI version of `tool` from discovery snapshots (`undefined` unless probed ok). */
 export const snapshotVersion = (home: Pick<HomeView, 'snapshots'>, tool: HarnessId): string | undefined => {
@@ -589,14 +589,15 @@ export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (serve
  * A way out only where one exists: none while a plugin brings servers or the version isn't supported, as Check would fall back again.
  */
 const FELL_BACK: Record<string, string> = {
-  'plugin-mcp': 'A Copilot CLI plugin brings its own MCP servers, or couldn’t be read, so Central Knot can’t check or sign in here.',
+  'plugin-mcp': 'A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again.',
   'unsupported-protocol': 'Central Knot doesn’t support this version of Copilot CLI yet.',
   'runtime-error': 'Copilot CLI stopped before finishing. Refresh, then Check again.',
+  'unusable-reply': 'Copilot CLI couldn’t finish. Refresh, then Check again.',
   'unexpected-server': 'Copilot CLI listed an MCP server Central Knot didn’t expect. Refresh, then Check again.',
   'unreadable-config': 'Couldn’t read Copilot CLI’s settings. Refresh, then Check again.',
 };
 /** Said where Copilot CLI didn't confirm removing the session Central Knot made (SigninAnswer, SigninEnd `unconfirmed`). */
-export const UNCONFIRMED = 'Copilot CLI didn’t confirm removing the session Central Knot made.';
+export const UNCONFIRMED = 'To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.';
 /** A Copilot CLI version's reason: unread, or under COPILOT_MIN_VERSION, with what to do; none for a supported one. */
 const versionWhy = (version?: string) => (!version || !SEMVER.test(version) ? 'Couldn’t read Copilot CLI’s version. Refresh to try again.'
   : isSupportedCopilotVersion(version) ? undefined : `Central Knot needs Copilot CLI ${COPILOT_MIN_VERSION} or later; this one is ${version}. Update Copilot CLI, then Refresh.`);
@@ -610,7 +611,7 @@ export function inSessionWhy(tool: HarnessId, context: { home: Pick<HomeView, 'm
   if (tool !== 'copilot-cli' || context.home.mode !== 'actual' || !copilotRunsOn(context.platform)) return undefined;
   const answer = context.checks?.columns[tool]?.answer;
   if (answer && 'fallback' in answer) {
-    const said = answer.reason === 'unsupported-version' ? versionWhy(answer.version) : FELL_BACK[answer.reason] ?? 'Couldn’t read Copilot CLI’s answer. Refresh, then Check again.';
+    const said = answer.reason === 'unsupported-version' ? versionWhy(answer.version) : FELL_BACK[answer.reason] ?? FELL_BACK['unusable-reply'];
     return answer.unconfirmed ? `${said} ${UNCONFIRMED}` : said;
   }
   const probe = context.home.snapshots?.find(snapshot => snapshot.harness === tool)?.probe;
@@ -800,7 +801,7 @@ function endWords(tool: HarnessId, end: FailedSigninEnd): string {
   return { timeout: `Not finished in ${SIGNIN_LIMIT_MS / 60_000} minutes`, stopped: 'Stopped', missing: `No ${toolNames[tool]} command line here` }[end.failed];
 }
 /** What comes next while Copilot CLI's sign-in waits, by platform: macOS may first ask about its keychain (the app does nothing there). */
-const COPILOT_WAIT = (platform?: string) => (platform === 'darwin' ? 'macOS may ask whether Copilot CLI may use your keychain. Then finish in your browser when it opens.'
+const COPILOT_WAIT = (platform?: string) => (platform === 'darwin' ? 'Copilot CLI may ask to use your keychain. Finish in your browser when it opens.'
   : 'Finish in your browser when it opens.');
 /**
  * A cell as the page shows it, and whether it needs him: a sign-in under way there (Stop); else the newest that ended and still

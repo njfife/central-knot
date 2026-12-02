@@ -269,7 +269,18 @@ test('MCP sign-in wires Copilot CLI Check on actual homes, reverts head+cells+co
   findById(page, 'signin-check-copilot-cli')!.click();
   await flush();
   page = rendered!;
-  assert.equal(textOf(findById(page, 'signin-unconfirmed-copilot-cli-card')), 'Copilot CLI didn’t confirm removing the session Central Knot made.');
+  const unconfirmed = 'To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.';
+  assert.equal(textOf(findById(page, 'signin-unconfirmed-copilot-cli-card')), unconfirmed);
+  // So does one that ran out of time.
+  checkHandler = async () => ({ failed: 'timeout', unconfirmed: true });
+  findById(page, 'signin-check-copilot-cli')!.click();
+  await flush();
+  page = rendered!;
+  assert.equal(textOf(findById(page, 'signin-unconfirmed-copilot-cli-card')), unconfirmed);
+  checkHandler = async () => ({ servers: { plain: { is: 'connected' }, exp: { is: 'expired' } } });
+  findById(page, 'signin-check-copilot-cli')!.click();
+  await flush();
+  page = rendered!;
 
   // Fallback reverts head, cells, count, Connected card, and Check all together in the same render.
   checkHandler = async (tool, _home, names) => {

@@ -19,7 +19,7 @@ import { brandMark } from './brand.ts';
 import { afterLayout, button, emptyState, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { pin } from './itemrow.ts';
-import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, columnFellBack, connectedCard, grouped, IN_SESSION, inSessionWhy, isLocalRow, LOCAL_CARD, offersSignin,
+import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, grouped, IN_SESSION, inSessionWhy, isLocalRow, LOCAL_CARD, offersSignin,
   rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, UNCONFIRMED, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { outcomeBand, pluginTag } from './matrix.ts';
@@ -210,8 +210,8 @@ type Mark = ReturnType<typeof marksOnce>;
 /**
  * A column's head: the tool's name at the top, then at the bottom its Check/Checking… button (hover: last checked time and what
  * that check does here, `does`), a (?) after the name where Copilot CLI didn't confirm removing its session (UNCONFIRMED); or "In a
- * session" with that tool's own (?) card (mcpsignin.ts IN_SESSION), "Can't check here" where Copilot CLI's column fell back
- * from a live Check or Sign in (columnFellBack), its card first saying why (inSessionWhy).
+ * session" with that tool's own (?) card (mcpsignin.ts IN_SESSION), "Can't check here" where Copilot CLI's card has a reason
+ * (inSessionWhy: a fallback, or a version the scan found too old or couldn't read), its card first saying why.
  */
 function columnHead(tool: HarnessId, checkable: boolean, does: string | undefined) {
   const pending = state.mcpSignin.checking?.tool === tool;
@@ -219,14 +219,14 @@ function columnHead(tool: HarnessId, checkable: boolean, does: string | undefine
   const title = [checked ? `Checked ${timeOrDay(checked)}` : '', does ?? ''].filter(Boolean).join('\n') || undefined;
   const home = state.home, why = home && inSessionWhy(tool, { home, platform: pagePlatform(navigator.userAgent), checks: state.mcpSignin });
   const session = IN_SESSION[tool] && [why, IN_SESSION[tool]!.card].filter(Boolean).join(' ');
-  const answer = state.mcpSignin.columns[tool]?.answer, unconfirmed = !!answer && 'servers' in answer && answer.unconfirmed;
+  const answer = state.mcpSignin.columns[tool]?.answer, unconfirmed = !!answer && !('fallback' in answer) && answer.unconfirmed;
   return h('th.signin-head', { scope: 'col', 'data-tool': tool },
     h('span.signin-head-box', {},
       h('span.signin-tool', {}, brandMark(tool, 14),
         unconfirmed ? h('span', {}, keep(toolNames[tool], infoMark(`signin-unconfirmed-${tool}`, `${toolNames[tool]}’s last check`, UNCONFIRMED))) : toolNames[tool]),
       checkable ? h('span.signin-check', {},
         button({ size: 'small', label: pending ? 'Checking…' : 'Check', name: `Check: run ${toolNames[tool]}’s own command for its MCP servers`, id: `signin-check-${tool}`, disabled: waitsFor() || (tool === 'copilot-cli' && signingIn()), attrs: { title }, onclick: () => void checkColumns([tool]) }))
-        : h('span.signin-when', {}, keep(columnFellBack(state.mcpSignin, tool) ? 'Can’t check here' : 'In a session', session ? infoMark(`signin-session-${tool}`, `${toolNames[tool]} sign-in`, session) : null))));
+        : h('span.signin-when', {}, keep(why ? 'Can’t check here' : 'In a session', session ? infoMark(`signin-session-${tool}`, `${toolNames[tool]} sign-in`, session) : null))));
 }
 
 /** MCP sign-in as a file panel's place (filepanel.ts pagePlace): each server (your own, found or a plugin's) opens its entry under its row. */

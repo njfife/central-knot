@@ -26,8 +26,11 @@ const SESSION_FORMS: Partial<Record<number, (workingDirectory: string, disabled:
   4: (workingDirectory, disabled) => ({ workingDirectory, mcp: { disabledServers: disabled, envValueMode: 'direct' }, permissions: { request: false } }),
 };
 
-/** Ids of sessions this run of the app made whose delete wasn't confirmed, by Copilot home: deleted once more at the next session there. */
+/** Ids of sessions this run of the app made whose delete wasn't confirmed, by Copilot CLI's folder: deleted once more at the next session there. */
 const UNDELETED = new Map<string, Set<string>>();
+
+/** The fallback for a reply Copilot CLI gave that can't be used (no id, no servers, an error); `runtime-error` is for its exit. */
+const UNUSABLE = { fallback: true as const, reason: 'unusable-reply' };
 
 const COPILOT_ARGS = ['--headless', '--no-auto-update', '--stdio', '--no-auto-login', '--log-level', 'error'];
 const BUILTIN_SERVER = 'github-mcp-server';
@@ -340,7 +343,7 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
 
   let leftRunning: boolean | undefined, sessionId: string | undefined, creating: Promise<Record<string, unknown>> | undefined;
   let deleteUnconfirmed: true | undefined;
-  const where = options.override ?? options.home;
+  const where = resolve(configRoot(harnesses['copilot-cli'], options.home, options.override));
   const failDelete = (why: string, id?: string) => {
     deleteUnconfirmed = true;
     if (id) UNDELETED.set(where, (UNDELETED.get(where) ?? new Set()).add(id));
@@ -397,6 +400,7 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
         const undeleted = [...UNDELETED.get(where) ?? []];
         UNDELETED.delete(where);
         for (const id of undeleted) await rpc.call('session.delete', { sessionId: id }, deleteMs, signal).catch(() => undefined);
+        signal.throwIfAborted();
         // Not given `signal`: a reply after Stop or the deadline is still read, for its id to be deleted (finally, lateCreate).
         creating = rpc.call('session.create', sessionForm(folder, options.disabledMcpServers));
         creating.catch(() => undefined);
@@ -405,7 +409,7 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
         sessionId = text(created?.sessionId) || undefined;
         if (!sessionId) {
           failDelete('session.create returned no sessionId');
-          outcome = { fallback: true, reason: 'runtime-error' };
+          outcome = UNUSABLE;
         } else {
           for (const ev of earlyEvents) {
             if (ev.sessionId === sessionId && matchedEvents.length < EARLY_EVENTS_MAX) {
@@ -432,7 +436,7 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
       if (spawnMissing) outcome = { failed: 'missing' };
       else if (options.signal?.aborted) outcome = { failed: 'stopped' };
       else if (timed.aborted || leftMs() <= 0 || (e instanceof Error && e.message.includes('timed out'))) outcome = { failed: 'timeout' };
-      else outcome = { fallback: true, reason: 'runtime-error' };
+      else outcome = e instanceof Error && e.name === 'RpcError' ? UNUSABLE : { fallback: true, reason: 'runtime-error' };
     } finally {
       offEvents();
       statusListeners.clear();
@@ -512,7 +516,7 @@ async function withScopedCopilotSession<T extends Record<string, unknown>>(
   emptyResult: T,
   use: (
     session: CopilotSession,
-    listServers: () => Promise<Record<string, unknown>[] | undefined>,
+    listServers: () => Promise<Record<string, unknown>[] | { fallback: true; reason: string }>,
     targets: string[],
     signal: AbortSignal,
     leftMs: () => number,
@@ -539,9 +543,8 @@ async function withScopedCopilotSession<T extends Record<string, unknown>>(
       const listServers = async () => {
         const list = await session.rpc.call('session.mcp.list', { sessionId: session.sessionId }, leftMs(), signal);
         const rows = Array.isArray(list?.servers) ? list.servers.map(record) : undefined;
-        return !rows || rows.some(r => !r || typeof r.name !== 'string' || !known.has(r.name))
-          ? undefined
-          : (rows as Record<string, unknown>[]);
+        if (!rows || rows.some(r => !r || typeof r.name !== 'string')) return UNUSABLE;
+        return rows.some(r => !known.has(r!.name as string)) ? { fallback: true as const, reason: 'unexpected-server' } : (rows as Record<string, unknown>[]);
       };
       return use(session, listServers, scope.targets, signal, leftMs);
     },
@@ -570,7 +573,7 @@ export async function checkCopilotMcp(options: CopilotCheckOptions): Promise<Cop
 
       try {
         const rows = await listServers();
-        if (!rows) return { fallback: true, reason: 'unexpected-server' };
+        if (!Array.isArray(rows)) return rows;
 
         for (const row of rows) {
           const name = row.name as string, rowStatus = text(row.status), current = live.get(name);
@@ -617,7 +620,8 @@ export async function signinCopilotMcp(options: CopilotSigninOptions): Promise<C
     [options.serverName],
     { failed: 'ineligible' },
     async ({ sessionId, rpc, onStatus }, listServers, _targets, signal, leftMs) => {
-      if (!(await listServers())) return { fallback: true, reason: 'unexpected-server' };
+      const listed = await listServers();
+      if (!Array.isArray(listed)) return listed;
       let settled: LoginOutcome | undefined, wake: (() => void) | undefined, rpcClosed = false;
       let failEarly!: (end: LoginOutcome) => void;
       const failedEarly = new Promise<LoginOutcome>(done => { failEarly = done; });

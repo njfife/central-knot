@@ -110,6 +110,8 @@ interface FakeScenario {
   hangAfterCreate?: boolean;
   spawnStubbornChild?: boolean;
   listServers?: { name: string; status: string; error?: string }[];
+  /** session.mcp.list's whole result in place of `{ servers: listServers }`, or `'rpc-error'` for an error reply. */
+  listReply?: unknown;
   probeByName?: Record<string, { status: string; reason?: string; error?: string }>;
   eventsAfterList?: { delayMs: number; nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
   coalescedWithCreate?: { nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
@@ -237,7 +239,8 @@ process.stdin.on('data', (chunk) => {
     } else if (msg.method === 'session.mcp.list') {
       if (scenario.hangAfterCreate) continue;
       if (scenario.sendServerRequestOnList) send({ jsonrpc: '2.0', id: 505, method: 'runtime/unsupported', params: {} });
-      const reply = { jsonrpc: '2.0', id: msg.id, result: { servers: scenario.listServers ?? [] } };
+      if (scenario.listReply === 'rpc-error') { send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'list failed' } }); continue; }
+      const reply = { jsonrpc: '2.0', id: msg.id, result: scenario.listReply ?? { servers: scenario.listServers ?? [] } };
       if (scenario.coalescedWithList?.length) {
         process.stdout.write(Buffer.concat([encode(reply), ...scenario.coalescedWithList.map(ev => encode(eventMsg(ev)))]));
       } else {
@@ -557,6 +560,57 @@ test('session.delete failure, protocol 3’s `success: false` and hang are bound
       assert.deepEqual(sessionCalls.map(e => [e.method, (e.params as { sessionId?: string } | undefined)?.sessionId]), [
         ['session.delete', `sid-del-${deleteMode}`], ['session.create', undefined], ['session.delete', 'sid-next'],
       ], `${deleteMode}: the old id first, then its own`);
+    } finally { await sb.cleanup(); }
+  }
+});
+
+test('A Check stopped or out of time while an old session’s delete is sent again makes no session', { timeout: 15_000 }, async () => {
+  for (const ending of ['stopped', 'timeout'] as const) {
+    const sb = await makeSandbox({ protocolVersion: 3, sessionId: 'sid-left', listServers: [{ name: 'docs', status: 'connected' }], deleteMode: 'refused' }, { mcp: oneRemote });
+    try {
+      const first = await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, stopGraceMs: 150 });
+      assert.equal(first.deleteUnconfirmed, true, `${ending}: the first Check leaves one`);
+      await writeFile(join(sb.state, 'scenario.json'), JSON.stringify({ sessionId: 'sid-new', listServers: [{ name: 'docs', status: 'connected' }], deleteMode: 'hang', signalDeleteCalled: true }));
+      const from = (await sb.calls()).length, abort = new AbortController();
+      const run = checkCopilotMcp({
+        home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, stopGraceMs: 150, deleteTimeoutMs: 5000, ...(ending === 'stopped' ? { signal: abort.signal } : { limitMs: 1500 }),
+      });
+      if (ending === 'stopped') { await until(async () => !!(await readFile(join(sb.state, 'delete-called.txt'), 'utf8').catch(() => ''))); abort.abort(); }
+      assert.deepEqual(await run, { failed: ending });
+      assert.deepEqual((await sb.calls()).slice(from).filter(e => /^session\./.test(String(e.method))).map(e => e.method), ['session.delete'], `${ending}: no session.create`);
+    } finally { await sb.cleanup(); }
+  }
+});
+
+test('An unconfirmed delete is sent again only in the Copilot CLI folder it was made in: a folder named as the home itself is not the home’s .copilot', { timeout: 15_000 }, async () => {
+  const sb = await makeSandbox({ protocolVersion: 3, sessionId: 'sid-in-home', listServers: [{ name: 'docs', status: 'connected' }], deleteMode: 'refused' }, { mcp: oneRemote });
+  try {
+    await writeFile(join(sb.home, 'mcp-config.json'), JSON.stringify(oneRemote));
+    await mkdir(join(sb.home, '.copilot'));
+    await writeFile(join(sb.home, '.copilot', 'mcp-config.json'), JSON.stringify(oneRemote));
+    const env = Object.fromEntries(Object.entries(sb.env).filter(([name]) => name !== 'COPILOT_HOME'));
+    const inHome = await checkCopilotMcp({ home: sb.home, override: sb.home, version: '1.0.116', binary: sb.binary, env, stopGraceMs: 150 });
+    assert.equal(inHome.deleteUnconfirmed, true);
+    await writeFile(join(sb.state, 'scenario.json'), JSON.stringify({ sessionId: 'sid-default', listServers: [{ name: 'docs', status: 'connected' }] }));
+    const from = (await sb.calls()).length;
+    assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env, stopGraceMs: 150 }), { servers: { docs: { is: 'connected' } } });
+    const sessionCalls = (await sb.calls()).slice(from).filter(e => /^session\.(create|delete)$/.test(String(e.method)));
+    assert.deepEqual(sessionCalls.map(e => [e.method, (e.params as { sessionId?: string } | undefined)?.sessionId]), [['session.create', undefined], ['session.delete', 'sid-default']]);
+  } finally { await sb.cleanup(); }
+});
+
+test('A reply Copilot CLI gives that can’t be used falls back as unusable-reply, not as an exit or an unexpected server', { timeout: 15_000 }, async () => {
+  const cases: [string, FakeScenario, unknown][] = [
+    ['session.create without an id', { sessionId: '' }, { fallback: true, reason: 'unusable-reply', deleteUnconfirmed: true }],
+    ['session.mcp.list without a servers array', { listReply: { ok: true } }, { fallback: true, reason: 'unusable-reply' }],
+    ['session.mcp.list answered with an error', { listReply: 'rpc-error' }, { fallback: true, reason: 'unusable-reply' }],
+    ['a server it didn’t expect', { listServers: [{ name: 'stranger', status: 'connected' }] }, { fallback: true, reason: 'unexpected-server' }],
+    ['the runtime exiting before connect', { eofBeforeConnect: true }, { fallback: true, reason: 'runtime-error' }],
+  ];
+  for (const [what, scenario, expected] of cases) {
+    const sb = await makeSandbox(scenario, { mcp: oneRemote });
+    try {
+      assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, stopGraceMs: 150 }), expected, what);
     } finally { await sb.cleanup(); }
   }
 });
