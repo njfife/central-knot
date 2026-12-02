@@ -50,7 +50,7 @@ const standardDownloads = ['zip', 'dmg'].map(kind => macDownload(STANDARD, versi
 if (!existsSync(standardApp) || !standardDownloads.every(file => existsSync(join('release', file)))) throw new Error('Package the standard app first (npm run package:mac).');
 // A mistyped alpha tag is refused in plain words before anything is built, never packaged as the standard app.
 const mistyped = spawnSync(process.execPath, ['scripts/package-mac.mjs'], { encoding: 'utf8', env: { ...process.env, CK_RELEASE_TAG: 'v0.6.0-alpha1', CK_SIGN: '0' } });
-check('a mistyped alpha tag stops packaging, saying so', mistyped.status === 2 && mistyped.stderr.trim() === 'v0.6.0-alpha1 names no release line. A pre-release is tagged v<version>-alpha.<n> (an alpha) or v<version>-preview.<n> (a preview), as v0.6.0-alpha.1 or v0.6.0-preview.1.', [mistyped.status, mistyped.stderr]);
+check('a mistyped alpha tag stops packaging, saying so', mistyped.status === 2 && mistyped.stderr.trim() === 'v0.6.0-alpha1 names no release line. A pre-release is tagged v<version>-alpha.<n> (an alpha), v<version>-beta.<n> (a beta) or v<version>-preview.<n> (a preview), as v0.6.0-alpha.1, v0.6.0-beta.1 or v0.6.0-preview.1.', [mistyped.status, mistyped.stderr]);
 check('and leaves the standard downloads where they were', standardDownloads.every(file => existsSync(join('release', file))));
 const began = Date.now();
 const said = execFileSync(process.execPath, ['scripts/package-mac.mjs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, CK_RELEASE_TAG: TAG, CK_SIGN: '0' } });
@@ -63,9 +63,9 @@ const identity = ['CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable', '
 check('the bundle is the alpha’s own app: its name, and its own bundle id', identity.join('|') === 'Central Knot Alpha|Central Knot Alpha|Central Knot Alpha|com.centralknot.alpha', identity);
 // Inside the package: the code calls the app by the alpha's name everywhere (the menu bar icon's menu among it), and the tag is recorded.
 const packed = file => extractFile(join(bundle, 'Contents/Resources/app.asar'), file).toString('utf8');
-const main = packed('dist/main.cjs');
-check('the menu bar icon’s menu names the alpha', main.includes('Open Central Knot Alpha') && main.includes('Quit Central Knot Alpha'));
-check('no plain “Central Knot” is left in its code', ![main, packed('dist/renderer.js'), packed('dist/index.html')].some(code => /Central Knot(?! Alpha)/.test(code)));
+const main = packed('dist/main.cjs'), renderer = packed('dist/renderer.js');
+check('the menu bar icon’s menu and beta handoff name the alpha', main.includes('Open Central Knot Alpha') && main.includes('Quit Central Knot Alpha') && renderer.includes('choose Replace Central Knot Alpha'));
+check('no plain “Central Knot” or doubled line name is left in its code', ![main, renderer, packed('dist/index.html')].some(code => /Central Knot(?! Alpha)|Central Knot Alpha (?:Alpha|Beta)/.test(code)));
 check('the release tag is recorded in it', JSON.parse(packed('dist/build-info.json')).tag === TAG);
 const zip = join('release', `Central-Knot-Alpha-${version}-mac-arm64.zip`), dmg = join('release', `Central-Knot-Alpha-${version}-mac-arm64.dmg`);
 check('its downloads are named for it', existsSync(zip) && existsSync(dmg), [zip, dmg]);

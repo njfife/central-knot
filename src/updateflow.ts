@@ -173,7 +173,7 @@ export function updateFlow(host: UpdaterHost, system: UpdateSystem) {
 
   /** Downloads and prepares the newer release, then restarts into it unless the page holds it for something unsaved. */
   async function install(): Promise<void> {
-    if (!view.available || view.reason || view.step) return;
+    if (!view.available || view.available.otherApp || view.reason || view.step) return;
     Object.assign(view, { step: 'downloading', progress: 0, failed: undefined });
     tell();
     await checkRun;
@@ -181,8 +181,8 @@ export function updateFlow(host: UpdaterHost, system: UpdateSystem) {
     // When that read fails (offline), the download itself says so.
     try { view.available = await newest(); } catch (error) { host.log(`update: reading the release again: ${said(error)}`); }
     const release = view.available;
-    if (!release) {
-      Object.assign(view, { step: undefined, progress: undefined, failed: 'That release is no longer offered. Central Knot wasn’t changed.' });
+    if (!release || release.otherApp) {
+      Object.assign(view, { step: undefined, progress: undefined, ...(release ? {} : { failed: 'That release is no longer offered. Central Knot wasn’t changed.' }) });
       tell();
       return;
     }

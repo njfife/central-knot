@@ -66,9 +66,10 @@ test('build inputs that describe no build are refused in plain words', () => {
   assert.throws(() => describeBuild({ marketplace: '/m' }), /needs its own name: add --app-name/);
   assert.throws(() => describeBuild({ appId: 'acme' }), /needs its own name: add --app-name/);
   for (const name of ['Central Knot', 'central knot', 'Central-Knot']) assert.throws(() => describeBuild({ appName: name, appId: 'acme' }), /--app-name can’t be “Central Knot”/, name);
-  // Nor the alpha's: its file would take the alpha's place.
+  // Nor the alpha's or beta's: its file would take that app's place.
   for (const name of ['Central Knot Alpha', 'central knot alpha', 'Central-Knot-Alpha']) assert.throws(() => describeBuild({ appName: name, appId: 'acme' }), /--app-name can’t be “Central Knot Alpha”/, name);
-  assert.equal(describeBuild({ appName: 'Central Knot Beta' }).name, 'Central Knot Beta', 'any other name is the build’s own');
+  for (const name of ['Central Knot Beta', 'central knot beta', 'Central-Knot-Beta']) assert.throws(() => describeBuild({ appName: name, appId: 'acme' }), /--app-name can’t be “Central Knot Beta”/, name);
+  assert.equal(describeBuild({ appName: 'Central Knot Lab' }).name, 'Central Knot Lab', 'any other name is the build’s own');
   assert.throws(() => describeBuild({ marketplaceName: 'Acme plugins' }), /add --marketplace/);
   assert.throws(() => describeBuild({ marketplaceLogo: '/x/logo.png' }), /add --marketplace/);
   assert.throws(() => describeBuild({ appName: 'Acme', appId: 'central-knot' }), /--app-id/);

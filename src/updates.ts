@@ -1,4 +1,4 @@
-// Updates (PLT-02): the release lines (alpha, preview, final) and the app each line's builds are, which GitHub release this
+// Updates (PLT-02): the release lines (alpha, beta, preview, final) and the app each line's builds are, which GitHub release this
 // build would update to (a Mac's zip, Linux's AppImage), whether this copy can replace itself (on Linux not yet), and what the
 // sidebar's update control and Settings say about it. No Node imports: the main process (updater.ts, updateflow.ts) checks
 // and installs, the page (updateview.ts) shows these words, and packaging (scripts/package-app.mjs, package-mac.mjs,
@@ -11,8 +11,8 @@ export const RELEASE_REPO = 'njfife/central-knot';
 export const releasesPage = `https://github.com/${RELEASE_REPO}/releases`;
 /**
  * GitHub's public list of the repository's releases, newest first: asked with no token and nothing about the person. One
- * page of 100 (GitHub's most), read once: alphas and previews share the list, so a newer preview stays in sight behind
- * many alphas, and the other way round.
+ * page of 100 (GitHub's most), read once: alphas, betas and previews share the list, so a newer release in one line stays in
+ * sight behind many releases of another.
  */
 export const releasesApi = `https://api.github.com/repos/${RELEASE_REPO}/releases?per_page=100`;
 
@@ -27,55 +27,65 @@ export function tagWords(tag: string): string {
   return pre.length ? `${core} ${pre.join('-').split(/[.-]/).join(' ')}` : core!;
 }
 
-/** A tag's pre-release part, as each line writes it exactly: `alpha.<n>` for an alpha, `preview.<n>` for a preview. A final has none. */
-const LINE_PART = /^(alpha|preview)\.\d+$/;
+/** A tag's pre-release part, as each line writes it exactly: `alpha.<n>`, `beta.<n>` or `preview.<n>`. A final has none. */
+const LINE_PART = /^(alpha|beta|preview)\.\d+$/;
 /** A version's pre-release part: "alpha.1" in "0.6.0-alpha.1"; '' for a final. */
 const preRelease = (version: string) => version.split('-').slice(1).join('-');
 
 /**
  * The release line a tag is in, named by its pre-release part exactly (LINE_PART): `v0.6.0-alpha.1` is an alpha,
- * `v0.5.0-preview.9` a preview, and `v0.5.0` a final release. Undefined for no tag, or one that isn't a version. Everything
- * that differs between the lines reads it from here: the app a build is (lineApp), the releases it is offered (newerRelease),
- * and what packaging names the app and its downloads.
- * Any other pre-release word (`alpha1`, `Alpha.1`, `a.1`, `rc.1`) is not a line: packaging refuses such a tag (whyNoLine,
- * scripts/release-tag.mjs), so no build is made from one. The app, reading one in a release list, takes it as a preview, as
- * it took every pre-release before there were alphas.
+ * `v0.8.0-beta.1` a beta, `v0.5.0-preview.9` a preview, and `v0.5.0` a final release. Undefined for no tag, or one that isn't
+ * a version. Everything that differs between the lines reads it from here: the app a build is (lineApp), the releases it is
+ * offered (newerRelease), and what packaging names the app and its downloads.
+ * Any other pre-release word (`alpha1`, `beta1`, `Beta.1`, `a.1`, `rc.1`) is not a line: packaging refuses such a tag
+ * (whyNoLine, scripts/release-tag.mjs), so no build is made from one. The app, reading one in a release list, takes it as a
+ * preview, as it took every pre-release before there were alphas.
  */
-export type ReleaseLine = 'alpha' | 'preview' | 'final';
+export type ReleaseLine = 'alpha' | 'beta' | 'preview' | 'final';
 export function releaseLine(tag: string | undefined): ReleaseLine | undefined {
   const version = tag === undefined ? undefined : tagVersion(tag);
   if (!version) return undefined;
   const pre = preRelease(version);
   if (!pre) return 'final';
-  return LINE_PART.exec(pre)?.[1] === 'alpha' ? 'alpha' : 'preview';
+  return (LINE_PART.exec(pre)?.[1] as ReleaseLine | undefined) ?? 'preview';
 }
 
 /**
  * Why packaging refuses a version tag (scripts/release-tag.mjs), or nothing: a pre-release part that names no line, which
- * would otherwise be packaged as the standard app and offered to every installed preview. Said with the two forms it takes.
+ * would otherwise be packaged as the standard app and offered to every installed preview. Said with the three forms it takes.
  */
 export function whyNoLine(tag: string): string | undefined {
   const version = tagVersion(tag);
   if (!version || !preRelease(version) || LINE_PART.test(preRelease(version))) return undefined;
   const core = version.split('-')[0];
-  return `${tag} names no release line. A pre-release is tagged v<version>-alpha.<n> (an alpha) or v<version>-preview.<n> (a preview), as v${core}-alpha.1 or v${core}-preview.1.`;
+  return `${tag} names no release line. A pre-release is tagged v<version>-alpha.<n> (an alpha), v<version>-beta.<n> (a beta) or v<version>-preview.<n> (a preview), as v${core}-alpha.1, v${core}-beta.1 or v${core}-preview.1.`;
 }
 
-/** The lines a build of each line is offered: an alpha only newer alphas, a preview newer previews and finals, a final only finals. */
-const OFFERED: Record<ReleaseLine, readonly ReleaseLine[]> = { alpha: ['alpha'], preview: ['preview', 'final'], final: ['final'] };
+/** The lines a build of each line is offered: an alpha newer alphas and betas, a beta newer betas and finals, a preview newer previews and finals, a final only finals. */
+const OFFERED: Record<ReleaseLine, readonly ReleaseLine[]> = { alpha: ['alpha', 'beta'], beta: ['beta', 'final'], preview: ['preview', 'final'], final: ['final'] };
 
-/** The alpha's bundle id: the system's name for it, its settings folder's name, and its name where a home's record names it. */
+/** The alpha's and beta's bundle ids: the system's name for each, its settings folder's name, and its name where a home's record names it. */
 export const ALPHA_BUILD = 'com.centralknot.alpha';
+export const BETA_BUILD = 'com.centralknot.beta';
 
 /**
- * The app a line's builds are: its name, wherever the app shows it, and its bundle id. An alpha is its own app, "Central Knot
- * Alpha", with its own settings folder, log and downloads (installed, it replaces the standard app: otherbuilds.ts); previews
- * and finals (and a build with no tag) are the standard app. A custom build has a name and id of its own instead (bundle.ts custom-build.json).
- * The alpha's name is put together from PRODUCT, so the build's renaming of the plain name (scripts/build.mjs) leaves it whole.
+ * The app a line's builds are: its name, wherever the app shows it, and its bundle id. An alpha ("Central Knot Alpha") and
+ * a beta ("Central Knot Beta") are each their own app, with their own settings folder, log and downloads (installed, each
+ * replaces another build: otherbuilds.ts); previews and finals (and a build with no tag) are the standard app. A custom build
+ * has a name and id of its own instead (bundle.ts custom-build.json).
+ * Each name is put together from PRODUCT, so the build's renaming of the plain name (scripts/build.mjs) leaves it whole.
  */
 export interface BuildApp { name: string; bundleId: string }
-export const lineApp = (line: ReleaseLine | undefined): BuildApp =>
-  (line === 'alpha' ? { name: `${PRODUCT} Alpha`, bundleId: ALPHA_BUILD } : { name: PRODUCT, bundleId: STANDARD_BUILD });
+const STANDARD_APP: BuildApp = { name: PRODUCT, bundleId: STANDARD_BUILD };
+const LINE_APPS: Record<ReleaseLine, BuildApp> = {
+  alpha: { name: `${PRODUCT} Alpha`, bundleId: ALPHA_BUILD },
+  beta: { name: `${PRODUCT} Beta`, bundleId: BETA_BUILD },
+  preview: STANDARD_APP,
+  final: STANDARD_APP,
+};
+/** Every release line's distinct app (the alpha, the beta, the standard app): read by otherbuilds.ts and bundlepack.ts. */
+export const releaseApps = (): BuildApp[] => [...new Map(Object.values(LINE_APPS).map(app => [app.bundleId, app])).values()];
+export const lineApp = (line: ReleaseLine | undefined): BuildApp => (line ? LINE_APPS[line] : STANDARD_APP);
 
 /** An app's name in a download's file name: "Central Knot Alpha" is "Central-Knot-Alpha". */
 export const downloadName = (name: string) => name.trim().replace(/\s+/g, '-');
@@ -110,8 +120,9 @@ function isOwnDownload(file: string, appName: string, platform: string): boolean
 
 /**
  * The newest release newer than the tag this build was made from, in a line this build's line is offered (OFFERED), that has
- * this build's own download for its platform (lineApp's name; isOwnDownload), from GitHub's list of releases: a release with
- * Mac files alone is no update on Linux. Tags compare as versions, pre-releases by semver's rules. A final build also passes
+ * that line's app's own download for its platform (lineApp's name; isOwnDownload), from GitHub's list of releases: a release
+ * with Mac files alone is no update on Linux. When that line's app isn't this build's, `otherApp` names it so this copy never
+ * installs it and only opens its page. Tags compare as versions, pre-releases by semver's rules. A final build also passes
  * over anything GitHub marks as a pre-release. Drafts and anything malformed are passed over.
  */
 export function newerRelease(list: unknown, current: string, platform: string): UpdateRelease | undefined {
@@ -122,12 +133,14 @@ export function newerRelease(list: unknown, current: string, platform: string): 
   for (const entry of list.map(record)) {
     const tag = text(entry?.tag_name), version = tagVersion(tag), page = text(entry?.html_url);
     if (!entry || !version || entry.draft === true || !isHttps(page)) continue;
-    if (!OFFERED[line].includes(releaseLine(tag)!) || (line === 'final' && entry.prerelease === true)) continue;
+    const targetLine = releaseLine(tag)!;
+    if (!OFFERED[line].includes(targetLine) || (line === 'final' && entry.prerelease === true)) continue;
     if (compareVersions(version, mine) <= 0 || (best && compareVersions(version, tagVersion(best.tag)!) <= 0)) continue;
-    const file = (Array.isArray(entry.assets) ? entry.assets : []).map(record).find(asset => isOwnDownload(text(asset?.name), app.name, platform));
+    const targetApp = lineApp(targetLine);
+    const file = (Array.isArray(entry.assets) ? entry.assets : []).map(record).find(asset => isOwnDownload(text(asset?.name), targetApp.name, platform));
     const url = text(file?.browser_download_url), size = file?.size;
     if (!/^https?:\/\/\S+$/.test(url) || typeof size !== 'number' || size <= 0) continue;
-    best = { tag, download: url, size, page };
+    best = { tag, download: url, size, page, ...(targetApp.bundleId !== app.bundleId ? { otherApp: targetApp.name } : {}) };
   }
   return best;
 }
@@ -193,13 +206,29 @@ export const restartWaits = (held: string) => `${held} If that still holds when 
 export const buildWords = (view: Pick<UpdateView, 'tag' | 'version'>) => (view.tag && tagVersion(view.tag) ? tagWords(view.tag) : view.version);
 
 /**
+ * A release as offered in words: the other app's name and version when it belongs to another app, else this app's version
+ * (prefixed with this app's name when `withApp`, as the live announcement needs). Shared by Settings, the sidebar control and
+ * the screen reader announcement.
+ * Plain "Central Knot " below is on purpose: scripts/build.mjs:44-53 renames it to the running build's own name (checked by
+ * scripts/alpha-check.mjs:67), whereas `otherApp` comes from PRODUCT so the offered app's name stays whole.
+ */
+export const offeredTitle = (release: Pick<UpdateRelease, 'tag' | 'otherApp'>, withApp = false): string =>
+  `${release.otherApp ? `${release.otherApp} ` : withApp ? 'Central Knot ' : ''}${tagWords(release.tag)}`;
+
+/** Status bar text and link when an in-flight update stops because the fresh read found another app's release instead. */
+export function updateTurnedOtherApp(before: UpdateView | undefined, view: UpdateView): { text: string; label: string; page: string } | undefined {
+  if (!before?.step || view.step || view.failed || !view.available?.otherApp) return undefined;
+  return { text: `${offeredTitle(view.available)} is available instead. Central Knot wasn’t changed.`, label: 'Open release page', page: view.available.page };
+}
+
+/**
  * The Update button's words while there is an update this copy can install (Settings' button, and the sidebar control in
  * those steps), or nothing otherwise. `held`: why the page won't restart by itself once the update is ready (something typed
  * and not saved, or a plugin run under way); `restarting`: the page has asked main to restart.
  */
 export function updateButton(view: UpdateView, { held, restarting = false }: { held?: string; restarting?: boolean } = {}): { label: string; title: string; busy: boolean; held?: boolean } | undefined {
   const next = view.available;
-  if (!view.shown || !next || view.reason) return undefined;
+  if (!view.shown || !next || next.otherApp || view.reason) return undefined;
   const words = tagWords(next.tag);
   if (view.step === 'downloading') {
     const percent = Math.floor((view.progress ?? 0) * 100);
@@ -223,8 +252,8 @@ export function updateButton(view: UpdateView, { held, restarting = false }: { h
  * - `ready`: prepared; a click restarts into it.
  * - `held`: prepared, but something unsaved or a plugin run under way keeps it from restarting by itself. It never restarts on a click: it opens Settings'
  *   Updates row, which says what restarting would lose, beside its own Restart button.
- * - `elsewhere`: a newer release this copy can't install itself, outlined. It opens Settings, which says why and links the
- *   release; on Linux, where updating is downloading the new AppImage, it opens the release's page (`page`).
+ * - `elsewhere`: a newer release this copy can't install itself (or another app's release), outlined. It opens Settings, which
+ *   says why and links the release; on Linux for a same-line release, or on a Mac for another app, it opens its release page (`page`).
  * `does` is what a click does; `name` is the control's full name for a screen reader and the folded sidebar, whose control
  * shows only its icon; `title` is the tooltip.
  */
@@ -249,6 +278,17 @@ export function updateIndicator(view: UpdateView, { held, restarting = false, ch
     if (view.failed) return { look: 'available', glyph: 'circle-alert', label: 'Try the update again', name: `Try the update to ${words} again`, title: view.failed, busy: false, does: 'update' };
     return { look: 'available', glyph: 'circle-arrow-down', label: 'Update available', name: button.label, title: `${words} is available. Click to download it and restart Central Knot. Your settings and data stay as they are.`, busy: false, does: 'update' };
   }
+  if (view.available?.otherApp) {
+    const offer = offeredTitle(view.available);
+    // Plain "Central Knot" below is on purpose: scripts/build.mjs:44-53 renames it to the running build's own name (e.g.
+    // "Replace Central Knot Alpha" in a packaged alpha, checked by scripts/alpha-check.mjs:67).
+    if (view.reason?.key === 'linux') {
+      return { look: 'elsewhere', glyph: 'circle-arrow-down', label: 'Update available', name: `${offer} is available. Open Settings`,
+        title: `${offer} is available. It’s a separate AppImage, downloaded from its release page: in Settings, turn off Start at sign-in if it’s on, and quit Central Knot before opening the new AppImage. Click to open Settings.`, busy: false, does: 'settings' };
+    }
+    return { look: 'elsewhere', glyph: 'circle-arrow-down', label: 'Update available', name: `${offer} is available. Open its release page`,
+      title: `${offer} is available. It’s a separate app: download the disk image from its release page, quit Central Knot, open the disk image, drag ${view.available.otherApp} into Applications, open it there, and choose Replace Central Knot if it offers that. Click to open its release page.`, busy: false, does: 'page' };
+  }
   if (view.available && view.reason) {
     const words = tagWords(view.available.tag);
     // On Linux updating is downloading the new AppImage from the release's page, so the click opens that page.
@@ -267,6 +307,16 @@ export function updateIndicator(view: UpdateView, { held, restarting = false, ch
   return { look: 'check', glyph: 'arrow-down-to-line', label: 'Check for updates', name: 'Check for updates', title: `${found} Click to check now.`, busy: false, does: 'check' };
 }
 
+/** Settings' handoff sentence for another app's offered release, retained while a re-check runs or after one fails. */
+export function otherAppOffer(view: UpdateView): string | undefined {
+  const next = view.available;
+  if (!next?.otherApp) return undefined;
+  const about = view.reason?.key === 'linux'
+    ? 'It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in if it’s on, and quit Central Knot before opening the new AppImage.'
+    : `It’s a separate app: download its disk image from the release page and drag ${next.otherApp} into Applications.`;
+  return `${offeredTitle(next)} is available. ${about}`;
+}
+
 /**
  * The Settings row's line about the last check or update, or nothing before the first check. `page`: the release the line is
  * about, for its link. For the whole launch that follows an update the line says so, with that release's notes: the status
@@ -279,6 +329,8 @@ export function updateStatus(view: UpdateView): { text: string; tone: 'done' | '
   // The newest check failing is said even when an earlier one found a release: it is still offered.
   if (view.checked?.failed && !view.step) return { text: view.checked.failed, tone: 'failure', page };
   if (view.available) {
+    const other = otherAppOffer(view);
+    if (other) return { text: other, tone: 'info', page };
     const words = tagWords(view.available.tag);
     if (view.step === 'downloading') return { text: `Downloading ${words}… ${Math.floor((view.progress ?? 0) * 100)}%`, tone: 'progress', page };
     if (view.step === 'installing') return { text: `Preparing ${words}…`, tone: 'progress', page };

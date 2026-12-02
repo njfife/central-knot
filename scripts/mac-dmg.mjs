@@ -1,4 +1,4 @@
-// The Mac download people open by hand: a disk image whose window shows the app (Central Knot, or Central Knot Alpha) beside
+// The Mac download people open by hand: a disk image whose window shows the app (Central Knot, Alpha or Beta) beside
 // a shortcut to the Applications folder, to drag one onto the other. (The zip beside it stays: scripts and updates take the
 // app from there.) Also how an image is attached for a while and detached after (whileAttached), here and in the alpha check
 // (scripts/mac-dmg-layout.sh, run by hand, has its own).
@@ -58,7 +58,7 @@ export function whileAttached(image, mount, flags, use, waitMs = 2000) {
   return result;
 }
 
-// Each app's window is its own folder, assets/dmg/<its download name>/ (Central-Knot, Central-Knot-Alpha): the picture,
+// Each app's window is its own folder, assets/dmg/<its download name>/ (Central-Knot, Central-Knot-Alpha, Central-Knot-Beta): the picture,
 // background.svg, kept as PNGs at both sizes (it says the app's name), and DS_Store, the file Finder keeps a folder's view
 // in (the window's size and icon places). DS_Store names the disk's contents by volume name and file name, so those are the
 // app's: "<name>" for the volume, "<name>.app", "Applications" and ".background.tiff". scripts/mac-dmg-layout.sh "<name>"

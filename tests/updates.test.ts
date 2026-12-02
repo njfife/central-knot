@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ALPHA_BUILD, buildWords, checkFailure, lineApp, linuxDownload, macDownload, newerRelease, otherDownloads, releasesApi, releaseLine, tagVersion, tagWords, updateButton, updateFailure, updateIndicator, updatesShown, updateStatus, whyNoUpdate, type MacFacts, type UpdateFacts } from '../src/updates.ts';
+import { ALPHA_BUILD, BETA_BUILD, buildWords, checkFailure, lineApp, linuxDownload, macDownload, newerRelease, offeredTitle, otherAppOffer, otherDownloads, releasesApi, releaseLine, tagVersion, tagWords, updateButton, updateFailure, updateIndicator, updatesShown, updateStatus, whyNoUpdate, type MacFacts, type UpdateFacts } from '../src/updates.ts';
 import { STANDARD_BUILD } from '../src/values.ts';
 import type { UpdateReason, UpdateView } from '../src/types.ts';
 
 /** A Mac zip as a release lists it: `app` names whose download it is (the standard app's unless given). */
 const zip = (tag: string, app = 'Central-Knot') => ({ name: `${app}-${tag.replace(/^v|-.*$/g, '')}-mac-arm64.zip`, browser_download_url: `https://github.com/njfife/central-knot/releases/download/${tag}/zip`, size: 1000 });
-/** A release as GitHub's API lists it, with its line's Mac zip (an alpha's is Central Knot Alpha's) unless `assets` says otherwise. */
+/** A release as GitHub's API lists it, with its line's Mac zip (an alpha's is Central Knot Alpha's, a beta's Central Knot Beta's) unless `assets` says otherwise. */
 const release = (tag: string, extra: Record<string, unknown> = {}) => ({
   tag_name: tag, draft: false, prerelease: tag.includes('-'), html_url: `https://github.com/njfife/central-knot/releases/tag/${tag}`,
-  assets: [zip(tag, tag.includes('-alpha') ? 'Central-Knot-Alpha' : 'Central-Knot')],
+  assets: [zip(tag, tag.includes('-alpha') ? 'Central-Knot-Alpha' : tag.includes('-beta') ? 'Central-Knot-Beta' : 'Central-Knot')],
   ...extra,
 });
 
@@ -181,6 +181,99 @@ test('on Linux a release build checks for updates and says it doesn’t install 
   assert.equal(updateStatus({ ...base, available: alpha3 })?.text, '0.7.0 alpha 3 is available.');
   // A Mac copy that can't install it still opens Settings, which says what to do first.
   assert.equal(updateIndicator({ ...base, available: alpha3, reason: { key: 'applications', text: 'Move Central Knot to the Applications folder first.' } })?.does, 'settings');
+});
+
+test('a beta is its own app', () => {
+  assert.equal(releaseLine('v0.8.0-beta.1'), 'beta');
+  assert.equal(releaseLine('0.8.0-beta.1'), 'beta', 'with or without the v');
+  const beta = lineApp(releaseLine('v0.8.0-beta.1'));
+  assert.deepEqual(beta, { name: 'Central Knot Beta', bundleId: 'com.centralknot.beta' });
+  assert.equal(beta.bundleId, BETA_BUILD);
+  assert.equal(macDownload(beta.name, '0.8.0', 'zip'), 'Central-Knot-Beta-0.8.0-mac-arm64.zip');
+  assert.equal(macDownload(beta.name, '0.8.0', 'dmg'), 'Central-Knot-Beta-0.8.0-mac-arm64.dmg');
+  assert.equal(linuxDownload(beta.name, '0.8.0'), 'Central-Knot-Beta-0.8.0-linux-x86_64.AppImage');
+  assert.equal(tagWords('v0.8.0-beta.1'), '0.8.0 beta 1');
+  assert.equal(buildWords({ tag: 'v0.8.0-beta.1', version: '0.8.0' }), '0.8.0 beta 1');
+  // Any spelling that names no line still falls back to preview, and existing lines and checkpoints stay as they are.
+  for (const tag of ['v0.8.0-beta1', 'v0.8.0-Beta.1', 'v0.8.0-beta', 'v0.8.0-beta-2']) assert.equal(releaseLine(tag), 'preview', tag);
+  assert.equal(releaseLine('checkpoint-ui-2026-11-09'), undefined);
+  assert.equal(releaseLine('v0.6.0-alpha.1'), 'alpha');
+  assert.equal(releaseLine('v0.5.0-preview.9'), 'preview');
+  assert.equal(releaseLine('v0.5.0'), 'final');
+  // Installed previews (up to v0.5.0-preview.9) never match the beta's zip.
+  const installedPreviews = /^Central-Knot-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?-mac-arm64\.zip$/;
+  assert.equal(installedPreviews.test(macDownload(beta.name, '0.8.0', 'zip')), false);
+});
+
+test('an alpha is offered a newer beta, as another app', () => {
+  const beta1 = release('v0.8.0-beta.1', { assets: [zip('v0.8.0-beta.1', 'Central-Knot-Beta'), appImage('v0.8.0-beta.1', 'Central-Knot-Beta')] });
+  const alpha9 = release('v0.7.0-alpha.9', { assets: [zip('v0.7.0-alpha.9', 'Central-Knot-Alpha'), appImage('v0.7.0-alpha.9', 'Central-Knot-Alpha')] });
+  const macOffer = newerRelease([beta1, alpha9], 'v0.7.0-alpha.8', 'darwin');
+  assert.deepEqual(macOffer, {
+    tag: 'v0.8.0-beta.1',
+    download: 'https://github.com/njfife/central-knot/releases/download/v0.8.0-beta.1/zip',
+    size: 1000,
+    page: 'https://github.com/njfife/central-knot/releases/tag/v0.8.0-beta.1',
+    otherApp: 'Central Knot Beta',
+  });
+  const linuxOffer = newerRelease([beta1, alpha9], 'v0.7.0-alpha.8', 'linux');
+  assert.deepEqual(linuxOffer, {
+    tag: 'v0.8.0-beta.1',
+    download: 'https://github.com/njfife/central-knot/releases/download/v0.8.0-beta.1/appimage',
+    size: 2000,
+    page: 'https://github.com/njfife/central-knot/releases/tag/v0.8.0-beta.1',
+    otherApp: 'Central Knot Beta',
+  });
+  // A beta release carrying only the alpha's zip is passed over.
+  const wrongZip = release('v0.8.0-beta.1', { assets: [zip('v0.8.0-beta.1', 'Central-Knot-Alpha')] });
+  assert.equal(newerRelease([wrongZip], 'v0.7.0-alpha.8', 'darwin'), undefined);
+  assert.equal(newerRelease([wrongZip, alpha9], 'v0.7.0-alpha.8', 'darwin')?.tag, 'v0.7.0-alpha.9');
+  // Semver ordering stays: a newer alpha is not offered an older beta.
+  const beta3 = release('v0.8.0-beta.3');
+  assert.equal(newerRelease([beta3], 'v0.9.0-alpha.1', 'darwin'), undefined);
+  // Another app's release gets no Update button; on Mac the outlined control opens its release page, on Linux it opens Settings where the handoff steps sit beside the link.
+  const macView: UpdateView = { shown: true, version: '0.7.0', tag: 'v0.7.0-alpha.8', checking: false, available: macOffer };
+  assert.equal(updateButton(macView), undefined);
+  const macControl = updateIndicator(macView)!;
+  assert.deepEqual([macControl.look, macControl.glyph, macControl.label, macControl.does, macControl.busy], ['elsewhere', 'circle-arrow-down', 'Update available', 'page', false]);
+  assert.equal(macControl.name, 'Central Knot Beta 0.8.0 beta 1 is available. Open its release page');
+  assert.equal(macControl.title, 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app: download the disk image from its release page, quit Central Knot, open the disk image, drag Central Knot Beta into Applications, open it there, and choose Replace Central Knot if it offers that. Click to open its release page.');
+  // Even on a Mac copy that can't update itself, another app's offer still opens its release page directly.
+  assert.equal(updateIndicator({ ...macView, reason: { key: 'applications', text: 'Move Central Knot to the Applications folder first.' } })?.does, 'page');
+  const linuxView: UpdateView = { shown: true, version: '0.7.0', tag: 'v0.7.0-alpha.8', checking: false, reason: whyNoUpdate({ platform: 'linux', packaged: true, tag: 'v0.7.0-alpha.8' }), available: linuxOffer };
+  const linuxControl = updateIndicator(linuxView)!;
+  assert.deepEqual([linuxControl.look, linuxControl.glyph, linuxControl.label, linuxControl.does, linuxControl.busy], ['elsewhere', 'circle-arrow-down', 'Update available', 'settings', false]);
+  assert.equal(linuxControl.name, 'Central Knot Beta 0.8.0 beta 1 is available. Open Settings');
+  assert.equal(linuxControl.title, 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate AppImage, downloaded from its release page: in Settings, turn off Start at sign-in if it’s on, and quit Central Knot before opening the new AppImage. Click to open Settings.');
+  assert.deepEqual(updateStatus(macView), { text: 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app: download its disk image from the release page and drag Central Knot Beta into Applications.', tone: 'info', page: macOffer!.page });
+  assert.deepEqual(updateStatus(linuxView), { text: 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in if it’s on, and quit Central Knot before opening the new AppImage.', tone: 'info', page: linuxOffer!.page });
+  assert.equal(otherAppOffer({ ...linuxView, checking: true }), updateStatus(linuxView)!.text, 'otherAppOffer stays available while a re-check runs');
+  assert.equal(otherAppOffer({ ...linuxView, checked: { at: 2, failed: 'Couldn’t check.' } }), updateStatus(linuxView)!.text, 'and after a failed check');
+  assert.equal(otherAppOffer({ ...macView, reason: { key: 'applications', text: 'Move Central Knot to the Applications folder first.' }, checked: { at: 2, failed: 'Couldn’t check.' } }), updateStatus(macView)!.text);
+  assert.equal(offeredTitle(macOffer!), 'Central Knot Beta 0.8.0 beta 1');
+  assert.equal(offeredTitle(macOffer!, true), 'Central Knot Beta 0.8.0 beta 1', 'live announcement names the offered app, not the running app');
+});
+
+test('a beta is offered betas and finals, never an alpha', () => {
+  const beta2 = newerRelease([release('v0.8.0-beta.2')], 'v0.8.0-beta.1', 'darwin');
+  assert.deepEqual(beta2, {
+    tag: 'v0.8.0-beta.2',
+    download: 'https://github.com/njfife/central-knot/releases/download/v0.8.0-beta.2/zip',
+    size: 1000,
+    page: 'https://github.com/njfife/central-knot/releases/tag/v0.8.0-beta.2',
+  });
+  assert.equal('otherApp' in beta2!, false, 'same-app beta carries no otherApp');
+  assert.equal(offeredTitle(beta2!, true), 'Central Knot 0.8.0 beta 2', 'same-app announcement keeps this build’s name');
+  assert.equal(updateButton({ shown: true, version: '0.8.0', tag: 'v0.8.0-beta.1', checking: false, available: beta2 })?.label, 'Update to 0.8.0 beta 2');
+  assert.equal(newerRelease([release('v0.9.0-alpha.1'), release('v0.9.0-preview.1')], 'v0.8.0-beta.1', 'darwin'), undefined);
+  const final1 = newerRelease([release('v1.0.0')], 'v0.8.0-beta.1', 'darwin');
+  assert.deepEqual(final1, {
+    tag: 'v1.0.0',
+    download: 'https://github.com/njfife/central-knot/releases/download/v1.0.0/zip',
+    size: 1000,
+    page: 'https://github.com/njfife/central-knot/releases/tag/v1.0.0',
+    otherApp: 'Central Knot',
+  });
 });
 
 test('what the Update button says at each step', () => {

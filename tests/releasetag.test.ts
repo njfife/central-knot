@@ -27,10 +27,23 @@ test('a release needs a tag and a checkout without changes', () => {
 });
 
 test('a pre-release tag names its line exactly, or packaging stops: a mistyped alpha is never packaged as a preview', () => {
-  assert.throws(() => releaseTag({ named: 'v0.6.0-alpha1' }), { message: 'v0.6.0-alpha1 names no release line. A pre-release is tagged v<version>-alpha.<n> (an alpha) or v<version>-preview.<n> (a preview), as v0.6.0-alpha.1 or v0.6.0-preview.1.' });
+  assert.throws(() => releaseTag({ named: 'v0.6.0-alpha1' }), { message: 'v0.6.0-alpha1 names no release line. A pre-release is tagged v<version>-alpha.<n> (an alpha), v<version>-beta.<n> (a beta) or v<version>-preview.<n> (a preview), as v0.6.0-alpha.1, v0.6.0-beta.1 or v0.6.0-preview.1.' });
   for (const tag of ['v0.6.0-Alpha.1', 'v0.6.0-a.1', 'v0.6.0-alpha', 'v0.6.0-alpha-2', 'v1.0.0-rc.1']) {
     assert.throws(() => releaseTag({ named: tag }), { message: new RegExp(`^${tag.replace(/\./g, '\\.')} names no release line\\.`) }, tag);
     assert.throws(() => releaseTag({ tags: [tag] }), /names no release line/, `${tag} as the commit’s own tag`);
   }
   for (const tag of ['v0.6.0-alpha.1', 'v0.5.0-preview.9', 'v0.5.0']) assert.equal(releaseTag({ named: tag }), tag);
+});
+
+test('a beta tag is accepted, a mistyped beta is refused naming all three forms, and shared commits take CK_RELEASE_TAG', () => {
+  assert.equal(releaseTag({ named: 'v0.8.0-beta.1' }), 'v0.8.0-beta.1');
+  assert.equal(releaseTag({ tags: ['v0.8.0-beta.1', 'checkpoint-ui-2026-11-09'] }), 'v0.8.0-beta.1');
+  assert.equal(releaseTag({ tags: ['checkpoint-ui-2026-11-09'] }), '');
+  // Where an alpha and a beta share a commit, packaging is given its tag by name (CK_RELEASE_TAG).
+  assert.equal(releaseTag({ named: 'v0.7.0-alpha.8', tags: ['v0.8.0-beta.1', 'v0.7.0-alpha.8'] }), 'v0.7.0-alpha.8');
+  assert.equal(releaseTag({ named: 'v0.8.0-beta.1', tags: ['v0.8.0-beta.1', 'v0.7.0-alpha.8'] }), 'v0.8.0-beta.1');
+  assert.throws(() => releaseTag({ named: 'v0.8.0-beta1' }), { message: 'v0.8.0-beta1 names no release line. A pre-release is tagged v<version>-alpha.<n> (an alpha), v<version>-beta.<n> (a beta) or v<version>-preview.<n> (a preview), as v0.8.0-alpha.1, v0.8.0-beta.1 or v0.8.0-preview.1.' });
+  for (const tag of ['v0.8.0-Beta.1', 'v0.8.0-beta', 'v0.8.0-beta-2']) {
+    assert.throws(() => releaseTag({ named: tag }), /names no release line/, tag);
+  }
 });
