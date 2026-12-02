@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { activeBundle, bundledMarketplace, feedAddress, openBundle, readRelease, releaseDate } from '../src/bundle.ts';
+import { activeBundle, bundledMarketplace, feedAddress, openBundle, readRelease } from '../src/bundle.ts';
 import { checkFeed, type FeedHost } from '../src/bundlefeed.ts';
 import { describeBuild, packRelease, publishRelease } from '../src/bundlepack.ts';
 import { parseCatalog } from '../src/plugins.ts';
@@ -42,7 +42,7 @@ async function setup() {
   };
   const publishAt = '2026-11-11T12:00:00Z';
   const publish = (sequence: number, more: { minApp?: string } = {}) => publishRelease({ source, out: feed, work: join(base, 'work'), sequence, now: new Date(publishAt), ...more });
-  const publishedDay = releaseDate({ madeAt: publishAt });
+  const publishedDay = new Date(publishAt).toLocaleString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   const skill = (plugin = 'docs', folder = `plugins/${plugin}`) => readFile(join(bundledMarketplace(data), folder, `skills/${plugin}/SKILL.md`), 'utf8');
   return { base, source, feed, data, host, asked, publish, publishedDay, skill, turns: () => turns, cleanup: () => rm(base, { recursive: true, force: true }) };
 }
