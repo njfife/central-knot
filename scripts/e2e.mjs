@@ -557,6 +557,7 @@ async function backFlow() {
   await thumb();
   await findLibrary('');
   await a.click(skillPart('open', 'standup'));
+  await a.click(skillPart('file', 'standup'));
   await a.click(skillPart('files', 'standup'));
   await a.click(skillPart('list', 'release-notes'));
   await thumb();
@@ -624,6 +625,7 @@ async function backFlow() {
   same('another accepted home starts with no previous place', await page(), 'nav-instructions');
   await openKind(a, 'skills');
   await a.click(skillPart('open', 'only-skill'));
+  await a.click(skillPart('file', 'only-skill'));
   await a.click(skillPart('files', 'only-skill'));
   const removedSkill = join(scratch, 'removed-only-skill');
   renameSync(onlySkill, removedSkill);
