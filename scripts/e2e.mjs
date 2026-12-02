@@ -8402,7 +8402,7 @@ async function updateFlow() {
     same('on Linux clicking the beta offer control opens Settings › Updates rather than the browser', [await a.run(`document.querySelector('#nav-settings').getAttribute('aria-current')`), browser().slice(openedBefore)], ['page', []]);
     const linuxRowText = await a.text('#setting-updates-notice .setting-message-text') ?? '';
     same('Settings › Updates shows the Linux AppImage handoff with Open release page, no Update button and no reason line', [
-      linuxRowText.includes('Start at sign-in') && linuxRowText.includes('quit Central Knot'),
+      linuxRowText.includes('Start at sign-in if it’s on') && linuxRowText.includes('before opening the new AppImage'),
       await a.text('#setting-updates-notice-action'), await a.exists('#setting-update'), await a.exists('#setting-updates-reason'),
     ], [true, 'Open release page', false, false]);
     await a.click('#setting-updates-notice-action');
@@ -8426,14 +8426,43 @@ async function updateFlow() {
       const push = view => main.run(`(contents => (Object.getPrototypeOf(contents).send.call(contents, 'updates:changed', ${JSON.stringify(view)}), true))(electron.BrowserWindow.getAllWindows()[0].webContents)`);
       const beforeView = await a.run(`window.centralKnot.updates()`);
       const betaRel = { tag: 'v0.8.0-beta.1', download: 'https://example.test/b.zip', size: 1000, page: betaPage, otherApp: 'Central Knot Beta' };
-      // A Mac alpha that cannot update itself (e.g. outside Applications) hides its own reason line beside another app's offer.
-      await push({ shown: true, version: beforeView.version, tag: 'v0.7.0-alpha.8', checking: false, reason: { key: 'applications', text: 'Move Central Knot to the Applications folder first.' }, available: betaRel });
-      for (let i = 0; i < 30 && !/separate app, downloaded/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
+      const checkFailed = 'Couldn’t check for updates: GitHub couldn’t be reached. Central Knot tries again later.';
+      // Linux: while a re-check runs and after it fails, the beta handoff sentence and Open release page stay visible with no reason line.
+      await push({ ...beforeView, checking: true, available: betaRel });
+      for (let i = 0; i < 30 && !/Checking for updates/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
+      same('while checking on Linux, the beta offer and link stay and no reason line returns', [
+        (await a.text('#setting-updates-offer .setting-message-text') ?? '').includes('before opening the new AppImage'),
+        await a.text('#setting-updates-offer-action'), await a.exists('#setting-updates-reason'),
+      ], [true, 'Open release page', false]);
+      await push({ ...beforeView, checking: false, checked: { at: Date.now(), failed: checkFailed }, available: betaRel });
+      for (let i = 0; i < 30 && !/Couldn’t check/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
+      same('after a failed check on Linux, Settings keeps the handoff sentence and link beside the failure, with no reason line', [
+        (await a.text('#setting-updates-notice .setting-message-text') ?? '').includes('Couldn’t check for updates'),
+        (await a.text('#setting-updates-offer .setting-message-text') ?? '').includes('Start at sign-in if it’s on'),
+        await a.text('#setting-updates-offer-action'), await a.exists('#setting-updates-reason'),
+      ], [true, true, 'Open release page', false]);
+      if (shots && (!shotOnly || shotOnly.has('beta-offer'))) {
+        await shotAt(a, 'beta-offer-linux-failed-860-light', SMALLEST, 'light', async () => {
+          if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+          await a.run(`document.getElementById('setting-updates').scrollIntoView({ block: 'center' })`);
+          await a.run(`document.activeElement?.blur?.()`);
+        });
+      }
+      // A Mac alpha outside Applications hides its own reason line beside another app's offer, both settled and after a failed check.
+      const macAppsReason = { key: 'applications', text: 'Move Central Knot to the Applications folder first.' };
+      await push({ shown: true, version: beforeView.version, tag: 'v0.7.0-alpha.8', checking: false, reason: macAppsReason, available: betaRel });
+      for (let i = 0; i < 30 && !/disk image from the release page/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
       same('no own reason line shows beside another app’s offer on a Mac copy that can’t update itself', [
-        await a.exists('#setting-updates-notice'), await a.text('#setting-updates-notice-action'),
-        await a.exists('#setting-update'), await a.exists('#setting-updates-reason'),
+        (await a.text('#setting-updates-notice .setting-message-text') ?? '').includes('drag Central Knot Beta into Applications'),
+        await a.text('#setting-updates-notice-action'), await a.exists('#setting-update'), await a.exists('#setting-updates-reason'),
       ], [true, 'Open release page', false, false]);
       await betaShots('beta-offer');
+      await push({ shown: true, version: beforeView.version, tag: 'v0.7.0-alpha.8', checking: false, reason: macAppsReason, checked: { at: Date.now(), failed: checkFailed }, available: betaRel });
+      for (let i = 0; i < 30 && !/Couldn’t check/.test(await a.text('#setting-updates-notice') ?? ''); i++) await wait(50);
+      same('after a failed check on a Mac copy outside Applications, the Mac handoff and link stay with no own reason line', [
+        (await a.text('#setting-updates-offer .setting-message-text') ?? '').includes('drag Central Knot Beta into Applications'),
+        await a.text('#setting-updates-offer-action'), await a.exists('#setting-updates-reason'),
+      ], [true, 'Open release page', false]);
       // Click-time race: an in-flight download that stops when a fresh read finds the beta says so in the status bar with a release page link.
       await push({ shown: true, version: beforeView.version, tag: 'v0.7.0-alpha.8', checking: false, available: { tag: 'v0.7.0-alpha.9', download: 'https://example.test/a.zip', size: 1000, page: 'https://github.com/njfife/central-knot/releases/tag/v0.7.0-alpha.9' }, step: 'downloading', progress: 0 });
       same('in-flight download enters working state before the race resolves', await reaches('working', 20), 'working');
@@ -8450,7 +8479,7 @@ async function updateFlow() {
       same('clicking the status bar link opens the beta’s release page', browser().slice(openedBefore), [betaPage, betaPage]);
       await push(beforeView);
       main.close();
-    } else console.log('updateFlow: skipped in-process Mac reason and race status-bar checks on packaged Linux run');
+    } else console.log('updateFlow: skipped in-process Mac reason, retained-offer failure, and race status-bar checks on packaged Linux run');
     same('no page errors on Linux beta offer', a.pageErrors, []);
     await a.quit();
     a = await launch(join(scratch, 'update-untagged'), ['--practice-copy'], HOME, { CK_UPDATE_RELEASES: fixture.releasesUrl });

@@ -284,7 +284,7 @@ export function updateIndicator(view: UpdateView, { held, restarting = false, ch
     // "Replace Central Knot Alpha" in a packaged alpha, checked by scripts/alpha-check.mjs:67).
     if (view.reason?.key === 'linux') {
       return { look: 'elsewhere', glyph: 'circle-arrow-down', label: 'Update available', name: `${offer} is available. Open Settings`,
-        title: `${offer} is available. It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in in Settings and quit Central Knot before opening it. Click to open Settings.`, busy: false, does: 'settings' };
+        title: `${offer} is available. It’s a separate AppImage, downloaded from its release page: in Settings, turn off Start at sign-in if it’s on, and quit Central Knot before opening the new AppImage. Click to open Settings.`, busy: false, does: 'settings' };
     }
     return { look: 'elsewhere', glyph: 'circle-arrow-down', label: 'Update available', name: `${offer} is available. Open its release page`,
       title: `${offer} is available. It’s a separate app: download the disk image from its release page, quit Central Knot, open the disk image, drag ${view.available.otherApp} into Applications, open it there, and choose Replace Central Knot if it offers that. Click to open its release page.`, busy: false, does: 'page' };
@@ -307,6 +307,16 @@ export function updateIndicator(view: UpdateView, { held, restarting = false, ch
   return { look: 'check', glyph: 'arrow-down-to-line', label: 'Check for updates', name: 'Check for updates', title: `${found} Click to check now.`, busy: false, does: 'check' };
 }
 
+/** Settings' handoff sentence for another app's offered release, retained while a re-check runs or after one fails. */
+export function otherAppOffer(view: UpdateView): string | undefined {
+  const next = view.available;
+  if (!next?.otherApp) return undefined;
+  const about = view.reason?.key === 'linux'
+    ? 'It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in if it’s on, and quit Central Knot before opening the new AppImage.'
+    : `It’s a separate app: download its disk image from the release page and drag ${next.otherApp} into Applications.`;
+  return `${offeredTitle(next)} is available. ${about}`;
+}
+
 /**
  * The Settings row's line about the last check or update, or nothing before the first check. `page`: the release the line is
  * about, for its link. For the whole launch that follows an update the line says so, with that release's notes: the status
@@ -319,12 +329,8 @@ export function updateStatus(view: UpdateView): { text: string; tone: 'done' | '
   // The newest check failing is said even when an earlier one found a release: it is still offered.
   if (view.checked?.failed && !view.step) return { text: view.checked.failed, tone: 'failure', page };
   if (view.available) {
-    if (view.available.otherApp) {
-      const about = view.reason?.key === 'linux'
-        ? 'It’s a separate AppImage, downloaded from its release page: turn off Start at sign-in and quit Central Knot before opening it.'
-        : 'It’s a separate app, downloaded from its release page.';
-      return { text: `${offeredTitle(view.available)} is available. ${about}`, tone: 'info', page };
-    }
+    const other = otherAppOffer(view);
+    if (other) return { text: other, tone: 'info', page };
     const words = tagWords(view.available.tag);
     if (view.step === 'downloading') return { text: `Downloading ${words}… ${Math.floor((view.progress ?? 0) * 100)}%`, tone: 'progress', page };
     if (view.step === 'installing') return { text: `Preparing ${words}…`, tone: 'progress', page };
