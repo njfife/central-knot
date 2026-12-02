@@ -637,16 +637,16 @@ test('Pre-install unified groups offer 1-click placement across skills (root & r
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(calls.at(-1), ['/markets/team', 'Root-Kit', 'let-in', 'pi-cli', '/tmp/h', { kind: 'skill', key: 'root-kit' }]);
 
-    // 2. Combo plugin: Skills has Copilot CLI + Pi + OpenCode + Antigravity; Agents omits Antigravity with group note; MCP has Pi + OpenCode + Antigravity.
+    // 2. Combo plugin: Individual skills and Individual agents show every managed tool column in Whole plugin order; MCP keeps item-only columns.
     const comboPage = renderPage(fullView, switched, 1);
     const groups = findAll(comboPage, n => n.className.split(/\s+/).includes('plugin-group'));
     const groupByTitle = (prefix: string) => groups.find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith(prefix))!;
-    const skillHeads = findAll(groupByTitle('Skills'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
-    const agentHeads = findAll(groupByTitle('Agents'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
+    const skillHeads = findAll(groupByTitle('Individual skills'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
+    const agentHeads = findAll(groupByTitle('Individual agents'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
     const mcpHeads = findAll(groupByTitle('MCP servers'), n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
     assert.deepEqual(skillHeads, ['Claude Code', 'Copilot CLI', 'Pi', 'OpenCode', 'Antigravity']);
-    assert.deepEqual(agentHeads, ['Pi', 'OpenCode'], 'Agents omits Antigravity column');
-    assert.match(textOf(groupByTitle('Agents')), /Antigravity takes no agents\./);
+    assert.deepEqual(agentHeads, ['Claude Code', 'Copilot CLI', 'Pi', 'OpenCode', 'Antigravity'], 'Agents renders every managed tool column');
+    assert.doesNotMatch(textOf(groupByTitle('Individual agents')), /Antigravity takes no agents\./, 'obsolete group note removed once cell carries Not supported');
     assert.deepEqual(mcpHeads, ['Pi', 'OpenCode', 'Antigravity']);
 
     const skillSw = findById(comboPage, 'pitem-0-combo-kit-pi-cli-skill-triage-folder');
@@ -1075,15 +1075,15 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
   market.details.set('/markets/team\u0000release-helper', { reading: false, value: detail });
   setRenderer(() => {});
   try {
-    // 1. All 6 uninstalled tools: Skills has all 6 in order, Agents has Codex + Pi + OpenCode, MCP has Pi + OpenCode + Antigravity.
+    // 1. All 6 uninstalled tools: Individual skills and Individual agents show all 6 in order, MCP has Pi + OpenCode + Antigravity.
     // Missing CLI binaries (installOnly) must NOT block standalone placement in Copilot CLI or Codex!
     const noCliBase = { ...baseView(tools, entry), clis: { 'claude-cli': true, 'copilot-cli': false, 'codex-cli': false, 'pi-cli': true, 'opencode-cli': true, 'antigravity-cli': true } };
     const noCliSw = withSwitches(noCliBase, entry);
     const page1 = renderPage({ ...noCliBase, marketplaces: [noCliSw] }, noCliSw);
     const groups = findAll(page1, n => n.className.split(/\s+/).includes('plugin-group'));
     const heads = (prefix: string) => findAll(groups.find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith(prefix))!, n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title);
-    assert.deepEqual(heads('Skills'), ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity']);
-    assert.deepEqual(heads('Agents'), ['Codex', 'Pi', 'OpenCode']);
+    assert.deepEqual(heads('Individual skills'), ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity']);
+    assert.deepEqual(heads('Individual agents'), ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity']);
     assert.deepEqual(heads('MCP servers'), ['Pi', 'OpenCode', 'Antigravity']);
 
     const copSkill = findById(page1, 'pitem-0-release-helper-copilot-cli-skill-release-notes');
@@ -1967,24 +1967,48 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   const view = { ...base, marketplaces: [switched] };
   const page = renderPage(view, switched);
 
-  // 1. Your tools (?) clarifies whole-plugin tools vs item tools.
+  // 1. Whole plugin panel heading & (?) card clarifies whole-plugin tools vs item tools.
+  const panel = findNode(page, n => n.className.split(/\s+/).includes('plugin-panel'))!;
+  assert.equal(panel.attrs['aria-label'], 'Whole plugin');
+  assert.equal(textOf(findNode(panel, n => n.tag === 'h3')), 'Whole plugin');
   const toolsCard = textOf(findById(page, 'plugin-tools-info-card'));
   assert.match(toolsCard, /Claude Code, Copilot CLI, and Codex.*whole plugin/i);
   assert.match(toolsCard, /Pi, OpenCode, and Antigravity.*items/i);
 
-  // 2. Skills (?) notes Claude Code's kept-off whole install state and points to Your tools.
+  // 2. Individual skills (1) renders all 6 tool columns, shows "With plugin" static cell for installed-but-off Claude Code with accessible tool + off state, and points Skills (?) to Whole plugin.
+  const skillsGrp = findAll(page, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('Individual skills'))!;
+  assert.equal(textOf(findNode(skillsGrp, n => n.tag === 'h4')), 'Individual skills (1)');
+  assert.deepEqual(findAll(skillsGrp, n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title), ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity']);
+  const claudeSkillCell = findNode(skillsGrp, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'claude-cli')!;
+  assert.equal(textOf(claudeSkillCell), 'With plugin');
+  assert.equal(claudeSkillCell.attrs['data-tool-label'], 'Claude Code');
+  assert.match(claudeSkillCell.attrs['aria-label'] ?? '', /Claude Code.*off in Whole plugin/i);
   const skillsCard = textOf(findById(page, 'plugin-skills-info-card'));
   assert.match(skillsCard, /Claude Code takes a plugin whole/);
   assert.match(skillsCard, /installed and off in Claude Code/i);
-  assert.match(skillsCard, /Your tools/);
+  assert.match(skillsCard, /Whole plugin/);
 
-  // 3. Agents (?) explains omitted routes including Claude Code plugin agents, Copilot CLI whole plugin, and Codex standalone copy.
+  // 3. Individual agents (1) renders all 6 tool columns: With plugin (Claude/Copilot), live Codex standalone switch (uninstalled), Pi/OpenCode, Not supported (Antigravity).
+  const agentsGrp = findAll(page, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('Individual agents'))!;
+  assert.equal(textOf(findNode(agentsGrp, n => n.tag === 'h4')), 'Individual agents (1)');
+  assert.deepEqual(findAll(agentsGrp, n => n.className.split(/\s+/).includes('skill-switch-head')).map(n => n.attrs.title), ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity']);
+  const agentCell = (tool: HarnessId) => findNode(agentsGrp, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
+  assert.equal(textOf(agentCell('claude-cli')), 'With plugin');
+  assert.equal(agentCell('claude-cli').attrs['data-tool-label'], 'Claude Code');
+  assert.match(agentCell('claude-cli').attrs['aria-label'] ?? '', /Claude Code.*off in Whole plugin/i);
+  assert.equal(textOf(agentCell('copilot-cli')), 'With plugin');
+  assert.equal(agentCell('copilot-cli').attrs['data-tool-label'], 'Copilot CLI');
+  assert.ok(findById(agentsGrp, 'pitem-0-audit-kit-codex-cli-agent-reviewer'), 'uninstalled Codex retains standalone agent switch');
+  assert.equal(textOf(agentCell('antigravity-cli')), 'Not supported');
+  assert.equal(agentCell('antigravity-cli').attrs['data-tool-label'], 'Antigravity');
+  assert.match(agentCell('antigravity-cli').attrs['aria-label'] ?? '', /Antigravity.*agents/i);
   const agentsCard = textOf(findById(page, 'plugin-agents-info-card'));
   assert.match(agentsCard, /Claude Code/);
   assert.match(agentsCard, /Copilot CLI/);
   assert.match(agentsCard, /Codex.*standalone/i);
+  assert.doesNotMatch(agentsCard, /Your tools/);
 
-  // 4. Agents (?) survives ZERO switch columns when only native tools are installed!
+  // 4. Installed native-only home shows With plugin (Claude/Copilot) and Ignored (Codex) cells in Individual agents, keeping Agents (?).
   const nativeOnly: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
   setup(nativeOnly);
   const nativeInstalledEntry: MarketplaceView = {
@@ -2011,10 +2035,26 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   const nb = baseView(nativeOnly, nativeInstalledEntry);
   const nsw = withSwitches(nb, nativeInstalledEntry, { on: true, except: [] });
   const npage = renderPage({ ...nb, marketplaces: [nsw] }, nsw);
+  const nAgentsGrp = findAll(npage, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('Individual agents'))!;
+  const nCodexCell = findNode(nAgentsGrp, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'codex-cli')!;
+  assert.equal(textOf(nCodexCell), 'Ignored');
+  assert.equal(nCodexCell.attrs['data-tool-label'], 'Codex');
+  assert.match(nCodexCell.attrs['aria-label'] ?? '', /Codex.*ignored/i);
   const nativeAgentsCard = textOf(findById(npage, 'plugin-agents-info-card'));
-  assert.ok(nativeAgentsCard.length > 0, 'Agents (?) survives zero switch columns when Agent rows exist');
+  assert.ok(nativeAgentsCard.length > 0, 'Agents (?) present when Agent rows exist');
   assert.match(nativeAgentsCard, /Codex/);
   assert.doesNotMatch(nativeAgentsCard, /standalone/i, 'installed Codex copy does not claim a standalone column');
+
+  // 4b. Open skill preview includes sticky skill/filename title (.plugin-file-sticky) and CSS styles accent non-wrapping Open in the Library + short-height sticky preview title.
+  market.opened.add('/markets/team\u0000audit-kit\u0000skills\u0000skills/audit-check');
+  const openSkillPage = renderPage({ ...nb, marketplaces: [nsw] }, nsw);
+  const stickyTitle = findNode(openSkillPage, n => n.className.split(/\s+/).includes('plugin-file-sticky'));
+  assert.ok(stickyTitle, 'open skill preview renders sticky title element');
+  assert.equal(textOf(stickyTitle), 'audit-check: SKILL.md');
+  market.opened.delete('/markets/team\u0000audit-kit\u0000skills\u0000skills/audit-check');
+  const cssW14 = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(cssW14, /\.plugin-part-actions\s*>\s*\.plugin-part-link\s*\{[^}]*color:\s*var\(--accent-ink\)[^}]*white-space:\s*nowrap/, 'Open in the Library uses accent ink and nowrap');
+  assert.match(cssW14, /@media\s*\(max-height:\s*600px\)\s*\{[\s\S]*?\.plugin-page\s+\.plugin-file-sticky\s*\{[^}]*position:\s*sticky/, 'short-height CSS sticks open skill preview title');
 
   // 5. Singular 1-of-1 count ("Its item is on.") while keeping 1-of-2 and tooltip location suffix + keep-out wording.
   const piToolRow = findNode(page, n => n.attrs['data-tool'] === 'pi-cli')!;

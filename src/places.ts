@@ -8,7 +8,7 @@ import { goHarness } from './harnesspage.ts';
 import { openFiles } from './matrix.ts';
 import { heldBy } from './otherbuildview.ts';
 import { heldKinds } from './presence.ts';
-import { browse, current, listedMarket, market } from './pluginstate.ts';
+import { browse, current, hasExplicitMarketTarget, listedMarket, market } from './pluginstate.ts';
 import { emptyVisits, placeKey, recordPlace, travel, type Place } from './visits.ts';
 
 /**
@@ -22,7 +22,7 @@ export function fullPlace(): Place {
   if (page === 'plugins') {
     const { source, marketName, tab, plugin } = market.nav;
     const entry = marketName ? undefined : current()?.entry;
-    if (entry || marketName || !market.view) return { page, source: entry?.source ?? source, marketName, marketTab: plugin ? 'plugins' : tab, plugin };
+    if (entry || marketName || !market.view || hasExplicitMarketTarget()) return { page, source: entry?.source ?? source, marketName, marketTab: plugin ? 'plugins' : tab, plugin };
   }
   if (page === 'library' && libraryView === 'files' && state.home && item && filesSkillAvailable(state.home, item)) return { page, skill: item };
   return { page };
@@ -108,6 +108,7 @@ function available(p: Place): Place {
     if (p.marketName && market.read.state !== 'ready') return p; // Let the fresh catalog resolve the link.
     const entry = listedMarket(p);
     if (!entry || (p.plugin && !entry.plugins.some(each => each.name === p.plugin))) {
+      if (!entry && hasExplicitMarketTarget(p)) return p;
       const parent = entry ?? market.view.marketplaces[0];
       return parent ? { page: p.page, source: parent.source, marketTab: 'plugins' } : { page: p.page };
     }

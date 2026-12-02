@@ -602,8 +602,10 @@ async function backFlow() {
   await a.click(byId('nav-settings'));
   writeFileSync(join(scratch, 'back-data/marketplaces.json'), JSON.stringify([market]));
   await thumb();
-  for (let tries = 0; tries < 50 && await a.exists('.market-item[title^="small-market"]'); tries++) await wait(100);
-  same('a removed marketplace falls back to the surviving list even when both list document-tools', await exactPlugin(), ['back-market', null]);
+  for (let tries = 0; tries < 50 && !(await a.exists('#market-missing-back')); tries++) await wait(100);
+  same('a removed marketplace shows the named missing-marketplace state instead of falling back to back-market even when both list document-tools',
+    [await exactPlugin(), /Marketplace no longer listed/.test(await a.text('#plugins-scroll') ?? ''), await a.text('#market-missing-back')],
+    [[null, null], true, 'Back to marketplaces']);
   await thumb('forward');
   same('the marketplace repair keeps Forward', await page(), 'nav-settings');
   await openKind(a, 'skills');
@@ -5264,8 +5266,29 @@ async function practiceFlow() {
   same('scrolled, the marketplaces’ list stays where it was through Refresh', await placeThroughRedraw(a, '.market-list', () => a.click('#header-refresh')), [true, 40]);
   await sizeTo(a, ...SMALLEST);
   same('and folded into its narrow strip, scrolled sideways through Refresh', await placeThroughRedraw(a, '.market-list', () => a.click('#header-refresh'), { sideways: true }), [true, 40]);
-  // Scrolled just past the header's own place, it stays flush with the scroller's top while the first row passes under it.
-  // The scroller is held short for the measurement, so the five-plugin fixture scrolls far enough at any layout.
+  // Short height (<= 600px): table header scrolls with the rows rather than sticking, reclaiming room for >= 4 whole compact rows at 860×560.
+  await sizeTo(a, 860, 560);
+  const shortRows = await a.run(`(() => {
+    const box = document.querySelector('#plugins-scroll'), head = document.querySelector('.plugin-table .ov-head');
+    const first = document.querySelector('.plugin-row');
+    const pos = getComputedStyle(head).position;
+    box.scrollTop = first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const br = box.getBoundingClientRect();
+    const whole = [...document.querySelectorAll('.plugin-row')].filter(r => {
+      const rr = r.getBoundingClientRect();
+      return rr.top >= br.top - 1 && rr.bottom <= br.bottom + 1;
+    }).length;
+    const style = box.style.cssText;
+    box.scrollTop = 0; box.style.flex = 'none'; box.style.height = '160px';
+    box.scrollTop = head.getBoundingClientRect().top - box.getBoundingClientRect().top + 20;
+    const headScrolledPastTop = Math.round(head.getBoundingClientRect().top - box.getBoundingClientRect().top) <= -15;
+    box.scrollTop = 0; box.style.cssText = style;
+    return { pos, headScrolledPastTop, whole };
+  })()`);
+  same('at 860×560, the plugin column header scrolls with rows (non-sticky) and >= 4 whole rows fit when scrolled to the first data row',
+    [shortRows.pos, shortRows.headScrolledPastTop, shortRows.whole >= 4], ['static', true, true]);
+  // Tall height (> 600px): scrolled just past the header's own place, it still pins flush with the scroller's top while the first row passes under it.
+  await sizeTo(a, 1280, 800);
   const pinned = await a.run(`(() => {
     const box = document.querySelector('#plugins-scroll'), head = document.querySelector('.plugin-table .ov-head'), top = () => box.getBoundingClientRect().top;
     const style = box.style.cssText;
@@ -5273,9 +5296,9 @@ async function practiceFlow() {
     box.scrollTop = head.getBoundingClientRect().top - top() + 20;
     const gap = Math.round(head.getBoundingClientRect().top - top()), rowUnder = document.querySelector('.plugin-row').getBoundingClientRect().top < head.getBoundingClientRect().bottom;
     box.scrollTop = 0; box.style.cssText = style;
-    return { gap, rowUnder };
+    return { pos: getComputedStyle(head).position, gap, rowUnder };
   })()`);
-  same('scrolled at 860×560, the plugin column header pins flush to the top, with no rows showing above it', pinned, { gap: 0, rowUnder: true });
+  same('scrolled at 1280×800, the plugin column header stays sticky and pins flush to the top, with no rows showing above it', pinned, { pos: 'sticky', gap: 0, rowUnder: true });
   await a.send('Emulation.clearDeviceMetricsOverride');
   check('a root-level entry counts only the skills it lists', await a.run(`(() => { const b = document.querySelector('[data-plugin="starter-skills"] .plugin-row-parts'); return b?.textContent === '1 part' && b?.title === '1 skill'; })()`), await a.text('[data-plugin="starter-skills"]'));
   // Read ahead from its own repository when the network allows: what it holds; otherwise where it comes from.
@@ -8978,11 +9001,11 @@ async function pluginRowsFitFlow() {
     return new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 4))).size; })()`);
   const theme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
   const expectedTools = {
-    2: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38]],
-    3: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38], ['Codex', 'Codex', 'Codex', 35]],
-    4: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38], ['Codex', 'Codex', 'Codex', 35], ['OpenCode', 'OpenCode', 'OpenCode', 53]],
-    5: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38], ['Codex', 'Codex', 'Codex', 35], ['Pi', 'Pi', 'Pi', 27], ['OpenCode', 'OpenCode', 'OpenCode', 53]],
-    6: [['Claude Code', 'Claude', 'Claude', 38], ['Copilot CLI', 'Copilot', 'Copilot', 38], ['Codex', 'Codex', 'Codex', 35], ['Pi', 'Pi', 'Pi', 27], ['OpenCode', 'OpenCode', 'OpenCode', 53], ['Antigravity', 'Antigravity', 'Antigravity', 53]],
+    2: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin']],
+    3: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin']],
+    4: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Places items']],
+    5: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Places items'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Places items']],
+    6: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Places items'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Places items'], ['Antigravity', 'Antigravity', 'Antigravity', 57, 'Places items']],
   };
   const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
   const EVERY_CARD_BASE = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. ${TOOL_BOX_HELP}`;
@@ -9011,6 +9034,7 @@ async function pluginRowsFitFlow() {
             && range.every(rect => rect.left >= r.left - 1 && rect.right <= r.right + 1 && rect.top >= r.top - 1 && rect.bottom <= r.bottom + 1),
           title: el.title,
           label: el.getAttribute('aria-label'),
+          desc: el.getAttribute('aria-description'),
           tabIndex: el.tabIndex,
           width: Math.round(r.width),
         };
@@ -9035,8 +9059,8 @@ async function pluginRowsFitFlow() {
         const { nameWidth, heads } = await readHeaders();
         console.log(`rows-fit ${tools} tools @ 860: nameWidth=${nameWidth}px (${compact ? 'compact' : 'names'})`);
         same(`with ${tools} tools at 860×528, headers show ${compact ? 'compact micro labels' : 'short names'} and name column keeps room`,
-          [nameWidth >= 280, heads.map(({ markOk, short, shortFits, title, label, tabIndex }) => ({ markOk, short, shortFits, title, label, tabIndex }))],
-          [true, expectedTools[tools].map(([full, wideShort, compactShort]) => ({ markOk: true, short: compact ? compactShort : wideShort, shortFits: true, title: full, label: full, tabIndex: 0 }))]);
+          [nameWidth >= 280, heads.map(({ markOk, short, shortFits, title, label, desc, tabIndex }) => ({ markOk, short, shortFits, title, label, desc, tabIndex }))],
+          [true, expectedTools[tools].map(([full, wideShort, compactShort, , role]) => ({ markOk: true, short: compact ? compactShort : wideShort, shortFits: true, title: `${full} · ${role}`, label: full, desc: role, tabIndex: 0 }))]);
         if (tools === 3) await a.shot('rows-fit-3-tools-860x528');
       }
       if (tools === 6 && height !== 600) {
@@ -9064,6 +9088,7 @@ async function pluginRowsFitFlow() {
                 && range.every(rect => rect.left >= r.left - 1 && rect.right <= r.right + 1 && rect.top >= r.top - 1 && rect.bottom <= r.bottom + 1),
               title: el.title,
               label: el.getAttribute('aria-label'),
+              desc: el.getAttribute('aria-description'),
               tabIndex: el.tabIndex,
               okSize: ${compact} ? Math.abs(r.width - expectedWidths[index]) <= 1 : (r.width >= 62 && r.width <= 74),
             };
@@ -9145,7 +9170,7 @@ async function pluginRowsFitFlow() {
         }, {
           nameRoomOk: true,
           everyLabel: canWriteRealHome ? 'Every tool' : null,
-          heads: expectedTools[6].map(([full, wideShort, compactShort]) => ({ markOk: true, short: compact ? compactShort : wideShort, shortFits: true, title: full, label: full, tabIndex: 0, okSize: true })),
+          heads: expectedTools[6].map(([full, wideShort, compactShort, , role]) => ({ markOk: true, short: compact ? compactShort : wideShort, shortFits: true, title: `${full} · ${role}`, label: full, desc: role, tabIndex: 0, okSize: true })),
           rows: [
             { about: true, holds: true, library: true, noOrphanSep: true },
             { about: true, holds: true, library: true, noOrphanSep: true },
@@ -9158,9 +9183,8 @@ async function pluginRowsFitFlow() {
           ...(compact ? { firstThreeGapsOk: true, lastTwoGapOk: true } : { lastTwoGapOk: true }),
           ...(width === 1316 ? { oneUpdateLine: true } : {}),
         });
-        if (width === 860 && measured.suggestedTooltips.length) {
-          check('under 880 px, hidden Suggested metadata still names its tools in the card tooltip',
-            measured.suggestedTooltips.every(([, tip, visible]) => !visible && /^For /.test(tip)), measured.suggestedTooltips);
+        if (width === 860) {
+          same('with + Add marketplace closed at 860, no populated Suggested strip crowds the list', measured.suggestedTooltips, []);
         }
         if (open && [860, 1000, 1280, 1316, 1728, 2560].includes(width)) await a.shot(`rows-fit-6-tools-${width}x${height}`);
       }
@@ -9201,10 +9225,10 @@ async function pluginRowsFitFlow() {
         // Tab from Every tool (?) reaches the first compact tool header and shows its full name via :focus-visible::after.
         await a.run(`document.getElementById('plugin-switch-info').focus()`);
         await a.press('Tab');
-        same('at 860 compact, Tab focuses a tool header and surfaces its full name visibly', await a.run(`(() => {
+        same('at 860 compact, Tab focuses a tool header and surfaces its full name and role visibly', await a.run(`(() => {
           const el = document.activeElement;
-          return [el?.classList.contains('ov-tool-head'), el?.title, el?.getAttribute('aria-label'), getComputedStyle(el, '::after').content];
-        })()`), [true, 'Claude Code', 'Claude Code', '"Claude Code"']);
+          return [el?.classList.contains('ov-tool-head'), el?.title, el?.getAttribute('aria-label'), el?.getAttribute('aria-description'), getComputedStyle(el, '::after').content];
+        })()`), [true, 'Claude Code · Installs plugin', 'Claude Code', 'Installs plugin', '"Claude Code · Installs plugin"']);
         await a.run(`document.activeElement?.blur()`);
         if (shots) { await a.click('#plugin-switch-info'); await a.shot('rows-fit-6-tools-860x528-every-tool-card'); await a.press('Escape'); }
         await a.click('#plugin-switch-info');
@@ -9225,14 +9249,16 @@ async function pluginRowsFitFlow() {
       // MARKET-M2: add-box infoMark visible at 860 (no standing cross-page sentence), inline <N> parts fold with a long file (no horizontal clip, Escape closes file then fold), and name click still opens plugin page.
       await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
       await a.click('#open-add-marketplace');
-      same('at 860, the add-box infoMark stays visible outside the narrow-hidden header with no standing cross-page note', await a.run(`(() => {
+      same('at 860, the open add panel keeps infoMark and Close visible with folded offers on a full-width line and no standing cross-page note', await a.run(`(() => {
         const mark = document.getElementById('market-add-sources-info');
-        const r = mark?.getBoundingClientRect();
-        return { visible: !!mark && mark.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !!r && r.width >= 18 && r.height >= 18, standing: !!document.querySelector('.market-add-note'), cardHasSources: (document.getElementById('market-add-sources-info-card')?.textContent ?? '').includes('Library sources') };
-      })()`), { visible: true, standing: false, cardHasSources: true });
+        const close = document.getElementById('close-add-marketplace');
+        const r = mark?.getBoundingClientRect(), cr = close?.getBoundingClientRect();
+        return { visible: !!mark && mark.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !!r && r.width >= 18 && r.height >= 18, closeVisible: !!close && close.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !!cr && cr.width >= 18 && cr.height >= 18, standing: !!document.querySelector('.market-add-note'), cardHasSources: (document.getElementById('market-add-sources-info-card')?.textContent ?? '').includes('Library sources') };
+      })()`), { visible: true, closeVisible: true, standing: false, cardHasSources: true });
       await a.shot('m2-rows-860-light');
       await a.run(`document.getElementById('marketplace-source')?.focus()`);
       await a.press('Escape');
+      same('Escape closes the add panel and returns focus to + Add marketplace', await a.run(`[!!document.getElementById('marketplace-source'), document.activeElement?.id]`), [false, 'open-add-marketplace']);
       await a.click(`#pparts-0-${long}`);
       for (let tries = 0; tries < 40 && !(await a.exists(`#pfold-0-${long}-skills-dashboards`)); tries++) await wait(100);
       await a.click(`#pfold-0-${long}-skills-dashboards`);
@@ -9351,10 +9377,10 @@ async function pluginRowsFitFlow() {
   await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
   const subset = await readHeaders();
   same('non-prefix 5-tool subset with Antigravity maps compact tracks by rendered tool order with zero clipping',
-    [subset.nameWidth >= 300, subset.heads.map(h => [h.short, h.shortFits, Math.abs(h.width - ({ Claude: 38, Copilot: 38, Codex: 35, OpenCode: 53, Antigravity: 53 }[h.short] ?? 0)) <= 1]), await a.run(CUT_OFF)],
+    [subset.nameWidth >= 300, subset.heads.map(h => [h.short, h.shortFits, Math.abs(h.width - ({ Claude: 38, Copilot: 38, Codex: 35, OpenCode: 56, Antigravity: 57 }[h.short] ?? 0)) <= 1]), await a.run(CUT_OFF)],
     [true, [['Claude', true, true], ['Copilot', true, true], ['Codex', true, true], ['OpenCode', true, true], ['Antigravity', true, true]], []]);
   await a.run(`document.querySelectorAll('.plugin-table .ov-tool-head')[4]?.focus()`);
-  same('focused Antigravity header surfaces its full name', await a.run(`(() => { const el = document.activeElement; return [el?.title, el?.getAttribute('aria-label')]; })()`), ['Antigravity', 'Antigravity']);
+  same('focused Antigravity header surfaces its full name and role', await a.run(`(() => { const el = document.activeElement; return [el?.title, el?.getAttribute('aria-label'), el?.getAttribute('aria-description')]; })()`), ['Antigravity · Places items', 'Antigravity', 'Places items']);
   await fullSize(a);
   same('no page errors, the plugin rows', a.pageErrors, []);
   await a.quit();
@@ -9503,53 +9529,64 @@ async function suggestedFlow() {
   mkdirSync(join(home, '.copilot'), { recursive: true });
   await a.click('#header-refresh');
   same('each tool here brings its own', await offered(a), ['claude-plugins-official · For Claude Code', 'copilot-plugins · For Copilot CLI']);
-  // With a marketplace on the list, the suggestions sit under it.
+  // With a marketplace on the list, populated suggestions fold inside + Add marketplace (none visible while closed).
   const market = join(scratch, 'suggested-market');
   writeMarket(market);
   await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)})`);
   await a.click('#header-refresh');
-  for (let tries = 0; tries < 50 && !(await a.exists('.market-list .market-suggested')); tries++) await wait(100);
-  same('beside a marketplace on the list, the suggestions are under the list', await offered(a), ['claude-plugins-official · For Claude Code', 'copilot-plugins · For Copilot CLI']);
-  await fitsAtMinimum(a, 'Plugins with a marketplace and two suggestions');
+  for (let tries = 0; tries < 50 && !(await a.exists('#open-add-marketplace')); tries++) await wait(100);
+  same('with a marketplace listed and + Add marketplace closed, no populated suggestions render', await offered(a), []);
+  await fitsAtMinimum(a, 'Plugins with a marketplace and folded suggestions');
+  await a.click('#open-add-marketplace');
+  for (let tries = 0; tries < 50 && !(await a.exists('.market-add-open .market-suggested-add')); tries++) await wait(100);
+  same('opening + Add marketplace reveals both suggestions inside the add panel and focuses the source input',
+    [await offered(a), await a.run(`document.activeElement?.id`)],
+    [['claude-plugins-official · For Claude Code', 'copilot-plugins · For Copilot CLI'], 'marketplace-source']);
   await pictures('suggested-under-list');
-  // Narrow layout (< 880px): desktop sidebar suggestions hide; narrow strip sits inside #plugins-scroll above .market-page, scrolls with content, and dismiss/Undo works with result banner.
+  // Narrow layout (< 880px): Close stays visible, offers sit on a full-width line inside the open Add panel, and decline/Undo (including the last offer) + Escape from an offer button all work cleanly.
   await sizeTo(a, 860, 560);
-  same('at 860×560, SUGGESTED renders inside #plugins-scroll above .market-page while sidebar copy is hidden', await a.run(`(() => {
+  same('at 860×560, open + Add marketplace keeps Close visible, places Suggested on a full-width line inside the panel, and renders no separate narrow strip', await a.run(`(() => {
     const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const sidebar = document.querySelector('.market-list > .market-suggested-sidebar');
-    const narrow = document.querySelector('#plugins-scroll > .market-suggested-narrow');
-    const scroll = document.getElementById('plugins-scroll');
-    const page = scroll?.querySelector(':scope > .market-page');
+    const panel = document.querySelector('.market-add-open');
+    const close = document.getElementById('close-add-marketplace');
+    const slot = panel?.querySelector('.market-suggested-add');
+    const field = panel?.querySelector('.market-add-field');
+    const pr = panel?.getBoundingClientRect(), sr = slot?.getBoundingClientRect(), fr = field?.getBoundingClientRect();
     return {
-      sidebarHidden: !!sidebar && !shown(sidebar),
-      narrowShown: !!narrow && shown(narrow),
-      beforeMarketPage: !!narrow && !!page && !!(narrow.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING),
+      closeShown: shown(close),
+      noNarrowStrip: !document.querySelector('.market-suggested-narrow'),
+      slotFullWidth: !!pr && !!sr && !!fr && sr.top >= fr.bottom - 1 && Math.abs(sr.width - pr.width) <= 4,
       visibleNames: [...document.querySelectorAll('.market-suggestion')].filter(shown).map(e => e.querySelector('.market-suggestion-name')?.textContent),
     };
-  })()`), { sidebarHidden: true, narrowShown: true, beforeMarketPage: true, visibleNames: ['claude-plugins-official', 'copilot-plugins'] });
-  await a.click('#suggested-narrow-no-github-copilot-plugins');
+  })()`), { closeShown: true, noNarrowStrip: true, slotFullWidth: true, visibleNames: ['claude-plugins-official', 'copilot-plugins'] });
+  await a.click('#suggested-no-github-copilot-plugins');
   for (let tries = 0; tries < 50 && (await offered(a)).length !== 1; tries++) await wait(100);
-  check('at 860×560, declining from narrow SUGGESTED shows result banner and Undo', /copilot-plugins won’t be suggested again\./.test(await a.text('#header') ?? '') && await a.exists('#outcome-suggest-again'), await a.text('#header'));
+  check('at 860×560, declining from open Add panel shows result banner and Undo while panel stays open', /copilot-plugins won’t be suggested again\./.test(await a.text('#header') ?? '') && await a.exists('#outcome-suggest-again') && await a.exists('#marketplace-source'), await a.text('#header'));
+  // Declining the last offer too keeps the Add panel open cleanly; Undo restores it.
+  await a.click('#suggested-no-anthropics-claude-plugins-official');
+  for (let tries = 0; tries < 50 && (await offered(a)).length !== 0; tries++) await wait(100);
+  same('declining the last offer removes Suggested while keeping + Add marketplace open', [await offered(a), await a.exists('#marketplace-source')], [[], true]);
   await a.click('#outcome-suggest-again');
-  for (let tries = 0; tries < 50 && (await offered(a)).length !== 2; tries++) await wait(100);
-  same('at 860×560, Undo restores both narrow suggestions', (await offered(a)).length, 2);
+  for (let tries = 0; tries < 50 && (await offered(a)).length !== 1; tries++) await wait(100);
+  await a.run(`document.getElementById('suggested-no-anthropics-claude-plugins-official')?.focus()`);
+  await a.press('Escape');
+  same('Escape from an offer button closes + Add marketplace and restores focus to #open-add-marketplace',
+    [await a.exists('#marketplace-source'), await offered(a), await a.run(`document.activeElement?.id`)],
+    [false, [], 'open-add-marketplace']);
   await fullSize(a);
-  // Said no to: gone at once, and not offered again after a restart.
-  await a.click('#suggested-no-github-copilot-plugins');
+  // Re-open Add panel, verify copilot-plugins stayed declined and survives a restart.
+  await a.click('#open-add-marketplace');
   for (let tries = 0; tries < 50 && (await offered(a)).length !== 1; tries++) await wait(100);
-  same('a declined suggestion leaves the page', await offered(a), ['claude-plugins-official · For Claude Code']);
-  check('with a note that it won’t be suggested again, and Undo', /copilot-plugins won’t be suggested again\./.test(await a.text('#header') ?? '') && await a.exists('#outcome-suggest-again'), await a.text('.plugins-page'));
-  await a.click('#outcome-suggest-again');
-  for (let tries = 0; tries < 50 && (await offered(a)).length !== 2; tries++) await wait(100);
-  same('Undo offers it again', (await offered(a)).length, 2);
-  await a.click('#suggested-no-github-copilot-plugins');
-  for (let tries = 0; tries < 50 && (await offered(a)).length !== 1; tries++) await wait(100);
+  same('a declined suggestion stays off the open Add panel', await offered(a), ['claude-plugins-official · For Claude Code']);
   same('no page errors, suggested marketplaces', a.pageErrors, []);
   await a.quit();
   const b = await launch(data, flag('--electron') ? ['--as-released'] : [], home, onlyHere);
   await b.click('#nav-plugins');
+  for (let tries = 0; tries < 50 && !(await b.exists('#open-add-marketplace')); tries++) await wait(100);
+  same('after restart, populated suggestions stay folded while + Add marketplace is closed', await offered(b), []);
+  await b.click('#open-add-marketplace');
   for (let tries = 0; tries < 50 && !(await b.exists('.market-suggestion')); tries++) await wait(100);
-  same('and stays declined after a restart', await offered(b), ['claude-plugins-official · For Claude Code']);
+  same('and stays declined after a restart when + Add marketplace opens', await offered(b), ['claude-plugins-official · For Claude Code']);
   same('no page errors, suggested marketplaces after a restart', b.pageErrors, []);
   await b.quit();
 }
@@ -12217,7 +12254,7 @@ esac
       return [!!mark && mr.width >= 14 && mr.height >= 14, short?.textContent.trim() ?? '', el.title, el.getAttribute('aria-label')];
     });
     return [every?.innerText.trim(), every?.getAttribute('aria-label'), !!head.querySelector('.hint-long, .hint-short, .plugin-hint'), tools];
-  })()`), ['Every tool', 'Every tool', false, [[true, 'Claude', 'Claude Code', 'Claude Code'], [true, 'Pi', 'Pi', 'Pi']]]);
+  })()`), ['Every tool', 'Every tool', false, [[true, 'Claude', 'Claude Code · Installs plugin', 'Claude Code'], [true, 'Pi', 'Pi · Places items', 'Pi']]]);
   if (await a.exists('#plugin-switch-info')) {
     await checkCard(a, 'plugin-switch-info', 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out. Columns: Claude Code, Pi.',
       'Plugin marketplaces’ Every tool (?) card explains On, Off, stripes, Add, tool boxes and column order');
@@ -12363,24 +12400,70 @@ esac
   const triageOwn = await openNotices(a);
   await closeNotices(a);
   check('changed in Pi, triage is his own now, said once', /triage is your own now: you changed it here, so it no longer follows the plugin issue-tracker/.test(triageOwn) && !/from the plugin/.test(await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'triage')}"]`) ?? ''), triageOwn);
-  writeFileSync(join(market, 'plugins/issue-tracker/.mcp.json'), JSON.stringify({ mcpServers: { issues: { command: 'npx', args: ['-y', '@example/issues-mcp', '--v2'] } } }));
-  // Plugins opens again on the page last shown there, issue-tracker's; Refresh reads the marketplace's change.
+  // Enter issue-tracker detail and settle on both keyed unified rows + a successful marketplace read BEFORE mutating .mcp.json to --v2.
   await a.click('#nav-plugins');
-  if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-issue-tracker');
+  if (!(await a.run(`!!document.querySelector('article.plugin-page[aria-label="issue-tracker"]')`))) {
+    if (await a.exists('#plugin-back')) await a.click('#plugin-back');
+    for (let tries = 0; tries < 50 && !(await a.exists('#popen-0-issue-tracker')); tries++) await wait(100);
+    await a.click('#popen-0-issue-tracker');
+  }
+  const detailSnap = () => a.run(`(() => {
+    const bands = [...document.querySelectorAll('.plugins-page > .bands .band')].map(el => el.textContent?.trim() ?? '');
+    const rereading = !!document.querySelector('.plugins-page > .bands .rereading');
+    const rereadFailed = !!document.querySelector('.plugins-page > .bands .reread-failed');
+    const empty = document.querySelector('#plugins-scroll > p.empty')?.textContent?.trim() ?? null;
+    const art = document.querySelector('article.plugin-page');
+    const heading = art?.querySelector('header.plugin-head h2')?.textContent?.trim() ?? null;
+    const muted = [...(art?.querySelectorAll('.plugin-section > p.plugin-muted') ?? [])].map(el => el.textContent?.trim() ?? '');
+    const issuesRow = art?.querySelector('.plugin-parts [data-key="mcp:issues"]');
+    const triageRow = art?.querySelector('.plugin-parts [data-key="skill:triage"]');
+    const acts = issuesRow?.querySelector('.plugin-part-actions');
+    return {
+      busy: document.body.dataset.busy === 'true',
+      bands,
+      rereading,
+      rereadFailed,
+      readingMarket: rereading || rereadFailed || bands.some(b => /Reading marketplaces|couldn’t be read|could not be read/i.test(b)) || /Reading marketplaces|could not be read/i.test(empty ?? ''),
+      empty,
+      heading,
+      hasUpdate: !!art?.querySelector('#pupdate-0-issue-tracker'),
+      muted,
+      issuesNote: issuesRow?.querySelector('.plugin-part-note')?.textContent?.trim() ?? null,
+      triageNote: triageRow?.querySelector('.plugin-part-note')?.textContent?.trim() ?? null,
+      issuesText: issuesRow?.textContent?.trim() ?? null,
+      triageText: triageRow?.textContent?.trim() ?? null,
+      unifiedKeys: [...(art?.querySelectorAll('.plugin-parts [data-key]') ?? [])].map(el => el.getAttribute('data-key')),
+      residualKeys: [...(art?.querySelectorAll('.plugin-items-section [data-key]') ?? [])].map(el => el.getAttribute('data-key')),
+      issueActions: acts ? [...acts.children].map(el => (el.id?.startsWith('pupdate-item-') ? 'update'
+        : el.classList.contains('plugin-part-sep') ? \`sep:\${el.getAttribute('aria-hidden')}:\${el.textContent}\`
+        : el.classList.contains('plugin-part-link') ? 'library'
+        : el.classList.contains('row-file-btn') ? 'file' : el.tagName)) : [],
+    };
+  })()`);
+  const preReady = snap => !!snap && !snap.busy && !snap.readingMarket && snap.heading === 'issue-tracker'
+    && snap.unifiedKeys.includes('mcp:issues') && snap.unifiedKeys.includes('skill:triage')
+    && !snap.muted.some(m => /Reading|couldn’t be read/i.test(m));
+  const preDeadline = Date.now() + 30_000;
+  let pre = await detailSnap();
+  while (!preReady(pre) && Date.now() < preDeadline) { await wait(100); pre = await detailSnap(); }
+  check('issue-tracker detail preflight settles on both keyed unified rows before mutating .mcp.json', preReady(pre), pre);
+  if (!preReady(pre)) throw new Error(`issue-tracker preflight failed before --v2 write: ${JSON.stringify(pre)}`);
+  writeFileSync(join(market, 'plugins/issue-tracker/.mcp.json'), JSON.stringify({ mcpServers: { issues: { command: 'npx', args: ['-y', '@example/issues-mcp', '--v2'] } } }));
   await a.click('#header-refresh');
-  // Update lands with the plugins' view; the rows are drawn again only once the plugin's files are read again after Refresh
-  // (pluginstate.ts forgetDetails), which can come after its Update, later on a slower machine: all three are waited for, 15 s at most.
-  const updateSaid = async () => await a.exists('#pupdate-0-issue-tracker') && /An update is ready/.test(await a.text('.plugin-parts [data-key="mcp:issues"] .plugin-part-note') ?? '')
-    && /Not brought in: you keep your own/.test(await a.text('.plugin-parts [data-key="skill:triage"] .plugin-part-note') ?? '');
-  for (let tries = 0; tries < 150 && !(await updateSaid()); tries++) await wait(100);
-  check('its page says an update is ready for issues, and that triage is his own', await updateSaid(), [await a.text('.plugin-parts [data-key="mcp:issues"]'), await a.text('.plugin-parts [data-key="skill:triage"]')]);
-  same('co-present Update and Open in the Library on issues’ row are separated by a decorative middle dot', await a.run(`(() => {
-    const acts = document.querySelector('.plugin-parts [data-key="mcp:issues"] .plugin-part-actions');
-    return acts ? [...acts.children].map(el => (el.id?.startsWith('pupdate-item-') ? 'update'
-      : el.classList.contains('plugin-part-sep') ? \`sep:\${el.getAttribute('aria-hidden')}:\${el.textContent}\`
-      : el.classList.contains('plugin-part-link') ? 'library'
-      : el.classList.contains('row-file-btn') ? 'file' : el.tagName)) : [];
-  })()`), ['update', 'sep:true:·', 'library', 'file']);
+  // Poll one atomic snapshot (bounded 30 s deadline) reading marketplace status from outside the article alongside both rows and exact actions.
+  const expectedIssueActions = ['update', 'sep:true:·', 'library', 'file'];
+  const postReady = snap => !!snap && !snap.busy && !snap.readingMarket && snap.heading === 'issue-tracker'
+    && snap.hasUpdate
+    && /An update is ready/.test(snap.issuesNote ?? '')
+    && /Not brought in: you keep your own/.test(snap.triageNote ?? '')
+    && JSON.stringify(snap.issueActions) === JSON.stringify(expectedIssueActions);
+  const postDeadline = Date.now() + 30_000;
+  let post = await detailSnap();
+  while (!postReady(post) && Date.now() < postDeadline) { await wait(100); post = await detailSnap(); }
+  check('its page says an update is ready for issues, and that triage is his own', postReady(post), post);
+  check('co-present Update and Open in the Library on issues’ row are separated by a decorative middle dot',
+    JSON.stringify(post.issueActions) === JSON.stringify(expectedIssueActions),
+    { actual: post.issueActions, expected: expectedIssueActions, snapshot: post });
   await pictures('plugin-items-page');
   await a.click('#pupdate-0-issue-tracker');
   await done();
@@ -13330,24 +13413,45 @@ async function foundOwnCopyPage() {
   await a.click('#nav-plugins');
   for (let tries = 0; tries < 50 && !(await a.exists(ownBtn)); tries++) await wait(100);
   await a.click('#plugin-back');
-  // Worked example 1b (one tool alone, none placed): zero-placement clash keeps Your tools switch Off & unstriped (Undo works cleanly), then Use the plugin's turns it On with singular count, Undo restores Off, plus stale-clash refusals.
+  // Worked example 1b (one tool alone, none placed): zero-placement clash keeps Whole plugin switch Off & unstriped, labels Undo honestly as Undo Library preparation (reversing Library while keeping Pi's bytes untouched), then Use the plugin's turns it On with ordinary Undo, plus stale-clash refusals.
   await openAndTick('kit-only', 'pi-cli');
   const soloBtn = '#pclash-0-kit-only-pi-cli-skill-solo';
   const kitOnlySwitch = () => a.run(`(() => { const s = document.querySelector('#pswitch-page-0-kit-only'); return [s?.getAttribute('aria-checked'), s?.classList.contains('switch-partial'), s?.title ?? '']; })()`);
-  same('solo own copy: said once, on solo’s row with Use the plugin’s, nothing of it under Pi’s box, and Your tools master switch stays Off and unstriped',
-    [readNow(piSoloPath), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2)],
-    [piSoloMine, [], [], true, ['false', false]]);
+  const soloLibOn = () => a.run(`(async () => (await window.centralKnot.look()).skills.library['solo']?.on ?? null)()`);
+  same('solo own copy: said once, on solo’s row with Use the plugin’s, nothing of it under Pi’s box, Whole plugin switch stays Off and unstriped, and Undo honestly says Undo Library preparation',
+    [readNow(piSoloPath), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
+      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Prepared in the Library.'), await a.text('#plugins-undo'), await soloLibOn()],
+    [piSoloMine, [], [], true, ['false', false], true, 'Undo Library preparation', true]);
   await a.click('#plugins-undo');
   await done();
+  same('Undo Library preparation reverses Library state back while keeping Pi’s bytes identical',
+    [await soloLibOn(), readNow(piSoloPath)], [false, piSoloMine]);
+  // OpenCode item placement followed by a real blocked Pi clash on the SAME plugin: never claims "Prepared in the Library." and offers no bogus Library-prep Undo (since main recorded the except change with back: []).
+  const ocSoloPath = join(home, '.config/opencode/skills/solo/SKILL.md');
+  await a.click('#pbox-0-kit-only-opencode-cli');
+  await done();
+  same('OpenCode placement on kit-only writes solo and offers ordinary Undo',
+    [existsSync(ocSoloPath), await a.text('#plugins-undo')], [true, 'Undo']);
+  await a.click('#pbox-0-kit-only-pi-cli');
+  await done();
+  same('OpenCode placement followed by blocked Pi clash on same plugin never says Prepared in the Library. and offers no bogus Undo',
+    [existsSync(ocSoloPath), readNow(piSoloPath),
+      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Prepared in the Library.'),
+      await a.exists('#plugins-undo')],
+    [true, piSoloMine, false, false]);
+  await a.click('#pswitch-page-0-kit-only');
+  await done();
+  same('turning kit-only Off clears OpenCode solo while keeping Pi’s bytes identical',
+    [existsSync(ocSoloPath), readNow(piSoloPath)], [false, piSoloMine]);
   await a.click('#pbox-0-kit-only-pi-cli');
   await done();
   for (let tries = 0; tries < 50 && !(await a.exists(soloBtn)); tries++) await wait(100);
-  same('after Undo and re-tick, zero-placement Pi clash keeps Your tools switch Off and unstriped', (await kitOnlySwitch()).slice(0, 2), ['false', false]);
+  same('after Undo and re-tick, zero-placement Pi clash keeps Whole plugin switch Off and unstriped', (await kitOnlySwitch()).slice(0, 2), ['false', false]);
   await a.click(soloBtn);
   await done();
-  same('solo Use the plugin’s solo puts the plugin’s solo in Pi, uses singular count, turns Your tools switch On, and refreshes the box',
-    [readNow(piSoloPath), await stateOf('pi-cli'), await buttonsOf('pi-cli'), (await kitOnlySwitch())[0], await a.text('#header [data-outcome] .band-text')],
-    [pluginSolo, 'Its item is on.', [], 'true', 'solo: turned on in Pi. Pi’s own copy was written over and kept as a version.']);
+  same('solo Use the plugin’s solo puts the plugin’s solo in Pi, uses singular count, turns Whole plugin switch On, and keeps ordinary Undo',
+    [readNow(piSoloPath), await stateOf('pi-cli'), await buttonsOf('pi-cli'), (await kitOnlySwitch())[0], await a.text('#header [data-outcome] .band-text'), await a.text('#outcome-undo')],
+    [pluginSolo, 'Its item is on.', [], 'true', 'solo: turned on in Pi. Pi’s own copy was written over and kept as a version.', 'Undo']);
   await a.click('#outcome-undo');
   await done();
   same('solo Undo restores Pi’s solo copy byte for byte, turns Your tools switch Off, and shows the clash button again',
@@ -23938,8 +24042,8 @@ async function hookRunFlow() {
   // Worked example 1 & 3 (plugin hook): Claude Code installed plugin hook runs with root, data (created on first use) and option, fits at 860 & 1316, then refuses once turned off.
   same('Claude Code plugin data folder absent before first run', existsSync(claudePluginData), false);
   const pluginRes = await runAndWait('session-claude-cli', 'hello.sh');
-  check('Claude Code plugin hook shows Would add with Collected time, hover tool & plugin version, installed root, data path and option',
-    /^Would add Collected today at /.test(pluginRes) && await metaTitleOf(pluginRow.runId) === 'as Claude Code, plugin 0.4.1, run in ~'
+  check('Claude Code plugin hook shows Would add with Collected time, visible tool & plugin version, hover metadata, installed root, data path and option',
+    /^Would add Collected today at /.test(pluginRes) && pluginRes.includes('Claude Code · plugin 0.4.1') && await metaTitleOf(pluginRow.runId) === 'as Claude Code, plugin 0.4.1, run in ~'
     && pluginRes.includes(`root=${claudePluginRoot}`) && pluginRes.includes(`data=${claudePluginData}`) && pluginRes.includes('note=Tuesday-releases'), pluginRes);
   same('Claude Code plugin data folder created on first run', existsSync(claudePluginData), true);
   for (const [w, h] of [[860, 560], [1316, 820]]) {
@@ -24219,8 +24323,8 @@ async function hookRunFlow() {
   await pictures('result-codex-refused', '#session-codex-cli');
   writeFileSync(codexConfig, `[features]\nhooks = true\n\n[marketplaces.${marketName}]\nsource = ${JSON.stringify(market)}\n\n[plugins."release-helper@${marketName}"]\nenabled = true\n\n[[hooks.SessionStart]]\nmatcher = "startup"\n\n[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "~/bin/codex-hook.sh"\n`);
   const codexPluginRes = await runAndWait('session-codex-cli', 'codex-hello.sh');
-  check('Codex installed plugin hook runs with Collected time, hover tool & plugin version, PLUGIN_ROOT, PLUGIN_DATA, trust note and no data folder created',
-    /^Would add Collected today at /.test(codexPluginRes) && await metaTitleOf(codexPluginRow.runId) === 'as Codex, plugin 0.4.1, run in ~'
+  check('Codex installed plugin hook runs with Collected time, visible tool & plugin version, hover metadata, PLUGIN_ROOT, PLUGIN_DATA, trust note and no data folder created',
+    /^Would add Collected today at /.test(codexPluginRes) && codexPluginRes.includes('Codex · plugin 0.4.1') && await metaTitleOf(codexPluginRow.runId) === 'as Codex, plugin 0.4.1, run in ~'
     && codexPluginRes.includes('Codex adds it only once trusted in /hooks.')
     && codexPluginRes.includes(`codex-root=${codexPluginRoot}`) && codexPluginRes.includes(`codex-data=${codexPluginData}`)
     && !existsSync(codexPluginData), codexPluginRes);
@@ -24258,8 +24362,8 @@ async function hookRunFlow() {
     [!!copilotPluginRow?.srcId, !!copilotPluginRow?.runId, await a.run(`document.querySelectorAll('#session-copilot-cli .session-strip-head > p:not(.session-run-warn)').length`), await a.text('#session-hooks-info-copilot-cli-card'), existsSync(copilotPluginData)],
     [true, true, 0, 'Copilot CLI uses only top-level additionalContext from start-of-session hooks (not hookSpecificOutput) and ignores what prompt hooks print.', false]);
   const copPluginRes = await runAndWait('session-copilot-cli', 'hello.sh');
-  check('Copilot CLI installed plugin hook runs with plugin root cwd, verbatim data dir created, COPILOT_HOOK_DIR, and PLUGIN_DATA unset',
-    /^Would add Collected today at /.test(copPluginRes)
+  check('Copilot CLI installed plugin hook runs with plugin root cwd, visible tool & plugin version, verbatim data dir created, COPILOT_HOOK_DIR, and PLUGIN_DATA unset',
+    /^Would add Collected today at /.test(copPluginRes) && copPluginRes.includes('Copilot CLI · plugin 0.4.1')
     && (await metaTitleOf(copilotPluginRow.runId)).startsWith('as Copilot CLI, plugin 0.4.1, run in ~/.copilot/plugins/cache/')
     && copPluginRes.includes(`root=${copilotPluginRoot}`) && copPluginRes.includes(`data=${copilotPluginData}`)
     && copPluginRes.includes(`hookDir=${join(copilotPluginRoot, 'hooks')}`) && copPluginRes.includes(`pwd=${copilotPluginRoot}`)
@@ -24416,8 +24520,9 @@ async function hookRunFlow() {
   await a.click(byId(pluginSrcIds[0]));
   await waitFor(`!!document.querySelector('#plugin-session-hooks .hook-source pre')`);
   const pluginSrcText = await a.text('#plugin-session-hooks .hook-source');
-  check('View source on runnable row reads installed script and hooks.json without marketplace copy note',
-    pluginSrcText.includes('Releases ship on Tuesdays. Run smoke checks before tagging.') && !pluginSrcText.includes('Marketplace only text') && !pluginSrcText.includes('marketplace’s copy'), pluginSrcText);
+  check('View source on runnable row reads installed script and hooks.json with distinct Show in folder buttons and without marketplace copy note',
+    pluginSrcText.includes('Releases ship on Tuesdays. Run smoke checks before tagging.') && !pluginSrcText.includes('Marketplace only text') && !pluginSrcText.includes('marketplace’s copy')
+    && await a.run(`(() => { const b = [...document.querySelectorAll('#plugin-session-hooks .hook-source .details-path-show')]; return b.length === 2 && b[0].getAttribute('aria-label') !== b[1].getAttribute('aria-label'); })()`), pluginSrcText);
   await a.click(byId(pluginSrcIds[0]));
   await a.click(byId(pluginSrcIds[1]));
   await waitFor(`!!document.querySelector('#plugin-session-hooks .hook-source pre')`);
@@ -24429,8 +24534,8 @@ async function hookRunFlow() {
   // Click 3: Run it runs installed copy and shows text inline in place.
   const pluginPageIds = await rowOf('plugin-session-hooks', 'hello.sh');
   const pluginPageRes = await runAndWait('plugin-session-hooks', 'hello.sh');
-  check('Run it on plugin page shows installed hook text inline with Collected time, hover tool & plugin version and unified Clear link',
-    /^Would add Collected today at /.test(pluginPageRes) && await metaTitleOf(pluginPageIds.runId) === 'as Claude Code, plugin 0.4.1, run in ~'
+  check('Run it on plugin page shows installed hook text inline with Collected time, visible tool & plugin version, hover metadata and unified Clear link',
+    /^Would add Collected today at /.test(pluginPageRes) && pluginPageRes.includes('Claude Code · plugin 0.4.1') && await metaTitleOf(pluginPageIds.runId) === 'as Claude Code, plugin 0.4.1, run in ~'
     && await a.run(`(() => { const b = document.querySelector('#plugin-session-hooks .hook-run button[aria-label="Clear this result"]'); return [b?.textContent ?? null, !document.querySelector('#plugin-session-hooks .hook-run .band-dismiss')]; })()`).then(r => JSON.stringify(r) === JSON.stringify(['Clear', true]))
     && pluginPageRes.includes('Releases ship on Tuesdays. Run smoke checks before tagging.')
     && !pluginPageRes.includes('Marketplace only text') && pluginMarkerCount() === pluginMarkerBefore + 1, pluginPageRes);
@@ -24505,8 +24610,8 @@ async function hookRunFlow() {
     [runWarn, true, '${PLUGIN_ROOT}/hooks/codex-hello.sh']);
   const codexPageIds = await rowOf('plugin-session-hooks', 'codex-hello.sh');
   const codexPageRes = await runAndWait('plugin-session-hooks', 'codex-hello.sh');
-  check('Run it as Codex on plugin page runs Codex installed hook with Collected time, hover tool & plugin version and trust note',
-    /^Would add Collected today at /.test(codexPageRes) && await metaTitleOf(codexPageIds.runId) === 'as Codex, plugin 0.4.1, run in ~'
+  check('Run it as Codex on plugin page runs Codex installed hook with Collected time, visible tool & plugin version, hover metadata and trust note',
+    /^Would add Collected today at /.test(codexPageRes) && codexPageRes.includes('Codex · plugin 0.4.1') && await metaTitleOf(codexPageIds.runId) === 'as Codex, plugin 0.4.1, run in ~'
     && codexPageRes.includes(`codex-root=${codexPluginRoot}`) && codexPageRes.includes('Codex adds it only once trusted in /hooks.'), codexPageRes);
   // Arriving from Codex's Plugins tab selects As Codex directly.
   await a.click('#nav-harnesses');
@@ -24528,7 +24633,7 @@ async function hookRunFlow() {
       await a.text('.plugin-group:has(.plugin-parts li.with-source) h4'),
       await a.run(`(() => { const n = document.querySelector('.plugin-group:has(.plugin-parts li.with-source) .plugin-group-note'); return [n?.textContent, n?.classList.contains('session-cant-run')]; })()`),
       await a.all('.plugin-group:has(.plugin-parts li.with-source) .plugin-hook-event', '[e.textContent, e.title]')],
-    [1, 0, 0, 'Hooks that can add text (1)', ['Not installed, so these can’t be run here.', true], [['When a session starts', 'SessionStart']]]);
+    [1, 0, 0, 'Hooks that can add text (1)', ['Not installed, so these can’t be collected here.', true], [['When a session starts', 'SessionStart']]]);
   await pictures('plugin-hooks-view-only', '.plugin-group:has(.plugin-parts li.with-source)', bothSizes);
   await a.click('#plugin-back');
   await waitFor(`!!document.querySelector('#popen-0-off-plugin')`);
@@ -24652,8 +24757,8 @@ async function hookRunFlow() {
     /^Would add Collected today at /.test(tabRes) && await metaTitleOf(tabTwoBefore.runId) === 'as Claude Code, run in ~' && tabRes.includes('First line from hook'), tabRes);
   const tabPluginIds = await rowOf('session-claude-cli', 'hello.sh');
   const tabPluginRes = await runAndWait('session-claude-cli', 'hello.sh');
-  check('tool’s Instructions tab runs installed plugin hook and shows Would add with Collected time and hover plugin version',
-    /^Would add Collected today at /.test(tabPluginRes) && await metaTitleOf(tabPluginIds.runId) === 'as Claude Code, plugin 0.4.1, run in ~'
+  check('tool’s Instructions tab runs installed plugin hook and shows Would add with Collected time, visible tool & plugin version, and hover metadata',
+    /^Would add Collected today at /.test(tabPluginRes) && tabPluginRes.includes('Claude Code · plugin 0.4.1') && await metaTitleOf(tabPluginIds.runId) === 'as Claude Code, plugin 0.4.1, run in ~'
     && tabPluginRes.includes(`root=${claudePluginRoot}`) && tabPluginRes.includes('note=Tuesday-releases'), tabPluginRes);
   await pictures('tab-claude', '#session-claude-cli', bothSizes);
   await fitsAtMinimum(a, 'Claude Code Instructions tab with Run it result');
@@ -30938,11 +31043,12 @@ async function pluginPageSaysLessFlow() {
       await a.exists('.plugin-items-section'),
       await a.run(`['alpha', 'beta'].map(k => [document.querySelectorAll(\`[data-key="skill:\${k}"]\`).length, !!document.querySelector(\`.plugin-parts [data-key="skill:\${k}"] .plugin-part-link\`), document.querySelector(\`#pitem-0-plain-kit-pi-cli-skill-\${k}\`)?.getAttribute('aria-checked'), document.querySelector(\`#pitem-0-plain-kit-opencode-cli-skill-\${k}\`)?.getAttribute('aria-checked')])`)],
     [false, false, false, false, false, false, [[1, true, 'true', 'true'], [1, true, 'true', 'true']]]);
-  same('Skills (2) has Claude Code’s whole-plugin rule and installed state on its infoMark card, and unified Library file buttons are labelled Library copy',
-    [await a.run(`[...document.querySelectorAll('.plugin-group h4')].some(h => h.textContent === 'Skills (2)')`),
+  same('Individual skills (2) has Claude Code’s With plugin cell and Whole plugin rule on its infoMark card, and unified Library file buttons are labelled Library copy',
+    [await a.run(`[...document.querySelectorAll('.plugin-group h4')].some(h => h.textContent === 'Individual skills (2)')`),
+      await a.text('.plugin-parts [data-key="skill:alpha"] .item-cell-why[data-tool="claude-cli"]'),
       await openCard('plugin-skills-info'),
       await a.text('.plugin-parts [data-key="skill:alpha"] .row-file-btn')],
-    [true, [true, 'Claude Code takes a plugin whole: its skills are on or off together there. It is installed in Claude Code; use Your tools above to turn it on or off.'], 'Library copy']);
+    [true, 'With plugin', [true, 'Claude Code takes a plugin whole: its skills are on or off together there. It is installed in Claude Code; use Whole plugin above to turn it on or off.'], 'Library copy']);
 
   // Leaving and reopening plain-kit resets folds to their initial closed state.
   await openPluginPage('plain-kit');
@@ -31002,7 +31108,7 @@ async function pluginPageSaysLessFlow() {
       await a.run(`[...document.querySelectorAll('.plugin-tool[data-tool="codex-cli"] .plugin-tool-part')].map(el => el.textContent)`),
       await a.run(`document.getElementById('plugin-readme')?.open ?? null`),
       await openCard('plugin-agents-info')],
-    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false, [true, 'Claude Code loads plugin agents when installed in Your tools. Codex ignores plugin agents, so its column places a standalone copy there.']]);
+    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false, [true, 'Claude Code loads plugin agents when installed in Whole plugin. Codex ignores plugin agents, so its column places a standalone copy there.']]);
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.click('#plimit-0-agent-kit-codex-cli');
@@ -31342,14 +31448,15 @@ async function pluginItemSwitchesFlow() {
   await a.click('#pbox-0-pair-pi-cli');
   await done();
   await until(() => a.run(`document.querySelector('${sw('pair', 'pi-cli', 'agent', 'checker')}')?.getAttribute('aria-checked') === 'true'`));
-  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; Agents omits Antigravity’s column with a group note',
+  same('his own mine in Pi: said once, in its place on its row, as Use the plugin’s with whose copy is there on hover; Individual agents renders all 4 tool columns with With plugin for Claude Code and Not supported for Antigravity',
     [(await switches('pair')).sort(), await cell('skill', 'mine', 'Pi'), await words('skill', 'mine'), await a.exists('#pclash-0-pair-pi-cli-skill-mine'),
-      await cell('agent', 'checker', 'Antigravity'), await a.run(`[...document.querySelector('[data-key="agent:checker"]').closest('.plugin-group').querySelectorAll('.skill-switch-head')].map(e => e.title)`),
+      (await cell('agent', 'checker', 'Claude Code'))?.[0], (await cell('agent', 'checker', 'Antigravity'))?.[0],
+      await a.run(`[...document.querySelector('[data-key="agent:checker"]').closest('.plugin-group').querySelectorAll('.skill-switch-head')].map(e => e.title)`),
       await a.run(`document.querySelector('[data-key="agent:checker"]').closest('.plugin-group').querySelector('.plugin-group-note')?.textContent ?? ''`),
       readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
     [['claude-cli-skill-mine false', 'opencode-cli-skill-mine false', 'antigravity-cli-skill-mine false', `claude-cli-skill-${long} false`, `pi-cli-skill-${long} true`, `opencode-cli-skill-${long} false`, `antigravity-cli-skill-${long} false`, 'pi-cli-agent-checker true', 'opencode-cli-agent-checker false'].sort(),
       ['Use the plugin’s', 'Pi has its own copy of mine. Puts the plugin’s in its place there; Pi’s copy is kept as a version, and Undo puts it back.'], '', true,
-      null, ['Pi', 'OpenCode'], 'Antigravity takes no agents.', mineInPi]);
+      'With plugin', 'Not supported', ['Claude Code', 'Pi', 'OpenCode', 'Antigravity'], '', mineInPi]);
   await sizeTo(a, ...SMALLEST);
   const railed = await a.run(`document.body.classList.contains('rail')`);
   if (!railed) await a.click('#sidebar-toggle');
@@ -31466,12 +31573,12 @@ async function pluginItemSwitchesFlow() {
   await b.click('#nav-plugins');
   await openB('release-helper');
   await untilB(() => b.exists(swB('release-helper', 'copilot-cli', 'skill', 'release-notes')));
-  same('6-tool release-helper shows all 6 tools for Skills, Codex+Pi+OpenCode for Agents, and item-only tools for MCP',
-    await b.run(`['skills', 'agents', 'mcp'].map(g => {
-      const grp = [...document.querySelectorAll('.plugin-group')].find(el => el.querySelector('h4')?.textContent?.toLowerCase().startsWith(g === 'mcp' ? 'mcp' : g));
+  same('6-tool release-helper shows all 6 tools for Individual skills and Individual agents, and item-only tools for MCP',
+    await b.run(`['individual skills', 'individual agents', 'mcp'].map(g => {
+      const grp = [...document.querySelectorAll('.plugin-group')].find(el => el.querySelector('h4')?.textContent?.toLowerCase().startsWith(g));
       return [...(grp?.querySelectorAll('.skill-switch-head') ?? [])].map(e => e.title);
     })`),
-    [['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity'], ['Codex', 'Pi', 'OpenCode'], ['Pi', 'OpenCode', 'Antigravity']]);
+    [['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity'], ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity'], ['Pi', 'OpenCode', 'Antigravity']]);
   await probe6('6-slot release-helper at 860×560 open stacks cleanly with valid hit targets', [860, 560], false, true, null);
   await probe6('6-slot release-helper at 860×560 rail compacts to 84px slots with valid hit targets', [860, 560], true, false, 84);
   await probe6('6-slot release-helper at 1316×822 open uses 96px slots with valid hit targets', [1316, 822], false, false, 96);
@@ -31497,15 +31604,19 @@ async function pluginItemSwitchesFlow() {
   same('after Put only release-notes in Copilot CLI, release-notes shows Open in the Library + Library file mark while untouched sibling changelog-check shows neither and keeps disclosure + switches', await b.run(`(() => {
     const info = key => {
       const row = document.querySelector(\`.plugin-parts [data-key="skill:\${key}"]\`);
+      const link = row?.querySelector('.plugin-part-link');
+      const cs = link ? getComputedStyle(link) : null;
       return {
-        link: !!row?.querySelector('.plugin-part-link'),
+        link: !!link,
+        nowrap: cs ? cs.whiteSpace === 'nowrap' : null,
+        accented: link && cs ? cs.color !== getComputedStyle(document.body).color : null,
         fileBtn: !!row?.querySelector('.row-file-btn'),
         disclosure: !!row?.querySelector('.plugin-file-toggle'),
         switchOk: !!row?.querySelector(\`#pitem-0-release-helper-copilot-cli-skill-\${key}\`),
       };
     };
     return { notes: info('release-notes'), sibling: info('changelog-check') };
-  })()`), { notes: { link: true, fileBtn: true, disclosure: true, switchOk: true }, sibling: { link: false, fileBtn: false, disclosure: true, switchOk: true } });
+  })()`), { notes: { link: true, nowrap: true, accented: true, fileBtn: true, disclosure: true, switchOk: true }, sibling: { link: false, nowrap: null, accented: null, fileBtn: false, disclosure: true, switchOk: true } });
   await b.click('#plugins-undo');
   await doneB();
   await untilB(() => b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked') === 'false'`));
@@ -31589,6 +31700,15 @@ async function pluginItemSwitchesFlow() {
     [viewer.maxWidth, viewer.fillsColumn, viewer.footCount, viewer.holders, viewer.hasPath, viewer.showBtns,
       await b.run(`window.__copied6`), await b.exists('[data-key="mcp:release-mcp"] .plugin-file-foot')],
     ['none', true, 2, ['Marketplace (0.4.1)', 'Claude Code (0.4.1)'], true, true, [notesPath], false]);
+  // At short height (860×560), the open skill preview carries a compact sticky title reusing "release-notes: SKILL.md".
+  await sizeTo(b, 860, 560);
+  await b.settle();
+  const stickySkill = await b.run(`(() => {
+    const el = document.querySelector('[data-key="skill:release-notes"] > .plugin-file > .plugin-file-sticky');
+    return { text: el?.textContent ?? null, position: el ? getComputedStyle(el).position : null };
+  })()`);
+  same('short-height open skill preview renders sticky title reusing name: filename', stickySkill, { text: 'release-notes: SKILL.md', position: 'sticky' });
+  await fullSize(b);
   same('no page errors, 6-tool native switches & viewer', b.pageErrors, []);
   await b.quit();
 }

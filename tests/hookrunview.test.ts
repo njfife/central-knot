@@ -1125,7 +1125,7 @@ test('hookCantRunReason only speaks when one known cause covers every text hook 
   const fpCop = hookFingerprint({ ...textHook, event: 'sessionStart' });
 
   state.home = { home: '/tmp/h', mode: 'actual', label: 'Home', snapshots: [snap('claude-cli', 'Installed'), snap('codex-cli', 'Installed'), snap('copilot-cli', 'Installed')] } as any;
-  assert.equal(reason({ inAnyTool: false, installs: [], fingerprints: [fpA] }, 'actual', 'linux'), 'Not installed, so these can’t be run here.');
+  assert.equal(reason({ inAnyTool: false, installs: [], fingerprints: [fpA] }, 'actual', 'linux'), 'Not installed, so these can’t be collected here.');
   assert.equal(reason({ inAnyTool: true, installs: [], fingerprints: [fpA] }, 'actual', 'linux'), undefined, 'installed in a tool like Pi never says Not installed');
   assert.equal(reason({ inAnyTool: true, installs: [claudeBroken], fingerprints: [fpA] }, 'actual', 'linux'), undefined, 'unreadable copy says nothing');
   assert.equal(reason({ inAnyTool: true, installs: [claudeOff], fingerprints: [fpA] }, 'actual', 'linux'), 'Off in Claude Code, so these can’t be run here.');
@@ -1261,12 +1261,12 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   const marketOnlyPage = pluginPage(view, makeEntry({ helper: {} }), 0, entry.plugins[0]);
   assert.equal(dom.findAll(marketOnlyPage, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
   assert.equal(dom.findAll(marketOnlyPage, n => n.className === 'session-run-warn').length, 0);
-  assert.match(dom.textOf(marketOnlyPage), /Not installed, so these can’t be run here\./);
+  assert.match(dom.textOf(marketOnlyPage), /Not installed, so these can’t be collected here\./);
   assert.doesNotMatch(dom.textOf(marketOnlyPage), /known only when they run/);
 
   const piOnlyEntry = makeEntry({ helper: {} }, 'helper', { items: { helper: { on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, lines: [] } } });
   const piOnlyPage = pluginPage(view, piOnlyEntry, 0, piOnlyEntry.plugins[0]);
-  assert.match(dom.textOf(piOnlyPage), /Not installed, so these can’t be run here\./, 'its items in Pi run none of its hooks');
+  assert.match(dom.textOf(piOnlyPage), /Not installed, so these can’t be collected here\./, 'its items in Pi run none of its hooks');
   assert.doesNotMatch(dom.textOf(piOnlyPage), /known only when they run/);
 
   const brokenEntry = makeEntry({ 'broken-one': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/gone' } } }, 'broken-one');
@@ -1389,9 +1389,17 @@ test('hookRunWords labels tool and live plugin version truthfully, and script-on
   dom.findAll(row1, n => 'data-hook-source' in (n.attrs ?? {}))[0].onclick();
   await new Promise(resolve => setTimeout(resolve, 10));
   const panel1 = dom.findAll(row1, n => n.className === 'hook-run')[0];
+  const meta1 = dom.findAll(panel1, n => n.className === 'hook-run-meta')[0];
   assert.match(dom.textOf(panel1), /^Would add Collected .+ at /);
-  assert.equal(dom.findAll(panel1, n => n.className === 'hook-run-meta')[0]?.getAttribute('title'), 'as Claude Code, plugin 0.5.0, run in ~');
+  assert.match(dom.textOf(meta1), /Claude Code · plugin 0\.5\.0/, 'visible metadata shows producing tool and captured pluginVersion');
+  assert.equal(meta1?.getAttribute('title'), 'as Claude Code, plugin 0.5.0, run in ~');
   assert.match(dom.textOf(dom.findAll(row1, n => n.className === 'hook-source')[0]), /hello\.sh · SessionStart/);
+
+  // Changing the offered/installed version in state.home must NOT alter the retained result's captured version 0.5.0!
+  (state.home!.pluginItems![0] as any).version = '0.9.9';
+  const rerendered1 = viewMod.hookSourceControls(withVerRef, 'hook-source-plugin-claude-0')[1];
+  assert.match(dom.textOf(dom.findAll(rerendered1, n => n.className === 'hook-run-meta')[0]), /Claude Code · plugin 0\.5\.0/, 'retained result preserves captured pluginVersion after offered version changes');
+  assert.doesNotMatch(dom.textOf(rerendered1), /0\.9\.9/);
 
   dom.handlers.hookRun = async () => noVer;
   const row2 = dom.makeNode('li');
@@ -1400,10 +1408,26 @@ test('hookRunWords labels tool and live plugin version truthfully, and script-on
   dom.findAll(row2, n => 'data-hook-run' in (n.attrs ?? {}))[0].onclick({ detail: 1 });
   await new Promise(resolve => setTimeout(resolve, 10));
   const panel2 = dom.findAll(row2, n => n.className === 'hook-run')[0];
-  const row2Title = dom.findAll(panel2, n => n.className === 'hook-run-meta')[0]?.getAttribute('title') ?? '';
+  const meta2 = dom.findAll(panel2, n => n.className === 'hook-run-meta')[0];
+  const row2Title = meta2?.getAttribute('title') ?? '';
   assert.match(dom.textOf(panel2), /^Would add Collected .+ at /);
+  assert.match(dom.textOf(meta2), /· Codex$/, 'visible metadata shows producing tool and omits plugin version when absent');
+  assert.doesNotMatch(dom.textOf(meta2), /plugin|undefined|unknown/);
   assert.equal(row2Title, 'as Codex, run in ~');
   assert.doesNotMatch(row2Title, /plugin|undefined|unknown/);
+
+  // Own hook result keeps time + CWD hover without appending a plugin producer tag.
+  dom.handlers.hookRun = async () => baseResult({ outcome: 'adds', added: 'mine', allPrinted: 'mine' });
+  const ownRef: HookSourceRef = { from: 'own', tool: 'claude-cli', declaredIn: '/tmp/h/.claude/settings.json', event: 'SessionStart', at: 0, command: 'echo mine', fingerprint: 'fp-own' };
+  const row3 = dom.makeNode('li');
+  row3.connected = true;
+  row3.append(...viewMod.hookSourceControls(ownRef, 'hook-source-own-0'));
+  dom.findAll(row3, n => 'data-hook-run' in (n.attrs ?? {}))[0].onclick({ detail: 1 });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const panel3 = dom.findAll(row3, n => n.className === 'hook-run')[0];
+  const meta3 = dom.findAll(panel3, n => n.className === 'hook-run-meta')[0];
+  assert.doesNotMatch(dom.textOf(meta3), /Claude Code/, 'own-hook visible metadata stays unchanged');
+  assert.equal(meta3?.getAttribute('title'), 'as Claude Code, run in ~');
 });
 
 test('runHook reports live installed pluginVersion at click time rather than stale state', { skip: unixSkip }, async () => {
@@ -1724,7 +1748,7 @@ test('Plugin page hook fallback uses Copilot-specific wording ONLY when Claude C
     },
   });
   const p1 = pluginPage(view, copPromptEntry, 0, copPromptEntry.plugins[0]);
-  assert.match(dom.textOf(p1), /Not installed in Claude Code or Codex, so these can’t be run here\. In Copilot CLI, none of them adds text\./);
+  assert.match(dom.textOf(p1), /Not installed in Claude Code or Codex, so these can’t be collected here\. In Copilot CLI, none of them adds text\./);
   assert.equal(dom.findAll(p1, n => 'data-hook-source' in (n.attrs ?? {})).length, 1, 'View source stays present');
   assert.equal(dom.findAll(p1, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
 

@@ -170,13 +170,13 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
         view.via?.[tool] ? h('span.plugin-tool-state.plugin-tool-via', { title: `${names[tool]}’s command-line tool wasn’t found, so its plugin commands run through ${view.via[tool]}.` }, `Through ${view.via[tool]}`) : null,
         uninstallSlot));
   });
-  return h('section.plugin-panel', { 'aria-label': 'Your tools', 'data-info-block': true },
+  return h('section.plugin-panel', { 'aria-label': 'Whole plugin', 'data-info-block': true },
     h('div.plugin-panel-head', {},
       h('span.plugin-panel-switch', {},
         suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`),
         h('span.plugin-head-label', {},
-          h('h3', {}, 'Your tools'),
-          suppressBoxes ? null : infoMark('plugin-tools-info', 'Your tools', toolsCard))),
+          h('h3', {}, 'Whole plugin'),
+          suppressBoxes ? null : infoMark('plugin-tools-info', 'Whole plugin', toolsCard))),
       updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`) : null),
     clickNote(entry, plugin.name),
     // A plugin a bundled build doesn't include says why here, on the page, once for every tool.
@@ -607,10 +607,9 @@ function unifiedItemCell(ctx: PageCtx, kind: ItemKind, match: MatchedPart, tool:
       onchange: () => { if (!disabled) turnPlugin(entry, plugin.name, 'let-in', tool, undefined, { kind, key: offerKey!, name: displayName, switchId: id, fallbackId: toggleId }); } }));
 }
 
-/** The tools' marks over a list's columns of switches (null keeps a blank spacer slot for vertical alignment across groups). */
-const switchHeads = (tools: (HarnessId | null)[]) => h('div.skill-switch-cols', { 'aria-hidden': 'true' }, h('span.skill-switches', {}, tools.map(tool =>
-  tool ? h('span.skill-switch-head', { title: names[tool] }, h('span.skill-switch-tool', {}, brandMark(tool, 14), names[tool]))
-    : h('span.skill-switch-spacer', { 'aria-hidden': 'true' }))));
+/** The tools' marks over a list's columns of switches. */
+const switchHeads = (tools: HarnessId[]) => h('div.skill-switch-cols', { 'aria-hidden': 'true' }, h('span.skill-switches', {}, tools.map(tool =>
+  h('span.skill-switch-head', { title: names[tool] }, h('span.skill-switch-tool', {}, brandMark(tool, 14), names[tool])))));
 
 /**
  * One group of named parts, each description held to two lines. Once laid out, a description that was cut gets a "Show
@@ -642,16 +641,15 @@ function skillSwitch(view: PluginsView, entry: MarketplaceView, plugin: PluginVi
 }
 
 /**
- * Unified RowExtras for Skills, Agents, and MCP servers: native switchable columns (Skills only) plus non-plugin tools (keeping
- * an empty spacer slot for Antigravity in Agents with one group-level note so Pi and OpenCode align vertically across groups),
- * Library links/marks, and row state notes.
+ * Unified RowExtras for Individual skills, Individual agents, and MCP servers: Skills and Agents render one column per
+ * managed tool in Whole plugin order (live switches where eligible, concise static cells elsewhere), while MCP stays on
+ * item-only columns, with Library links/marks and row state notes.
  */
 function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, MatchedPart>, open: { mark: FileMark; panel: HTMLElement } | undefined): RowExtras | undefined {
   const { view, entry, plugin, marketIndex } = ctx, detail = ctx.detail!;
   const parts = [...matched.keys()], nativeInstalled = kind === 'skill' ? view.tools.filter(tool => installed(entry, plugin.name, tool)) : [];
   const noSwitch = nativeInstalled.filter(tool => NO_SKILL_SWITCH[tool]), switchable = nativeInstalled.filter(tool => !NO_SKILL_SWITCH[tool]);
   const allItemTools = view.tools.filter(tool => !takesPlugins(tool)), kindItemTools = allItemTools.filter(tool => holds(tool, kind));
-  const noKindTools = kind === 'agent' ? allItemTools.filter(tool => !holds(tool, 'agent')) : [];
   const hasLinked = [...matched.values()].some(row => !!row.line);
   const currentDetail = hasCurrentDetail(pluginKey(entry.source, plugin.name));
   const canOffer = detail.offered && detail.offeredItems !== undefined && !detail.problem && !plugin.gone && !noLongerOffered(entry, plugin) && !waitsToMove(entry, plugin.name) && !onlyInstructionsNow(entry, plugin);
@@ -662,8 +660,9 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
     : false));
   const showItemCols = kindItemTools.length > 0 && (hasLinked || canOffer);
   const itemCols = showItemCols ? kindItemTools : [];
-  const itemSlots: (HarnessId | null)[] = showItemCols ? allItemTools.map(tool => (holds(tool, kind) ? tool : null)) : [];
-  const cols: (HarnessId | null)[] = [...nativeCols, ...itemSlots];
+  const allToolsGrid = kind === 'skill' || kind === 'agent';
+  const cols: HarnessId[] = allToolsGrid ? view.tools : itemCols;
+  const title = kind === 'skill' ? 'Individual skills' : kind === 'agent' ? 'Individual agents' : undefined;
   const why = (tool: HarnessId, skill: string) => cantSwitchSkill(view, entry, plugin.name, tool, skill);
   const skillNames = parts.map(part => part.name);
   const sharedReason = (tool: HarnessId) => {
@@ -674,24 +673,22 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
   const columnWide = new Set(switchable.map(sharedReason).filter((reason): reason is string => !!reason));
   const updateBeside = (line: PluginItemLine) => line.state in UPDATE_DOES && ctx.updates.length > 0;
   const line = (text: string) => h('p.plugin-group-note', {}, ...inlineMarkdown(text, openLink));
-  const noKindNote = noKindTools.length && (hasLinked || canOffer)
-    ? `${andList(noKindTools.map(tool => names[tool]))} ${noKindTools.length > 1 ? 'take' : 'takes'} no ${partWords[kind][1]}.` : undefined;
   const skillInfo = () => {
     if (!noSwitch.length) return undefined;
     const states = noSwitch.map(tool => (stateOf(entry, plugin.name, tool).state === 'installed' && copyOff(entry, plugin.name, tool)
       ? `installed and off in ${names[tool]}` : `installed in ${names[tool]}`));
-    return `${andList(noSwitch.map(tool => names[tool]))} ${noSwitch.length > 1 ? 'take' : 'takes'} a plugin whole: its skills are on or off together there. It is ${andList(states)}; use Your tools above to turn it on or off.`;
+    return `${andList(noSwitch.map(tool => names[tool]))} ${noSwitch.length > 1 ? 'take' : 'takes'} a plugin whole: its skills are on or off together there. It is ${andList(states)}; use Whole plugin above to turn it on or off.`;
   };
   const agentInfo = () => {
     const bits: string[] = [];
     if (view.tools.includes('claude-cli')) {
-      const off = copyOff(entry, plugin.name, 'claude-cli') ? ' (currently off in Your tools)' : '';
+      const off = copyOff(entry, plugin.name, 'claude-cli') ? ' (currently off in Whole plugin)' : '';
       bits.push(installed(entry, plugin.name, 'claude-cli')
         ? `Claude Code loads plugin agents while installed${off}; switch individual agents in the Library.`
-        : 'Claude Code loads plugin agents when installed in Your tools.');
+        : 'Claude Code loads plugin agents when installed in Whole plugin.');
     }
     if (view.tools.includes('copilot-cli')) {
-      const off = copyOff(entry, plugin.name, 'copilot-cli') ? ' (currently off in Your tools)' : '';
+      const off = copyOff(entry, plugin.name, 'copilot-cli') ? ' (currently off in Whole plugin)' : '';
       bits.push(installed(entry, plugin.name, 'copilot-cli')
         ? `Copilot CLI loads plugin agents with the whole plugin${off} and has no per-agent switch.`
         : 'Copilot CLI loads plugin agents with the whole plugin (no per-agent switch).');
@@ -700,28 +697,53 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       bits.push(nativeCols.includes('codex-cli')
         ? 'Codex ignores plugin agents, so its column places a standalone copy there.'
         : installed(entry, plugin.name, 'codex-cli')
-          ? 'Codex ignores plugin agents and has no agent column while the plugin is installed there.'
+          ? 'Codex ignores plugin agents while the plugin is installed there.'
           : 'Codex ignores plugin agents.');
     }
-    if (noKindTools.length && !noKindNote) bits.push(`${andList(noKindTools.map(tool => names[tool]))} ${noKindTools.length > 1 ? 'take' : 'takes'} no agents.`);
     return bits.length ? bits.join(' ') : undefined;
   };
   const info = kind === 'skill' ? skillInfo() : kind === 'agent' ? agentInfo() : undefined;
-  if (!cols.length && !info && !noKindNote && !hasLinked) return undefined;
+  if (!cols.length && !info && !hasLinked) return title ? { title, head: [], note: () => undefined } : undefined;
+  const staticCell = (tool: HarnessId, cell: string, word: string, reason: string) =>
+    h('span.skill-switch.item-cell-why', { title: reason, 'aria-label': reason, 'data-cell': cell, 'data-tool': tool, 'data-tool-label': names[tool] }, word);
+  const cellFor = (part: FilePart, toggleId: string, tool: HarnessId): HTMLElement => {
+    if (!takesPlugins(tool)) {
+      if (!holds(tool, kind)) return staticCell(tool, 'not-supported', 'Not supported', `${names[tool]} doesn’t support ${partWords[kind][1]}.`);
+      return unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail);
+    }
+    const inst = installed(entry, plugin.name, tool), off = inst && copyOff(entry, plugin.name, tool);
+    if (kind === 'skill') {
+      if (!inst) return unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail);
+      if (!NO_SKILL_SWITCH[tool]) return skillSwitch(view, entry, plugin, tool, part.name, marketIndex);
+      return staticCell(tool, 'with-plugin', 'With plugin', off
+        ? `${names[tool]}: ${part.name} comes with the plugin, currently off in Whole plugin.`
+        : `${names[tool]}: ${part.name} comes with the installed plugin; turn it on or off in Whole plugin.`);
+    }
+    if (tool === 'codex-cli') {
+      if (!inst) return unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail);
+      return staticCell(tool, 'ignored', 'Ignored', off
+        ? 'Codex: plugin agents are ignored while the plugin is installed (currently off in Whole plugin).'
+        : 'Codex: plugin agents are ignored while the plugin is installed.');
+    }
+    return staticCell(tool, 'with-plugin', 'With plugin', off
+      ? `${names[tool]}: ${part.name} comes with the plugin, currently off in Whole plugin.`
+      : inst ? `${names[tool]}: ${part.name} loads with the installed plugin.`
+        : `${names[tool]}: ${part.name} loads when the plugin is installed in Whole plugin.`);
+  };
   return {
+    title,
     info,
     cols: cols.length || undefined,
     head: [
       ...[...columnWide].map(reason => line(reason)),
       ...switchable.filter(tool => skillNames.some(skill => !why(tool, skill))).flatMap(tool => untestedBuild(tool, view.versions?.[tool]) ?? []).map(note => line(note)),
-      noKindNote ? line(noKindNote) : null,
       cols.length ? switchHeads(cols) : null,
     ],
     rowKey: part => { const k = matched.get(part)?.key; return k ? `${kind}:${k}` : undefined; },
     actions: part => {
       const row = matched.get(part);
       if (!row?.line) return null;
-      // An item waiting for the plugin's Update has the page's own Update beside its words, as Your tools' head has it.
+      // An item waiting for the plugin's Update has the page's own Update beside its words, as Whole plugin's head has it.
       const update = updateBeside(row.line) ? updateButton(ctx.updates, `pupdate-item-${marketIndex}-${plugin.name}-${row.line.kind}-${row.line.key}`, { row: true }) : null;
       const library = showLibraryActions(row.line) ? h('button.inline-link.plugin-part-link', {
         type: 'button', title: `Open ${row.line.name} in the Library`, 'aria-label': `Open ${row.line.name} in the Library`,
@@ -730,11 +752,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       return [update, update && library ? h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·') : null, library, row.file?.mark];
     },
     panel: part => { const file = matched.get(part)?.file; return open && file && open.mark === file ? open.panel : null; },
-    end: cols.length ? (part, toggleId) => h('span.skill-switches', {},
-      ...nativeCols.map(tool => (installed(entry, plugin.name, tool)
-        ? skillSwitch(view, entry, plugin, tool, part.name, marketIndex)
-        : unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail))),
-      ...itemSlots.map(tool => (tool ? unifiedItemCell(ctx, kind, matched.get(part)!, tool, toggleId, canOffer, currentDetail) : h('span.skill-switch-spacer', { 'aria-hidden': 'true' })))) : undefined,
+    end: cols.length ? (part, toggleId) => h('span.skill-switches', {}, ...cols.map(tool => cellFor(part, toggleId, tool))) : undefined,
     note: part => {
       const row = matched.get(part);
       const nativeNote = switchable.length ? [...new Set(switchable.map(tool => why(tool, part.name)).filter((reason): reason is string => !!reason && !columnWide.has(reason)))].join(' ') : '';
