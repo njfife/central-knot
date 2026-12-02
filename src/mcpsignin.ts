@@ -574,7 +574,7 @@ export interface CellSays { words: string; when?: string; tone?: 'muted' | 'warn
   /** A muted line under the words while Copilot CLI's sign-in waits: what comes next (COPILOT_WAIT). */
   note?: string }
 export const SAID = { 'no-sign-in': 'No sign-in needed', 'signed-in': 'Signed in', connected: 'Connected' };
-const SESSION_MARKS = '• means the tool has the server; blank means it doesn’t.';
+const SESSION_MARKS = '— means the tool has the server; blank means it doesn’t.';
 /** Where each session-only tool's sign-in shows: its head's (?) card, and its mark's hover in a server's cell (Antigravity has no command known for it). */
 export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (server: string) => string; retry?: (server: string) => string }>> = {
   'copilot-cli': {
@@ -619,20 +619,20 @@ export function inSessionWhy(tool: HarnessId, context: { home: Pick<HomeView, 'm
 }
 
 /**
- * What a row's cell in `tool` says: its tool's switch first (never matched against an answer); for a session-only column, a mark
- * (its head's card says what • means) whose hover says where its sign-in shows or that the server is a local one; in a column
+ * What a row's cell in `tool` says: its tool's switch first (never matched against an answer); for a session-only column, Local
+ * for a local server and a quiet dash (its head's card says what — means) whose hover says where its sign-in shows; in a column
  * that checks, a copy its check can't ask about (an ineligible Copilot copy: cellCheckable) says Not checked for a local server
- * before the column has a usable answer (`columnChecked`) and Local with its hover afterward, or In a session with its hover for
+ * before the column has a usable answer (`columnChecked`) and Local with its hover afterward, or — with its hover for
  * non-local copies; else its column's answer of this server.
  */
 export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer | undefined, checkable: boolean, columnChecked = false): CellSays {
   const name = toolNames[tool], cell = row.cells[tool]!;
   if (cell.off) return { words: `Off in ${name}`, tone: 'muted', need: false };
   const local = cellTransport(row, cell) === 'stdio', hover = local ? `In ${name}. Local server.` : IN_SESSION[tool]?.hover(cell.name ?? row.name);
-  if (!checkable || (answer && 'fallback' in answer)) return { words: '•', tone: 'muted', title: hover };
+  if (!checkable || (answer && 'fallback' in answer)) return { words: local ? 'Local' : '—', tone: 'muted', title: hover };
   if (!cellCheckable(tool, row, cell)) {
     if (local && !columnChecked) return { words: 'Not checked', tone: 'muted' };
-    return { words: local ? 'Local' : 'In a session', tone: 'muted', title: hover };
+    return { words: local ? 'Local' : '—', tone: 'muted', title: hover };
   }
   if (!answer) return { words: 'Not checked', tone: 'muted' };
   if ('failed' in answer) return { words: answer.failed === 'missing' ? `No ${name} command line here` : `Didn’t answer in ${CHECK_LIMIT_MS / 1000} s`, heed: true };
@@ -655,7 +655,7 @@ export const LOCAL_CARD = 'Runs on this computer.';
 
 /** The tools whose Connected doesn't tell a sign-in from none needed. */
 const CONNECTED_ONLY: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli'];
-/** The card on the first Connected, naming those of the check-capable columns whose Connected doesn't tell a sign-in from none needed. */
+/** Connected's note in Check all's (?), naming those of the check-capable columns whose Connected doesn't tell a sign-in from none needed. */
 export function connectedCard(columns: HarnessId[]): string {
   const these = CONNECTED_ONLY.filter(tool => columns.includes(tool)).map(tool => toolNames[tool]);
   return `The server answered. ${andList(these)} ${these.length === 1 ? 'doesn’t' : 'don’t'} say whether it needed a sign-in.`;

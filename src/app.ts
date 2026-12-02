@@ -41,7 +41,7 @@ import type { PluginEntry } from './pluginrecord.ts';
 import { nextDraft, unsaved, type InstructionDraft } from './drafts.ts';
 import { absentKindsIn, heldKinds, type HomeKind } from './presence.ts';
 import { pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
-import { changeWords, endedProfiles, filledWords, leftLoadingAfter, profileNowIn, stillLoadAfter, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
+import { changeWords, endedProfiles, leftLoadingAfter, profileNowIn, saveProfileWords, stillLoadAfter, switchOfferedIn, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
 import { hasReloadAdvice, pluginReloads, reloadAdvice, reloadsFor, settleReloads, waysFrom, type ReloadChange } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Run, type Turn } from './clicklist.ts';
 import { followView, readSavedSignin, type SigninChecks } from './mcpsignin.ts';
@@ -506,6 +506,7 @@ function accept(view: HomeView): HomeView {
   unpin();
   stopSelecting();
   profileState.changes = undefined;
+  profileState.fromMenu = undefined;
   // A harness page belongs to the home it was opened in.
   state.harness = undefined;
   if (!draftUnsaved()) state.instructionEdit = undefined;
@@ -1351,7 +1352,7 @@ export function showPage(page: Page, { repair = false } = {}) {
   const leavingHarness = page === 'harnesses' && !state.busy && !!state.harness;
   // A new page drops the last page’s result (plugin runs stay tied to their own place: pluginstate.ts pluginsResultPlace).
   if (page !== state.page || leavingHarness) leaveResults(page);
-  if (state.page === 'profiles' && page !== 'profiles' && profileState.changes?.fromMenu) profileState.changes = undefined;
+  if (state.page === 'profiles' && page !== 'profiles' && profileState.fromMenu) { profileState.changes = undefined; profileState.fromMenu = undefined; }
   if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); }
   if (leavingHarness) state.harness = undefined;
   // Settings opens fresh (what its rows said last visit belongs to that visit); every other page reads its own data.
@@ -2385,8 +2386,10 @@ export const profileState = {
   renaming: undefined as string | undefined,
   /** The name as typed while renaming, kept across redraws. */
   draft: undefined as string | undefined,
-  /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row (`fromMenu`: opened by See changes…, cleared on leaving). */
-  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[]; fromMenu?: boolean } | undefined,
+  /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row. */
+  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[] } | undefined,
+  /** Profile id opened via the status bar menu's `See changes…`, keeping the unfiltered menu list across Changes/All until leaving Profiles. */
+  fromMenu: undefined as string | undefined,
 };
 
 /**
@@ -2420,6 +2423,7 @@ export const switchToProfile = (id: string) => busy('Switching profile…', asyn
   if (result.view) setHome(result.view);
   if (result.stopped) { announce(result.stopped); return; }
   profileState.changes = undefined;
+  profileState.fromMenu = undefined;
   switchOutcome(result, page);
   if (state.page === 'history') await putHistory();
 });
@@ -2431,6 +2435,7 @@ async function applyMenuSwitch(result: ProfileSwitchResult) {
   try {
     if (result.view) setHome(result.view, { background: true, sayNews: false });
     profileState.changes = undefined;
+    profileState.fromMenu = undefined;
     switchOutcome(result, state.page);
     sayBackgroundNews();
     // History lists the new switch at once when it is the page open (it reads History only when opened).
@@ -2446,15 +2451,18 @@ api().onProfileSwitched(result => void applyMenuSwitch(result));
  * edit leaves the page where it is. Quiet by default; `band` shows `said` visibly on the page it was started on.
  */
 export const saveProfileDef = (profile: ProfileEdit, said?: string, band = false) => busy('Saving profile…', async page => {
+  const wasInUse = !!profile.id && profileNowIn(state.home!).inUse.some(each => each.id === profile.id);
   const result = await api().saveProfile(profile, state.home!.home);
   if (result.profiles) state.home = { ...state.home!, profiles: result.profiles };
   if (result.problem) { announce(result.problem); return; }
   if (result.id && (!profile.id || profile.restore || !profileState.open || !state.home!.profiles.profiles.some(each => each.id === profileState.open))) profileState.open = result.id;
   if (result.id && !profile.id) profileState.renaming = result.id;
-  // The save that moved the file to profiles that hold their tools (profiles.ts saveProfile): which others it filled in, once.
-  if (result.filled) tell({ page, band: true, text: filledWords(result.filled) }, '', { checkProfile: false });
+  const saved = state.home!.profiles.profiles.find(each => each.id === (result.id ?? profile.id));
+  const afterInUse = !!saved && profileNowIn(state.home!).inUse.some(each => each.id === saved.id);
+  const mode = !saved ? 'other' : afterInUse ? 'in-use' : wasInUse ? (switchOfferedIn(state.home!, saved) ? 'apply' : 'in-use') : 'other';
+  if (result.filled || (wasInUse && !afterInUse && !said)) tell({ page, band: true, text: saved ? saveProfileWords(saved.name, mode, !!result.filled) : 'Profile saved.' }, '', { checkProfile: false });
   else if (band && said) tell({ page, band: true, text: said }, '', { checkProfile: false });
-  else announce(said ?? 'Profile saved.', true);
+  else announce(said ?? (saved ? saveProfileWords(saved.name, mode) : 'Profile saved.'), true);
 });
 
 /** Deletes a profile's definition; one click on Undo saves it again. */
@@ -2465,6 +2473,7 @@ export const deleteProfileDef = (id: string) => busy('Deleting profile…', asyn
   profileState.confirmDelete = undefined;
   if (result.problem || !gone) { announce(result.problem ?? 'That profile is gone.'); return; }
   profileState.open = undefined;
+  profileState.fromMenu = undefined;
   tell({ page: 'profiles', item: gone.name, text: `Deleted the profile ${gone.name}. No item changed.`,
     act: { label: 'Undo', id: 'outcome-undo-delete-profile', title: `Make ${gone.name} again, with the same items`, run: () => void saveProfileDef({ ...gone, restore: true }, `${gone.name} is back.`) } }, '', { checkProfile: false });
 });
