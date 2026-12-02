@@ -1149,15 +1149,18 @@ export type SigninSaid = { is: 'no-sign-in' | 'signed-in' | 'connected' | 'needs
 export type SavedSigninOutcome = SigninSaid['is'] | 'not-reported';
 /** One compact persisted MCP sign-in answer for a copy in one checkable tool (mcpsignin.ts readSavedSignin). */
 export interface SavedSigninRecord { serverKey: string; tool: HarnessId; outcome: SavedSigninOutcome; checkedAt: string }
-/** One tool's MCP sign-in check: what it said of each server, by its own name for it; or that it couldn't be run or didn't end in time; or the first line of an answer in a shape not known; or a manual fallback when Copilot CLI's version, protocol or plugin scope is unsupported. */
-export type SigninAnswer = { servers: Record<string, SigninSaid> } | { failed: 'missing' | 'timeout' } | { unreadable: string } | { fallback: true; reason: string; version?: string };
+/**
+ * One tool's MCP sign-in check: what it said of each server, by its own name for it; or that it couldn't be run or didn't end in time; or the first line of an answer in a shape not known; or a manual fallback when Copilot CLI's version, protocol or plugin scope is unsupported.
+ * `unconfirmed`: Copilot CLI didn't confirm removing the session Central Knot made for it (copilotmcp.ts deleteUnconfirmed).
+ */
+export type SigninAnswer = ({ servers: Record<string, SigninSaid> } | { failed: 'missing' | 'timeout' } | { unreadable: string } | { fallback: true; reason: string; version?: string }) & { unconfirmed?: true };
 /**
  * How a sign-in ended (mcpsigninrun.ts startSignin, mcpsignin.ts signinEnd): its tool said it signed in; its tool ended otherwise
  * (`unfinished`: the line that says why); it was stopped, or no command line was found (`failed`); the port its tool listens on
  * for the browser's answer was in use (`portInUse`: that port); main started nothing (`notStarted`: why); or Copilot CLI's
- * version, protocol or effective server scope required falling back the column to manual (`fallback`).
+ * version, protocol or effective server scope required falling back the column to manual (`fallback`). `unconfirmed`: as SigninAnswer's.
  */
-export type SigninEnd = { signedIn: true } | { unfinished: string } | { failed: 'timeout' | 'stopped' | 'missing' } | { portInUse: number } | { notStarted: string } | { fallback: true; reason: string; version?: string };
+export type SigninEnd = ({ signedIn: true } | { unfinished: string } | { failed: 'timeout' | 'stopped' | 'missing' } | { portInUse: number } | { notStarted: string } | { fallback: true; reason: string; version?: string }) & { unconfirmed?: true };
 /** One reading of a home's session history, made when the page collects usage (app.ts collectUsage): when, and every tool's. */
 export interface UsageReading { at: string; tools: ToolUsage[] }
 

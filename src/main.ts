@@ -1736,7 +1736,7 @@ app.whenReady().then(async () => {
   // A sweep the 7 days ask for once drawn: started or joined by the keeper, for the open home while it keeps; its news says when it ends.
   handleNow('sessions:sweep', async home => { if (typeof home === 'string') sessionKeep?.sweepNow(home); });
   // MCP sign-in: one tool's own check for the home on screen, of the servers the page names, run on a click (mcpsigninrun.ts:
-  // list commands for Claude Code, Codex, Pi and OpenCode; an isolated headless protocol-4 session for Copilot CLI on Linux):
+  // list commands for Claude Code, Codex, Pi and OpenCode; an isolated headless protocol 3 or 4 session for Copilot CLI on macOS and Linux):
   // outside the queue, as it can take 70 s and changes nothing of Central Knot's. `searchPath` is passed as a lookup function so
   // Copilot CLI reserves synchronously before async PATH lookup. CK_SIGNIN_LIMIT_MS: an end-to-end run's shorter limit.
   handleNow('mcp-signin:check', async (tool, home, names) => {
