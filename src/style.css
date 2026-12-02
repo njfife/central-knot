@@ -1563,14 +1563,12 @@ span.ins-confirm { margin-top: 0; }
 .signin-name > .row-tag.row-part > svg { flex: none; margin-top: 2px; }
 .signin-local { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-soft); }
 .signin-keep { display: inline-flex; align-items: center; white-space: nowrap; }
-.signin-unchecked { color: var(--ink-faint); }
+.signin-unchecked, .signin-session-mark { color: var(--ink-soft); }
 .signin-cell .signin-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
 .signin-words .btn { flex: none; }
 .signin-words .btn.ghost { color: var(--accent-ink); }
-/* Signed in stands out from No sign-in needed (muted): a green check and medium weight; its time stays quiet. */
-.signin-words.signin-signed-in { font-weight: 500; }
-.signin-signed-in > .icon { align-self: center; }
-.signin-signed-in > .signin-when { font-weight: 400; }
+/* Quiet check button for Connected, No sign-in needed, Signed in and Local server (mcpsigninpage.ts cellView), reachable by hover/focus. */
+.info-mark.signin-ok { height: 18px; color: var(--ink-soft); }
 /* A sign-in's button and its Copy, stacked on one edge under the words; each wraps within the column (a word too, where one is wider), its icon left out, so a failed cell never widens its column. */
 .signin-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
 .signin-acts .btn { height: auto; max-width: 100%; padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
@@ -2555,13 +2553,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profile-subtitle { display: flex; align-items: center; gap: 4px 6px; min-width: 0; flex-wrap: wrap; }
 .profile-subtitle .pf-mark-keep > .info-wrap { margin-left: 2px; vertical-align: middle; }
 .profile-subtitle .info-mark { width: 18px; height: 16px; }
-.pf-edit-hint { display: block; margin-top: 2px; font-size: 11.5px; line-height: 16px; color: var(--ink-soft); }
-/* Profiles Find toolbar: input stays usable while the result count, kind jumps and compact Found summary share the line or wrap cleanly */
+/* Profiles Find toolbar: input stays usable while the result count and kind jumps share the line or wrap cleanly */
 .pf-find-bar { flex-wrap: wrap; gap: 4px 12px; }
 .pf-find-bar .find { flex: 1 1 180px; min-width: 140px; }
 .pf-find-bar .result-count { flex: none; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pf-kind-jump { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 12px; }
-.pf-left-out { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 12px; line-height: 16px; color: var(--ink-soft); white-space: nowrap; }
+.pf-left-out { color: var(--ink-soft); }
+.pf-left-out > .info-wrap { vertical-align: middle; }
 .profile-header .pane-title h2, .profile-header .pane-title p { overflow-wrap: anywhere; }
 .profile-changed-word { font-weight: 400; color: var(--ink-soft); }
 /* What a switch will do is said whole: it wraps rather than being cut */
@@ -2582,7 +2580,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A profile's Tools strip: one tick box a managed tool, wrapping onto a second line in a narrow window */
 .pf-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .pf-tools-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
-.pf-tools-summary { font-size: 12px; color: var(--ink-soft); }
 :is(.pf-tools, .pf-item-tools) .tick { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; cursor: pointer; }
 :is(.pf-tools, .pf-item-tools) .tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 :is(.pf-tools, .pf-item-tools) .tick-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -2615,7 +2612,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-row:not(.pf-head):has(> .pf-tail) { grid-template-columns: minmax(0, 1fr) auto; }
 .pf-tail { display: grid; grid-template-columns: minmax(0, auto) auto; align-items: center; gap: 8px; padding: 6px 12px 6px 16px; max-width: clamp(208px, 42cqi, 360px); }
 .pf-tail > .pf-state { padding: 0; }
-.pf-tail > .pf-tools-toggle { order: 0; margin-left: 0; }
+.pf-tail > .pf-tools-toggle, .pf-tail > .pf-tools-none { order: 0; margin-left: 0; }
 .pf-row:not(.pf-head):hover { background: var(--hover); }
 .pf-row:not(.pf-head):focus-within { background: var(--hover); }
 /* The Profiles row an item's file is open under (profilespage.ts), tinted with its panel as one block. */
@@ -2647,6 +2644,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-row:hover .pf-tools-toggle, .pf-row:focus-within .pf-tools-toggle { opacity: 1; }
 .pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { opacity: 1; background: var(--press); color: var(--ink); }
 .pf-tools-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pf-tools-none { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 54px; height: 20px; padding: 0 4px 0 6px; order: 1; margin-left: auto; font-size: 12px; line-height: 16px; color: var(--ink-faint); user-select: none; }
 .pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0 4px 28px; font-size: 12.5px; }
 .pf-row.pf-tools-open { box-shadow: none; }
 .pf-row.pf-tools-open.file-anchored { box-shadow: inset 3px 0 0 var(--accent); }
@@ -2668,6 +2666,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-notes { flex: 1 0 100%; display: flex; flex-direction: column; padding-left: 28px; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .pf-note .info-wrap { margin-left: 2px; vertical-align: middle; }
 .pf-note .info-mark { width: 18px; height: 16px; }
+.pf-note .pf-mark-keep > .row-file-btn { width: 16px; height: 16px; margin-left: 3px; }
 .pf-tick { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-left: -4px; border-radius: 6px; color: var(--ink-soft); }
 .pf-tick:hover { background: var(--press); color: var(--ink); }
 .pf-tick .tick-box { margin: 0; }
