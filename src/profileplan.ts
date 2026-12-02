@@ -28,7 +28,7 @@
 //   live and plugin items: projected), by the rule its result says after it (`endedProfiles`), and the name every place would then give;
 //   `listedPlugins` is the one rule for which plugin rows
 //   a profile lists and `listedChanges` gives each listed changing row once with its cell words (read by the header's short line,
-//   `Changes N`, its headings and every row's cell); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
+//   `Changes N`, its headings and every row's cell; with `hideWide`, the Profiles page omits rows covered solely by profile-wide tool omissions); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
 //   `{ line, card, tip? }` (short header line, full menu sentence, and `(?)` card only when `card` says more than its plain form),
 //   counting apart the items it turns off that still load from a copy Central Knot doesn't
 //   write (a plugin's among them, while the switch turns that plugin's item nowhere), and how (`keptOn`, `stillLoadWords`,
@@ -882,14 +882,17 @@ export const listedPlugins = (profile: Pick<Profile, 'switchesPluginItems'>, plu
 /** One listed row's change on switch: its id and its state-cell words, and where those count tools, the words naming each (`full`, the cell's hover). */
 export interface RowChange { id: string; said: string; full?: string }
 
+/** Whether a retooled row's tool change is covered solely by profile-wide tool omissions (no restoration, no individual exclusion). */
+const isProfileWideOut = (profile: Pick<Profile, 'tools'>, { item, to }: ExceptTurn) =>
+  item.except.every(tool => to.includes(tool)) && to.some(tool => !item.except.includes(tool)) && to.every(tool => item.except.includes(tool) || !appliesIn(profile, tool));
 /**
  * Each listed row a switch changes, once, in `on` then `off` then `retooled` (`on` before `off`; skills coming on with a plugin
  * in Claude Code turn on; plugin rows follow `listedPlugins`; `retooled`, his items it leaves On kept out elsewhere:
  * toolsChanged) with its cell words (`said`; one of his turning On kept out of a managed tool, by the profile or the Library, says where it won't be). The one rule
- * read by `switchPreview`'s short line, `Changes N`, its headings and every row's state cell.
+ * read by `switchPreview`'s short line, `Changes N`, its headings and every row's state cell; with `hideWide`, omits `retooled` rows covered solely by profile-wide tool omissions.
  */
 export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
-  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)) {
+  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins), hideWide = false) {
   const words = (lead: string, was: HarnessId[], now: HarnessId[]) => {
     const said = keptOutWords(was, now, lead, true), full = keptOutWords(was, now, lead);
     return { said, ...(full !== said ? { full } : {}) };
@@ -899,7 +902,9 @@ export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginIt
     return { id: item.id, ...(notIn.length ? words('Turns on, not in', [], notIn) : { said: 'Turns on' }) };
   });
   const off: RowChange[] = turns.off.map(item => ({ id: item.id, said: 'Turns off' }));
-  const retooled: RowChange[] = toolsChanged(turns).map(({ item, to }) => ({ id: item.id, ...words('Out of', item.except, to) }));
+  const retooled: RowChange[] = toolsChanged(turns)
+    .filter(turn => !hideWide || !isProfileWideOut(profile, turn))
+    .map(({ item, to }) => ({ id: item.id, ...words('Out of', item.except, to) }));
   for (const item of listedPlugins(profile, plugins)) {
     const turn = plugs.find(each => each.id === item.id);
     const up = [...turn?.on ?? [], ...turn?.along ?? []], down = turn?.off ?? [];
@@ -959,7 +964,7 @@ export const wholeCounts = ({ installs = [], steps = [] }: { installs?: Installe
   off: installs.filter(install => !install.off).length + steps.filter(op => op.action === 'plugin-off').length });
 
 /** What the save that moves profiles to holding their keep-outs says of the others it filled in (profiles.ts saveProfile `filled`). */
-export const filledWords = (names: string[]) => `Saved. Nothing in your tools changed. Switching back to ${names.length > 2 ? 'your other profiles' : orList(names)} still puts each item where it is now.`;
+export const filledWords = (_names: string[]) => 'Saved. Your tools are unchanged. Other profiles keep their tool choices.';
 
 /** A keep-out change, before and after (an ExceptSwitched's, as retools makes it). */
 type Retool = Pick<ExceptSwitched, 'wasExcept' | 'nowExcept'>;

@@ -251,38 +251,34 @@ function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['a
 
 /** A cell, its id and its buttons' by its row's id, so none follows a place in the list. */
 function cellView(tool: HarnessId, row: SigninRow, mark: Mark, offers: boolean, checkable: boolean, summaryAt?: string, onUnchecked?: () => void) {
-  if (!cellTools(state.mcpSignin, row).includes(tool)) return h('td.signin-cell', {});
+  if (!cellTools(state.mcpSignin, row).includes(tool)) return h('td.signin-cell', { title: `Not in ${toolNames[tool]}`, 'aria-label': `Not in ${toolNames[tool]}` });
   const says = cellNow(state.mcpSignin, tool, row, offers, checkable, summaryAt);
   // Under the words, with the cell's whole width: an unread line, or the command to copy where no sign-in's button holds it.
   const shown = says.line ?? (says.act ? undefined : says.command);
   const id = `${tool}-${row.id}`;
   const copy = says.command ? copyButton(says.command, says.command, `signin-copy-${id}`, says.act ? 'Copy command' : 'Copy', 'Copied: run it in a terminal') : null;
   // A sign-in's button, with Copy where it has one, on a line of their own under the words; else Copy beside the words. A card
-  // opens below the words (dom.ts infoMark data-info-block), a reason's below the whole cell, clear of its Try again. Signed in
-  // has a check before its words, in the words themselves.
-  const block = { 'data-info-block': '' }, signedIn = says.words === SAID['signed-in'];
-  const unchecked = says.words === 'Not checked' && !says.why && !says.act;
+  // opens below the words (dom.ts infoMark data-info-block), a reason's below the whole cell, clear of its Try again.
+  const block = { 'data-info-block': '' }, plain = !says.why && !says.act;
+  const unchecked = plain && says.words === 'Not checked', session = plain && says.words === '•', ok = plain && Object.values(SAID).includes(says.words);
   if (unchecked) onUnchecked?.();
-  return h(`td.signin-cell${says.tone ? `.tone-${says.tone}` : ''}`, { id: `signin-cell-${id}`, title: says.title, ...(says.why ? block : {}) },
-    h(`span.signin-words${signedIn ? '.signin-signed-in' : ''}`, says.why ? {} : block, signedIn ? icon('check', 12, 'tone-success') : null,
-      unchecked ? h('span.signin-unchecked', { role: 'img', 'aria-label': 'Not checked' }, '·')
-        : says.words === SAID.connected ? keep(says.words, mark('connected'))
-          : keep(says.words, says.why ? infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why) : null),
+  const okMark = ok ? h('span.signin-ok', { role: 'img', 'aria-label': says.words }, icon('check', 14)) : null;
+  const connMark = ok && says.words === SAID.connected ? mark('connected') : null;
+  return h(`td.signin-cell${says.tone ? `.tone-${says.tone}` : ''}`, { id: `signin-cell-${id}`, title: says.title ?? (unchecked || ok ? says.words : undefined), ...(says.why ? block : {}) },
+    h('span.signin-words', says.why ? {} : block,
+      unchecked ? h('span.signin-unchecked', { role: 'img', 'aria-label': 'Not checked' }, '•')
+        : session ? h('span.signin-session-mark', { role: 'img', 'aria-label': says.title ?? `In ${toolNames[tool]}` }, '•')
+          : okMark ? (connMark ? h('span.signin-keep', {}, okMark, '\u00a0', connMark) : okMark)
+            : keep(says.words, says.why ? infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why) : null),
     says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
     says.act ? h('span.signin-acts', {}, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
     shown ? h('code.signin-command', {}, shown) : null);
 }
 
-/** Textless filter glyph: strips whitespace text nodes between <path> elements so button textContent stays exact. */
-function filterGlyph() {
-  const glyph = icon('sliders-horizontal', 12);
-  glyph.replaceChildren(...Array.from(glyph.children));
-  return glyph;
-}
-/** The count, a switch: pressed, only the rows with a sign-in in hand (toggleNeeded); its (?) beside it, never inside it. */
+/** The filter, a switch: pressed, only the rows with a sign-in in hand (toggleNeeded); its (?) beside it, never inside it. */
 const neededFilter = (needed: NonNullable<ReturnType<typeof signinsNeeded>>, pressed: boolean) => h('span.signin-need.tone-warning', { id: 'signin-needed' },
   h('button.signin-need-btn', { type: 'button', id: 'signin-needed-filter', 'aria-pressed': String(pressed), onclick: toggleNeeded,
-    title: pressed ? 'Show every server' : 'Show only the servers with a sign-in to make' }, filterGlyph(), needed.words),
+    title: pressed ? 'Show every server' : 'Show only the servers with a sign-in to make' }, `Filter sign-ins (${needed.count})`),
   needed.stillToCheck ? infoMark('signin-needed-mark', 'the columns still to check', needed.stillToCheck) : null);
 
 /** Local servers' bar, a body of its own in the table: its fold (its rows drawn in the next body while open) and Local's card. */
@@ -330,7 +326,7 @@ export function mcpSigninPage() {
   const localRows = groups.local && now.localOpen ? drawRows(groups.local) : null;
   const anyChecked = !!summary || tools.some(tool => !!columnCheckedAt(state.mcpSignin, tool));
   const uncheckedNote = hasUnchecked
-    ? h('span.signin-when', { id: 'signin-unchecked-note' }, ...(anyChecked ? [h('span.signin-unchecked', { 'aria-hidden': 'true' }, '·'), ' Not checked'] : ['Not checked yet']))
+    ? h('span.signin-when', { id: 'signin-unchecked-note' }, ...(anyChecked ? [h('span.signin-unchecked', { 'aria-hidden': 'true' }, '•'), ' Not checked'] : ['Not checked yet']))
     : null;
   return h('div.page', {}, pageBands, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
     // The count shows whenever a cell needs a sign-in, as the sidebar's does, though no column can be checked now (a sign-in under way in a column that just lost its Check).

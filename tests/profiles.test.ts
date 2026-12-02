@@ -268,9 +268,9 @@ test('A switch that changes where items are says so from one list: the header’
   assert.deepEqual([changeWords(entryTurns(entry), { on: 0, off: 0 }, 'did'), changeWords({ on: [], off: [], retooled: [entry.except[0]!, { wasExcept: ['codex-cli'], nowExcept: [] }] }, { on: 0, off: 0 }, 'did')],
     ['1 item turned on. 2 items now out of Codex', '2 items changed tools']);
   assert.deepEqual([filledWords(['Everyday']), filledWords(['Everyday', 'Incident']), filledWords(['Everyday', 'Incident', 'Writing'])], [
-    'Saved. Nothing in your tools changed. Switching back to Everyday still puts each item where it is now.',
-    'Saved. Nothing in your tools changed. Switching back to Everyday or Incident still puts each item where it is now.',
-    'Saved. Nothing in your tools changed. Switching back to your other profiles still puts each item where it is now.'], 'what the first save says of the profiles it filled in');
+    'Saved. Your tools are unchanged. Other profiles keep their tool choices.',
+    'Saved. Your tools are unchanged. Other profiles keep their tool choices.',
+    'Saved. Your tools are unchanged. Other profiles keep their tool choices.'], 'what the first save says of the profiles it filled in');
   assert.deepEqual([toolsOf(noCodex, ['claude-cli', 'codex-cli', 'pi-cli']), toolsOf(back, ['claude-cli', 'codex-cli'])], [['claude-cli', 'pi-cli'], ['claude-cli', 'codex-cli']],
     'the managed tools a profile applies to, as its Tools strip ticks them and the list counts them');
 });
@@ -3326,4 +3326,30 @@ test('W12: inferred Everyday · changed stays retained on a held installed Off p
 
   // Negative 4: uninstalled plugin (copy removed from pluginItems, dormant ID) -> Everyday matches remaining live items (dormant-ID policy untouched).
   assert.equal(profileNow({ profiles: [everyday], inferred: 'everyday' }, live, []).name, 'Everyday');
+});
+
+test('Page-projected listedChanges hides rows covered only by profile-wide tool omissions while keeping individual exclusions, restorations, and unfiltered menu/preview readers', () => {
+  const library = libraryOf([['skill', 'dev', true], ['skill', 'pager', true], ['skill', 'solo', true], ['skill', 'notes', false], ['skill', 'old', true]]);
+  library.skill.pager!.except = ['pi-cli'];
+  const live = liveItems(library, new Set());
+  // Bulk untick of Codex: dev goes out of Codex only (covered by profile-wide omission -> hidden on page),
+  // solo also drops Pi individually (stays visible), pager restores Pi while dropping Codex (stays visible),
+  // notes turns on out of Codex (stays under on), old turns off (stays under off).
+  const mixed: Profile = { ...profile('Focused', ['skill:dev', 'skill:pager', 'skill:solo', 'skill:notes']), tools: without('codex-cli'), out: { 'skill:solo': ['pi-cli'] } };
+  const page = listedChanges(mixed, live, [], undefined, undefined, true);
+  assert.deepEqual([page.on.map(r => r.id), page.off.map(r => r.id), page.retooled.map(r => r.id), page.byId.has('skill:dev')],
+    [['skill:notes'], ['skill:old'], ['skill:pager', 'skill:solo'], false]);
+  // Shared unfiltered listedChanges still includes dev (used by status menu & switchPreview).
+  const shared = listedChanges(mixed, live, []);
+  assert.deepEqual(shared.retooled.map(r => r.id), ['skill:dev', 'skill:pager', 'skill:solo']);
+  // Tool-only bulk untick: page projection has 0 listed changes, while statusMenuRows still offers See changes… and switchPreview still counts the tool change.
+  const toolOnly: Profile = { ...profile('Everyday', ['skill:dev', 'skill:pager', 'skill:solo', 'skill:old']), tools: without('codex-cli'), out: { 'skill:pager': ['pi-cli'] } };
+  const pageToolOnly = listedChanges(toolOnly, live, [], undefined, undefined, true);
+  assert.deepEqual([pageToolOnly.on, pageToolOnly.off, pageToolOnly.retooled], [[], [], []]);
+  const now = profileNow({ profiles: [toolOnly], last: toolOnly.id }, live, []);
+  assert.ok(statusMenuRows([toolOnly], now, live, [], true).some(row => row.kind === 'see-changes'), 'status menu still offers See changes… for a tool-only switch');
+  assert.equal(switchPreview(toolOnly, live, []).line, 'Switching · 4 left out of Codex');
+  // Legacy format migration notice says other profiles keep their tool choices.
+  assert.equal(filledWords(['Everyday']), 'Saved. Your tools are unchanged. Other profiles keep their tool choices.');
+  assert.equal(filledWords(['Everyday', 'Incident', 'Writing']), 'Saved. Your tools are unchanged. Other profiles keep their tool choices.');
 });

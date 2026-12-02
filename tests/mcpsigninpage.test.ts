@@ -126,10 +126,12 @@ test('MCP sign-in renders the shared pluginTag on plugin rows and muted .signin-
     [true, 'From the plugin tracker', 'from tracker', true, false, false]);
   const words = findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'));
   const when = findNode(words, el => el.classList.contains('signin-when'));
-  assert.deepEqual([!!when, textOf(when), textOf(words)], [true, expectedWhen, `Signed in ${expectedWhen}`]);
-  // Signed in has a check before its words, in the words themselves (what reads the words reads past it).
-  const check = words?.children[0] as FakeNode | undefined;
-  assert.deepEqual([words?.classList.contains('signin-signed-in'), check?.tag, check?.className], [true, 'svg', 'icon tone-success']);
+  const ok = findNode(words, el => el.classList.contains('signin-ok'));
+  assert.deepEqual([!!when, textOf(when), textOf(words), ok?.attrs.role, ok?.attrs['aria-label'], findById(page, 'signin-cell-codex-cli-oauth')?.attrs.title],
+    [true, expectedWhen, ` ${expectedWhen}`, 'img', 'Signed in', 'Signed in']);
+  // Signed in draws the quiet check icon inside .signin-ok with accessible label Signed in.
+  const check = ok?.children[0] as FakeNode | undefined;
+  assert.deepEqual([check?.tag, check?.className], ['svg', 'icon ']);
 });
 
 test('MCP sign-in wraps column heads in .signin-head-box, gives each session-only column In a session + (?), hides repeated Signed-in time, and tightens wording', () => {
@@ -167,32 +169,33 @@ test('MCP sign-in wraps column heads in .signin-head-box, gives each session-onl
   // Signed in omits .signin-when only when its time matches visible Check all summary (`all`),
   // keeping .signin-when when per-tool time is tooltip-only or while Checking… / a check failure stands.
   const codexOauth = () => findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'));
-  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(0, 45))}`]);
+  const signedSummary = () => [!!findNode(codexOauth(), el => el.classList.contains('signin-when')), findNode(codexOauth(), el => el.classList.contains('signin-ok'))?.attrs['aria-label'], textOf(findNode(codexOauth(), el => el.classList.contains('signin-when')))];
+  assert.deepEqual(signedSummary(), [true, 'Signed in', timeOrDay(today(0, 45))]);
   state.mcpSignin.all = today(0, 50);
   page = draw();
-  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [false, 'Signed in']);
+  assert.deepEqual(signedSummary(), [false, 'Signed in', '']);
   // Compact checkable headers omit any .signin-when-slot or visible .signin-when and carry Checked time in the Check button tooltip.
   assert.deepEqual([!!findNode(headOf('codex-cli'), el => el.classList.contains('signin-when-slot')), !!findNode(headOf('codex-cli'), el => el.classList.contains('signin-when')),
     findById(page, 'signin-check-codex-cli')?.attrs.title?.includes(`Checked ${timeOrDay(today(0, 10))}`)], [false, false, true]);
   state.mcpSignin.checking = { tool: 'codex-cli', asked: [] };
   page = draw();
-  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(0, 45))}`]);
+  assert.deepEqual(signedSummary(), [true, 'Signed in', timeOrDay(today(0, 45))]);
   state.mcpSignin.checking = undefined;
   state.mcpSignin.failed = { 'codex-cli': 'Refused' };
   page = draw();
-  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(0, 45))}`]);
+  assert.deepEqual(signedSummary(), [true, 'Signed in', timeOrDay(today(0, 45))]);
   delete state.mcpSignin.failed;
   // When the sign-in time differs from the header time, muted .signin-when stays.
   state.mcpSignin.signins![signinKey('codex-cli', oauth.id)].at = today(5);
   page = draw();
-  assert.deepEqual([!!findNode(codexOauth(), el => el.classList.contains('signin-when')), textOf(codexOauth())], [true, `Signed in ${timeOrDay(today(5))}`]);
+  assert.deepEqual(signedSummary(), [true, 'Signed in', timeOrDay(today(5))]);
   // Quiet cell wording: Not reported, Can't tell with hover title, and count without "At least" (At least moved to its (?)).
   assert.equal(textOf(findNode(findById(page, 'signin-cell-claude-cli-plain'), el => el.classList.contains('signin-words'))), 'Not reported');
   full.mcp.items[1].copies['codex-cli'] = { folder: 'plain', hash: 'plain#1', directory: '/tmp/signin-page/.codex/config.toml' } as never;
   delete state.mcpSignin.columns['codex-cli'];
   // Codex unchecked: 1 sign-in needed in Claude Code, "At least 1: still to check Codex" behind the (?).
   page = draw();
-  assert.equal(labelText(findById(page, 'signin-needed')), '1 sign-in needed');
+  assert.equal(labelText(findById(page, 'signin-needed')), 'Filter sign-ins (1)');
   assert.equal(textOf(findById(page, 'signin-needed-mark-card')), 'At least 1: still to check Codex');
   // Codex checked with not-known on plain: "Can’t tell" with full sentence as title.
   state.mcpSignin.columns['codex-cli'] = { at: today(0, 10), answer: { servers: { OAuth: { is: 'needs-sign-in' }, plain: { is: 'not-known' } } },
@@ -240,12 +243,12 @@ test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+ce
     const dot = findNode(words, el => el.classList.contains('signin-unchecked'));
     return [textOf(words), dot?.attrs.role, dot?.attrs['aria-label']];
   };
-  assert.deepEqual(uncheckedOf(page, 'signin-cell-copilot-cli-plain'), ['·', 'img', 'Not checked']);
-  // notes, a local server, is folded under Local servers; opened, before check Copilot CLI shows quiet unchecked dot like neighbours.
+  assert.deepEqual(uncheckedOf(page, 'signin-cell-copilot-cli-plain'), ['•', 'img', 'Not checked']);
+  // notes, a local server, is folded under Local servers; opened, before check Copilot CLI shows quiet unchecked bullet like neighbours.
   assert.equal(findById(page, 'signin-cell-copilot-cli-notes'), undefined);
   page = openLocal(page);
   assert.deepEqual([...uncheckedOf(page, 'signin-cell-copilot-cli-notes'), findById(page, 'signin-cell-copilot-cli-notes')?.attrs.title],
-    ['·', 'img', 'Not checked', undefined]);
+    ['•', 'img', 'Not checked', 'Not checked']);
 
   // Protocol-4 check: expired + connected, Connected card names Copilot CLI, count includes expired, and stdio now says Local.
   const calls: [HarnessId, string[]][] = [];
@@ -262,7 +265,7 @@ test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+ce
   assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), 'Sign-in expired');
   assert.equal(findById(page, 'signin-cell-copilot-cli-exp')!.classList.contains('tone-warning'), true);
   assert.equal(textOf(findById(page, 'signin-connected-mark-card')), 'The server answered. Claude Code and Copilot CLI don’t say whether it needed a sign-in.');
-  assert.equal(labelText(findById(page, 'signin-needed')), '1 sign-in needed');
+  assert.equal(labelText(findById(page, 'signin-needed')), 'Filter sign-ins (1)');
 
   // Fallback reverts head, cells, count, Connected card, and Check all together in the same render.
   checkHandler = async (tool, _home, names) => {
@@ -471,7 +474,7 @@ test('MCP sign-in discards stale Copilot sign-in completion (Signed in or Try ag
     page = rendered!;
     assert.equal(state.mcpSignin.signins?.[signinKey('copilot-cli', 'exp')], undefined);
     const expDot = findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-unchecked'));
-    assert.deepEqual([textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), expDot?.attrs['aria-label']], ['·', 'Not checked']);
+    assert.deepEqual([textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), expDot?.attrs['aria-label']], ['•', 'Not checked']);
     assert.equal(findById(page, 'signin-act-copilot-cli-exp'), undefined);
     assert.equal(findById(page, 'signin-needed'), undefined);
   }
@@ -502,7 +505,7 @@ test('MCP sign-in discards stale Copilot sign-in completion (Signed in or Try ag
     finishSignin({ signedIn: true });
     await flush();
     page = rendered!;
-    assert.ok(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))).startsWith('Signed in'));
+    assert.equal(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-ok'))?.attrs['aria-label'], 'Signed in');
     assert.equal(findById(page, 'signin-needed'), undefined);
 
     state.mcpSignin = seedChecks();
@@ -543,15 +546,16 @@ test('“N sign-ins needed” is a switch: pressed, only the rows with a sign-in
   let page = draw();
   const all = idsIn(bodies(page)[0]).sort();
   const filter = () => findById(page, 'signin-needed-filter');
-  assert.deepEqual([textOf(filter()), filter()?.attrs['aria-pressed'], !!findById(page, 'signin-show-all'), all.length], ['1 sign-in needed', 'false', false, 4]);
+  assert.deepEqual([textOf(filter()), filter()?.attrs['aria-pressed'], !!findById(page, 'signin-show-all'), all.length], ['Filter sign-ins (1)', 'false', false, 4]);
   filter()!.click();
   page = rendered!;
   assert.deepEqual([idsIn(bodies(page)[0]), heads(page), filter()?.attrs['aria-pressed'], !!findById(page, 'signin-show-all')], [['oauth'], ['', 'claude-cli', 'codex-cli'], 'true', true]);
   // Its sign-in made (as one that ends while he waits): no sign-in needed now, the row stays, signed in, the head saying none is left.
   state.mcpSignin.signins = signedIn('oauth');
   page = draw();
-  assert.deepEqual([idsIn(bodies(page)[0]), textOf(findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'))), !!filter(),
-    textOf(findById(page, 'signin-needed-done')), !!findById(page, 'signin-show-all')], [['oauth'], `Signed in ${timeOrDay('2026-11-27T10:05:00Z')}`, false, 'Showing needed · 0 left', true]);
+  const signedCell = findById(page, 'signin-cell-codex-cli-oauth');
+  assert.deepEqual([idsIn(bodies(page)[0]), findNode(signedCell, el => el.classList.contains('signin-ok'))?.attrs['aria-label'], textOf(findNode(signedCell, el => el.classList.contains('signin-when'))), !!filter(),
+    textOf(findById(page, 'signin-needed-done')), !!findById(page, 'signin-show-all')], [['oauth'], 'Signed in', timeOrDay('2026-11-27T10:05:00Z'), false, 'Showing needed · 0 left', true]);
   // Show all: every row again; the count gone with what it counted, the focus goes to Check all.
   findById(page, 'signin-show-all')!.click();
   page = rendered!;
@@ -705,7 +709,7 @@ test('The count stays on the page while a cell needs a sign-in though no column 
   followView(state.mcpSignin, state.home);
   const page = draw();
   assert.deepEqual([!!findById(page, 'signin-check-all'), !!findById(page, 'signin-check-copilot-cli'), textOf(findById(page, 'signin-act-copilot-cli-exp')),
-    textOf(findById(page, 'signin-needed-filter')), neededInHome(state.home, state.mcpSignin, 'linux')?.words], [false, false, 'Stop', '1 sign-in needed', '1 sign-in needed']);
+    textOf(findById(page, 'signin-needed-filter')), neededInHome(state.home, state.mcpSignin, 'linux')?.words], [false, false, 'Stop', 'Filter sign-ins (1)', '1 sign-in needed']);
   finish({ signedIn: true });
   await new Promise(done => setImmediate(done));
 });
@@ -805,7 +809,7 @@ test('W10: Copilot CLI stdio cells say Not checked before check and Local after 
   assert.deepEqual([
     textOf(findNode(findById(page, 'signin-cell-copilot-cli-notes'), el => el.classList.contains('signin-words'))),
     findNode(findById(page, 'signin-cell-copilot-cli-notes'), el => el.classList.contains('signin-unchecked'))?.attrs['aria-label'],
-  ], ['·', 'Not checked'], 'pre-check Copilot stdio cell matches neighbours');
+  ], ['•', 'Not checked'], 'pre-check Copilot stdio cell matches neighbours');
   checkHandler = async () => ({ servers: { plain: { is: 'connected' } } });
   findById(page, 'signin-check-copilot-cli')!.click();
   await new Promise(done => setImmediate(done));
@@ -840,7 +844,7 @@ test('W10: persisted MCP sign-in answers hydrate on home open without spawning t
   assert.deepEqual([
     textOf(findNode(findById(page, 'signin-cell-claude-cli-plain'), el => el.classList.contains('signin-words'))),
     findNode(findById(page, 'signin-cell-claude-cli-plain'), el => el.classList.contains('signin-unchecked'))?.attrs['aria-label'],
-  ], ['·', 'Not checked'], 'changed server pruned to quiet unchecked dot');
+  ], ['•', 'Not checked'], 'changed server pruned to quiet unchecked bullet');
   assert.match(textOf(findById(page, 'signin-checked')), /Last checked /, 'page summary shows Last checked date for persisted answers');
   const need = neededInHome(state.home!, state.mcpSignin, 'linux');
   assert.equal(need?.count, 1, 'sidebar badge counts only surviving needed entries');
@@ -877,7 +881,7 @@ test('W10 fix: mixed saved tool dates align #signin-checked with sidebar badge, 
   await new Promise(done => setImmediate(done));
   page = rendered!;
   const cell = findById(page, 'signin-cell-codex-cli-oauth')!;
-  assert.equal(textOf(findNode(cell, el => el.classList.contains('signin-words'))), 'Signed in');
+  assert.deepEqual([findNode(cell, el => el.classList.contains('signin-ok'))?.attrs['aria-label'], textOf(findNode(cell, el => el.classList.contains('signin-words')))], ['Signed in', '']);
   assert.equal(findNode(cell, el => el.classList.contains('signin-when')), undefined, 'live Signed in in same minute as visible Last checked omits duplicate cell timestamp');
   assert.equal(textOf(findById(page, 'signin-checked')), `Last checked ${timeOrDay(state.mcpSignin.signins![`codex-cli oauth`]!.at!)}`);
 });
@@ -891,17 +895,17 @@ test('W15: quiet unchecked dots + summary/legend gated on rendered dots & column
   state.mcpSignin = { home: home.home, columns: {} };
   let page = draw();
   const uncheckedDot = findNode(findById(page, 'signin-cell-claude-cli-plain'), el => el.classList.contains('signin-unchecked'));
-  assert.deepEqual([textOf(uncheckedDot), uncheckedDot?.attrs.role, uncheckedDot?.attrs['aria-label']], ['·', 'img', 'Not checked']);
+  assert.deepEqual([textOf(uncheckedDot), uncheckedDot?.attrs.role, uncheckedDot?.attrs['aria-label']], ['•', 'img', 'Not checked']);
   assert.deepEqual([textOf(findById(page, 'signin-unchecked-note')), findById(page, 'signin-checked')], ['Not checked yet', undefined]);
 
-  // 2. Live single-column check (columnCheckedAt set while summaryCheckedAt is undefined): switches legend to "· Not checked" without adding #signin-checked; needed pill has textless filter SVG glyph.
+  // 2. Live single-column check (columnCheckedAt set while summaryCheckedAt is undefined): switches legend to "• Not checked" without adding #signin-checked; needed pill says Filter sign-ins (N).
   state.mcpSignin = checksOf(home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'connected' }, issues: { is: 'connected' }, notes: { is: 'connected' } } });
   page = draw();
   const filterBtn = findById(page, 'signin-needed-filter')!;
-  assert.deepEqual([textOf(findById(page, 'signin-unchecked-note')), findById(page, 'signin-checked')], ['· Not checked', undefined],
-    'live single-column check chooses "· Not checked" legend via columnCheckedAt while keeping #signin-checked absent');
+  assert.deepEqual([textOf(findById(page, 'signin-unchecked-note')), findById(page, 'signin-checked')], ['• Not checked', undefined],
+    'live single-column check chooses "• Not checked" legend via columnCheckedAt while keeping #signin-checked absent');
   assert.deepEqual([textOf(filterBtn), !!findNode(filterBtn, el => el.tag === 'svg' && el.classList.contains('icon')), filterBtn.attrs['aria-pressed']],
-    ['1 sign-in needed', true, 'false'], 'filter button carries textless sliders-horizontal SVG glyph');
+    ['Filter sign-ins (1)', false, 'false'], 'filter button says Filter sign-ins (N) without the profile sliders icon');
 
   // 3. Only folded Local rows have unchecked dots: legend hidden while Local is closed, appears once opened.
   const mainChecked = checksOf(home, {
@@ -914,7 +918,7 @@ test('W15: quiet unchecked dots + summary/legend gated on rendered dots & column
   page = draw();
   assert.equal(findById(page, 'signin-unchecked-note'), undefined, 'no legend while only folded Local rows have unchecked dots');
   page = openLocal(page);
-  assert.equal(textOf(findById(page, 'signin-unchecked-note')), '· Not checked', 'opening Local reveals unchecked dots and summons legend');
+  assert.equal(textOf(findById(page, 'signin-unchecked-note')), '• Not checked', 'opening Local reveals unchecked bullets and summons legend');
 
   // 4. Alphabetical order restored on BOTH explicit exits (Show all AND second press of count pill), keeping Local fold state and surviving subsequent redraws.
   // First pin oauth at rank 0 via saved need (out of alphabetical order: oauth ahead of issues & plain).
@@ -970,4 +974,75 @@ test('W15: quiet unchecked dots + summary/legend gated on rendered dots & column
   assert.doesNotMatch(rendererSrc, /nav-alert-dot/, 'renderer drops numeric-free .nav-alert-dot');
   assert.doesNotMatch(css, /nav-alert-dot/, 'stylesheet drops numeric-free .nav-alert-dot');
   assert.match(css, /\.rail #nav-mcpsignin \.nav-count-warn\s*\{/, 'rail shows numeric #nav-mcpsignin .nav-count-warn badge');
+});
+
+test('MCP sign-in unifies unchecked and session-only cells on • with accessible labels, gives blank cells Not in <Tool> hover, draws a quiet tick for Connected / No sign-in needed / Signed in while keeping Local, Connected (?), signed-in time and failures, and labels the filter Filter sign-ins (N)', () => {
+  const allTools: HarnessId[] = ['claude-cli', 'codex-cli', 'antigravity-cli'];
+  const home = makeHome(false, allTools);
+  home.snapshots = allTools.map(harness => ({ harness, probe: { state: 'ok' } })) as unknown as HomeView['snapshots'];
+  home.mcp.items[0].copies['antigravity-cli'] = { folder: 'OAuth', hash: 'oauth#1', directory: '/tmp/signin-page/.gemini/config/mcp_config.json' } as never;
+  home.mcp.items.push(localFact('notes', ['claude-cli', 'codex-cli', 'antigravity-cli']));
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  let page = draw();
+
+  // 1. Unchecked cells and session-only cells both use • with their own accessible labels; blank cells say Not in <Tool>.
+  const uncheckedDot = findNode(findById(page, 'signin-cell-claude-cli-plain'), el => el.classList.contains('signin-unchecked'));
+  const sessionDot = findNode(findById(page, 'signin-cell-antigravity-cli-oauth'), el => el.classList.contains('signin-session-mark'));
+  assert.deepEqual([textOf(uncheckedDot), uncheckedDot?.attrs.role, uncheckedDot?.attrs['aria-label'], findById(page, 'signin-cell-claude-cli-plain')?.attrs.title],
+    ['•', 'img', 'Not checked', 'Not checked']);
+  assert.deepEqual([textOf(sessionDot), sessionDot?.attrs.role, sessionDot?.attrs['aria-label'], findById(page, 'signin-cell-antigravity-cli-oauth')?.attrs.title],
+    ['•', 'img', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Sign-in shows only inside a session.']);
+  // Blank absence cell (plain is not in Codex or Antigravity) has Not in <Tool> hover and accessible name.
+  const plainRow = rowById(page, 'plain');
+  const codexBlank = plainRow.children[2] as FakeNode;
+  const agyBlank = plainRow.children[3] as FakeNode;
+  assert.deepEqual([textOf(codexBlank), codexBlank.attrs.title, codexBlank.attrs['aria-label']], ['', 'Not in Codex', 'Not in Codex']);
+  assert.deepEqual([textOf(agyBlank), agyBlank.attrs.title, agyBlank.attrs['aria-label']], ['', 'Not in Antigravity', 'Not in Antigravity']);
+
+  // Single-column check switches legend to "• Not checked".
+  state.mcpSignin = checksOf(home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } } });
+  page = draw();
+  assert.equal(textOf(findById(page, 'signin-unchecked-note')), '• Not checked');
+
+  // 2. Quiet tick for Connected (preserving clickable (?) mark), No sign-in needed, and Signed in (preserving .signin-when).
+  const at = '2026-11-27T10:05:00Z';
+  state.mcpSignin = {
+    ...checksOf(home, {
+      'claude-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'connected' }, issues: { is: 'unreachable', why: 'ECONNREFUSED' } },
+      'codex-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'no-sign-in' } },
+    }),
+    signins: { [signinKey('codex-cli', 'oauth')]: { tool: 'codex-cli', row: 'oauth', copy: cellKey(signinRows(home).find(r => r.id === 'oauth')!, signinRows(home).find(r => r.id === 'oauth')!.cells['codex-cli']!), at, end: { signedIn: true } } },
+  };
+  // Give plain a Codex copy too so No sign-in needed renders.
+  home.mcp.items[1].copies['codex-cli'] = { folder: 'plain', hash: 'plain#1', directory: '/tmp/signin-page/.codex/config.toml' } as never;
+  state.mcpSignin = {
+    ...checksOf(home, {
+      'claude-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'connected' }, issues: { is: 'unreachable', why: 'ECONNREFUSED' } },
+      'codex-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'no-sign-in' } },
+    }),
+    signins: { [signinKey('codex-cli', 'oauth')]: { tool: 'codex-cli', row: 'oauth', copy: cellKey(signinRows(home).find(r => r.id === 'oauth')!, signinRows(home).find(r => r.id === 'oauth')!.cells['codex-cli']!), at, end: { signedIn: true } } },
+  };
+  page = draw();
+  const okMarkOf = (id: string) => findNode(findById(page, id), el => el.classList.contains('signin-ok'));
+  const connCell = findById(page, 'signin-cell-claude-cli-plain')!;
+  const noNeedCell = findById(page, 'signin-cell-codex-cli-plain')!;
+  const signedCell = findById(page, 'signin-cell-codex-cli-oauth')!;
+  const failCell = findById(page, 'signin-cell-claude-cli-issues')!;
+  assert.deepEqual([okMarkOf('signin-cell-claude-cli-plain')?.attrs['aria-label'], connCell.attrs.title, !!findById(connCell, 'signin-connected-mark')],
+    ['Connected', 'Connected', true], 'Connected renders quiet tick, hover and clickable (?) mark');
+  assert.deepEqual([okMarkOf('signin-cell-codex-cli-plain')?.attrs['aria-label'], noNeedCell.attrs.title, textOf(findNode(noNeedCell, el => el.classList.contains('signin-words')))],
+    ['No sign-in needed', 'No sign-in needed', ''], 'No sign-in needed renders quiet tick and hover without visible text');
+  assert.deepEqual([okMarkOf('signin-cell-codex-cli-oauth')?.attrs['aria-label'], signedCell.attrs.title, textOf(findNode(signedCell, el => el.classList.contains('signin-when')))],
+    ['Signed in', 'Signed in', timeOrDay(at)], 'Signed in renders quiet tick, hover and preserved timestamp');
+  assert.equal(textOf(findNode(failCell, el => el.classList.contains('signin-words'))).startsWith('Couldn’t reach'), true, 'failure words stay visible');
+
+  // 3. Filter button reads "Filter sign-ins (N)" without the profile sliders icon, keeping pressed state & Show all.
+  const filterBtn = findById(page, 'signin-needed-filter')!;
+  assert.deepEqual([textOf(filterBtn), findNode(filterBtn, el => el.tag === 'svg'), filterBtn.attrs['aria-pressed']],
+    ['Filter sign-ins (1)', undefined, 'false']);
+  filterBtn.click();
+  page = rendered!;
+  assert.deepEqual([findById(page, 'signin-needed-filter')?.attrs['aria-pressed'], !!findById(page, 'signin-show-all')], ['true', true]);
+  findById(page, 'signin-show-all')!.click();
 });
