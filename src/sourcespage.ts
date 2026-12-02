@@ -4,7 +4,7 @@
 // before anything is kept; Add and Sync bring each item into Central Knot, Off, with Turn them on on their band for several,
 // or Turn <name> on for one in a mixed result, and Turn it on on every In Central Knot, Off (`nothing` / `same`) and removed
 // line, all through `turnItemsOn`, which checks live state at the press and sends the Library's own click (`matrix.ts turnOnRow`),
-// forecasting an ended profile before the press (`matrix.ts endsOnHover` / `endsMark`). Each source has a row: its link, what it brought (On or Off),
+// forecasting an ended profile before the press (`matrix.ts endsOnHover`). Each source has a row: its link, what it brought (On or Off),
 // when it was last read, why it couldn't be read if so, Sync this source (with its own `(?)` card) and Remove; an item there
 // the library holds deleted has its own Add, and one whose version waits (library.ts changedHere) its own Merge, Replace mine
 // and Keep mine, with Compare before them (toggleCompare: yours beside the source's version, sources.ts compareItem, drawn under
@@ -127,7 +127,7 @@ async function settle(result: SourceResult, said: Said | undefined, sourceId?: s
       title: made.length === 1
         ? turnOnTitle(made[0]!.name)
         : `Turn ${andList(kindCounts(made))} (${fewNames(made.map(item => item.name))}) on in every tool each isn’t kept out of, as their switches in the Library do. Undo turns them off again.`,
-      ends: { clicks: () => previewClicks(made, true, owner), act: 'If on', id: 'source-turn-made-profile' },
+      ends: { clicks: () => previewClicks(made, true, owner) },
       run: () => void turnItems(made, true, owner),
     } : undefined;
     // A lone new item is named with its row, so its name on the band has its file mark (filepanel.ts bandMark).

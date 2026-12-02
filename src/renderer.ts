@@ -246,8 +246,8 @@ function renderStatus() {
  * The header's two rows on a list page: Row 1 (.header-bar, 48px) holds the page title, Refresh, the Notices control and
  * (with no result on show) the newest sync notice's line or the open notices card, keeping notice-only arrivals at 48px with
  * zero list movement. Row 2 (.header-result, full-width, 0px at rest, present only while a result shows and the notices card is
- * closed) holds the last click's result (matrix.ts resultInHeader) at a steady folded height across 1-line, 2-line, problem,
- * reload-chip and profile-note variants so rapid clicks never shift rows below, cut where it runs past them with Show all
+ * closed) holds the last click's result (matrix.ts resultInHeader) at a steady folded height across 1-line, 2-line, problem
+ * and reload-step variants so rapid clicks never shift rows below, cut where it runs past them with Show all
  * (matrix.ts wholeToggle). Opening Show all (.result-whole) expands in flow below Row 1 (capped so toolbar controls and Find
  * stay clear); one card at a time (state.shownWhole), closing like a menu on Show less, Notices again, ×, Escape or a press
  * outside it (foldResult), and keeping its scroll through a redraw by its id (scrolledNow).
@@ -378,8 +378,6 @@ setRenderer(render);
 listenForTravel();
 keepClicksAcrossRedraws(placeDrawn);
 setPlaceDrawn(placeDrawn);
-// The status bar's mark for a message too narrow to show (app.ts paintStatusMessage): drawn once.
-region('message-mark').replaceChildren(icon('info', 14));
 
 // The width a scroll area's scrollbar takes (0 for overlay scrollbars): padded scroll areas give it back from their
 // right padding (style.css --scrollbar), so their content ends where the header's and the tables' do.

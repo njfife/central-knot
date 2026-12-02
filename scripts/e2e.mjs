@@ -4169,11 +4169,7 @@ async function practiceFlow() {
     return [clip?.textContent, !!clip && clip.scrollWidth > clip.clientWidth, word?.textContent, !!word && word.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1];
   })()`), [longOne, true, ' · changed', true]);
   await shotAt860('profile-long-name-860-light');
-  if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
-    await a.click('#problems-show-all');
-    check('Show all reveals the whole 35-letter profile name', (await a.text('#header .result-whole .band-text') ?? '').includes(`${longOne} · changed`), await a.text('#header .result-whole .band-text'));
-    await a.click('#problems-show-all');
-  }
+  same('short folded lead for one ended 35-letter profile omits Show all at 860', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), true);
   await fullSize(a);
   await a.click('#outcome-undo');
   await a.click('#nav-profiles');
@@ -4346,7 +4342,10 @@ async function practiceFlow() {
         const whole = await profileSentenceWhole(a, sentence, { allowShortName: true });
         check(`at 860 with sidebar open, ${name === oneName ? 'ending one 35-letter profile stays clean in status bar' : 'ending two 35-letter profiles keeps departure wording in the header'}`,
           whole.ok, whole);
-        if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
+        if (name === oneName) {
+          same('ending one inferred 35-letter profile omits Show all at 860 (short lead fits)', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), true);
+        } else {
+          same('ending two 35-letter profiles keeps departure sentence uncut in 2 lines or expands via Show all', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), false);
           await a.click('#problems-show-all');
           check('Show all reveals the whole sentence', (await a.text('#header .result-whole .band-text') ?? '').includes(sentence), await a.text('#header .result-whole .band-text'));
           await a.click('#problems-show-all');
@@ -8674,7 +8673,14 @@ async function updateFlow() {
     a = await launch(narrowData, [], HOME, as('v0.5.0-preview.6'));
     await sizeTo(a, ...SMALLEST);
     for (let i = 0; i < 40 && !/now on/.test(await a.text('#announcement') ?? ''); i++) await wait(250);
-    same('nor after the restart, where the note is its mark and the release notes link waits in Settings', [await a.exists('#status-profile'), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await crowding()], [true, 'none', []]);
+    same('nor after the restart, where Message + mark stand in and #said-link hides without crowding',
+      [await a.exists('#status-profile'), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.text('#message-mark-btn .message-mark-label'), await a.run(`getComputedStyle(document.querySelector('#message-mark-btn .message-mark-label')).display !== 'none'`), await crowding()],
+      [true, 'none', 'Message', true, []]);
+    await a.click('#message-mark-btn');
+    same('opening Message + mark exposes the Release notes link inside its card',
+      [await a.run(`!!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`), await a.text('#message-mark-link')],
+      [true, 'Release notes']);
+    await a.press('Escape');
     same('no page errors in the narrow window', a.pageErrors, []);
     await a.quit();
     // A build with no release tag never offers updates, and Settings says why (on macOS; on Windows nothing is shown).
@@ -10035,7 +10041,7 @@ async function freedOtherWaysFlow() {
     same(`the alpha moved to the Trash by hand, then ${how}: this build syncs the home, with the alpha's Automatic sync (off) and History days (90)`, [await a.exists('#held'), held.owner(), held.settings()], [false, 'com.centralknot.firstlook', [false, 90]]);
     await a.run(`window.centralKnot.syncNow(${JSON.stringify(held.home)})`);
     check(`and a History write after it keeps the entry from 60 days ago (${how})`, readFileSync(held.notes('.copilot'), 'utf8') === held.edited && held.aged());
-    if (how === 'Refresh') check('Refresh says so in the status bar', (await a.text('#announcement') ?? '').startsWith('Central Knot took over this home’s sync record. It keeps Central Knot Alpha’s choices'), await a.text('#announcement'));
+    if (how === 'Refresh') check('Refresh says so in the status bar', (await a.text('#announcement') ?? '').startsWith('Central Knot manages this home now and keeps Central Knot Alpha’s choices.'), await a.text('#announcement'));
     same(`no page errors, freed by ${how}`, a.pageErrors, []);
     await a.quit();
   }
@@ -10078,7 +10084,7 @@ async function freedOtherWaysFlow() {
   same('without the alpha’s settings folder, the screen promises nothing of it: this build’s own settings, History’s days among them', await b.text('#held > p:nth-of-type(3)'),
     'Central Knot Alpha syncs this home, but its settings folder isn’t on this Mac, so Central Knot will use its own settings, among them how many days of History are kept: anything older is dropped at its next change. Any marketplace added only in Central Knot Alpha doesn’t carry over.');
   await b.click('#held-replace');
-  check('and the result says the same, with this build’s settings as they were', (await b.text('[data-outcome] .band-text') ?? '').startsWith('Central Knot took over this home’s sync record. Central Knot Alpha’s settings folder wasn’t found') && bare.owner() === 'com.centralknot.firstlook' && JSON.stringify(bare.settings()) === JSON.stringify([false, undefined]), [await b.text('[data-outcome] .band-text'), bare.settings()]);
+  check('and the result says the same, with this build’s settings as they were', (await b.text('[data-outcome] .band-text') ?? '').startsWith('Central Knot manages this home now, with its own settings. Central Knot Alpha’s settings folder wasn’t found') && bare.owner() === 'com.centralknot.firstlook' && JSON.stringify(bare.settings()) === JSON.stringify([false, undefined]), [await b.text('[data-outcome] .band-text'), bare.settings()]);
   same('no page errors, no settings folder', b.pageErrors, []);
   await b.quit();
   // Another folder whose record names the alpha, gone before this build ever opened (Automatic sync off, 90 days, plugin updates
@@ -10171,7 +10177,7 @@ async function thisMacTakeOverFlow() {
   const a = await mine.open(true);
   same('this Mac’s home at launch: the record names this build by its name, the alpha’s Automatic sync (off) and 90 days are this build’s, and no tool file changed',
     [mine.record().owner, mine.record().ownerName, mine.settings(), JSON.stringify(toolFiles(mine.home)) === JSON.stringify(files)], ['com.centralknot.firstlook', 'Central Knot', [false, 90], true]);
-  check('the status bar says so, once', (await a.text('#announcement') ?? '').startsWith('Central Knot took over this home’s sync record. It keeps Central Knot Alpha’s choices') && (await a.run('window.centralKnot.refresh()')).tookOver === undefined, await a.text('#announcement'));
+  check('the status bar says so, once', (await a.text('#announcement') ?? '').startsWith('Central Knot manages this home now and keeps Central Knot Alpha’s choices.') && (await a.run('window.centralKnot.refresh()')).tookOver === undefined, await a.text('#announcement'));
   await openKind(a, 'skills');
   check('no band names the alpha, and nothing asks Resume', !(await a.exists('#resume')) && !(await a.text('.bands') ?? '').includes('Central Knot Alpha'), await a.text('.bands'));
   await a.run(`window.centralKnot.syncNow(${JSON.stringify(mine.home)})`);
@@ -10253,7 +10259,7 @@ async function otherBuildFlow() {
   await a.click('#held-replace');
   const said = await a.text('[data-outcome] .band-text') ?? '';
   check('Replace: the alpha is in the stand-in Trash, the held screen is gone and the pages are back', !existsSync(alphaPath) && inTrash().join() === 'Central Knot Alpha.app' && !(await a.exists('#held')) && await a.exists('#nav-library'), inTrash());
-  check('the band says first that this build took over the home’s sync record and keeps the alpha’s choices, then where the alpha went', said.startsWith('Central Knot took over this home’s sync record. It keeps Central Knot Alpha’s choices: whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two). Central Knot Alpha is in the Trash, where it stays until you empty the Trash.'), said);
+  check('the band says first that this build manages the home and keeps the alpha’s choices, then where the alpha went', said.startsWith('Central Knot manages this home now and keeps Central Knot Alpha’s choices. That covers whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two). Central Knot Alpha is in the Trash, where it stays until you empty the Trash.'), said);
   same('the record is this build’s now', JSON.parse(readFileSync(join(home, '.central-knot/sync.json'), 'utf8')).owner, 'com.centralknot.firstlook');
   same('the alpha’s Automatic sync (off) and History’s days (90) are this build’s', [JSON.parse(readFileSync(join(data, 'sync-settings.json'), 'utf8')).syncOn, JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8')).historyDays, await a.run(`document.querySelector('#sync-switch').getAttribute('aria-checked')`)], [false, 90, 'false']);
   check('with Automatic sync off, no pass wrote: the edit waits in Claude Code', readFileSync(notes('.claude'), 'utf8') === edited && readFileSync(notes('.copilot'), 'utf8') !== edited);
@@ -12909,18 +12915,17 @@ esac
   same('Plugin marketplaces opened Reload steps (2) at 860×560 stays in flow (> 105px) above the marketplace pane with no cutoff',
     [(marketFold860?.headerH ?? 0) > 105, marketFold860?.clear, await a.run(CUT_OFF)], [true, true, []]);
   await a.click('#header #outcome-reloads-toggle');
-  if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
-    await a.click('#problems-show-all');
-    const marketWhole860 = await marketClear();
-    same('Plugin marketplaces Show all at 860×560 expands in flow (> 105px) above the marketplace pane',
-      [(marketWhole860?.headerH ?? 0) > 105, marketWhole860?.clear], [true, true]);
-    await sizeTo(a, 1316, 822);
-    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
-    const marketWhole1316 = await marketClear();
-    same('Plugin marketplaces Show all at 1316×822 expands in flow (> 105px) above the marketplace pane',
-      [(marketWhole1316?.headerH ?? 0) > 105, marketWhole1316?.clear], [true, true]);
-    await a.click('#problems-show-all');
-  }
+  same('Plugin marketplaces 1-line clipped lead draws Show all at 860×560', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), false);
+  await a.click('#problems-show-all');
+  const marketWhole860 = await marketClear();
+  same('Plugin marketplaces Show all at 860×560 expands in flow (> 105px) above the marketplace pane',
+    [(marketWhole860?.headerH ?? 0) > 105, marketWhole860?.clear], [true, true]);
+  await sizeTo(a, 1316, 822);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  const marketWhole1316 = await marketClear();
+  same('Plugin marketplaces Show all at 1316×822 expands in flow (> 105px) above the marketplace pane',
+    [(marketWhole1316?.headerH ?? 0) > 105, marketWhole1316?.clear], [true, true]);
+  await a.click('#problems-show-all');
   await fullSize(a);
   if (shots) {
     const pShots = async (name, size, railMode) => {
@@ -13298,13 +13303,7 @@ esac
     const fit = await a.run(`(() => { const b = document.querySelector('#header > .header-bar'), more = document.querySelector('#problems-show-all'), bar = document.querySelector('#announcement'), crumb = document.querySelector('#header .crumb-word'), text = document.querySelector('#plugins-result .toolbar-result-text'); const textCut = !!text && (text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight); return [b?.offsetHeight ?? 0, (crumb?.offsetWidth ?? 0) > 0, document.querySelector('#header .reload-list #outcome-copy-claude-cli')?.dataset.copy ?? '', (!more?.hidden) === textCut, !!bar?.classList.contains('visually-hidden')]; })()`);
     same(`consequential Undo keeps 48px .header-bar, visible Harnesses / crumb, inline reload line, truthful Show all, and quiet status bar at 860 (${look})`, fit, [48, true, '/reload-plugins', true, true]);
   }
-  if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
-    await a.click('#problems-show-all');
-    same('Show all opens the whole sentence and Claude Code’s reload row without covering the tool switcher or tabs',
-      await a.run(`(() => { const w = document.querySelector('#header #result-whole.result-whole')?.getBoundingClientRect(), b = document.querySelector('.harness-bar')?.getBoundingClientRect(), t = document.querySelector('#result-whole .toolbar-result-text'); return [!!w && !!b && w.bottom <= b.top + 1, !!t && t.scrollHeight <= t.clientHeight + 1 && t.scrollWidth <= t.clientWidth + 1, document.querySelector('#problems-show-all')?.textContent?.trim() ?? '', document.querySelector('#result-whole #outcome-copy-claude-cli')?.dataset.copy ?? '']; })()`),
-      [true, true, 'Show less', '/reload-plugins']);
-    await a.click('#problems-show-all');
-  }
+  same('consequential Undo keeps its 1-line lead uncut at 860 so Show all stays hidden', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), true);
   await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await fullSize(a);
   await a.click('#nav-plugins');
@@ -18997,9 +18996,9 @@ async function usageFlow() {
       await fullSize(a);
       return metrics;
     };
-    same('ux1a: band is one line for 8 shown, 6 in this action · 2 from plugins beside Turn 6 off everywhere, with no Undo',
+    same('ux1a: band is one line for 8 shown, 6 in this action · 2 also in a plugin beside Turn 6 off everywhere, with no Undo',
       [await a.text('#unused-band .usage-lead'), (await a.text('#unused-counted-toggle'))?.trim(), await a.run(`document.querySelector('#unused-counted-toggle')?.getAttribute('aria-expanded')`), await a.exists('#unused-counted'), (await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim()],
-      ['8 with no use seen in 30 days.', 'What’s counted', 'false', false, '6 in this action · 2 from plugins', 'Turn 6 off everywhere']);
+      ['8 with no use seen in 30 days.', 'What’s counted', 'false', false, '6 in this action · 2 also in a plugin', 'Turn 6 off everywhere']);
     const collapsedCounts = await captureUx1a('band');
     // At 860 the profiles Turn 6 off would end, beside it, take the room of the lead's end: a second line (16 px), no more.
     const twoLines = collapsedCounts[1316]?.height + 16;
@@ -19115,16 +19114,17 @@ async function usageFlow() {
     await uxDone(a);
     check('ux1a: Undo appears after Turn 6 off everywhere', await uxUntil(() => a.exists('#outcome-undo')));
     const endedWords = await headerResultWords(a);
-    same('ux1a: Turn 6 off everywhere turns off 6 skills, skips 2 plugin agents, and the result alone names both ended profiles',
+    same('ux1a: Turn 6 off everywhere turns off 6 skills, skips 2 plugin agents, notes them left in the band, and the result alone names both ended profiles',
       [uxSkills.every(k => jsonOrNothing(uxRecord('skills'))?.items?.[k]?.on === false),
         ['plug-audit', 'plug-triage'].every(k => jsonOrNothing(uxRecord('agents'))?.items?.[k]?.on === true),
+        await a.text('#unused-band .usage-lead'),
         (endedWords ?? '').includes('Everyday and Focus stopped being the profiles in use.'),
         (await a.text('#status-profile'))?.trim()],
-      [true, true, true, 'No profile']);
+      [true, true, '2 with no use seen in 30 days: plugin-related items were left.', true, 'No profile']);
     await a.click('#outcome-undo');
     await uxDone(a);
     same('ux1a: Undo restores all 6 skills', await uxUntil(() => uxSkills.every(k => jsonOrNothing(uxRecord('skills'))?.items?.[k]?.on === true)), true);
-    // Singular mixed set (1 from a plugin): turn plug-audit off temporarily to verify "6 in this action · 1 from a plugin" beside Turn 6 off everywhere,
+    // Singular mixed set (1 also in a plugin): turn plug-audit off temporarily to verify "6 in this action · 1 also in a plugin" beside Turn 6 off everywhere,
     // and displaced pinned Library row shows Now off pill beside its name at 40px height, then clears when restored.
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
@@ -19133,9 +19133,9 @@ async function usageFlow() {
       const pill = row?.querySelector('.ov-name-main .row-now');
       return { text: pill?.textContent?.trim() ?? null, height: row ? Math.round(row.getBoundingClientRect().height) : 0 };
     })()`);
-    same('ux1a: mixed singular set says 6 in this action · 1 from a plugin beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
+    same('ux1a: mixed singular set says 6 in this action · 1 also in a plugin beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
       [(await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim(), pinnedPlugAudit],
-      ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
+      ['6 in this action · 1 also in a plugin', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
     await captureUx1a('band-singular');
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
@@ -19174,7 +19174,7 @@ async function usageFlow() {
     const beforeNav = [readFileSync(uxRecord('skills'), 'utf8'), readFileSync(uxRecord('agents'), 'utf8')];
     if (await a.exists('#unused-show-other')) await a.click('#unused-show-other');
     const allPluginRows = await skippedRowsState();
-    same('ux1a: Show Agents switches to Agents, keeps the unused chip on, lists both agents marked Also in team-kit + Open row, shows own-row wording with no Turn button, and writes nothing',
+    same('ux1a: Show Agents switches to Agents, keeps the unused chip on, lists both agents marked Also in team-kit + Open row, shows concise band wording with no Turn button, and writes nothing',
       [await a.run(`document.querySelector('#library-kind-agents')?.getAttribute('aria-pressed')`),
         await withFilter(a, () => a.run(`document.querySelector('#chip-unused')?.getAttribute('aria-pressed')`)),
         (await a.all('.ov-row[data-key]', 'e.dataset.key')).sort(),
@@ -19183,7 +19183,7 @@ async function usageFlow() {
         ['plug-audit', 'plug-triage'].map(k => allPluginRows[rowPart('', 'agents', k)]),
         [readFileSync(uxRecord('skills'), 'utf8'), readFileSync(uxRecord('agents'), 'utf8')]],
       ['true', 'true', [rowPart('', 'agents', 'plug-audit'), rowPart('', 'agents', 'plug-triage')],
-        '2 with no use seen in 30 days. Review plugin-related items on their rows.', false,
+        '2 with no use seen in 30 days.', false,
         [{ text: 'Also in team-kit', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-audit'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true },
           { text: 'Also in team-kit', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-triage'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true }], beforeNav]);
     const allPluginMetrics = await capture860Light('band-all-plugin');
@@ -33446,20 +33446,13 @@ async function libraryToolbarFlow() {
           l2: l2.textContent,
           noRepeatPrefix: !l2.textContent.includes('workflow-02 (Claude Code):'),
           l2Whole: l2.scrollWidth <= l2.clientWidth + 1 && getComputedStyle(l2).whiteSpace === 'normal',
+          alignedLeft: Math.abs(l2.getBoundingClientRect().left - l1.getBoundingClientRect().left) <= 1,
+          showAllHidden: document.querySelector('#problems-show-all')?.hidden ?? true,
           titleVisible: (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0,
         };
       })()`);
-      same('failed switch at 860 keeps concise line 1, single warning, clean reason wrapping whole on line 2 without ellipsis, and keeps title visible with sidebar open',
-        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', noRepeatPrefix: true, l2Whole: true, titleVisible: true });
-      if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
-        await a.click('#problems-show-all');
-        const wholeProblem = await a.run(`(() => {
-          const text = document.querySelector('#result-whole .problem-text');
-          return { shown: !!text, includes: !!text?.textContent?.includes('Could not remove Claude Code’s copy yet.'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
-        })()`);
-        same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
-        await a.click('#problems-show-all');
-      }
+      same('failed switch at 860 keeps concise line 1, single warning, aligned clean reason wrapping whole on line 2 without ellipsis, hidden Show all, and visible title with sidebar open',
+        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', noRepeatPrefix: true, l2Whole: true, alignedLeft: true, showAllHidden: true, titleVisible: true });
       same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
     // Library keeps its .page-title on the default 860×560 rail with a header result/notice.

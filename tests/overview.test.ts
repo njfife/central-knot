@@ -741,21 +741,36 @@ test('startHome quiets only empty or benign no-change actual-home launches on Ov
     assert.equal(state.said.quiet, false, 'launch with no managed tools stays visible');
     assert.match(announcement.dataset.text, /manages none of the tools here/);
 
-    // Takeover stays visible via tell, splitting the short first sentence from retention details and exposing a keyboard-readable mark.
-    state.page = 'overview';
-    state.outcome = undefined;
-    const takeOverMsg = 'Central Knot Alpha took over this home’s sync record. Central Knot’s settings folder wasn’t found, so it uses its own settings; History is kept for as many days as Central Knot Alpha keeps it, and anything older is dropped at its next change.';
-    startView = { ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: takeOverMsg } as unknown as HomeView;
-    await startHome();
-    assert.ok(state.outcome, 'takeover launch stores an Outcome');
-    assert.equal(state.said.quiet, false, 'takeover launch is announced visibly');
-    assert.ok(announcement.dataset.text.startsWith(takeOverMsg), announcement.dataset.text);
-    const firstSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-first'));
-    const restSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-rest'));
-    assert.equal(textOf(firstSpan), 'Central Knot Alpha took over this home’s sync record.');
-    assert.match(textOf(restSpan), /History is kept for as many days/);
-    const appMod = await import('../src/app.ts') as { fitStatusMessage?: () => void };
-    assert.equal(typeof appMod.fitStatusMessage, 'function', 'app.ts exports fitStatusMessage');
+    // Non-Overview routine launch with nothing changed stays visible in the bar when it fits, but marks itself routine so no mark shows when cut.
+    const markEl = makeElement('span') as FakeNode & { hidden: boolean };
+    extraIds.set('message-mark', markEl);
+    try {
+      state.page = 'library';
+      state.outcome = undefined;
+      startView = { ...home, mode: 'actual', label: 'This computer’s home', snapshots: actualSnaps, tookOver: undefined } as unknown as HomeView;
+      await startHome();
+      assert.equal(state.said.quiet, false, 'non-Overview routine launch stays visible when room allows');
+      assert.equal(state.said.routine, true, 'non-Overview routine launch marks routine=true');
+      assert.equal(markEl.hidden, true, 'routine launch with nothing changed leaves no status-bar mark');
+
+      // Takeover stays visible via tell, splitting the short first sentence from retention details and exposing a keyboard-readable mark.
+      state.page = 'overview';
+      state.outcome = undefined;
+      const takeOverMsg = 'Central Knot Alpha manages this home now, with its own settings. Central Knot’s settings folder wasn’t found, so History is kept for as many days as Central Knot Alpha keeps it, and anything older is dropped at its next change.';
+      startView = { ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: takeOverMsg } as unknown as HomeView;
+      await startHome();
+      assert.ok(state.outcome, 'takeover launch stores an Outcome');
+      assert.equal(state.said.quiet, false, 'takeover launch is announced visibly');
+      assert.equal(Boolean(state.said.routine), false, 'takeover launch is never routine');
+      assert.equal(markEl.hidden, false, 'takeover launch keeps the status-bar mark');
+      assert.ok(announcement.dataset.text.startsWith(takeOverMsg), announcement.dataset.text);
+      const firstSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-first'));
+      const restSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-rest'));
+      assert.equal(textOf(firstSpan), 'Central Knot Alpha manages this home now, with its own settings.');
+      assert.match(textOf(restSpan), /History is kept for as many days/);
+    } finally {
+      extraIds.delete('message-mark');
+    }
   } finally {
     startView = null;
     state.outcome = undefined;
@@ -852,7 +867,7 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
   extraIds.set('status-message', box);
   extraIds.set('message-mark', mark);
   try {
-    const full = 'Central Knot Alpha took over this home’s sync record. Central Knot’s settings folder wasn’t found.';
+    const full = 'Central Knot Alpha manages this home now, with its own settings. Central Knot’s settings folder wasn’t found.';
     announce(full);
     assert.equal(mark.hidden, false);
     const btn = findById(mark, 'message-mark-btn');
@@ -860,6 +875,9 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
     assert.ok(btn, 'keyboard-readable infoMark button rendered in #message-mark');
     assert.equal(btn!.attrs['aria-label'], 'About status message');
     assert.equal(btn!.attrs['aria-describedby'], 'message-mark-btn-card');
+    const markWord = findNode(btn!, el => el.className.split(/\s+/).includes('message-mark-label'));
+    assert.equal(textOf(markWord), 'Message', 'cut mark carries visible Message label');
+    assert.equal(markWord?.attrs['aria-hidden'], 'true', 'visible Message label stays aria-hidden so aria-label stays About status message');
     assert.equal(textOf(card), full);
 
     const first = findNode(announcement, el => el.className.split(/\s+/).includes('said-first')) as FakeNode & { scrollWidth: number; clientWidth: number };
@@ -878,6 +896,18 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
     Object.assign(first, { scrollWidth: 240, clientWidth: 180 });
     fitStatusMessage();
     assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [false, true]);
+
+    // A message with a link (e.g. Release notes) keeps that link reachable inside #message-mark-btn-card when cut.
+    let openedNotes = 0;
+    announce('Central Knot is now on 0.7.0.', false, { label: 'Release notes', run: () => { openedNotes++; } });
+    const cardLink = findById(mark, 'message-mark-link') as (FakeNode & { onclick?: () => void }) | undefined;
+    assert.equal(textOf(cardLink), 'Release notes', 'link stays reachable in the mark card when cut');
+    cardLink?.onclick?.();
+    assert.equal(openedNotes, 1, 'clicking the card link invokes the message link handler');
+
+    // Routine read with nothing changed hides the mark even when not quiet.
+    announce('Read 63 skills, 7 MCP servers and 13 agents. Nothing changed.', false, undefined, undefined, undefined, true);
+    assert.equal(mark.hidden, true, 'routine read leaves no status-bar mark');
 
     // Quiet announcement hides both text and mark and clears overflow classes.
     announce(full, true);

@@ -182,7 +182,7 @@ test('Before a Library click that would end the profile in use, from one project
   assert.deepEqual(after('pager', false), [['Everyday'], 'Everyday'], 'Off of an item it names: then Everyday · changed');
   assert.deepEqual(after('notes', true), [['Everyday'], undefined], 'On of notes ends Everyday and brings Notes into use: then Notes, and the sentence as before');
   // Switched to Notes last, then notes turned off by hand: Everyday came into use without a switch. A click ending Everyday names
-  // Notes after it (the one last switched to), and Undo puts Everyday back: its words say so (words.ts profileBack).
+  // Notes after it (the one last switched to).
   home.profiles!.last = 'Notes';
   assert.deepEqual(after('pager', false), [['Everyday'], 'Notes'], 'it ends Everyday; Notes, the one last switched to, is then named changed');
   delete home.profiles!.last;

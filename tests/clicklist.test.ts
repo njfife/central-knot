@@ -543,13 +543,13 @@ test('Refresh beside a notice an earlier read drew says what it read and stops t
   const noticeDrawn = () => textOf(headerNotices(false)?.lines).includes('notes was deleted in Copilot CLI');
   assert.equal(noticeDrawn(), true);
   await readAgain();
-  assert.deepEqual([app.said.text, noticeDrawn()], ['Read 1 skill, 0 MCP servers and 0 agents.', true]);
+  assert.deepEqual([app.said.text, noticeDrawn(), Boolean(app.said.routine)], ['Read 1 skill, 0 MCP servers and 0 agents.', true, false]);
   // Dismissed by its ×, or by its Undo, which History offers too, where the list isn't drawn again before the next Refresh.
   // (The tests after this one bring the same notice again.)
   app.dismissed.add('deletion');
   t.after(() => app.dismissed.delete('deletion'));
   await readAgain();
-  assert.deepEqual([app.said.text, noticeDrawn()], ['Read 1 skill, 0 MCP servers and 0 agents. Nothing changed.', false]);
+  assert.deepEqual([app.said.text, noticeDrawn(), Boolean(app.said.routine)], ['Read 1 skill, 0 MCP servers and 0 agents. Nothing changed.', false, true]);
 });
 
 test('Another home opened from beside the last home’s notice says "Nothing changed": that notice goes with its home', async t => {
@@ -560,6 +560,7 @@ test('Another home opened from beside the last home’s notice says "Nothing cha
   t.mock.method(api, 'selectHome', async () => ({ ...home, home: '/other', label: 'Other' }));
   await loadHome('custom');
   assert.match(app.said.text, /^Opened Other\. Read 1 skill, 0 MCP servers and 0 agents\. Nothing changed\./);
+  assert.equal(Boolean(app.said.routine), false, 'switching away from a home with On items is not routine because it warns that the previous home stopped syncing');
 });
 
 test('A deletion notice held during Delete leaves the finished result and its Undo in the header: the notice is only counted', async t => {
@@ -1041,13 +1042,13 @@ const itemRow = (kind: PageKind, name: string, copies: Record<string, string> = 
 test('Turn these off clicked on the Library, then History opened before it is done: its result and its Undo stay the Library’s', async t => {
   onLibrary();
   homeWith(t, [{ kind: 'skills', key: 'notes' }], { on: true });
-  turnTheseOff(theseOff([itemRow('skills', 'notes')]));
+  turnTheseOff(theseOff([itemRow('skills', 'notes')]), [{ kind: 'agents', key: 'plug-1' }]);
   await settled();
   showPage('history');
   app.home!.skills.library.notes!.on = false;
   await main.pass(offMade('skills', 'notes'));
   // Its result names the page it was clicked on, so History's header shows neither it nor its Undo (matrix.ts outcomeShown).
-  assert.deepEqual([app.outcome?.page, app.outcome?.act?.label], ['library', 'Undo']);
+  assert.deepEqual([app.outcome?.page, app.outcome?.act?.label, app.outcome?.unusedLeft], ['library', 'Undo', [{ kind: 'agents', key: 'plug-1' }]]);
 });
 
 test('Turn these off where one skill’s Off is refused as stale: the result says that one first, counts, names and flashes the one it turned off, and its Undo is about that one alone', async t => {
@@ -1101,12 +1102,12 @@ test('An Undo started on the Library, then History opened before it is done: its
 test('Turn these off where every kind refuses: nothing is turned off; the result says first what didn’t go through, and each kind’s reason is a line led by its name', async t => {
   onLibrary();
   homeWith(t, [{ kind: 'skills', key: 'notes' }, { kind: 'mcp', key: 'github' }], { on: true });
-  turnTheseOff(theseOff([itemRow('skills', 'notes'), itemRow('mcp', 'github')]));
+  turnTheseOff(theseOff([itemRow('skills', 'notes'), itemRow('mcp', 'github')]), [{ kind: 'agents', key: 'plug-1' }]);
   await settled();
   await main.pass({ stopped: 'The skills record is damaged.', results: [], writes: 0, reloads: [] });
   await main.pass({ stopped: 'The MCP record is damaged.', results: [], writes: 0, reloads: [] });
-  assert.deepEqual([app.outcome?.text, app.outcome?.reasons, app.outcome?.act, flashRequests.size],
-    ['2 of 2 didn’t go through in every tool: notes and github. Nothing changed.', ['Skills: The skills record is damaged.', 'MCP servers: The MCP record is damaged.'], undefined, 0]);
+  assert.deepEqual([app.outcome?.text, app.outcome?.reasons, app.outcome?.act, flashRequests.size, app.outcome?.unusedLeft],
+    ['2 of 2 didn’t go through in every tool: notes and github. Nothing changed.', ['Skills: The skills record is damaged.', 'MCP servers: The MCP record is damaged.'], undefined, 0, undefined]);
 });
 
 test('An Undo one of whose History entries is gone says not all of it could be undone, and puts back the rest', async t => {
@@ -2824,17 +2825,16 @@ test('An inferred Everyday · changed result card keeps inferred provenance afte
   app.page = 'library';
   t.mock.method(api, 'refresh', async () => driftedAfter);
   await restoreEvent('off-1');
-  assert.deepEqual([app.outcome?.profileLine, app.outcome?.profileInferred], ['Everyday · changed', true]);
-  // listResult omits folded Row-2 profileSpan (status bar already shows Everyday · changed); profileSpan itself (used by matrix.ts resultLine) preserves inferred provenance.
+  assert.equal(app.outcome?.profileLine, 'Everyday · changed');
+  assert.equal('profileInferred' in (app.outcome ?? {}), false, 'dead Outcome.profileInferred removed');
+  assert.equal(profileSpan.length <= 2, true, 'dead profileSpan inferred parameter removed');
+  // listResult omits folded Row-2 profileSpan (status bar already shows Everyday · changed); profileSpan itself (used by matrix.ts resultLine) works out inferred provenance from state.home.
   assert.equal(listResult().map(node => findById(node, 'profile-changed-info-card')).find(Boolean), undefined);
-  const cardNow = () => textOf(findById(profileSpan(app.outcome?.profileLine, 'profile-changed-info', app.outcome?.profileInferred), 'profile-changed-info-card'));
+  const cardNow = () => textOf(findById(profileSpan(app.outcome?.profileLine, 'profile-changed-info'), 'profile-changed-info-card'));
   assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
   // A background refresh brings the home back to matching Everyday: `now.changed` is gone, so the switch promise drops,
   // and the card uses past tense (inferred) instead of claiming what is on now still differs or that it was "the profile you last switched to".
   app.home = exactBefore;
-  assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
-  // Even without stored `profileInferred` (e.g. plugin result card), profileSpan stays in past tense and never claims "the profile you last switched to" when `profiles.last` does not name it.
-  app.outcome = { ...app.outcome!, profileInferred: undefined };
   assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
 });
 
@@ -3391,6 +3391,20 @@ test('Keeping his server out of Copilot CLI ends Mine where a plugin’s server 
   findById(libraryTable(), 'open-mcp-issues').onclick({ stopPropagation() {} });
   const said = (tool: string) => { const node = findById(libraryTable(), `enable-mcp-issues-${tool}`); node.onfocus({ currentTarget: node }); return node.attrs['aria-description']; };
   assert.deepEqual([said('copilot-cli'), said('claude-cli')], ['Mine stays saved but stops being the profile in use.', ''], 'out of Copilot CLI, kit’s issues is on by no name Mine has; out of Claude Code, it still is');
+  // In Select's Delete question, Delete 1 keeps both the saved-profiles card and the profile forecast in aria-describedby reading order without clobbering via aria-description.
+  const { startSelecting, stopSelecting, tickRow } = await import('../src/selection.ts');
+  t.after(stopSelecting);
+  startSelecting();
+  tickRow(rowId('mcp', 'issues'), [rowId('mcp', 'issues')], false);
+  findById(libraryTable(), 'select-delete').onclick();
+  const askTree = libraryTable();
+  const delNow = findById(askTree, 'select-delete-now');
+  delNow.onfocus?.({ currentTarget: delNow });
+  assert.equal(delNow.attrs['aria-description'], undefined, 'Delete N avoids aria-description so aria-describedby carries both descriptions');
+  assert.equal(delNow.attrs['aria-describedby'], 'select-delete-profiles-info-card select-delete-forecast');
+  assert.equal(textOf(findById(askTree, 'select-delete-profiles-info-card')), 'Deleted items stay selected in saved profiles and are skipped until restored.');
+  assert.equal(textOf(findById(askTree, 'select-delete-forecast')), 'Mine stays saved but stops being the profile in use.');
+  assert.equal(delNow.attrs.title, 'Mine stays saved but stops being the profile in use.');
 });
 
 test('Leaving the Library mid-run still announces the ended profile in the status bar', async t => {
@@ -3888,14 +3902,27 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(textOf(findById(band, 'turn-unused-off')), 'Turn 6 off everywhere');
   });
 
-  await t.test('beside Turn N off everywhere, a mixed set says how many the action takes and how many it leaves to their own rows; a set it takes whole says nothing more', () => {
+  await t.test('beside Turn N off everywhere, a mixed set says how many the action takes and distinguishes from a plugin vs also in a plugin; a set it takes whole says nothing more', () => {
     reset();
     const scopeOf = () => { const band = findById(libraryTable(), 'unused-band'); return [textOf(findById(band, 'unused-scope')) || null, textOf(findById(band, 'turn-unused-off'))]; };
     const act = findAll(findById(libraryTable(), 'unused-band'), n => String(n.className ?? '').split(/\s+/).includes('band-act'))[0];
     assert.ok(act && findById(act, 'unused-scope') && findById(act, 'turn-unused-off'), 'the scope sits with the button it describes');
-    assert.deepEqual(scopeOf(), ['6 in this action · 2 from plugins', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['6 in this action · 2 also in a plugin', 'Turn 6 off everywhere']);
     reset({ agentsOn: ['plug-1'] });
+    assert.deepEqual(scopeOf(), ['6 in this action · 1 also in a plugin', 'Turn 6 off everywhere']);
+    // Source-only plugin item is counted as "from a plugin"; mixed counts both truthfully.
+    const srcHome = makeHome({ agentsOn: ['plug-1'] });
+    (srcHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
+    (srcHome.agents.items[0] as any).plugin = undefined;
+    (srcHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
+    app.home = srcHome;
     assert.deepEqual(scopeOf(), ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere']);
+    const mixedHome = makeHome({ agentsOn: ['plug-1', 'plug-2'] });
+    (mixedHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
+    (mixedHome.agents.items[0] as any).plugin = undefined;
+    (mixedHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
+    app.home = mixedHome;
+    assert.deepEqual(scopeOf(), ['6 in this action · 1 from a plugin, 1 also in a plugin', 'Turn 6 off everywhere']);
     reset({ agentsOn: [] });
     assert.deepEqual(scopeOf(), [null, 'Turn 6 off everywhere']);
   });
@@ -3937,20 +3964,22 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(srcCell.text, 'From a plugin');
     assert.equal(srcCell.btn, 'Open row');
     assert.match(srcCell.title ?? '', /From doc-kit\. Review it on its own row\./);
-    // Single plugin-sourced item on the unused band names the plugin with "is from".
+    // Single plugin-sourced item on the unused band names the plugin with "is from" (no "Review it on its row.").
     const onlySrc = makeHome({ skillsOn: [], agentsOn: ['plug-1'] });
     onlySrc.pluginItems = [];
     (onlySrc.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
     (onlySrc.agents.items[0] as any).plugin = undefined;
     (onlySrc.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
     app.home = onlySrc;
-    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days: plug-1 is from doc-kit. Review it on its row.'));
-    // Multiple matched plugins fall back to "Also in a plugin" on the row and generic wording on the band.
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')?.children[1]?.children?.[0] ?? findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days: plug-1 is from doc-kit.'), true);
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('Review it on its row'), false);
+    // Multiple matched plugins fall back to "Also in a plugin" on the row and truthful wording on the band.
     const multiPlug = makeHome({ skillsOn: [], agentsOn: ['plug-1'] });
     (multiPlug.agents.items[0] as any).plugin = { 'claude-cli': { plugin: 'kit-a', marketplace: 'm' }, 'copilot-cli': { plugin: 'kit-b', marketplace: 'm' } };
     app.home = multiPlug;
     assert.equal(usedCells(libraryTable())[rowId('agents', 'plug-1')].text, 'Also in a plugin');
-    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days. Review plugin-related items on their rows.'));
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days: plug-1 also comes with plugins.'), true);
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('Review'), false);
 
     reset();
     findById(libraryTable(), 'library-select').onclick();
@@ -4077,7 +4106,8 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(findById(libraryTable(), 'chip-unused').attrs['aria-pressed'], 'true');
     const allPluginBand = findById(agentsTree, 'unused-band');
     assert.equal(findById(allPluginBand, 'turn-unused-off'), undefined);
-    assert.ok(textOf(allPluginBand).includes('2 with no use seen in 30 days. Review plugin-related items on their rows.'), textOf(allPluginBand));
+    assert.equal(textOf(allPluginBand).includes('2 with no use seen in 30 days.'), true, textOf(allPluginBand));
+    assert.equal(textOf(allPluginBand).includes('Review'), false, textOf(allPluginBand));
     const agentCells = usedCells(agentsTree);
     assert.deepEqual([agentCells[rowId('agents', 'plug-1')].text, agentCells[rowId('agents', 'plug-1')].btn, agentCells[rowId('agents', 'plug-1')].skip], ['Also in team-kit', 'Open row', true]);
     assert.deepEqual([agentCells[rowId('agents', 'plug-2')].text, agentCells[rowId('agents', 'plug-2')].btn, agentCells[rowId('agents', 'plug-2')].skip], ['Also in team-kit', 'Open row', true]);
@@ -4085,12 +4115,26 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
 
     reset({ skillsOn: [], agentsOn: ['plug-1'] }, undefined, 'agents', 'unused');
     const onePluginTree = libraryTable();
-    assert.ok(textOf(findById(onePluginTree, 'unused-band')).includes('1 with no use seen in 30 days: plug-1 also comes with team-kit. Review it on its row.'));
+    assert.equal(textOf(findById(onePluginTree, 'unused-band')).includes('1 with no use seen in 30 days: plug-1 also comes with team-kit.'), true);
+    assert.equal(textOf(findById(onePluginTree, 'unused-band')).includes('so it was left'), false, 'before bulk turn-off, omits "so it was left"');
+    assert.equal(textOf(findById(onePluginTree, 'unused-band')).includes('Review'), false);
+    // Right after bulk Turn off, the single left-behind plugin item says "<name> also comes with <plugin>, so it was left." without "Review it on its row."; an unrelated unusedLeft leaves it plain.
+    app.outcome = { page: 'library', text: 'Turned off 6 skills.', band: true, unusedLeft: [{ kind: 'skills', key: 'other' }] } as any;
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('so it was left'), false, 'unrelated unusedLeft does not claim this item was left');
+    app.outcome = { page: 'library', text: 'Turned off 6 skills with no use seen in the last 30 days: old-1, old-2, old-3 and 3 more.', band: true, unusedLeft: [{ kind: 'agents', key: 'plug-1' }] } as any;
+    const afterBulkBand = textOf(findById(libraryTable(), 'unused-band'));
+    assert.equal(afterBulkBand.includes('1 with no use seen in 30 days: plug-1 also comes with team-kit, so it was left.'), true, afterBulkBand);
+    assert.equal(afterBulkBand.includes('Review'), false, afterBulkBand);
+    app.outcome = undefined;
     const oneCell = usedCells(onePluginTree)[rowId('agents', 'plug-1')];
     assert.deepEqual([oneCell.text, oneCell.btn, oneCell.skip], ['Also in team-kit', 'Open row', true]);
 
     reset({ skillsOn: [], extraAgents: ['plug-3'], agentsOn: ['plug-1', 'plug-2', 'plug-3'] }, undefined, 'agents', 'unused');
-    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days. Review plugin-related items on their rows.'));
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days.'), true);
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('Review'), false);
+    app.outcome = { page: 'library', text: 'Turned off 6 skills.', band: true, unusedLeft: [{ kind: 'agents', key: 'plug-1' }] } as any;
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days: plugin-related items were left.'), true);
+    app.outcome = undefined;
 
     reset({ skillsOn: [], agentsOn: ['plug-1'] }, undefined, 'skills', 'unused');
     assert.equal(textOf(findById(libraryTable(), 'unused-band')), 'No unused skills left. 1 agent has no use seen in 30 days.Show allShow Agents');
@@ -4616,15 +4660,15 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
       : origById(id)
   )) as typeof document.getElementById;
   try {
-    const full = 'Central Knot Alpha took over this home’s sync record. Central Knot’s settings folder wasn’t found, so History is kept for 30 days.';
+    const full = 'Central Knot Alpha manages this home now, with its own settings. Central Knot’s settings folder wasn’t found, so History is kept for 30 days.';
     announce(full, false);
     const btn = findById(mark, 'message-mark-btn');
     const card = findById(mark, 'message-mark-btn-card');
     assert.ok(btn && btn.attrs?.['aria-label'] === 'About status message', 'keyboard-readable mark button rendered');
+    assert.equal(textOf(byClass(btn, 'message-mark-label')), 'Message', 'cut mark carries visible Message label');
     assert.equal(textOf(card), full, 'mark card holds full message including History retention');
     const first = byClass(announcement, 'said-first');
     const appMod = await import('../src/app.ts') as { fitStatusMessage?: () => void };
-    assert.equal(typeof appMod.fitStatusMessage, 'function', 'fitStatusMessage exported');
     // 1. Everything fits -> neither .message-cut nor .message-more.
     Object.assign(first, { scrollWidth: 100, clientWidth: 120 });
     Object.assign(announcement, { scrollHeight: 16, clientHeight: 16 });
@@ -4639,11 +4683,17 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
     Object.assign(announcement, { scrollHeight: 32, clientHeight: 16 });
     appMod.fitStatusMessage!();
     assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [false, true]);
-    // 4. Release-notes link overflows box -> .message-cut.
+    // 4. Release-notes link overflows box -> .message-cut, and link stays reachable inside #message-mark-btn-card.
+    let ranLink = 0;
+    announce('Central Knot is now on 0.7.0.', false, { label: 'Release notes', run: () => { ranLink++; } });
     link.hidden = false;
     Object.assign(statusBox, { scrollWidth: 210, clientWidth: 180 });
     appMod.fitStatusMessage!();
     assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [true, false]);
+    const cardLink = findById(mark, 'message-mark-link');
+    assert.equal(textOf(cardLink), 'Release notes');
+    cardLink?.onclick?.();
+    assert.equal(ranLink, 1);
   } finally {
     document.getElementById = origById;
   }

@@ -3644,12 +3644,19 @@ test('Library plugin warning result folds 2+ reloads behind Reload steps (N), dr
   assert.equal(headerBands.some(node => node.classList.contains('result-row2') || node.classList.contains('result-plugin-warn')), false);
   assert.equal(headerBands.some(node => !!findNode(node, el => el.classList.contains('band-profile'))), false, 'no Everyday · changed on folded Row 2');
   assert.equal(textOf(headerBands[0]).includes('Everyday · changed'), false, 'Everyday · changed omitted from folded lead');
-  assert.equal(findById(headerBands[1], 'problems-show-all')?.attrs['data-has-advice'], undefined);
+  const showAllBtn = findById(headerBands[1], 'problems-show-all') as (FakeNode & { onclick?: () => void }) | undefined;
+  assert.ok(showAllBtn, 'Show all control is drawn on the problem line');
+  assert.equal(showAllBtn!.attrs['data-has-advice'], undefined);
   assert.equal(textOf(findById(headerBands[2], 'outcome-reloads-toggle')), 'Reload steps (2)');
-  state.shownWhole = state.outcome;
+  showAllBtn!.onclick?.();
   const wholeBands = listResult() as unknown as FakeNode[];
   assert.ok(textOf(wholeBands[0]).includes('Everyday · changed'), 'Everyday · changed stays in opened result details');
-  state.shownWhole = undefined;
+  (findById(wholeBands[1], 'problems-show-all') as FakeNode & { onclick?: () => void }).onclick?.();
+  assert.equal(state.shownWhole, undefined, 'clicking Show less folds the result back');
+  // At every width (including 860), row 2's problem text keeps the same 20px left edge as row 1 and Reload steps.
+  const css = await (await import('node:fs/promises')).readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /^\.header-result > \.band:not\(\.band-done\) > \.band-lines:first-child \{ padding-left: 20px; \}/m,
+    'row 2 problem text aligns at 20px at every width rather than dropping alignment under 900px');
 
   // Collapsed Library Find row with both tool-state tag and plugin-source tag marks "the plugin " collapsible via .row-tag-short/.row-tag-long (narrow table hides it, wide table shows full text); opening details OR file view removes .row-tag-short completely.
   nextSearch = async () => ({ ready: true, home: '/tool-page-unit', rows: [{ id: 'skills-audit-check' }] });

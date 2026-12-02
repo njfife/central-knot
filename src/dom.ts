@@ -518,9 +518,9 @@ export function infoMark(id: string, label: string, text: Child | readonly Child
       // Focus restored by app.ts keepingFocus after a redraw has no relatedTarget, so Escape's close stays closed.
       if (event.relatedTarget) openInfoCard(id, false);
     },
-    onblur: () => {
-      // A redraw removes the mark before renderer.ts reopens its card; ignore blur from a detached mark.
-      if (mark.isConnected && openCard?.id === id && !openCard.pinned) closeInfoCard();
+    onblur: (event: FocusEvent) => {
+      // A redraw removes the mark before renderer.ts reopens its card; ignore blur from a detached mark or into its own card.
+      if (mark.isConnected && openCard?.id === id && !openCard.pinned && !document.getElementById(infoCardId(id))?.contains(event.relatedTarget as Node | null)) closeInfoCard();
     },
     onclick: (event: MouseEvent) => {
       // Stop clicks on the mark from triggering an ancestor row's own click handler.
@@ -533,7 +533,8 @@ export function infoMark(id: string, label: string, text: Child | readonly Child
   const body: Child[] = Array.isArray(text) && text.every((line): line is string => typeof line === 'string')
     ? text.flatMap((line, at) => (at ? ['\n', h('span.info-line', {}, line)] : [h('span.info-line', {}, line)]))
     : Array.isArray(text) ? [...text] : [text as Child];
-  const card = h('span.info-card', { id: infoCardId(id), role: 'tooltip', popover: 'manual', onpointerenter: enter, onpointerleave: leave }, ...body);
+  const card = h('span.info-card', { id: infoCardId(id), role: 'tooltip', popover: 'manual', onpointerenter: enter, onpointerleave: leave,
+    onfocusout: (event: FocusEvent) => { if (openCard?.id === id && !openCard.pinned && !mark.contains(event.relatedTarget as Node | null) && !card.contains(event.relatedTarget as Node | null)) closeInfoCard(); } }, ...body);
   return h('span.info-wrap', {}, mark, card);
 }
 
