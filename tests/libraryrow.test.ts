@@ -2,7 +2,7 @@
 // stands, what each harness's mark says, when its switch asks which copy, and the click each control sends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDED_VERSIONS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
+import { FOLDED_VERSIONS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, pluginToolsCard, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
 import { readAgainst, wordDiff } from '../src/diff.ts';
 import { newItem, plan, takeInAnswer, type Copies, type FoundKey, type LibraryItem } from '../src/library.ts';
 import { anyOn, kindSource } from '../src/itemrow.ts';
@@ -207,7 +207,7 @@ test('The status line drops the bold On summary, keeps Off without an Off · pre
   assert.equal(statusLine(row(all, {}, item()), item(), tools), '');
   assert.equal(statusLine(...withItem({ 'claude-cli': 'b', 'copilot-cli': 'b' }, item({ except: ['codex-cli'], applied: { 'claude-cli': 'b', 'copilot-cli': 'b' } })), tools), '');
   assert.equal(statusLine(...withItem({ 'claude-cli': 'b' }, item({ applied: { 'claude-cli': 'b' } })), tools), '');
-  assert.equal(statusLine(...withItem({ 'codex-cli': 'x' }, item({ on: false, applied: {} })), tools), 'In Central Knot and Codex. On puts it in every tool. Codex has a copy of its own.');
+  assert.equal(statusLine(...withItem({ 'codex-cli': 'x' }, item({ on: false, applied: {} })), tools), 'In Central Knot and Codex. On puts it in eligible managed tools. Codex has a copy of its own.');
   const differing = row({ 'claude-cli': 'a', 'codex-cli': 'x' }, { takeInAnswers: { click: { wait: 'choice' }, rule: { wait: 'choice' } } });
   assert.equal(statusLine(differing, undefined, tools), 'Not in Central Knot · in Claude Code and Codex, with different copies. Add it to keep it in Central Knot and put it in every tool.');
   // With Synchronize everything on, a found row says what the rule does with it.
@@ -244,7 +244,7 @@ test('An Off agent on through its plugin in two tools names them in its page’s
   const through = row({}, { pluginOn: ['claude-cli', 'codex-cli'] }), off = item({ on: false, applied: {} }), onCodexPage = ['codex-cli', 'claude-cli', 'copilot-cli'];
   assert.deepEqual([placeTag(through, off, tools)?.text, placeTag(through, off, onCodexPage)?.text, statusLine(through, off, onCodexPage, false, [])],
     ['on in Claude Code and Codex only, through its plugin', 'on in Codex and Claude Code only, through its plugin',
-      'On in Codex and Claude Code only, through its plugin. On puts it in every tool.']);
+      'On in Codex and Claude Code only, through its plugin. On puts it in eligible managed tools.']);
   assert.equal(placeTag(through, off, onCodexPage)?.title, 'Central Knot keeps this agent and its versions. Codex and Claude Code have it on through its plugin: its switch there, in the opened row, turns that off.');
 });
 
@@ -514,8 +514,9 @@ test('An Off row offers one tool only: rowClicks.onOnly keeps every other tool o
   const offAll = item({ on: false, except: [], applied: {} });
   const offOne = item({ on: false, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], applied: {} });
   const offNone = item({ on: false, except: [...six], applied: {} });
-  assert.deepEqual([statusLine(row({}), offAll, six), statusLine(row({}), offTwo, six), statusLine(row({}), offOne, six), statusLine(row({}), offNone, six)], [
-    'On puts it in every tool.',
+  assert.deepEqual([statusLine(row({}), offAll, six), statusLine(row({}), offAll, six.slice(0, 5), false, ['antigravity-cli']), statusLine(row({}), offTwo, six), statusLine(row({}), offOne, six), statusLine(row({}), offNone, six)], [
+    'On puts it in eligible managed tools.',
+    'On puts it in eligible managed tools.',
     'On puts it back in 4 of 6 tools.',
     'On puts it back in Claude Code only.',
     'Kept out of every tool; turn on in a tool below.',
@@ -585,8 +586,8 @@ test('Opened-row shared cards, own-settings label, and armed Delete use the shor
     'Command, arguments, environment, or URL and headers are shared; the rest stays in each tool’s file.',
   ]);
   assert.deepEqual([libraryWords.agents.own(['tools', 'model']), libraryWords.mcp.own(['timeout']), libraryWords.skills.own()], [
-    'Own settings kept: tools and model',
-    'Own settings kept: timeout',
+    'Keeps its own tools and model settings.',
+    'Keeps its own timeout setting.',
     '',
   ]);
   assert.equal(said.deleteArmed(7), 'Removed from Central Knot and every tool it manages. History can restore it for 7 days.');
@@ -716,15 +717,21 @@ test('Pi agent detailLine shows As a skill (?) only where Pi holds the file, not
   assert.deepEqual(agents.detailLine(row({}, {}, item({ on: false, applied: {} })), item({ on: false, applied: {} }), 'pi-cli', 'Pi'), []);
 });
 
-test('MCP server Off in settings carries a card explaining Central Knot leaves the switch and how to turn it back on; Copilot CLI names the direct action; skills carry none', () => {
+test('MCP server Off in settings carries a card naming Copilot CLI’s action only when offered, omits the History aside, and puts own settings in focusable card parts', () => {
   const skills = sentences(libraryWords.skills), servers = sentences(libraryWords.mcp);
   const all = { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' }, onItem = item();
-  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', ['tools']), [
+  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', ['tools'], true), [
     {
       text: 'Off in Copilot CLI’s settings',
-      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it (History can undo it), or turn it back on in Copilot CLI’s own settings.',
+      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings.',
     },
-    { text: 'Own settings kept: tools' },
+    { text: '', card: 'Keeps its own tools setting.', own: true },
+  ]);
+  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', [], false), [
+    {
+      text: 'Off in Copilot CLI’s settings',
+      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Copilot CLI’s own settings.',
+    },
   ]);
   assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['codex-cli'] }, onItem), onItem, 'codex-cli', 'Codex'), [
     {
@@ -1046,4 +1053,29 @@ test('W13: placeTag emits "On in Claude Code · also read by OpenCode" under str
   assert.equal(showsPlaceTag('away', addable, undefined, tools), false);
   assert.equal(showsPlaceTag('away', unaddable, undefined, tools), true);
   assert.equal(showsPlaceTag('away', blocked, undefined, tools), true);
+});
+
+test('takenIn names active and awaiting folder readers from refreshed row facts and falls back for other ways; pluginToolsCard describes item-only switches and following conditionally', () => {
+  const skills = sentences(libraryWords.skills);
+  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const activeReader: LibraryRow = { key: 'style-check', readsFrom: { 'opencode-cli': 'claude-cli' }, anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' } };
+  assert.equal(skills.said.takenIn('style-check', ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'antigravity-cli'], six, 'claude-cli', ['opencode-cli'], activeReader),
+    'style-check is in Central Knot now, with Claude Code’s copy, and on in Claude Code, Copilot CLI, Codex, Pi and Antigravity; OpenCode reads Claude Code’s copy. The other copies are kept as its versions.');
+  const waitingReader: LibraryRow = { key: 'style-check', readBy: { 'claude-cli': ['opencode-cli'] }, anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s skills folder, so it gets the skill from there once it is on in Claude Code.' } };
+  assert.equal(skills.said.takenIn('style-check', ['copilot-cli', 'codex-cli', 'pi-cli', 'antigravity-cli'], six, undefined, ['opencode-cli'], waitingReader),
+    'style-check is in Central Knot now, and on in Copilot CLI, Codex, Pi and Antigravity; OpenCode reads Claude Code’s skills folder once it’s on there.');
+  const sharedOther: LibraryRow = { key: 'notes', anotherWay: { 'copilot-cli': 'Copilot CLI also reads a copy at ~/.agents/skills.' } };
+  assert.equal(skills.said.takenIn('notes', ['claude-cli'], six, undefined, ['copilot-cli'], sharedOther),
+    'notes is in Central Knot now, and on in Claude Code; Copilot CLI has it another way.');
+
+  assert.equal(pluginToolsCard(undefined, { itemOnly: true, follows: 'release-helper' }),
+    'Tools that take plugins get the whole plugin; Off switches here are for this item only. Copies placed here follow release-helper’s updates; hooks and commands can’t.');
+  assert.equal(pluginToolsCard(undefined, { itemOnly: false, follows: 'release-helper' }),
+    'Tools that take plugins get the whole plugin; switches here belong to the plugin. Copies placed here follow release-helper’s updates; hooks and commands can’t.');
+  assert.equal(pluginToolsCard(undefined),
+    'Tools that take plugins get the whole plugin; switches here belong to the plugin. In Pi, OpenCode and Antigravity its items follow the plugin; hooks and commands can’t.');
+  assert.equal(pluginToolsCard(libraryWords.skills.shared, { itemOnly: true, follows: 'release-helper' }),
+    `${libraryWords.skills.shared} Off switches here are for this item only. Copies placed here follow release-helper’s updates; a change you make to it here makes it your own. Hooks and commands can’t.`);
+  assert.equal(pluginToolsCard(libraryWords.skills.shared, { itemOnly: false }),
+    `${libraryWords.skills.shared} In Pi, OpenCode and Antigravity it follows the plugin; a change you make to it here makes it your own, no longer the plugin’s. Hooks and commands can’t.`);
 });

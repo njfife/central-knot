@@ -11,7 +11,6 @@ import { partId, rowId, type ItemRow } from './itemrow.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { HarnessId } from './types.ts';
 import { libraryWords, sentences, type RowWords } from './libraryrow.ts';
-import { copilotServerName } from './profileplan.ts';
 import type { VersionText } from './versionlist.ts';
 import { andList, toolName } from './words.ts';
 
@@ -117,18 +116,13 @@ const copilotSharedPlugins = (copyName: string) => [...new Set((state.home?.plug
   .filter(install => install.tool === 'copilot-cli' && !install.off && install.items.some(part => part.kind === 'mcp' && part.name === copyName))
   .map(install => install.plugin))].sort((a, b) => a.localeCompare(b));
 
-/** External-ownership note under Copilot CLI's MCP line when its own settings.json keeps the server off. */
+/** Shared-bare-name warning under Copilot CLI's MCP line when Let Copilot CLI load it would also enable matching enabled plugins. */
 function copilotMcpOffNote(row: ItemRow, tool: HarnessId): HTMLElement | null {
-  const root = tool === 'copilot-cli' && row.switchedOff?.includes('copilot-cli') ? state.home?.snapshots.find(snapshot => snapshot.harness === 'copilot-cli')?.root : undefined;
-  if (!root) return null;
-  const sep = /^[A-Za-z]:\\|^\\\\/.test(root) || (!root.includes('/') && root.includes('\\')) ? '\\' : '/';
-  const fact = state.home!.mcp.items.find(item => item.key === row.key);
-  const copyName = copilotServerName(fact, row.name ?? row.key);
-  const note = h('p.details-limits.details-tool-note', { id: partId('copilot-off-note', rowId(row.kind, row.key), tool) },
-    `Externally switched off in ${shownPath(`${root.replace(/[/\\]+$/, '')}${sep}settings.json`)} — remove "${copyName}" from disabledMcpServers to turn it on.`);
-  const ownName = fact?.copies['copilot-cli']?.folder, plugins = ownName ? copilotSharedPlugins(ownName) : [];
+  if (tool !== 'copilot-cli' || !row.switchedOff?.includes('copilot-cli')) return null;
+  const ownName = state.home?.mcp.items.find(item => item.key === row.key)?.copies['copilot-cli']?.folder;
+  const plugins = ownName ? copilotSharedPlugins(ownName) : [];
   return plugins.length
-    ? h('div.details-extra', {}, note, h('p.details-limits.details-tool-note', { id: partId('copilot-off-shared', rowId(row.kind, row.key), tool) },
-      `Also affects enabled Copilot CLI ${plugins.length === 1 ? 'plugin' : 'plugins'} ${andList(plugins)} (shared bare name “${ownName}”).`))
-    : note;
+    ? h('p.details-limits.details-tool-note', { id: partId('copilot-off-shared', rowId(row.kind, row.key), tool) },
+      `Also enables “${ownName}” in Copilot CLI ${plugins.length === 1 ? 'plugin' : 'plugins'} ${andList(plugins)} (shared bare name).`)
+    : null;
 }

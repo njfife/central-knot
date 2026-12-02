@@ -42,11 +42,11 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     { control: 'none', sentence: FROM_DIRECTORY }],
   ['Copilot CLI’s MCP server, the plugin off there: Turn the plugin on as its box ticked (let-in)', { ...through('copilot-cli', 'mcp', 'jira', { off: true }), box: { ticked: false } },
     { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Off, kept installed', title: 'Turns varo-risk on in Copilot CLI.' }],
-  ['a skill in Claude Code, which has no switch for one: Turn the plugin off (keep-out), with what goes with it and whole-plugin note when standalone placement isn’t proven', through('claude-cli', 'skill', 'handoff'),
-    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.' }],
+  ['a skill in Claude Code, which has no switch for one: Turn the plugin off (keep-out), with what goes with it and whole-plugin hover on Uninstall when standalone placement isn’t proven', through('claude-cli', 'skill', 'handoff'),
+    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.', uninstallTitle: 'Claude Code loads plugins whole.' }],
   ['a skill in Claude Code whose installed copy has hooks too: line and hover both name the hooks',
     through('claude-cli', 'skill', 'handoff', { hooks: [{ declaredIn: 'hooks/hooks.json', event: 'SessionStart', at: 1 }] }),
-    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With 2 other skills, 1 MCP server, 1 agent and 1 hook. Claude Code loads plugins whole.', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server, 1 agent and 1 hook.' }],
+    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With the plugin · 2 other skills, 1 MCP server, 1 agent and 1 hook', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server, 1 agent and 1 hook.', uninstallTitle: 'Claude Code loads plugins whole.' }],
   ['an agent in Copilot CLI, which has no switch for one, the plugin on: Turn the plugin off (keep-out), with what goes with it', through('copilot-cli', 'agent', 'lead'),
     { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' }],
   ['an agent in Copilot CLI, the plugin off without keptOff: Turn the plugin on (let-in)', { ...through('copilot-cli', 'agent', 'lead', { off: true }), box: { ticked: false } },
@@ -78,21 +78,21 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     { control: 'button', act: 'install', label: 'Install varo-risk', sentence: 'Comes whole, with 1 MCP server and its hooks', title: 'Installs varo-risk in Claude Code, with its 1 skill and 1 MCP server on.' }],
   ['a skill its marketplace no longer lists (only an installed copy had it): every listed skill is another, on Install’s hover beside Put only', lacks('claude-cli', 'skill', { ticked: false }, { parts: { ...parts, agents: 0, mcp: 0, commands: 0, skillNames: ['review', 'notes', 'tools'] }, item: { name: 'handoff', key: 'handoff' } }),
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: '', title: 'Puts only handoff into Claude Code, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
-      alt: { act: 'install', label: 'Install varo-risk', title: 'Comes whole, with 3 other skills. Installs varo-risk in Claude Code, with its 3 skills on.' } }],
+      alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 3 other skills. Installs varo-risk in Claude Code, with its 3 skills on.' } }],
 
-  // A tool that takes plugins lacks it, and the item's own name is known: Put only <item> here first, Install <plugin> a quiet second act.
-  ['Copilot CLI, the item known: Put only <item> here, its line saying nothing the plugin’s strip says once (it follows the plugin); Install <plugin> beside it as its own act, saying what comes whole on hover',
+  // A tool that takes plugins lacks it, and the item's own name is known: Put only <item> here first, Install whole plugin a quiet second act.
+  ['Copilot CLI, the item known: Put only <item> here, its line saying nothing the card says once (it follows the plugin); Install whole plugin beside it as its own act, saying what comes whole on hover',
     lacks('copilot-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' } }),
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: '', title: 'Puts only handoff into Copilot CLI, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
-      alt: { act: 'install', label: 'Install varo-risk', title: 'Comes whole, with 1 agent and 1 command. Installs varo-risk in Copilot CLI. Its skills and MCP servers can then be switched off one by one.' } }],
+      alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 1 agent and 1 command. Installs varo-risk in Copilot CLI. Its skills and MCP servers can then be switched off one by one.' } }],
   ['Claude Code, the item known, with OpenCode reading its skills folder: Put only <item> here says prospectively If placed here, OpenCode reads it too; Install’s hover counts what comes whole',
     lacks('claude-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, readers: ['opencode-cli'] }),
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'If placed here, OpenCode reads it too', title: 'Puts only handoff into Claude Code, following varo-risk. If placed here, OpenCode reads it too.', only: { kind: 'skill', key: 'handoff' },
-      alt: { act: 'install', label: 'Install varo-risk', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
+      alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
   ['Claude Code, the item known, with two tools reading its skills folder: plural prospective reader sentence',
     lacks('claude-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, readers: ['opencode-cli', 'pi-cli'] }),
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'If placed here, OpenCode and Pi read it too', title: 'Puts only handoff into Claude Code, following varo-risk. If placed here, OpenCode and Pi read it too.', only: { kind: 'skill', key: 'handoff' },
-      alt: { act: 'install', label: 'Install varo-risk', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
+      alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
   ['Codex, an agent, the item known: Put only <item> here, where the plugin itself can’t give Codex an agent; no Install beside it',
     lacks('codex-cli', 'agent', { ticked: false }, { item: { name: 'lead', key: 'lead' } }),
     { control: 'button', act: 'place', label: 'Put only lead here', sentence: '', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' } }],
@@ -148,17 +148,17 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     { control: 'button', act: 'place', label: 'Put its skills and MCP servers here', sentence: '', title: 'Puts varo-risk’s skills and MCP servers into Antigravity, following the plugin.' }],
   ['the item’s own name known: Put only <item> here first, the whole plugin a second, quiet act', lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' } }),
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: '', title: 'Puts only handoff into Pi, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
-      alt: { label: 'Put all of varo-risk here', title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Hooks and commands can’t.' } }],
+      alt: { label: 'Put varo-risk’s eligible items here', title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Hooks and commands can’t.' } }],
   ['an MCP server in OpenCode keeps its key as the Library has it', lacks('opencode-cli', 'mcp', { ticked: false }, { item: { name: 'Jira', key: 'jira' } }),
     { control: 'button', act: 'place', label: 'Put only Jira here', sentence: '', title: 'Puts only Jira into OpenCode, following varo-risk.', only: { kind: 'mcp', key: 'jira' },
-      alt: { label: 'Put all of varo-risk here', title: 'Puts varo-risk’s skills, agents and MCP servers into OpenCode, following the plugin. Hooks and commands can’t.' } }],
+      alt: { label: 'Put varo-risk’s eligible items here', title: 'Puts varo-risk’s skills, agents and MCP servers into OpenCode, following the plugin. Hooks and commands can’t.' } }],
   ['the item is a name of his own there: the whole plugin alone, his staying his, as before', lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, yours: [{ kind: 'skill', name: 'handoff' }] }),
     { control: 'button', act: 'place', label: 'Put its skills, agents and MCP servers here', sentence: 'Your own handoff stays as it is.', title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Your own handoff stays as it is. Hooks and commands can’t.' }],
   ['the item is a name of his own there in another case: the whole plugin alone', lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'notes', key: 'notes' }, yours: [{ kind: 'skill', name: 'Notes' }] }),
     { control: 'button', act: 'place', label: 'Put its skills, agents and MCP servers here', sentence: 'Your own Notes stays as it is.', title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Your own Notes stays as it is. Hooks and commands can’t.' }],
   ['a sibling of his own name there leaves this item its Put only', lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, yours: [{ kind: 'skill', name: 'Notes' }] }),
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Your own Notes stays as it is.', title: 'Puts only handoff into Pi, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
-      alt: { label: 'Put all of varo-risk here', title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Your own Notes stays as it is. Hooks and commands can’t.' } }],
+      alt: { label: 'Put varo-risk’s eligible items here', title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Your own Notes stays as it is. Hooks and commands can’t.' } }],
   ['an agent in Antigravity, which holds no agents: the whole plugin’s skills and servers alone, as before', lacks('antigravity-cli', 'agent', { ticked: false }, { item: { name: 'lead', key: 'lead' }, parts: { ...parts, hooks: false, commands: 0 } }),
     { control: 'button', act: 'place', label: 'Put its skills and MCP servers here', sentence: '', title: 'Puts varo-risk’s skills and MCP servers into Antigravity, following the plugin.' }],
   ['its other items are there and this one isn’t (placement can’t mend it): said, and no button', lacks('pi-cli', 'skill', { ticked: true }),
@@ -180,7 +180,7 @@ test('no line offers the way to another page to act: no sentence says to go to t
 test('placeWhole evaluates whole-plugin placement for no-native-plugin tools independently of putOnly', () => {
   const piWhole = placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, yours: [{ kind: 'skill', name: 'handoff' }] }));
   assert.deepEqual(piWhole?.alt, {
-    label: 'Put all of varo-risk here',
+    label: 'Put varo-risk’s eligible items here',
     title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Your own handoff stays as it is. Hooks and commands can’t.',
   }, 'still offers whole placement even when the row item itself clashes with his own name');
   assert.equal(placeWhole(lacks('claude-cli', 'skill', { ticked: false })), undefined, 'native plugin tool returns undefined');
@@ -194,12 +194,12 @@ test('placeWhole evaluates whole-plugin placement for no-native-plugin tools ind
   // Skill conflict matching uses parts.skillNames when present so stale names from an older installed version don't hide a valid Put all.
   const v2Parts: Components = { skills: 2, skillNames: ['triage', 'new'], commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
   const staleClash = placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'triage' }, { kind: 'skill', name: 'old' }] }));
-  assert.equal(staleClash?.alt.label, 'Put all of varo-risk here', 'stale skill name from v1 does not block offered v2 skill `new`');
+  assert.equal(staleClash?.alt.label, 'Put varo-risk’s eligible items here', 'stale skill name from v1 does not block offered v2 skill `new`');
   assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'triage' }, { kind: 'skill', name: 'new' }] })), undefined, 'clashing both offered v2 skills suppresses Put all');
   assert.equal(placeWhole(lacks('pi-cli', 'skill', { ticked: false }, { parts: v2Parts, yours: [{ kind: 'skill', name: 'Triage' }, { kind: 'skill', name: 'NEW' }] })), undefined, 'case-insensitive samePart match on offered v2 skills suppresses Put all');
 });
 
-test('W13: Claude Code whole-plugin explanation gates standalone placement promise on uninstallOffered, exact offered-item key/readability/eligibility, and putOnly own-copy eligibility', () => {
+test('Claude Code whole-plugin skill line keeps installed sibling counts inline and gates standalone placement promise on Uninstall hover', () => {
   const offeredParts: Components = { ...parts, skillNames: ['handoff', 'review', 'notes'] };
   const offeredItems: OfferedPart[] = [
     { kind: 'skill', path: 'skills/handoff', key: 'handoff', name: 'handoff' },
@@ -207,53 +207,55 @@ test('W13: Claude Code whole-plugin explanation gates standalone placement promi
     { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' },
   ];
   const base = { ...through('claude-cli', 'skill', 'handoff'), parts: offeredParts, offeredItems, item: { name: 'handoff', key: 'handoff' } };
+  const uninstallOf = (facts: LineFacts) => { const c = lineControl(facts); return c.control === 'button' ? [c.sentence, c.uninstallTitle] : []; };
 
   // All gates satisfied: sibling-bearing active Claude Code skill + uninstallOffered + matching readable eligible OfferedPart + no own-copy clash.
   const full = lineControl({ ...base, uninstallOffered: true });
   assert.deepEqual(full, {
     control: 'button', act: 'keep-out', label: 'Turn the plugin off',
-    sentence: 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole — uninstall it to place just this skill here.',
+    sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent',
     title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.',
+    uninstallTitle: 'Claude Code loads plugins whole — uninstall it to place just this skill here.',
   });
 
   // Omit placement promise when uninstall arm is absent/disabled.
-  assert.equal(lineControl({ ...base, uninstallOffered: false }).sentence,
-    'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+  assert.deepEqual(uninstallOf({ ...base, uninstallOffered: false }),
+    ['With the plugin · 2 other skills, 1 MCP server and 1 agent', 'Claude Code loads plugins whole.']);
 
   // Omit placement promise when offeredItems evidence is missing/unknown (even if components.skillNames still lists the display name).
-  assert.equal(lineControl({ ...base, offeredItems: undefined, uninstallOffered: true }).sentence,
-    'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+  assert.deepEqual(uninstallOf({ ...base, offeredItems: undefined, uninstallOffered: true }),
+    ['With the plugin · 2 other skills, 1 MCP server and 1 agent', 'Claude Code loads plugins whole.']);
 
   // Moved folder key with unchanged frontmatter display name: key 'old-folder' is not offered even though name 'handoff' matches.
-  assert.equal(lineControl({
+  assert.deepEqual(uninstallOf({
     ...base,
     item: { name: 'handoff', key: 'old-folder' },
     offeredItems: [{ kind: 'skill', path: 'skills/new-folder', key: 'new-folder', name: 'handoff' }],
     uninstallOffered: true,
-  }).sentence, 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+  }), ['With the plugin · 2 other skills, 1 MCP server and 1 agent', 'Claude Code loads plugins whole.']);
 
   // Unreadable offered item (e.g., unreadable companion file in the skill folder) or leftOut -> omits placement promise.
-  assert.equal(lineControl({
+  assert.deepEqual(uninstallOf({
     ...base,
     offeredItems: [{ kind: 'skill', path: 'skills/handoff', key: 'handoff', name: 'handoff', unreadable: 'Could not read helper file' }],
     uninstallOffered: true,
-  }).sentence, 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
-  assert.equal(lineControl({
+  }), ['With the plugin · 2 other skills, 1 MCP server and 1 agent', 'Claude Code loads plugins whole.']);
+  assert.deepEqual(uninstallOf({
     ...base,
     offeredItems: [{ kind: 'skill', path: 'skills/handoff', key: 'handoff', name: 'handoff', leftOut: true }],
     uninstallOffered: true,
-  }).sentence, 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+  }), ['With the plugin · 2 other skills, 1 MCP server and 1 agent', 'Claude Code loads plugins whole.']);
 
   // Claude Code ineligible offered item (cannot['claude-cli']) -> omits placement promise.
-  assert.equal(lineControl({
+  assert.deepEqual(uninstallOf({
     ...base,
     offeredItems: [{ kind: 'skill', path: 'skills/handoff', key: 'handoff', name: 'handoff', cannot: { 'claude-cli': 'Claude Code cannot load this skill.' } }],
     uninstallOffered: true,
-  }).sentence, 'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+  }), ['With the plugin · 2 other skills, 1 MCP server and 1 agent', 'Claude Code loads plugins whole.']);
 
   // Omit placement promise when Claude Code has a clashing own copy (case-insensitive via putOnly).
-  assert.equal(lineControl({ ...base, yours: [{ kind: 'skill', name: 'Handoff' }], uninstallOffered: true }).sentence,
-    'With 2 other skills, 1 MCP server and 1 agent. Claude Code loads plugins whole.');
+  assert.deepEqual(uninstallOf({ ...base, yours: [{ kind: 'skill', name: 'Handoff' }], uninstallOffered: true }),
+    ['With the plugin · 2 other skills, 1 MCP server and 1 agent', 'Claude Code loads plugins whole.']);
 
   // Preserve "Whole plugin" for single-item plugin and "Off, kept installed" for Off install.
   assert.deepEqual(lineControl({ ...through('claude-cli', 'skill', 'handoff', { items: [{ kind: 'skill', name: 'handoff', description: '' }] }), parts: offeredParts, offeredItems, item: { name: 'handoff', key: 'handoff' }, uninstallOffered: true }),

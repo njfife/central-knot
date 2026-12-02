@@ -4,8 +4,8 @@
 // <plugin>, Put its <kinds> here, Turn the plugin on or off), with only what the button and tool name don't already say; where
 // the tool lacks the plugin, the item is known and the tool holds its kind, Put only <item> here first (putOnly: in Claude Code,
 // Copilot CLI and Codex too, library.ts A PLUGIN, PLACED ALONE; in Codex the one way an agent of a plugin goes in) and the whole
-// plugin's placement or Install <plugin> a second act (`alt`); a sentence alone where nothing can be done. A placement follows the
-// plugin (act `place`): that is said once, in the plugin's strip over the lines (matrix.ts pluginStrip, from `follows`), never on
+// plugin's placement or Install whole plugin a second act (`alt`); a sentence alone where nothing can be done. A placement follows the
+// plugin (act `place`): that is said once, in the “In each tool” card (matrix.ts pluginDetails / details, from `follows`), never on
 // each line. Where the tool has the item, what a click turns is pluginswitch.ts's answer
 // (wholeTurn); where the tool lacks the plugin, whether it may go in is the plugin's box on its own page (pluginstatus.ts boxOf),
 // asked of the Plugins page's view (pluginstate.ts lineBox): no second set of rules here.
@@ -32,7 +32,7 @@ export type LineAct = 'install' | 'place' | 'keep-out' | 'let-in';
  * takes plugins, else the placement (the same `act`).
  */
 export type LineControl = { control: 'switch'; sentence: string }
-  | { control: 'button'; act: LineAct; label: string; sentence: string; title: string; only?: Pick<YourName, 'kind' | 'key'>; alt?: LineAlt }
+  | { control: 'button'; act: LineAct; label: string; sentence: string; title: string; uninstallTitle?: string; only?: Pick<YourName, 'kind' | 'key'>; alt?: LineAlt }
   | { control: 'none'; sentence: string };
 export type LineAlt = { label: string; title: string; act?: LineAct };
 /**
@@ -70,10 +70,10 @@ export interface LineFacts {
   offeredItems?: OfferedPart[];
 }
 
-const button = (act: LineAct, label: string, sentence: string, title: string): LineControl => ({ control: 'button', act, label, sentence, title });
+const button = (act: LineAct, label: string, sentence: string, title: string): Extract<LineControl, { control: 'button' }> => ({ control: 'button', act, label, sentence, title });
 const none = (sentence: string): LineControl => ({ control: 'none', sentence });
 
-/** Whether a line's control places the item, or the plugin's items, there following the plugin (Put only, Put its <kinds> here): what the strip says once. */
+/** Whether a line's control places the item, or the plugin's items, there following the plugin (Put only, Put its <kinds> here): what the “In each tool” card says once. */
 export const follows = (control: LineControl) => control.control === 'button' && control.act === 'place';
 
 /** A tool's line: its control, and what its sentence says. */
@@ -116,14 +116,15 @@ function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   if (box?.off) return none(box.off);
   if (!box) return none('');
   const also = wholeAlso(item).words;
-  let sentence = also ? `With ${also}` : 'Whole plugin';
   if (item.tool === 'claude-cli' && item.kind === 'skill') {
     const matches = facts.item && facts.offeredItems ? facts.offeredItems.filter(part => part.kind === item.kind && part.key === facts.item!.key) : [];
     const offered = matches.length === 1 ? matches[0] : undefined;
     const canPlace = !!facts.uninstallOffered && !!offered && !offered.unreadable && !offered.leftOut && !offered.cannot?.[item.tool] && !!putOnly(facts);
-    sentence = `${sentence}. ${canPlace ? 'Claude Code loads plugins whole — uninstall it to place just this skill here.' : 'Claude Code loads plugins whole.'}`;
+    const sentence = also ? `With the plugin · ${also}` : 'With the plugin';
+    const uninstallTitle = canPlace ? 'Claude Code loads plugins whole — uninstall it to place just this skill here.' : 'Claude Code loads plugins whole.';
+    return { ...button('keep-out', 'Turn the plugin off', sentence, `Turns ${whole}.`), uninstallTitle };
   }
-  return button('keep-out', 'Turn the plugin off', sentence, `Turns ${whole}.`);
+  return button('keep-out', 'Turn the plugin off', also ? `With ${also}` : 'Whole plugin', `Turns ${whole}.`);
 }
 
 function install(facts: LineFacts): LineControl {
@@ -147,9 +148,9 @@ function install(facts: LineFacts): LineControl {
   const limits = parts && tool === 'codex-cli' ? limitsIn(tool, parts).map(limit => `${limit.component} ${limit.text}`) : [];
   const title = tool === 'copilot-cli' ? [`Installs ${plugin} in ${where}.${switches}`, mine].filter(Boolean).join(' ')
     : `Installs ${plugin} in ${where}${counts ? `, with its ${counts} on` : ''}.${limits.length ? ` In ${where}: ${limits.join('; ')}.` : ''}${yours.length ? ` ${mine}` : ''}`;
-  // Beside Put only <item> here, what comes whole leads Install's hover.
+  // Beside Put only <item> here, what comes whole leads Install whole plugin's hover.
   const comes = parts ? `${comesWhole(parts, tool, kind, item)}. ` : '';
-  return putOnly(facts, { act: 'install', label: `Install ${plugin}`, title: `${comes}${title}` }) ?? button('install', `Install ${plugin}`, sentence, title);
+  return putOnly(facts, { act: 'install', label: 'Install whole plugin', title: `${comes}${title}` }) ?? button('install', `Install ${plugin}`, sentence, title);
 }
 
 /**
@@ -172,7 +173,7 @@ function comesWhole(parts: Components, tool: HarnessId, kind: PartKind, item?: {
 
 /**
  * Whole-plugin placement for a tool that takes no plugins (Pi, OpenCode, Antigravity): its primary label ("Put its <kinds> here"),
- * quiet alternate ("Put all of <plugin> here") and tooltip, when the tool's box is unblocked and unticked and at least one
+ * quiet alternate ("Put <plugin>’s eligible items here") and tooltip, when the tool's box is unblocked and unticked and at least one
  * supported part can still go in past his own names; undefined otherwise. Shared by `place` and canonical plugin-linked rows.
  */
 export function placeWhole(facts: LineFacts): { label: string; alt: LineAlt; title: string } | undefined {
@@ -187,7 +188,7 @@ export function placeWhole(facts: LineFacts): { label: string; alt: LineAlt; tit
   const kindsList = andList(kinds.map(kind => partWords[kind][1]));
   const title = [`Puts ${plugin}’s ${kindsList} into ${names[tool]}, following the plugin.`, yours.length ? yoursStay(yours) : '',
     cannot.length ? `${capital(andList(cannot))} can’t.` : ''].filter(Boolean).join(' ');
-  return { label: kinds.length ? `Put its ${kindsList} here` : 'Put its items here', alt: { label: `Put all of ${plugin} here`, title }, title };
+  return { label: kinds.length ? `Put its ${kindsList} here` : 'Put its items here', alt: { label: `Put ${plugin}’s eligible items here`, title }, title };
 }
 
 function place(facts: LineFacts): LineControl {

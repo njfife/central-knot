@@ -45,7 +45,7 @@ export interface RowWords {
   copy: string;
   /** Said once in the opened row, where there is more than one tool: what every tool shares of it, and what stays each tool's own. */
   shared: string;
-  /** After a harness's line, what of its copy stays that harness's own (`names`: its own part's, types.ts ToolCopy ownPart; at least one). */
+  /** Focusable help on a harness's line: what of its copy stays that harness's own (`names`: its own part's, types.ts ToolCopy ownPart; at least one). */
   own(names: readonly string[]): string;
   /**
    * The part of a copy the copy question quotes (types.ts ToolCopy body), as its heading names it
@@ -55,10 +55,11 @@ export interface RowWords {
   body?: string;
   /**
    * A kind with a tool's own switch for an item (skills, MCP servers; LibraryRow `switchedOff`): what a closed-row mark says
-   * after "It is switched off in Codex’s own settings:" (`line`, `where` the tool's name), what the tag's tooltip adds, and
-   * (`card`: MCP servers, which have no button to clear it) whether the opened row's short label carries both in a `(?)` card.
+   * after "It is switched off in Codex’s own settings:" (`line`, `where` the tool's name), what the tag's tooltip adds (and
+   * whether Copilot CLI's direct clear action is offered: `canClear`), and (`card`: MCP servers) whether the opened row's
+   * short label carries both in a `(?)` card.
    */
-  switchedOff?: { line(where: string): string; tag(where?: string): string; card?: true };
+  switchedOff?: { line(where: string): string; tag(where?: string, canClear?: boolean): string; card?: true };
   /** Agents: tools listed as `'skills folder'` in presence.ts agentsKeptIn (Pi) show `As a skill (?)` on their opened-row line. */
   asSkill?: true;
 }
@@ -73,7 +74,7 @@ export const libraryWords = {
   agents: {
     item: kindNouns.agents.one, an: kindNouns.agents.a, many: kindNouns.agents.many, copy: 'file', body: 'Prompt',
     shared: 'Name, description and prompt are shared; the rest stays in each tool’s file.',
-    own: names => `Own settings kept: ${andList([...names])}`,
+    own: names => `Keeps its own ${andList([...names])} ${names.length === 1 ? 'setting' : 'settings'}.`,
     switchedOff: notLoaded,
     asSkill: true,
   },
@@ -87,12 +88,12 @@ export const libraryWords = {
   mcp: {
     item: kindNouns.mcp.one, an: kindNouns.mcp.a, many: kindNouns.mcp.many, copy: 'entry',
     shared: 'Command, arguments, environment, or URL and headers are shared; the rest stays in each tool’s file.',
-    own: names => `Own settings kept: ${andList([...names])}`,
+    own: names => `Keeps its own ${andList([...names])} ${names.length === 1 ? 'setting' : 'settings'}.`,
     // Claude Code's and Copilot's switch is kept apart from the entry, Codex's, Pi's and OpenCode's in it: either way it stays.
     switchedOff: {
       line: where => `${where} doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On.`,
-      tag: where => (where === 'Copilot CLI'
-        ? 'Use “Let Copilot CLI load it” here to clear it (History can undo it), or turn it back on in Copilot CLI’s own settings.'
+      tag: (where, canClear = false) => (where === 'Copilot CLI' && canClear
+        ? 'Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings.'
         : `Turn it back on in ${where ? `${where}’s` : 'that tool’s'} own settings.`),
       card: true,
     },
@@ -101,8 +102,8 @@ export const libraryWords = {
 
 // ---------- Where it stands, and each harness's mark ----------
 
-/** One piece of an opened row's tool line (sentences.detailLine): plain text, with an optional info-card text. */
-export interface DetailPart { text: string; card?: string }
+/** One piece of an opened row's tool line (sentences.detailLine): plain text, with an optional info-card text (`own`: icon-only focusable help). */
+export interface DetailPart { text: string; card?: string; own?: true }
 
 /** What the page knows of an item besides its library item (the kind's view gives it: types.ts LibraryFacts). */
 export interface LibraryRow {
@@ -142,10 +143,21 @@ export interface LibraryRow {
 const FOLLOWS_IN = 'In Pi, OpenCode and Antigravity';
 /** How a plugin's item follows its plugin in tools that take no plugins: one home for its row tag (fromSourceWords) and In each tool (?) (pluginToolsCard). */
 export const PLUGIN_FOLLOWS = `${FOLLOWS_IN} it follows the plugin; a change you make to it here makes it your own, no longer the plugin’s.`;
-/** The card behind In each tool (?) when a plugin supplies the row: plugin-only (`shared` omitted) or plugin-linked (`shared` first). */
-export const pluginToolsCard = (shared?: string) => (shared
-  ? `${shared} ${PLUGIN_FOLLOWS} Hooks and commands can’t.`
-  : `Tools that take plugins get the whole plugin; switches here belong to the plugin. ${FOLLOWS_IN} its items follow the plugin; hooks and commands can’t.`);
+/**
+ * The card behind In each tool (?) when a plugin supplies the row: plugin-only (`shared` omitted) or plugin-linked (`shared` first),
+ * naming item-only switches and update following only where offered.
+ */
+export function pluginToolsCard(shared?: string, { itemOnly = false, follows }: { itemOnly?: boolean; follows?: string } = {}): string {
+  const switches = itemOnly ? 'Off switches here are for this item only.' : '';
+  const updates = follows ? `Copies placed here follow ${follows}’s updates` : '';
+  if (shared) {
+    return [shared, switches, updates ? `${updates}; a change you make to it here makes it your own.` : PLUGIN_FOLLOWS, 'Hooks and commands can’t.'].filter(Boolean).join(' ');
+  }
+  return [
+    itemOnly ? 'Tools that take plugins get the whole plugin; Off switches here are for this item only.' : 'Tools that take plugins get the whole plugin; switches here belong to the plugin.',
+    updates ? `${updates}; hooks and commands can’t.` : `${FOLLOWS_IN} its items follow the plugin; hooks and commands can’t.`,
+  ].join(' ');
+}
 
 /**
  * What an item's row says of the source it is from (types.ts LibraryFacts fromSource): while a version waits there (the item
@@ -471,7 +483,7 @@ function offExtra(row: LibraryRow, item: LibraryItem | undefined, tools: readonl
     : held.length ? `${underOff ? '' : 'in Central Knot · '}switched off in ${andList(held.map(toolName))}` : undefined;
 }
 /**
- * Where an item that is Off is, as its tag, its switch and its status line say it: `offExtra` where a tool still has it,
+ * Where an item that is Off is, as its tag and switch say it: `offExtra` where a tool still has it,
  * else routine (`leftOut`: installed tools with Manage off).
  */
 function offPlace(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], leftOut: readonly string[]) {
@@ -485,6 +497,24 @@ function offPlace(row: LibraryRow, item: LibraryItem | undefined, tools: readonl
 function readsFolderOf(row: LibraryRow, tool: string): HarnessId | undefined {
   return row.readsFrom?.[tool as HarnessId]
     ?? Object.entries(row.readBy ?? {}).find(([, list]) => list?.includes(tool as HarnessId))?.[0] as HarnessId | undefined;
+}
+/** How tools in `another` have a taken-in item from refreshed row facts: active reader, awaiting folder reader, else fallback. */
+function wayPhrase(another: readonly string[], row?: LibraryRow): string {
+  if (!another.length) return '';
+  const reading = new Map<string, string[]>(), waiting = new Map<string, string[]>(), rest: string[] = [];
+  for (const tool of another) {
+    const from = row?.readsFrom?.[tool as HarnessId];
+    const wait = !from && row ? readsFolderOf(row, tool) : undefined;
+    if (from) reading.set(from, [...(reading.get(from) ?? []), tool]);
+    else if (wait) waiting.set(wait, [...(waiting.get(wait) ?? []), tool]);
+    else rest.push(tool);
+  }
+  const parts = [
+    ...[...reading].map(([from, list]) => `${andList(list.map(toolName))} ${list.length === 1 ? 'reads' : 'read'} ${toolName(from)}’s copy`),
+    ...[...waiting].map(([from, list]) => `${andList(list.map(toolName))} ${list.length === 1 ? 'reads' : 'read'} ${toolName(from)}’s skills folder once it’s on there`),
+    ...(rest.length ? [`${andList(rest.map(toolName))} ${rest.length === 1 ? 'has' : 'have'} it another way`] : []),
+  ];
+  return `; ${parts.join('; ')}`;
 }
 /** Whether a row's placeTag is drawn under `heading` (matrix.ts Role): false when Found, Away, or Off already says a routine row's place. */
 export function showsPlaceTag(heading: 'on' | 'found' | 'off' | 'away' | 'results', row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[]): boolean {
@@ -529,7 +559,7 @@ export const ownCopies = (row: LibraryRow, item: LibraryItem | undefined, tools:
 /** Where turning an Off item On puts it back, given its kept-out tools, for statusLine and switchLabel. */
 function offOnWords(item: LibraryItem | undefined, tools: readonly string[], forSwitch: boolean, ownClause = ''): string {
   const back = tools.filter(tool => !item?.except.includes(tool as HarnessId));
-  if (back.length === tools.length) return forSwitch ? `Click to put it in every tool${ownClause}.` : 'On puts it in every tool.';
+  if (back.length === tools.length) return forSwitch ? `Click to put it in every tool${ownClause}.` : 'On puts it in eligible managed tools.';
   if (!back.length) return forSwitch ? 'Click to turn it on (kept out of every tool).' : 'Kept out of every tool; turn on in a tool below.';
   const place = back.length === 1 ? toolName(back[0]!) : `${back.length} of ${tools.length} tools`;
   return forSwitch ? `Click to put it back in ${place}${ownClause}.` : `On puts it back in ${place}${back.length === 1 ? ' only' : ''}.`;
@@ -537,10 +567,10 @@ function offOnWords(item: LibraryItem | undefined, tools: readonly string[], for
 
 /**
  * An opened row's status line: where a found item is and what Add does (and with Synchronize everything on, what the rule does);
- * and where turning an Off item On puts it back (with any still-present or shared copies). Empty on every On row and on a found
+ * and where turning an Off item On puts it back (with any exceptional still-present or shared copies). Empty on every On row and on a found
  * row that can't be added (its tag and tool lines already say so).
  */
-export function statusLine(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], everything = false, leftOut: readonly string[] = []): string {
+export function statusLine(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], everything = false, _leftOut: readonly string[] = []): string {
   const where = (...states: HarnessIs[]) => harnessesWhere(row, item, tools, ...states);
   const place = placeOf(item);
   if (place === 'found') {
@@ -551,8 +581,8 @@ export function statusLine(row: LibraryRow, item: LibraryItem | undefined, tools
     return `Not in Central Knot · ${foundWhere(row, item, tools)}${differ}. Add it to keep it in Central Knot${whereAdded(row, item, tools)}${below}.${rule}`;
   }
   if (place === 'off') {
-    const own = where('own-copy'), at = offPlace(row, item, tools, leftOut);
-    const placePart = at === 'in Central Knot only' ? '' : `${sentence(at)}.`;
+    const own = where('own-copy'), extra = offExtra(row, item, tools);
+    const placePart = extra ? `${sentence(extra)}.` : '';
     const ownSaid = own.length ? ` ${sentence(named(own, tools))} ${own.length === 1 ? 'has a copy of its own' : 'have copies of their own'}.` : '';
     return [placePart, ...otherReadLines(row, tools), `${offOnWords(item, tools, false)}${ownSaid}`].filter(Boolean).join(' ');
   }
@@ -662,7 +692,8 @@ export function sentences(words: RowWords) {
    * Opened-row tool line (matrix.ts detailToolLine): short labels and optional `(?)` cards from the same `harnessIs`/`hasLine`
    * facts as `harnessLine`, cutting standing filler while keeping action-needed and outside-copy lines whole.
    */
-  function detailLine(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string, own: readonly string[] = []): DetailPart[] {
+  function detailLine(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string,
+    own: readonly string[] = [], canClear = tool === 'copilot-cli' && row.hashes?.[tool] !== undefined): DetailPart[] {
     const inLib = inLibrary(item), has = row.hashes?.[tool] !== undefined, is = harnessIs(row, item, tool);
     const parts: DetailPart[] = [];
     // Reading another tool's copy, kept out or not: one short label; kept out, the whole kept-out sentence is its card.
@@ -685,11 +716,11 @@ export function sentences(words: RowWords) {
       parts.push({ text: 'As a skill', card });
     }
     if (row.switchedOff?.includes(tool) && words.switchedOff) {
-      const card = words.switchedOff.card ? `${words.switchedOff.line(where)} ${words.switchedOff.tag(where)}` : undefined;
+      const card = words.switchedOff.card ? `${words.switchedOff.line(where)} ${words.switchedOff.tag(where, canClear)}` : undefined;
       parts.push({ text: `Off in ${where}’s settings`, ...(card ? { card } : {}) });
     }
     const ownText = own.length ? words.own(own) : '';
-    if (ownText) parts.push({ text: ownText });
+    if (ownText) parts.push({ text: '', card: ownText, own: true });
     // The tools that read this tool's copy now (row.readsFrom), on its own line.
     const readers = (Object.keys(row.readsFrom ?? {}) as HarnessId[]).filter(reader => row.readsFrom![reader] === tool).sort(byToolOrder);
     if (readers.length) parts.push({ text: `${andList(readers.map(toolName))} ${readers.length === 1 ? 'reads' : 'read'} this copy too` });
@@ -829,11 +860,10 @@ export function sentences(words: RowWords) {
         : ways.length ? '' : leftOut.length ? ': no tool Central Knot manages has it' : ': no tool has it';
       return [`${name} is off${left}.`, ...ways, ...(brief && notIn.length ? [] : [`Central Knot keeps it, and turning it on puts each ${copy} back as it was.`])].join(' ');
     },
-    /** A found item taken in; `use`: the harness whose copy was chosen where they differed. */
-    takenIn(name: string, on: readonly string[], tools: readonly string[], use?: string, another: readonly string[] = []): string {
+    /** A found item taken in; `use`: the harness whose copy was chosen where they differed; `row`: already-refreshed facts for folder readers. */
+    takenIn(name: string, on: readonly string[], tools: readonly string[], use?: string, another: readonly string[] = [], row?: LibraryRow): string {
       const chosen = use ? `, with ${toolName(use)}’s copy` : '', others = use ? ' The other copies are kept as its versions.' : '';
-      const way = another.length ? `; ${andList(another.map(toolName))} ${another.length === 1 ? 'has' : 'have'} it another way` : '';
-      return `${name} is in Central Knot now${chosen}, and ${on.length ? `on in ${named(on, tools)}` : 'not on in any tool yet'}${way}.${others}`;
+      return `${name} is in Central Knot now${chosen}, and ${on.length ? `on in ${named(on, tools)}` : 'not on in any tool yet'}${wayPhrase(another, row)}.${others}`;
     },
     /** One harness's switch: kept out (`out`), or let in again (`plugin`: a plugin's item, let in, as inHarnessDoes says, never "again"). */
     inHarness(name: string, tool: string, out: boolean, failed: boolean, plugin = false): string {
