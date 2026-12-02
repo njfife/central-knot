@@ -585,7 +585,7 @@ test('Coalesced session.event frames with session.create and session.mcp.list pr
   } finally { await sb.cleanup(); }
 });
 
-test('Abort and overall run deadline during settling return stopped/timeout while still running session.delete, distinct from settle window expiry', { timeout: 15_000 }, async () => {
+test('Abort and overall run deadline during settling return stopped/timeout while still running session.delete, distinct from settle window expiry', { timeout: 15_000 }, async t => {
   // 1. Caller abort during pending settle returns { failed: 'stopped' } and still deletes our session.
   const sbAbort = await makeSandbox({
     sessionId: 'sid-settle-abort',
@@ -607,9 +607,30 @@ test('Abort and overall run deadline during settling return stopped/timeout whil
   const sbTimeout = await makeSandbox({
     sessionId: 'sid-settle-timeout',
     listServers: [{ name: 'docs', status: 'pending' }],
+    signalListSent: true,
   }, { mcp: oneRemote });
   try {
-    const res = await checkCopilotMcp({ home: sbTimeout.home, version: '1.0.116', binary: sbTimeout.binary, env: sbTimeout.env, settleMs: 5000, limitMs: 250 });
+    const deadline = new AbortController();
+    const listenSpy = t.mock.method(deadline.signal, 'addEventListener');
+    const timeoutSpy = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+    const settling = async () => !!(await readFile(join(sbTimeout.state, 'list-ready.txt'), 'utf8').catch(() => ''))
+      && listenSpy.mock.calls.filter(c => c.arguments[0] === 'abort').length > (await sbTimeout.calls()).filter(e => e.kind === 'rpc').length;
+    let res: Awaited<ReturnType<typeof checkCopilotMcp>>;
+    let run: ReturnType<typeof checkCopilotMcp> | undefined;
+    try {
+      run = checkCopilotMcp({ home: sbTimeout.home, version: '1.0.116', binary: sbTimeout.binary, env: sbTimeout.env, settleMs: 30_000, limitMs: 10_000 });
+      await until(settling);
+      assert.equal(await settling(), true, 'entered settling before deadline expired');
+      deadline.abort();
+      res = await run;
+    } finally {
+      deadline.abort();
+      await run?.catch(() => undefined);
+      timeoutSpy.mock.restore();
+    }
+    assert.equal(timeoutSpy.mock.callCount(), 1);
+    const passedLimit = timeoutSpy.mock.calls[0]!.arguments[0] as number;
+    assert.ok(passedLimit > 0 && passedLimit <= 10_000, `expected bounded limitMs, got ${passedLimit}`);
     assert.deepEqual(res, { failed: 'timeout' });
     const deletes = (await sbTimeout.calls()).filter(e => e.method === 'session.delete');
     assert.deepEqual(deletes.map(d => d.params), [{ sessionId: 'sid-settle-timeout' }]);

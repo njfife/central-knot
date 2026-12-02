@@ -3937,24 +3937,28 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
   });
 
   await t.test('What’s counted disclosure opens as a 3-line list with Codex caveats merged, writes nothing, and closes when chip turns off', () => {
-    reset();
-    findById(libraryTable(), 'unused-counted-toggle').onclick();
-    const openedBand = findById(libraryTable(), 'unused-band');
-    assert.equal(findById(openedBand, 'unused-counted-toggle').attrs['aria-expanded'], 'true');
-    const counted = findById(openedBand, 'unused-counted');
-    const lines = (counted.children ?? []).map((child: any) => textOf(child).replace(/\u00a0/g, ' '));
-    assert.deepEqual(lines, [
-      'History read: Claude Code, 30 days or more; Codex, only since Nov 12.',
-      'Not seen from here: uses on another computer or in tools not read; Codex doesn’t always record skills or agents.',
-      'Not counted: 1 skill under 30 days old; 1 skill found, not yet in Central Knot.',
-    ]);
-    assert.deepEqual(main.sent, []);
-    // Turning the unused chip off resets the disclosure so re-enabling the chip starts closed.
-    findById(libraryTable(), 'library-filter').onclick();
-    findById(libraryTable(), 'chip-unused').onclick();
-    findById(libraryTable(), 'library-filter').onclick();
-    findById(libraryTable(), 'chip-unused').onclick();
-    assert.equal(findById(libraryTable(), 'unused-counted'), undefined);
+    mock.timers.enable({ apis: ['Date'], now: Date.parse(readAt) });
+    try {
+      reset();
+      findById(libraryTable(), 'unused-counted-toggle').onclick();
+      const openedBand = findById(libraryTable(), 'unused-band');
+      assert.equal(findById(openedBand, 'unused-counted-toggle').attrs['aria-expanded'], 'true');
+      const counted = findById(openedBand, 'unused-counted');
+      const lines = (counted.children ?? []).map((child: any) => textOf(child).replace(/\u00a0/g, ' '));
+      const codexDay = new Date('2026-11-12T00:00:00.000Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      assert.deepEqual(lines, [
+        `History read: Claude Code, 30 days or more; Codex, only since ${codexDay}.`,
+        'Not seen from here: uses on another computer or in tools not read; Codex doesn’t always record skills or agents.',
+        'Not counted: 1 skill under 30 days old; 1 skill found, not yet in Central Knot.',
+      ]);
+      assert.deepEqual(main.sent, []);
+      // Turning the unused chip off resets the disclosure so re-enabling the chip starts closed.
+      findById(libraryTable(), 'library-filter').onclick();
+      findById(libraryTable(), 'chip-unused').onclick();
+      findById(libraryTable(), 'library-filter').onclick();
+      findById(libraryTable(), 'chip-unused').onclick();
+      assert.equal(findById(libraryTable(), 'unused-counted'), undefined);
+    } finally { mock.timers.reset(); }
   });
 
   await t.test('What’s counted keeps each tool’s caveat truthful (Copilot CLI, OpenCode, Codex) and marks other-computer use as not seen from here', () => {

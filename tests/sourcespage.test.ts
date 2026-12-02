@@ -106,7 +106,11 @@ const draw = () => { rendered = (state.page === 'library' ? libraryTable() : sou
 setRenderer(draw);
 
 const flush = async () => {
-  for (let i = 0; i < 80 && (i < 3 || state.busy || clickList.running); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  const deadline = Date.now() + 15_000;
+  for (let i = 0; i < 3 || state.busy || clickList.running; i++) {
+    if (Date.now() >= deadline) assert.fail(`flush timed out while ${state.busy ? `busy (${state.busy})` : 'clickList.running'}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
 };
 
 const allNodes = (node: unknown, match: (el: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] => {
