@@ -16426,10 +16426,13 @@ process.stdin.on('data', chunk => {
     record({ kind: 'rpc', method: msg.method, params: msg.params });
     if (msg.method === 'connect') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: scenario.protocolVersion ?? 4 } });
     else if (msg.method === 'session.create') {
+      // As the real builds answered (2026-12-02): protocol 4 (1.0.113) refuses the flat options; protocol 3 (1.0.109) ignores mcp.*.
+      const p4 = (scenario.protocolVersion ?? 4) === 4, flat = ['disabledMcpServers', 'requestPermission', 'envValueMode'].find(name => name in msg.params);
+      if (p4 && flat) { send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: "Session option '" + flat + "' has moved in protocol 4" } }); continue; }
       const mcpPath = path.join(process.env.COPILOT_HOME || path.join(process.env.HOME, '.copilot'), 'mcp-config.json');
       if (fs.existsSync(mcpPath)) {
         const cfg = JSON.parse(fs.readFileSync(mcpPath, 'utf8')).mcpServers || {};
-        const disabled = new Set(msg.params?.disabledMcpServers || []);
+        const disabled = new Set((p4 ? msg.params.mcp?.disabledServers : msg.params.disabledMcpServers) || []);
         for (const name of Object.keys(cfg)) if (!disabled.has(name)) fs.appendFileSync(${JSON.stringify(copilotStartedLog)}, name + '\\n');
       }
       send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: scenario.sessionId ?? 'sid-e2e-1' } });
@@ -16437,6 +16440,8 @@ process.stdin.on('data', chunk => {
     else if (msg.method === 'session.mcp.oauth.probe') send({ jsonrpc: '2.0', id: msg.id, result: (scenario.probeByName && scenario.probeByName[msg.params.serverName]) || { status: 'needs-auth', reason: 'initial' } });
     else if (msg.method === 'session.mcp.oauth.login') {
       const serverName = msg.params.serverName, sid = scenario.sessionId ?? 'sid-e2e-1';
+      // refuse: an error before any address, so nothing is opened (the one sign-in the flow runs on macOS too).
+      if (scenario.loginMode === 'refuse') { send({ jsonrpc: '2.0', id: msg.id, error: { code: -32001, message: 'the server refused the sign-in' } }); continue; }
       cbServer = net.createServer().listen(0, '127.0.0.1', () => {
         const port = cbServer.address().port, url = 'http://127.0.0.1:' + port + '/oauth/authorize?server=' + encodeURIComponent(serverName);
         fs.writeFileSync(${JSON.stringify(copilotCallbackFile)}, port + ' ' + process.pid + ' ' + url);
@@ -16452,13 +16457,13 @@ process.stdin.on('data', chunk => {
       });
     } else if (msg.method === 'session.delete') {
       if (cbServer) { try { cbServer.close(); } catch {} }
-      send({ jsonrpc: '2.0', id: msg.id, result: { deleted: true } });
+      send({ jsonrpc: '2.0', id: msg.id, result: { success: true } });
     }
   }
 });
 `);
-  // Start Copilot CLI on unsupported 1.0.112 so baseline manual-header assertions verify unsupported builds before Refresh upgrades it below.
-  const versions = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', copilot: 'GitHub Copilot CLI 1.0.112.', pi: '1.6.0', opencode: '1.19.6', agy: '1.5.14' };
+  // Start Copilot CLI on unsupported 1.0.104 (below 1.0.105) so baseline manual-header assertions verify unsupported builds before Refresh upgrades it below.
+  const versions = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', copilot: 'GitHub Copilot CLI 1.0.104.', pi: '1.6.0', opencode: '1.19.6', agy: '1.5.14' };
   for (const [binary, version] of Object.entries(versions)) {
     if (outputs[binary]) writeFileSync(join(said, binary), outputs[binary]);
     // What it answers to --version, from a file of its own (OpenCode's and Copilot's are changed below).
@@ -16643,9 +16648,9 @@ process.stdin.on('data', chunk => {
   same('Local under a server that runs on this computer, by its transport alone: not under a remote one, nor one whose transport isn’t known; its card on Local servers’ own (?)',
     [await a.all('.signin-local', '[e.closest("tr").querySelector(".signin-server").textContent, e.firstChild.textContent]'), await a.all('.signin-name .info-mark', 'e.closest("tr").querySelector(".signin-server").textContent'), await a.exists(`tr[data-row="${await rowIdOf('broken (tracker)')}"] .signin-local`), await a.exists('.signin-local-head > #signin-local-fold + .info-wrap > #signin-local-mark')],
     [[['notes', 'Local'], ['search', 'Local'], ['tickets', 'Local']], [], false, true]);
-  same('each session-only column has its own (?) with its instruction and what • and blank stand for',
+  same('each session-only column has its own (?) with its instruction and what • and blank stand for, Copilot CLI’s first saying why its Check can’t run',
     [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
-    [['copilot-cli', 'antigravity-cli'], 'Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
+    [['copilot-cli', 'antigravity-cli'], 'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.', 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.']);
   same('Local’s card says where the server runs and nothing more', await card('signin-local-mark', 'local-card'), 'Runs on this computer.');
   // Local servers opens and closes from the keyboard as from the pointer (Space, Enter on its summary), the focus kept on it.
   const key = async (name, code, keyCode, text) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text } : {}) }); await a.settle(); };
@@ -17500,10 +17505,14 @@ process.stdin.on('data', chunk => {
   write('.pi/agent/mcp.json', piFile());
   await a.click('#header-refresh');
 
-  // Copilot CLI session Check (SIGNIN-5b, Linux actual home >= 1.0.113): protocol-4 reports Connected / Needs sign-in / Sign-in expired
-  // with stdio, Off and hidden/invalid servers disabled and never started; protocol-3 reverts head, cells, count, Connected card and
-  // Check all together to In a session (?) + • without calling session.create; explicit Refresh retries even at the same version.
-  if (process.platform === 'linux') {
+  // Copilot CLI session Check (SIGNIN-5b, this computer's home on macOS or Linux, >= 1.0.105): protocol 4 reports Connected / Needs
+  // sign-in / Sign-in expired with stdio, Off and hidden/invalid servers disabled and never started; protocol 5 reverts head, cells,
+  // count, Connected card and Check all together to In a session (?) + • without calling session.create, its (?) saying why; explicit
+  // Refresh retries even at the same version, here on protocol 3 in its own session form.
+  if (process.platform !== 'win32') {
+    /** Only on Linux does a sign-in that returns an address run: main opens it with the PATH's xdg-open stand-in there; on macOS it would open the runner's real default browser. */
+    const opens = process.platform === 'linux';
+    if (!opens) console.log('(mcpSigninFlow: Copilot CLI sign-ins that return an address run on Linux only, where its xdg-open stand-in takes it; macOS runs the one that ends before an address)');
     const copilotLiveFile = JSON.stringify({
       mcpServers: {
         ...Object.fromEntries(Object.entries(remote(['plain', 'oauth', 'github', 'calendar', 'off-remote'])).map(([name, entry]) => [name, { ...entry, tools: ['*'] }])),
@@ -17520,7 +17529,7 @@ process.stdin.on('data', chunk => {
     write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'] }));
     writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.114.\n');
     await a.click('#header-refresh');
-    same('Copilot CLI 1.0.114 on Linux actual home gains Check; eligible remotes and pre-check stdio say Not checked, Off stays Off',
+    same('Copilot CLI 1.0.114 on this computer’s home gains Check; eligible remotes and pre-check stdio say Not checked, Off stays Off',
       [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await a.exists('#signin-session-copilot-cli'),
         (await column('copilot-cli')).plain, (await column('copilot-cli')).notes, await hover('copilot-cli', 'notes'), (await column('copilot-cli'))['off-remote']],
       [true, 'Copilot CLI\nCheck', false, 'Not checked', 'Not checked', '', 'Off in Copilot CLI']);
@@ -17559,12 +17568,12 @@ process.stdin.on('data', chunk => {
         await needed(), await card('signin-connected-mark', 'copilot-connected-card')],
       [true, true, ['2 sign-ins needed', 'At least 2: still to check Claude Code, Codex, Pi and OpenCode'],
         'The server answered. Claude Code, Copilot CLI, Pi and OpenCode don’t say whether it needed a sign-in.']);
-    const p4Rpc = copilotRpc(), p4Create = p4Rpc.find(e => e.method === 'session.create');
-    const p4Disabled = p4Create?.params?.disabledMcpServers ?? [];
-    same('Copilot session.create disables stdio, Off, hidden/invalid and github-mcp-server; only eligible remotes start; session.delete cleans our id',
-      [['notes', 'off-remote', 'hidden-broken', 'github-mcp-server'].every(n => p4Disabled.includes(n)),
+    const p4Rpc = copilotRpc(), p4Create = p4Rpc.find(e => e.method === 'session.create')?.params ?? {};
+    const p4Disabled = p4Create.mcp?.disabledServers ?? [];
+    same('Copilot session.create on protocol 4 (nested form) disables stdio, Off, hidden/invalid and github-mcp-server; only eligible remotes start; session.delete cleans our id',
+      [['notes', 'off-remote', 'hidden-broken', 'github-mcp-server'].every(n => p4Disabled.includes(n)), [p4Create.mcp?.envValueMode, p4Create.permissions, 'disabledMcpServers' in p4Create],
         copilotStarted().sort(), existsSync(marker), p4Rpc.filter(e => e.method === 'session.delete').map(e => e.params)],
-      [true, ['calendar', 'github', 'oauth', 'plain'], false, [{ sessionId: 'sid-e2e-p4' }]]);
+      [true, ['direct', { request: false }, false], ['calendar', 'github', 'oauth', 'plain'], false, [{ sessionId: 'sid-e2e-p4' }]]);
     // Refresh re-groups Sign-in expired (github) and Needs sign-in (oauth) to the top of the table.
     await a.click('#header-refresh');
     same('on Refresh, Sign-in expired and Needs sign-in rows group before Connected rows', (await order()).slice(0, 2), ['github', 'oauth']);
@@ -17596,18 +17605,21 @@ process.stdin.on('data', chunk => {
     }
     await fullSize(a);
 
-    // Protocol-3 fallback: reverts head, cells, count, checkLine, Connected card and Check all together; never calls session.create.
-    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 3 }));
-    const rpcBeforeP3 = copilotRpc().length;
+    // Protocol-5 fallback: reverts head, cells, count, checkLine, Connected card and Check all together; never calls session.create.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 5 }));
+    const rpcBeforeP5 = copilotRpc().length;
     await a.click('#signin-check-copilot-cli');
-    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot protocol-3 fallback');
-    const p3Rpc = copilotRpc().slice(rpcBeforeP3), copilotP3 = await column('copilot-cli');
-    same('protocol-3 fallback reverts head, cells, count and line together and never calls session.create',
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot protocol-5 fallback');
+    const p5Rpc = copilotRpc().slice(rpcBeforeP5), copilotP5 = await column('copilot-cli');
+    same('protocol-5 fallback reverts head, cells, count and line together and never calls session.create',
       [await a.exists('#signin-check-copilot-cli'), await a.exists('#signin-session-copilot-cli'),
-        copilotP3.plain, copilotP3.oauth, copilotP3.github, copilotP3['off-remote'],
+        copilotP5.plain, copilotP5.oauth, copilotP5.github, copilotP5['off-remote'],
         await a.exists('#signin-needed'), (await line())?.includes('Copilot CLI'),
-        p3Rpc.some(e => e.method === 'connect'), p3Rpc.some(e => e.method === 'session.create')],
+        p5Rpc.some(e => e.method === 'connect'), p5Rpc.some(e => e.method === 'session.create')],
       [false, true, '•', '•', '•', 'Off in Copilot CLI', false, false, true, false]);
+    same('after the fallback, Copilot CLI’s (?) says first why, and Refresh, then its in-session words',
+      await card('signin-session-copilot-cli', 'copilot-fallback-card'),
+      'Check doesn’t know this Copilot CLI’s protocol yet. Refresh to try again. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
     await copilotShot('s5b-copilot-fallback-860-light', SMALLEST, 'light');
     // Check all after fallback omits a second Copilot spawn, and Connected card stops naming Copilot CLI.
     const rpcBeforeAll = copilotRpc().length, allCallsBefore = called().length;
@@ -17617,19 +17629,25 @@ process.stdin.on('data', chunk => {
       [copilotRpc().length - rpcBeforeAll, await card('signin-connected-mark', 'copilot-fallback-connected-card')],
       [0, 'The server answered. Claude Code, Pi and OpenCode don’t say whether it needed a sign-in.']);
 
-    // Same-version Refresh clears fallback and retries protocol 4 cleanly.
-    writeFileSync(copilotScenarioFile, JSON.stringify(p4Scenario));
+    // Same-version Refresh clears fallback and retries cleanly, here on protocol 3 (1.0.109's), in its flat session form.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ ...p4Scenario, protocolVersion: 3, sessionId: 'sid-e2e-p3' }));
     await a.click('#header-refresh');
     same('explicit Refresh clears Copilot fallback even at the same version 1.0.114', await a.exists('#signin-check-copilot-cli'), true);
+    rmSync(copilotStartedLog, { force: true });
+    const rpcBeforeP3 = copilotRpc().length;
     await a.click('#signin-check-copilot-cli');
     await checked('copilot-cli');
-    same('after Refresh retry at same version, protocol-4 reports live statuses again',
-      [(await column('copilot-cli')).plain, (await column('copilot-cli')).oauth, (await column('copilot-cli')).github],
-      ['Connected', 'Needs sign-in', 'Sign-in expired']);
+    const p3Rpc = copilotRpc().slice(rpcBeforeP3), p3Create = p3Rpc.find(e => e.method === 'session.create')?.params ?? {};
+    same('after Refresh retry at same version, protocol 3 reports live statuses in its flat session form, its stdio server never started, its session deleted',
+      [(await column('copilot-cli')).plain, (await column('copilot-cli')).oauth, (await column('copilot-cli')).github,
+        ['notes', 'off-remote', 'hidden-broken', 'github-mcp-server'].every(n => p3Create.disabledMcpServers?.includes(n)), [p3Create.requestPermission, p3Create.envValueMode, 'mcp' in p3Create],
+        copilotStarted().sort(), existsSync(marker), p3Rpc.filter(e => e.method === 'session.delete').map(e => e.params)],
+      ['Connected', 'Needs sign-in', 'Sign-in expired', true, [false, 'direct', false], ['calendar', 'github', 'oauth', 'plain'], false, [{ sessionId: 'sid-e2e-p3' }]]);
 
-    // Copilot CLI in-app Sign in (SIGNIN-6): Sign in on Needs sign-in & Sign-in expired, fake xdg-open observes loopback URL,
-    // live connected updates cell to Signed in, Stop frees callback listener and shows manual /mcp auth <name> without Copy,
-    // and protocol-3 during Sign in switches the whole column back to manual clearing ended overlays.
+    // Copilot CLI in-app Sign in (SIGNIN-6): Sign in on Needs sign-in & Sign-in expired; a refused login (no address) says it
+    // didn't finish, with Try again and /mcp auth <name>; on Linux, fake xdg-open observes the loopback URL, live connected
+    // updates the cell to Signed in, and Stop frees the callback listener; protocol 5 during Sign in switches the whole column
+    // back to manual clearing ended overlays.
     const copilotCell = async name => a.run(`(cell => [[...cell.querySelector('.signin-words').childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-unchecked') ? node.getAttribute('aria-label') : node.matches('.signin-keep') ? node.firstChild.textContent : node.matches('.signin-when') ? node.textContent : '')).join(''),
       ...['[id^="signin-act-"]', '[id^="signin-copy-"]', '.signin-command'].map(part => cell.querySelector(part)?.textContent ?? null)])(document.getElementById(${JSON.stringify(await cellId('copilot-cli', name))}))`);
     const copilotAct = async name => byId(`signin-act-copilot-cli-${await rowIdOf(name)}`);
@@ -17643,6 +17661,16 @@ process.stdin.on('data', chunk => {
         ['Sign in: Copilot CLI sign-in for github', 'Starts Copilot CLI in the background and opens the sign-in page in your browser']]);
     await copilotShot('s6-copilot-signin-860-light', SMALLEST, 'light');
 
+    // A sign-in Copilot CLI refuses before giving any address (an RPC error from session.mcp.oauth.login), on macOS and Linux.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-refused', listServers: [{ name: 'github', status: 'needs-auth' }], loginMode: 'refuse' }));
+    const rpcBeforeRefused = copilotRpc().length;
+    await a.click(await copilotAct('github'));
+    await until(async () => (await copilotCell('github'))[0] === 'Sign-in didn’t finish', 'Copilot CLI refused sign-in on github');
+    same('a refused Copilot Sign in says it didn’t finish, offers Try again and /mcp auth github, and deletes its session',
+      [await copilotCell('github'), copilotRpc().slice(rpcBeforeRefused).filter(e => e.method === 'session.delete').map(e => e.params)],
+      [['Sign-in didn’t finish', 'Try again', null, 'In a session: /mcp auth github'], [{ sessionId: 'sid-e2e-login-refused' }]]);
+
+    if (opens) {
     // End-to-end Sign in success: fake xdg-open records loopback URL -> fake emits live connected -> cell becomes Signed in.
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-ok', listServers: [{ name: 'oauth', status: 'needs-auth' }], loginMode: 'accept' }));
     rmSync(copilotOpenedLog, { force: true });
@@ -17670,7 +17698,7 @@ process.stdin.on('data', chunk => {
     rmSync(copilotCallbackFile, { force: true });
     const rpcBeforeStop = copilotRpc().length;
     await a.click(await copilotAct('github'));
-    await until(async () => (await copilotCell('github'))[0] === 'Finish in your browser…' && !!readNow(copilotCallbackFile).trim() && !!readNow(copilotOpenedLog).trim(), 'Copilot CLI sign-in waiting on github');
+    await until(async () => (await copilotCell('github'))[0] === 'Signing in…' && !!readNow(copilotCallbackFile).trim() && !!readNow(copilotOpenedLog).trim(), 'Copilot CLI sign-in waiting on github');
     const [stopPortStr, stopPidStr] = readNow(copilotCallbackFile).trim().split(' ');
     same('while Copilot Sign in waits, Copilot Check is disabled and callback port is held',
       [await a.run(`document.getElementById('signin-check-copilot-cli').disabled`), await portFree(Number(stopPortStr))], [true, false]);
@@ -17686,12 +17714,13 @@ process.stdin.on('data', chunk => {
       [['Stopped', 'Try again', null, 'In a session: /mcp auth github'],
         ['Try again: Copilot CLI sign-in for github', 'Starts Copilot CLI in the background and opens the sign-in page in your browser'],
         [{ sessionId: 'sid-e2e-login-stop' }], false, true]);
+    }
 
-    // Protocol-3 fallback from Copilot Sign in switches column to manual in one render, clearing Signed in & Stopped/Try again overlays cleanly.
-    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 3 }));
+    // Protocol-5 fallback from Copilot Sign in switches column to manual in one render, clearing Signed in & Try again overlays cleanly.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 5 }));
     await a.click(await copilotAct('github'));
-    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot Sign in protocol-3 fallback');
-    same('protocol-3 fallback during Copilot Sign in clears head, Signed in and Try again overlays together',
+    await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nIn a session', 'Copilot Sign in protocol-5 fallback');
+    same('protocol-5 fallback during Copilot Sign in clears head, Signed in and Try again overlays together',
       [await a.exists('#signin-check-copilot-cli'), await a.exists('#signin-session-copilot-cli'),
         (await copilotCell('oauth'))[0], (await copilotCell('github'))[0],
         await a.run(`document.querySelectorAll('[id^="signin-act-copilot-cli-"]').length`)],
@@ -17702,8 +17731,8 @@ process.stdin.on('data', chunk => {
       [await a.exists('#signin-check-copilot-cli'), (await copilotCell('github'))],
       [true, ['Not checked', null, null, null]]);
 
-    // Restore baseline Copilot 1.0.112 and files for the remaining flow checks.
-    writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.112.\n');
+    // Restore baseline Copilot 1.0.104 and files for the remaining flow checks.
+    writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.104.\n');
     write(copilotPath, copilotFile);
     rmSync(join(home, copilotSettingsPath), { force: true });
     await a.click('#header-refresh');

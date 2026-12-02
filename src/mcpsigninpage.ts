@@ -19,7 +19,7 @@ import { brandMark } from './brand.ts';
 import { afterLayout, button, emptyState, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { pin } from './itemrow.ts';
-import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, grouped, IN_SESSION, isLocalRow, LOCAL_CARD, offersSignin,
+import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, grouped, IN_SESSION, inSessionWhy, isLocalRow, LOCAL_CARD, offersSignin,
   rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { outcomeBand, pluginTag } from './matrix.ts';
@@ -209,13 +209,15 @@ type Mark = ReturnType<typeof marksOnce>;
 
 /**
  * A column's head: the tool's name at the top, then at the bottom its Check/Checking… button (hover: last checked time and what
- * that check does here, `does`); or "In a session" with that tool's own (?) card (mcpsignin.ts IN_SESSION).
+ * that check does here, `does`); or "In a session" with that tool's own (?) card (mcpsignin.ts IN_SESSION), Copilot CLI's
+ * first saying why its Check can't run here (inSessionWhy).
  */
 function columnHead(tool: HarnessId, checkable: boolean, does: string | undefined) {
   const pending = state.mcpSignin.checking?.tool === tool;
   const checked = columnCheckedAt(state.mcpSignin, tool);
   const title = [checked ? `Checked ${timeOrDay(checked)}` : '', does ?? ''].filter(Boolean).join('\n') || undefined;
-  const session = IN_SESSION[tool]?.card;
+  const home = state.home, why = home && inSessionWhy(tool, { mode: home.mode, platform: pagePlatform(navigator.userAgent), version: snapshotVersion(home, tool), checks: state.mcpSignin });
+  const session = IN_SESSION[tool] && [why, IN_SESSION[tool]!.card].filter(Boolean).join(' ');
   return h('th.signin-head', { scope: 'col', 'data-tool': tool },
     h('span.signin-head-box', {},
       h('span.signin-tool', {}, brandMark(tool, 14), toolNames[tool]),

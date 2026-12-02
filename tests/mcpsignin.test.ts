@@ -13,12 +13,12 @@ import { readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, COPILOT_MIN_VERSION, createSigninKeeper, followView, grouped, hasOwnPort, isCheckableTool, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, mergeSavedSignin, neededInHome, offersSignin, readAnswer, readSavedSignin, readSavedSigninMap, rowNeedsSignin, savedCellKey, shellLine, signInArgs, signInCommand,
+import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, COPILOT_MIN_VERSION, createSigninKeeper, followView, grouped, hasOwnPort, inSessionWhy, isCheckableTool, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, mergeSavedSignin, neededInHome, offersSignin, readAnswer, readSavedSignin, readSavedSigninMap, rowNeedsSignin, savedCellKey, shellLine, signInArgs, signInCommand,
   signinColumns, signinEnd, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import { timeOrDay } from '../src/model.ts';
 import { checkLimit, checkSignin, signinRefusal, startSignin, stopChecks, stopCopilotCheck, stopSignin, type SigninAsk, type SigninNow } from '../src/mcpsigninrun.ts';
-import type { HarnessId, HomeView, InstalledPlugin, LibraryFacts, SigninAnswer, SigninEnd } from '../src/types.ts';
+import type { HarnessId, HomeMode, HomeView, InstalledPlugin, LibraryFacts, SigninAnswer, SigninEnd } from '../src/types.ts';
 import { standIn } from './standin.ts';
 
 const captured = (file: string) => readFileSync(join(import.meta.dirname, 'mcpsignin', file), 'utf8');
@@ -1012,17 +1012,16 @@ test('Stop before OpenCode’s port has been asked wins: nothing is started and 
   } finally { held.close(); await sandbox.done(); }
 });
 
-test('Copilot CLI capability decision is pure and unified: actual Linux home, version >= 1.0.113, and no column fallback; listCommand keeps real argv only', () => {
-  assert.equal(COPILOT_MIN_VERSION, '1.0.113');
+test('Copilot CLI capability decision is pure and unified: an actual home on macOS or Linux, version >= 1.0.105, and no column fallback; listCommand keeps real argv only', () => {
+  assert.equal(COPILOT_MIN_VERSION, '1.0.105');
   assert.equal(listCommand['copilot-cli'], undefined);
-  assert.deepEqual([isSupportedCopilotVersion('1.0.112'), isSupportedCopilotVersion('1.0.113-rc.1'), isSupportedCopilotVersion('1.0.113'), isSupportedCopilotVersion('1.0.116')], [false, false, true, true]);
-  assert.equal(canCheckSignin('copilot-cli', { mode: 'actual', platform: 'linux', version: '1.0.114' }), true);
+  assert.deepEqual([isSupportedCopilotVersion('1.0.104'), isSupportedCopilotVersion('1.0.105-rc.1'), isSupportedCopilotVersion('1.0.105'), isSupportedCopilotVersion('1.0.116')], [false, false, true, true]);
+  for (const platform of ['linux', 'darwin']) assert.equal(canCheckSignin('copilot-cli', { mode: 'actual', platform, version: '1.0.109' }), true, platform);
   for (const [what, ctx] of [
     ['non-actual custom home', { mode: 'custom', platform: 'linux', version: '1.0.114' }],
     ['fixture home', { mode: 'fixture', platform: 'linux', version: '1.0.114' }],
-    ['macOS', { mode: 'actual', platform: 'darwin', version: '1.0.114' }],
     ['Windows', { mode: 'actual', platform: 'win32', version: '1.0.114' }],
-    ['version below min', { mode: 'actual', platform: 'linux', version: '1.0.112' }],
+    ['version below min', { mode: 'actual', platform: 'darwin', version: '1.0.104' }],
     ['missing version', { mode: 'actual', platform: 'linux', version: undefined }],
   ] as const) {
     assert.equal(canCheckSignin('copilot-cli', ctx), false, what);
@@ -1039,6 +1038,40 @@ test('Copilot CLI capability decision is pure and unified: actual Linux home, ve
   assert.equal(canCheckSignin('copilot-cli', { mode: 'actual', platform: 'linux', version: snapshotVersion(copilotHome('1.0.114'), 'copilot-cli'), checks }), true);
   checks.columns['copilot-cli'] = { at: '2026-11-29T10:00:00Z', answer: { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' }, asked: [], version: '1.0.114' };
   assert.equal(canCheckSignin('copilot-cli', { mode: 'actual', platform: 'linux', version: snapshotVersion(copilotHome('1.0.114'), 'copilot-cli'), checks }), false);
+  // Sign in follows: Copilot CLI's on a Mac with his 1.0.109; Claude Code's, Pi's and OpenCode's still not there, Codex's still there.
+  assert.equal(offersSignin('copilot-cli', true, 'darwin', { version: '1.0.109' }), true);
+  assert.deepEqual((['claude-cli', 'pi-cli', 'opencode-cli', 'codex-cli'] as HarnessId[]).map(tool => offersSignin(tool, true, 'darwin')), [false, false, false, true]);
+});
+
+test('Copilot CLI’s In a session card says first why Check can’t run here: its fallback’s reason (the version its own --version gave), with Refresh, or a discovered version below 1.0.105; nothing on Windows, in another home or for Antigravity', () => {
+  const fellBack = (reason: string, version?: string): SigninChecks => ({ home: '/h', columns: { 'copilot-cli': { at: '2026-12-02T10:00:00Z', answer: { fallback: true, reason, ...(version ? { version } : {}) }, asked: [], version: '1.0.109' } } });
+  const why = (checks: SigninChecks | undefined, version = '1.0.109', platform = 'darwin', mode: HomeMode = 'actual', tool: HarnessId = 'copilot-cli') => inSessionWhy(tool, { mode, platform, version, checks });
+  assert.deepEqual([
+    why(undefined, '1.0.104'),
+    why(fellBack('unsupported-version', '1.0.104')),
+    why(fellBack('unsupported-version')),
+    why(fellBack('unsupported-protocol', '1.0.109')),
+    why(fellBack('plugin-mcp', '1.0.109')),
+    why(fellBack('unreadable-config', '1.0.109')),
+    why(fellBack('runtime-error', '1.0.109')),
+    why(fellBack('unexpected-server', '1.0.109')),
+  ], [
+    'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104.',
+    'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Refresh to try again.',
+    'Check couldn’t read Copilot CLI’s version. Refresh to try again.',
+    'Check doesn’t know this Copilot CLI’s protocol yet. Refresh to try again.',
+    'Check can’t run here: a Copilot CLI plugin brings MCP servers, or couldn’t be read. Refresh to try again.',
+    'Check couldn’t read Copilot CLI’s settings. Refresh to try again.',
+    'Copilot CLI’s answer to Check couldn’t be read. Refresh to try again.',
+    'Copilot CLI’s answer to Check couldn’t be read. Refresh to try again.',
+  ]);
+  // Nothing stops it, or another place's rule keeps it In a session: no sentence.
+  assert.deepEqual([why(undefined), why({ home: '/h', columns: {} }, 'unknown'), why(undefined, '1.0.104', 'win32'), why(fellBack('unsupported-protocol', '1.0.109'), '1.0.109', 'win32'),
+    why(undefined, '1.0.104', 'linux', 'custom'), why(undefined, '1.5.14', 'linux', 'actual', 'antigravity-cli')], [undefined, undefined, undefined, undefined, undefined, undefined]);
+  // The fallback keeps the version its own --version gave; discovery's (newer) only stamps when it goes stale.
+  const checks: SigninChecks = { home: '/h', columns: {} };
+  applyCopilotFallback(checks, { fallback: true, reason: 'unsupported-version', version: '1.0.104' }, '2026-12-02T10:01:00Z', '2026-12-02T10:00:55Z', '1.0.109');
+  assert.deepEqual([checks.columns['copilot-cli']!.version, why(checks)], ['1.0.109', 'Check needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Refresh to try again.']);
 });
 
 test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first, Local for a stdio copy and In a session for missing-url/builtin/plugin ones (a mark in a column that doesn’t check), live check for divergent remote', () => {
@@ -1170,7 +1203,7 @@ test('followView preserves Copilot fallback on same-version background views, cl
   assert.equal(failedChecks.failed['copilot-cli'], undefined);
 });
 
-const noCopilotCheckHere = process.platform !== 'linux' && 'Copilot CLI headless check is enabled on Linux actual homes only (mcpsignin.ts canCheckSignin).';
+const noCopilotCheckHere = windows && 'Copilot CLI’s headless check runs on macOS and Linux only (mcpsignin.ts canCheckSignin).';
 
 let fakeSeq = 0;
 async function copilotFakeStandIn(sandbox: Awaited<ReturnType<typeof standIns>>, options: {
@@ -1254,6 +1287,13 @@ process.stdin.on('data', chunk => {
     record({ kind: 'rpc', method: msg.method, params: msg.params });
     if (msg.method === 'connect') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: cfg.protocolVersion } });
     else if (msg.method === 'session.create') {
+      // As the real builds answered (2026-12-02): protocol 4 (1.0.113) refuses the flat options; protocol 3 (1.0.109) ignores mcp.*.
+      const flat = ['disabledMcpServers', 'requestPermission', 'envValueMode'].find(name => name in msg.params);
+      if (cfg.protocolVersion === 4 && flat) {
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: "Session option '" + flat + "' has moved in protocol 4; update the SDK or request payload" } });
+        continue;
+      }
+      record({ kind: 'left-off', names: (cfg.protocolVersion === 4 ? msg.params.mcp?.disabledServers : msg.params.disabledMcpServers) ?? [] });
       if (cfg.hangCreate) {
         const helper = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'], { stdio: 'ignore' });
         fs.appendFileSync(${JSON.stringify(pidsFile)}, String(helper.pid) + '\\n');
@@ -1299,7 +1339,7 @@ process.stdin.on('data', chunk => {
       }
       const finish = () => {
         if (cbServer) { try { cbServer.close(); } catch {} }
-        send({ jsonrpc: '2.0', id: msg.id, result: { deleted: true } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { success: true } });
       };
       if (cfg.deleteDelayMs > 0) setTimeout(finish, cfg.deleteDelayMs);
       else finish();
@@ -1326,7 +1366,7 @@ process.stdin.on('data', chunk => {
   };
 }
 
-test('checkSignin dispatches Copilot CLI via checkCopilotMcp with COPILOT_HOME, probes resolved binary version, maps expired/unreachable/unread/__proto__ and protocol-3 fallback', { skip: noCopilotCheckHere, timeout: 15_000 }, async () => {
+test('checkSignin dispatches Copilot CLI via checkCopilotMcp with COPILOT_HOME, probes resolved binary version, maps expired/unreachable/unread/__proto__, answers on protocol 3 and falls back on protocol 5', { skip: noCopilotCheckHere, timeout: 15_000 }, async () => {
   const sandbox = await standIns();
   try {
     const mcpServers: Record<string, unknown> = {
@@ -1354,9 +1394,9 @@ test('checkSignin dispatches Copilot CLI via checkCopilotMcp with COPILOT_HOME, 
       },
     });
     const where = { ...sandbox.where(true), copilotVersion: '1.0.114', copilotOverride: fake.copilotHome };
-    // Non-actual or non-Linux returns undefined without spawning.
+    // Another home, or Windows, returns undefined without spawning.
     assert.equal(await checkSignin({ ...where, actual: false }, 'copilot-cli', ['plain']), undefined);
-    assert.equal(await checkSignin({ ...where, platform: 'darwin' }, 'copilot-cli', ['plain']), undefined);
+    assert.equal(await checkSignin({ ...where, platform: 'win32' }, 'copilot-cli', ['plain']), undefined);
     assert.deepEqual(await fake.calls(), []);
 
     const answer = await checkSignin(where, 'copilot-cli', ['plain', 'oauth', 'exp', 'down', 'odd', '__proto__']);
@@ -1372,14 +1412,19 @@ test('checkSignin dispatches Copilot CLI via checkCopilotMcp with COPILOT_HOME, 
     const spawn = (await fake.calls()).find(c => c.kind === 'spawn');
     assert.equal(spawn?.copilotHome, fake.copilotHome);
 
-    // Protocol 3 returns fallback stamped with version and never calls session.create.
-    const fakeP3 = await copilotFakeStandIn(sandbox, { version: '1.0.114', protocolVersion: 3, mcpServers: { plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' } } });
-    assert.deepEqual(await checkSignin({ ...where, copilotOverride: fakeP3.copilotHome }, 'copilot-cli', ['plain']), { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' });
-    assert.equal((await fakeP3.calls()).some(c => c.method === 'session.create'), false);
+    // Protocol 3 (his 1.0.109) answers in its own session form, the stdio server left off; protocol 5 returns fallback stamped
+    // with version and never calls session.create.
+    const mcpPlain = { plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' }, local: { type: 'stdio', command: 'node' } };
+    const fakeP3 = await copilotFakeStandIn(sandbox, { version: '1.0.109', protocolVersion: 3, mcpServers: mcpPlain, listServers: [{ name: 'plain', status: 'connected' }] });
+    assert.deepEqual(await checkSignin({ ...where, copilotVersion: '1.0.109', copilotOverride: fakeP3.copilotHome }, 'copilot-cli', ['plain']), { servers: { plain: { is: 'connected' } } });
+    assert.deepEqual((await fakeP3.calls()).find(c => c.kind === 'left-off')?.names, ['local', 'github-mcp-server']);
+    const fakeP5 = await copilotFakeStandIn(sandbox, { version: '1.0.114', protocolVersion: 5, mcpServers: { plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' } } });
+    assert.deepEqual(await checkSignin({ ...where, copilotOverride: fakeP5.copilotHome }, 'copilot-cli', ['plain']), { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' });
+    assert.equal((await fakeP5.calls()).some(c => c.method === 'session.create'), false);
 
-    // Resolved binary probed as unsupported 1.0.112 falls back without spawning headless even if snapshot said 1.0.114.
-    const fakeOld = await copilotFakeStandIn(sandbox, { version: '1.0.112', mcpServers: { plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' } } });
-    assert.deepEqual(await checkSignin({ ...where, copilotOverride: fakeOld.copilotHome }, 'copilot-cli', ['plain']), { fallback: true, reason: 'unsupported-version', version: '1.0.112' });
+    // Resolved binary probed as unsupported 1.0.104 falls back without spawning headless even if snapshot said 1.0.114.
+    const fakeOld = await copilotFakeStandIn(sandbox, { version: '1.0.104', mcpServers: { plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' } } });
+    assert.deepEqual(await checkSignin({ ...where, copilotOverride: fakeOld.copilotHome }, 'copilot-cli', ['plain']), { fallback: true, reason: 'unsupported-version', version: '1.0.104' });
     assert.deepEqual(await fakeOld.calls(), []);
   } finally { await sandbox.done(); }
 });
@@ -1490,13 +1535,12 @@ test('Aborting Copilot Check or Quit during --version terminates a TERM-ignoring
   } finally { await sandbox.done(); }
 });
 
-test('Copilot CLI offers Sign in on Linux actual writable homes with supported capability, shows Sign in for needs-sign-in & expired, manual /mcp auth <name> on failure without Copy, and clears all overlays on fallback', () => {
+test('Copilot CLI offers Sign in on macOS and Linux actual writable homes with supported capability, shows Sign in for needs-sign-in & expired, manual /mcp auth <name> on failure without Copy, and clears all overlays on fallback', () => {
   const checks: SigninChecks = { home: '/h', columns: {} };
-  assert.equal(offersSignin('copilot-cli', true, 'linux', { version: '1.0.114', checks }), true);
+  for (const platform of ['linux', 'darwin']) assert.equal(offersSignin('copilot-cli', true, platform, { version: '1.0.114', checks }), true, platform);
   for (const [what, args] of [
     ['missing version', [true, 'linux', { checks }]],
-    ['unsupported version', [true, 'linux', { version: '1.0.112', checks }]],
-    ['macOS', [true, 'darwin', { version: '1.0.114', checks }]],
+    ['unsupported version', [true, 'linux', { version: '1.0.104', checks }]],
     ['Windows', [true, 'win32', { version: '1.0.114', checks }]],
     ['unwritable/non-actual', [false, 'linux', { version: '1.0.114', checks }]],
   ] as const) {
@@ -1597,7 +1641,9 @@ test('followView fences in-flight Copilot SigninRun on explicit Refresh or versi
   assert.equal(liveRun2.stale, 'version');
   followView(checks, h115, { refresh: true });
   assert.equal(liveRun2.stale, 'version');
-  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), { words: 'Finish in your browser…', act: { label: 'Stop' }, heed: true, need: true });
+  // Copilot CLI's sign-in waiting: the page can't tell when its address came, so Signing in…, the keychain named in the hover.
+  assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), { words: 'Signing in…', act: { label: 'Stop' }, heed: true, need: true,
+    title: 'The sign-in page opens in your browser once Copilot CLI gives its address. Your system may ask first to let Copilot CLI use its keychain.' });
   liveRun2.at = '2026-11-29T10:04:00Z';
   liveRun2.end = { signedIn: true };
   assert.deepEqual(cellNow(checks, 'copilot-cli', oauth, true, true), { words: 'Not checked', tone: 'muted' });
@@ -1614,7 +1660,7 @@ test('followView fences in-flight Copilot SigninRun on explicit Refresh or versi
   assert.equal(checks.signins?.[signinKey('copilot-cli', oauth.id)], undefined);
 });
 
-test('signinRefusal gates Copilot CLI on Linux actual writable home, supported version, and eligible remote copy metadata', () => {
+test('signinRefusal gates Copilot CLI on a macOS or Linux actual writable home, supported version, and eligible remote copy metadata', () => {
   const remote: SigninRow = { id: 'oauth', name: 'oauth', transport: 'http', cells: { 'copilot-cli': { name: 'oauth', copy: 'o#1', off: false, transport: 'http', remoteUrl: true } } };
   const stdio: SigninRow = { id: 'local', name: 'local', transport: 'stdio', cells: { 'copilot-cli': { name: 'local', copy: 'l#1', off: false, transport: 'stdio' } } };
   const builtin: SigninRow = { id: 'gh', name: 'github-mcp-server', transport: 'http', cells: { 'copilot-cli': { name: 'github-mcp-server', copy: 'g#1', off: false, transport: 'http', remoteUrl: true } } };
@@ -1624,11 +1670,11 @@ test('signinRefusal gates Copilot CLI on Linux actual writable home, supported v
   };
   const askOf = (r: SigninRow): SigninAsk => ({ home: '/h', tool: 'copilot-cli', row: r.id, copy: cellKey(r, r.cells['copilot-cli']!) });
   assert.equal(signinRefusal(askOf(remote), nowBase, 'linux'), undefined);
-  assert.equal(signinRefusal(askOf(remote), nowBase, 'darwin'), 'Central Knot doesn’t start Copilot CLI’s sign-in here');
+  assert.equal(signinRefusal(askOf(remote), nowBase, 'darwin'), undefined);
   assert.equal(signinRefusal(askOf(remote), nowBase, 'win32'), 'Central Knot doesn’t start Copilot CLI’s sign-in here');
   assert.equal(signinRefusal(askOf(remote), { ...nowBase, writable: false }, 'linux'), 'Central Knot doesn’t start Copilot CLI’s sign-in here');
   assert.equal(signinRefusal(askOf(remote), { ...nowBase, where: { ...nowBase.where, actual: false } }, 'linux'), 'Central Knot doesn’t start Copilot CLI’s sign-in here');
-  assert.equal(signinRefusal(askOf(remote), { ...nowBase, where: { ...nowBase.where, copilotVersion: '1.0.112' } }, 'linux'), 'Central Knot doesn’t start Copilot CLI’s sign-in here');
+  assert.equal(signinRefusal(askOf(remote), { ...nowBase, where: { ...nowBase.where, copilotVersion: '1.0.104' } }, 'linux'), 'Central Knot doesn’t start Copilot CLI’s sign-in here');
   assert.equal(signinRefusal(askOf(stdio), nowBase, 'linux'), 'Changed since the page showed it');
   assert.equal(signinRefusal(askOf(builtin), nowBase, 'linux'), 'Changed since the page showed it');
 });
@@ -1664,14 +1710,14 @@ test('startSignin dispatches Copilot CLI via signinCopilotMcp with COPILOT_HOME,
     await until(async () => !(await portTaken(okPort)));
     assert.equal(await portTaken(okPort), false);
 
-    // 2. Resolved binary downgraded to 1.0.112 falls back without spawning headless.
-    const fakeOld = await copilotFakeStandIn(sandbox, { version: '1.0.112', mcpServers });
-    assert.deepEqual(await startSignin(ask, mkNow(fakeOld.copilotHome, async () => undefined)), { fallback: true, reason: 'unsupported-version', version: '1.0.112' });
+    // 2. Resolved binary downgraded to 1.0.104 falls back without spawning headless.
+    const fakeOld = await copilotFakeStandIn(sandbox, { version: '1.0.104', mcpServers });
+    assert.deepEqual(await startSignin(ask, mkNow(fakeOld.copilotHome, async () => undefined)), { fallback: true, reason: 'unsupported-version', version: '1.0.104' });
     assert.deepEqual(await fakeOld.calls(), []);
 
-    // 3. Protocol 3 and unexpected server return version-stamped column fallback.
-    const fakeP3 = await copilotFakeStandIn(sandbox, { version: '1.0.114', protocolVersion: 3, mcpServers });
-    assert.deepEqual(await startSignin(ask, mkNow(fakeP3.copilotHome, async () => undefined)), { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' });
+    // 3. Protocol 5 and unexpected server return version-stamped column fallback.
+    const fakeP5 = await copilotFakeStandIn(sandbox, { version: '1.0.114', protocolVersion: 5, mcpServers });
+    assert.deepEqual(await startSignin(ask, mkNow(fakeP5.copilotHome, async () => undefined)), { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' });
     const fakeRogue = await copilotFakeStandIn(sandbox, {
       version: '1.0.114', mcpServers, listServers: [{ name: 'oauth', status: 'needs-auth' }, { name: 'org-extra', status: 'connected' }],
     });

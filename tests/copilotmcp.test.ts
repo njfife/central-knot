@@ -99,10 +99,15 @@ test('Per-call timeout rejects one call while stream continues, EOF rejects all 
 // ---------- Fake Copilot CLI sandbox ----------
 
 interface FakeScenario {
-  protocolVersion?: number;
+  /** What `connect` reports: a number, or `'none'` for a reply without one. */
+  protocolVersion?: number | 'none';
   eofBeforeConnect?: boolean;
   sessionId?: string;
   hangCreate?: boolean;
+  /** session.create's reply is held until create-release.txt holds `reply` (then sent) or `exit` (the runtime exits instead). */
+  holdCreate?: boolean;
+  /** After session.create's reply, create-replied.txt is written and session.mcp.list never answers. */
+  hangAfterCreate?: boolean;
   spawnStubbornChild?: boolean;
   listServers?: { name: string; status: string; error?: string }[];
   probeByName?: Record<string, { status: string; reason?: string; error?: string }>;
@@ -113,7 +118,8 @@ interface FakeScenario {
   signalListSent?: boolean;
   sendServerRequestOnList?: boolean;
   fragmentResponses?: boolean;
-  deleteMode?: 'ok' | 'error' | 'hang';
+  /** `error`: protocol 4's refusal (an RPC error); `refused`: protocol 3's (`{ success: false, error }`, measured on 1.0.109). */
+  deleteMode?: 'ok' | 'error' | 'refused' | 'hang';
   deleteErrorText?: string;
   loginMode?: 'ok' | 'rpc-error' | 'invalid-url' | 'hang';
   loginReplyDelayMs?: number;
@@ -146,6 +152,8 @@ const loginReadyPath = path.join(stateDir, 'login-ready.txt');
 const openerSeenPath = path.join(stateDir, 'opener-seen.txt');
 const loopbackPortPath = path.join(stateDir, 'loopback-port.txt');
 const deleteCalledPath = path.join(stateDir, 'delete-called.txt');
+const createReleasePath = path.join(stateDir, 'create-release.txt');
+const createRepliedPath = path.join(stateDir, 'create-replied.txt');
 const record = (entry) => fs.appendFileSync(logPath, JSON.stringify(entry) + '\n');
 fs.appendFileSync(pidsPath, String(process.pid) + '\n');
 record({ kind: 'spawn', argv: process.argv.slice(2), cwd: fs.realpathSync(process.cwd()), cwdEntries: fs.readdirSync('.'), home: process.env.HOME, copilotHome: process.env.COPILOT_HOME });
@@ -185,13 +193,22 @@ process.stdin.on('data', (chunk) => {
     if (!msg.method) { record({ kind: 'client-reply', id: msg.id, error: msg.error }); continue; }
     record({ kind: 'rpc', id: msg.id, method: msg.method, params: msg.params });
     if (msg.method === 'connect') {
-      send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: scenario.protocolVersion ?? 4 } });
+      const protocol = scenario.protocolVersion ?? 4;
+      send({ jsonrpc: '2.0', id: msg.id, result: protocol === 'none' ? { ok: true } : { ok: true, protocolVersion: protocol } });
     } else if (msg.method === 'session.create') {
+      // As the real builds answered (2026-12-02): protocol 4 (1.0.113) refuses each flat option, naming where it moved, and honours
+      // mcp.disabledServers; protocol 3 (1.0.105, 1.0.109) honours the flat disabledMcpServers and ignores mcp.*.
+      const params = msg.params || {}, p4 = (scenario.protocolVersion ?? 4) === 4;
+      const moved = p4 && [['disabledMcpServers', 'mcp.disabledServers'], ['requestPermission', 'permissions.request'], ['envValueMode', 'mcp.envValueMode']].find(([flat]) => flat in params);
+      if (moved) {
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: "Session option '" + moved[0] + "' has moved to '" + moved[1] + "' in protocol 4; update the SDK or request payload" } });
+        continue;
+      }
       if (scenario.spawnStubbornChild) spawnStubborn();
       const mcpPath = path.join(process.env.COPILOT_HOME || path.join(process.env.HOME, '.copilot'), 'mcp-config.json');
       if (fs.existsSync(mcpPath)) {
         const cfg = JSON.parse(fs.readFileSync(mcpPath, 'utf8')).mcpServers || {};
-        const disabled = new Set(msg.params?.disabledMcpServers || []);
+        const disabled = new Set((p4 ? params.mcp?.disabledServers : params.disabledMcpServers) || []);
         for (const name of Object.keys(cfg)) {
           if (!disabled.has(name)) fs.appendFileSync(startedPath, name + '\n');
         }
@@ -202,12 +219,23 @@ process.stdin.on('data', (chunk) => {
         return;
       }
       const reply = { jsonrpc: '2.0', id: msg.id, result: { sessionId: scenario.sessionId ?? 'sid-owned-1' } };
-      if (scenario.coalescedWithCreate?.length) {
+      if (scenario.holdCreate) {
+        fs.writeFileSync(readyPath, 'waiting');
+        const poll = setInterval(() => {
+          const release = fs.existsSync(createReleasePath) ? fs.readFileSync(createReleasePath, 'utf8') : '';
+          if (!release) return;
+          clearInterval(poll);
+          if (release === 'exit') process.exit(1);
+          send(reply);
+        }, 15);
+      } else if (scenario.coalescedWithCreate?.length) {
         process.stdout.write(Buffer.concat([encode(reply), ...scenario.coalescedWithCreate.map(ev => encode(eventMsg(ev)))]));
       } else {
         send(reply);
       }
+      if (scenario.hangAfterCreate) fs.writeFileSync(createRepliedPath, 'replied');
     } else if (msg.method === 'session.mcp.list') {
+      if (scenario.hangAfterCreate) continue;
       if (scenario.sendServerRequestOnList) send({ jsonrpc: '2.0', id: 505, method: 'runtime/unsupported', params: {} });
       const reply = { jsonrpc: '2.0', id: msg.id, result: { servers: scenario.listServers ?? [] } };
       if (scenario.coalescedWithList?.length) {
@@ -275,8 +303,10 @@ process.stdin.on('data', (chunk) => {
       if (callbackServer) { try { callbackServer.close(); } catch {} }
       if (scenario.deleteMode === 'error') {
         send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: scenario.deleteErrorText ?? 'delete refused' } });
+      } else if (scenario.deleteMode === 'refused') {
+        send({ jsonrpc: '2.0', id: msg.id, result: { success: false, error: scenario.deleteErrorText ?? 'Session file not found for ' + msg.params?.sessionId } });
       } else {
-        send({ jsonrpc: '2.0', id: msg.id, result: { deleted: true } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { success: true } });
       }
     }
   }
@@ -306,12 +336,12 @@ async function makeSandbox(scenario: FakeScenario, config: { mcp?: unknown; sett
 
 const oneRemote = { mcpServers: { docs: { type: 'http', url: 'http://127.0.0.1:47201/mcp' } } };
 
-test('Version below 1.0.113, missing, or non-semver returns manual fallback without spawning copilot', async () => {
-  assert.equal(isSupportedCopilotVersion('1.0.113'), true);
-  assert.equal(isSupportedCopilotVersion('1.0.116'), true);
+test('Version below 1.0.105, missing, or non-semver returns manual fallback without spawning copilot', async () => {
+  assert.equal(isSupportedCopilotVersion('1.0.105'), true);
+  assert.equal(isSupportedCopilotVersion('1.0.109'), true);
   const sb = await makeSandbox({}, { mcp: oneRemote });
   try {
-    for (const version of [undefined, '', 'unknown', 'v1.0.116', '1.0.112', '1.0.113-rc.1']) {
+    for (const version of [undefined, '', 'unknown', 'v1.0.116', '1.0.104', '1.0.105-rc.1']) {
       const res = await checkCopilotMcp({ home: sb.home, version, binary: sb.binary, env: sb.env });
       assert.deepEqual(res, { fallback: true, reason: 'unsupported-version' }, String(version));
     }
@@ -319,12 +349,12 @@ test('Version below 1.0.113, missing, or non-semver returns manual fallback with
   } finally { await sb.cleanup(); }
 });
 
-test('Protocol 3, protocol 5, and premature EOF return manual fallback without calling session.create, cleaning up process and temp dir', { timeout: 15_000 }, async () => {
-  for (const [label, scenario] of [['protocol 3', { protocolVersion: 3 }], ['protocol 5', { protocolVersion: 5 }], ['EOF before connect', { eofBeforeConnect: true }]] as [string, FakeScenario][]) {
+test('Protocol 2, protocol 5, no protocol, and premature EOF return manual fallback without calling session.create, cleaning up process and temp dir', { timeout: 15_000 }, async () => {
+  for (const [label, scenario] of [['protocol 2', { protocolVersion: 2 }], ['protocol 5', { protocolVersion: 5 }], ['no protocol', { protocolVersion: 'none' }], ['EOF before connect', { eofBeforeConnect: true }]] as [string, FakeScenario][]) {
     const sb = await makeSandbox(scenario, { mcp: oneRemote });
     try {
       const res = await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, stopGraceMs: 200 });
-      assert.equal('fallback' in res && res.fallback, true, label);
+      assert.deepEqual(res, { fallback: true, reason: scenario.eofBeforeConnect ? 'runtime-error' : 'unsupported-protocol' }, label);
       const logged = await sb.calls();
       assert.equal(logged.some(e => e.method === 'session.create'), false, `${label}: no session.create`);
       const spawn = logged.find(e => e.kind === 'spawn');
@@ -410,13 +440,10 @@ test('Effective disabled-server set includes stdio sentinel, hidden/invalid/off/
     assert.deepEqual(spawn.argv, ['--headless', '--no-auto-update', '--stdio', '--no-auto-login', '--log-level', 'error']);
     assert.deepEqual(spawn.cwdEntries, []);
     await assert.rejects(readdir(spawn.cwd as string), { code: 'ENOENT' });
-    const createCall = logged.find(e => e.method === 'session.create')!;
-    const createParams = createCall.params as Record<string, unknown>;
-    assert.equal(createParams.requestPermission, false);
-    assert.equal(createParams.envValueMode, 'direct');
-    const disabledPassed = createParams.disabledMcpServers as string[];
+    const createParams = logged.find(e => e.method === 'session.create')!.params as { mcp: { disabledServers: string[]; envValueMode: string }; permissions: { request: boolean } };
+    assert.deepEqual([createParams.permissions.request, createParams.mcp.envValueMode], [false, 'direct']);
     for (const mustDisable of ['stdioSentinel', 'stdioEnabled', 'invalidBroken', 'unknownTransport', 'offRemote', 'hiddenRemote', 'settingsOnlyOff', 'github-mcp-server']) {
-      assert.ok(disabledPassed.includes(mustDisable), `session.create disabledMcpServers includes ${mustDisable}`);
+      assert.ok(createParams.mcp.disabledServers.includes(mustDisable), `session.create mcp.disabledServers includes ${mustDisable}`);
     }
     assert.deepEqual((await sb.started()).sort(), ['plain', 'sseSrv']);
     assert.equal(logged.some(e => typeof e.method === 'string' && /(prompt|send)/i.test(e.method)), false, 'no prompt or send RPC called');
@@ -495,11 +522,12 @@ test('Maps connected, needs-auth + probe initial/refresh/authenticated, settled 
   } finally { await sb.cleanup(); }
 });
 
-test('session.delete failure and hang are bounded, surface unconfirmed deletion, and leave no orphan process or temp dir', { timeout: 15_000 }, async () => {
-  for (const deleteMode of ['error', 'hang'] as const) {
+test('session.delete failure, protocol 3’s `success: false` and hang are bounded, surface unconfirmed deletion, and leave no orphan process or temp dir', { timeout: 15_000 }, async () => {
+  for (const deleteMode of ['error', 'refused', 'hang'] as const) {
     const logs: string[] = [];
     const sb = await makeSandbox({
       sessionId: `sid-del-${deleteMode}`,
+      protocolVersion: deleteMode === 'refused' ? 3 : 4,
       listServers: [{ name: 'docs', status: 'connected' }],
       deleteMode,
       spawnStubbornChild: deleteMode === 'hang',
@@ -526,12 +554,12 @@ test('Abort during session.create (Quit simulation) kills process group, cleans 
   try {
     const beforeMcp = await readFile(join(sb.copilotHome, 'mcp-config.json'), 'utf8');
     const abort = new AbortController();
-    const run = checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, signal: abort.signal, stopGraceMs: 150, log: line => logs.push(line) });
+    const run = checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env, signal: abort.signal, deleteTimeoutMs: 150, stopGraceMs: 150, log: line => logs.push(line) });
     await until(async () => !!(await readFile(join(sb.state, 'create-ready.txt'), 'utf8').catch(() => '')));
     abort.abort();
     const res = await run;
     assert.deepEqual(res, { failed: 'stopped', deleteUnconfirmed: true });
-    assert.ok(logs.some(line => /deletion could not be confirmed/i.test(line)));
+    assert.ok(logs.some(line => /deletion could not be confirmed: session.create did not reply/i.test(line)), logs.join('\n'));
     const logged = await sb.calls();
     assert.deepEqual(logged.filter(e => e.method === 'session.delete'), [], 'never deletes an unknown session');
     await assert.rejects(readdir(logged.find(e => e.kind === 'spawn')!.cwd as string), { code: 'ENOENT' });
@@ -540,6 +568,107 @@ test('Abort during session.create (Quit simulation) kills process group, cleans 
     for (const pid of spawnedPids) { await until(async () => !isRunning(pid)); assert.equal(isRunning(pid), false, `pid ${pid} gone`); }
     assert.equal(await readFile(join(sb.copilotHome, 'mcp-config.json'), 'utf8'), beforeMcp);
   } finally { await sb.cleanup(); }
+});
+
+// The made-up home of the real-build measure (2026-12-02): a stdio server that must never start, one needing a sign-in, one that needs none.
+const measuredHome = {
+  mcpServers: {
+    localstub: { type: 'stdio', command: 'node', args: ['stub.js'] },
+    oauthy: { type: 'http', url: 'http://127.0.0.1:47202/mcp' },
+    plain: { type: 'http', url: 'http://127.0.0.1:47201/mcp' },
+  },
+};
+/** session.create's options in each protocol's form, as the app sent them, its working folder aside (the run's own). */
+const createdWith = (logged: Record<string, unknown>[]) => {
+  const { workingDirectory, ...rest } = logged.find(e => e.method === 'session.create')!.params as Record<string, unknown>;
+  assert.equal(typeof workingDirectory, 'string');
+  return rest;
+};
+/** The form each protocol takes, with the servers it is to leave off. */
+const form = (protocol: 3 | 4, off: string[]) => (protocol === 3
+  ? { disabledMcpServers: off, requestPermission: false, envValueMode: 'direct' }
+  : { mcp: { disabledServers: off, envValueMode: 'direct' }, permissions: { request: false } });
+
+test('Check sends each protocol the session form it takes (1.0.109’s protocol 3 the flat one, 1.0.113’s protocol 4 the nested one): Needs sign-in and Connected, the stdio server never started, the session it made deleted', { timeout: 15_000 }, async () => {
+  for (const protocolVersion of [3, 4] as const) {
+    const sb = await makeSandbox({
+      protocolVersion, sessionId: `sid-check-p${protocolVersion}`,
+      listServers: [{ name: 'oauthy', status: 'needs-auth' }, { name: 'plain', status: 'connected' }],
+    }, { mcp: measuredHome });
+    try {
+      const res = await checkCopilotMcp({ home: sb.home, version: '1.0.109', binary: sb.binary, env: sb.env });
+      assert.deepEqual(res, { servers: { oauthy: { is: 'needs-sign-in' }, plain: { is: 'connected' } } }, `protocol ${protocolVersion}`);
+      const logged = await sb.calls();
+      assert.deepEqual(createdWith(logged), form(protocolVersion, ['localstub', 'github-mcp-server']), `protocol ${protocolVersion}`);
+      assert.deepEqual((await sb.started()).sort(), ['oauthy', 'plain'], `protocol ${protocolVersion}: localstub never started`);
+      assert.deepEqual(logged.filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: `sid-check-p${protocolVersion}` }]);
+    } finally { await sb.cleanup(); }
+  }
+});
+
+test('Sign in ends Signed in on protocol 3 and on protocol 4, each in its own session form, and deletes the session it made', { timeout: 15_000 }, async () => {
+  for (const protocolVersion of [3, 4] as const) {
+    const sessionId = `sid-sign-p${protocolVersion}`;
+    const sb = await makeSandbox({
+      protocolVersion, sessionId, listServers: [{ name: 'oauthy', status: 'needs-auth' }],
+      eventsAfterOpener: [{ nested: true, sessionId, serverName: 'oauthy', status: 'connected' }],
+    }, { mcp: measuredHome });
+    try {
+      const res = await signinCopilotMcp({
+        home: sb.home, version: '1.0.109', serverName: 'oauthy', binary: sb.binary, env: sb.env,
+        openUrl: async url => { await writeFile(join(sb.state, 'opener-seen.txt'), url); },
+      });
+      assert.deepEqual(res, { signedIn: true }, `protocol ${protocolVersion}`);
+      const logged = await sb.calls();
+      assert.deepEqual(createdWith(logged), form(protocolVersion, ['localstub', 'plain', 'github-mcp-server']));
+      assert.deepEqual(await sb.started(), ['oauthy']);
+      assert.deepEqual(logged.filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId }]);
+    } finally { await sb.cleanup(); }
+  }
+});
+
+test('Every session id Copilot CLI gives is deleted: one answered just after Stop when its id comes, one answered just before Stop; a runtime that exits instead ends the wait at once, said in the log', { timeout: 15_000 }, async () => {
+  const deletesOf = async (sb: Awaited<ReturnType<typeof makeSandbox>>) => (await sb.calls()).filter(e => e.method === 'session.delete').map(e => e.params);
+  const ready = (sb: Awaited<ReturnType<typeof makeSandbox>>, file: string) => until(async () => !!(await readFile(join(sb.state, file), 'utf8').catch(() => '')));
+
+  // 1. Stop while session.create is unanswered, its reply coming after: that id is deleted, and the deletion counts.
+  const late = await makeSandbox({ protocolVersion: 3, sessionId: 'sid-after-stop', holdCreate: true }, { mcp: oneRemote });
+  try {
+    const abort = new AbortController(), logs: string[] = [];
+    const run = checkCopilotMcp({ home: late.home, version: '1.0.109', binary: late.binary, env: late.env, signal: abort.signal, deleteTimeoutMs: 3000, stopGraceMs: 150, log: line => logs.push(line) });
+    await ready(late, 'create-ready.txt');
+    abort.abort();
+    await writeFile(join(late.state, 'create-release.txt'), 'reply');
+    assert.deepEqual(await run, { failed: 'stopped' });
+    assert.deepEqual(await deletesOf(late), [{ sessionId: 'sid-after-stop' }]);
+    assert.deepEqual(logs, []);
+  } finally { await late.cleanup(); }
+
+  // 2. Stop just after session.create answered: that id is deleted.
+  const after = await makeSandbox({ protocolVersion: 4, sessionId: 'sid-before-stop', hangAfterCreate: true }, { mcp: oneRemote });
+  try {
+    const abort = new AbortController();
+    const run = checkCopilotMcp({ home: after.home, version: '1.0.113', binary: after.binary, env: after.env, signal: abort.signal, stopGraceMs: 150 });
+    await ready(after, 'create-replied.txt');
+    abort.abort();
+    assert.deepEqual(await run, { failed: 'stopped' });
+    assert.deepEqual(await deletesOf(after), [{ sessionId: 'sid-before-stop' }]);
+  } finally { await after.cleanup(); }
+
+  // 3. Stop while session.create is unanswered, then the runtime exits: the wait ends at once, and the log says why.
+  const gone = await makeSandbox({ protocolVersion: 4, holdCreate: true }, { mcp: oneRemote });
+  try {
+    const abort = new AbortController(), logs: string[] = [];
+    const run = checkCopilotMcp({ home: gone.home, version: '1.0.113', binary: gone.binary, env: gone.env, signal: abort.signal, deleteTimeoutMs: 8000, stopGraceMs: 150, log: line => logs.push(line) });
+    await ready(gone, 'create-ready.txt');
+    const startAt = Date.now();
+    abort.abort();
+    await writeFile(join(gone.state, 'create-release.txt'), 'exit');
+    assert.deepEqual(await run, { failed: 'stopped', deleteUnconfirmed: true });
+    assert.ok(Date.now() - startAt < 4000, 'the runtime’s exit ended the wait');
+    assert.deepEqual(logs, ['Copilot CLI MCP session deletion could not be confirmed: runtime exited before session.create replied']);
+    assert.deepEqual(await deletesOf(gone), []);
+  } finally { await gone.cleanup(); }
 });
 
 test('Coalesced session.event frames with session.create and session.mcp.list preserve connected and needs-auth transitions', { timeout: 15_000 }, async () => {
@@ -714,8 +843,7 @@ test('signinCopilotMcp isolates single target, ignores creation-time replay and 
     assert.equal(JSON.stringify(res).includes('127.0.0.1'), false);
     assert.equal(logs.join('\n').includes('127.0.0.1'), false);
     const logged = await sb.calls();
-    const create = logged.find(e => e.method === 'session.create')!.params as Record<string, unknown>;
-    const disabled = create.disabledMcpServers as string[];
+    const disabled = (logged.find(e => e.method === 'session.create')!.params as { mcp: { disabledServers: string[] } }).mcp.disabledServers;
     for (const mustDisable of ['otherRemote', 'stdioLocal', 'offRemote', 'github-mcp-server']) {
       assert.ok(disabled.includes(mustDisable), `disabled includes ${mustDisable}`);
     }
@@ -886,7 +1014,7 @@ test('signinCopilotMcp rejects invalid URLs, handles opener/RPC/failed-event/EOF
   } finally { await sbEof.cleanup(); }
 });
 
-test('signinCopilotMcp enforces version, scope, empty-target, protocol-4 and runtime-list guards before oauth.login', { timeout: 15_000 }, async () => {
+test('signinCopilotMcp enforces version, scope, empty-target, protocol and runtime-list guards before oauth.login', { timeout: 15_000 }, async () => {
   // 1. Empty target set (stdio/missing server) refuses before spawning.
   const sbEmpty = await makeSandbox({}, { mcp: { mcpServers: { local: { type: 'stdio', command: 'node', args: ['a.js'] } } } });
   try {
@@ -897,15 +1025,17 @@ test('signinCopilotMcp enforces version, scope, empty-target, protocol-4 and run
     assert.deepEqual(await sbEmpty.calls(), []);
   } finally { await sbEmpty.cleanup(); }
 
-  // 2. Protocol 3 falls back without calling session.create.
-  const sbP3 = await makeSandbox({ protocolVersion: 3 }, { mcp: oneRemote });
-  try {
-    const res = await signinCopilotMcp({
-      home: sbP3.home, version: '1.0.116', serverName: 'docs', binary: sbP3.binary, env: sbP3.env, openUrl: async () => undefined,
-    });
-    assert.deepEqual(res, { fallback: true, reason: 'unsupported-protocol' });
-    assert.equal((await sbP3.calls()).some(e => e.method === 'session.create'), false);
-  } finally { await sbP3.cleanup(); }
+  // 2. A protocol other than 3 and 4 falls back without calling session.create.
+  for (const protocolVersion of [2, 5]) {
+    const sbOther = await makeSandbox({ protocolVersion }, { mcp: oneRemote });
+    try {
+      const res = await signinCopilotMcp({
+        home: sbOther.home, version: '1.0.116', serverName: 'docs', binary: sbOther.binary, env: sbOther.env, openUrl: async () => undefined,
+      });
+      assert.deepEqual(res, { fallback: true, reason: 'unsupported-protocol' }, `protocol ${protocolVersion}`);
+      assert.equal((await sbOther.calls()).some(e => e.method === 'session.create'), false);
+    } finally { await sbOther.cleanup(); }
+  }
 
   // 3. Unexpected server in session.mcp.list falls back, deletes session, and never calls oauth.login or opener.
   const sbRogue = await makeSandbox({

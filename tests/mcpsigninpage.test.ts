@@ -203,7 +203,7 @@ test('MCP sign-in wraps column heads in .signin-head-box, gives each session-onl
     ['Can’t tell', 'Codex can’t tell if it needs a sign-in']);
 });
 
-test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+cells+count+Connected card+Check all together on fallback, rechecks between Check all turns, and fences stale Refresh replies', async () => {
+test('MCP sign-in wires Copilot CLI Check on actual homes, reverts head+cells+count+Connected card+Check all together on fallback with its reason first in the card, rechecks between Check all turns, and fences stale Refresh replies', async () => {
   const allTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'antigravity-cli'];
   const mkActual = (copilotVersion = '1.0.114'): HomeView => {
     const kind = { tools: allTools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
@@ -234,7 +234,7 @@ test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+ce
   state.home = mkActual('1.0.114');
   state.mcpSignin = { home: state.home.home, columns: {} };
   let page = draw();
-  assert.ok(findById(page, 'signin-check-copilot-cli'), 'Copilot CLI has Check button on Linux actual home >= 1.0.113');
+  assert.ok(findById(page, 'signin-check-copilot-cli'), 'Copilot CLI has Check button on an actual home >= 1.0.105');
   const uncheckedOf = (root: FakeNode | undefined, id: string) => {
     const words = findNode(findById(root, id), el => el.classList.contains('signin-words'));
     const dot = findNode(words, el => el.classList.contains('signin-unchecked'));
@@ -278,6 +278,9 @@ test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+ce
   assert.ok(findById(page, 'signin-session-copilot-cli'));
   assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), '•');
   assert.equal(findById(page, 'signin-needed'), undefined);
+  assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')),
+    'Check doesn’t know this Copilot CLI’s protocol yet. Refresh to try again. Sign in inside a session with /mcp auth <name>. • means the tool has the server; blank means it doesn’t.');
+  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. • means the tool has the server; blank means it doesn’t.');
   // Check all omits Copilot CLI after fallback, and Connected card stops naming Copilot CLI.
   calls.length = 0;
   findById(page, 'signin-check-all')!.click();
@@ -299,7 +302,7 @@ test('MCP sign-in wires Copilot CLI Check on Linux actual homes, reverts head+ce
   };
   findById(page, 'signin-check-all')!.click();
   // Downgrade Copilot snapshot while Claude is running in Check all.
-  state.home = mkActual('1.0.112');
+  state.home = mkActual('1.0.104');
   followView(state.mcpSignin, state.home);
   finishClaude({ servers: { plain: { is: 'connected' } } });
   await flush();
@@ -700,8 +703,8 @@ test('The count stays on the page while a cell needs a sign-in though no column 
   let finish!: (end: unknown) => void;
   startHandler = () => new Promise(resolve => { finish = resolve; });
   findById(draw(), 'signin-act-copilot-cli-exp')!.click();
-  // Copilot CLI found at 1.0.112 while it waits: no column has a Check now; its Stop stays, and the count with it, as the sidebar's.
-  state.home = copilotOnly('1.0.112');
+  // Copilot CLI found at 1.0.104 while it waits: no column has a Check now; its Stop stays, and the count with it, as the sidebar's.
+  state.home = copilotOnly('1.0.104');
   followView(state.mcpSignin, state.home);
   const page = draw();
   assert.deepEqual([!!findById(page, 'signin-check-all'), !!findById(page, 'signin-check-copilot-cli'), textOf(findById(page, 'signin-act-copilot-cli-exp')),
