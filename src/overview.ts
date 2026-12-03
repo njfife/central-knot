@@ -217,7 +217,7 @@ function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, to
     top.map((each, at) => h('p.kind-card-top-row', {},
       h('span.kind-card-top-item', {},
         h('button.kind-card-link.kind-card-top-name', { type: 'button', id: `overview-${kind}-top-${at}`,
-          title: `${each.name}: open its row in the Library, sorted by most used`, onclick: () => openKind(kind, { key: each.key, order: 'most-used' }) }, each.name),
+          title: `Opens ${each.name}’s row in the Library, sorted by most used`, onclick: () => openKind(kind, { key: each.key, order: 'most-used' }) }, each.name),
         each.file?.mark),
       h('span.kind-card-top-sessions', {}, plural(each.sessions, 'session')))));
 }

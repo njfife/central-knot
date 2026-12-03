@@ -1152,7 +1152,7 @@ test('Overview Most used names open that kind sorted by Most used (30 days) for 
     drawCurrent();
     const topBtn = findById(rendered, 'overview-skills-top-0')!;
     assert.ok(topBtn, 'Overview renders #overview-skills-top-0');
-    assert.equal(topBtn.attrs.title, 'notes: open its row in the Library, sorted by most used');
+    assert.equal(topBtn.attrs.title, 'Opens notes’s row in the Library, sorted by most used');
     topBtn.click();
     assert.equal(state.page, 'library');
     assert.equal(state.libraryKind, 'skills');
@@ -1164,6 +1164,17 @@ test('Overview Most used names open that kind sorted by Most used (30 days) for 
     assert.equal(findNode(rendered, el => el.dataset?.key === 'skills-notes')?.attrs['aria-expanded'], 'true');
     assert.equal(bag.get('ck-items-by-last-updated'), '1');
     assert.equal(bag.get('ck-items-by-most-used'), undefined);
+
+    // A left-over Find matching the item is cleared on Most used name arrival so Most used (30 days) applies rather than Best match.
+    const findInput = findById(rendered, 'find') as FakeNode & { oninput?: (e: unknown) => void };
+    findInput.oninput?.({ target: { value: 'notes' } });
+    state.page = 'overview';
+    drawCurrent();
+    findById(rendered, 'overview-skills-top-0')!.click();
+    assert.equal((findById(rendered, 'find') as FakeNode & { value?: string })?.value, '');
+    const selectedAfterFind = findNode(findById(rendered, 'item-order'), el => el.tag === 'option' && 'selected' in el.attrs) as (FakeNode & { value?: string }) | undefined;
+    assert.equal(selectedAfterFind?.value, 'most-used');
+    assert.equal(textOf(findById(rendered, 'item-order-visit')), 'This visit');
   } finally {
     if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
     else delete (globalThis as Record<string, unknown>).localStorage;

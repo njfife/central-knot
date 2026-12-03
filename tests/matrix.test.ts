@@ -4710,7 +4710,7 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
   const selectedOpt = (tree: FakeNode) => findNode(findById(tree, 'item-order'), el => el.tag === 'option' && 'selected' in el.attrs) as (FakeNode & { value?: string }) | undefined;
   const orderBar = (tree: FakeNode) => findNode(tree, el => el.classList.contains('order'))!;
   const rowKeys = (tree: FakeNode) => findAll(tree, el => el.classList.contains('ov-row')).map(el => el.dataset.key);
-  const expectedVisitNote = 'Most used (30 days) for this visit; your saved Sort (Last updated) comes back on the next visit.';
+  const expectedVisitNote = 'Most used (30 days) for this visit. Your saved Sort is Last updated.';
   const expectedFindVisitTip = 'Best match while Find has text; Most used (30 days) for this visit comes back when Find is cleared';
   const expectedFindSavedTip = 'Best match while Find has text; the Sort you chose comes back when Find is cleared';
   const homeA = makeUsageHome('/visiting-order-home-a');
@@ -4731,8 +4731,8 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     assert.equal(textOf(selectedOpt(tree1)), 'Most used (30 days)');
     assert.ok(findNode(tree1, el => el.classList.contains('order-visiting')), '.order-visiting present while visiting');
     assert.equal(textOf(visitCue1), 'This visit');
-    assert.equal(visitCue1.attrs.title, expectedVisitNote);
     assert.equal(orderBar(tree1).attrs.title, expectedVisitNote);
+    assert.equal(visitCue1.attrs.title, undefined, 'cue inherits parent .order title instead of duplicating it');
     assert.equal(sel1.attrs.title, expectedVisitNote);
     assert.equal(sel1.attrs['aria-description'], expectedVisitNote);
     assert.equal(findNode(tree1, el => el.dataset.key === 'skills-echo')?.attrs['aria-expanded'], 'true');
@@ -4875,6 +4875,87 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     assert.ok(findNode(firstHomeBLib, el => el.classList.contains('order-visiting')));
   } finally {
     nextRefresh = undefined;
+    nextSearch = undefined;
+    app.usage = prevUsage;
+    setRenderer(() => {});
+    if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
+    else delete (globalThis as Record<string, unknown>).localStorage;
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list' });
+  }
+});
+
+test('openKind with key and order clears left-over matching Find so visiting order applies, while openKind with key alone keeps matching Find', async () => {
+  const origStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const bag = new Map<string, string>([['ck-items-by-last-updated', '1']]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => bag.get(k) ?? null,
+      setItem: (k: string, v: string) => { bag.set(k, String(v)); },
+      removeItem: (k: string) => { bag.delete(k); },
+    },
+  });
+  const prevUsage = app.usage;
+  const nowIso = new Date().toISOString();
+  const makeSkill = (key: string, at: string) => ({
+    fact: makeFact(key, {
+      on: true,
+      copies: { 'claude-cli': makeCopy(key) },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+    }),
+    item: {
+      ...makeItem(key, true, ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli']),
+      versions: [{ hash: `h-${key}`, at, from: { how: 'found' as const, harness: 'claude-cli' as const } }],
+    },
+  });
+  const alpha = makeSkill('alpha', '2026-09-01T00:00:00.000Z');
+  const echo = makeSkill('echo', '2026-09-02T00:00:00.000Z');
+  const home = { ...makeFiveToolHome([alpha.fact, echo.fact], { alpha: alpha.item, echo: echo.item }), home: '/visiting-order-find-clear', readId: 402 } as HomeView;
+  const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
+  const selectedOpt = (tree: FakeNode) => findNode(findById(tree, 'item-order'), el => el.tag === 'option' && 'selected' in el.attrs) as (FakeNode & { value?: string }) | undefined;
+  try {
+    setRenderer(() => { if (app.page === 'library') drawLib(); });
+    app.home = home;
+    app.usage = {
+      state: 'ready',
+      gen: 1,
+      data: {
+        at: nowIso,
+        tools: [{
+          tool: 'claude-cli',
+          sessions: 5,
+          recent: 5,
+          from: OLD_AT,
+          tells: { skill: 'sure', mcp: 'sure', agent: 'sure' },
+          used: [
+            { kind: 'skill', name: 'alpha', sessions: [0, 1, 2], last: nowIso },
+            { kind: 'skill', name: 'echo', sessions: [0], last: nowIso },
+          ],
+        }],
+      },
+    };
+    nextSearch = async text => ({ ready: true, home: home.home, readId: home.readId, rows: text ? [{ id: 'skills-echo' }] : [] });
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 320 });
+    const startTree = drawLib();
+    const findEl = findById(startTree, 'find') as FakeNode & { oninput?: (e: unknown) => void };
+    findEl.oninput?.({ target: { value: 'echo' } });
+    await new Promise(resolve => setImmediate(resolve));
+
+    // Plain key link without order keeps matching Find.
+    showPage('overview');
+    openKind('skills', { key: 'echo' });
+    const plainTree = drawLib();
+    assert.equal((findById(plainTree, 'find') as FakeNode & { value?: string })?.value, 'echo');
+
+    // Key + order clears matching Find so Most used (30 days) applies rather than Best match.
+    showPage('overview');
+    openKind('skills', { key: 'echo', order: 'most-used' });
+    const orderedTree = drawLib();
+    assert.equal((findById(orderedTree, 'find') as FakeNode & { value?: string })?.value, '');
+    assert.equal(selectedOpt(orderedTree)?.value, 'most-used');
+    assert.equal(textOf(findById(orderedTree, 'item-order-visit')), 'This visit');
+    assert.equal(findNode(orderedTree, el => el.dataset.key === 'skills-echo')?.attrs['aria-expanded'], 'true');
+  } finally {
     nextSearch = undefined;
     app.usage = prevUsage;
     setRenderer(() => {});
