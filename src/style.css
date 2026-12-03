@@ -255,7 +255,7 @@ ul { list-style: none; }
 /* A list page's last result (renderer.ts resultHere): a full-width Row 2 under the 48px .header-bar while a result shows
    (0px at rest), styled like .band so .page-title and tool breadcrumbs stay visible at every width. Folded, Row 2 holds a
    steady 57px min-height across 1-line, 2-line and problem variants so rapid clicks never shift rows below;
-   shown whole (.result-whole), it expands in flow under .header-bar, capped to about a third of the window with sticky first line. */
+   shown whole (.result-whole), it expands in flow under .header-bar, capped to the window less 180px (or 32vh on short windows) with sticky first line. */
 .header-result { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 16px 5px; border-top: 1px solid var(--line); }
 .header-result:not(.result-whole) { min-height: 57px; justify-content: center; }
 .header-result > .band, .header-result > .toolbar-result { padding: 0; border: 0; background: none; flex-wrap: nowrap; }
@@ -309,11 +309,13 @@ ul { list-style: none; }
 .result-whole > :first-child { position: sticky; top: 0; z-index: 1; padding: 8px 0 3px; background: var(--card); }
 .result-whole :is(.band-done > .band-text, .toolbar-result-text) { display: block; overflow: visible; overflow-wrap: anywhere; }
 #header #problems-show-all { flex: none; white-space: nowrap; }
-.result-whole #problems-show-all { align-self: flex-end; }
-.result-whole .band-dismiss { position: sticky; top: 5px; }
+.result-whole #problems-show-all { align-self: flex-start; line-height: 16px; }
+.result-whole > :is(.band, .toolbar-result) > :is(#problems-show-all, .band-dismiss) { position: sticky; top: 5px; }
 .header-result > .toolbar-result .band-dismiss { margin-left: auto; }
 /* An opened whole result expands in flow below .header-bar on every list page so toolbar controls, Find and tool tabs stay unobstructed. */
-.header-result.result-whole { align-self: stretch; max-height: min(32vh, calc(100vh - 180px)); margin: 0; padding: 0 16px 6px; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: inset 0 -1px 0 var(--line); }
+.header-result.result-whole { align-self: stretch; max-height: calc(100vh - 180px); margin: 0; padding: 0 16px 6px; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: inset 0 -1px 0 var(--line); }
+@media (max-height: 640px) { .header-result.result-whole { max-height: 32vh; } }
+.header-result.result-whole[data-more]::after { content: '↓ More below' / ''; position: sticky; bottom: -6px; display: flex; align-items: flex-end; justify-content: center; flex: none; height: 32px; margin: -32px -16px 0; padding-bottom: 3px; pointer-events: none; font-size: 11px; line-height: 14px; color: var(--ink-soft); background: linear-gradient(to bottom, transparent, var(--card) 40%); box-shadow: inset 0 -1px 0 var(--line); }
 /* What went wrong (matrix.ts problemLines): wraps whole on its own line (no ellipsis), Show all on the last. */
 .problem-line { display: flex; align-items: baseline; gap: 6px; }
 .problem-text { min-width: 0; white-space: normal; overflow-wrap: anywhere; }

@@ -62,7 +62,7 @@ import { heldKinds, takesPlugins } from './presence.ts';
 import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readPluginDetail, resultKey, resultOn, shownDetail, turnFromLine, viewCurrent, wantView, type LineAim, type PluginTarget } from './pluginstate.ts';
 import { pluginTitle, uninstallControl } from './pluginparts.ts';
 import { follows, lineControl, placeWhole, type LineFacts } from './pluginline.ts';
-import { pluginKey, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
+import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
 import { cantInstallAgain, pageOfPart, partOfPage, stateOf, waitsToMove } from './pluginstatus.ts';
 import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
@@ -1549,7 +1549,7 @@ export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Ma
   }
   if (cursor < raw.length) text.push(raw.slice(cursor));
   // In the header its reasons are its problem lines (listResult); in a band, each is a line of its own under it.
-  const reasons = resultInHeader() ? [] : (outcome.reasons ?? []).flatMap(reason => [' ', h('span.band-reason', {}, typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]])]);
+  const reasons = resultInHeader() ? [] : [...(outcome.reasons ?? []), ...staleMarketplaceNotes(outcome.stale ?? [])].flatMap(reason => [' ', h('span.band-reason', {}, typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]])]);
   // Two buttons take their own line under the words in a narrow window (style.css), so the sentence is never squeezed.
   const act = outcome.choices ? choiceUndoAct(outcome.choices) : outcome.act;
   const actBtn = act ? button({
@@ -1661,14 +1661,15 @@ export function listResult(): HTMLElement[] {
     ...(done ? state.outcome?.reasons ?? [] : []).map(reason => (typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]]))];
   // With no result above them, their × closes them and the click's result they belong to.
   const close = () => { for (const { problem } of background) state.dismissed.add(problemKey(problem)); closeResult(); };
+  const advice = done ? staleMarketplaceNotes(state.outcome?.stale ?? []) : [];
   const of = done ? state.outcome : kept.length ? lastResult(kept[0]!.kind) : background[0]?.problem;
   const whole = of !== undefined && state.shownWhole === of;
-  const advice = done && state.outcome?.reloads ? reloadAdvice(state.outcome.reloads, toolWays()) : undefined;
-  // With no problem line, Show all follows the sentence when the header cuts it.
-  if (done && !lines.length) done.querySelector('.band-text')!.after(wholeToggle(state.outcome, 0));
+  const reloadsAdvice = done && state.outcome?.reloads ? reloadAdvice(state.outcome.reloads, toolWays()) : undefined;
+  // Expanded, Show less sits in the pinned first line beside Undo and ×; folded with no problem line, Show all follows the sentence when cut.
+  if (done && (whole || (!lines.length && !advice.length))) done.querySelector(whole ? '.band-actions' : '.band-text')!.after(wholeToggle(of, 0));
   const warned = !!(done && state.outcome?.warn);
-  const problem = lines.length ? h('div.band', { role: 'status' }, warned ? null : icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of), done ? null : closeButton(close, { id: 'problems-dismiss' })) : null;
-  const reloads = advice ? reloadLines(advice, whole ? 'whole' : of!) : null;
+  const problem = lines.length || advice.length ? h('div.band', { role: 'status' }, warned ? null : icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of, advice, !whole), !done && whole ? wholeToggle(of, 0) : null, done ? null : closeButton(close, { id: 'problems-dismiss' })) : null;
+  const reloads = reloadsAdvice ? reloadLines(reloadsAdvice, whole ? 'whole' : of!) : null;
   return [done, problem, reloads].filter((band): band is HTMLElement => !!band);
 }
 
@@ -1713,10 +1714,10 @@ export const backgroundProblems = () => standingBackgroundProblems().filter(({ p
  * line, then Show all; shown whole (`of`, their result: app.ts state.shownWhole), every line whole. A line given in parts is what
  * leads it, its item's name (`.item-name`), then what happened to it (the last part).
  */
-export function problemLines(lines: (Child | Child[])[], of: typeof state.shownWhole): HTMLElement {
-  const whole = of !== undefined && state.shownWhole === of, shown = whole ? lines : lines.slice(0, 1);
+export function problemLines(lines: (Child | Child[])[], of: typeof state.shownWhole, advice: string[] = [], showToggle = true): HTMLElement {
+  const whole = of !== undefined && state.shownWhole === of, shown = whole || lines.length <= 1 ? [...lines, ...advice] : lines.slice(0, 1);
   const text = (line: Child | Child[]) => h('span.problem-text', {}, Array.isArray(line) ? [...line.slice(0, -1).map(part => (typeof part === 'string' ? h('span', {}, part) : part)), h('span.problem-rest', {}, line.at(-1))] : line);
-  return h(`span.band-text.band-lines${whole ? '.lines-whole' : ''}`, {}, shown.map((line, at) => h('span.problem-line', {}, text(line), at === shown.length - 1 ? wholeToggle(of, lines.length) : null)));
+  return h(`span.band-text.band-lines${whole ? '.lines-whole' : ''}`, {}, shown.map((line, at) => h('span.problem-line', {}, text(line), showToggle && at === shown.length - 1 ? wholeToggle(of, lines.length) : null)));
 }
 
 /**

@@ -2255,3 +2255,69 @@ test('Plugin marketplaces CSS pins Select bar above .ov-head, keeps column 1 at 
   assert.doesNotMatch(css, /\.plugin-row-unselectable[^{]*\{[^}]*opacity:\s*0\.65/, 'unselectable rows keep full description contrast');
   assert.match(css, /\.plugin-row-holds,\s*\.plugin-row-cant-select\s*\{/, 'holds and cant-select share one base typography rule');
 });
+
+test('Partial failure lead keeps clickable plugin links, hover says names once, stopped/abbreviated runs keep subjects, and short-window height cap leaves tall windows uncapped', async () => {
+  const { pluginsResult } = await import('../src/pluginspage.ts');
+  const { closeRun } = await import('../src/pluginstate.ts');
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const plugins = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'].map(name => ({ name, version: '2.0.0', description: `${name}.`, folder: `plugins/${name}` }));
+  const entry: MarketplaceView = { source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team', plugins, states: {} };
+  try {
+    setup(makeView([entry], tools));
+
+    // Item 3: names in the failure lead are clickable #result-plugin-N links and Row 1 hover says names once with "Their items".
+    market.lastRun = {
+      done: ['alpha', 'beta'].flatMap(plugin => [
+        { source: '/markets/team', marketName: 'team', plugin, tool: 'claude-cli' as HarnessId, action: 'install' as const, report: { tool: 'claude-cli' as HarnessId, outcome: 'failed' as const, message: 'Timed out.', runs: [] } },
+        ...(['pi-cli', 'opencode-cli', 'antigravity-cli'] as HarnessId[]).map(tool => ({ source: '/markets/team', marketName: 'team', plugin, tool, action: 'install-items' as const, report: { tool, outcome: 'installed' as const, changed: true, message: 'Put in.', runs: [] } })),
+      ]),
+      turns: [{ source: '/markets/team', plugin: 'alpha', before: null, back: [] }],
+      undo: false, home: '/tmp/h', place: 'plugins',
+    };
+    const batch = pluginsResult() as unknown as FakeNode[];
+    const span = findNode(batch[0], el => el.className.split(/\s+/).includes('toolbar-result-text'))!;
+    assert.equal(textOf(span), '2 of 2 didn’t go through in every tool: alpha and beta. Their items put in 3 tools.');
+    assert.equal(textOf(findById(span, 'result-plugin-0')), 'alpha', 'first lead name is a clickable link');
+    assert.equal(textOf(findById(span, 'result-plugin-1')), 'beta', 'second lead name is a clickable link');
+    assert.equal(span.attrs.title, '2 of 2 didn’t go through in every tool: alpha and beta. Their items put in Pi, OpenCode and Antigravity.');
+
+    // Item 2a: stopped batch with unreached plugin keeps explicit subject in summary.
+    market.lastRun = {
+      done: [
+        { source: '/markets/team', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'update', report: { tool: 'claude-cli', outcome: 'updated', version: '2.0.0', changed: true, message: 'Updated.', runs: [] } },
+        { source: '/markets/team', marketName: 'team', plugin: 'alpha', tool: 'copilot-cli', action: 'update', report: { tool: 'copilot-cli', outcome: 'failed', message: 'Failed.', runs: [] } },
+      ],
+      unreached: [{ source: '/markets/team', plugin: 'gamma' }],
+      undo: false, home: '/tmp/h', place: 'plugins',
+    };
+    const stopped = pluginsResult() as unknown as FakeNode[];
+    const stoppedSpan = findNode(stopped[0], el => el.className.split(/\s+/).includes('toolbar-result-text'))!;
+    assert.equal(textOf(stoppedSpan), '2 of 2 didn’t go through in every tool: alpha and gamma. alpha: updated to 2.0.0 in Claude Code, which can’t be undone.');
+    assert.equal(textOf(findById(stoppedSpan, 'result-plugin-0')), 'alpha');
+    assert.equal(textOf(findById(stoppedSpan, 'result-plugin-1')), 'gamma');
+    assert.equal(textOf(findById(stoppedSpan, 'result-plugin-2')), 'alpha');
+
+    // Item 2b: 5-plugin batch abbreviated by fewNames keeps explicit subjects in summary.
+    market.lastRun = {
+      done: ['alpha', 'beta', 'gamma', 'delta', 'epsilon'].flatMap(plugin => [
+        { source: '/markets/team', marketName: 'team', plugin, tool: 'claude-cli' as HarnessId, action: 'install' as const, report: { tool: 'claude-cli' as HarnessId, outcome: 'failed' as const, message: 'Failed.', runs: [] } },
+        { source: '/markets/team', marketName: 'team', plugin, tool: 'pi-cli' as HarnessId, action: 'install-items' as const, report: { tool: 'pi-cli' as HarnessId, outcome: 'installed' as const, changed: true, message: 'Put in.', runs: [] } },
+      ]),
+      turns: [{ source: '/markets/team', plugin: 'alpha', before: null, back: [] }],
+      undo: false, home: '/tmp/h', place: 'plugins',
+    };
+    const five = pluginsResult() as unknown as FakeNode[];
+    const fiveText = textOf(findNode(five[0], el => el.className.split(/\s+/).includes('toolbar-result-text'))!);
+    assert.equal(fiveText, '5 of 5 didn’t go through in every tool: alpha, beta, gamma and 2 more. alpha, beta, gamma, delta and epsilon: their items put in Pi.');
+
+    // Item 4: CSS caps .header-result.result-whole only in a short-window @media query, keeps calc(100vh - 180px) at normal sizes, and draws an overflow cue.
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.header-result\.result-whole\s*\{[^}]*max-height:\s*calc\(100vh - 180px\);/, 'normal/tall windows keep full calc(100vh - 180px) room');
+    assert.match(css, /@media\s*\(max-height:\s*640px\)\s*\{\s*\.header-result\.result-whole\s*\{\s*max-height:\s*32vh;/, '32vh cap applies only on short windows');
+    assert.match(css, /\.header-result\.result-whole\[data-more\]::after\s*\{/, 'overflow cue renders when content continues below the fold');
+
+    closeRun();
+  } finally {
+    setRenderer(() => {});
+  }
+});

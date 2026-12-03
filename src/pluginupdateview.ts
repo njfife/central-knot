@@ -1,7 +1,7 @@
 // Plugin updates that arrive by themselves, on the page (pluginupdates.ts does the work): the note on the Plugins page of
 // what was updated and what couldn't be, what the Settings row says of the last check, and Check now.
 import { announce, rerender, showPage, state as app } from './app.ts';
-import { closeButton, h, icon } from './dom.ts';
+import { closeButton, h, icon, type Child } from './dom.ts';
 import { dayAndTime, plural } from './model.ts';
 import { browse, loadPlugins, market } from './pluginstate.ts';
 import type { PluginUpdateLine, PluginUpdatesView } from './types.ts';
@@ -85,7 +85,7 @@ async function closeNote(what: 'updated' | 'failed') {
 }
 
 /** One group of the note: what it is about, then a line per plugin (its name opens its page), and the way to close it. */
-function noteBand(what: 'updated' | 'failed', lines: PluginUpdateLine[], lead: string, more?: HTMLElement): HTMLElement | null {
+function noteBand(what: 'updated' | 'failed', lines: PluginUpdateLine[], lead: string, more?: Child | Child[]): HTMLElement | null {
   if (!lines.length) return null;
   // The newest check first; within one check, the order the updates ran in.
   const newest = [...lines].sort((first, second) => second.at - first.at);
@@ -114,6 +114,6 @@ export function pluginUpdateNotes(): (HTMLElement | null)[] {
   return [
     noteBand('updated', view.updated, 'Updated automatically.', isNew),
     // Where the first thing to say is a failure, that note says it is new.
-    noteBand('failed', view.failed.map(line => (view.on && !view.paused ? line : { ...line, again: undefined })), 'Couldn’t update automatically.', view.updated.length ? undefined : isNew),
+    noteBand('failed', view.failed.map(line => (view.on && !view.paused ? line : { ...line, again: undefined })), 'Couldn’t update automatically.', [...(view.failedAdvice ?? []).map(note => h('span', {}, note)), ...(view.updated.length ? [] : [isNew])]),
   ];
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { batches, consequentialRun, notUndone, resultLines, resultParts, resultSentence, reverse, runPlan, shortOf, staleMarketplaceAdvice, staleMarketplaceNotes, undoTitle, unreachedOps, type PlanApi, type PluginDone, type PluginOp, type ResultLine } from '../src/pluginplan.ts';
+import { batches, consequentialRun, notUndone, resultLines, resultParts, resultSentence, reverse, runPlan, shortOf, staleMarketplaceNotes, undoTitle, unreachedOps, type PlanApi, type PluginDone, type PluginOp, type ResultLine } from '../src/pluginplan.ts';
 import type { ActionReport, HarnessId } from '../src/types.ts';
 
 const op = (plugin: string, tool: HarnessId, action: PluginOp['action'] = 'install'): PluginOp => ({ source: 'anthropics/skills', marketName: 'anthropic-agent-skills', plugin, tool, action });
@@ -153,52 +153,59 @@ test('The toolbar counts three or more tools; the full sentence names them', () 
   assert.deepEqual(resultParts(twoSame, false, { short: true, group: true }), [{ plugin: 'alpha', source: '/m' }, ' and ', { plugin: 'beta', source: '/m' }, ': their items put in OpenCode', '.']);
 });
 
-test('Grouped bulk results use “their items” for two plugins and omit repeated names when the failure lead already named the same set', () => {
+test('Grouped bulk results use “their items” for two plugins, keep names for short alone, and omit repeated names only when named matches', () => {
   const partialTwo: ResultLine[] = [
     { source: '/m', plugin: 'fail-alpha', ok: true, text: 'its items put in Pi, OpenCode and Antigravity', short: 'its items put in 3 tools' },
     { source: '/m', plugin: 'fail-alpha', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
     { source: '/m', plugin: 'fail-beta', ok: true, text: 'its items put in Pi, OpenCode and Antigravity', short: 'its items put in 3 tools' },
     { source: '/m', plugin: 'fail-beta', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
   ];
-  assert.deepEqual(resultParts(partialTwo, false, { short: true, group: true }), ['Their items put in 3 tools', '.']);
-  // Single plugin partial failure: omits repeated name in header short form while keeping singular pronoun.
-  assert.deepEqual(resultParts(partialTwo.slice(0, 2), false, { short: true }), ['Its items put in 3 tools', '.']);
+  const both = [{ source: '/m', plugin: 'fail-alpha' }, { source: '/m', plugin: 'fail-beta' }];
+  // `short` alone only counts tools and never drops plugin names.
+  assert.deepEqual(resultParts(partialTwo, false, { short: true, group: true }),
+    [{ plugin: 'fail-alpha', source: '/m' }, ' and ', { plugin: 'fail-beta', source: '/m' }, ': their items put in 3 tools', '.']);
+  // Explicit `named` matching the single succeeded group drops the repeated names (both short and full forms).
+  assert.deepEqual(resultParts(partialTwo, false, { short: true, group: true, named: both }), ['Their items put in 3 tools', '.']);
+  assert.deepEqual(resultParts(partialTwo, false, { short: false, group: true, named: both }), ['Their items put in Pi, OpenCode and Antigravity', '.']);
+  // Single plugin partial failure: omits repeated name when `named` matches, keeping singular pronoun.
+  assert.deepEqual(resultParts(partialTwo.slice(0, 2), false, { short: true, named: [both[0]!] }), ['Its items put in 3 tools', '.']);
   // One success + one failure with same ok text: keeps both names because only one was named in the lead.
   const oneFailOneOk: ResultLine[] = [
     { source: '/m', plugin: 'alpha', ok: true, text: 'its items put in 3 tools', short: 'its items put in 3 tools' },
     { source: '/m', plugin: 'fail-beta', ok: true, text: 'its items put in 3 tools', short: 'its items put in 3 tools' },
     { source: '/m', plugin: 'fail-beta', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
   ];
-  assert.deepEqual(resultParts(oneFailOneOk, false, { short: true, group: true }), [{ plugin: 'alpha', source: '/m' }, ' and ', { plugin: 'fail-beta', source: '/m' }, ': their items put in 3 tools', '.']);
+  assert.deepEqual(resultParts(oneFailOneOk, false, { short: true, group: true, named: [both[1]!] }), [{ plugin: 'alpha', source: '/m' }, ' and ', { plugin: 'fail-beta', source: '/m' }, ': their items put in 3 tools', '.']);
   // Only one of two failed plugins had items placed: keeps that plugin's name.
   const oneOfTwoPlaced: ResultLine[] = [
     { source: '/m', plugin: 'fail-alpha', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
     { source: '/m', plugin: 'fail-beta', ok: true, text: 'its items put in 3 tools', short: 'its items put in 3 tools' },
     { source: '/m', plugin: 'fail-beta', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
   ];
-  assert.deepEqual(resultParts(oneOfTwoPlaced, false, { short: true, group: true }), [{ plugin: 'fail-beta', source: '/m' }, ': its items put in 3 tools', '.']);
-  // Undo never has a failure lead, so grouped names stay.
+  assert.deepEqual(resultParts(oneOfTwoPlaced, false, { short: true, group: true, named: both }), [{ plugin: 'fail-beta', source: '/m' }, ': its items put in 3 tools', '.']);
+  // Undo never has a failure lead, so grouped names stay even if `named` were passed.
   const undoTwo: ResultLine[] = [
     { source: '/m', plugin: 'fail-alpha', ok: true, text: 'its items are out of 3 tools again', short: 'its items are out of 3 tools again' },
     { source: '/m', plugin: 'fail-alpha', tool: 'claude-cli', ok: false, text: 'Claude Code: Failed.', short: 'Claude Code: Failed.' },
     { source: '/m', plugin: 'fail-beta', ok: true, text: 'its items are out of 3 tools again', short: 'its items are out of 3 tools again' },
     { source: '/m', plugin: 'fail-beta', tool: 'claude-cli', ok: false, text: 'Claude Code: Failed.', short: 'Claude Code: Failed.' },
   ];
-  assert.deepEqual(resultParts(undoTwo, true, { short: true, group: true }), ['Undone: ', { plugin: 'fail-alpha', source: '/m' }, ' and ', { plugin: 'fail-beta', source: '/m' }, ': their items are out of 3 tools again', '.']);
-  // Home-wide stop without a tool keeps names (other plugins may be unreached).
-  const homeStopped: ResultLine[] = [
-    { source: '/m', plugin: 'fail-alpha', ok: true, text: 'installed in Claude Code', short: 'installed in Claude Code' },
-    { source: '/m', plugin: 'fail-alpha', ok: false, text: 'Writing isn’t allowed here.', short: 'Writing isn’t allowed here.' },
-  ];
-  assert.deepEqual(resultParts(homeStopped, false, { short: true, group: true }), [{ plugin: 'fail-alpha', source: '/m' }, ': installed in Claude Code', '.']);
+  assert.deepEqual(resultParts(undoTwo, true, { short: true, group: true, named: both }), ['Undone: ', { plugin: 'fail-alpha', source: '/m' }, ' and ', { plugin: 'fail-beta', source: '/m' }, ': their items are out of 3 tools again', '.']);
   // Full resultSentence (used without failureLead in bands and announcements) always keeps plugin names.
   assert.equal(resultSentence(partialTwo, false), 'fail-alpha: its items put in Pi, OpenCode and Antigravity; fail-beta: its items put in Pi, OpenCode and Antigravity.');
-  // staleMarketplaceNotes deduplicates per tool in tool order and ignores non-stale failures or successes.
-  const staleStep = (plugin: string, tool: HarnessId, staleMarketplace?: true, outcome: ActionReport['outcome'] = 'failed'): PluginDone =>
-    ({ ...op(plugin, tool), report: { tool, outcome, message: 'Not installed.', runs: [], ...(staleMarketplace ? { staleMarketplace } : {}) } });
-  assert.deepEqual(staleMarketplaceNotes([staleStep('a', 'claude-cli'), staleStep('b', 'claude-cli')]), []);
-  assert.deepEqual(staleMarketplaceNotes([staleStep('a', 'codex-cli', true), staleStep('b', 'claude-cli', true), staleStep('c', 'claude-cli', true), staleStep('d', 'copilot-cli', true, 'installed')]),
-    [staleMarketplaceAdvice('claude-cli'), staleMarketplaceAdvice('codex-cli')]);
+  // resultLines carries staleMarketplace onto failed ResultLines, and staleMarketplaceNotes deduplicates per (tool, marketplace) in tool order.
+  const staleStep = (plugin: string, tool: HarnessId, staleMarketplace?: true, outcome: ActionReport['outcome'] = 'failed', source = '/m', marketName = 'team'): PluginDone =>
+    ({ ...op(plugin, tool), source, marketName, report: { tool, outcome, message: 'Not installed.', runs: [], ...(staleMarketplace ? { staleMarketplace } : {}) } });
+  const staleLines = resultLines([staleStep('a', 'codex-cli', true), staleStep('b', 'claude-cli', true), staleStep('c', 'claude-cli', true), staleStep('d', 'copilot-cli', true, 'installed')]);
+  assert.deepEqual(staleMarketplaceNotes(staleLines), [
+    'Claude Code uses its own copy of this marketplace, which may be older than the one shown here: update it in Claude Code, then try again.',
+    'Codex uses its own copy of this marketplace, which may be older than the one shown here: update it in Codex, then try again.',
+  ]);
+  const twoMarketLines = resultLines([staleStep('a', 'claude-cli', true, 'failed', '/m1', 'team-a'), staleStep('b', 'claude-cli', true, 'failed', '/m2', 'team-b')]);
+  assert.deepEqual(staleMarketplaceNotes(twoMarketLines), [
+    'Claude Code uses its own copy of team-a, which may be older than the one shown here: update it in Claude Code, then try again.',
+    'Claude Code uses its own copy of team-b, which may be older than the one shown here: update it in Claude Code, then try again.',
+  ]);
 });
 
 test('A skill’s switch runs between installs and removals, its Undo turns it back, and the report names the skill', () => {

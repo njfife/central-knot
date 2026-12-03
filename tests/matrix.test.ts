@@ -3677,7 +3677,8 @@ test('Library plugin warning result folds 2+ reloads behind Reload steps (N), dr
   showAllBtn!.onclick?.();
   const wholeBands = listResult() as unknown as FakeNode[];
   assert.ok(textOf(wholeBands[0]).includes('Everyday · changed'), 'Everyday · changed stays in opened result details');
-  (findById(wholeBands[1], 'problems-show-all') as FakeNode & { onclick?: () => void }).onclick?.();
+  assert.equal(findById(wholeBands[1], 'problems-show-all'), undefined, 'Show less moved out of problem lines into Row 1');
+  (findById(wholeBands[0], 'problems-show-all') as FakeNode & { onclick?: () => void }).onclick?.();
   assert.equal(state.shownWhole, undefined, 'clicking Show less folds the result back');
   // At every width (including 860), row 2's problem text keeps the same 20px left edge as row 1 and Reload steps.
   const css = await (await import('node:fs/promises')).readFile(new URL('../src/style.css', import.meta.url), 'utf8');

@@ -744,25 +744,33 @@ test('A tool that says it already has the plugin from elsewhere is not told its 
   } finally { await box.cleanup(); }
 });
 
-test('An install failure flags staleMarketplace only when a registered marketplace copy lacks the plugin, never on timeouts or network errors', { skip: noPosix }, async () => {
+test('An install failure flags staleMarketplace only when the tool’s own readable copy of a registered marketplace actually lacks the plugin', { skip: noPosix }, async () => {
   const box = await sandbox();
   try {
     const root = join(box.base, 'market');
     await marketplace(root);
+    // Separate genuinely older copy of the same marketplace (same name, lacks "marker").
+    const olderRoot = join(box.base, 'market-older');
+    await put(join(olderRoot, '.claude-plugin/marketplace.json'), JSON.stringify({
+      name: 'ck-test-market',
+      plugins: [{ name: 'other-plugin', version: '1.0.0', description: 'Older plugin.', source: './plugins/other-plugin' }],
+    }));
+    await put(join(olderRoot, 'plugins/other-plugin/skills/other/SKILL.md'), '---\nname: other\ndescription: Older.\n---\n');
+    const missingRoot = join(box.base, 'market-missing');
     const catalog = await parseCatalog(root, root, 'folder');
     const bin = join(box.base, 'bin');
     await mkdir(bin, { recursive: true });
     const script = join(bin, 'claude');
-    const runWith = async (output: string, registered = true) => {
+    const runWith = async (output: string, installLocation: string | null) => {
       const knownPath = join(box.home, '.claude/plugins/known_marketplaces.json');
-      if (registered) {
-        await put(knownPath, JSON.stringify({ 'ck-test-market': { source: { source: 'directory', path: root }, installLocation: root } }));
+      if (installLocation) {
+        await put(knownPath, JSON.stringify({ 'ck-test-market': { source: { source: 'directory', path: root }, installLocation } }));
       } else {
         await rm(knownPath, { force: true });
       }
       await writeFile(script, `#!/bin/sh
 case "$*" in
-  "plugin marketplace add "*) mkdir -p "$HOME/.claude/plugins" && printf '{"ck-test-market":{"source":{"source":"directory","path":"%s"},"installLocation":"%s"}}' "${root}" "${root}" > "$HOME/.claude/plugins/known_marketplaces.json"; exit 0 ;;
+  "plugin marketplace add "*) mkdir -p "$HOME/.claude/plugins" && printf '{"ck-test-market":{"source":{"source":"directory","path":"%s"},"installLocation":"%s"}}' "${root}" "${olderRoot}" > "$HOME/.claude/plugins/known_marketplaces.json"; exit 0 ;;
   *) printf '%s\\n' ${JSON.stringify(output)}; exit 1 ;;
 esac
 `, { mode: 0o755 });
@@ -770,28 +778,29 @@ esac
       return install(context, catalog, 'marker', 'claude-cli');
     };
 
-    const timeout = await runWith('Network error while fetching package metadata from upstream registry — TLS handshake timed out.');
+    // Registered copy DOES list "marker": never flagged, even on timeouts, manifest errors, or contradictory "not found" prose.
+    const timeout = await runWith('Network error while fetching package metadata from upstream registry — TLS handshake timed out.', root);
     assert.equal(timeout.outcome, 'failed');
     assert.doesNotMatch(timeout.message, /uses its own copy of this marketplace|update it in Claude Code/);
     assert.equal(timeout.staleMarketplace, undefined);
 
-    const silent = await runWith('');
-    assert.doesNotMatch(silent.message, /uses its own copy of this marketplace/);
-    assert.equal(silent.staleMarketplace, undefined);
+    const manifestMissing = await runWith('Missing plugin manifest at .claude-plugin/plugin.json', root);
+    assert.equal(manifestMissing.staleMarketplace, undefined, 'manifest error on a listed plugin is not flagged');
 
-    const http404 = await runWith('Failed to install plugin marker@ck-test-market: HTTP 404 Not Found');
-    assert.doesNotMatch(http404.message, /uses its own copy of this marketplace/);
-    assert.equal(http404.staleMarketplace, undefined);
+    const contradictory = await runWith('Plugin "marker" not found in marketplace "ck-test-market".', root);
+    assert.equal(contradictory.staleMarketplace, undefined, 'prose saying not found does not override a readable copy that lists the plugin');
 
-    const manifestMissing = await runWith('Plugin manifest not found at .claude-plugin/plugin.json');
-    assert.equal(manifestMissing.staleMarketplace, undefined);
+    // Registered copy genuinely lacks "marker": flagged from the manifest fact regardless of how the tool phrases its failure.
+    const stale = await runWith('Install failed with exit code 1.', olderRoot);
+    assert.equal(stale.outcome, 'failed');
+    assert.equal(stale.staleMarketplace, true, 'older registered copy lacking marker is flagged from its manifest');
 
-    const missing = await runWith('Plugin "marker" not found in marketplace "ck-test-market".');
-    assert.equal(missing.outcome, 'failed');
-    assert.equal(missing.message, 'Not installed. Plugin "marker" not found in marketplace "ck-test-market".');
-    assert.equal(missing.staleMarketplace, true);
+    // Registered copy cannot be read: never flagged.
+    const unreadable = await runWith('Plugin "marker" not found in marketplace "ck-test-market".', missingRoot);
+    assert.equal(unreadable.staleMarketplace, undefined, 'unreadable marketplace copy gives no advice');
 
-    const freshMissing = await runWith('Plugin "marker" not found in marketplace "ck-test-market".', false);
+    // Freshly added marketplace (not registered before install): never flagged as older.
+    const freshMissing = await runWith('Plugin "marker" not found in marketplace "ck-test-market".', null);
     assert.equal(freshMissing.outcome, 'failed');
     assert.equal(freshMissing.staleMarketplace, undefined, 'freshly added marketplace is not flagged as older');
   } finally { await box.cleanup(); }

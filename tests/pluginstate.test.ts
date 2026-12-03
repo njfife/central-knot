@@ -16,7 +16,7 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
 });
 
 const { setRenderer, state } = await import('../src/app.ts');
-const { activeSelect, catalogInstallState, closeRun, installCatalogPlugin, loadPlugins, market, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { activeSelect, catalogInstallState, closeRun, endListNews, fadeRun, installCatalogPlugin, loadPlugins, market, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
 const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
 const { catalogDocs } = await import('../src/searchdocs.ts');
@@ -1432,28 +1432,70 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
     await turnPluginsBulk(entry, entry.plugins, true);
     state.shownWhole = market.lastRun;
     const timeoutNodes = pluginsResult() as unknown as FakeNode[];
-    const timeoutRow1 = textOf(findById(timeoutNodes[0], 'plugins-result')).replace(/Undo$/, '').trim();
+    const timeoutRow1 = textOf(findById(timeoutNodes[0], 'plugins-result')).replace(/UndoShow less$|Show lessUndo$|Undo$/, '').trim();
     const timeoutProblems = textOf(timeoutNodes[1]);
     assert.equal(timeoutRow1, '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items put in 3 tools.');
     assert.equal(timeoutProblems.split(advice).length - 1, 0, 'timeout carries no marketplace-update advice');
 
-    // 2. Missing-plugin batch: same concise Row 1, and marketplace-update advice appears exactly once for both plugins.
+    // 2. Missing-plugin batch: same concise Row 1, folded counts only the 6 failures (not 7), advice is NOT stored in
+    // LastRun.notes, Show less sits in Row 1 when expanded, and advice appears once for both plugins.
     claudeFailure = {
       message: 'Not installed. Plugin not found in marketplace "team".',
       staleMarketplace: true,
     };
     await turnPluginsBulk(entry, entry.plugins, true);
+    assert.equal(market.lastRun?.notes, undefined, 'stale-marketplace advice is derived from lines, never stored in LastRun.notes');
+    state.shownWhole = undefined;
+    const missingFolded = pluginsResult() as unknown as FakeNode[];
+    assert.equal(textOf(findById(missingFolded[1], 'problems-show-all')), 'Show all 6 reasons', 'advice is not counted as a 7th reason');
     state.shownWhole = market.lastRun;
     const missingNodes = pluginsResult() as unknown as FakeNode[];
-    const missingRow1 = textOf(findById(missingNodes[0], 'plugins-result')).replace(/Undo$/, '').trim();
+    const missingRow1 = textOf(findById(missingNodes[0], 'plugins-result')).replace(/UndoShow less$|Show lessUndo$|Undo$/, '').trim();
     const missingProblems = textOf(missingNodes[1]);
     assert.equal(missingRow1, '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items put in 3 tools.');
+    assert.equal(textOf(findById(missingNodes[0], 'problems-show-all')), 'Show less', 'Show less sits in Row 1 beside Undo and ×');
+    assert.equal(findById(missingNodes[1], 'problems-show-all'), undefined, 'Show less is not duplicated at the bottom of problem lines');
     assert.equal(missingProblems.split(advice).length - 1, 1, `missing-plugin batch carries advice once, got: ${missingProblems}`);
     assert.equal(state.said.quiet, true, 'stale-marketplace advice alone does not raise a status-bar Message pill');
 
-    // 3. Library Find catalog install (publishCatalogOutcome) includes stale-marketplace advice once in its Outcome reasons.
+    // 3. Single failure + 1 stale advice is NOT hidden behind "Show all 2 reasons": folded shows both failure and advice.
+    state.shownWhole = undefined;
+    market.lastRun = {
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'fail-alpha', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', runs: [], ...claudeFailure } }],
+      undo: false, home: '/home', place: 'plugins',
+    };
+    const singleFolded = pluginsResult() as unknown as FakeNode[];
+    assert.equal(textOf(findById(singleFolded[1], 'problems-show-all')), 'Show all', 'single failure with advice never says Show all 2 reasons');
+    assert.equal(textOf(singleFolded[1]).includes(advice), true, 'single failure advice stays visible folded');
+
+    // 4. Stale advice disappears when its failing click is gone after Refresh (never blocks fadeRun).
+    const bulkTurn = api.turnPlugin;
+    api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => {
+      const p = plugin as string;
+      if (p === 'fail-alpha') return { done: [{ source: source as string, marketName: 'team', plugin: p, tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', runs: [], ...claudeFailure } }], before: null, back: [] };
+      return { done: [{ source: source as string, marketName: 'team', plugin: p, tool: 'pi-cli', action: 'install-items', report: okReport('pi-cli', 'installed', true) }], before: null, back: [{ source: source as string, marketName: 'team', plugin: p, tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }], recorded: true };
+    };
+    turnPlugin(entry, 'fail-alpha', 'let-in');
+    turnPlugin(entry, 'fail-beta', 'let-in');
+    for (let i = 0; i < 60 && market.clicks.some(click => click.state !== 'ended'); i++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(pluginsResult().some(node => textOf(node as unknown as FakeNode).includes(advice)), true, 'while failing click is in the list, advice shows');
+    endListNews('plugins');
+    const afterRefresh = pluginsResult() as unknown as FakeNode[];
+    assert.equal(afterRefresh.some(node => textOf(node).includes(advice)), false, 'advice vanishes when failing click leaves');
+    assert.equal(fadeRun(), true, 'clean remaining run fades without being held open by stale advice');
+    api.turnPlugin = bulkTurn;
+
+    // 5. Library Find catalog install (publishCatalogOutcome) passes stale fact without counting advice as a reason.
+    state.page = 'library';
     await installCatalogPlugin('/markets/team', 'fail-alpha');
-    assert.equal(state.outcome?.reasons?.filter(reason => reason === advice).length, 1, `catalog install carries stale-marketplace advice once, got: ${JSON.stringify(state.outcome?.reasons)}`);
+    const { listResult } = await import('../src/matrix.ts');
+    state.shownWhole = undefined;
+    const libFolded = listResult() as unknown as FakeNode[];
+    assert.equal(textOf(findById(libFolded[1], 'problems-show-all')), 'Show all 3 reasons', 'catalog install counts only the 3 failures, not advice');
+    state.shownWhole = state.outcome;
+    const libWhole = listResult() as unknown as FakeNode[];
+    assert.equal(textOf(libWhole[1]).split(advice).length - 1, 1, 'catalog install shows stale-marketplace advice once when expanded');
+    state.page = 'plugins';
   } finally {
     state.shownWhole = undefined;
     delete api.turnPlugin;

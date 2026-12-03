@@ -184,11 +184,8 @@ const setProblem = (text: string | undefined, place: RunPlace = placeNow()) => {
   else problems.delete(place);
 };
 const setRun = (run: LastRun | undefined, place: RunPlace = run?.place ?? placeNow()) => {
-  if (run) {
-    const ran = ranFor({ ...run, place }), steps = ran.length ? survivingClicks(ran).flatMap(({ kept }) => kept) : run.done;
-    const notes = [...new Set([...staleMarketplaceNotes(steps), ...(run.notes ?? [])])];
-    runs.set(place, { ...run, place, ...(notes.length ? { notes } : {}) });
-  } else runs.delete(place);
+  if (run) runs.set(place, { ...run, place });
+  else runs.delete(place);
 };
 
 /** The toolbar's notice ("… added", "… refreshed") has done its job once the person moves on. */
@@ -479,8 +476,7 @@ function act(activity: MarketActivity, work: () => Promise<string | void>) {
       const profileLine = last?.done.some(step => succeeded(step.report)) ? profileEndedLine() : undefined;
       if (last && profileLine) last.profileLine = profileLine;
       const display = runDisplay(started);
-      const stale = staleMarketplaceNotes(last?.done ?? []), otherNotes = !!last?.notes?.some(note => !stale.includes(note));
-      announce([said, profileLine].filter(Boolean).join(' '), showsPluginsResult(started) && !problems.get(started) && !otherNotes && !last?.stops?.length && (canUndo(started) || !!profileLine || (consequentialRun(last) && !display.elsewhere && display.shown)));
+      announce([said, profileLine].filter(Boolean).join(' '), showsPluginsResult(started) && !problems.get(started) && !last?.notes?.length && !last?.stops?.length && (canUndo(started) || !!profileLine || (consequentialRun(last) && !display.elsewhere && display.shown)));
     } finally { market.activity = undefined; }
   });
 }
@@ -1430,32 +1426,33 @@ async function runLine(click: LineClick): Promise<void> {
   const did = mine.some(step => succeeded(step.report)) || (already && recordChanged);
   const kept = earlier ? `${toolNames[earlier.aim.tool]} stays ${{ 'keep-out': 'off', uninstall: 'uninstalled' }[earlier.aim.act as string] ?? 'on'}${undoes ? `; Undo is for ${where}` : ''}.` : '';
   const headerNote = problem ? lineBox(aim.plugin, aim.marketName, aim.source, aim.tool).words : undefined;
-  // An install's notes: what it couldn't do beside it (marketplaces.ts promote: a copy placed alone there still in place) and stale-marketplace advice.
-  const notes = aim.act === 'install' ? [...mine.flatMap(step => (succeeded(step.report) ? step.report.notes ?? [] : [])), ...staleMarketplaceNotes(mine)] : [];
+  // An install's notes: what it couldn't do beside it (marketplaces.ts promote: a copy placed alone there still in place).
+  const notes = aim.act === 'install' ? mine.flatMap(step => (succeeded(step.report) ? step.report.notes ?? [] : [])) : [];
   const advice = reloadAdvice(settleReloads(pluginReloads(mine)), toolWays());
   sayResult({ aim, words: [said, kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'].filter(Boolean).join(' '),
     next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem, ...(undoes ? { undo: () => void undoLine(aim, result.before ?? null, back) } : {}) },
-    pluginReloads(mine), { checkProfile: did, before: atStart }, headerNote);
+    mine, { checkProfile: did, before: atStart }, headerNote);
 }
 
 /**
  * A line's result kept (one per plugin), and said: on its line if that line is on screen now, else told on the page it was pressed on
  * (LineAim page), with its Undo and next step there (withReloads: one next step either way), naming its plugin for retire.
  */
-function sayResult(result: LineResult, changes: ReloadChange[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string): void {
+function sayResult(result: LineResult, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string): void {
+  const stale = resultLines(done).filter(line => line.staleMarketplace), words = [result.words, ...staleMarketplaceNotes(stale)].filter(Boolean).join(' ');
   const profileLine = check.checkProfile === false ? undefined : profileEndedLine(check.before);
-  if (profileLine) result.profileLine = profileLine;
-  results = [...results.filter(each => !samePluginTarget(each.aim, result.aim)), result];
+  const stored: LineResult = { ...result, words, ...(profileLine ? { profileLine } : {}) };
+  results = [...results.filter(each => !samePluginTarget(each.aim, result.aim)), stored];
   rerender();
-  const shown = [result.words, result.next].filter(Boolean).join(' ');
+  const shown = [words, result.next].filter(Boolean).join(' ');
   if (document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(result.aim))}"]`)) {
     announce([shown, profileLine].filter(Boolean).join(' '), false, undefined, undefined, profileLine ? shown : undefined);
     return;
   }
-  result.told = withReloads({ page: result.aim.page, text: [result.words, headerNote].filter(Boolean).join(' '), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
-    ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: result.undo } } : {}) }, changes);
-  tell(result.told, '', check);
-  result.told = app.outcome;
+  stored.told = withReloads({ page: result.aim.page, text: [result.words, headerNote].filter(Boolean).join(' '), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
+    ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: result.undo } } : {}) }, pluginReloads(done));
+  tell(stored.told, '', check);
+  stored.told = app.outcome;
 }
 /** After Undo switch (app.ts restoreEvent): each plugin a held-profile press (on Profiles or in the status bar's menu) turned on and its Undo still stands for, on there now. */
 export const stillOnFromProfiles = () => results.filter(each => each.aim.fromProfile && each.undo && app.home?.pluginItems?.some(install => install.tool === each.aim.tool
@@ -1487,8 +1484,8 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[]) =>
     : `Undone: Central Knot keeps ${aim.plugin} ${aim.act === 'keep-out' ? 'in' : 'out of'} ${where} again.`);
   const did = result.done.some(step => succeeded(step.report)) || (!result.stopped && !back.length), left = back.length ? notUndone(back, result.done) : [];
   const advice = reloadAdvice(settleReloads(pluginReloads(result.done)), toolWays());
-  sayResult({ aim, words: [words, ...failures, ...staleMarketplaceNotes(result.done)].filter(Boolean).join(' '), next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !worked,
-    ...(left.length ? { undo: () => void undoLine(aim, before, left), rest: true as const } : {}) }, pluginReloads(result.done), { checkProfile: did });
+  sayResult({ aim, words: [words, ...failures].filter(Boolean).join(' '), next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !worked,
+    ...(left.length ? { undo: () => void undoLine(aim, before, left), rest: true as const } : {}) }, result.done, { checkProfile: did });
 });
 
 // ---------- Whole-plugin Install from Library Find's "In plugins you don't have" (matrix.ts catalogRow) ----------
@@ -1521,15 +1518,15 @@ function publishCatalogOutcome(args: {
   const failReasons = lines.filter(line => !line.ok).map(line => line.text);
   const stopReason = result.stopped && !failReasons.includes(result.stopped) ? result.stopped : undefined;
   const { text, okSaid } = textOf(named, lines, label, stopReason);
+  const stale = lines.filter(line => line.staleMarketplace);
   const reasons = [
     ...failReasons,
-    ...staleMarketplaceNotes(result.done),
     ...(stopReason && (okSaid || failReasons.length) ? [stopReason] : []),
     ...(readOk ? [] : ['The page couldn’t be read again after it: Refresh shows where things stand.']),
   ];
   const warn = !!result.stopped || failReasons.length > 0 || !readOk;
   const act = args.act?.(named);
-  tell(withReloads({ page, text, band: true, warn, ...(undo && !warn ? { fade: true } : {}), plugins: [pluginTargetKey({ plugin, source, marketName })], ...(reasons.length ? { reasons } : {}), ...(act ? { act } : {}) }, pluginReloads(result.done)), '', { checkProfile: did });
+  tell(withReloads({ page, text, band: true, warn, ...(undo && !warn ? { fade: true } : {}), plugins: [pluginTargetKey({ plugin, source, marketName })], ...(reasons.length ? { reasons } : {}), ...(stale.length ? { stale } : {}), ...(act ? { act } : {}) }, pluginReloads(result.done)), '', { checkProfile: did });
   return act;
 }
 

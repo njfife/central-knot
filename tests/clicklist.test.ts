@@ -5730,3 +5730,29 @@ test('headerCovers checks only the header drawn on this page (never suppressing 
   });
   assert.equal(clickNote(entry, 'gamma', true), null, 'single-plugin header result without Undo is not repeated on the row');
 });
+
+test('Queued Library switches hitting the same stale marketplace deduplicate advice once and do not count it as a reason', async t => {
+  onLibrary();
+  homeWith(t, [{ kind: 'skills', key: 'alpha' }, { kind: 'skills', key: 'beta' }]);
+  const prev = (api as Record<string, unknown>).installPlugin;
+  (api as Record<string, unknown>).installPlugin = async (_src: string, _name: string, plugin: string) => ({
+    reports: [{ tool: 'claude-cli' as const, outcome: 'failed' as const, staleMarketplace: true as const, message: `Not installed. Plugin "${plugin}" not found.`, runs: [] }],
+  });
+  t.after(() => { if (prev === undefined) delete (api as Record<string, unknown>).installPlugin; else (api as Record<string, unknown>).installPlugin = prev; });
+  const advice = 'Claude Code uses its own copy of this marketplace, which may be older than the one shown here: update it in Claude Code, then try again.';
+  for (const name of ['alpha', 'beta']) {
+    queueClick({ kind: 'skills', key: name, on: true }, name, () => ({
+      kind: 'skills', items: [name], rows: [{ kind: 'skills', key: name }], changes: [], said: `${name} is on.`, pluginsOnly: true,
+      plugins: { ops: [{ source: '/market', marketName: 'team', plugin: name, tool: 'claude-cli', action: 'install' }] },
+    }), () => false);
+  }
+  await settled();
+  app.shownWhole = undefined;
+  const folded = listResult();
+  assert.equal(textOf(findById(folded[1], 'problems-show-all')), 'Show all 2 reasons', 'folded queued Library result counts only the 2 failures, not advice');
+  app.shownWhole = app.outcome;
+  const whole = listResult();
+  assert.equal(textOf(findById(whole[0], 'problems-show-all')), 'Show less', 'Show less sits in Row 1 on expanded Library result');
+  assert.equal(textOf(whole[1]).split(advice).length - 1, 1, `queued Library clicks emit stale advice once, got: ${textOf(whole[1])}`);
+  app.shownWhole = undefined;
+});
