@@ -1,5 +1,6 @@
 // Shared rendering of a plugin's readable parts (skills, commands, agents, instruction files and MCP entries), used by both
-// a plugin's page (pluginpage.ts) and the inline parts fold on the Plugins page (pluginspage.ts).
+// a plugin's page (pluginpage.ts) and the inline parts fold on the Plugins page (pluginspage.ts); `filePartsOf` shares
+// `plugincell.ts matchToolParts` to fold moved installed skills and agents onto their listing rows.
 import { shownPath } from './app.ts';
 import { closeButton, fileBlocks, h, icon, infoMark, pathText } from './dom.ts';
 import { inlineMarkdown } from './markdown.ts';
@@ -30,13 +31,13 @@ export interface FileCopy {
   text: string;
   marketplace: boolean;
   file?: string;
-  /** Installed copy of a skill matched by name from a different folder than the marketplace listing. */
+  /** Installed copy of a skill or agent matched by name from another path than the marketplace listing. */
   moved?: true;
 }
 
 /**
  * A skill, command, agent or instruction file as listed: its row key (`key`: its path in the marketplace copy, or its own
- * path when an installed copy didn’t match a listing row; a uniquely matched moved installed skill shares the listing’s key),
+ * path when an installed copy didn’t match a listing row; a uniquely matched moved installed skill or agent shares the listing’s key),
  * its name, what it says it does, and its file in each copy that has it.
  */
 export interface FilePart {
@@ -75,7 +76,7 @@ const fileKinds: Record<FileKind, { title: string; file: string; suffix?: string
   mcp: { title: 'MCP servers', file: 'Entry', mono: true },
 };
 
-/** One kind of part across the marketplace's copy and each tool's installed copy, matched per tool by path then unique same-name skill fold, each copy with its version. */
+/** One kind of part across the marketplace's copy and each tool's installed copy, matched per tool by path then unique same-name skill or agent fold, each copy with its version. */
 export function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: string | undefined): FilePart[] {
   const byKey = new Map<string, FilePart>();
   const add = (key: string, part: { name: string; description: string; text: string; file?: string }, copy: Omit<FileCopy, 'text' | 'file'>) => {
@@ -83,11 +84,12 @@ export function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: 
     byKey.get(key)!.copies.push({ ...copy, text: part.text, ...(part.file ? { file: part.file } : {}) });
   };
   for (const part of detail[kind]) add(part.path, part, { who: 'Marketplace', version: offered, marketplace: true });
-  const offeredSkills = kind === 'skills' && detail.offered ? detail.skills : [];
+  const matchKind = kind === 'skills' ? 'skill' : kind === 'agents' ? 'agent' : undefined;
+  const offeredParts = matchKind && detail.offered ? detail[kind] : [];
   for (const [rawTool, copy] of Object.entries(detail.installed ?? {})) {
     const tool = rawTool as HarnessId;
     const holder = { who: names[tool], tool, version: copy.version, marketplace: false };
-    const matched = kind === 'skills' ? matchToolParts('skill', offeredSkills, copy.skills) : undefined;
+    const matched = matchKind ? matchToolParts(matchKind, offeredParts, copy[kind]) : undefined;
     for (const part of copy[kind]) {
       const { key, moved } = matched ? matched.rowOf(part) : { key: part.path, moved: false };
       add(key, part, moved ? { ...holder, moved: true } : holder);
@@ -133,13 +135,13 @@ export const differCopies = (part: FilePart, offeredRead: boolean, differs = dif
   return offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : [];
 };
 
-/** Under a closed row's description: which tools' copies differ, sit in another folder, or exist only in installed copies. */
-const differsNote = (differs: FileCopy[], copies: FileCopy[]) => {
+/** Under a closed row's description: which tools' copies differ, sit in another folder or at another path, or exist only in installed copies. */
+const differsNote = (kind: FileKind, differs: FileCopy[], copies: FileCopy[]) => {
   if (!copies.length) return null;
   const moved = copies.filter(copy => copy.moved);
   const parts: string[] = [];
   if (differs.length) parts.push(`${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy${moved.length ? '.' : ''}`);
-  if (moved.length) parts.push(`In ${holdersLine(moved)} this skill sits in another folder.`);
+  if (moved.length) parts.push(`In ${holdersLine(moved)} this ${kind === 'agents' ? 'agent sits at another path.' : 'skill sits in another folder.'}`);
   return versionNote(parts.length ? parts.join(' ') : `Only in ${holdersLine(copies)}`);
 };
 
@@ -222,7 +224,7 @@ export function fileGroup(
           note && actions.length ? h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·') : null,
           actions.length ? h('span.plugin-part-actions', {}, actions) : null)
         : null;
-      const copies = differCopies(part, offeredRead, differs), differ = differsNote(differs, copies);
+      const copies = differCopies(part, offeredRead, differs), differ = differsNote(kind, differs, copies);
       const differRow = differ ? h('div.plugin-part-differs', {}, differ, state.update?.(kind, part, copies, id) ?? null) : null;
       return h(
         `li${open ? '.open' : ''}${end ? '.with-end' : ''}${panel ? '.file-anchored' : ''}${docPreview ? '.plugin-file-doc' : ''}`,

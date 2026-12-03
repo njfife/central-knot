@@ -318,6 +318,15 @@ async function section(root: string, folder: string, named: unknown, key: string
  */
 export interface ReadAs { codex?: Record<string, unknown>; skillsListReplaces?: boolean; atMarketplaceRoot?: boolean; /** Whose rules its hooks are read by (pluginHooks); unset for a copy read for every tool. */ tool?: HarnessId }
 
+/** True when a plugin manifest file is present on disk inside `folder` yet unreadable as a JSON object (Codex picks `.codex-plugin/plugin.json` first). */
+async function manifestUnread(folder: string, root: string, codex = false): Promise<boolean> {
+  if (codex) {
+    const codexFile = join(folder, '.codex-plugin/plugin.json');
+    if (await present(codexFile)) return !(await jsonInside(root, codexFile));
+  }
+  return !(await pluginManifest(folder, root)) && await present(join(folder, '.claude-plugin/plugin.json'));
+}
+
 /** A plugin's manifest as `readAs` says it is read, and the entry that adds to it (none for Codex). */
 async function manifestOf(folder: string, entry: Record<string, unknown>, root: string, { codex }: ReadAs) {
   return { own: codex ?? (await pluginManifest(folder, root)) ?? {}, added: codex ? {} : entry };
@@ -397,8 +406,7 @@ export async function pluginContents(folder: string, entry: Record<string, unkno
     bin: (await listInside(root, folder)).includes('bin'),
     version: text(declared.version) || undefined,
   };
-  const claudeManifest = join(folder, '.claude-plugin/plugin.json'), codexFile = join(folder, '.codex-plugin/plugin.json');
-  const badManifest = readAs.codex && await present(codexFile) ? !(await jsonInside(root, codexFile)) : !(await pluginManifest(folder, root)) && await present(claudeManifest);
+  const badManifest = await manifestUnread(folder, root, !!readAs.codex);
   const unread = ([['skill', skillsUnread.length], ['agent', agentsUnread.length], ['mcp', servers.unread]] as const)
     .filter(([, hit]) => badManifest || hit).map(([kind]) => kind);
   if (unread.length) read.unread = unread;
@@ -502,10 +510,9 @@ export async function pluginFiles(folder: string, entry: Record<string, unknown>
   const manifests = await manifestOf(folder, entry, root, {});
   const declared: Record<string, unknown> = { ...manifests.own, ...manifests.added };
   // An unreadable plugin.json may declare other folders for any kind: every kind's contents count as unknown then.
-  const manifest = join(folder, '.claude-plugin/plugin.json');
-  const manifestUnread = !(await pluginManifest(folder, root)) && await present(manifest);
+  const badManifest = await manifestUnread(folder, root);
   const servers = await section(root, folder, declared.mcpServers, 'mcpServers', '.mcp.json');
-  const unread = { skills: manifestUnread ? ['*'] : [] as string[], agents: manifestUnread ? ['*'] : [] as string[], servers: servers.unread || manifestUnread, manifest: manifestUnread };
+  const unread = { skills: badManifest ? ['*'] : [] as string[], agents: badManifest ? ['*'] : [] as string[], servers: servers.unread || badManifest, manifest: badManifest };
   const skills = (await skillsOf(folder, entry, root, {}, unread.skills)).map(part => join(folder, part.path));
   const agents: PluginFiles['agents'] = [];
   for (const part of await markdownIn(root, folder, listedOr(folder, manifests, 'agents'), unread.agents)) {

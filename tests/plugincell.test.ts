@@ -115,7 +115,7 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   const r2Prev = cellLook(makeInput({ entry: entry1, view: baseView(entry1, { canWrite: false, reason: PREVIEW_ONLY }), tool: 'copilot-cli', pluginItems: [baseInstall('copilot-cli')] }));
   assert.equal(r2Prev.look, 'switch');
   assert.equal(r2Prev.disabled, PREVIEW_ONLY);
-  assert.equal(r2Prev.reasonForRow, PREVIEW_ONLY);
+  assert.equal(r2Prev.rowReason, PREVIEW_ONLY);
 
   // Structurally blocked installed skill (On -> With plugin; Off -> dash cannot).
   const entryBlocked = baseEntry({
@@ -206,7 +206,7 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   assert.equal(r10.dataCell, 'ignored');
   assert.match(r10.hover, /currently off under Whole plugin/);
 
-  // Installed & Off -> dash plugin-off, boxHover respects drawnBox.canAct; conflicting st.off vs !install.off -> not-known.
+  // Installed & Off -> dash plugin-off, boxTail respects drawnBox.canAct; conflicting st.off vs !install.off -> not-known.
   const entryOff = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true } } } });
   const r11 = cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: true })], drawnBox: OFF_BOX }));
   assert.equal(r11.look, 'dash');
@@ -228,7 +228,7 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   assert.equal(r13Omitted.look, 'dash');
   assert.equal(r13Omitted.dataCell, 'not-known');
 
-  // Confirmed not-installed MCP -> dash not-installed with boxHover.
+  // Confirmed not-installed MCP -> dash not-installed with boxTail.
   const entryAbsent = baseEntry({ states: { rel: { 'claude-cli': { state: 'not-installed' } } } });
   const r14 = cellLook(makeInput({ entry: entryAbsent, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, drawnBox: OFF_BOX }));
   assert.equal(r14.look, 'dash');
@@ -282,7 +282,7 @@ test('cellLook handles moved and renamed skills, unreadable offers, conflicting 
   assert.equal(r15.act, 'linked');
   assert.equal(r15.state, 'on');
   assert.equal(r15.alert, 'Waits for sync.');
-  assert.equal(r15.reasonForRow, undefined);
+  assert.equal(r15.rowReason, undefined);
 
   // Globally-Off owned standalone native switch (enabled & disabled with busyReason).
   const aloneData: LinkedCellData = {
@@ -292,7 +292,7 @@ test('cellLook handles moved and renamed skills, unreadable offers, conflicting 
   assert.equal(r16.look, 'switch');
   assert.equal(r16.act, 'alone-off');
   assert.equal(r16.disabled, 'Waiting for another plugin change…');
-  assert.equal(r16.reasonForRow, 'Waiting for another plugin change…');
+  assert.equal(r16.rowReason, 'Waiting for another plugin change…');
 
   // Put-only placement (fresh wording + stale detail disable + unreadable offer reason preserved).
   const offer: NonNullable<CellInput['offer']> = {
@@ -470,4 +470,230 @@ test('cellLook says couldn’t be confirmed right now when home install record i
   assert.equal(rUnobsSkill.look, 'dash');
   assert.equal(rUnobsSkill.dataCell, 'not-known');
   assert.equal(rUnobsSkill.hover, 'Claude Code’s installed copy couldn’t be confirmed right now.');
+});
+
+test('cellLook says it sits in another folder (skill) or at another path (agent) when an installed copy holds it on another row, while preserving unread and conflict guards', () => {
+  const v1Skill: FilePart = { key: 'skills/v1/pdf-reader', name: 'pdf-reader', description: 'V1.', copies: [{ who: 'Copilot CLI', text: '# V1', marketplace: false }] };
+  const v2Skill: FilePart = { key: 'skills/v2/pdf-reader', name: 'pdf-reader', description: 'V2.', copies: [{ who: 'Codex', text: '# V2', marketplace: false }] };
+  const twoSkillDetail: PluginDetail = {
+    skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    installed: {
+      'copilot-cli': { skills: [{ name: 'pdf-reader', description: 'V1.', text: '# V1', path: 'skills/v1/pdf-reader' }], commands: [], agents: [], instructions: [], version: '1.2.0' },
+      'codex-cli': { skills: [{ name: 'pdf-reader', description: 'V2.', text: '# V2', path: 'skills/v2/pdf-reader' }], commands: [], agents: [], instructions: [], version: '1.2.0' },
+    },
+  };
+  const skillInstalls: InstalledPlugin[] = [
+    baseInstall('copilot-cli', { items: [{ kind: 'skill', name: 'pdf-reader', path: 'skills/v1/pdf-reader', description: '' }] }),
+    baseInstall('codex-cli', { items: [{ kind: 'skill', name: 'pdf-reader', path: 'skills/v2/pdf-reader', description: '' }] }),
+  ];
+  const skillEntry = baseEntry({
+    states: {
+      rel: {
+        'copilot-cli': { state: 'installed', path: '/tmp/g', skills: ['pdf-reader'] },
+        'codex-cli': { state: 'installed', path: '/tmp/x', skills: ['pdf-reader'] },
+      },
+    },
+  });
+  const codexOnV1 = cellLook(makeInput({ entry: skillEntry, tool: 'codex-cli', kind: 'skill', part: v1Skill, detail: twoSkillDetail, pluginItems: skillInstalls }));
+  assert.equal(codexOnV1.look, 'dash');
+  assert.equal(codexOnV1.dataCell, 'not-in-copy');
+  assert.equal(codexOnV1.hover, 'In Codex it sits in another folder.');
+  assert.deepEqual(rowReasons(['codex-cli'], [codexOnV1]), ['Codex: sits in another folder.']);
+
+  const copilotOnV2 = cellLook(makeInput({ entry: skillEntry, tool: 'copilot-cli', kind: 'skill', part: v2Skill, detail: twoSkillDetail, pluginItems: skillInstalls }));
+  assert.equal(copilotOnV2.look, 'dash');
+  assert.equal(copilotOnV2.dataCell, 'not-in-copy');
+  assert.equal(copilotOnV2.hover, 'In Copilot CLI it sits in another folder.');
+  assert.deepEqual(rowReasons(['copilot-cli'], [copilotOnV2]), ['Copilot CLI: sits in another folder.']);
+
+  // Partial unread on skills still yields not-known instead of other-folder.
+  const unreadSkillDetail: PluginDetail = {
+    ...twoSkillDetail,
+    installed: { ...twoSkillDetail.installed, 'codex-cli': { ...twoSkillDetail.installed!['codex-cli']!, unread: ['skill'] } },
+  };
+  const codexUnread = cellLook(makeInput({ entry: skillEntry, tool: 'codex-cli', kind: 'skill', part: v1Skill, detail: unreadSkillDetail, pluginItems: skillInstalls }));
+  assert.equal(codexUnread.look, 'dash');
+  assert.equal(codexUnread.dataCell, 'not-known');
+
+  // Disagreement on hasName between detailCopy and install still yields not-known.
+  const skillDisagree = cellLook(makeInput({
+    entry: skillEntry, tool: 'codex-cli', kind: 'skill', part: v1Skill, detail: twoSkillDetail,
+    pluginItems: [baseInstall('codex-cli', { items: [] })],
+  }));
+  assert.equal(skillDisagree.look, 'dash');
+  assert.equal(skillDisagree.dataCell, 'not-known');
+
+  // Same-folder rename for an unoffered agent (agents/old.md in Claude Code, agents/new.md in Copilot CLI).
+  const oldAgent: FilePart = { key: 'agents/old.md', name: 'reviewer', description: 'V1.', copies: [{ who: 'Claude Code', text: '# V1', marketplace: false }] };
+  const newAgent: FilePart = { key: 'agents/new.md', name: 'reviewer', description: 'V2.', copies: [{ who: 'Copilot CLI', text: '# V2', marketplace: false }] };
+  const twoAgentDetail: PluginDetail = {
+    skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    installed: {
+      'claude-cli': { skills: [], commands: [], agents: [{ name: 'reviewer', description: 'V1.', text: '# V1', path: 'agents/old.md' }], instructions: [], version: '1.0.0' },
+      'copilot-cli': { skills: [], commands: [], agents: [{ name: 'reviewer', description: 'V2.', text: '# V2', path: 'agents/new.md' }], instructions: [], version: '1.0.0' },
+    },
+  };
+  const agentInstalls: InstalledPlugin[] = [
+    baseInstall('claude-cli', { items: [{ kind: 'agent', name: 'reviewer', keyName: 'old', description: '' }] }),
+    baseInstall('copilot-cli', { items: [{ kind: 'agent', name: 'reviewer', keyName: 'new', description: '' }] }),
+  ];
+  const agentEntry = baseEntry({
+    states: {
+      rel: {
+        'claude-cli': { state: 'installed', path: '/tmp/c' },
+        'copilot-cli': { state: 'installed', path: '/tmp/g' },
+      },
+    },
+  });
+  const copilotAgentOnOld = cellLook(makeInput({ entry: agentEntry, tool: 'copilot-cli', kind: 'agent', part: oldAgent, detail: twoAgentDetail, pluginItems: agentInstalls }));
+  assert.equal(copilotAgentOnOld.look, 'dash');
+  assert.equal(copilotAgentOnOld.dataCell, 'not-in-copy');
+  assert.equal(copilotAgentOnOld.hover, 'In Copilot CLI it sits at another path.');
+  assert.deepEqual(rowReasons(['copilot-cli'], [copilotAgentOnOld]), ['Copilot CLI: sits at another path.']);
+
+  const claudeAgentOnNew = cellLook(makeInput({ entry: agentEntry, tool: 'claude-cli', kind: 'agent', part: newAgent, detail: twoAgentDetail, pluginItems: agentInstalls }));
+  assert.equal(claudeAgentOnNew.look, 'dash');
+  assert.equal(claudeAgentOnNew.dataCell, 'not-in-copy');
+  assert.equal(claudeAgentOnNew.hover, 'In Claude Code it sits at another path.');
+  assert.deepEqual(rowReasons(['claude-cli'], [claudeAgentOnNew]), ['Claude Code: sits at another path.']);
+
+  // Agent kindUnread and detailCopy/install hasName disagreement both stay not-known.
+  const unreadAgentDetail: PluginDetail = {
+    ...twoAgentDetail,
+    installed: { ...twoAgentDetail.installed, 'copilot-cli': { ...twoAgentDetail.installed!['copilot-cli']!, unread: ['agent'] } },
+  };
+  const agentUnread = cellLook(makeInput({ entry: agentEntry, tool: 'copilot-cli', kind: 'agent', part: oldAgent, detail: unreadAgentDetail, pluginItems: agentInstalls }));
+  assert.equal(agentUnread.look, 'dash');
+  assert.equal(agentUnread.dataCell, 'not-known');
+
+  const agentDisagree = cellLook(makeInput({
+    entry: agentEntry, tool: 'copilot-cli', kind: 'agent', part: oldAgent, detail: twoAgentDetail,
+    pluginItems: [baseInstall('copilot-cli', { items: [] })],
+  }));
+  assert.equal(agentDisagree.look, 'dash');
+  assert.equal(agentDisagree.dataCell, 'not-known');
+});
+
+test('cellLook names duplicate installed skills or agents explicitly instead of saying couldn’t be confirmed right now', () => {
+  const pdfListing: FilePart = { key: 'skills/pdf-reader', name: 'pdf-reader', description: '', copies: [{ who: 'Marketplace', text: '# PDF', marketplace: true }] };
+  const pdfV1: FilePart = { key: 'skills/v1/pdf-reader', name: 'pdf-reader', description: '', copies: [{ who: 'Copilot CLI', text: '# V1', marketplace: false }] };
+  const pdfV2: FilePart = { key: 'skills/v2/pdf-reader', name: 'pdf-reader', description: '', copies: [{ who: 'Copilot CLI', text: '# V2', marketplace: false }] };
+  const dupSkillDetail: PluginDetail = {
+    skills: [{ name: 'pdf-reader', description: '', text: '# PDF', path: 'skills/pdf-reader' }],
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    installed: {
+      'copilot-cli': {
+        skills: [
+          { name: 'pdf-reader', description: '', text: '# V1', path: 'skills/v1/pdf-reader' },
+          { name: 'pdf-reader', description: '', text: '# V2', path: 'skills/v2/pdf-reader' },
+        ],
+        commands: [], agents: [], instructions: [], version: '1.2.0',
+      },
+    },
+  };
+  const dupSkillInst = baseInstall('copilot-cli', {
+    items: [
+      { kind: 'skill', name: 'pdf-reader', path: 'skills/v1/pdf-reader', description: '' },
+      { kind: 'skill', name: 'pdf-reader', path: 'skills/v2/pdf-reader', description: '' },
+    ],
+  });
+  const dupSkillEntry = baseEntry({ states: { rel: { 'copilot-cli': { state: 'installed', path: '/tmp/g', skills: ['pdf-reader'] } } } });
+  const wantSkill = 'Copilot CLI’s installed copy has more than one skill named “pdf-reader”.';
+  for (const part of [pdfListing, pdfV1, pdfV2]) {
+    const cell = cellLook(makeInput({ entry: dupSkillEntry, tool: 'copilot-cli', kind: 'skill', part, detail: dupSkillDetail, pluginItems: [dupSkillInst] }));
+    assert.equal(cell.look, 'dash');
+    assert.equal(cell.dataCell, 'not-known');
+    assert.equal(cell.hover, wantSkill);
+    assert.deepEqual(rowReasons(['copilot-cli'], [cell]), [wantSkill]);
+  }
+
+  const revListing: FilePart = { key: 'agents/reviewer.md', name: 'reviewer', description: '', copies: [{ who: 'Marketplace', text: '# Rev', marketplace: true }] };
+  const dupAgentDetail: PluginDetail = {
+    skills: [], commands: [], agents: [{ name: 'reviewer', description: '', text: '# Rev', path: 'agents/reviewer.md' }],
+    instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    installed: {
+      'claude-cli': {
+        skills: [], commands: [],
+        agents: [
+          { name: 'reviewer', description: '', text: '# V1', path: 'agents/v1/reviewer.md' },
+          { name: 'reviewer', description: '', text: '# V2', path: 'agents/v2/reviewer.md' },
+        ],
+        instructions: [], version: '1.0.0',
+      },
+    },
+  };
+  const dupAgentInst = baseInstall('claude-cli', {
+    items: [
+      { kind: 'agent', name: 'reviewer', keyName: 'reviewer', description: '' },
+      { kind: 'agent', name: 'reviewer', keyName: 'reviewer', description: '' },
+    ],
+  });
+  const dupAgentEntry = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c' } } } });
+  const wantAgent = 'Claude Code’s installed copy has more than one agent named “reviewer”.';
+  const agentCell = cellLook(makeInput({ entry: dupAgentEntry, tool: 'claude-cli', kind: 'agent', part: revListing, detail: dupAgentDetail, pluginItems: [dupAgentInst] }));
+  assert.equal(agentCell.look, 'dash');
+  assert.equal(agentCell.dataCell, 'not-known');
+  assert.equal(agentCell.hover, wantAgent);
+  assert.deepEqual(rowReasons(['claude-cli'], [agentCell]), [wantAgent]);
+});
+
+test('rowReasons builds non-repeating lines directly across every cell kind', () => {
+  const entryInst = baseEntry({
+    states: {
+      rel: {
+        'claude-cli': { state: 'installed', path: '/tmp/c' },
+        'copilot-cli': { state: 'installed', path: '/tmp/g', skills: ['notes'], skillsOff: [{ skill: 'notes' }] },
+        'codex-cli': { state: 'installed', path: '/tmp/x', skills: ['pdf-tool'] },
+      },
+    },
+  });
+  const pdfPart: FilePart = { key: 'skills/pdf', name: 'pdf-reader', description: '', copies: [{ who: 'Marketplace', text: '', marketplace: true }] };
+  const entryOff = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true } } } });
+  const entryAbsent = baseEntry({ states: { rel: { 'claude-cli': { state: 'not-installed' } } } });
+  const entryRenOff = baseEntry({ states: { rel: { 'codex-cli': { state: 'installed', path: '/tmp/x', skills: ['pdf-tool'], skillsOff: [{ skill: 'pdf-tool' }] } } } });
+  const entryCantSwitch = baseEntry({ states: { rel: { 'codex-cli': { state: 'installed', path: '/tmp/x', skills: ['notes'], switchesHeld: INLINE_SKILLS_CONFIG } } } });
+  const v1Skill: FilePart = { key: 'skills/v1/notes', name: 'notes', description: '', copies: [{ who: 'Copilot CLI', text: '', marketplace: false }] };
+  const otherFolderDetail: PluginDetail = {
+    skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    installed: { 'codex-cli': { skills: [{ name: 'notes', description: '', text: '', path: 'skills/v2/notes' }], commands: [], agents: [], instructions: [], version: '1.0.0' } },
+  };
+  const entryOtherFolder = baseEntry({ states: { rel: { 'codex-cli': { state: 'installed', path: '/tmp/x', skills: ['notes'] } } } });
+
+  const cases: [HarnessId, ReturnType<typeof cellLook>, string][] = [
+    ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli')] })),
+      'Claude Code: on with rel. No switch for a single skill here; its box under Whole plugin turns rel off.'],
+    ['codex-cli', cellLook(makeInput({ entry: entryInst, tool: 'codex-cli', kind: 'skill', part: pdfPart, pluginItems: [baseInstall('codex-cli', { items: [{ kind: 'skill', name: 'pdf-tool', path: 'skills/pdf', description: '' }] })] })),
+      'Codex: on with rel (as “pdf-tool”). Its box under Whole plugin turns rel off.'],
+    ['codex-cli', cellLook(makeInput({ entry: entryCantSwitch, tool: 'codex-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('codex-cli')] })),
+      `Codex: on with rel. ${INLINE_SKILLS_CONFIG}`],
+    ['claude-cli', cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: true })] })),
+      'Claude Code: rel is off. Its box under Whole plugin turns the plugin on.'],
+    ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli', { agentsOff: ['rev'] })] })),
+      'Claude Code: off in its own settings while rel is on.'],
+    ['codex-cli', cellLook(makeInput({ entry: entryRenOff, tool: 'codex-cli', kind: 'skill', part: pdfPart, pluginItems: [baseInstall('codex-cli', { items: [{ kind: 'skill', name: 'pdf-tool', path: 'skills/pdf', description: '' }], skillsOff: ['pdf-tool'] })] })),
+      'Codex: off in its own settings while rel is on (installed as “pdf-tool”).'],
+    ['claude-cli', cellLook(makeInput({ entry: entryAbsent, tool: 'claude-cli', kind: 'mcp', part: MCP_PART })),
+      'Claude Code: not installed. Its box under Whole plugin installs rel.'],
+    ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { items: [] })] })),
+      'Claude Code: installed copy has no skill named “notes”.'],
+    ['codex-cli', cellLook(makeInput({ entry: entryOtherFolder, tool: 'codex-cli', kind: 'skill', part: v1Skill, detail: otherFolderDetail, pluginItems: [baseInstall('codex-cli', { items: [{ kind: 'skill', name: 'notes', path: 'skills/v2/notes', description: '' }] })] })),
+      'Codex: sits in another folder.'],
+    ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { items: [{ kind: 'skill', name: 'other', path: 'skills/other', description: '' }], unread: ['skill'] })] })),
+      'Claude Code: not all its installed skills could be read.'],
+    ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('claude-cli', { items: [], unread: ['mcp'] })] })),
+      'Claude Code: its installed MCP servers can’t be read.'],
+    ['copilot-cli', cellLook(makeInput({
+      entry: entryInst, view: baseView(entryInst, { clis: { 'claude-cli': true, 'copilot-cli': false, 'codex-cli': true } }),
+      tool: 'copilot-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('copilot-cli', { skillsOff: ['notes'] })],
+    })), 'Copilot CLI: off. Copilot CLI’s command-line tool wasn’t found, and its plugin skill switch is its `copilot skill` command, so it can’t run.'],
+  ];
+
+  for (const [tool, cell, want] of cases) {
+    assert.deepEqual(rowReasons([tool], [cell]), [want]);
+  }
 });
