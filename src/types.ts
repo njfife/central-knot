@@ -93,6 +93,8 @@ export interface Snapshot {
   discovery: 'ready' | 'empty' | 'missing' | 'restricted' | 'failed';
   skills: Skill[];
   issues: string[];
+  /** Same order as `issues`, where a problem names a path on disk (`directory`/`folder`/`rootLabel` when SKILL.md is readable). */
+  issueFiles?: ({ path: string; directory?: string; folder?: string; rootLabel?: string } | undefined)[];
 }
 
 export interface PlanTarget { harness: HarnessId; directory: string; limits: string[]; note?: string; skipped?: string }
@@ -456,9 +458,9 @@ export interface SwitchRecord { tool: HarnessId; disabled: boolean; target?: Swi
  * skills, whether Central Knot may write here and who syncs it, and what the background passes did since the page last read.
  */
 export interface SyncView {
-  /** The tools Central Knot manages here (presence.ts managedTools): every page but Harnesses shows only these. */
+  /** The tools Central Knot manages here (presence.ts managedTools): every page but Harnesses and Overview's tools table shows only these. */
   managed: HarnessId[];
-  /** The tools installed here, managed or not (presence.ts presentTools): Harnesses has a card with a Manage switch for each. */
+  /** The tools installed here, managed or not (presence.ts presentTools): Harnesses has a card for each, and Overview's tools table shows left-out ones dimmed in place with Manage. */
   present: HarnessId[];
   /** Where each tool's skills folder is, which other apps read it too, and why Central Knot does not write there, if it does not. */
   writes: Partial<Record<HarnessId, { to: string; alsoReadBy: string[]; blocked?: string }>>;
