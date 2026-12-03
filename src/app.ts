@@ -36,7 +36,7 @@ import { withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
 import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
-import { resultLines, resultSentence, reverse, runPlan, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp, type ResultLine } from './pluginplan.ts';
+import { resultLines, resultSentence, reverse, runPlan, staleMarketplaceNotes, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp, type ResultLine } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import { nextDraft, unsaved, type InstructionDraft } from './drafts.ts';
 import { absentKindsIn, heldKinds, type HomeKind } from './presence.ts';
@@ -332,8 +332,8 @@ export function tell(outcome: Outcome | undefined, otherwise = '', options?: { c
 
 /** How each tool in the open home was found (CLI, desktop app, or both), for reload advice (reload.ts). */
 export const toolWays = () => waysFrom(state.home?.snapshots);
-/** A result as the status bar and screen readers say it: its sentence, reload advice, then its reasons. */
-const spoken = (outcome: Outcome) => [outcome.text, outcome.reloads ? reloadAdvice(outcome.reloads, toolWays()).text : '', ...(outcome.reasons ?? []).map(reason => (typeof reason === 'string' ? reason : reason.join('')))].filter(Boolean).join(' ');
+/** A result as the status bar and screen readers say it: its sentence, marketplace advice, reload advice, then its reasons. */
+const spoken = (outcome: Outcome) => [outcome.text, ...staleMarketplaceNotes(outcome.stale ?? []), outcome.reloads ? reloadAdvice(outcome.reloads, toolWays()).text : '', ...(outcome.reasons ?? []).map(reason => (typeof reason === 'string' ? reason : reason.join('')))].filter(Boolean).join(' ');
 /** One click's own result: where it left something undone it says so first, unless its sentence already names the shortfall (`namesShortfall`). */
 export const notDoneFirst = (outcome: Outcome): Outcome => (outcome.warn && !outcome.namesShortfall ? { ...outcome, text: `Didn’t go through in every tool: ${outcome.text}` } : outcome);
 

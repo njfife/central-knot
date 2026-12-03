@@ -1553,8 +1553,11 @@ export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Ma
     cursor = end + punct.length;
   }
   if (cursor < raw.length) text.push(raw.slice(cursor));
-  // In the header its reasons are its problem lines (listResult); in a band, each is a line of its own under it.
-  const reasons = resultInHeader() ? [] : [...(outcome.reasons ?? []), ...staleMarketplaceNotes(outcome.stale ?? [])].flatMap(reason => [' ', h('span.band-reason', {}, typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]])]);
+  // In the header its reasons are its problem lines (listResult); in a band, advice sits first, set apart, then each reason.
+  const reasons = resultInHeader() ? [] : [
+    ...staleMarketplaceNotes(outcome.stale ?? []).flatMap(note => [' ', h('span.band-reason.problem-advice', {}, note)]),
+    ...(outcome.reasons ?? []).flatMap(reason => [' ', h('span.band-reason', {}, typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]])]),
+  ];
   // Two buttons take their own line under the words in a narrow window (style.css), so the sentence is never squeezed.
   const act = outcome.choices ? choiceUndoAct(outcome.choices) : outcome.act;
   const actBtn = act ? button({
@@ -1720,9 +1723,11 @@ export const backgroundProblems = () => standingBackgroundProblems().filter(({ p
  * leads it, its item's name (`.item-name`), then what happened to it (the last part).
  */
 export function problemLines(lines: (Child | Child[])[], of: typeof state.shownWhole, advice: string[] = [], showToggle = true): HTMLElement {
-  const whole = of !== undefined && state.shownWhole === of, shown = whole || lines.length <= 1 ? [...lines, ...advice] : lines.slice(0, 1);
+  const whole = of !== undefined && state.shownWhole === of, shown = whole ? lines : lines.slice(0, 1);
   const text = (line: Child | Child[]) => h('span.problem-text', {}, Array.isArray(line) ? [...line.slice(0, -1).map(part => (typeof part === 'string' ? h('span', {}, part) : part)), h('span.problem-rest', {}, line.at(-1))] : line);
-  return h(`span.band-text.band-lines${whole ? '.lines-whole' : ''}`, {}, shown.map((line, at) => h('span.problem-line', {}, text(line), showToggle && at === shown.length - 1 ? wholeToggle(of, lines.length) : null)));
+  return h(`span.band-text.band-lines${whole ? '.lines-whole' : ''}`, {},
+    advice.map((note, at) => h('span.problem-line.problem-advice', {}, h('span.problem-text', {}, note), !shown.length && showToggle && at === advice.length - 1 ? wholeToggle(of, 0) : null)),
+    shown.map((line, at) => h('span.problem-line', {}, text(line), showToggle && at === shown.length - 1 ? wholeToggle(of, lines.length) : null)));
 }
 
 /**

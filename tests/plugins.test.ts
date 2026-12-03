@@ -803,6 +803,31 @@ esac
     const freshMissing = await runWith('Plugin "marker" not found in marketplace "ck-test-market".', null);
     assert.equal(freshMissing.outcome, 'failed');
     assert.equal(freshMissing.staleMarketplace, undefined, 'freshly added marketplace is not flagged as older');
+
+    // Live source folder edited after page opened (installLocation IS the source folder itself or a symlink to it): never flagged as a separate tool copy.
+    await put(join(root, '.claude-plugin/marketplace.json'), JSON.stringify({
+      name: 'ck-test-market',
+      plugins: [{ name: 'other-plugin', version: '1.0.0', description: 'Other.', source: './plugins/other-plugin' }],
+    }));
+    const sameFolder = await runWith('Plugin "marker" not found in marketplace "ck-test-market".', root);
+    assert.equal(sameFolder.staleMarketplace, undefined, 'removing a plugin from the marketplace’s own source folder is not flagged as an older tool copy');
+    const rootLink = join(box.base, 'market-link');
+    await symlink(root, rootLink);
+    const linkedSame = await runWith('Plugin "marker" not found in marketplace "ck-test-market".', rootLink);
+    assert.equal(linkedSame.staleMarketplace, undefined, 'a symlink to the marketplace’s own source folder is not a separate copy');
+
+    // Claude Code enumeration (installedPlugins) reads only known_marketplaces.json (as on next), never falling through to extraKnownMarketplaces.
+    const cacheDir = join(box.home, '.claude/plugins/cache/extra-only/other-plugin');
+    await put(join(cacheDir, 'skills/other/SKILL.md'), '---\nname: other\ndescription: Other.\n---\n');
+    await put(join(box.home, '.claude/plugins/installed_plugins.json'), JSON.stringify({
+      plugins: { 'other-plugin@extra-only': [{ scope: 'user', installPath: cacheDir, version: '1.0.0' }] },
+    }));
+    await put(join(box.home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'extra-only': {} }));
+    await put(join(box.home, '.claude/settings.json'), JSON.stringify({
+      extraKnownMarketplaces: { 'extra-only': { source: { source: 'directory', path: olderRoot } } },
+    }));
+    const enumerated = await installedPlugins({ ...box.context, reads: new Map() }, 'claude-cli');
+    assert.equal(enumerated.find(item => item.plugin === 'other-plugin')?.entry, undefined, 'Claude Code installedPlugins reads only known_marketplaces.json, not extraKnownMarketplaces');
   } finally { await box.cleanup(); }
 });
 

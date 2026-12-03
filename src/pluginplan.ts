@@ -202,8 +202,8 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     const items = (outcome: ActionReport['outcome'], changed: boolean) => itemRuns(outcome, changed).map(entry => names[entry.tool]);
     // What putting its items in or taking them out also changed in a tool's own settings (pluginlibrary.ts reportIn's notes) follows.
     const noted = (outcome: ActionReport['outcome']) => itemRuns(outcome, true).flatMap(entry => entry.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
-    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} are back in` : `${ITEMS} put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} are out of` : `${ITEMS} taken out of`, `${undo ? ' again' : ''}${noted('uninstalled')}`],
-      [items('updated', true), `${ITEMS} updated in`, noted('updated')], [items('installed', false), `${ITEMS} already in`], [items('uninstalled', false), `${ITEMS} already out of`], [items('updated', false), `${ITEMS} already up to date in`]];
+    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} are back in` : `${ITEMS} were put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} are out of` : `${ITEMS} were taken out of`, `${undo ? ' again' : ''}${noted('uninstalled')}`],
+      [items('updated', true), `${ITEMS} were updated in`, noted('updated')], [items('installed', false), `${ITEMS} are already in`], [items('uninstalled', false), `${ITEMS} are already out of`], [items('updated', false), `${ITEMS} are already up to date in`]];
     const turnedOff = mine.filter(entry => entry.action === 'remove' && entry.report.outcome === 'plugin-off' && !!entry.report.changed)
       .sort((first, second) => byToolOrder(first.tool, second.tool)).map(entry => names[entry.tool]);
     const offAgain = tools('plugin-off', true).filter(tool => !turnedOff.includes(tool));
@@ -260,10 +260,10 @@ function updatedGroups(mine: PluginDone[], warn = true): Group[] {
 }
 
 /** One marketplace-update note per (tool, marketplace) whose failed install hit a stale copy, in tool order (plugins.ts install). */
-export const staleMarketplaceNotes = (entries: readonly { tool?: HarnessId; source: string; marketName?: string; staleMarketplace?: true }[]): string[] => {
-  const seen = [...new Map(entries.filter((e): e is { tool: HarnessId; source: string; marketName?: string; staleMarketplace: true } => !!e.staleMarketplace && !!e.tool).map(e => [`${e.tool}\0${e.source}`, e])).values()];
-  return seen.sort((a, b) => byToolOrder(a.tool, b.tool)).map(e => `${names[e.tool]} uses its own copy of ${new Set(seen.map(x => x.source)).size > 1 && e.marketName ? e.marketName : 'this marketplace'}, which may be older than the one shown here: update it in ${names[e.tool]}, then try again.`);
-};
+export const staleMarketplaceNotes = (entries: readonly { tool?: HarnessId; source: string; marketName?: string; staleMarketplace?: true }[]): string[] =>
+  [...new Map(entries.filter((e): e is { tool: HarnessId; source: string; marketName?: string; staleMarketplace: true } => !!e.staleMarketplace && !!e.tool).map(e => [`${e.tool}\0${e.source}`, e])).values()]
+    .sort((a, b) => byToolOrder(a.tool, b.tool))
+    .map(e => `${names[e.tool]} uses its own copy of ${e.marketName || 'this marketplace'}, which may be older than the one Central Knot reads: update it in ${names[e.tool]}, then try again.`);
 
 /**
  * The successful lines as one sentence, in pieces (`short`: tools counted; `named`: plugins a lead already named in full, omitted when

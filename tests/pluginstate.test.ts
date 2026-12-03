@@ -1404,7 +1404,7 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
   const entry = attachSwitches(view, baseEntry, {});
   putPageData(market.read, { ...view, marketplaces: [entry] });
 
-  const advice = 'Claude Code uses its own copy of this marketplace, which may be older than the one shown here: update it in Claude Code, then try again.';
+  const advice = 'Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.';
   let claudeFailure: { message: string; staleMarketplace?: true } = {
     message: 'Not installed. Network error while fetching package metadata from upstream registry — TLS handshake timed out.',
   };
@@ -1428,16 +1428,16 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
   api.plugins = async () => market.view;
 
   try {
-    // 1. Timeout batch: names once, "Their items put in 3 tools.", and zero marketplace-update advice.
+    // 1. Timeout batch: names once, "Their items were put in 3 tools.", and zero marketplace-update advice.
     await turnPluginsBulk(entry, entry.plugins, true);
     state.shownWhole = market.lastRun;
     const timeoutNodes = pluginsResult() as unknown as FakeNode[];
     const timeoutRow1 = textOf(findById(timeoutNodes[0], 'plugins-result')).replace(/UndoShow less$|Show lessUndo$|Undo$/, '').trim();
     const timeoutProblems = textOf(timeoutNodes[1]);
-    assert.equal(timeoutRow1, '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items put in 3 tools.');
+    assert.equal(timeoutRow1, '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items were put in 3 tools.');
     assert.equal(timeoutProblems.split(advice).length - 1, 0, 'timeout carries no marketplace-update advice');
 
-    // 2. Missing-plugin batch: same concise Row 1, folded counts only the 6 failures (not 7), advice is NOT stored in
+    // 2. Missing-plugin batch: same concise Row 1, folded shows advice first & counts only the 6 failures (not 7), advice is NOT stored in
     // LastRun.notes, Show less sits in Row 1 when expanded, and advice appears once for both plugins.
     claudeFailure = {
       message: 'Not installed. Plugin not found in marketplace "team".',
@@ -1448,14 +1448,16 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
     state.shownWhole = undefined;
     const missingFolded = pluginsResult() as unknown as FakeNode[];
     assert.equal(textOf(findById(missingFolded[1], 'problems-show-all')), 'Show all 6 reasons', 'advice is not counted as a 7th reason');
+    assert.ok(textOf(missingFolded[1]).startsWith(advice), 'folded result puts stale-marketplace advice first under the lead');
     state.shownWhole = market.lastRun;
     const missingNodes = pluginsResult() as unknown as FakeNode[];
     const missingRow1 = textOf(findById(missingNodes[0], 'plugins-result')).replace(/UndoShow less$|Show lessUndo$|Undo$/, '').trim();
     const missingProblems = textOf(missingNodes[1]);
-    assert.equal(missingRow1, '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items put in 3 tools.');
+    assert.equal(missingRow1, '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items were put in 3 tools.');
     assert.equal(textOf(findById(missingNodes[0], 'problems-show-all')), 'Show less', 'Show less sits in Row 1 beside Undo and ×');
     assert.equal(findById(missingNodes[1], 'problems-show-all'), undefined, 'Show less is not duplicated at the bottom of problem lines');
     assert.equal(missingProblems.split(advice).length - 1, 1, `missing-plugin batch carries advice once, got: ${missingProblems}`);
+    assert.ok(missingProblems.startsWith(advice), 'expanded result puts stale-marketplace advice first before failure lines');
     assert.equal(state.said.quiet, true, 'stale-marketplace advice alone does not raise a status-bar Message pill');
 
     // 3. Single failure + 1 stale advice is NOT hidden behind "Show all 2 reasons": folded shows both failure and advice.

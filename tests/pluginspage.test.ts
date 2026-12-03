@@ -786,11 +786,11 @@ test('A tool’s box clicked on the list: its result sits after the row’s part
   try {
     const page = setup(view);
     findById(page(), 'pcell-0-kit-pi-cli')!.onclick!({ stopPropagation() {} });
-    for (let tries = 0; tries < 50 && !/Items put in Pi\./.test(textOf(findNode(page(), el => el.className.includes('plugin-click')))); tries++) await flush();
+    for (let tries = 0; tries < 50 && !/Items were put in Pi\./.test(textOf(findNode(page(), el => el.className.includes('plugin-click')))); tries++) await flush();
     const row = findNode(page(), el => el.attrs['data-plugin'] === 'kit')!;
     const meta = findNode(row, el => el.className.includes('plugin-row-meta'))!;
     const line = findNode(row, el => el.className.includes('plugin-row-line'))!;
-    assert.match(textOf(findNode(meta, el => el.className.includes('plugin-click'))), /Items put in Pi\./, 'the result, in the strip');
+    assert.match(textOf(findNode(meta, el => el.className.includes('plugin-click'))), /Items were put in Pi\./, 'the result, in the strip');
     assert.ok(findById(meta, 'pparts-0-kit'), 'beside the parts button');
     assert.deepEqual([textOf(findNode(line, el => el.className.includes('plugin-row-about'))), line.attrs.inert, line.attrs['aria-hidden'], findAll(row, el => el.className.includes('plugin-row-slot')).length],
       ['Main kit.', undefined, undefined, 0], 'the description stays, nothing hidden or inert');
@@ -2276,10 +2276,10 @@ test('Partial failure lead keeps clickable plugin links, hover says names once, 
     };
     const batch = pluginsResult() as unknown as FakeNode[];
     const span = findNode(batch[0], el => el.className.split(/\s+/).includes('toolbar-result-text'))!;
-    assert.equal(textOf(span), '2 of 2 didn’t go through in every tool: alpha and beta. Their items put in 3 tools.');
+    assert.equal(textOf(span), '2 of 2 didn’t go through in every tool: alpha and beta. Their items were put in 3 tools.');
     assert.equal(textOf(findById(span, 'result-plugin-0')), 'alpha', 'first lead name is a clickable link');
     assert.equal(textOf(findById(span, 'result-plugin-1')), 'beta', 'second lead name is a clickable link');
-    assert.equal(span.attrs.title, '2 of 2 didn’t go through in every tool: alpha and beta. Their items put in Pi, OpenCode and Antigravity.');
+    assert.equal(span.attrs.title, '2 of 2 didn’t go through in every tool: alpha and beta. Their items were put in Pi, OpenCode and Antigravity.');
 
     // Item 2a: stopped batch with unreached plugin keeps explicit subject in summary.
     market.lastRun = {
@@ -2308,13 +2308,15 @@ test('Partial failure lead keeps clickable plugin links, hover says names once, 
     };
     const five = pluginsResult() as unknown as FakeNode[];
     const fiveText = textOf(findNode(five[0], el => el.className.split(/\s+/).includes('toolbar-result-text'))!);
-    assert.equal(fiveText, '5 of 5 didn’t go through in every tool: alpha, beta, gamma and 2 more. alpha, beta, gamma, delta and epsilon: their items put in Pi.');
+    assert.equal(fiveText, '5 of 5 didn’t go through in every tool: alpha, beta, gamma and 2 more. alpha, beta, gamma, delta and epsilon: their items were put in Pi.');
 
-    // Item 4: CSS caps .header-result.result-whole only in a short-window @media query, keeps calc(100vh - 180px) at normal sizes, and draws an overflow cue.
+    // Item 4 & 5: CSS caps .header-result.result-whole only in a short-window @media query, sets .problem-advice apart, and gives .result-link a quiet resting underline.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     assert.match(css, /\.header-result\.result-whole\s*\{[^}]*max-height:\s*calc\(100vh - 180px\);/, 'normal/tall windows keep full calc(100vh - 180px) room');
     assert.match(css, /@media\s*\(max-height:\s*640px\)\s*\{\s*\.header-result\.result-whole\s*\{\s*max-height:\s*32vh;/, '32vh cap applies only on short windows');
     assert.match(css, /\.header-result\.result-whole\[data-more\]::after\s*\{/, 'overflow cue renders when content continues below the fold');
+    assert.match(css, /\.problem-advice\s*\{[^}]*color:\s*var\(--ink\);[^}]*border-left:/, 'stale-marketplace advice is visually set apart from muted failure reasons');
+    assert.match(css, /\.result-link\s*\{[^}]*text-decoration-color:\s*color-mix\(/, 'result links carry a quiet resting underline');
 
     closeRun();
   } finally {

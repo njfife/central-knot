@@ -387,7 +387,7 @@ test('Background install failures emit marketplace-update advice once per tool a
   assert.equal(byPlugin.get('fail-gamma'), 'Claude Code: Not installed. Plugin "fail-gamma" not found in marketplace "team".');
   assert.equal(byPlugin.get('fail-beta'), 'Codex: Not installed. TLS handshake timed out.');
   assert.deepEqual(view.failedAdvice, [
-    'Claude Code uses its own copy of this marketplace, which may be older than the one shown here: update it in Claude Code, then try again.',
+    'Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
   ]);
   // Two different stale marketplaces in Claude Code emit one note each, naming the marketplace.
   box.due = [
@@ -397,7 +397,7 @@ test('Background install failures emit marketplace-update advice once per tool a
   box.answers.set('fail-delta claude-cli', { outcome: 'failed', changed: undefined, staleMarketplace: true, message: 'Not installed.' });
   const twoMarkets = await updates.check(true);
   assert.deepEqual(twoMarkets.failedAdvice, [
-    'Claude Code uses its own copy of team, which may be older than the one shown here: update it in Claude Code, then try again.',
-    'Claude Code uses its own copy of other, which may be older than the one shown here: update it in Claude Code, then try again.',
+    'Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
+    'Claude Code uses its own copy of other, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
   ]);
 });

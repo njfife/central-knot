@@ -16,7 +16,7 @@ import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
 import { pluginPage } from './pluginpage.ts';
 import { clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, updateButton, updateOps, versionNote } from './pluginparts.ts';
-import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
+import { noUndoNote, pluginKey, resultParts, resultSentence, staleMarketplaceNotes, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
 import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, onlyInstructionsNow, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
@@ -776,25 +776,28 @@ export function pluginsResult(): HTMLElement[] {
  */
 export function runBand(): HTMLElement | null {
   const last = market.lastRun, problem = market.problem, lines = last ? lastLines() : [];
-  const label = pluginLabeler([...lines, ...(last?.done ?? [])]);
-  const reasons = [...lines.filter(line => !line.ok).map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...staleMarketplaceNotes(lines), ...(problem ? [problem] : [])];
+  const label = pluginLabeler([...lines, ...(last?.done ?? [])]), advice = staleMarketplaceNotes(lines);
+  const reasons = [...lines.filter(line => !line.ok).map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...(problem ? [problem] : [])];
   const undo = undoButton();
   const said = [last ? `${resultSentence(lines, last.undo, label)}${noUndoNote(last, !!undo)}` : '', undoLeftNote(last, lines, !!undo, problem), last?.profileLine].filter(Boolean).join(' ');
-  if (!said && !reasons.length) return null;
-  return h('div.band.band-done.plugin-run', { role: 'status', id: 'plugins-result', tabindex: '-1' }, reasons.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
-    h('span.band-text', {}, said, reasons.map(reason => h('span.band-reason', {}, reason))),
+  if (!said && !advice.length && !reasons.length) return null;
+  return h('div.band.band-done.plugin-run', { role: 'status', id: 'plugins-result', tabindex: '-1' }, advice.length || reasons.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
+    h('span.band-text', {}, said, advice.map(note => h('span.band-reason.problem-advice', {}, note)), reasons.map(reason => h('span.band-reason', {}, reason))),
     h('span.band-actions', {}, undo), dismiss(closeRun, 'report-dismiss'), last ? reloadLines(runReloads(), last) : null);
 }
 
-/** Lead sentence for a plugin run with failures: names exact failed tool(s) for a single plugin when every failure has a known tool, keeping each plugin as a linkable part. */
-function failureLead(last: LastRun, lines: ResultLine[], items: { source: string; plugin: string }[], of: number): (string | { plugin: string; source: string })[] {
-  const failed = lines.filter(line => !line.ok);
+/** Lead sentence for a plugin run with failures: names exact failed tool(s) for a single plugin when every failure has a known tool, returning linkable parts and the exact plugins it named in full (omitted when abbreviated or anything was left unreached). */
+function failureLead(last: LastRun, lines: ResultLine[]): { parts: (string | { plugin: string; source: string })[]; named?: { plugin: string; source: string }[]; count: number } {
+  const byKey = (list: { source: string; plugin: string }[]) => new Map(list.map(line => [pluginKey(line.source, line.plugin), { source: line.source, plugin: line.plugin }]));
+  const failed = lines.filter(line => !line.ok), items = [...byKey([...failed, ...(last.unreached ?? [])]).values()], of = byKey([...lines, ...(last.unreached ?? [])]).size;
+  if (!items.length) return { parts: [], count: 0 };
   if (of === 1 && items.length === 1 && !last.unreached?.length && failed.length && failed.every(line => !!line.tool)) {
     const tools = [...new Set(failed.map(line => line.tool!))].sort(byToolOrder).map(tool => names[tool]);
-    return [items[0]!, ` didn’t go through in ${andList(tools)}.`];
+    return { parts: [items[0]!, ` didn’t go through in ${andList(tools)}.`], named: items, count: 1 };
   }
-  const listed = items.length > 4 ? [...items.slice(0, 3).flatMap((item, index) => (index ? [', ', item] : [item])), ` and ${items.length - 3} more`] : andParts(items);
-  return [`${items.length} of ${of} didn’t go through in every tool: `, ...listed, '.'];
+  const abbreviated = items.length > 4;
+  const listed = abbreviated ? [...items.slice(0, 3).flatMap((item, index) => (index ? [', ', item] : [item])), ` and ${items.length - 3} more`] : andParts(items);
+  return { parts: [`${items.length} of ${of} didn’t go through in every tool: `, ...listed, '.'], named: !abbreviated && !last.unreached?.length ? items : undefined, count: items.length };
 }
 
 /** What just happened (each plugin named a link to its page, with Undo), or else the last notice ("… added"), with whether it carries a warning icon or inlined its sole failure. */
@@ -802,11 +805,10 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
   // Visibility follows pluginstate.ts runDisplay so the header and status-bar quiet check always agree.
   const back = last ? undoButton() : null, open = current()?.entry;
   const here = place === 'plugins' && open && market.nav.plugin ? { plugin: market.nav.plugin, source: open.source } : undefined;
-  const label = pluginLabeler([...lines, ...(last?.done ?? [])]), short = last ? shortOf(lines, last.unreached, label) : { names: [], of: 0 }, failed = short.names;
-  const failedItems = last ? [...new Map([...lines.filter(line => !line.ok), ...(last.unreached ?? [])].map(line => [pluginKey(line.source, line.plugin), { source: line.source, plugin: line.plugin }])).values()] : [];
-  const group = place !== 'plugins' || last?.turns !== undefined, named = last && !elsewhere && !last.undo && !last.unreached?.length && failedItems.length > 0 && failedItems.length <= 4 ? failedItems : undefined;
+  const label = pluginLabeler([...lines, ...(last?.done ?? [])]), leadInfo = last ? failureLead(last, lines) : { parts: [], count: 0 };
+  const group = place !== 'plugins' || last?.turns !== undefined, named = elsewhere || last?.undo ? undefined : leadInfo.named;
   const parts = last ? resultParts(lines, last.undo, { short: true, group, named }) : [];
-  if (last && (parts.length || failed.length) && shown) {
+  if (last && (parts.length || leadInfo.count) && shown) {
     let linkAt = 0;
     const link = (part: { plugin: string; source: string }) => {
       const text = label(part);
@@ -822,7 +824,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
     const singleText = singleFail
       ? `${singleStep!.action === 'install-items' ? `${label(singleFail)} didn’t go into` : `Couldn’t take ${label(singleFail)}’s items out of`} ${names[singleFail.tool!]}: ${singleFail.text.startsWith(`${names[singleFail.tool!]}: `) ? singleFail.text.slice(names[singleFail.tool!].length + 2) : singleFail.text}${prepNote ? ` ${prepNote}` : ''}`
       : '';
-    const leadParts = singleText ? [singleText] : failed.length && !last.undo ? [...failureLead(last, lines, failedItems, short.of), `${prepNote ? ` ${prepNote}` : ''}${parts.length || !prepNote ? ' ' : ''}`] : [];
+    const leadParts = singleText ? [singleText] : leadInfo.parts.length && !last.undo ? [...leadInfo.parts, `${prepNote ? ` ${prepNote}` : ''}${parts.length || !prepNote ? ' ' : ''}`] : [];
     const lead = leadParts.map(part => (typeof part === 'string' ? part : link(part)));
     const sentence = elsewhere
       ? changed.length ? [last.undo ? 'Undone: ' : 'Last change: ', ...changed.flatMap((part, at) => [at ? ', ' : '', link(part)]), '.'] : []
@@ -831,7 +833,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
     const restNote = leftNote ? `${sentence.length ? ' ' : ''}${leftNote}` : '';
     const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${restNote}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${showProfile && last.profileLine ? ` ${last.profileLine}` : ''}`;
     const leadText = leadParts.map(part => (typeof part === 'string' ? part : label(part))).join('');
-    return { warned: failed.length > 0, inlined: !!singleFail, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, failed.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
+    return { warned: leadInfo.count > 0, inlined: !!singleFail, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, leadInfo.count ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
       h('span.toolbar-result-text', { title: `${leadText}${resultSentence(lines, last.undo, label, { group, named })}${tail}` }, lead, sentence, tail || null), back, toggle, dismiss(closeRun, 'report-dismiss')) };
   }
   // An Undo that undid nothing still offers its way back here, whether or not its failures are still shown.

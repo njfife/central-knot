@@ -576,13 +576,6 @@ const folderCatalog = (context: PluginContext, folderPath: string) => once(conte
 /** A plugin as the folder marketplace at `folderPath` lists it, read once per request; `folder` is set when its files are kept there. */
 const folderItem = async (context: PluginContext, folderPath: string, plugin: string): Promise<CatalogPlugin | undefined> =>
   (await folderCatalog(context, folderPath)).plugins.find(candidate => candidate.name === plugin);
-/** The local folder of a tool's own copy of `marketplace`, where Central Knot already reads one (`known_marketplaces.json` / `extraKnownMarketplaces`). */
-async function toolMarketplaceCopy(context: PluginContext, tool: PluginTool, marketplace: string): Promise<string | undefined> {
-  if (tool === 'codex-cli') return undefined;
-  const root = configRootOf(context, tool), known = tool === 'claude-cli' ? record((await recordJson(context, join(root, 'plugins/known_marketplaces.json')))?.[marketplace]) : undefined;
-  const extra = record(record(record((await recordJson(context, join(root, 'settings.json')))?.extraKnownMarketplaces)?.[marketplace])?.source);
-  return text(known?.installLocation) || text(record(known?.source)?.path) || (extra?.source === 'directory' ? text(extra.path) : '') || undefined;
-}
 
 /**
  * Installed only with files at the path the tool records; an enabled record with no files is Not known yet (PLG-03), while
@@ -625,8 +618,9 @@ export async function installState(context: PluginContext, tool: PluginTool, mar
       // enabledPlugins: true when on, false when off (uninstall sets it to false; its folder, data and switches stay).
       const settings = await settingsOf();
       const enabled = record(settings?.enabledPlugins)?.[id];
-      const folderPath = await toolMarketplaceCopy(context, tool, marketplace);
-      if (typeof enabled === 'boolean' && folderPath) {
+      const source = record(record(record(settings?.extraKnownMarketplaces)?.[marketplace])?.source);
+      const folderPath = text(source?.path);
+      if (typeof enabled === 'boolean' && source?.source === 'directory' && folderPath) {
         const item = await folderItem(context, folderPath, plugin);
         const folder = item?.folder;
         const liveState = folder ? await folderState(folder) : 'missing';
@@ -741,10 +735,11 @@ export async function installedPlugins(context: PluginContext, tool: PluginTool)
   switch (tool) {
     case 'claude-cli': {
       const listed = record((await recordJson(context, join(root, 'plugins/installed_plugins.json')))?.plugins) ?? {};
+      const known = await recordJson(context, join(root, 'plugins/known_marketplaces.json'));
       const enabled = record((await settings())?.enabledPlugins);
       const users = Object.keys(listed).filter(id => (Array.isArray(listed[id]) ? listed[id] as unknown[] : []).some(entry => record(entry)?.scope === 'user'));
       return each(users, async ({ plugin, marketplace }, id) => {
-        const where = await toolMarketplaceCopy(context, tool, marketplace);
+        const where = text(record(known?.[marketplace])?.installLocation) || text(record(record(known?.[marketplace])?.source)?.path);
         const item = where ? await folderItem(context, where, plugin) : undefined;
         return { plugin, marketplace, state: await installState(context, tool, marketplace, plugin, item?.entry), off: enabled?.[id] === false, entry: item?.entry, atMarketplaceRoot: item?.isMarketplaceRoot };
       });
@@ -759,9 +754,9 @@ export async function installedPlugins(context: PluginContext, tool: PluginTool)
       const turned = record(own?.enabledPlugins) ?? {};
       const live = Object.keys(turned).filter(id => typeof turned[id] === 'boolean' && !found.some(entry => `${entry.plugin}@${entry.marketplace}` === id));
       return [...found, ...await each(live, async ({ plugin, marketplace }, id) => {
-        const where = await toolMarketplaceCopy(context, tool, marketplace);
-        const item = where ? await folderItem(context, where, plugin) : undefined;
-        if (!where) return undefined;
+        const source = record(record(record(own?.extraKnownMarketplaces)?.[marketplace])?.source);
+        if (source?.source !== 'directory' || !text(source.path)) return undefined;
+        const item = await folderItem(context, text(source.path), plugin);
         const state = await installState(context, tool, marketplace, plugin, item?.entry);
         return turned[id] === false && state.state !== 'installed' ? undefined : { plugin, marketplace, state, off: turned[id] === false, entry: item?.entry, atMarketplaceRoot: item?.isMarketplaceRoot };
       })];
@@ -1366,9 +1361,10 @@ export async function install(context: PluginContext, catalog: Catalog, plugin: 
   const state = await installState(context, tool, catalog.name, plugin);
   if (state.state === 'installed' && !state.off) return { tool, outcome: 'installed', changed: true, ...(state.live ? { live: true as const } : {}), ...withNext(context, tool, await installedReloads(context, tool, catalog.name, plugin, true), `${installed.ok ? 'Installed' : 'The command reported a problem, but it is installed'}${state.live ? ', loaded live from the marketplace folder' : ''}.`), runs };
   if (state.state === 'not-known') return { tool, outcome: 'not-known', message: state.reason, runs };
-  // A marketplace the tool already had is used as the tool last fetched it: flag when the readable copy Central Knot knows doesn't list this plugin.
-  const where = registered ? await toolMarketplaceCopy(context, tool, catalog.name) : undefined;
-  const copy = where ? await folderCatalog(context, where) : undefined;
+  // A marketplace the tool already had is used as the tool last fetched it: flag only when its own separate copy (not the source folder itself) is readable and lacks this plugin.
+  const known = registered && tool === 'claude-cli' ? record((await recordJson(context, join(configRootOf(context, tool), 'plugins/known_marketplaces.json')))?.[catalog.name]) : undefined;
+  const where = text(known?.installLocation);
+  const copy = where && !sameSource(where, catalog.source) ? await folderCatalog(context, where) : undefined;
   return { tool, outcome: 'failed', ...(copy && !copy.problem && copy.name === catalog.name && !copy.plugins.some(candidate => candidate.name === plugin) ? { staleMarketplace: true as const } : {}), message: `Not installed. ${lastLines(installed.output)}`.trim(), runs };
 }
 

@@ -319,6 +319,7 @@ ul { list-style: none; }
 /* What went wrong (matrix.ts problemLines): wraps whole on its own line (no ellipsis), Show all on the last. */
 .problem-line { display: flex; align-items: baseline; gap: 6px; }
 .problem-text { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.problem-advice { color: var(--ink); padding: 1px 0 2px 8px; margin: 2px 0 3px; border-left: 2px solid var(--warning); }
 .band-lines.lines-whole { gap: 4px; }
 .header-bar:has(.header-notice) > .page-title { flex: none; }
 @container content (width < 900px) {
@@ -1822,7 +1823,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* What the list did is said whole: it wraps where room runs out, on a line of its own when the bar has to (fitBars). */
 .toolbar-result-text { min-width: 0; overflow-wrap: anywhere; }
 .toolbar-result .band-dismiss { margin-left: 0; }
-.result-link { all: unset; cursor: pointer; color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: transparent; }
+.result-link { all: unset; cursor: pointer; color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 35%, transparent); text-underline-offset: 2px; }
 .result-link:hover { text-decoration-color: currentColor; }
 .result-link:focus-visible { outline: 2px solid var(--focus); border-radius: 3px; }
 /* The plugin table: the switch, the plugin, a column per tool (mark over short name; icon-only when narrow for the tool count), and the way into the plugin. */

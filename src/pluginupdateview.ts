@@ -114,6 +114,6 @@ export function pluginUpdateNotes(): (HTMLElement | null)[] {
   return [
     noteBand('updated', view.updated, 'Updated automatically.', isNew),
     // Where the first thing to say is a failure, that note says it is new.
-    noteBand('failed', view.failed.map(line => (view.on && !view.paused ? line : { ...line, again: undefined })), 'Couldn’t update automatically.', [...(view.failedAdvice ?? []).map(note => h('span', {}, note)), ...(view.updated.length ? [] : [isNew])]),
+    noteBand('failed', view.failed.map(line => (view.on && !view.paused ? line : { ...line, again: undefined })), 'Couldn’t update automatically.', [...(view.failedAdvice ?? []).map(note => h('span.problem-advice', {}, note)), ...(view.updated.length ? [] : [isNew])]),
   ];
 }

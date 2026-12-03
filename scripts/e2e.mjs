@@ -13404,7 +13404,7 @@ esac
   // With his pattern in Pi's list, Row 1 carries what the switch did (no reload sentence), and 2 reload steps fold behind Reload steps (2) at 48px.
   const pluginRow1 = await a.text('#plugins-result .toolbar-result-text') ?? '';
   check('the result says what the switch did on Row 1 without reload text, folds 2 reload steps behind Reload steps (2), Undo and .header-bar 48px',
-    /issue-tracker: installed in Claude Code; its items put in Pi; \+skills\/triage\/SKILL\.md added to Pi’s skills list \(settings\.json\), where a pattern keeps skills out\./.test(pluginRow1)
+    /issue-tracker: installed in Claude Code; its items were put in Pi; \+skills\/triage\/SKILL\.md added to Pi’s skills list \(settings\.json\), where a pattern keeps skills out\./.test(pluginRow1)
     && !/In Pi, type \/reload\.|\/reload-plugins/.test(pluginRow1) && await a.exists('#plugins-undo')
     && (await a.text('#header #outcome-reloads-toggle'))?.trim() === 'Reload steps (2)'
     && await a.run(`document.querySelector('#header > .header-bar').offsetHeight === 48 && (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0`),
@@ -13633,7 +13633,7 @@ esac
   same('Use the plugin’s writes the plugin’s triage over his in Pi, and nothing else: Pi’s list and Claude Code as they were', [changedFiles, clashAfter['.pi/agent/skills/triage/SKILL.md'] === readFileSync(triage, 'utf8')], [['.pi/agent/skills/triage/SKILL.md'], true]);
   check('then both its items are on in Pi, the tick full', /2 of its 2 items are on$/.test(await piLine() ?? '') && await piBox() === 'true', [await piLine(), await piBox()]);
   if (shots) { await a.run(`window.centralKnot.setAppearance('light')`); await sizeTo(a, 1316, 819); await a.shot('name-conflict-after-click-1316'); await fullSize(a); await a.run(`window.centralKnot.setAppearance('system')`); }
-  check('one result, with Undo', /^issue-tracker: its items put in Pi\./.test(await a.text('#plugins-result') ?? '') && await a.exists('#plugins-undo'), await a.text('#plugins-result'));
+  check('one result, with Undo', /^issue-tracker: its items were put in Pi\./.test(await a.text('#plugins-result') ?? '') && await a.exists('#plugins-undo'), await a.text('#plugins-result'));
   await a.click('#plugins-undo');
   await done();
   same('the header’s Undo leaves every tool file as before the click, his triage back in Pi', toolFiles(), clashBefore);
@@ -13650,7 +13650,7 @@ esac
   await a.click(box('pi-cli'));
   await done();
   same('unticked, its items leave Pi alone (not triage, his own now), it is recorded, the header says so once, and the switch shows partial', [inPi(), installed(), entry()?.except, await boxIs('pi-cli'), await a.text('.plugin-panel .plugin-click'), await a.text('#plugins-result .toolbar-result-text'), await switchIs('#pswitch-page-0-issue-tracker')],
-    [[true, false], true, ['pi-cli'], ['false', false, 'absent'], null, 'issue-tracker: its items taken out of Pi.', 'true partial']);
+    [[true, false], true, ['pi-cli'], ['false', false, 'absent'], null, 'issue-tracker: its items were taken out of Pi.', 'true partial']);
   // Its items are put back by Central Knot, through no tool's command: the tooltip ends its sentence where nothing follows.
   const undoTitle = await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`);
   check('the Undo of a click in Pi alone says a whole sentence, nothing empty after a colon', /^Reverses what changed for issue-tracker\.( |$)/.test(undoTitle) && !/: \./.test(undoTitle), undoTitle);
@@ -14315,15 +14315,15 @@ exit 1
   bin('agy', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.14" && exit 0\nexit 0\n');
   file(data, 'app-settings.json', JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
 
-  const a = await launch(data, [], tools);
+  const a = await launch(data, [], tools, { CK_PLUGIN_TEXT: 'on' });
   same('bulk-words marketplace added', await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)}).then(r => r.problem ?? 'added')`), 'added');
   await a.click('#nav-plugins');
   for (let tries = 0; tries < 50 && !(await a.exists('#pswitch-0-fail-alpha')); tries++) await wait(100);
   const done = async () => { for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const sidebarOpen = async open => { if (await a.run(`document.body.classList.contains('rail')`) === open) await a.click('#sidebar-toggle'); await wait(40); };
-  const advice = 'Claude Code uses its own copy of this marketplace, which may be older than the one shown here: update it in Claude Code, then try again.';
-  const row1Expected = '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items put in 3 tools.';
-  const row1TitleExpected = '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items put in Pi, OpenCode and Antigravity.';
+  const advice = 'Claude Code uses its own copy of team-tools, which may be older than the one Central Knot reads: update it in Claude Code, then try again.';
+  const row1Expected = '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items were put in 3 tools.';
+  const row1TitleExpected = '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items were put in Pi, OpenCode and Antigravity.';
 
   const runBatchFolded = async () => {
     await a.click('#plugins-select');
@@ -14431,14 +14431,18 @@ exit 1
   writeFileSync(join(home, 'missing-mode'), '');
   await runBatchFolded();
   same('bulk missing-plugin folded toggle counts only the 6 failures, never the advice', await a.text('#problems-show-all'), 'Show all 6 reasons');
+  same('bulk missing-plugin folded result shows stale-marketplace advice first and set apart',
+    await a.run(`(() => { const first = document.querySelector('#header .problem-line'); return [first?.classList.contains('problem-advice'), first?.textContent?.trim()]; })()`),
+    [true, advice]);
   await shotAt(a, 'missing-1316-dark-folded', [1316, 819], 'dark', async () => { await sidebarOpen(true); await ensureFolded(); });
   await shotAt(a, 'missing-860-light-folded', [860, 560], 'light', async () => { await sidebarOpen(true); await ensureFolded(); });
   await ensureExpanded();
   const missingHead = await a.run(`(() => { const el = document.querySelector('#plugins-result .toolbar-result-text'); return { text: el?.textContent?.trim(), title: el?.title, links: [document.getElementById('result-plugin-0')?.textContent, document.getElementById('result-plugin-1')?.textContent] }; })()`);
   const missingAll = await a.text('#header .header-result') ?? '';
-  same('bulk missing-plugin Row 1 names two plugins once as links with “Their items” and matching hover',
+  same('bulk missing-plugin Row 1 names two plugins once as links with “Their items were put in” and matching hover',
     missingHead, { text: row1Expected, title: row1TitleExpected, links: ['fail-alpha', 'fail-beta'] });
-  same('bulk missing-plugin expanded result carries marketplace-update advice once for the batch', missingAll.split(advice).length - 1, 1);
+  same('bulk missing-plugin expanded result carries marketplace-update advice once, first under the lead',
+    [missingAll.split(advice).length - 1, await a.run(`document.querySelector('#header .problem-line')?.classList.contains('problem-advice')`)], [1, true]);
   await shotAt(a, 'missing-1316-dark', [1316, 819], 'dark', async () => { await sidebarOpen(true); await ensureExpanded(); });
   await shotAt(a, 'missing-860-light', [860, 560], 'light', async () => { await sidebarOpen(true); await ensureExpanded(); });
   await inspectExpanded('missing-plugin expanded result', [860, 560], true);
@@ -14451,6 +14455,26 @@ exit 1
   await a.click('#result-plugin-0');
   await a.settle();
   same('clicking fail-alpha in the lead opens its plugin page', await a.text('.crumb-here'), 'fail-alpha');
+
+  // 3. Undo and install fail-alpha from the Library (where no marketplace is shown): advice names team-tools first and folded, not counted as a reason.
+  await a.click('#plugins-undo');
+  await done();
+  await a.click('#nav-library');
+  await a.settle();
+  for (let tries = 0; tries < 120; tries++) {
+    await a.run(`(() => { const el = document.getElementById('find'); if (el && el.value !== 'alpha-skill') { el.value = 'alpha-skill'; el.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
+    if (await a.run(`(() => { const btn = document.querySelector('[id^="catalog-install-"]'); return !!btn && !btn.disabled; })()`)) break;
+    await wait(100);
+  }
+  await a.click('[id^="catalog-install-"]');
+  await done();
+  for (let tries = 0; tries < 40 && !(await a.exists('#problems-show-all')); tries++) await wait(50);
+  await a.run(`(() => { const el = document.getElementById('find'); if (el) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } document.activeElement?.blur?.(); })()`);
+  await a.settle();
+  same('Library stale-marketplace result names team-tools first (folded too), counts only 3 failures, and never says “shown here”',
+    await a.run(`(() => { const first = document.querySelector('#header .problem-line'), res = document.querySelector('#header .header-result')?.textContent ?? ''; return [first?.classList.contains('problem-advice'), first?.textContent?.trim(), document.getElementById('problems-show-all')?.textContent?.trim(), res.includes('shown here') || res.includes('this marketplace')]; })()`),
+    [true, advice, 'Show all 3 reasons', false]);
+  await shotAt(a, 'library-advice-1316-dark', [1316, 819], 'dark', async () => { await sidebarOpen(true); await a.run(`document.activeElement?.blur?.()`); await a.settle(); });
   same('no page errors in pluginBulkResultFlow', a.pageErrors, []);
   await a.quit();
 }

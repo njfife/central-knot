@@ -5669,7 +5669,7 @@ test('Marketplace row click notes match header verbs, tools, no-ops and partial 
     before: null,
     back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }],
   });
-  assert.deepEqual(clickWords(clickOn('/market', 'alpha')!), { text: 'Items put in Pi.', failed: false });
+  assert.deepEqual(clickWords(clickOn('/market', 'alpha')!), { text: 'Items were put in Pi.', failed: false });
   assert.equal(clickNote(entry, 'alpha', true), null, 'row repeats nothing while header already shows that single plugin with Undo');
 
   // 2. Paired clicks on two plugins: both rows show their own exact outcome and verb without plugin name.
@@ -5680,7 +5680,7 @@ test('Marketplace row click notes match header verbs, tools, no-ops and partial 
     before: null,
     back: [{ source: '/market', marketName: 'team', plugin: 'gamma', tool: 'claude-cli', action: 'remove' }],
   });
-  assert.equal(textOf(clickNote(entry, 'alpha', true)!), 'Items put in Pi.');
+  assert.equal(textOf(clickNote(entry, 'alpha', true)!), 'Items were put in Pi.');
   assert.equal(textOf(clickNote(entry, 'gamma', true)!), 'Installed in Claude Code.');
 
   // 3. Partial whole-plugin On (Claude Code refuses, Pi & OpenCode succeed): names both tools (not "2 tools") and marks partial failure.
@@ -5696,7 +5696,7 @@ test('Marketplace row click notes match header verbs, tools, no-ops and partial 
     before: null,
     back: [],
   });
-  assert.deepEqual(clickWords(clickOn('/market', 'gamma')!), { text: 'Items put in Pi and OpenCode, not in Claude Code.', failed: true });
+  assert.deepEqual(clickWords(clickOn('/market', 'gamma')!), { text: 'Items were put in Pi and OpenCode, not in Claude Code.', failed: true });
 
   // 4. Unchanged report is reported as already so, not as a change.
   closeRun();
@@ -5800,7 +5800,7 @@ test('Queued Library switches hitting the same stale marketplace deduplicate adv
     reports: [{ tool: 'claude-cli' as const, outcome: 'failed' as const, staleMarketplace: true as const, message: `Not installed. Plugin "${plugin}" not found.`, runs: [] }],
   });
   t.after(() => { if (prev === undefined) delete (api as Record<string, unknown>).installPlugin; else (api as Record<string, unknown>).installPlugin = prev; });
-  const advice = 'Claude Code uses its own copy of this marketplace, which may be older than the one shown here: update it in Claude Code, then try again.';
+  const advice = 'Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.';
   for (const name of ['alpha', 'beta']) {
     queueClick({ kind: 'skills', key: name, on: true }, name, () => ({
       kind: 'skills', items: [name], rows: [{ kind: 'skills', key: name }], changes: [], said: `${name} is on.`, pluginsOnly: true,
@@ -5811,9 +5811,32 @@ test('Queued Library switches hitting the same stale marketplace deduplicate adv
   app.shownWhole = undefined;
   const folded = listResult();
   assert.equal(textOf(findById(folded[1], 'problems-show-all')), 'Show all 2 reasons', 'folded queued Library result counts only the 2 failures, not advice');
+  assert.ok(textOf(folded[1]).startsWith(advice), 'folded queued Library result shows stale advice first');
   app.shownWhole = app.outcome;
   const whole = listResult();
   assert.equal(textOf(findById(whole[0], 'problems-show-all')), 'Show less', 'Show less sits in Row 1 on expanded Library result');
   assert.equal(textOf(whole[1]).split(advice).length - 1, 1, `queued Library clicks emit stale advice once, got: ${textOf(whole[1])}`);
   app.shownWhole = undefined;
+});
+
+test('Queued Library install that fails after leaving the Library announces stale-marketplace advice too', async t => {
+  onLibrary();
+  homeWith(t, [{ kind: 'skills', key: 'alpha' }]);
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const prev = (api as Record<string, unknown>).installPlugin;
+  (api as Record<string, unknown>).installPlugin = async (_src: string, _name: string, plugin: string) => {
+    await gate;
+    return { reports: [{ tool: 'claude-cli' as const, outcome: 'failed' as const, staleMarketplace: true as const, message: `Not installed. Plugin "${plugin}" not found.`, runs: [] }] };
+  };
+  t.after(() => { if (prev === undefined) delete (api as Record<string, unknown>).installPlugin; else (api as Record<string, unknown>).installPlugin = prev; });
+  queueClick({ kind: 'skills', key: 'alpha', on: true }, 'alpha', () => ({
+    kind: 'skills', items: ['alpha'], rows: [{ kind: 'skills', key: 'alpha' }], changes: [], said: 'alpha is on.', pluginsOnly: true,
+    plugins: { ops: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install' }] },
+  }), () => false);
+  app.page = 'settings';
+  finish();
+  await settled();
+  assert.ok(app.said.text.includes('Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.'),
+    `off-page announcement includes stale-marketplace advice, got: ${app.said.text}`);
 });
