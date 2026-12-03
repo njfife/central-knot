@@ -7000,11 +7000,20 @@ async function practiceFlow() {
   await a.click('#header-refresh');
   for (let tries = 0; tries < 30 && !(await a.exists('#ins-orphan')); tries++) await wait(100);
   const orphanText = await a.text('#ins-orphan') ?? '';
-  check('a draft whose tool left the home is offered to copy or discard without naming the uninstalled tool', await a.exists('#ins-orphan-copy') && /its tool is no longer in this home/.test(orphanText) && !/Codex/.test(orphanText) && !(await a.exists('#ins-text-codex-cli')), orphanText);
-  check('and no other edit can replace it', await a.run(`document.querySelector('#ins-edit-claude-cli').disabled`));
+  check('a draft whose tool left the home names its tool and offers Show, Copy, and Discard…',
+    await a.exists('#ins-orphan-show') && await a.exists('#ins-orphan-copy') && /Codex is no longer in this home\. Copy it to keep it; discard it to edit here\./.test(orphanText) && !(await a.exists('#ins-text-codex-cli')), orphanText);
+  check('and no other edit can replace it (without repeating lock text in the card head)',
+    await a.run(`document.querySelector('#ins-edit-claude-cli').disabled && !document.querySelector('#ins-head-claude-cli .ins-locked')`));
+  await a.click('#ins-orphan-show');
+  check('Show opens the orphaned draft text in place', (await a.text('#ins-orphan-text') ?? '').includes('Codex draft.') && await a.text('#ins-orphan-show') === 'Hide');
   await a.shot('instructions-orphan-draft');
   await a.click('#ins-orphan-discard');
-  check('Discard draft lets it go', !(await a.exists('#ins-orphan')) && !(await a.run(`document.querySelector('#ins-edit-claude-cli').disabled`)));
+  check('Discard… asks before dropping the orphaned draft', await a.exists('#ins-orphan-discard-yes') && await a.text('#ins-orphan-keep') === 'Keep changes');
+  await a.press('Escape');
+  check('Escape cancels the orphaned draft discard confirm', await a.exists('#ins-orphan-discard') && !(await a.exists('#ins-orphan-discard-yes')));
+  await a.click('#ins-orphan-discard');
+  await a.click('#ins-orphan-discard-yes');
+  check('Confirming Discard lets it go', !(await a.exists('#ins-orphan')) && !(await a.run(`document.querySelector('#ins-edit-claude-cli').disabled`)));
   renameSync(join(practice, '.codex-away'), join(practice, '.codex'));
   await a.click('#header-refresh');
   for (let tries = 0; tries < 30 && !(await a.exists('#ins-edit-codex-cli')); tries++) await wait(100);
@@ -8096,9 +8105,9 @@ async function blockingDraftParityChecks() {
         await a.click('#ins-edit-copilot-cli'); await typeIn(a, '#ins-text-copilot-cli', '# Copilot rules\n');
         await a.click('#harness-codex-cli');
         await a.click('#ins-other-review'); await a.click('#ins-save-copilot-cli');
-        same('creating another tool’s new file from Codex’s tab writes it with no Undo and focuses Codex Edit',
-          [readOpt(join(dir.home, '.copilot/copilot-instructions.md')), await a.exists('#outcome-undo-instruction'), await a.run(`document.activeElement?.id`)],
-          ['# Copilot rules\n', false, 'ins-edit-codex-cli']);
+        same('creating another tool’s new file from Codex’s tab writes it with no Undo, names Copilot CLI’s tab, and focuses Codex Edit',
+          [readOpt(join(dir.home, '.copilot/copilot-instructions.md')), await a.exists('#outcome-undo-instruction'), /edit it on Copilot CLI’s tab to change it\./.test(await a.text('#announcement') ?? ''), await a.run(`document.activeElement?.id`)],
+          ['# Copilot rules\n', false, true, 'ins-edit-codex-cli']);
 
         // Blocking typed base review fit & chrome clearance.
         await a.click('#nav-instructions');

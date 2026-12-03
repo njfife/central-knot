@@ -39,7 +39,7 @@ import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, overRun, pl
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
 import { resultLines, resultSentence, reverse, runPlan, staleMarketplaceNotes, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp, type ResultLine } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
-import { nextDraft, unsaved, type InstructionDraft } from './drafts.ts';
+import { nextDraft, typedDraft, unsaved, type InstructionDraft } from './drafts.ts';
 import { absentKindsIn, heldKinds, type HomeKind } from './presence.ts';
 import { pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
 import { changeWords, endedProfiles, leftLoadingAfter, profileNowIn, saveProfileWords, stillLoadAfter, switchOfferedIn, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
@@ -88,12 +88,13 @@ function forgetLostHarness() {
 }
 /** Harnesses Instructions tab UI: open inline edited-copy choice and inline review (base or another tool's blocking draft). */
 export const harnessInsUi: { choose?: HarnessId; review?: 'base' | 'draft' } = {};
-/** Drops Harnesses Instructions tab UI, any untyped stored base proposal opened there, and any restoring tool review; typed drafts stay with confirmDiscard cleared. */
+/** Drops Harnesses tab UI, untyped inline base proposals, and untyped restoring tool reviews (including on Instructions); typed drafts stay with confirmDiscard cleared. */
 export function forgetHarnessInsUi() {
   const baseInline = harnessInsUi.review === 'base';
   harnessInsUi.choose = undefined;
   harnessInsUi.review = undefined;
   if (baseInline && state.baseEdit && !baseDraftTyped()) state.baseEdit = undefined;
+  // Also closes an untyped restoring review left open on Instructions: only typed drafts survive leaving a Harnesses tab.
   if (state.instructionEdit?.restoring) state.instructionEdit = undefined;
   if (state.instructionEdit) state.instructionEdit.confirmDiscard = false;
   if (state.baseEdit) state.baseEdit.confirmDiscard = false;
@@ -539,13 +540,13 @@ const couldNotFinish = () => (state.home ? `That could not finish. Still on ${st
  * acts (`applyBaseChange`, `undoBaseChange`, `saveInstructionText`, `undoInstruction`) go through `tellAt`, which announces in the
  * status bar while elsewhere and holds a band or Undo result (`waitingOutcome`) to show on return (`claimWaitingOutcome`).
  */
-export async function busy(message: string, work: (page: Page) => Promise<void>) {
+export async function busy(message: string, work: (page: Page) => Promise<void>, { keepWaiting = false }: { keepWaiting?: boolean } = {}) {
   const focused = document.activeElement?.id, started = document.activeElement, page = state.page;
   const before = state.said;
   // Any other action, an Undo too, ends the run of clicks (clicklist.ts).
   endRun();
   state.outcome = undefined;
-  waitingOutcome = undefined;
+  if (!keepWaiting) waitingOutcome = undefined;
   state.busy = message;
   showActing();
   announce(message);
@@ -1330,7 +1331,7 @@ export async function readAgain() {
     // Said first, so a page that leaves (setHome) adds its reason after what was read.
     setHome(view, { reload: false, say: taken => announce(readFound(taken), !taken.tookOver && readNothingChanged(taken)), refresh: true });
     read = true;
-  });
+  }, { keepWaiting: true });
   // Only a new read goes on to the page's own data: after a failure its message stays, and the page keeps what it showed.
   if (read) await loadPageData(state.page, { fresh: true, readId: state.home?.readId });
 }
@@ -1893,8 +1894,7 @@ async function readInstructionsAndBase(readId?: number, hooks = false, readOnly 
 
 /** A checked save of one file: it must still hold what was opened; the replaced text is kept as an earlier version. */
 export const saveInstructionText = (file: InstructionFile, own: string) => busy('Saving…', async () => {
-  const at = actionPlace();
-  const otherTab = at.page === 'harnesses' && at.tool !== file.tool;
+  const at = actionPlace(), otherTab = at.page === 'harnesses' && at.tool !== file.tool;
   // A tool that gets the base is edited for its own text; its base block stays as it is in the file. Restoring an earlier version
   // puts the whole file back as it was, base block included; a version put back has its base copy judged again (main process).
   const edit = state.instructionEdit;
@@ -1907,13 +1907,14 @@ export const saveInstructionText = (file: InstructionFile, own: string) => busy(
   if (result.stopped) {
     const now = state.instructions.data?.find(entry => entry.tool === file.tool);
     const conflict = !!state.instructionEdit && !!now && now.hash !== state.instructionEdit.hash;
+    const stayInReview = conflict || otherTab || !!state.instructionEdit?.restoring;
     // Changed outside: the draft stays, now checked against the file as it is, and the review compares with that.
     if (conflict) {
       Object.assign(state.instructionEdit!, { hash: now.hash, stage: 'review', conflict: true });
       // Taking the block out applies to the file as it is now, so its own text changed outside is kept.
       if (state.instructionEdit!.takeOut) state.instructionEdit!.text = withoutBase(now.text);
-    } else if (state.instructionEdit && !otherTab) state.instructionEdit.stage = 'edit';
-    focusEnabled(here ? (conflict || otherTab ? [`ins-save-${file.tool}`, `ins-back-${file.tool}`] : [`ins-text-${file.tool}`, `ins-edit-${file.tool}`]) : []);
+    } else if (state.instructionEdit && !stayInReview) state.instructionEdit.stage = 'edit';
+    focusEnabled(here ? (stayInReview ? [`ins-save-${file.tool}`, `ins-back-${file.tool}`] : [`ins-text-${file.tool}`, `ins-edit-${file.tool}`]) : []);
     tellAt(at, undefined, conflict ? `${name} changed outside Central Knot. Your draft is kept; review it against the current file.` : result.stopped);
     return;
   }
@@ -1924,7 +1925,7 @@ export const saveInstructionText = (file: InstructionFile, own: string) => busy(
   // Undo is one click: the replaced text goes back through the same checked save, which keeps this version in turn.
   const saved = state.instructions.data?.find(entry => entry.tool === file.tool);
   const before = file.exists && result.saved ? file.text : undefined;
-  const createdNote = file.exists ? '' : 'Central Knot doesn’t delete instruction files you keep; edit it here to change it. ';
+  const createdNote = file.exists ? '' : `Central Knot doesn’t delete instruction files you keep; edit it ${otherTab ? `on ${namedTools[file.tool]}’s tab` : 'here'} to change it. `;
   const doneText = result.saved
     ? `${file.exists ? 'Saved' : 'Created'} ${name}. ${createdNote}Start a new ${toolName(file.tool)} session to use the change.${result.problem ? ` ${result.problem}` : ''}`
     : `${name} already said that; nothing was written.`;
@@ -1935,16 +1936,14 @@ export const saveInstructionText = (file: InstructionFile, own: string) => busy(
 
 /** Puts back the text a save replaced: a checked save against what was just written. */
 const undoInstruction = (file: InstructionFile, before: string) => busy('Undoing the save…', async () => {
-  const at = actionPlace();
-  const otherTab = at.page === 'harnesses' && at.tool !== file.tool;
+  const at = actionPlace(), otherTab = at.page === 'harnesses' && at.tool !== file.tool;
   // Like putting back a version: the base copy it held is judged again against the base texts Central Knot kept.
   const result = await api().saveInstruction(file.tool, before, file.hash, at.home!, true);
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   focusEnabled(atPlace(at) ? (at.page === 'harnesses' && at.tool ? [`ins-edit-${at.tool}`, `ins-base-go-${at.tool}`, 'harness-tab-instructions'] : [`ins-edit-${file.tool}`]) : []);
-  const name = fileName(file.path);
-  const shelf = otherTab ? `${namedTools[file.tool]}’s Earlier versions` : 'Earlier versions';
+  const name = fileName(file.path), shelf = otherTab ? `${namedTools[file.tool]}’s Earlier versions` : 'Earlier versions';
   tellAt(at, result.stopped ? undefined : outcomeAt(at, { item: name, text: `${name} is back as it was before your save. The text you saved is under ${shelf}.` }), result.stopped);
 });
 
@@ -2011,7 +2010,12 @@ export const baseSaveDoesSomething = (edit: BaseEdit) => differsFromBase(edit) |
  *  earlier version, putting the base back, an update) holds none; a draft a tool wrote took minutes to get, so it always counts. */
 export const baseDraftTyped = () => { const edit = state.baseEdit; return !!edit && (edit.source?.kind === 'draft' || ((!edit.source || edit.source.kind === 'own') && differsFromBase(edit))); };
 /** The open tool editor holds typed changes to that tool's own text (a stored version under review holds none). */
-export const toolDraftTyped = () => !!state.instructionEdit && !state.instructionEdit.restoring && draftUnsaved();
+export const toolDraftTyped = () => typedDraft(state.instructionEdit);
+/** Another tool's managed file currently holding a typed draft that blocks `tool`'s Harnesses Instructions tab. */
+export function blockingOtherDraft(tool = harnessTabShown() === 'instructions' ? state.harness : undefined): InstructionFile | undefined {
+  const file = tool && toolDraftTyped() ? draftFile() : undefined;
+  return file && file.tool !== tool ? file : undefined;
+}
 
 /**
  * Whether the open editor (a tool's or the base's) holds typed changes. If so, it is asked about (Discard / Keep editing) and the

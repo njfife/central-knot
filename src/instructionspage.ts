@@ -8,7 +8,7 @@
 // every stage, so a long text never hides them (the base card's, too, except while its Draft panel is open: basecard.ts).
 // There is no turn-off switch: instruction files are edited, never disabled or emptied by Central Knot (the one deletion is
 // an Undo of a base save removing a file that save created, while unchanged).
-import { acting, announce, baseDraftTyped, draftFile, draftUnsaved, focusEditor, focusFirst, harnessInsUi, harnessPresent, harnessTabShown,
+import { acting, announce, baseDraftTyped, blockingOtherDraft, draftFile, draftUnsaved, focusEditor, focusFirst, harnessInsUi, harnessPresent, harnessTabShown,
   loadInstructionVersion, ownText, rerender, saveInstructionText, savingOff, shownPath, startInstructionEdit, state, toolDraftTyped } from './app.ts';
 import { baseCard, baseStrip, baseWaiting, draftedBy, editBaseOnInstructions, inlineReviewOpen, openBlockingBaseReview } from './basecard.ts';
 import { changeCounts, diffView, discardConfirm, escapeTo, infoBox, keys, legend, previewBlock, versionsList, type Stage } from './editparts.ts';
@@ -43,26 +43,26 @@ function closeInlineDraftReview(forTool: HarnessId) {
   focusFirst('ins-other-review', 'ins-other-discard', `ins-edit-${forTool}`, 'harness-tab-instructions');
 }
 
-// In a review (or a blocking draft bar/review on Harnesses), Esc answers Keep on discard confirm first, then closes/leaves review.
+/** Opens inline discard confirmation on a draft and moves focus to its Keep button. */
+const askDiscard = (edit: { confirmDiscard?: boolean }, keepId: string) => () => { edit.confirmDiscard = true; rerender(); document.getElementById(keepId)?.focus(); };
+
+// In a review (or a blocking/orphan draft confirm or inline review), Esc answers Keep on discard confirm first, then closes/leaves review.
 document.addEventListener('keydown', event => {
   const edit = state.instructionEdit;
-  if (event.key !== 'Escape' || event.defaultPrevented || !edit) return;
-  const ownReview = (state.page === 'instructions' || (harnessTabShown() === 'instructions' && edit.tool === state.harness)) && edit.stage === 'review';
-  const otherBar = harnessTabShown() === 'instructions' && !!state.harness && toolDraftTyped() && !!draftFile() && edit.tool !== state.harness;
-  if (!ownReview && !otherBar) return;
+  if (event.key !== 'Escape' || event.defaultPrevented || acting() || !edit) return;
+  const onIns = state.page === 'instructions' || harnessTabShown() === 'instructions';
+  const ownReview = onIns && (state.page === 'instructions' || edit.tool === state.harness) && edit.stage === 'review';
+  const orphanConfirm = onIns && !draftFile() && toolDraftTyped() && !!edit.confirmDiscard;
+  const other = blockingOtherDraft();
+  if (!ownReview && !orphanConfirm && !(other && (edit.confirmDiscard || harnessInsUi.review === 'draft'))) return;
+  event.preventDefault();
   if (edit.confirmDiscard) {
-    event.preventDefault();
     edit.confirmDiscard = false;
-    const inReview = ownReview || harnessInsUi.review === 'draft';
+    const inReview = ownReview || (!!other && harnessInsUi.review === 'draft');
     rerender();
-    focusFirst(inReview ? `ins-save-${edit.tool}` : 'ins-other-discard', `ins-back-${edit.tool}`, 'ins-other-review');
-  } else if (ownReview) {
-    event.preventDefault();
-    leaveReview(edit.tool);
-  } else if (harnessInsUi.review === 'draft') {
-    event.preventDefault();
-    closeInlineDraftReview(state.harness!);
-  }
+    focusFirst(orphanConfirm ? 'ins-orphan-discard' : inReview ? `ins-save-${edit.tool}` : 'ins-other-discard', `ins-back-${edit.tool}`, 'ins-other-review', 'ins-orphan-show');
+  } else if (ownReview) leaveReview(edit.tool);
+  else closeInlineDraftReview(state.harness!);
 });
 
 /** The open file's editor, or its review before saving (`inlineFor`: another tool's Harnesses tab reviewing this draft without mutating `edit.stage`). */
@@ -78,14 +78,14 @@ function editor(file: InstructionFile, inlineFor?: HarnessId): Stage {
     const onlyBreak = !total && edit.text !== original;
     const changed = total + (onlyBreak ? 1 : 0);
     const title = !changed ? 'Nothing changed.'
+      : inlineFor ? (onlyBreak ? `The final line break is ${edit.text.endsWith('\n') ? 'added' : 'removed'}.` : `${counts}.`)
       : onlyBreak ? `Review before saving ${name}: the final line break is ${edit.text.endsWith('\n') ? 'added' : 'removed'}.`
       : !file.exists ? `Review before creating ${name}: ${counts}.`
       : edit.takeOut ? `Take the base block out of ${name}: ${counts}.`
       : edit.restoring ? `Going back to an earlier version of ${name}: ${counts}.`
       : `Review before saving ${name}: ${counts}.`;
     const empties = changed && original.trim() && !edit.text.trim() && !file.base?.copy?.trim();
-    const saveWhy = savingOff() ? 'Saving is off in this home.' : undefined;
-    const saveDisabled = !!acting() || !!saveWhy || !changed;
+    const saveWhy = savingOff() ? 'Saving is off in this home.' : undefined, saveDisabled = !!acting() || !!saveWhy || !changed;
     const saveLabel = edit.takeOut ? 'Take the block out' : edit.restoring ? 'Restore this version' : file.exists ? `Save ${name}` : `Create ${name}`;
     const discardFocus = inlineFor ? (savingOff() ? 'harness-tab-instructions' : `ins-edit-${inlineFor}`) : `ins-edit-${file.tool}`;
     const backLabel = inlineFor ? 'Close review' : edit.restoring ? 'Cancel' : 'Back to editing';
@@ -97,11 +97,10 @@ function editor(file: InstructionFile, inlineFor?: HarnessId): Stage {
           { run: () => { edit.confirmDiscard = false; }, focus: saveDisabled ? `ins-back-${file.tool}` : `ins-save-${file.tool}` }))
         : h('div.ins-actions', {},
           button({ variant: 'primary', size: 'small', label: saveLabel, id: `ins-save-${file.tool}`,
-            disabled: acting() || saveDisabled, attrs: lockAttrs(saveWhy), onclick: () => void saveInstructionText(file, edit.text) }),
-          button({ variant: 'ghost', size: 'small', label: backLabel, id: `ins-back-${file.tool}`,
+            disabled: saveDisabled, attrs: lockAttrs(acting() ?? saveWhy), onclick: () => void saveInstructionText(file, edit.text) }),
+          button({ variant: 'ghost', size: 'small', label: backLabel, id: `ins-back-${file.tool}`, disabled: !!acting(),
             onclick: () => (inlineFor ? closeInlineDraftReview(inlineFor) : leaveReview(file.tool)) }),
-          edit.restoring ? null : button({ variant: 'ghost', size: 'small', label: 'Discard changes', id: `ins-review-discard-${file.tool}`, disabled: acting() ?? false,
-            onclick: () => { edit.confirmDiscard = true; rerender(); document.getElementById(`ins-review-keep-${file.tool}`)?.focus(); } })),
+          edit.restoring ? null : button({ variant: 'ghost', size: 'small', label: 'Discard changes', id: `ins-review-discard-${file.tool}`, disabled: !!acting(), onclick: askDiscard(edit, `ins-review-keep-${file.tool}`) })),
       body: [h('div.ins-editor', {},
         h('p.ins-review-title', {}, title),
         edit.takeOut ? h('p.base-explain', {}, `${toolNames[file.tool]}’s own instructions stay; the earlier text is kept under Earlier versions.`)
@@ -113,7 +112,7 @@ function editor(file: InstructionFile, inlineFor?: HarnessId): Stage {
       ...(inlineFor ? [] : [baseStrip(file, 'Finish or cancel this edit first.')])],
     };
   }
-  const area = h('textarea.ins-text', { id: `ins-text-${file.tool}`, spellcheck: 'false', 'aria-label': `Edit ${name}`,
+  const area = h('textarea.ins-text', { id: `ins-text-${file.tool}`, spellcheck: 'false', 'aria-label': `Edit ${name}`, disabled: !!acting(),
     placeholder: file.base ? `Write what only ${toolNames[file.tool]} should know (the base instructions stay after it). For example:\n# Only for ${toolNames[file.tool]}\n- …`
       : `Write what ${toolNames[file.tool]} should always know, in Markdown. For example:\n# How I like to work\n- Explain changes before making them`,
     oninput: (event: Event) => {
@@ -138,8 +137,8 @@ function editor(file: InstructionFile, inlineFor?: HarnessId): Stage {
     ? h('div.ins-actions', {}, discardConfirm(name, { discard: `ins-discard-${file.tool}`, keep: `ins-keep-${file.tool}` }, 'Keep editing',
       { run: () => { state.instructionEdit = undefined; }, focus: `ins-edit-${file.tool}` }, { run: () => { edit.confirmDiscard = false; }, focus: `ins-text-${file.tool}` }))
     : h('div.ins-actions', {},
-      button({ variant: 'primary', size: 'small', label: file.exists ? 'Review changes' : 'Review new file', id: `ins-review-${file.tool}`, disabled: !draftUnsaved(), onclick: () => { edit.stage = 'review'; rerender(); document.getElementById(`ins-save-${file.tool}`)?.focus(); } }),
-      button({ variant: 'ghost', size: 'small', label: 'Cancel', id: `ins-cancel-${file.tool}`, onclick: () => { const ask = draftUnsaved(); if (ask) edit.confirmDiscard = true; else state.instructionEdit = undefined; rerender(); document.getElementById(ask ? `ins-keep-${file.tool}` : `ins-edit-${file.tool}`)?.focus(); } }),
+      button({ variant: 'primary', size: 'small', label: file.exists ? 'Review changes' : 'Review new file', id: `ins-review-${file.tool}`, disabled: !!acting() || !draftUnsaved(), onclick: () => { edit.stage = 'review'; rerender(); document.getElementById(`ins-save-${file.tool}`)?.focus(); } }),
+      button({ variant: 'ghost', size: 'small', label: 'Cancel', id: `ins-cancel-${file.tool}`, disabled: !!acting(), onclick: () => { const ask = draftUnsaved(); if (ask) edit.confirmDiscard = true; else state.instructionEdit = undefined; rerender(); document.getElementById(ask ? `ins-keep-${file.tool}` : `ins-edit-${file.tool}`)?.focus(); } }),
       h('span.ins-locked', { id: `ins-hint-${file.tool}` }, draftUnsaved() ? keys() : file.exists ? 'Make a change to review it.' : 'Write something to review it.'));
   return { actions, body: [h('div.ins-editor', {},
     file.exists ? null : h('p.ins-empty', {}, `New file: saving creates ${name} here.`),
@@ -233,44 +232,44 @@ function partView(tool: HarnessId, part: InstructionPart): HTMLElement {
  * `#ins-blocking-review` while reviewing another tool's draft, or null while `baseReviewBox` shows a blocking base review above.
  */
 export function blockingDraft(file: InstructionFile, goToOther: (tool: HarnessId) => void): HTMLElement | null {
-  const other = toolDraftTyped() ? draftFile() : undefined;
-  const forOther = !!other && other !== file;
-  if (!forOther && (!baseDraftTyped() || inlineReviewOpen())) return null;
-  if (forOther && harnessInsUi.review === 'draft') {
+  const other = blockingOtherDraft(file.tool);
+  if (!other && (!baseDraftTyped() || inlineReviewOpen())) return null;
+  if (other && harnessInsUi.review === 'draft') {
     const name = fileName(other.path), stage = editor(other, file.tool);
+    // Reuses `.base-review-card` (accent review frame and `focusEditor` scroll target) for an inline tool-file review too.
     return h('section.card.ins-card.base-review-card', { id: 'ins-blocking-review', 'aria-label': `Review ${name}` },
       h('header.ins-head', { id: `ins-head-${other.tool}` },
         h('div.ins-title', {}, brandMark(other.tool, 18), h('h2.tool-title', {}, `Review ${name}`), pathText(shownPath(other.path), other.path)),
         stage.actions),
       ...stage.body);
   }
-  const edit = forOther ? state.instructionEdit! : state.baseEdit!;
-  const name = forOther ? fileName(other.path) : '', drafter = forOther ? undefined : draftedBy(state.baseEdit!);
-  const ids = forOther ? { review: 'ins-other-review', discard: 'ins-other-discard', yes: 'ins-other-discard-yes', keep: 'ins-other-keep', edit: `ins-go-${other.tool}` }
+  const edit = other ? state.instructionEdit! : state.baseEdit!, name = other ? fileName(other.path) : '', drafter = other ? undefined : draftedBy(state.baseEdit!);
+  const ids = other ? { review: 'ins-other-review', discard: 'ins-other-discard', yes: 'ins-other-discard-yes', keep: 'ins-other-keep', edit: `ins-go-${other.tool}` }
     : { review: 'harness-base-draft-review', discard: 'harness-base-draft-discard', yes: 'harness-base-discard-yes', keep: 'harness-base-keep', edit: 'harness-base-draft-edit' };
   const openReview = () => {
-    if (!forOther) { openBlockingBaseReview(); return; }
+    if (!other) { openBlockingBaseReview(); return; }
     harnessInsUi.review = 'draft';
     edit.confirmDiscard = false;
     rerender();
     focusEditor([`ins-save-${other.tool}`, `ins-back-${other.tool}`], `ins-head-${other.tool}`);
   };
-  const drop = () => { if (forOther) state.instructionEdit = undefined; else state.baseEdit = undefined; };
-  const text = forOther ? `Unsaved changes in ${name} (${toolNames[other.tool]}).`
-    : drafter ? `${drafter}’s draft of base instructions isn’t saved yet.` : 'Unsaved changes to base instructions.';
+  const drop = () => { if (other) state.instructionEdit = undefined; else state.baseEdit = undefined; };
+  const text = other ? `Unsaved changes in ${name} (${toolNames[other.tool]}): save or discard them before editing here.`
+    : drafter ? `${drafter}’s draft of base instructions isn’t saved yet: save or discard it before editing here.`
+    : 'Unsaved changes to base instructions: save or discard them before editing here.';
+  const goLabel = `${edit.stage === 'review' ? 'Return to review' : 'Continue editing'} ${other ? `in ${toolNames[other.tool]}` : 'on Instructions'}`;
   const discardFocus = savingOff() ? 'harness-tab-instructions' : `ins-edit-${file.tool}`;
   return h('div.ins-blocking-draft', { id: 'ins-blocking-draft', role: 'status' },
     edit.confirmDiscard
-      ? discardConfirm(forOther ? name : drafter ? `${drafter}’s draft` : 'the base instructions', { discard: ids.yes, keep: ids.keep }, 'Keep draft',
+      ? discardConfirm(other ? name : drafter ? `${drafter}’s draft` : 'the base instructions', { discard: ids.yes, keep: ids.keep }, drafter ? 'Keep draft' : 'Keep changes',
         { run: drop, focus: discardFocus }, { run: () => { edit.confirmDiscard = false; }, focus: ids.discard }, !!drafter)
       : [icon('triangle-alert', 14, 'tone-warning'),
         h('span.ins-blocking-text', {}, text),
         h('div.ins-blocking-actions', {},
           button({ variant: 'outline', size: 'small', label: 'Review & save…', id: ids.review, onclick: openReview }),
-          button({ variant: 'ghost', size: 'small', label: 'Discard…', id: ids.discard, disabled: acting() ?? false,
-            onclick: () => { edit.confirmDiscard = true; rerender(); document.getElementById(ids.keep)?.focus(); } }),
-          button({ variant: 'link', size: 'micro', label: forOther ? `Continue editing ${name}` : 'Continue editing', id: ids.edit,
-            disabled: state.busy ?? false, onclick: () => (forOther ? goToOther(other.tool) : editBaseOnInstructions()) }))]);
+          button({ variant: 'ghost', size: 'small', label: 'Discard…', id: ids.discard, disabled: !!acting(), onclick: askDiscard(edit, ids.keep) }),
+          button({ variant: 'link', size: 'micro', label: goLabel, id: ids.edit,
+            disabled: !!state.busy, onclick: () => (other ? goToOther(other.tool) : editBaseOnInstructions()) }))]);
 }
 
 /**
@@ -287,8 +286,8 @@ export function instructionCard(file: InstructionFile, { titled = true, blocking
   const baseWhy = blockingBar && inlineReviewOpen() ? 'Finish or cancel the review above first.'
     : `Finish or cancel the base instructions ${state.baseEdit?.stage === 'review' ? 'review' : 'edit'} first.`;
   const lockedWhy = readOnly ? 'Saving is off in this home.' : baseDraftTyped() ? baseWhy
-    : !toolDirty ? undefined : draftFile() ? `Finish or cancel the ${fileName(state.instructionEdit!.from.path)} edit first.` : 'Copy or discard the unsaved draft above first.';
-  const showLocked = !(blockingBar && otherDirty && (!!draftFile() || baseDraftTyped()));
+    : !toolDirty ? undefined : draftFile() ? `Finish or cancel the ${fileName(state.instructionEdit!.from.path)} edit first.` : 'Discard the unsaved draft above first.';
+  const showLocked = readOnly || !((toolDirty && !draftFile()) || (blockingBar && (!!blockingOtherDraft(file.tool) || baseDraftTyped())));
   const stage = editing ? editor(file) : resting(file, lockedWhy, showLocked);
   const fold = hooksFold(file, sessionStrip(file.tool, state.home?.pluginItems ?? [], file));
   // Esc anywhere in the card while its editor is open (the text, a button in its head) is Cancel.
@@ -322,28 +321,36 @@ export function aboutInstructions(files: InstructionFile[], base: boolean): HTML
         holdsBase(file) && !ownText(file).trim() ? h('p', {}, `No instructions of its own: ${toolNames[file.tool]} reads only the base instructions.`) : null)))));
 }
 
+/** Whether the orphaned draft's text preview is currently open in place inside `#ins-orphan`. */
+let orphanShown = false;
+
 /**
  * A draft with unsaved changes whose file is no longer on the page (its tool left this home, or another home is open):
- * it can't be saved here, so it is offered to copy or to discard, and it stays until one of them.
+ * it can't be saved here, so it is offered to show, copy or discard (asking first), and it stays until discarded.
  */
 function orphanDraft() {
   const edit = state.instructionEdit;
-  if (!edit || draftFile() || !toolDraftTyped()) return null;
+  if (!edit || draftFile() || !toolDraftTyped()) { orphanShown = false; return null; }
   const name = fileName(edit.from.path);
   const why = edit.from.home !== state.home?.home ? 'it was opened in another home'
     : state.home && harnessPresent(state.home, edit.tool) ? `${toolNames[edit.tool]} is left out of Central Knot here`
-    : 'its tool is no longer in this home';
-  return h('div.band.ins-orphan', { role: 'status', id: 'ins-orphan' }, icon('triangle-alert', 14, 'tone-warning'),
-    h('span.band-text', {}, `Your unsaved draft of ${name} can’t be saved here: ${why}. Copy it to keep it, or discard it.`),
-    button({ variant: 'outline', size: 'small', icon: 'copy', label: 'Copy draft', id: 'ins-orphan-copy',
-      onclick: () => void navigator.clipboard.writeText(edit.text).then(() => announce(`Copied your draft of ${name}.`), () => announce('Could not copy the draft.')) }),
-    button({ variant: 'ghost', size: 'small', label: 'Discard draft', id: 'ins-orphan-discard', onclick: () => {
-      state.instructionEdit = undefined;
-      if (harnessInsUi.review === 'draft') harnessInsUi.review = undefined;
-      rerender();
-      const firstEdit = state.instructions.data?.[0] ? `ins-edit-${state.instructions.data[0].tool}` : undefined;
-      focusFirst(harnessTabShown() === 'instructions' && state.harness ? `ins-edit-${state.harness}` : firstEdit, 'harness-tab-instructions');
-    } }));
+    : `${toolNames[edit.tool]} is no longer in this home`;
+  const target = harnessTabShown() === 'instructions' ? state.harness : state.instructions.data?.[0]?.tool;
+  const discardFocus = !savingOff() && target ? `ins-edit-${target}` : 'harness-tab-instructions';
+  const drop = () => { state.instructionEdit = undefined; orphanShown = false; };
+  return h('div.band.ins-orphan', { role: 'status', id: 'ins-orphan' },
+    edit.confirmDiscard
+      ? discardConfirm(name, { discard: 'ins-orphan-discard-yes', keep: 'ins-orphan-keep' }, 'Keep changes',
+        { run: drop, focus: discardFocus }, { run: () => { edit.confirmDiscard = false; }, focus: 'ins-orphan-discard' })
+      : [icon('triangle-alert', 14, 'tone-warning'),
+        h('span.band-text', {}, `Your unsaved draft of ${name} can’t be saved here: ${why}. Copy it to keep it; discard it to edit here.`),
+        h('div.ins-blocking-actions', {},
+          button({ variant: 'link', size: 'micro', label: orphanShown ? 'Hide' : 'Show', id: 'ins-orphan-show', attrs: { 'aria-expanded': String(orphanShown) },
+            onclick: () => { orphanShown = !orphanShown; rerender(); focusFirst('ins-orphan-show'); } }),
+          button({ variant: 'outline', size: 'small', icon: 'copy', label: 'Copy draft', id: 'ins-orphan-copy',
+            onclick: () => void navigator.clipboard.writeText(edit.text).then(() => announce(`Copied your draft of ${name}.`), () => announce('Could not copy the draft.')) }),
+          button({ variant: 'ghost', size: 'small', label: 'Discard…', id: 'ins-orphan-discard', disabled: !!acting(), onclick: askDiscard(edit, 'ins-orphan-keep') }))],
+    orphanShown ? h('pre.ins-preview', { id: 'ins-orphan-text', tabindex: '0', 'aria-label': `Unsaved draft of ${name}` }, edit.text.replace(/\n$/, '') || '(empty)') : null);
 }
 
 export function instructionsPage() {

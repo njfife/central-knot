@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keepLineBreaks, nextDraft, unsaved, type InstructionDraft } from '../src/drafts.ts';
+import { keepLineBreaks, nextDraft, typedDraft, unsaved, type InstructionDraft } from '../src/drafts.ts';
 
 const draft = (tool: InstructionDraft['tool'], text: string, opened = 'Original.\n'): InstructionDraft =>
   ({ tool, from: { home: '/home', path: `/home/${tool}.md`, text: opened }, text, hash: 'h', stage: 'edit' });
@@ -25,6 +25,9 @@ test('a restoring review with differing text gives way to another draft, while a
   const typed = draft('codex-cli', 'Hand typed.\n');
   const next = draft('claude-cli', 'Original.\n');
   assert.equal(unsaved(restoring), true);
+  assert.equal(typedDraft(restoring), false);
+  assert.equal(typedDraft(typed), true);
+  assert.equal(typedDraft(undefined), false);
   assert.deepEqual(nextDraft(restoring, next), { draft: next, refused: false });
   assert.deepEqual(nextDraft(typed, next), { draft: typed, refused: true });
 });

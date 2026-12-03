@@ -25,9 +25,12 @@ export interface InstructionDraft {
 /** A draft holds changes not saved anywhere. */
 export const unsaved = (draft: InstructionDraft | undefined): boolean => !!draft && draft.text !== draft.from.text;
 
-/** The draft to have open when `next` is asked for: `next`, unless the open one holds typed unsaved changes (not a restoring review), which then stays. */
+/** A draft holds typed changes (not a stored version or block take-out under review). */
+export const typedDraft = (draft: InstructionDraft | undefined): boolean => unsaved(draft) && !draft?.restoring;
+
+/** The draft to have open when `next` is asked for: `next`, unless the open one holds typed unsaved changes, which then stays. */
 export const nextDraft = (open: InstructionDraft | undefined, next: InstructionDraft): { draft: InstructionDraft | undefined; refused: boolean } =>
-  (unsaved(open) && !open?.restoring ? { draft: open, refused: true } : { draft: next, refused: false });
+  (typedDraft(open) ? { draft: open, refused: true } : { draft: next, refused: false });
 
 /**
  * The editor's text (a text box holds each line break as \n) given back the line breaks of `original`, the text it opened: a

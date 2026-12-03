@@ -8,8 +8,8 @@
 // stays only in each tool's file, and the draft is reviewed and saved like any other base change, each file's own text included.
 // Its panel (draftPanel) opens under the base's text and says, before anything runs, which tool runs, on which model, and the
 // whole prompt it is sent; the text above stays as it is while the tool writes.
-import { acting, applyBaseChange, baseDraftTyped, baseSaveDoesSomething, closeDraftPick, draftFile, draftStale, draftable, focusEditor, focusFirst, harnessInsUi, harnessTabShown, loadBaseVersion,
-  openDraftPick, ownText, rerender, savingOff, showPage, shownPath, startBaseEdit, startDraft, startTakeOut, state, stopDraft, toolDraftTyped, type BaseEdit, type DraftPick } from './app.ts';
+import { acting, applyBaseChange, baseDraftTyped, baseSaveDoesSomething, blockingOtherDraft, closeDraftPick, draftFile, draftStale, draftable, focusEditor, focusFirst, harnessInsUi, harnessTabShown,
+  loadBaseVersion, openDraftPick, ownText, rerender, savingOff, showPage, shownPath, startBaseEdit, startDraft, startTakeOut, state, stopDraft, toolDraftTyped, type BaseEdit, type DraftPick } from './app.ts';
 import { baseAction, draftedOwn, fileWithBase, linesNotCarried, readersOfFile, sameBase, splitBase } from './basetext.ts';
 import { lineDiff } from './diff.ts';
 import { button, checkbox, h, icon, infoMark, lockAttrs as lockAttrsFor, pathText, scrollIntoBox } from './dom.ts';
@@ -27,7 +27,7 @@ export const inlineReviewOpen = () => harnessInsUi.review === 'base' && !!state.
 
 // Esc innermost-first: open discard confirm answers Keep, open review closes/steps back, and open choice on Harnesses closes.
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  if (event.key !== 'Escape' || event.defaultPrevented || acting()) return;
   const edit = state.baseEdit;
   if (state.page === 'instructions' && edit?.stage === 'review') {
     event.preventDefault();
@@ -40,8 +40,9 @@ document.addEventListener('keydown', event => {
   }
   if (harnessTabShown() !== 'instructions' || !state.harness) return;
   const tool = state.harness;
-  // Let this tool's own open editor/review and another tool's blocking draft/review handle Escape first.
-  if (state.instructionEdit?.tool === tool || (toolDraftTyped() && (state.instructionEdit!.confirmDiscard || harnessInsUi.review === 'draft'))) return;
+  // Let this tool's own open editor/review, an orphan confirm, and another tool's blocking draft/review handle Escape first.
+  const otherDraftEsc = !!blockingOtherDraft(tool) && (state.instructionEdit!.confirmDiscard || harnessInsUi.review === 'draft');
+  if (state.instructionEdit?.tool === tool || otherDraftEsc || (!draftFile() && toolDraftTyped() && state.instructionEdit!.confirmDiscard)) return;
   if (edit?.confirmDiscard && (inlineReviewOpen() || baseDraftTyped())) {
     event.preventDefault();
     edit.confirmDiscard = false;
@@ -143,7 +144,7 @@ function editView(files: InstructionFile[], edit: BaseEdit): Stage {
   const empty = () => !edit.text.trim();
   const reviewable = () => baseSaveDoesSomething(edit);
   const hint = () => (reviewable() ? keys() : empty() ? 'Write the base instructions to review them.' : 'Make a change to review it.');
-  const area = h('textarea.ins-text', { id: 'base-text', spellcheck: 'false', 'aria-label': 'Edit the base instructions',
+  const area = h('textarea.ins-text', { id: 'base-text', spellcheck: 'false', 'aria-label': 'Edit the base instructions', disabled: !!acting(),
     placeholder: 'Write what every tool should know, in Markdown. For example:\n# How I like to work\n- Explain changes before making them',
     oninput: (event: Event) => {
       const target = event.target as HTMLTextAreaElement;
@@ -170,7 +171,7 @@ function editView(files: InstructionFile[], edit: BaseEdit): Stage {
     area,
     draftedOwnEditors(files, edit),
     h('fieldset.base-tools', {}, h('legend', {}, 'Tools that get the base, after their own instructions'),
-      files.filter(file => isFirstReader(file, files)).map(file => checkbox({ id: `base-tool-${file.tool}`, checked: edit.tools.includes(file.tool), onchange: checked => {
+      files.filter(file => isFirstReader(file, files)).map(file => checkbox({ id: `base-tool-${file.tool}`, checked: edit.tools.includes(file.tool), disabled: !!acting(), onchange: checked => {
         // One file read by several tools is ticked or unticked for all of them.
         const group = readers(file);
         // Listed tools not found in this home right now stay listed.
@@ -182,15 +183,15 @@ function editView(files: InstructionFile[], edit: BaseEdit): Stage {
       ? h('div.ins-actions', {}, discardConfirm(draftedBy(edit) ? `${draftedBy(edit)}’s draft` : 'the base instructions', { discard: 'base-discard', keep: 'base-keep' }, 'Keep editing',
         { run: () => { state.baseEdit = undefined; }, focus: restingFocus() }, { run: () => { edit.confirmDiscard = false; }, focus: 'base-text' }, !!draftedBy(edit)))
       : h('div.ins-actions', {},
-        button({ variant: 'primary', size: 'small', label: 'Review changes', id: 'base-review', disabled: !reviewable(), onclick: () => { edit.stage = 'review'; rerender(); document.getElementById('base-save')?.focus(); } }),
-        button({ variant: 'ghost', size: 'small', label: draftedBy(edit) ? 'Discard the draft' : 'Cancel', id: 'base-cancel', onclick: () => {
+        button({ variant: 'primary', size: 'small', label: 'Review changes', id: 'base-review', disabled: !!acting() || !reviewable(), onclick: () => { edit.stage = 'review'; rerender(); document.getElementById('base-save')?.focus(); } }),
+        button({ variant: 'ghost', size: 'small', label: draftedBy(edit) ? 'Discard the draft' : 'Cancel', id: 'base-cancel', disabled: !!acting(), onclick: () => {
           const ask = baseDraftTyped();
           if (ask) edit.confirmDiscard = true; else state.baseEdit = undefined;
           rerender();
           document.getElementById(ask ? 'base-keep' : restingFocus())?.focus();
         } }),
         h('span.ins-locked', { id: 'base-hint' }, hint()),
-        state.base?.tools.length && !draftedBy(edit) ? button({ variant: 'link', size: 'micro', label: 'Stop sharing with every tool…', id: 'base-stop', attrs: { title: 'Review what stopping does to each tool’s file; each tool’s own instructions stay' },
+        state.base?.tools.length && !draftedBy(edit) ? button({ variant: 'link', size: 'micro', label: 'Stop sharing with every tool…', id: 'base-stop', disabled: !!acting(), attrs: { title: 'Review what stopping does to each tool’s file; each tool’s own instructions stay' },
           onclick: () => { Object.assign(edit, { ticksBeforeStop: edit.tools, tools: [], stage: 'review', confirmDiscard: false }); rerender(); document.getElementById('base-save')?.focus(); } }) : null);
   return { actions, body: [body] };
 }
@@ -215,7 +216,7 @@ function draftedOwnEditors(files: InstructionFile[], edit: BaseEdit) {
       const key = readers(file).find(tool => edit.own?.[tool] !== undefined)!;
       const label = h('label.base-own-label', { for: `base-own-${file.tool}` }, readers(file).map(tool => brandMark(tool, 14)), h('strong', {}, readerNames(file)), h('span.base-file', {}, fileName(file.path)));
       if (!ticked) return h('div.base-own', {}, label, h('p.base-explain', {}, `Not ticked below, so its own instructions stay as they are.`));
-      const area = h('textarea.ins-text.base-own-text', { id: `base-own-${file.tool}`, spellcheck: 'false', placeholder: `Nothing only for ${readerNames(file)}: its file will hold only the base.`,
+      const area = h('textarea.ins-text.base-own-text', { id: `base-own-${file.tool}`, spellcheck: 'false', disabled: !!acting(), placeholder: `Nothing only for ${readerNames(file)}: its file will hold only the base.`,
         oninput: (event: Event) => { edit.own = { ...edit.own, [key]: (event.target as HTMLTextAreaElement).value }; } }) as HTMLTextAreaElement;
       area.value = edit.own![key]!;
       area.rows = Math.min(16, Math.max(3, lineCount(area.value) + 1));
@@ -224,7 +225,7 @@ function draftedOwnEditors(files: InstructionFile[], edit: BaseEdit) {
 }
 
 /** A review's headline, its Save label, and the result sentence once saved (given the files written), for where the draft came from. */
-function reviewWords(files: InstructionFile[], edit: BaseEdit, writes: InstructionFile[], putBackFile: string) {
+function reviewWords(files: InstructionFile[], edit: BaseEdit, writes: InstructionFile[], putBackFile: string, inPlace = false) {
   const before = state.base?.text ?? '';
   const { text: counts } = changeCounts(lineDiff(before, edit.text));
   const writesText = writes.length === 1 ? fileName(writes[0].path) : `${writes.length} files`;
@@ -244,9 +245,9 @@ function reviewWords(files: InstructionFile[], edit: BaseEdit, writes: Instructi
   if (draftedBy(edit)) return { title: `${draftedBy(edit)}’s draft. Check it, then save.`, save, done: saved('Base instructions saved') };
   if (!edit.tools.length && state.base?.tools.length) return { title: 'Stop sharing the base with every tool. Each file below says what stays in it; the base is kept here for later.',
     save, done: (written: string) => `Stopped sharing the base instructions${written ? `; ${written} no longer ${written.includes(' and ') ? 'get' : 'gets'} them` : ''}. The base is kept here for later.` };
-  const title = !before.trim() ? `Review the base instructions: ${plural(lineCount(edit.text), 'line')}.`
-    : edit.text === before ? 'Review: the base instructions stay the same; the tools that get them change.'
-    : `Review the base instructions: ${counts}.`;
+  const title = !before.trim() ? `${inPlace ? '' : 'Review the base instructions: '}${plural(lineCount(edit.text), 'line')}.`
+    : edit.text === before ? `${inPlace ? 'The' : 'Review: the'} base instructions stay the same; the tools that get them change.`
+    : `${inPlace ? '' : 'Review the base instructions: '}${counts}.`;
   // Started from a tool's own text: the result says where that text went.
   const source = kind === 'own' ? sourceFile : undefined;
   return { title, save, done: (written: string) => saved('Base instructions saved')(written) + (source ? ` ${fileName(source.path)}’s instructions are now the base.` : '') };
@@ -261,7 +262,7 @@ function baseLock(files: InstructionFile[]) {
   const why = savingOff() ? 'Saving is off in this home.'
     : !toolDraft ? undefined
     : files.some(file => file.tool === toolDraft.tool) ? `Finish or cancel the ${fileName(toolDraft.from.path)} edit first.`
-    : 'Copy or discard the unsaved draft above first.';
+    : 'Discard the unsaved draft above first.';
   return { why, locked: !!acting() || !!why, attrs: lockAttrsFor(why) };
 }
 
@@ -286,7 +287,7 @@ function reviewView(files: InstructionFile[], edit: BaseEdit, inPlaceTool?: Harn
   const kind = edit.source?.kind;
   const { writes, plans } = reviewPlans(files, edit);
   const putBackFile = kind === 'putBack' ? fileName(plans[0]?.file.path ?? '') : '';
-  const { title, save, done } = reviewWords(files, edit, writes.map(entry => entry.file), putBackFile);
+  const { title, save, done } = reviewWords(files, edit, writes.map(entry => entry.file), putBackFile, !!inPlaceTool);
   const lock = baseLock(files);
   const stale = draftStale(edit).files.length > 0 || draftStale(edit).base;
   const saveWhy = stale ? 'Something changed after this draft was written. Discard it and have it written again.' : lock.why;
@@ -322,7 +323,7 @@ function reviewView(files: InstructionFile[], edit: BaseEdit, inPlaceTool?: Harn
           const seen = Object.fromEntries(plans.map(({ file }) => [file.tool, { path: file.path, hash: file.hash }]));
           void applyBaseChange({ text: edit.text, tools: edit.text.trim() ? edit.tools : [], seen, ...requestOf(edit), ...(draftedBy(edit) ? { own: edit.own } : {}) }, done);
         } }),
-        button({ variant: 'ghost', size: 'small', label: backLabel, id: 'base-back',
+        button({ variant: 'ghost', size: 'small', label: backLabel, id: 'base-back', disabled: !!acting(),
           onclick: () => closeOrBack(edit, inPlaceTool) }),
         startedInReview(edit) ? null : button({ variant: 'ghost', size: 'small', label: draftedBy(edit) ? 'Discard the draft' : 'Discard changes', id: 'base-review-discard', disabled: !!acting(),
           onclick: () => { edit.confirmDiscard = true; rerender(); document.getElementById('base-review-keep')?.focus(); } }));
@@ -517,7 +518,7 @@ export function openBlockingBaseReview() {
 export function editBaseOnInstructions() {
   showPage('instructions');
   scrollIntoBox(document.getElementById('base-card'));
-  focusFirst('base-text', 'base-back', 'base-save', 'base-card');
+  focusFirst('base-text', 'base-save', 'base-back', 'base-card');
 }
 
 /** Inline base-change review on a harness's Instructions tab (edited-copy choice, Update…, or blocking typed base draft), reusing reviewView. */
