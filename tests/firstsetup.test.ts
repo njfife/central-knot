@@ -97,9 +97,9 @@ test('A new home is asked: Yes switches the rule on with one History entry, and 
     await putSkill(box, skillRoot['claude-cli'], 'notes');
     assert.equal(asksNow(await homeView(box)), 'question');
     assert.equal((await setSyncEverything(box.context, true, true)).stopped, undefined);
-    assert.deepEqual([(await recordOf(box))?.syncEverything, asksNow(await homeView(box)), (await switchesOn(box)).length], [true, undefined, 1]);
+    assert.deepEqual([(await recordOf(box))?.syncEverything, asksNow(await homeView(box)), (await switchesOn(box)).length, (await switchesOn(box))[0]?.item], [true, undefined, 1, 'Add found items automatically']);
     // Asked again from a page read before the answer (a second window): refused, and nothing changes.
-    assert.match((await setSyncEverything(box.context, false, true)).stopped ?? '', /was asked already: Synchronize everything is on/);
+    assert.match((await setSyncEverything(box.context, false, true)).stopped ?? '', /This home was asked already\. The ‘Add found items automatically’ setting is on\. You can change it in Settings under This home\./);
     assert.deepEqual([(await recordOf(box))?.syncEverything, (await history(box)).length], [true, 1]);
   } finally { await box.cleanup(); }
 });
@@ -220,7 +220,7 @@ test('Yes in a home like the owner’s: only new files are written, nothing ther
     // The one Undo: every take-in by its own Undo; each tool file back as it was before Yes, byte for byte; the rule off.
     const [switchOn] = await switchesOn(box);
     const offered = everythingAction(switchOn, await history(box), await entryItems(box, tools));
-    assert.deepEqual(offered, { label: 'Undo', help: 'Switch Synchronize everything off and take back the 37 items it took in since, each tool they were found in keeping its own' });
+    assert.deepEqual(offered, { label: 'Undo', help: 'Turn off ‘Add found items automatically’ and take back the 37 items it took in since, each tool they were found in keeping its own' });
     const undone = await everythingEntryAction(box.context, tools, switchOn.id);
     assert.equal(undone.stopped, undefined);
     assert.deepEqual(await filesIn(box), before);
@@ -465,7 +465,7 @@ test('A switch-on’s Undo after Settings switched the rule off and on again tak
     const undo = (await history(box)).find(event => event.everything?.undo)!;
     assert.deepEqual([undo.everything?.undo?.switchedOff, everythingSentence(undo).text], [false, 'Undone: 1 item is out of Central Knot; each tool it was found in keeps its own.']);
     // The later switch-on still takes back what it took in since, and switches the rule off.
-    assert.equal(everythingAction(again, await history(box), await entryItems(box, tools))?.help, 'Switch Synchronize everything off and take back the 1 item it took in since, each tool it was found in keeping its own copy');
+    assert.equal(everythingAction(again, await history(box), await entryItems(box, tools))?.help, 'Turn off ‘Add found items automatically’ and take back the 1 item it took in since, each tool it was found in keeping its own copy');
     // Refresh / background pass while the later switch stays On does NOT silently re-add `first` (its older-interval Undo had switchOff === false).
     await background(box);
     assert.equal((await skillsView(box.context, tools)).library.first.deleted !== undefined, true);
@@ -691,7 +691,7 @@ test('The Restore of an Undo switches the rule on only while no switch came afte
     await setSyncEverything(box.context, true);
     await setSyncEverything(box.context, false);
     const undo = (await history(box)).find(event => event.id === undone.made![0])!;
-    assert.doesNotMatch(everythingAction(undo, await history(box), await entryItems(box, tools))?.help ?? '', /Switch Synchronize everything on/);
+    assert.doesNotMatch(everythingAction(undo, await history(box), await entryItems(box, tools))?.help ?? '', /Turn ‘Add found items automatically’ back on/);
     const restored = await everythingEntryAction(box.context, tools, undo.id);
     const made = (await history(box)).filter(event => restored.made?.includes(event.id));
     assert.deepEqual([(await recordOf(box))?.syncEverything, (await skillsView(box.context, tools)).library.notes.on], [false, true], 'the item is back; the rule is as Settings left it');
@@ -729,7 +729,7 @@ test('Undo, Restore, then the switch-on’s Undo again: it takes back exactly wh
     assert.equal(restored.stopped, undefined);
     await background(box);
     const again = (await switchesOn(box)).filter(event => !event.undoneBy).at(-1)!;
-    assert.equal(everythingAction(again, await history(box), await entryItems(box))?.help, 'Switch Synchronize everything off and take back the 1 item it took in since, each tool it was found in keeping its own copy');
+    assert.equal(everythingAction(again, await history(box), await entryItems(box))?.help, 'Turn off ‘Add found items automatically’ and take back the 1 item it took in since, each tool it was found in keeping its own copy');
     await everythingEntryAction(box.context, tools, again.id);
     assert.deepEqual([await filesIn(box), (await recordOf(box))?.syncEverything], [before, false]);
   } finally { await box.cleanup(); }

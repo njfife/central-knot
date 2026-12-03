@@ -1709,7 +1709,7 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   assert.deepEqual(undoCalls.at(-1)?.slice(0, 2), ['skills', names.slice(2).map(name => `h-${name}`)]);
   // workflow-02 stays: its words and its mark stay too, what the Undo did said under them with its Restore.
   assert.deepEqual([sentence(), !!findById(card(), 'file-skills-workflow-02-notice-take-group'), textOf(findById(card(), 'outcome-undo')), findById(card(), 'notice-undo-take-group')],
-    ['Synchronize everything took in 1 skill, found in Claude Code: workflow-02.', true, 'Restore', undefined]);
+    ['Automatically added 1 skill found in Claude Code: workflow-02.', true, 'Restore', undefined]);
   nextRefresh = undefined;
   state.outcome = undefined;
   if (!headerNotices(false)?.card) (headerNotices(false)!.control as unknown as FakeNode).click();
@@ -1723,7 +1723,7 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   await settle();
   const long = findNode(card(), el => el.classList.contains('band-name-mark'));
   assert.deepEqual([textOf(findById(card(), 'notice-undo-take-one')), textOf(long), sentence()],
-    ['Undo', 'summary.', 'Synchronize everything took in 1 skill, found in Claude Code: quarterly incident review summary.']);
+    ['Undo', 'summary.', 'Automatically added 1 skill found in Claude Code: quarterly incident review summary.']);
   // Folded, the line has neither Undo nor marks.
   state.shownWhole = undefined;
   const line = headerNotices(false)?.lines;
