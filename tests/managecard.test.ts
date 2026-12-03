@@ -482,6 +482,7 @@ test('The Manage result reports held items, unread locations, stopped kinds and 
   anti.mcp.tools = ['claude-cli', 'antigravity-cli'];
   anti.agents.tools = ['claude-cli'];
   answers.manage = { view: anti, did: [] };
+  app.home = { ...app.home!, sync: { ...app.home!.sync, present: ['claude-cli', 'antigravity-cli'] } };
   app.harness = 'antigravity-cli';
   await manageTool('antigravity-cli', true, '/home');
   assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.reasons], [
