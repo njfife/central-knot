@@ -327,6 +327,12 @@ test('scrollIntoBox scrolls only its enclosing .scroll box for start, center, an
   target.rect = { top: 520, bottom: 560, height: 40 };
   scrollIntoBox(target as unknown as Element, 'nearest');
   assert.equal(box.scrollTop, 272, 'nearest scrolls down just enough when below view');
+
+  // Sticky-head clearance: target tucked behind a sticky bar (view.top + 64) scrolls visibly below the bar.
+  box.scrollTop = 200;
+  target.rect = { top: 120, bottom: 148, height: 28 };
+  scrollIntoBox(target as unknown as Element, 'nearest', 64);
+  assert.equal(box.scrollTop, 156, 'nearest scrolls an element hidden under a sticky bar down below view.top + pad');
 });
 
 test('Instructions top jump strip scrolls to tool heads and focuses their heading, and Show in folder gates on readable parts', () => {

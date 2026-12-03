@@ -103,8 +103,9 @@ export function scrollIntoBox(element: Element | null | undefined, block: 'start
   const view = box.getBoundingClientRect();
   if (block === 'center') box.scrollTop += rect.top + rect.height / 2 - (view.top + view.height / 2);
   else if (block === 'nearest') {
-    if (rect.top < view.top) box.scrollTop += rect.top - view.top - pad;
-    else if (rect.bottom > view.bottom) box.scrollTop += rect.bottom - view.bottom + pad;
+    const topEdge = view.top + pad;
+    if (rect.top < topEdge) box.scrollTop += rect.top - topEdge;
+    else if (rect.bottom > view.bottom) box.scrollTop += Math.min(rect.bottom - view.bottom + Math.min(pad, 12), rect.top - topEdge);
   } else box.scrollTop += rect.top - view.top - pad;
 }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { anotherWayWord, cellLook, findInstalledPlugin, gridHelpCard, rowReasons, type CellInput, type DrawnBox, type LinkedCellData, type OfferCellData } from '../src/plugincell.ts';
+import { anotherWayWord, cellLook, findInstalledPlugin, gridHelpCard, rowReasons, type CellInput, type DrawnBox, type LinkedCellData } from '../src/plugincell.ts';
 import type { FilePart } from '../src/pluginfiles.ts';
 import { INLINE_SKILLS_CONFIG, offByBareName, PREVIEW_ONLY, UNSAFE_SKILL_NAME } from '../src/pluginstatus.ts';
 import type { ItemRow } from '../src/itemrow.ts';
@@ -51,26 +51,29 @@ function baseInstall(tool: HarnessId, overrides: Partial<InstalledPlugin> = {}):
   };
 }
 
-function makeInput(overrides: Partial<CellInput> = {}): CellInput {
-  const entry = overrides.entry ?? baseEntry();
-  const view = overrides.view ?? baseView(entry);
+function makeInput(overrides: Partial<CellInput> & { pluginItems?: InstalledPlugin[]; pluginRecordsUnread?: HarnessId[] } = {}): CellInput {
+  const { pluginItems, pluginRecordsUnread, ...rest } = overrides;
+  const entry = rest.entry ?? baseEntry();
+  const view = rest.view ?? baseView(entry);
+  const emptyKind = { items: [], library: {}, unread: [] };
   return {
     mode: 'unified', kind: 'skill', tool: 'copilot-cli', view, entry, plugin: PLUGIN, marketIndex: 0,
     part: SKILL_PART, drawnBox: ACT_BOX, cantChange: false,
-    ...overrides,
+    home: rest.home ?? { pluginItems, pluginRecordsUnread, skills: emptyKind, agents: emptyKind, mcp: emptyKind },
+    ...rest,
   };
 }
 
 const baseLibItem = (overrides: Partial<LibraryItem> = {}): LibraryItem => ({
   key: 'notes', name: 'notes', on: true, hash: 'h1', except: [], applied: { 'pi-cli': 'h1' }, own: {},
-  versions: [{ hash: 'h1', at: '2026-01-01T00:00:00Z', from: { how: 'source', link: 'plugin:team/rel' } }],
-  source: 'plugin:team/rel',
+  versions: [{ hash: 'h1', at: '2026-01-01T00:00:00Z', from: { how: 'source', link: 'plugin:rel@team' } }],
+  source: 'plugin:rel@team',
   ...overrides,
 });
 
 const baseRow = (overrides: Partial<ItemRow> = {}): ItemRow => ({
   kind: 'skills', key: 'notes', name: 'notes', description: '', copies: { 'pi-cli': 'h1' }, on: true, except: [],
-  hashes: { 'pi-cli': 'h1' }, cannot: {}, fromSource: { link: 'plugin:team/rel' },
+  hashes: { 'pi-cli': 'h1' }, cannot: {}, fromSource: { link: 'plugin:rel@team' },
   ...overrides,
 });
 
@@ -279,7 +282,7 @@ test('cellLook handles renamed skills, conflicting detail/install reads, and lin
   assert.equal(r16.reasonForRow, 'Waiting for another plugin change…');
 
   // Row 17: Put only placement (fresh wording + stale detail disable).
-  const offer: OfferCellData = {
+  const offer: NonNullable<CellInput['offer']> = {
     offered: { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' },
     isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: true,
   };

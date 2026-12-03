@@ -10,17 +10,15 @@ import { comparableText, prettyJson } from './pluginstatus.ts';
 import type { HarnessId, PluginDetail } from './types.ts';
 import { andList, toolNames as names } from './words.ts';
 
-/** What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part an end column, sibling Library controls, Library file panel, row key and note. */
+/** What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part one row callback returning end cells, note and sibling actions, plus row key and Library file panel. */
 export interface RowExtras {
   title?: string;
   info?: string;
   cols?: number;
   head: (HTMLElement | null)[];
   rowKey?: (part: FilePart) => string | undefined;
-  actions?: (part: FilePart) => (HTMLElement | null | undefined)[] | null | undefined;
   panel?: (part: FilePart) => HTMLElement | null | undefined;
-  end?: (part: FilePart, toggleId: string) => HTMLElement | null | undefined;
-  note: (part: FilePart) => string | undefined;
+  row?: (part: FilePart, toggleId: string) => { end?: HTMLElement | null; note?: string; actions?: (HTMLElement | null | undefined)[] };
 }
 
 /** One copy of a part's file: who holds it (the marketplace or a tool), at which version, its text, and its real local file path when on disk. */
@@ -53,7 +51,7 @@ export interface FileGroupState {
   isOpen: (kind: FileKind, key: string) => boolean;
   toggle: (kind: FileKind, key: string, id: string, fromClose?: boolean) => void;
   infoPrefix?: string;
-  /** Plugin detail page: adds focusable section heading ids, [📄] document triggers and sticky preview headers with × close on skills and agents. */
+  /** Plugin detail page: adds focusable section heading ids, [📄] document triggers and sticky preview headers with × close across all five readable kinds. */
   detail?: boolean;
   /** Optional Update control rendered beside a row's differing-copy warning outside the file-toggle button. */
   update?: (kind: FileKind, part: FilePart, copies: FileCopy[], id: string) => HTMLElement | null | undefined;
@@ -188,7 +186,7 @@ export function fileGroup(
   const card = info ?? extras?.info;
   const infoPrefix = state.infoPrefix ?? 'plugin';
   const heading = h('h4', state.detail ? { id: `plugin-sec-${kind}`, tabindex: '-1' } : {}, `${title} (${parts.length})${suffix}`);
-  const docPreview = !!state.detail && (kind === 'skills' || kind === 'agents');
+  const docPreview = !!state.detail;
   return h(
     `div.plugin-group${extras?.cols ? '.plugin-skills' : ''}`,
     extras?.cols ? { 'data-cols': String(extras.cols) } : {},
@@ -200,13 +198,13 @@ export function fileGroup(
       const idSuffix = id.replace(/^pfile-/, '');
       const previewId = `pfile-preview-${idSuffix}`;
       const closeId = `pfile-close-${idSuffix}`;
+      const closeLabel = `Close ${part.name} ${kind === 'mcp' ? 'entry' : 'file'}`;
       const differs = differsIn(part);
       const label = `${part.name}: ${file}`;
       const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
       const rowKey = extras?.rowKey?.(part);
-      const end = extras?.end?.(part, id);
-      const note = extras?.note(part);
-      const actions = extras?.actions?.(part)?.filter((item): item is HTMLElement => !!item) ?? [];
+      const { end, note, actions: rawActions } = extras?.row?.(part, id) ?? {};
+      const actions = rawActions?.filter((item): item is HTMLElement => !!item) ?? [];
       const panel = extras?.panel?.(part);
       const meta = note || actions.length
         ? h('div.plugin-part-meta', {},
@@ -249,8 +247,8 @@ export function fileGroup(
                 h('span.plugin-file-sticky-title', {}, label),
                 closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, {
                   id: closeId,
-                  label: `Close ${part.name} file`,
-                  title: `Close ${part.name} file`,
+                  label: closeLabel,
+                  title: closeLabel,
                 }))
               : null,
             fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText, footer: (holders, blockIndex) => fileFooter(id, holders, blockIndex) }))
