@@ -3450,6 +3450,9 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
       const row = findNode(page, n => n.tag === 'li' && !!findById(n, toggleId))!;
       const cell = findNode(row, n => n.attrs['data-tool'] === 'copilot-cli')!;
       assert.equal(cell.attrs['data-cell'], 'not-known', `${toggleId} reports not-known when copy has two same-name skills`);
+      assert.equal(cell.attrs.title, 'Copilot CLI’s installed copy has more than one skill named “pdf-reader”.');
+      assert.match(textOf(findNode(row, n => n.className.split(/\s+/).includes('info-card'))!), /Copilot CLI’s installed copy has more than one skill named “pdf-reader”\./);
+      assert.doesNotMatch(textOf(findNode(row, n => n.className.split(/\s+/).includes('info-card'))!), /couldn’t be confirmed right now/);
     }
 
     // Two different tools holding the same installed-only name at distinct paths each get their switch once, on their own file's row.
@@ -3486,9 +3489,17 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const v1Row = findNode(page2, n => n.tag === 'li' && !!findById(n, 'pfile-0-skills-v1-pdf-reader'))!;
     const v2Row = findNode(page2, n => n.tag === 'li' && !!findById(n, 'pfile-0-skills-v2-pdf-reader'))!;
     assert.ok(findById(v1Row, 'pskill-0-doc-kit-pdf-reader-copilot-cli'), 'Copilot CLI switch lands on v1 row with its file');
-    assert.equal(findNode(v1Row, n => n.attrs['data-tool'] === 'codex-cli')!.attrs['data-cell'], 'not-in-copy');
+    const codexV1 = findNode(v1Row, n => n.attrs['data-tool'] === 'codex-cli')!;
+    assert.equal(codexV1.attrs['data-cell'], 'not-in-copy');
+    assert.equal(codexV1.attrs.title, 'In Codex it sits in another folder.');
+    assert.match(textOf(findNode(v1Row, n => n.className.split(/\s+/).includes('info-card'))!), /Codex: sits in another folder\./);
+    assert.doesNotMatch(textOf(findNode(v1Row, n => n.className.split(/\s+/).includes('info-card'))!), /has no skill named|Codex: In Codex/);
     assert.ok(findById(v2Row, 'pskill-0-doc-kit-pdf-reader-codex-cli'), 'Codex switch lands on v2 row with its file');
-    assert.equal(findNode(v2Row, n => n.attrs['data-tool'] === 'copilot-cli')!.attrs['data-cell'], 'not-in-copy');
+    const copilotV2 = findNode(v2Row, n => n.attrs['data-tool'] === 'copilot-cli')!;
+    assert.equal(copilotV2.attrs['data-cell'], 'not-in-copy');
+    assert.equal(copilotV2.attrs.title, 'In Copilot CLI it sits in another folder.');
+    assert.match(textOf(findNode(v2Row, n => n.className.split(/\s+/).includes('info-card'))!), /Copilot CLI: sits in another folder\./);
+    assert.doesNotMatch(textOf(findNode(v2Row, n => n.className.split(/\s+/).includes('info-card'))!), /has no skill named|Copilot CLI: In Copilot CLI/);
   });
 
   await t.test('installed copy with unparseable .mcp.json or unreadable skill/agent file names only the unread kind instead of absent or whole copy', async () => {
@@ -3753,5 +3764,201 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     assert.deepEqual(findAll(fbRPage, el => el.className.split(/\s+/).includes('plugin-muted')).map(textOf),
       ['The plugin’s files couldn’t be read from github.com/acme/repo: offline. These are the copies saved in the Library.'],
       'fallback keeps specific unreadable reason ahead of Library-copies sentence');
+  });
+
+  await t.test('moved installed agent folds onto its listing row on the plugin page with agent wording and agreeing cells', () => {
+    setup(allTools);
+    const claudeDetail: PluginDetail = {
+      skills: [{ name: 'notes', description: 'Notes.', text: '# Notes', path: 'skills/notes' }],
+      commands: [],
+      agents: [{ name: 'reviewer', description: 'Reviews.', text: '# Reviewer', path: 'agents/new.md', file: '/markets/team/plugins/review-kit/agents/new.md' }],
+      instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: [
+        { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' },
+        { kind: 'agent', path: 'agents/new.md', key: 'reviewer', name: 'reviewer' },
+      ],
+      installed: {
+        'claude-cli': {
+          skills: [{ name: 'notes', description: 'Notes.', text: '# Notes', path: 'skills/notes' }],
+          commands: [],
+          agents: [{ name: 'reviewer', description: 'Reviews.', text: '# Reviewer', path: 'agents/old.md', file: '/tmp/c/agents/old.md' }],
+          instructions: [], version: '1.0.0',
+        },
+      },
+    };
+    state.home = {
+      ...baseHome(allTools),
+      pluginItems: [
+        {
+          tool: 'claude-cli', plugin: 'review-kit', marketName: 'team', version: '1.0.0', listed: true,
+          items: [
+            { kind: 'skill', name: 'notes', path: 'skills/notes', description: '' },
+            { kind: 'agent', name: 'reviewer', keyName: 'old', description: '' },
+          ],
+        },
+      ],
+    } as unknown as typeof state.home;
+    const entry1: MarketplaceView = {
+      source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'review-kit', version: '2.0.0', description: 'Review.', folder: 'plugins/review-kit' }],
+      states: { 'review-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+    };
+    market.details.set('/markets/team\u0000review-kit', { reading: false, value: claudeDetail });
+    const b1 = baseView(allTools, entry1);
+    const sw1 = withSwitches(b1, entry1, { on: true, except: [] });
+    let page1 = renderPage({ ...b1, marketplaces: [sw1] }, sw1);
+    assert.equal(textOf(findById(page1, 'plugin-sec-agents')!), 'Agents (1)');
+    assert.equal(textOf(findById(page1, 'pjump-plugin-sec-agents')!), 'Agents (1)');
+    const agentRows1 = findAll(page1, n => n.tag === 'li' && !!findById(n, 'pfile-0-agents-new-md'));
+    assert.equal(agentRows1.length, 1);
+    const differs1 = findNode(agentRows1[0]!, n => n.className.split(/\s+/).includes('plugin-part-differs'))!;
+    assert.equal(textOf(findNode(differs1, n => n.className.split(/\s+/).includes('plugin-version-differs'))!),
+      'In Claude Code (1.0.0) this agent sits at another path.');
+    const claudeCell = findNode(agentRows1[0]!, n => n.attrs['data-tool'] === 'claude-cli')!;
+    assert.equal(claudeCell.attrs['data-cell'], 'with-plugin');
+    assert.equal(textOf(claudeCell), 'With plugin');
+    assert.doesNotMatch(textOf(page1), /Only in Claude Code|couldn’t be confirmed right now/);
+    // Opening the single folded row shows both Marketplace and Claude Code's same-folder renamed path.
+    findById(page1, 'pfile-0-agents-new-md')!.click();
+    page1 = renderPage({ ...b1, marketplaces: [sw1] }, sw1);
+    const paths1 = findAll(page1, n => n.className.split(/\s+/).includes('path-text')).map(n => n.attrs.title);
+    assert.deepEqual(paths1, ['/markets/team/plugins/review-kit/agents/new.md', '/tmp/c/agents/old.md']);
+
+    // Second case: Copilot CLI and Codex both hold moved agents/old/reviewer.md.
+    setup(allTools);
+    const copCodexDetail: PluginDetail = {
+      ...claudeDetail,
+      installed: {
+        'copilot-cli': {
+          skills: [], commands: [],
+          agents: [{ name: 'reviewer', description: 'Reviews.', text: '# Reviewer', path: 'agents/old/reviewer.md', file: '/tmp/g/agents/old/reviewer.md' }],
+          instructions: [], version: '1.0.0',
+        },
+        'codex-cli': {
+          skills: [], commands: [],
+          agents: [{ name: 'reviewer', description: 'Reviews.', text: '# Reviewer', path: 'agents/old/reviewer.md', file: '/tmp/x/agents/old/reviewer.md' }],
+          instructions: [], version: '1.0.0',
+        },
+      },
+    };
+    state.home = {
+      ...baseHome(allTools),
+      pluginItems: [
+        { tool: 'copilot-cli', plugin: 'review-kit', marketName: 'team', version: '1.0.0', listed: true, items: [{ kind: 'agent', name: 'reviewer', keyName: 'reviewer', description: '' }] },
+        { tool: 'codex-cli', plugin: 'review-kit', marketName: 'team', version: '1.0.0', listed: true, items: [{ kind: 'agent', name: 'reviewer', keyName: 'reviewer', description: '' }] },
+      ],
+    } as unknown as typeof state.home;
+    const entry2: MarketplaceView = {
+      ...entry1,
+      states: {
+        'review-kit': {
+          'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/g' },
+          'codex-cli': { state: 'installed', version: '1.0.0', path: '/tmp/x' },
+        },
+      },
+    };
+    market.details.set('/markets/team\u0000review-kit', { reading: false, value: copCodexDetail });
+    const b2 = baseView(allTools, entry2);
+    const sw2 = withSwitches(b2, entry2, { on: true, except: [] });
+    const page2 = renderPage({ ...b2, marketplaces: [sw2] }, sw2);
+    assert.equal(textOf(findById(page2, 'plugin-sec-agents')!), 'Agents (1)');
+    assert.equal(textOf(findById(page2, 'pjump-plugin-sec-agents')!), 'Agents (1)');
+    const row2 = findNode(page2, n => n.tag === 'li' && !!findById(n, 'pfile-0-agents-new-md'))!;
+    const differs2 = findNode(row2, n => n.className.split(/\s+/).includes('plugin-part-differs'))!;
+    assert.equal(textOf(findNode(differs2, n => n.className.split(/\s+/).includes('plugin-version-differs'))!),
+      'In Copilot CLI (1.0.0) and Codex (1.0.0) this agent sits at another path.');
+    const copCell = findNode(row2, n => n.attrs['data-tool'] === 'copilot-cli')!;
+    assert.equal(copCell.attrs['data-cell'], 'with-plugin');
+    assert.equal(textOf(copCell), 'With plugin');
+    assert.match(copCell.attrs.title ?? '', /No switch for a single agent here;/);
+    const codexCell = findNode(row2, n => n.attrs['data-tool'] === 'codex-cli')!;
+    assert.equal(codexCell.attrs['data-cell'], 'ignored');
+    assert.equal(textOf(codexCell), '–');
+    assert.doesNotMatch(textOf(page2), /Only in Copilot CLI|Only in Codex|couldn’t be confirmed right now/);
+  });
+
+  await t.test('unoffered two-path agents report another path and duplicate installed agents report duplicate name on the plugin page', () => {
+    setup(allTools);
+    const twoPathDetail: PluginDetail = {
+      skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      installed: {
+        'claude-cli': { skills: [], commands: [], agents: [{ name: 'reviewer', description: 'V1.', text: '# V1', path: 'agents/old.md' }], instructions: [], version: '1.0.0' },
+        'copilot-cli': { skills: [], commands: [], agents: [{ name: 'reviewer', description: 'V2.', text: '# V2', path: 'agents/new.md' }], instructions: [], version: '1.0.0' },
+      },
+    };
+    state.home = {
+      ...baseHome(allTools),
+      pluginItems: [
+        { tool: 'claude-cli', plugin: 'review-kit', marketName: 'team', version: '1.0.0', listed: true, items: [{ kind: 'agent', name: 'reviewer', keyName: 'old', description: '' }] },
+        { tool: 'copilot-cli', plugin: 'review-kit', marketName: 'team', version: '1.0.0', listed: true, items: [{ kind: 'agent', name: 'reviewer', keyName: 'new', description: '' }] },
+      ],
+    } as unknown as typeof state.home;
+    const entry: MarketplaceView = {
+      source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'review-kit', version: '1.0.0', description: 'Review.', folder: 'plugins/review-kit' }],
+      states: {
+        'review-kit': {
+          'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' },
+          'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/g' },
+        },
+      },
+    };
+    market.details.set('/markets/team\u0000review-kit', { reading: false, value: twoPathDetail });
+    const b = baseView(allTools, entry);
+    const sw = withSwitches(b, entry, { on: true, except: [] });
+    const page = renderPage({ ...b, marketplaces: [sw] }, sw);
+    const oldRow = findNode(page, n => n.tag === 'li' && !!findById(n, 'pfile-0-agents-old-md'))!;
+    const newRow = findNode(page, n => n.tag === 'li' && !!findById(n, 'pfile-0-agents-new-md'))!;
+    assert.equal(findNode(oldRow, n => n.attrs['data-tool'] === 'claude-cli')!.attrs['data-cell'], 'with-plugin');
+    const copOnOld = findNode(oldRow, n => n.attrs['data-tool'] === 'copilot-cli')!;
+    assert.equal(copOnOld.attrs['data-cell'], 'not-in-copy');
+    assert.equal(copOnOld.attrs.title, 'In Copilot CLI it sits at another path.');
+    assert.match(textOf(findNode(oldRow, n => n.className.split(/\s+/).includes('info-card'))!), /Copilot CLI: sits at another path\./);
+    assert.equal(findNode(newRow, n => n.attrs['data-tool'] === 'copilot-cli')!.attrs['data-cell'], 'with-plugin');
+    const claudeOnNew = findNode(newRow, n => n.attrs['data-tool'] === 'claude-cli')!;
+    assert.equal(claudeOnNew.attrs['data-cell'], 'not-in-copy');
+    assert.equal(claudeOnNew.attrs.title, 'In Claude Code it sits at another path.');
+    assert.match(textOf(findNode(newRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code: sits at another path\./);
+
+    // Duplicate installed agents named reviewer in Claude Code beside listing agents/reviewer.md.
+    const dupDetail: PluginDetail = {
+      skills: [], commands: [],
+      agents: [{ name: 'reviewer', description: 'Rev.', text: '# Rev', path: 'agents/reviewer.md' }],
+      instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: [{ kind: 'agent', path: 'agents/reviewer.md', key: 'reviewer', name: 'reviewer' }],
+      installed: {
+        'claude-cli': {
+          skills: [], commands: [],
+          agents: [
+            { name: 'reviewer', description: 'V1.', text: '# V1', path: 'agents/v1/reviewer.md' },
+            { name: 'reviewer', description: 'V2.', text: '# V2', path: 'agents/v2/reviewer.md' },
+          ],
+          instructions: [], version: '1.0.0',
+        },
+      },
+    };
+    state.home = {
+      ...baseHome(allTools),
+      pluginItems: [{
+        tool: 'claude-cli', plugin: 'review-kit', marketName: 'team', version: '1.0.0', listed: true,
+        items: [
+          { kind: 'agent', name: 'reviewer', keyName: 'reviewer', description: '' },
+          { kind: 'agent', name: 'reviewer', keyName: 'reviewer', description: '' },
+        ],
+      }],
+    } as unknown as typeof state.home;
+    const dupEntry: MarketplaceView = { ...entry, states: { 'review-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } } };
+    market.details.set('/markets/team\u0000review-kit', { reading: false, value: dupDetail });
+    const bDup = baseView(allTools, dupEntry);
+    const swDup = withSwitches(bDup, dupEntry, { on: true, except: [] });
+    const pageDup = renderPage({ ...bDup, marketplaces: [swDup] }, swDup);
+    const listingRow = findNode(pageDup, n => n.tag === 'li' && !!findById(n, 'pfile-0-agents-reviewer-md'))!;
+    const dupCell = findNode(listingRow, n => n.attrs['data-tool'] === 'claude-cli')!;
+    assert.equal(dupCell.attrs['data-cell'], 'not-known');
+    assert.equal(dupCell.attrs.title, 'Claude Code’s installed copy has more than one agent named “reviewer”.');
+    assert.match(textOf(findNode(listingRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code’s installed copy has more than one agent named “reviewer”\./);
   });
 });
