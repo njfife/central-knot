@@ -298,3 +298,126 @@ test('a missing or unreadable root at start throws nothing and closes cleanly', 
     });
   });
 });
+
+test('a symlink to a file watches its target folder non-recursively and drops it when unlinked', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const agents = join(dir, 'agents');
+    const outside = join(dir, 'outside');
+    const outsideSub = join(outside, 'nested');
+    const target = join(outside, 'inspector.md');
+    const nestedFile = join(outsideSub, 'sub.txt');
+    const link = join(agents, 'inspector.md');
+    mkdirSync(agents, { recursive: true });
+    mkdirSync(outsideSub, { recursive: true });
+    writeFileSync(target, 'initial');
+    writeFileSync(nestedFile, 'sub-initial');
+    symlinkSync(target, link);
+
+    let calls = 0;
+    let sawEdit = false;
+    let sawAtomic = false;
+    track(watchTree(agents, () => {
+      calls++;
+      try {
+        const text = readFileSync(target, 'utf8');
+        if (text === 'linked-file-edit') sawEdit = true;
+        if (text === 'linked-file-atomic') sawAtomic = true;
+      } catch { /* mid-replace */ }
+    }));
+    await wait(150);
+
+    writeFileSync(target, 'linked-file-edit');
+    assert.equal(await waitFor(() => sawEdit), true, 'in-place edit at linked file target should call back');
+
+    const tmp = join(outside, 'inspector.md.tmp');
+    writeFileSync(tmp, 'linked-file-atomic');
+    renameSync(tmp, target);
+    assert.equal(await waitFor(() => sawAtomic), true, 'atomic save replacing linked file target should call back');
+
+    // Only the target file's own parent directory is watched (non-recursively), not subdirectories inside it.
+    await wait(150);
+    const beforeNested = calls;
+    writeFileSync(nestedFile, 'sub-edited');
+    await wait(200);
+    assert.equal(calls, beforeNested, 'subdirectory of linked file parent should not be watched');
+
+    unlinkSync(link);
+    await wait(200);
+    const afterUnlink = calls;
+    writeFileSync(target, 'after-unlink');
+    await wait(200);
+    assert.equal(calls, afterUnlink, 'target parent folder should stop watching once the file link is removed');
+    assert.deepEqual(uncaught, []);
+  });
+});
+
+test('removing one of two links in different folders keeps watching the shared target until the last link is removed', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const archived = join(root, 'archived');
+    const outside = join(dir, 'outside', 'linked');
+    const deep = join(outside, 'deep');
+    const file = join(deep, 'SKILL.md');
+    const alias = join(archived, 'alias');
+    const zlink = join(root, 'zlink');
+    mkdirSync(archived, { recursive: true });
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(file, 'initial');
+    symlinkSync(outside, alias);
+    symlinkSync(outside, zlink);
+
+    let calls = 0;
+    let sawBoth = false;
+    let sawRemaining = false;
+    track(watchTree(root, () => {
+      calls++;
+      const text = readFileSync(file, 'utf8');
+      if (text === 'both-links-marker') sawBoth = true;
+      if (text === 'remaining-link-marker') sawRemaining = true;
+    }));
+    await wait(150);
+
+    writeFileSync(file, 'both-links-marker');
+    assert.equal(await waitFor(() => sawBoth), true, 'edit while both links exist should call back');
+
+    unlinkSync(alias);
+    await wait(200);
+    writeFileSync(file, 'remaining-link-marker');
+    assert.equal(await waitFor(() => sawRemaining), true, 'edit through remaining link should still call back after first link is removed');
+
+    unlinkSync(zlink);
+    await wait(200);
+    const afterLast = calls;
+    writeFileSync(file, 'after-last-link');
+    await wait(200);
+    assert.equal(calls, afterLast, 'shared target should stop watching once the last link is removed');
+    assert.deepEqual(uncaught, []);
+  });
+});
+
+test('a directory link added later upgrades a linked file parent to watch its subdirectories', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'root');
+    const outside = join(dir, 'outside');
+    const nested = join(outside, 'nested');
+    const target = join(outside, 'inspector.md');
+    const nestedFile = join(nested, 'sub.txt');
+    mkdirSync(root, { recursive: true });
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(target, 'initial');
+    writeFileSync(nestedFile, 'sub-initial');
+    symlinkSync(target, join(root, 'inspector.md'));
+
+    let sawNested = false;
+    track(watchTree(root, () => {
+      if (readFileSync(nestedFile, 'utf8') === 'upgraded-nested') sawNested = true;
+    }));
+    await wait(150);
+
+    symlinkSync(outside, join(root, 'linked-dir'));
+    await wait(200);
+    writeFileSync(nestedFile, 'upgraded-nested');
+    assert.equal(await waitFor(() => sawNested), true, 'nested edit should call back once a directory link upgrades the watched parent');
+    assert.deepEqual(uncaught, []);
+  });
+});

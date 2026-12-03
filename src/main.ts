@@ -1222,7 +1222,7 @@ async function startWatching() {
     }
   }
   for (const root of roots) {
-    try { watchers.push(watchTree(root, () => nudge())); } catch { /* not there: polling covers it */ }
+    try { watchers.push(watchTree(root, () => nudge())); } catch { /* missing root off Linux (Sync on: poll; Sync off: Refresh) */ }
   }
   poller = setInterval(queueBackgroundPass, POLL_MS);
 }

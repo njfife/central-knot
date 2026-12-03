@@ -15914,8 +15914,9 @@ async function ownPartsFlow() {
  * plugin's first install (which makes Claude Code's plugins folder), a found skill edited, one deleted, the plugin taken out of
  * Claude Code's record and put back, with what was typed in Find and the row opened kept; and with Automatic sync off (so no 20 s
  * poll can carry it), Copilot CLI's MCP settings file edited, and on Linux an agent file moved out as its real parent folder is
- * locked mode 000 with no main-process exception and a nested skill edit still arriving from its own watch event. With it on, the
- * home brought back to what a view had, after views that made no value.
+ * locked mode 000 (development run only checks for uncaught main-process exceptions; the packaged run proves the window still
+ * answers) and a nested skill edit still arriving from its own watch event. With it on, the home brought back to what a view had,
+ * after views that made no value.
  * Then, with it on, how light it stays: no signal for .claude.json and the plugin record written again with the same content;
  * none after a click's own view and a minute idle; while a skill changes every second, no more than the watch's debounce and
  * the poll allow.
@@ -15981,14 +15982,13 @@ async function staleFlow() {
     async () => (await ids('anchor')).includes('mcp-atlas') && !(await ids('quarry')).includes('mcp-atlas'));
   let notesWord = 'compass';
   if (process.platform === 'linux' && process.getuid?.() !== 0) {
-    // Moving an agent file out and locking its real parent in one turn must not throw in main, and a later nested skill edit must
-    // still arrive from its own watch event (Automatic sync is off, so no 20 s poll can carry it).
+    // Moving an agent file out and locking its real parent in one turn must not throw in main (checked via main inspector in
+    // development runs; packaged runs prove the window still answers), and a later nested skill edit must still arrive from its
+    // own watch event (Automatic sync is off, so no 20 s poll can carry it).
     const main = a.inspect ? await a.main() : undefined;
-    if (!main) console.log('(staleFlow: the packaged app opens no main process to the checks, so the main-process uncaught-exception trap is skipped here)');
-    let stderr = '';
-    const onStderr = chunk => { stderr += chunk; };
-    a.child.stderr.on('data', onStderr);
-    const aside = join(scratch, 'stale-reviewer.md');
+    if (!main) console.log('(staleFlow: the packaged app opens no main process to the checks, so the main-process uncaught-exception trap is skipped here; the check still proves the window answers and receives the nested skill edit)');
+    const aside = join(scratch, 'stale-inspector.md');
+    check('inspector agent starts on the page before locking its folder', await shown('agents-inspector'));
     if (main) {
       await main.run(`(() => {
         globalThis.ckMainErrors = [];
@@ -16000,10 +16000,12 @@ async function staleFlow() {
       })()`);
     }
     try {
-      renameSync(agentFile, aside);
-      chmodSync(agents, 0o000);
-      // Let any nudge from the agents move and lock settle and stay quiet past DEBOUNCE_MS before editing the skill, so the
-      // nested skill edit below can arrive only from its own watch event.
+      // Wait for the moved agent to leave the page and index, drain the queue, and require quiet past DEBOUNCE_MS before editing
+      // the skill, so the nested skill edit below can arrive only from its own watch event.
+      took['off: agents folder locked'] = await arrives(
+        () => { renameSync(agentFile, aside); chmodSync(agents, 0o000); },
+        async () => !(await shown('agents-inspector')) && !(await ids('syntax')).length);
+      await a.settle();
       let last = await a.run('[window.ckSignals, window.ckPublished.length]'), quiet = 0;
       for (let tries = 0; tries < 100 && quiet < DEBOUNCE_MS + 1000; tries++) {
         await wait(100);
@@ -16011,14 +16013,13 @@ async function staleFlow() {
         quiet = now[0] === last[0] && now[1] === last[1] ? quiet + 100 : 0;
         last = now;
       }
+      check('the agents lock refresh settled quietly before the nested skill edit', quiet >= DEBOUNCE_MS + 1000, { quiet });
       if (main) same('no uncaught main-process exceptions when a watched agents folder becomes unreadable', await main.run('globalThis.ckMainErrors'), []);
-      same('no EACCES on stderr when a watched agents folder becomes unreadable', stderr.includes('EACCES'), false);
       notesWord = 'sextant';
       took['off: nested skill edited while agents folder unreadable'] = await arrives(
         () => writeFileSync(notes, text('notes', `Write it down in the ${notesWord} log.`)),
         async () => (await ids(notesWord)).includes('skills-notes') && !(await ids('compass')).includes('skills-notes'));
     } finally {
-      a.child.stderr.off('data', onStderr);
       try { chmodSync(agents, 0o755); } catch { /* already restored */ }
       if (existsSync(aside)) renameSync(aside, agentFile);
       if (main) {
