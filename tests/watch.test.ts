@@ -127,9 +127,13 @@ test('a folder replaced at the same path calls back on a later edit inside, and 
     const root = join(dir, 'skills');
     const sub = join(root, 'notes');
     const deep = join(sub, 'deep');
+    const other = join(root, 'other');
     const file = join(deep, 'SKILL.md');
     mkdirSync(deep, { recursive: true });
+    mkdirSync(other, { recursive: true });
     writeFileSync(file, 'old');
+    // Another link elsewhere reaches the inner folder, so pruning the replaced parent leaves the inner path in the map.
+    symlinkSync(deep, join(other, 'alias'));
 
     const replacement = join(dir, 'replacement');
     mkdirSync(join(replacement, 'deep'), { recursive: true });
@@ -418,6 +422,86 @@ test('a directory link added later upgrades a linked file parent to watch its su
     await wait(200);
     writeFileSync(nestedFile, 'upgraded-nested');
     assert.equal(await waitFor(() => sawNested), true, 'nested edit should call back once a directory link upgrades the watched parent');
+    assert.deepEqual(uncaught, []);
+  });
+});
+
+test('a linked target outside the root replaced at the same path calls back on a later edit, and the old folder does not', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const outside = join(dir, 'outside', 'linked');
+    const file = join(outside, 'SKILL.md');
+    const replacement = join(dir, 'outside-replacement');
+    mkdirSync(root, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    mkdirSync(replacement, { recursive: true });
+    writeFileSync(file, 'old');
+    writeFileSync(join(replacement, 'SKILL.md'), 'fresh');
+    symlinkSync(outside, join(root, 'linked'));
+
+    let calls = 0;
+    let sawMarker = false;
+    track(watchTree(root, () => {
+      calls++;
+      try { if (readFileSync(file, 'utf8') === 'replaced-outside-marker') sawMarker = true; } catch { /* mid-swap */ }
+    }));
+    await wait(150);
+
+    const aside = join(dir, 'outside-aside');
+    renameSync(outside, aside);
+    renameSync(replacement, outside);
+    await wait(200);
+
+    const beforeAside = calls;
+    writeFileSync(join(aside, 'SKILL.md'), 'aside-edit');
+    await wait(200);
+    assert.equal(calls, beforeAside, 'moved-aside linked target should no longer be watched');
+
+    writeFileSync(file, 'replaced-outside-marker');
+    assert.equal(await waitFor(() => sawMarker), true, 'edit inside replaced linked target should call back');
+    assert.deepEqual(uncaught, []);
+  });
+});
+
+test('a watched root replaced at the same path calls back on a later nested edit, and the old root does not', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const sub = join(root, 'notes');
+    const file = join(sub, 'SKILL.md');
+    const replacement = join(dir, 'replacement');
+    mkdirSync(sub, { recursive: true });
+    mkdirSync(join(replacement, 'notes'), { recursive: true });
+    writeFileSync(file, 'old');
+    writeFileSync(join(replacement, 'notes', 'SKILL.md'), 'fresh');
+
+    let calls = 0;
+    let sawMarker = false;
+    track(watchTree(root, () => {
+      calls++;
+      try { if (readFileSync(file, 'utf8') === 'replaced-root-marker') sawMarker = true; } catch { /* mid-swap */ }
+    }));
+    await wait(150);
+
+    const aside = join(dir, 'root-aside');
+    renameSync(root, aside);
+    renameSync(replacement, root);
+    await wait(200);
+
+    const beforeAside = calls;
+    writeFileSync(join(aside, 'notes', 'SKILL.md'), 'aside-edit');
+    await wait(200);
+    assert.equal(calls, beforeAside, 'moved-aside root should no longer be watched');
+
+    writeFileSync(file, 'replaced-root-marker');
+    assert.equal(await waitFor(() => sawMarker), true, 'nested edit inside replaced root should call back');
+
+    const gone = join(dir, 'root-gone');
+    renameSync(root, gone);
+    await wait(200);
+    const beforeGone = calls;
+    writeFileSync(join(gone, 'notes', 'SKILL.md'), 'gone-edit');
+    await wait(200);
+    assert.equal(calls, beforeGone, 'root renamed aside without replacement should drop its handle and children');
     assert.deepEqual(uncaught, []);
   });
 });
