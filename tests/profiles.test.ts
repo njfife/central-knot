@@ -13,7 +13,7 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import { allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOut, leftOutWords, listedChanges, liveItems, namedCount, pageChanges, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
+import { allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, pageChanges, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pluginOnIn } from '../src/pluginrows.ts';
@@ -402,19 +402,98 @@ test('The Profiles page says what the Library lists that no profile can tick, it
   assert.deepEqual(ids(homeItems(home)), ['skill:notes', 'skill:pager'], 'the person’s own items: what is in Central Knot, not linked to a plugin');
   assert.deepEqual(pluginLive(home).map(item => item.id).sort(), ['plugin:skill:document-tools@team-tools/forms', 'plugin:skill:document-tools@team-tools/notes',
     'plugin:skill:document-tools@team-tools/pdf', 'plugin:skill:pi-pack@team-tools/papa'], 'the plugins’ items, each listed as its plugin’s');
-  assert.deepEqual(leftOut(home), { skill: 1, mcp: 1, agent: 0 });
-  assert.deepEqual(leftOutWords(leftOut(home)), {
+  const found = leftOutItems(home);
+  assert.deepEqual(found.map(entry => [entry.kind, entry.page, entry.facts.key]), [['mcp', 'mcp', 'docs'], ['skill', 'skills', 'loose']],
+    'leftOutItems lists only found items across kinds, sorted alphabetically');
+  // Case-insensitive sort, tie-breaking by KINDS index (skill -> mcp -> agent) then facts.key.
+  const tiedHome = viewOf({
+    library: libraryOf([]),
+    rows: {
+      skill: [{ ...row('z-skill'), name: 'Zeta' }, { ...row('alpha-2'), name: 'Alpha' }, { ...row('alpha-1'), name: 'alpha' }],
+      mcp: [{ ...row('alpha-m'), name: 'alpha' }],
+      agent: [{ ...row('alpha-a'), name: 'Alpha' }, { ...row('beta-a'), name: 'beta' }],
+    },
+  });
+  assert.deepEqual(leftOutItems(tiedHome).map(e => `${e.kind}:${e.facts.key}`),
+    ['skill:alpha-1', 'skill:alpha-2', 'mcp:alpha-m', 'agent:alpha-a', 'agent:beta-a', 'skill:z-skill'],
+    'leftOutItems sorts case-insensitively, tie-breaking by kind order then key');
+
+  const ofKinds = (...kinds: ItemKind[]): Pick<FoundEntry, 'kind'>[] => kinds.map(kind => ({ kind }));
+  const words = [
+    leftOutWords(found),
+    leftOutWords(ofKinds('skill')),
+    leftOutWords(ofKinds('mcp'), { addable: 0 }),
+    leftOutWords(ofKinds('mcp'), { addable: 0, open: true }),
+    leftOutWords(ofKinds('skill', 'skill', 'skill', 'skill', 'agent')),
+    leftOutWords(ofKinds('skill', 'skill', 'skill', 'skill', 'agent'), { addable: 3 }),
+    leftOutWords(ofKinds('skill', 'skill', 'skill', 'skill', 'agent'), { addable: 0 }),
+    leftOutWords(ofKinds('skill', 'skill', 'skill', 'skill', 'agent'), { addable: 0, open: true }),
+    leftOutWords(ofKinds('skill'), { open: true }),
+    leftOutWords(ofKinds('skill', 'mcp'), { readOnly: true }),
+    leftOutWords(ofKinds('skill', 'mcp'), { readOnly: true, open: true }),
+    leftOutWords(ofKinds('skill'), { find: 'draft', total: 5 }),
+    leftOutWords(ofKinds('skill'), { find: 'draft', total: 5, open: true }),
+    leftOutWords(Array.from({ length: 50 }, () => ({ kind: 'skill' as const }))),
+  ];
+  assert.deepEqual(words[0], {
     line: '2 items in your tools aren’t in Central Knot yet',
-    card: '1 skill and 1 MCP server in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.',
+    title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.',
   });
-  assert.deepEqual(leftOutWords({ skill: 1, mcp: 0, agent: 0 }), {
+  assert.deepEqual(words[1], {
     line: '1 item in your tools isn’t in Central Knot yet',
-    card: '1 skill in your tools isn’t in Central Knot. It is under Found in the Library, with Add if it can be taken in.',
+    title: '1 skill in your tools isn’t in Central Knot yet. Open to add it to Central Knot before ticking in a profile.',
   });
-  assert.deepEqual(leftOutWords({ skill: 4, mcp: 0, agent: 1 }), {
+  assert.deepEqual(words[2], {
+    line: '1 item in your tools isn’t in Central Knot yet',
+    title: '1 MCP server in your tools isn’t in Central Knot yet. None can be added now. Open to see why.',
+  });
+  assert.deepEqual(words[3], {
+    line: '1 item in your tools isn’t in Central Knot yet',
+    title: '1 MCP server in your tools isn’t in Central Knot yet.',
+  });
+  assert.deepEqual(words[4], {
     line: '5 items in your tools aren’t in Central Knot yet',
-    card: '4 skills and 1 agent in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.',
+    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.',
   });
+  assert.deepEqual(words[5], {
+    line: '5 items in your tools aren’t in Central Knot yet',
+    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add those that can be added, then tick them here.',
+  });
+  assert.deepEqual(words[6], {
+    line: '5 items in your tools aren’t in Central Knot yet',
+    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. None can be added now. Open to see why.',
+  });
+  assert.deepEqual(words[7], {
+    line: '5 items in your tools aren’t in Central Knot yet',
+    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet.',
+  });
+  assert.deepEqual(words[8], {
+    line: '1 item in your tools isn’t in Central Knot yet',
+    title: '1 skill in your tools isn’t in Central Knot yet. Add it to Central Knot before ticking in a profile.',
+  });
+  assert.deepEqual(words[9], {
+    line: '2 items in your tools aren’t in Central Knot yet',
+    title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet.',
+  });
+  assert.deepEqual(words[10], {
+    line: '2 items in your tools aren’t in Central Knot yet',
+    title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet.',
+  });
+  assert.deepEqual(words[11], {
+    line: '1 matching item in your tools isn’t in Central Knot yet',
+    title: '1 skill matching “draft” isn’t in Central Knot yet (5 total). Open to add it to Central Knot before ticking in a profile.',
+  });
+  assert.deepEqual(words[12], {
+    line: '1 matching item in your tools isn’t in Central Knot yet',
+    title: '1 skill matching “draft” isn’t in Central Knot yet (5 total). Add it to Central Knot before ticking in a profile.',
+  });
+  assert.deepEqual(words[13], {
+    line: '50 items in your tools aren’t in Central Knot yet',
+    title: '50 skills in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.',
+  });
+  for (const said of words) {
+    assert.ok(said && !/Library/i.test(`${said.line} ${said.title}`), 'leftOutWords never mentions the Library');
+  }
 
   // Everything in Central Knot; gone, deleted, still linked to pi-pack (no row anywhere); and a plugin's item only on a row of the
   // person's own: nothing left out.
@@ -424,7 +503,8 @@ test('The Profiles page says what the Library lists that no profile can tick, it
     rows: { skill: [row('notes', throughDocs)], mcp: [], agent: [row('writer')] },
     installed: [{ tool: 'claude-cli', plugin: 'document-tools', marketName: 'team-tools', listed: true, items: [{ kind: 'skill', name: 'notes', description: '' }] }] });
   assert.deepEqual(ids(homeItems(all)), ['skill:notes', 'agent:writer']);
-  assert.equal(leftOutWords(leftOut(all)), undefined, 'no line');
+  assert.deepEqual(leftOutItems(all), []);
+  assert.equal(leftOutWords(leftOutItems(all)), undefined, 'no line');
 });
 
 // ---------- A plugin's items: what a switch will change, tool by tool ----------

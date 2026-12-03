@@ -330,7 +330,7 @@ test('bandMark marks a result band naming one to four items in text order (curre
   state.outcome = undefined;
 });
 
-test('a found item whose copies differ names the copy shown in the panel head with no version words, while held and single-copy found items keep current version', async () => {
+test('a found item names the copy shown in the panel head with no version words (differing or single-copy), without repeating the copy name on named servers', async () => {
   const base = homeAt('/tmp/filepanel-found-differs');
   const differs = { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } };
   state.home = {
@@ -358,6 +358,7 @@ test('a found item whose copies differ names the copy shown in the panel head wi
       items: [
         ...base.mcp.items,
         { key: 'api', name: 'api', copies: { 'claude-cli': { hash: 'm1', directory: '/home/.claude.json' }, 'codex-cli': { hash: 'm2', directory: '/home/.codex/config.toml' } }, namedIn: ['claude-cli', 'codex-cli'], except: [], takeInAnswers: differs },
+        { key: 'solo-api', name: 'solo-api', copies: { 'claude-cli': { hash: 'm3', directory: '/home/.claude.json' } }, namedIn: ['claude-cli'], except: [] },
       ],
     },
   } as unknown as HomeView;
@@ -380,17 +381,25 @@ test('a found item whose copies differ names the copy shown in the panel head wi
     assert.deepEqual(allOf(drawHere().panel, el => el.classList.contains('file-open-now')).map(textOf), ['Codex’s copy'], `${kind} switched`);
     drawHere().mark.click();
   }
-  // A single-copy found item (copies do not differ) keeps current version unchanged.
-  const drawSingle = () => {
-    const mark = itemFile(settingsLike, 'skills', 'gone', 'single', true);
+  // A single-copy found item (not in Central Knot) names its tool's copy instead of Central Knot's current version, and a found server doesn't repeat the copy name in its lead.
+  const drawSingle = (kind: 'skills' | 'mcp', key: string) => {
+    const mark = itemFile(settingsLike, kind, key, 'single', true);
     return { mark: mark?.mark as unknown as FakeNode, panel: placePanel(settingsLike, [mark])?.panel as unknown as FakeNode | undefined };
   };
-  const singleBefore = drawSingle();
-  assert.equal(singleBefore.mark.attrs.title, 'Open the current version');
+  const singleBefore = drawSingle('skills', 'gone');
+  assert.equal(singleBefore.mark.attrs.title, 'Open Claude Code’s copy');
   singleBefore.mark.click();
   await new Promise(resolve => setTimeout(resolve));
-  assert.deepEqual(allOf(drawSingle().panel, el => el.classList.contains('file-open-now')).map(textOf), ['current version']);
-  drawSingle().mark.click();
+  assert.deepEqual(allOf(drawSingle('skills', 'gone').panel, el => el.classList.contains('file-open-now')).map(textOf), ['Claude Code’s copy']);
+  drawSingle('skills', 'gone').mark.click();
+  const singleMcpBefore = drawSingle('mcp', 'solo-api');
+  assert.equal(singleMcpBefore.mark.attrs.title, 'Open Claude Code’s copy');
+  singleMcpBefore.mark.click();
+  await new Promise(resolve => setTimeout(resolve));
+  const singleMcpPanel = drawSingle('mcp', 'solo-api').panel;
+  assert.deepEqual(allOf(singleMcpPanel, el => el.classList.contains('file-open-now')).map(textOf), ['Claude Code’s copy']);
+  assert.equal(allOf(singleMcpPanel, el => el.classList.contains('file-open-name')).length, 0, 'named found server omits redundant copy-name lead');
+  drawSingle('mcp', 'solo-api').mark.click();
 });
 
 test('a plugin’s skill, agent or server names its plugin instead of current version, lists copies from its own page’s tools, collapses same versions, opens while off, and reports an empty read', async () => {
