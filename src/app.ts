@@ -1,6 +1,6 @@
 // The page's state and most pages' actions (MAP.md, "The app's shell and Settings"): the open home's view and each page's own
-// state (`state`), the page shown (showPage), what is said after a click (tell, tellAt and claimWaitingOutcome for base results
-// waiting at their place, announce; profileEndedLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
+// state (`state`), the page shown (showPage), what is said after a click (tell, tellAt and claimWaitingOutcome for base and instruction
+// save/undo results waiting at their place, announce; profileEndedLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
 // (profileplan.ts profileNow) or words.ts profileLeftUse when an act ended every profile in use, called by withProfileEnded and pluginstate.ts) and when a result goes by itself
 // (FADE_MS), the busy line (busy) and whether the page is acting (acting: busy, or a run of clicks: clicklist.ts); a click on an
 // item list sent to its kind's engine (carryOut, through kindPages), at once under busy (applyClick), one per kind as one
@@ -39,7 +39,7 @@ import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, overRun, pl
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
 import { resultLines, resultSentence, reverse, runPlan, staleMarketplaceNotes, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp, type ResultLine } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
-import { nextDraft, unsaved, type InstructionDraft } from './drafts.ts';
+import { nextDraft, typedDraft, unsaved, type InstructionDraft } from './drafts.ts';
 import { absentKindsIn, heldKinds, type HomeKind } from './presence.ts';
 import { pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
 import { changeWords, endedProfiles, leftLoadingAfter, profileNowIn, saveProfileWords, stillLoadAfter, switchOfferedIn, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
@@ -86,20 +86,24 @@ function forgetLostHarness() {
     if (state.outcome?.page === 'harnesses' && state.outcome.tool === lost) state.outcome = undefined;
   }
 }
-/** Harnesses Instructions tab UI: open inline edited-copy choice and inline base review. */
-export const harnessInsUi: { choose?: HarnessId; review?: boolean } = {};
-/** Drops Harnesses Instructions tab UI and any untyped stored base proposal opened there; typed drafts stay. */
+/** Harnesses Instructions tab UI: open inline edited-copy choice and inline review (base or another tool's blocking draft). */
+export const harnessInsUi: { choose?: HarnessId; review?: 'base' | 'draft' } = {};
+/** Drops Harnesses tab UI, untyped inline base proposals, and untyped restoring tool reviews (including on Instructions); typed drafts stay with confirmDiscard cleared. */
 export function forgetHarnessInsUi() {
-  const inline = !!harnessInsUi.review;
+  const baseInline = harnessInsUi.review === 'base';
   harnessInsUi.choose = undefined;
   harnessInsUi.review = undefined;
-  if (inline && state.baseEdit && !baseDraftTyped()) state.baseEdit = undefined;
+  if (baseInline && state.baseEdit && !baseDraftTyped()) state.baseEdit = undefined;
+  // Also closes an untyped restoring review left open on Instructions: only typed drafts survive leaving a Harnesses tab.
+  if (state.instructionEdit?.restoring) state.instructionEdit = undefined;
+  if (state.instructionEdit) state.instructionEdit.confirmDiscard = false;
+  if (state.baseEdit) state.baseEdit.confirmDiscard = false;
 }
-/** Place captured when a base act starts (home, page, Harnesses tool and tab), so a late result lands where its click was made. */
+/** Place captured when a base or instruction save/undo act starts (home, page, Harnesses tool and tab), so a late result lands where its click was made. */
 interface ActionPlace { home?: string; page: Page; tool?: HarnessId; tab?: HarnessTab }
 const actionPlace = (): ActionPlace => ({ home: state.home?.home, page: state.page, tool: state.page === 'harnesses' ? state.harness : undefined, tab: harnessTabShown() });
 const atPlace = (at: ActionPlace) => state.home?.home === at.home && state.page === at.page && (at.page !== 'harnesses' || (state.harness === at.tool && harnessTabShown() === at.tab));
-const outcomeAt = (at: ActionPlace, fields: Omit<Outcome, 'page' | 'tool' | 'tab'>): Outcome =>
+const outcomeAt = (at: ActionPlace, fields: Omit<Outcome, 'page' | 'tab'>): Outcome =>
   ({ page: at.page, ...(at.page === 'harnesses' ? { tool: at.tool, tab: at.tab } : {}), ...fields });
 /** Result waiting at its place after landing while another place was open; claimed on return. */
 let waitingOutcome: { at: ActionPlace; outcome: Outcome } | undefined;
@@ -532,17 +536,18 @@ const couldNotFinish = () => (state.home ? `That could not finish. Still on ${st
  * One piece of work at a time: every mutating control is disabled while it runs. Its "Reading…" message gives way, when
  * the work said nothing of its own, to what the status bar said before. A background refresh that arrived meanwhile runs
  * once it is done. `work` is given the page it was started on: ordinary results (`tell`) show only on that page and go on
- * leaving, item clicks (`sayRun`) announce in the status bar while elsewhere and never wait, and base acts (`applyBaseChange`,
- * `undoBaseChange`) go through `tellAt`, which announces in the status bar while elsewhere and holds a band or Undo result
- * (`waitingOutcome`) to show on return (`claimWaitingOutcome`).
+ * leaving, item clicks (`sayRun`) announce in the status bar while elsewhere and never wait, and base and instruction save/undo
+ * acts (`applyBaseChange`, `undoBaseChange`, `saveInstructionText`, `undoInstruction`) go through `tellAt`, which announces in the
+ * status bar while elsewhere and holds a band or Undo result (`waitingOutcome`) to show on return (`claimWaitingOutcome`).
+ * Acts that only read pass `{ readsOnly: true }` to keep a waiting result; writing acts, `closeResult`, and `accept` drop it.
  */
-export async function busy(message: string, work: (page: Page) => Promise<void>) {
+export async function busy(message: string, work: (page: Page) => Promise<void>, { readsOnly = false }: { readsOnly?: boolean } = {}) {
   const focused = document.activeElement?.id, started = document.activeElement, page = state.page;
   const before = state.said;
   // Any other action, an Undo too, ends the run of clicks (clicklist.ts).
   endRun();
   state.outcome = undefined;
-  waitingOutcome = undefined;
+  if (!readsOnly) waitingOutcome = undefined;
   state.busy = message;
   showActing();
   announce(message);
@@ -590,7 +595,7 @@ function accept(view: HomeView): HomeView {
   profileState.fromMenu = undefined;
   // A harness page belongs to the home it was opened in.
   state.harness = undefined;
-  if (!draftUnsaved()) state.instructionEdit = undefined;
+  if (!toolDraftTyped()) state.instructionEdit = undefined;
   // The base and its editor belong to the home they were read in.
   state.base = undefined;
   state.baseEdit = undefined;
@@ -1295,7 +1300,7 @@ const openHome = (mode: HomeMode) => (state.lastMode = mode, busy(`Reading ${mod
   if (!taken.tookOver && !left && routineRead(taken)) announce(opened, true);
   else tell({ page: state.page, carry: true, text: opened + leftText,
     act: left && left.mode !== 'custom' ? { label: `Go back to ${left.label}`, id: 'outcome-go-back', run: () => void loadHome(left.mode), whyOff: acting } : undefined });
-}));
+}, { readsOnly: true }));
 
 /** At launch: the home last opened (so sync resumes where it was), else this computer's home (dev builds: the practice copy). */
 export const startHome = () => busy('Reading skills, MCP servers and agents…', async () => {
@@ -1307,7 +1312,7 @@ export const startHome = () => busy('Reading skills, MCP servers and agents…',
   if (practiceNote) announce(readFound(taken), true);
   else if (!taken.tookOver && routineRead(taken)) announce(opened, true);
   else tell({ page: state.page, carry: true, text: opened });
-});
+}, { readsOnly: true });
 
 /** Refresh: reads the home again, then the open page's own data (marketplaces anew), so all it shows is from this read. */
 export async function readAgain() {
@@ -1327,7 +1332,7 @@ export async function readAgain() {
     // Said first, so a page that leaves (setHome) adds its reason after what was read.
     setHome(view, { reload: false, say: taken => announce(readFound(taken), !taken.tookOver && readNothingChanged(taken)), refresh: true });
     read = true;
-  });
+  }, { readsOnly: true });
   // Only a new read goes on to the page's own data: after a failure its message stays, and the page keeps what it showed.
   if (read) await loadPageData(state.page, { fresh: true, readId: state.home?.readId });
 }
@@ -1853,17 +1858,17 @@ function openDraft(file: InstructionFile, text: string, stage: InstructionDraft[
 
 /**
  * Once the files are read, drops a stale Harnesses edited-copy choice (`harnessInsUi.choose`) whose file is no longer edited,
- * and lets a draft with nothing unsaved follow the files: dropped when its file is gone (its tool left the home), and moved on
- * to the file as it is now when it changed outside, so it never offers to put the old text back.
+ * clears an inline draft review whose file is gone, drops untyped or restoring drafts whose file left the home, and moves a
+ * clean non-restoring editor on to the file as it is now when it changed outside (without overwriting a live restoring draft).
  */
 const settleDraft = () => {
   if (harnessInsUi.choose && state.instructions.data?.find(file => file.tool === harnessInsUi.choose)?.base?.state !== 'edited') harnessInsUi.choose = undefined;
-  const edit = state.instructionEdit;
-  if (!edit || draftUnsaved()) return;
-  const file = draftFile();
+  const edit = state.instructionEdit, file = draftFile();
+  if (harnessInsUi.review === 'draft' && (!file || !toolDraftTyped())) harnessInsUi.review = undefined;
+  if (!edit || toolDraftTyped()) return;
   if (!file) { state.instructionEdit = undefined; return; }
-  if (file.hash === edit.hash) return;
-  const text = edit.restoring ? file.text : ownText(file);
+  if (edit.restoring || file.hash === edit.hash) return;
+  const text = ownText(file);
   Object.assign(edit, { from: { ...edit.from, path: file.path, text }, text, hash: file.hash });
 };
 
@@ -1890,44 +1895,57 @@ async function readInstructionsAndBase(readId?: number, hooks = false, readOnly 
 
 /** A checked save of one file: it must still hold what was opened; the replaced text is kept as an earlier version. */
 export const saveInstructionText = (file: InstructionFile, own: string) => busy('Saving…', async () => {
-  // The result belongs to the page the save was started on (Instructions, or a harness's Instructions tab).
-  const page: Page = state.page === 'harnesses' ? 'harnesses' : 'instructions';
+  const at = actionPlace(), otherTab = at.page === 'harnesses' && at.tool !== file.tool;
   // A tool that gets the base is edited for its own text; its base block stays as it is in the file. Restoring an earlier version
   // puts the whole file back as it was, base block included; a version put back has its base copy judged again (main process).
   const edit = state.instructionEdit;
   const text = file.base && !edit?.restoring ? withOwn(file.text, own) : own;
-  const result = await api().saveInstruction(file.tool, text, edit?.hash ?? file.hash, state.home!.home, !!edit?.restoring && !edit.takeOut);
+  const result = await api().saveInstruction(file.tool, text, edit?.hash ?? file.hash, at.home!, !!edit?.restoring && !edit.takeOut);
+  if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
-  const name = fileName(file.path);
+  if (state.home?.home !== at.home) { focusEnabled([]); return; }
+  const here = atPlace(at), name = fileName(file.path);
   if (result.stopped) {
-    state.outcome = undefined;
     const now = state.instructions.data?.find(entry => entry.tool === file.tool);
+    const conflict = !!state.instructionEdit && !!now && now.hash !== state.instructionEdit.hash;
+    const stayInReview = conflict || otherTab || !!state.instructionEdit?.restoring;
     // Changed outside: the draft stays, now checked against the file as it is, and the review compares with that.
-    if (state.instructionEdit && now && now.hash !== state.instructionEdit.hash) {
-      Object.assign(state.instructionEdit, { hash: now.hash, stage: 'review', conflict: true });
+    if (conflict) {
+      Object.assign(state.instructionEdit!, { hash: now.hash, stage: 'review', conflict: true });
       // Taking the block out applies to the file as it is now, so its own text changed outside is kept.
-      if (state.instructionEdit.takeOut) state.instructionEdit.text = withoutBase(now.text);
-      announce(`${name} changed outside Central Knot. Your draft is kept; review it against the current file.`); return;
-    }
-    announce(result.stopped); if (state.instructionEdit) state.instructionEdit.stage = 'edit'; return;
+      if (state.instructionEdit!.takeOut) state.instructionEdit!.text = withoutBase(now.text);
+    } else if (state.instructionEdit && !stayInReview) state.instructionEdit.stage = 'edit';
+    focusEnabled(here ? (stayInReview ? [`ins-save-${file.tool}`, `ins-back-${file.tool}`] : [`ins-text-${file.tool}`, `ins-edit-${file.tool}`]) : []);
+    tellAt(at, undefined, conflict ? `${name} changed outside Central Knot. Your draft is kept; review it against the current file.` : result.stopped);
+    return;
   }
   state.instructionEdit = undefined;
+  if (otherTab || harnessInsUi.review === 'draft') harnessInsUi.review = undefined;
+  if (here && otherTab) focusEnabled(['outcome-undo-instruction', `ins-edit-${at.tool}`, 'outcome-dismiss', 'harness-tab-instructions']);
+  else if (!here) focusEnabled([]);
   // Undo is one click: the replaced text goes back through the same checked save, which keeps this version in turn.
   const saved = state.instructions.data?.find(entry => entry.tool === file.tool);
   const before = file.exists && result.saved ? file.text : undefined;
-  tell({ page, item: name, kind: file.exists && result.saved ? 'saved' : undefined, tool: file.tool, text: result.saved ? `${file.exists ? 'Saved' : 'Created'} ${name}. ${file.exists ? '' : 'Central Knot doesn’t delete instruction files you keep; edit it here to change it. '}Start a new ${toolName(file.tool)} session to use the change.${result.problem ? ` ${result.problem}` : ''}` : `${name} already said that; nothing was written.`,
-    act: before !== undefined && saved ? { label: 'Undo', id: 'outcome-undo-instruction', run: () => void undoInstruction(saved, before) } : undefined });
+  const createdNote = file.exists ? '' : `Central Knot doesn’t delete instruction files you keep; edit it ${otherTab ? `on ${namedTools[file.tool]}’s tab` : 'here'} to change it. `;
+  const doneText = result.saved
+    ? `${file.exists ? 'Saved' : 'Created'} ${name}. ${createdNote}Start a new ${toolName(file.tool)} session to use the change.${result.problem ? ` ${result.problem}` : ''}`
+    : `${name} already said that; nothing was written.`;
+  tellAt(at, outcomeAt(at, { item: name, kind: file.exists && result.saved && !otherTab ? 'saved' : undefined, ...(at.page !== 'harnesses' ? { tool: file.tool } : {}),
+    text: doneText,
+    act: before !== undefined && saved ? { label: 'Undo', id: 'outcome-undo-instruction', run: () => void undoInstruction(saved, before) } : undefined }));
 });
 
 /** Puts back the text a save replaced: a checked save against what was just written. */
 const undoInstruction = (file: InstructionFile, before: string) => busy('Undoing the save…', async () => {
-  const page: Page = state.page === 'harnesses' ? 'harnesses' : 'instructions';
-  focusAfterBusy = `ins-edit-${file.tool}`;
+  const at = actionPlace(), otherTab = at.page === 'harnesses' && at.tool !== file.tool;
   // Like putting back a version: the base copy it held is judged again against the base texts Central Knot kept.
-  const result = await api().saveInstruction(file.tool, before, file.hash, state.home!.home, true);
+  const result = await api().saveInstruction(file.tool, before, file.hash, at.home!, true);
+  if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
-  const name = file.path.split(/[\\/]/).pop() ?? file.path;
-  tell(result.stopped ? undefined : { page, item: name, text: `${name} is back as it was before your save. The text you saved is under Earlier versions.` }, result.stopped);
+  if (state.home?.home !== at.home) { focusEnabled([]); return; }
+  focusEnabled(atPlace(at) ? (at.page === 'harnesses' && at.tool ? [`ins-edit-${at.tool}`, `ins-base-go-${at.tool}`, 'harness-tab-instructions'] : [`ins-edit-${file.tool}`]) : []);
+  const name = fileName(file.path), shelf = otherTab ? `${namedTools[file.tool]}’s Earlier versions` : 'Earlier versions';
+  tellAt(at, result.stopped ? undefined : outcomeAt(at, { item: name, text: `${name} is back as it was before your save. The text you saved is under ${shelf}.` }), result.stopped);
 });
 
 /**
@@ -1936,7 +1954,7 @@ const undoInstruction = (file: InstructionFile, before: string) => busy('Undoing
  * out of sight, the page scrolls the head to its top, and the box, sized to the room under the head (editparts.ts), shows whole.
  * With `caret` (where a click on the text landed) the caret goes there, and the box scrolls within itself to show that line.
  */
-function focusEditor(ids: string | readonly string[], headId: string, caret?: number) {
+export function focusEditor(ids: string | readonly string[], headId: string, caret?: number) {
   const list = typeof ids === 'string' ? [ids] : ids;
   const target = firstEnabled(...list) ?? list.map(id => document.getElementById(id)).find(Boolean) ?? null;
   const head = document.getElementById(headId), page = target?.closest('.scroll')?.getBoundingClientRect();
@@ -1978,7 +1996,7 @@ export const loadInstructionVersion = (file: InstructionFile, id: string) => ask
   if (!openDraft(file, text, 'review', true)) return;
   state.outcome = undefined;
   announce('Review going back to the earlier version, then save to put it back.', true);
-});
+}, { readsOnly: true });
 
 /** Saving this base draft would change the base: other text or tools than saved. Blank text with no saved base is nothing yet. */
 const differsFromBase = (edit: BaseEdit) => {
@@ -1993,7 +2011,12 @@ export const baseSaveDoesSomething = (edit: BaseEdit) => differsFromBase(edit) |
  *  earlier version, putting the base back, an update) holds none; a draft a tool wrote took minutes to get, so it always counts. */
 export const baseDraftTyped = () => { const edit = state.baseEdit; return !!edit && (edit.source?.kind === 'draft' || ((!edit.source || edit.source.kind === 'own') && differsFromBase(edit))); };
 /** The open tool editor holds typed changes to that tool's own text (a stored version under review holds none). */
-export const toolDraftTyped = () => !!state.instructionEdit && !state.instructionEdit.restoring && draftUnsaved();
+export const toolDraftTyped = () => typedDraft(state.instructionEdit);
+/** Another tool's managed file currently holding a typed draft that blocks `tool`'s Harnesses Instructions tab. */
+export function blockingOtherDraft(tool = harnessTabShown() === 'instructions' ? state.harness : undefined): InstructionFile | undefined {
+  const file = tool && toolDraftTyped() ? draftFile() : undefined;
+  return file && file.tool !== tool ? file : undefined;
+}
 
 /**
  * Whether the open editor (a tool's or the base's) holds typed changes. If so, it is asked about (Discard / Keep editing) and the
@@ -2053,14 +2076,14 @@ function leftText(result: BaseResult, undoing = false) {
     result.problem ? ` ${result.problem}` : ''].join('');
 }
 
-/** Opens the base in its editor (the caret at `caret` when a click on its text opened it); a clean tool editor closes, since
+/** Opens the base in its editor (the caret at `caret` when a click on its text opened it); a clean or restoring tool draft closes, since
  *  only one thing is edited at a time. */
 export function startBaseEdit(draft: Omit<BaseEdit, 'hash' | 'stage'> & { stage?: BaseEdit['stage'] }, caret?: number) {
   if (askAboutOpenDraft()) return;
   if (state.outcome?.kind !== 'saved') state.outcome = undefined;
-  if (!draftUnsaved()) state.instructionEdit = undefined;
+  if (!toolDraftTyped()) state.instructionEdit = undefined;
   state.draftPick = undefined;
-  if (state.page === 'harnesses') harnessInsUi.review = true;
+  if (state.page === 'harnesses') harnessInsUi.review = 'base';
   state.baseEdit = { stage: 'edit', ...draft, hash: state.base?.hash ?? '' };
   rerender();
   focusEditor(state.baseEdit.stage === 'edit' ? 'base-text' : ['base-save', 'base-back'], 'base-head', caret);
@@ -2097,7 +2120,8 @@ const baseRestIds = (at: ActionPlace) => (at.page === 'harnesses' && at.tool ? [
 export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (written: string) => string) => busy('Saving the base instructions…', async () => {
   const at = actionPlace();
   const source = state.baseEdit?.source;
-  const ownBefore = source?.kind === 'own' && source.tool ? ownText(fileOf(source.tool)!) : undefined;
+  const ownFile = source?.kind === 'own' && source.tool ? fileOf(source.tool) : undefined;
+  const ownBefore = ownFile ? ownText(ownFile) : undefined;
   const result = await api().applyBase({ ...request, expected: state.baseEdit?.hash ?? state.base?.hash ?? '' }, at.home!);
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
@@ -2150,10 +2174,10 @@ export const loadBaseVersion = (id: string) => askAboutOpenDraft() ? undefined :
   const text = await api().instructionVersion('base', id);
   if (text === undefined) { announce('That version is no longer kept.'); return; }
   state.outcome = undefined;
-  if (!draftUnsaved()) state.instructionEdit = undefined;
+  if (!toolDraftTyped()) state.instructionEdit = undefined;
   state.baseEdit = { text, hash: state.base?.hash ?? '', tools: state.base?.tools ?? [], stage: 'review', source: { kind: 'version' } };
   announce('Review going back to the earlier base instructions, then save to put them back.', true);
-});
+}, { readsOnly: true });
 
 // ---------- A draft of the base, written by one of the person's tools (INS-06) ----------
 
@@ -2167,18 +2191,20 @@ export const draftStale = (edit: BaseEdit) => ({
   files: (state.instructions.data ?? []).filter(file => edit.read?.[file.tool] !== undefined && edit.read[file.tool] !== file.hash),
   base: edit.readBase !== undefined && edit.readBase !== (state.base?.hash ?? ''),
 });
+/** Whether a tool-written base draft is stale because any file or base it read changed since. */
+export const baseDraftStale = (edit = state.baseEdit) => { if (!edit) return false; const stale = draftStale(edit); return stale.files.length > 0 || stale.base; };
 
 /** Opens the panel that sets up a draft, with the prompt main would send now; nothing runs yet. An editor holding typed work is
  *  asked about first. */
 export function openDraftPick() {
   if (askAboutOpenDraft()) return;
-  if (!draftUnsaved()) state.instructionEdit = undefined;
+  if (!toolDraftTyped()) state.instructionEdit = undefined;
   state.baseEdit = undefined;
   void busy('Reading the instruction files…', async () => {
     const now = await api().draftPrompt(state.home!.home);
     if ('stopped' in now) { announce(now.stopped); return; }
     state.draftPick = { tool: state.base!.drafters[0], model: '', prompt: now.prompt };
-  }).then(() => {
+  }, { readsOnly: true }).then(() => {
     // Focus on Start, placed at the window's foot every time: above it the panel, and over the panel the base's text, still there.
     const start = document.getElementById('base-draft-start');
     start?.focus({ preventScroll: true });
@@ -2198,9 +2224,9 @@ export function closeDraftPick() {
  * tool or model can be tried, or (the files changed since the prompt was shown) the prompt as it would be sent now.
  */
 export const startDraft = () => {
-  // One thing is edited at a time: typed work in a tool's editor is asked about first, and a clean one closes.
+  // One thing is edited at a time: typed work in a tool's editor is asked about first, and a clean or restoring one closes.
   if (askAboutOpenDraft()) return;
-  if (!draftUnsaved()) state.instructionEdit = undefined;
+  if (!toolDraftTyped()) state.instructionEdit = undefined;
   const pick = state.draftPick!;
   const tool = pick.tool;
   state.drafting = tool;
@@ -2239,7 +2265,7 @@ export const startDraft = () => {
       announce(`${namedTools[tool]} wrote a draft. Review it, then save to update the files.`, true);
     } finally { state.drafting = undefined; }
     // Focus is on Save, at the foot of the review; the page shows the draft from its top, where reading it starts.
-  }).then(() => { if (state.baseEdit?.source?.kind === 'draft') scrollIntoBox(document.getElementById('base-card')); });
+  }, { readsOnly: true }).then(() => { if (state.baseEdit?.source?.kind === 'draft') scrollIntoBox(document.getElementById('base-card')); });
 };
 
 /** Stops the draft being written; its request then answers that it was cancelled. */

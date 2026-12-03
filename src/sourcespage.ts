@@ -148,10 +148,10 @@ async function settle(result: SourceResult, said: Said | undefined, sourceId?: s
   }
 }
 
-const withLookBusy = (message: string, work: () => Promise<void>) => {
+const withLookBusy = (message: string, work: () => Promise<void>, readsOnly = false) => {
   closeLookFile();
   lookBusy = true;
-  return busy(message, async () => { try { await work(); } finally { lookBusy = false; } });
+  return busy(message, async () => { try { await work(); } finally { lookBusy = false; } }, { readsOnly });
 };
 
 const look = () => withLookBusy('Reading the link…', async () => {
@@ -159,7 +159,7 @@ const look = () => withLookBusy('Reading the link…', async () => {
   sources.problem = sources.retryUndo = undefined;
   clearLookFileLists();
   if (!('token' in sources.preview)) announce(sources.preview.refused, true);
-});
+}, true);
 
 const add = (token: string, link: string, label: string) => withLookBusy('Adding the source…', async () => {
   const result = await api().addSource(token, state.home!.home);

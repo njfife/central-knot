@@ -12,7 +12,7 @@ const apiHooks: Record<string, (...args: unknown[]) => unknown> = {
 };
 const dom = installDom(new Proxy(apiHooks, { get: (target, prop) => target[prop as string] }), { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
-const { forgetHarnessInsUi, keepingFocus, setRenderer, showPage, state: app } = await import('../src/app.ts');
+const { closeResult, forgetHarnessInsUi, keepingFocus, loadBaseVersion, loadHome, loadInstructionVersion, readAgain, setRenderer, setSync, showPage, state: app } = await import('../src/app.ts');
 const { baseCard } = await import('../src/basecard.ts');
 const { withBase } = await import('../src/basetext.ts');
 const { scrollIntoBox } = await import('../src/dom.ts');
@@ -792,13 +792,13 @@ test('Harnesses inline base review enforces locks, scopes save/undo, keeps confl
     dispatchEsc();
     assert.equal(app.baseEdit?.stage, 'edit', 'second Escape leaves review back to editing');
 
-    // Blocking draft in another tool's file keeps next's Go to <Other>'s file link on Harnesses unchanged.
+    // Blocking draft in another tool's file shows the compact blocking-draft bar with Continue editing link on Harnesses.
     app.baseEdit = undefined;
     app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Unsaved.\n', hash: 'h-claude-cli', stage: 'edit' };
     goHarness('codex-cli', 'instructions');
     draw();
-    assert.equal(findById(rendered, 'ins-blocking-draft'), undefined, 'blocking draft bar stays out of this step');
-    assert.equal(textOf(findById(rendered, 'ins-go-claude-cli')), 'Go to Claude Code’s file');
+    assert.ok(findById(rendered, 'ins-blocking-draft'), 'blocking draft bar renders above the locked card');
+    assert.equal(textOf(findById(rendered, 'ins-go-claude-cli')), 'Go to Claude Code’s tab');
   } finally {
     delete apiHooks.instructions;
     delete apiHooks.instructionBase;
@@ -1003,8 +1003,9 @@ test('Harnesses in-place base choice uses baseLock rather than card lockedWhy on
     app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Typed.\n', hash: 'h-claude-cli', stage: 'edit' };
     draw();
     assert.equal('disabled' in findById(rendered, 'ins-base-go-codex-cli')!.attrs, true);
-    assert.equal(findById(rendered, 'ins-base-go-codex-cli')!.attrs.title, 'Finish or cancel the CLAUDE.md edit first.');
+    assert.equal(findById(rendered, 'ins-base-go-codex-cli')!.attrs.title, 'Save or discard the unsaved changes above first.');
     assert.equal('disabled' in findById(rendered, 'base-usecopy-codex-cli')!.attrs, true);
+    assert.equal(findById(rendered, 'base-usecopy-codex-cli')!.attrs.title, 'Save or discard the unsaved changes above first.');
   } finally {
     forgetHarnessInsUi();
     app.instructionEdit = undefined;
@@ -1162,7 +1163,7 @@ test('Update review omits the write-into summary sentence and openers say Review
   }
 });
 
-test('untyped base review or edit left open on Instructions does not lock Harnesses tab; typed draft locks with review or edit', () => {
+test('untyped base or restoring review left open on Instructions gives way rather than locking; typed draft locks with review or edit', () => {
   const files = [
     makeFile('claude-cli', 'same'),
     makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
@@ -1191,26 +1192,34 @@ test('untyped base review or edit left open on Instructions does not lock Harnes
     draw();
     assert.equal('disabled' in findById(rendered, 'ins-base-go-codex-cli')!.attrs, false, 'untouched base edit on Instructions does not lock tab');
 
-    // Typed draft in review locks with "review"; in edit locks with "edit".
+    // Typed draft in review or edit locks Harnesses with "Save or discard the unsaved changes above first." and Instructions with "review"/"edit".
     app.baseEdit = { text: '- Typed.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'review' };
     draw();
     const lockedReview = findById(rendered, 'ins-base-go-codex-cli')!;
     assert.equal('disabled' in lockedReview.attrs, true);
-    assert.equal(lockedReview.attrs.title, 'Finish or cancel the base instructions review first.');
+    assert.equal(lockedReview.attrs.title, 'Save or discard the unsaved changes above first.');
 
     app.baseEdit = { text: '- Typed.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'edit' };
     draw();
     const lockedEdit = findById(rendered, 'ins-base-go-codex-cli')!;
     assert.equal('disabled' in lockedEdit.attrs, true);
-    assert.equal(lockedEdit.attrs.title, 'Finish or cancel the base instructions edit first.');
+    assert.equal(lockedEdit.attrs.title, 'Save or discard the unsaved changes above first.');
 
-    // On Instructions, starting a base edit keeps an earlier-version restoring review open on a tool card (matching next).
+    app.page = 'instructions';
+    app.baseEdit = { text: '- Typed.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'review' };
+    draw();
+    assert.equal(findById(rendered, 'ins-base-go-codex-cli')!.attrs.title, 'Finish or cancel the base instructions review first.');
+    app.baseEdit = { text: '- Typed.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'edit' };
+    draw();
+    assert.equal(findById(rendered, 'ins-base-go-codex-cli')!.attrs.title, 'Finish or cancel the base instructions edit first.');
+
+    // On Instructions, starting a base edit drops an untyped earlier-version restoring review cleanly under the unified toolDraftTyped rule.
     app.page = 'instructions';
     app.baseEdit = undefined;
     app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Earlier.\n', hash: 'h-claude-cli', stage: 'review', restoring: true };
     draw();
     findById(rendered, 'base-edit')!.click();
-    assert.equal(app.instructionEdit?.tool, 'claude-cli', 'startBaseEdit keeps earlier-version review open on Instructions');
+    assert.equal(app.instructionEdit, undefined, 'startBaseEdit drops untyped restoring review cleanly');
     assert.equal((app.baseEdit as { stage?: string } | undefined)?.stage, 'edit');
   } finally {
     forgetHarnessInsUi();
@@ -1267,6 +1276,655 @@ test('shared symlinked file copy-as-base result names every tool that reads the 
     forgetHarnessInsUi();
     app.baseEdit = undefined;
     app.outcome = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('Harnesses Instructions tab settles another tool’s blocking draft in place with review, locks, Escape, place-scoped Save/Undo, conflict, and Discard', async () => {
+  const { putPageData } = await import('../src/pagedata.ts');
+  const { market, resetMarket, turnPlugin } = await import('../src/pluginstate.ts');
+  let files = [
+    makeFile('claude-cli', 'same', { text: 'Own.\n', base: { chosen: true, state: 'same', own: 'Own.\n', copy: '- Shared.\n', leftPlain: false } }),
+    makeFile('codex-cli', 'same'),
+    makeFile('copilot-cli', 'missing', { exists: false, text: '', base: undefined }),
+  ];
+  const baseView = { path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h1', tools: ['claude-cli', 'codex-cli'] as HarnessId[], versions: [], drafters: [] as HarnessId[] };
+  let saveCalls: unknown[][] = [];
+  let saveReply: (...args: unknown[]) => Promise<unknown> = async () => ({ saved: true });
+  apiHooks.instructions = async () => files;
+  apiHooks.instructionBase = async () => baseView;
+  apiHooks.saveInstruction = (...args: unknown[]) => { saveCalls.push(args); return saveReply(...args); };
+
+  setupBase(files);
+  app.base = baseView;
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli', 'copilot-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  try {
+    // 1. Compact bar renders above Codex's card with no duplicate lock text in Codex's head.
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Own.\n- Typed line.\n', hash: 'h-claude-cli', stage: 'edit' };
+    draw();
+    const body = findById(rendered, 'harness-body')!;
+    const barIdx = body.children.findIndex(child => typeof child !== 'string' && (child as FakeNode).attrs?.id === 'ins-blocking-draft');
+    const cardIdx = body.children.findIndex(child => typeof child !== 'string' && (child as FakeNode).tag === 'article');
+    assert.ok(barIdx >= 0 && cardIdx > barIdx, '#ins-blocking-draft renders directly above Codex’s card');
+    assert.match(textOf(findById(rendered, 'ins-blocking-draft')), /Unsaved changes in CLAUDE\.md \(Claude Code\): save or discard them before editing here\./);
+    assert.equal(textOf(findById(rendered, 'ins-other-review')), 'Review & save…');
+    assert.equal(textOf(findById(rendered, 'ins-other-discard')), 'Discard…');
+    assert.equal(textOf(findById(rendered, 'ins-go-claude-cli')), 'Go to Claude Code’s tab');
+    app.instructionEdit.stage = 'review';
+    draw();
+    assert.equal(textOf(findById(rendered, 'ins-go-claude-cli')), 'Go to Claude Code’s tab');
+    app.instructionEdit.stage = 'edit';
+    draw();
+    const codexHead = findById(rendered, 'ins-head-codex-cli')!;
+    assert.equal(findNode(codexHead, el => el.classList.contains('ins-locked')), undefined, 'no duplicate lock sentence in Harnesses card head');
+    assert.equal('disabled' in findById(codexHead, 'ins-edit-codex-cli')!.attrs, true);
+    assert.equal(findById(codexHead, 'ins-edit-codex-cli')!.attrs.title, 'Save or discard the unsaved changes above first.');
+
+    // 2. Bar Discard… → Escape answers Keep changes back to #ins-other-discard; acting() disables Discard…
+    app.busy = 'Working…';
+    draw();
+    assert.equal('disabled' in findById(rendered, 'ins-other-discard')!.attrs, true, 'acting() disables bar Discard…');
+    app.busy = undefined;
+    draw();
+    findById(rendered, 'ins-other-discard')!.click();
+    assert.ok(findById(rendered, 'ins-other-discard-yes') && findById(rendered, 'ins-other-keep'));
+    assert.equal(textOf(findById(rendered, 'ins-other-keep')), 'Keep changes');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-other-keep');
+    const escBar = dispatchEsc();
+    assert.equal(escBar.defaultPrevented, true);
+    assert.equal(app.instructionEdit?.confirmDiscard, false);
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-other-discard');
+
+    // 3. Review & save… replaces bar with #ins-blocking-review (no baseStrip, edit.stage stays 'edit', short review count), Close review & Escape keep draft.
+    findById(rendered, 'ins-other-review')!.click();
+    assert.equal(findById(rendered, 'ins-blocking-draft'), undefined, 'review card replaces blocking bar');
+    const review = findById(rendered, 'ins-blocking-review')!;
+    assert.ok(review, '#ins-blocking-review renders inline');
+    assert.equal(review.attrs['aria-label'], 'Review CLAUDE.md');
+    assert.equal(textOf(findNode(review, el => el.classList.contains('ins-review-title'))), '1 line added.');
+    assert.equal(findNode(review, el => el.classList.contains('base-strip')), undefined, 'inline other-tool review omits baseStrip');
+    assert.equal(app.instructionEdit?.stage, 'edit', 'opening inline review never mutates edit.stage');
+    assert.equal(textOf(findById(review, 'ins-back-claude-cli')), 'Close review');
+    assert.equal(findById(rendered, 'ins-edit-codex-cli')!.attrs.title, 'Save or discard the unsaved changes above first.');
+    findById(review, 'ins-back-claude-cli')!.click();
+    assert.equal(findById(rendered, 'ins-blocking-review'), undefined);
+    assert.ok(findById(rendered, 'ins-blocking-draft'));
+    assert.equal(app.instructionEdit?.stage, 'edit');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-other-review');
+
+    // 4. Inside review: Escape dismisses discard confirm as Keep before second Escape closes review; savingOff() & acting() locks work.
+    findById(rendered, 'ins-other-review')!.click();
+    app.home = makeHarnessHome(['claude-cli', 'codex-cli', 'copilot-cli'], [], false);
+    draw();
+    const roSave = findById(rendered, 'ins-save-claude-cli')!;
+    assert.equal('disabled' in roSave.attrs, true, 'savingOff() disables inline #ins-save-claude-cli');
+    assert.equal(roSave.attrs.title, 'Saving is off in this home.');
+    assert.equal('disabled' in findById(rendered, 'ins-back-claude-cli')!.attrs, false, 'Close review works in read-only home');
+    assert.equal('disabled' in findById(rendered, 'ins-review-discard-claude-cli')!.attrs, false, 'Discard changes works in read-only home');
+    app.busy = 'Working…';
+    draw();
+    assert.equal('disabled' in findById(rendered, 'ins-review-discard-claude-cli')!.attrs, true, 'acting() disables inline Discard changes');
+    app.busy = undefined;
+    app.home = makeHarnessHome(['claude-cli', 'codex-cli', 'copilot-cli'], [], true);
+    draw();
+
+    findById(rendered, 'ins-review-discard-claude-cli')!.click();
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-review-keep-claude-cli');
+    dispatchEsc();
+    assert.equal(app.instructionEdit?.confirmDiscard, false, 'first Escape answers Keep in inline review');
+    assert.ok(findById(rendered, 'ins-blocking-review'), 'inline review stays open after first Escape');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-save-claude-cli');
+    dispatchEsc();
+    assert.equal(findById(rendered, 'ins-blocking-review'), undefined, 'second Escape closes inline review');
+    assert.ok(app.instructionEdit, 'second Escape preserves typed draft');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-other-review');
+
+    // 5. Disk-change conflict keeps inline review open with conflict flag & new hash; non-conflict stop keeps review open without resetting stage.
+    findById(rendered, 'ins-other-review')!.click();
+    saveReply = async () => {
+      files = [makeFile('claude-cli', 'same', { text: 'Own outside.\n', hash: 'h-claude-disk', base: { chosen: true, state: 'same', own: 'Own outside.\n', copy: '- Shared.\n', leftPlain: false } }), files[1]!, files[2]!];
+      return { saved: false, stopped: 'CLAUDE.md changed since you opened it.' };
+    };
+    findById(rendered, 'ins-save-claude-cli')!.click();
+    await flush();
+    assert.ok(findById(rendered, 'ins-blocking-review'), 'conflict keeps inline review open');
+    assert.equal(app.instructionEdit?.conflict, true);
+    assert.equal(app.instructionEdit?.hash, 'h-claude-disk');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-save-claude-cli');
+
+    saveReply = async () => ({ saved: false, stopped: 'Could not write CLAUDE.md.' });
+    findById(rendered, 'ins-save-claude-cli')!.click();
+    await flush();
+    assert.ok(findById(rendered, 'ins-blocking-review'), 'non-conflict stop keeps inline review open');
+    assert.equal(app.instructionEdit?.stage, 'review', 'non-conflict stop on other tab does not reset stage to edit');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-save-claude-cli');
+
+    // 6. Save on existing file unlocks Codex's card, shows result band + Undo focused on Codex's tab, and Undo names Claude Code's Earlier versions & focuses Codex Edit.
+    saveReply = async () => {
+      files = [makeFile('claude-cli', 'same', { text: 'Own.\n- Typed line.\n', hash: 'h-claude-saved', base: { chosen: true, state: 'same', own: 'Own.\n- Typed line.\n', copy: '- Shared.\n', leftPlain: false } }), files[1]!, files[2]!];
+      return { saved: true };
+    };
+    findById(rendered, 'ins-save-claude-cli')!.click();
+    await flush();
+    assert.equal(app.instructionEdit, undefined);
+    assert.equal('disabled' in findById(rendered, 'ins-edit-codex-cli')!.attrs, false, 'Codex Edit unlocks after saving other draft');
+    assert.equal(app.outcome?.page, 'harnesses');
+    assert.equal(app.outcome?.tool, 'codex-cli');
+    assert.equal(app.outcome?.kind, undefined, 'other-tab save uses band outcome instead of card-head saved');
+    assert.ok(findById(rendered, 'outcome-undo-instruction'), 'Undo band renders on Codex tab');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'outcome-undo-instruction');
+
+    saveReply = async () => {
+      files = [makeFile('claude-cli', 'same', { text: 'Own outside.\n', hash: 'h-claude-disk', base: { chosen: true, state: 'same', own: 'Own outside.\n', copy: '- Shared.\n', leftPlain: false } }), files[1]!, files[2]!];
+      return { saved: true };
+    };
+    findById(rendered, 'outcome-undo-instruction')!.click();
+    await flush();
+    assert.equal(app.said.text, 'CLAUDE.md is back as it was before your save. The text you saved is under Claude Code’s Earlier versions.');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-edit-codex-cli');
+
+    // 7. New file (!exists) and no-op (saved: false) offer no Undo and focus Codex Edit.
+    app.instructionEdit = { tool: 'copilot-cli', from: { home: '/home', path: FILE_NAMES['copilot-cli'], text: '' }, text: '# Copilot\n', hash: 'h-copilot-cli', stage: 'edit' };
+    draw();
+    findById(rendered, 'ins-other-review')!.click();
+    saveReply = async () => ({ saved: true });
+    findById(rendered, 'ins-save-copilot-cli')!.click();
+    await flush();
+    assert.equal(findById(rendered, 'outcome-undo-instruction'), undefined, 'creating a new file offers no Undo');
+    assert.match(app.said.text, /Created copilot-instructions\.md\. Central Knot doesn’t delete instruction files you keep; edit it on Copilot CLI’s tab to change it\./);
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-edit-codex-cli');
+
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Own.\n- No-op.\n', hash: 'h-claude-disk', stage: 'edit' };
+    draw();
+    findById(rendered, 'ins-other-review')!.click();
+    saveReply = async () => ({ saved: false });
+    findById(rendered, 'ins-save-claude-cli')!.click();
+    await flush();
+    assert.equal(findById(rendered, 'outcome-undo-instruction'), undefined, 'no-op save offers no Undo');
+    assert.equal(app.said.text, 'CLAUDE.md already said that; nothing was written.');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-edit-codex-cli');
+
+    // 8. Leaving Codex's tab while saveInstructionText is in flight announces without touching Plugins run, and returning claims band + Undo.
+    resetMarket();
+    app.harnessTab = 'plugins';
+    putPageData(market.read, {
+      home: '/home', canWrite: true, tools: ['claude-cli', 'codex-cli'], clis: { 'claude-cli': true, 'codex-cli': true },
+      marketplaces: [{
+        source: '/m1', name: 'team', kind: 'folder', sourceLabel: '/m1', origins: ['central-knot'], readAt: '2026-11-26T00:00:00.000Z',
+        plugins: [{ name: 'alpha', description: 'Alpha.' }],
+        states: { alpha: { 'codex-cli': { state: 'installed', version: '1.0.0', path: '/p' } } },
+        switches: { alpha: { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'alpha', on: true, except: [] }, tools: { 'codex-cli': { wanted: true, has: 'whole', takes: true } } } },
+      }],
+    } as never);
+    apiHooks.turnPlugin = async () => ({
+      done: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'plugin-off', changed: true, message: 'Turned off.', runs: [] } }],
+      before: null, back: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on' }],
+    });
+    turnPlugin(market.view!.marketplaces[0]!, 'alpha', 'keep-out', 'codex-cli');
+    await flush();
+    assert.ok(market.lastRun);
+
+    goHarness('codex-cli', 'instructions');
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own outside.\n' }, text: 'Own outside.\n- Late.\n', hash: 'h-claude-disk', stage: 'edit' };
+    draw();
+    findById(rendered, 'ins-other-review')!.click();
+    let releaseSave!: (v: unknown) => void;
+    saveReply = () => new Promise(resolve => { releaseSave = resolve; });
+    findById(rendered, 'ins-save-claude-cli')!.click();
+    goHarness('codex-cli', 'plugins');
+    releaseSave({ saved: true });
+    await flush();
+    assert.equal(app.outcome, undefined, 'late instruction save never publishes outcome on Plugins tab');
+    assert.ok(market.lastRun, 'late instruction save preserves Plugins run');
+    assert.match(app.said.text, /Saved CLAUDE\.md\./);
+    goHarness('codex-cli', 'instructions');
+    assert.ok(findById(rendered, 'outcome-undo-instruction'), 'returning to Codex Instructions claims waiting instruction band + Undo');
+
+    // 9. Bar Discard… → Discard clears draft with zero writes and focuses Codex Edit.
+    const callsBefore = saveCalls.length;
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Drop me.\n', hash: 'h-claude-disk', stage: 'edit' };
+    draw();
+    findById(rendered, 'ins-other-discard')!.click();
+    findById(rendered, 'ins-other-discard-yes')!.click();
+    assert.equal(app.instructionEdit, undefined);
+    assert.equal(saveCalls.length, callsBefore, 'Discard performs zero disk writes');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-edit-codex-cli');
+  } finally {
+    delete apiHooks.instructions;
+    delete apiHooks.instructionBase;
+    delete apiHooks.saveInstruction;
+    delete apiHooks.turnPlugin;
+    forgetHarnessInsUi();
+    app.baseEdit = undefined;
+    app.instructionEdit = undefined;
+    app.outcome = undefined;
+    app.busy = undefined;
+    resetMarket();
+    setRenderer(() => {});
+  }
+});
+
+test('Harnesses Instructions tab settles typed and tool-written base drafts in place, enforces unified restoring/untyped locks, and guards uninstalled tools in orphanDraft', async () => {
+  const files = [
+    makeFile('claude-cli', 'same'),
+    makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
+  ];
+  const baseView = { path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'] as HarnessId[], versions: [], drafters: [] as HarnessId[] };
+  let applyCalls = 0;
+  apiHooks.instructions = async () => files;
+  apiHooks.instructionBase = async () => baseView;
+  apiHooks.applyBase = async () => { applyCalls++; return { stopped: 'Stopped.', written: [], left: [] }; };
+
+  setupBase(files);
+  app.base = baseView;
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  try {
+    // 1. Hand-typed base edit (stage: 'edit') renders blocking bar above card; Review & save… opens #base-review-card ABOVE card without mutating stage.
+    app.baseEdit = { text: '- Typed base.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'edit' };
+    draw();
+    assert.match(textOf(findById(rendered, 'ins-blocking-draft')), /Unsaved changes to the base instructions: save or discard them before editing here\./);
+    assert.equal(textOf(findById(rendered, 'harness-base-draft-edit')), 'Go to Instructions');
+    assert.ok(findById(rendered, 'harness-base-draft-review') && findById(rendered, 'harness-base-draft-discard') && findById(rendered, 'harness-base-draft-edit'));
+    assert.equal(findNode(findById(rendered, 'ins-head-codex-cli'), el => el.classList.contains('ins-locked')), undefined, 'no duplicate base lock text in Harnesses card head');
+    assert.equal(findById(rendered, 'ins-edit-codex-cli')!.attrs.title, 'Save or discard the unsaved changes above first.');
+
+    // Bar Discard… → Escape returns focus to #harness-base-draft-discard.
+    findById(rendered, 'harness-base-draft-discard')!.click();
+    assert.equal(textOf(findById(rendered, 'harness-base-keep')), 'Keep changes');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'harness-base-keep');
+    dispatchEsc();
+    assert.equal(app.baseEdit?.confirmDiscard, false);
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'harness-base-draft-discard');
+
+    // Review & save… opens #base-review-card above Codex's card, keeping edit.stage === 'edit', with short review count, Close review & accurate hover.
+    findById(rendered, 'harness-base-draft-review')!.click();
+    assert.equal(findById(rendered, 'ins-blocking-draft'), undefined, 'inline base review replaces blocking bar');
+    const body = findById(rendered, 'harness-body')!;
+    const revIdx = body.children.findIndex(child => typeof child !== 'string' && (child as FakeNode).attrs?.id === 'base-review-card');
+    const cardIdx = body.children.findIndex(child => typeof child !== 'string' && (child as FakeNode).tag === 'article');
+    assert.ok(revIdx >= 0 && cardIdx > revIdx, 'blocking typed base review mounts above Codex’s card');
+    assert.equal(textOf(findNode(findById(rendered, 'base-review-card'), el => el.classList.contains('ins-review-title'))), '1 line changed.');
+    assert.equal(app.baseEdit?.stage, 'edit', 'opening inline base review does not mutate edit.stage');
+    assert.equal(textOf(findById(rendered, 'base-back')), 'Close review');
+    assert.equal(findById(rendered, 'ins-base-go-codex-cli')!.attrs.title, 'Save or discard the unsaved changes above first.');
+    assert.equal(findById(rendered, 'ins-edit-codex-cli')!.attrs.title, 'Save or discard the unsaved changes above first.');
+
+    // Review Discard → Escape answers Keep first, second Escape collapses review keeping draft intact & focusing #harness-base-draft-review.
+    findById(rendered, 'base-review-discard')!.click();
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'base-review-keep');
+    dispatchEsc();
+    assert.equal(app.baseEdit?.confirmDiscard, false);
+    assert.ok(findById(rendered, 'base-review-card'), 'first Escape keeps inline base review open');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'base-save');
+    dispatchEsc();
+    assert.equal(findById(rendered, 'base-review-card'), undefined);
+    assert.equal(app.baseEdit?.text, '- Typed base.\n', 'Close review / Escape preserves typed base draft');
+    assert.equal(app.baseEdit?.stage, 'edit');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'harness-base-draft-review');
+
+    // Switching tools / tabs / live left-out repair collapses review & clears confirmDiscard while preserving typed base draft.
+    findById(rendered, 'harness-base-draft-review')!.click();
+    findById(rendered, 'base-review-discard')!.click();
+    goHarness('claude-cli', 'instructions');
+    assert.equal(app.baseEdit?.text, '- Typed base.\n');
+    assert.equal(app.baseEdit?.confirmDiscard, false);
+    assert.equal(findById(rendered, 'base-review-card'), undefined);
+    assert.ok(findById(rendered, 'ins-blocking-draft'));
+    findById(rendered, 'harness-base-draft-review')!.click();
+    app.home = makeHarnessHome(['codex-cli'], ['claude-cli']);
+    draw();
+    assert.equal(app.baseEdit?.text, '- Typed base.\n', 'live left-out repair preserves typed base draft');
+    assert.equal(findById(rendered, 'base-review-card'), undefined, 'live left-out repair collapses inline review');
+    app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+    goHarness('codex-cli', 'instructions');
+
+    // Continue editing jumps to Instructions and focuses #base-text.
+    findById(rendered, 'harness-base-draft-edit')!.click();
+    assert.equal(app.page, 'instructions');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'base-text');
+    goHarness('codex-cli', 'instructions');
+
+    // Discard from inline base review clears baseEdit and focuses #ins-edit-codex-cli.
+    findById(rendered, 'harness-base-draft-review')!.click();
+    findById(rendered, 'base-review-discard')!.click();
+    findById(rendered, 'base-review-discard-yes')!.click();
+    assert.equal(app.baseEdit, undefined);
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-edit-codex-cli');
+
+    // 2. Tool-written base draft (fresh and stale): wording, Go to Instructions link, stale offers discard alone & disables #base-save.
+    app.baseEdit = { text: '- Drafted.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'review', source: { kind: 'draft', tool: 'claude-cli' }, readBase: 'base-h' };
+    draw();
+    assert.match(textOf(findById(rendered, 'ins-blocking-draft')), /Claude Code’s draft of the base instructions isn’t saved yet: save or discard it before editing here\./);
+    assert.equal(textOf(findById(rendered, 'harness-base-draft-edit')), 'Go to Instructions');
+    app.baseEdit = { text: '- Drafted.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'review', source: { kind: 'draft', tool: 'claude-cli' }, readBase: 'base-old' };
+    draw();
+    assert.match(textOf(findById(rendered, 'ins-blocking-draft')), /Claude Code’s draft of the base instructions isn’t saved yet: discard it before editing here\./);
+    assert.equal(findById(rendered, 'ins-edit-codex-cli')!.attrs.title, 'Discard the unsaved draft above first.');
+    findById(rendered, 'harness-base-draft-review')!.click();
+    assert.ok(findById(rendered, 'base-draft-stale'), 'stale tool-written base draft shows staleNote inline');
+    assert.equal('disabled' in findById(rendered, 'base-save')!.attrs, true, 'stale tool-written base draft disables #base-save');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'base-back', 'focus falls back to Close review when #base-save is disabled');
+    findById(rendered, 'base-review-discard')!.click();
+    assert.match(textOf(findById(rendered, 'base-head')), /Discard Claude Code’s draft\?/);
+    findById(rendered, 'base-review-discard-yes')!.click();
+    assert.equal(app.baseEdit, undefined);
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-edit-codex-cli');
+
+    // 3. applyBaseChange guards missing fileOf(source.tool) when source.kind === 'own'.
+    app.baseEdit = { text: '- Own moved.\n', hash: 'base-h', tools: ['codex-cli'], stage: 'review', source: { kind: 'own', tool: 'pi-cli' } };
+    draw();
+    findById(rendered, 'harness-base-draft-review')!.click();
+    findById(rendered, 'base-save')!.click();
+    await flush();
+    assert.equal(applyCalls, 1, 'applyBaseChange succeeds without throwing when source.tool is absent');
+    app.baseEdit = undefined;
+
+    // 4. Restoring draft on Claude Code locks neither Edit nor baseStrip on Codex's tab, and leaving a Harnesses tab clears it.
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Earlier.\n', hash: 'h-claude-cli', stage: 'review', restoring: true };
+    draw();
+    assert.equal(findById(rendered, 'ins-blocking-draft'), undefined, 'restoring review renders no blocking bar');
+    assert.equal('disabled' in findById(rendered, 'ins-edit-codex-cli')!.attrs, false, 'restoring review does not lock Codex Edit');
+    assert.equal('disabled' in findById(rendered, 'ins-base-go-codex-cli')!.attrs, false, 'restoring review does not lock Codex baseStrip');
+    goHarness('codex-cli', 'skills');
+    assert.equal(app.instructionEdit, undefined, 'leaving a Harnesses tab clears untyped restoring review');
+    goHarness('codex-cli', 'instructions');
+
+    // 5. On Instructions page, a typed base review locks tool cards with "review" wording.
+    app.page = 'instructions';
+    app.baseEdit = { text: '- Typed.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'review' };
+    draw();
+    assert.equal(findById(rendered, 'ins-edit-codex-cli')!.attrs.title, 'Finish or cancel the base instructions review first.');
+    app.baseEdit = undefined;
+
+    // 6. orphanDraft: on Harnesses uses bar frame above card, names tool, omits "to edit here" when savingOff, distinguishes (empty)/(one blank line), asks "Discard your draft of …?" with Keep draft.
+    goHarness('claude-cli', 'instructions');
+    app.instructions.data = [files[0]!];
+    app.instructionEdit = { tool: 'codex-cli', from: { home: '/home', path: FILE_NAMES['codex-cli'], text: 'Own.\n' }, text: 'Orphaned line.\n', hash: 'h-codex-cli', stage: 'edit' };
+    // Uninstalled (not in home.sync.present): mounted inside #harness-body with .ins-blocking-draft frame directly above the card.
+    app.home = makeHarnessHome(['claude-cli'], []);
+    draw();
+    const orphanNode = findById(rendered, 'ins-orphan')!;
+    assert.equal(orphanNode.classList.contains('ins-blocking-draft'), true, 'Harnesses orphan draft uses the blocking-bar frame');
+    const orphanBody = findById(rendered, 'harness-body')!;
+    const orphIdx = orphanBody.children.findIndex(child => typeof child !== 'string' && (child as FakeNode).attrs?.id === 'ins-orphan');
+    const claudeCardIdx = orphanBody.children.findIndex(child => typeof child !== 'string' && (child as FakeNode).tag === 'article');
+    assert.ok(orphIdx >= 0 && claudeCardIdx > orphIdx, 'Harnesses orphan bar mounts directly above the tool card');
+    const uninstalledText = textOf(orphanNode);
+    assert.match(uninstalledText, /Codex is no longer in this home\. Copy it to keep it; discard it to edit here\./);
+    assert.equal(findNode(findById(rendered, 'ins-head-claude-cli'), el => el.classList.contains('ins-locked')), undefined, 'card head omits repeated orphan lock sentence');
+    assert.equal(findById(rendered, 'ins-edit-claude-cli')!.attrs.title, 'Discard the unsaved draft above first.');
+    // Preview-only home drops "to edit here" from the orphan sentence.
+    app.home = makeHarnessHome(['claude-cli'], [], false);
+    draw();
+    assert.match(textOf(findById(rendered, 'ins-orphan')), /Codex is no longer in this home\. Copy it to keep it, or discard it\./);
+    assert.doesNotMatch(textOf(findById(rendered, 'ins-orphan')), /to edit here/);
+    app.home = makeHarnessHome(['claude-cli'], [], true);
+    draw();
+    // Show opens the draft text in place; distinguishes empty vs lone blank line.
+    assert.equal(findById(rendered, 'ins-orphan-text'), undefined);
+    findById(rendered, 'ins-orphan-show')!.click();
+    assert.equal(textOf(findById(rendered, 'ins-orphan-text')), 'Orphaned line.');
+    assert.equal(textOf(findById(rendered, 'ins-orphan-show')), 'Hide');
+    app.instructionEdit.text = '\n';
+    draw();
+    assert.equal(textOf(findById(rendered, 'ins-orphan-text')), '(one blank line)');
+    app.instructionEdit.text = '';
+    draw();
+    assert.equal(textOf(findById(rendered, 'ins-orphan-text')), '(empty)');
+    app.instructionEdit.text = 'Orphaned line.\n';
+    draw();
+    findById(rendered, 'ins-orphan-show')!.click();
+    assert.equal(findById(rendered, 'ins-orphan-text'), undefined);
+    // Installed and left out (in home.sync.present, not managed):
+    app.home = makeHarnessHome(['claude-cli'], ['codex-cli']);
+    draw();
+    assert.match(textOf(findById(rendered, 'ins-orphan')), /Codex is left out of Central Knot here\. Copy it to keep it; discard it to edit here\./);
+    // Opened in another home:
+    app.instructionEdit.from.home = '/other-home';
+    draw();
+    assert.match(textOf(findById(rendered, 'ins-orphan')), /it was opened in another home\. Copy it to keep it; discard it to edit here\./);
+    // Restoring draft never shows #ins-orphan:
+    app.instructionEdit.restoring = true;
+    draw();
+    assert.equal(findById(rendered, 'ins-orphan'), undefined, 'restoring draft never becomes an orphan');
+    // Discard… asks "Discard your draft of AGENTS.md?" with Keep draft (Escape answers Keep draft), then Discard clears draft and restores focus:
+    app.instructionEdit.restoring = false;
+    draw();
+    assert.equal(textOf(findById(rendered, 'ins-orphan-discard')), 'Discard…');
+    findById(rendered, 'ins-orphan-discard')!.click();
+    assert.ok(app.instructionEdit, 'clicking Discard… asks before dropping orphan draft');
+    assert.match(textOf(findById(rendered, 'ins-orphan')), /Discard your draft of AGENTS\.md\?/);
+    assert.equal(textOf(findById(rendered, 'ins-orphan-keep')), 'Keep draft');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-orphan-keep');
+    dispatchEsc();
+    assert.equal(app.instructionEdit?.confirmDiscard, false, 'Escape dismisses orphan discard confirmation');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-orphan-discard');
+    findById(rendered, 'ins-orphan-discard')!.click();
+    findById(rendered, 'ins-orphan-discard-yes')!.click();
+    assert.equal(app.instructionEdit, undefined);
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-edit-claude-cli');
+  } finally {
+    delete apiHooks.instructions;
+    delete apiHooks.instructionBase;
+    delete apiHooks.applyBase;
+    forgetHarnessInsUi();
+    app.baseEdit = undefined;
+    app.instructionEdit = undefined;
+    app.outcome = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('saving from a blocking bar locks the draft’s editor and base tool boxes until the reply ends', async () => {
+  const files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'same')];
+  const baseView = { path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'] as HarnessId[], versions: [], drafters: [] as HarnessId[] };
+  let releaseTool!: (v: unknown) => void;
+  let releaseBase!: (v: unknown) => void;
+  apiHooks.instructions = async () => files;
+  apiHooks.instructionBase = async () => baseView;
+  apiHooks.saveInstruction = () => new Promise(resolve => { releaseTool = resolve; });
+  apiHooks.applyBase = () => new Promise(resolve => { releaseBase = resolve; });
+  setupBase(files);
+  app.base = baseView;
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  try {
+    // 1. Tool file save begun from Codex's bar locks Claude Code's editor if opened on Instructions before reply.
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own line.\n' }, text: 'Own line.\n- First.\n', hash: 'h-claude-cli', stage: 'edit' };
+    draw();
+    findById(rendered, 'ins-other-review')!.click();
+    findById(rendered, 'ins-save-claude-cli')!.click();
+    showPage('instructions');
+    const area = findById(rendered, 'ins-text-claude-cli')!;
+    assert.equal('disabled' in area.attrs, true, 'tool editor textarea is disabled while save is in flight');
+    assert.equal('disabled' in findById(rendered, 'ins-review-claude-cli')!.attrs, true, 'tool Review changes is disabled while save is in flight');
+    assert.equal('disabled' in findById(rendered, 'ins-cancel-claude-cli')!.attrs, true, 'tool Cancel is disabled while save is in flight');
+    releaseTool({ saved: false, stopped: 'Permission denied.' });
+    await flush();
+    const afterArea = findById(rendered, 'ins-text-claude-cli')!;
+    assert.equal('disabled' in afterArea.attrs, false, 'tool editor textarea comes back enabled after save ends');
+    assert.equal('disabled' in findById(rendered, 'ins-review-claude-cli')!.attrs, false, 'tool Review changes comes back enabled after save ends');
+    assert.equal('disabled' in findById(rendered, 'ins-cancel-claude-cli')!.attrs, false, 'tool Cancel comes back enabled after save ends');
+    findById(rendered, 'ins-review-claude-cli')!.click();
+    assert.equal(app.instructionEdit?.stage, 'review', 'editor controls act again once save ends');
+    app.instructionEdit = undefined;
+
+    // 2. Base save begun from Codex's bar locks base textarea, tool-written own textarea, tool checkboxes, and buttons until reply ends.
+    goHarness('codex-cli', 'instructions');
+    app.baseEdit = {
+      text: '- New base.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'edit',
+      source: { kind: 'draft', tool: 'claude-cli' }, own: { 'claude-cli': 'Own 1.\n' },
+      readBase: 'base-h', read: { 'claude-cli': 'h-claude-cli', 'codex-cli': 'h-codex-cli' },
+    };
+    draw();
+    findById(rendered, 'harness-base-draft-review')!.click();
+    findById(rendered, 'base-save')!.click();
+    showPage('instructions');
+    const baseArea = findById(rendered, 'base-text')!;
+    const ownArea = findById(rendered, 'base-own-claude-cli')!;
+    const toolTick = findById(rendered, 'base-tool-claude-cli')!;
+    assert.equal('disabled' in baseArea.attrs, true, 'base textarea is disabled while save is in flight');
+    assert.equal('disabled' in ownArea.attrs, true, 'tool-written own textarea is disabled while save is in flight');
+    assert.equal('disabled' in toolTick.attrs, true, 'base tool checkbox is disabled while save is in flight');
+    assert.equal('disabled' in findById(rendered, 'base-review')!.attrs, true, 'base Review changes is disabled while save is in flight');
+    assert.equal('disabled' in findById(rendered, 'base-cancel')!.attrs, true, 'base Cancel is disabled while save is in flight');
+    releaseBase({ stopped: 'Disk busy.', written: [], left: [] });
+    await flush();
+    assert.equal('disabled' in findById(rendered, 'base-text')!.attrs, false, 'base textarea comes back enabled after save ends');
+    assert.equal('disabled' in findById(rendered, 'base-own-claude-cli')!.attrs, false, 'tool-written own textarea comes back enabled after save ends');
+    assert.equal('disabled' in findById(rendered, 'base-tool-claude-cli')!.attrs, false, 'base tool checkbox comes back enabled after save ends');
+    assert.equal('disabled' in findById(rendered, 'base-review')!.attrs, false, 'base Review changes comes back enabled after save ends');
+    assert.equal('disabled' in findById(rendered, 'base-cancel')!.attrs, false, 'base Cancel comes back enabled after save ends');
+    // Hand-typed base draft also disables Stop sharing with every tool… while save is in flight.
+    goHarness('codex-cli', 'instructions');
+    app.baseEdit = { text: '- Hand base.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'edit' };
+    draw();
+    findById(rendered, 'harness-base-draft-review')!.click();
+    findById(rendered, 'base-save')!.click();
+    showPage('instructions');
+    assert.equal('disabled' in findById(rendered, 'base-stop')!.attrs, true, 'Stop sharing is disabled while base save is in flight');
+    releaseBase({ stopped: 'Disk busy.', written: [], left: [] });
+    await flush();
+    assert.equal('disabled' in findById(rendered, 'base-stop')!.attrs, false, 'Stop sharing comes back enabled after base save ends');
+  } finally {
+    delete apiHooks.instructions;
+    delete apiHooks.instructionBase;
+    delete apiHooks.saveInstruction;
+    delete apiHooks.applyBase;
+    forgetHarnessInsUi();
+    app.baseEdit = undefined;
+    app.instructionEdit = undefined;
+    app.busy = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('a refused restore stays in review instead of opening an editable restoring draft', async () => {
+  const files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'same')];
+  apiHooks.instructions = async () => files;
+  apiHooks.instructionBase = async () => ({ path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], versions: [], drafters: [] });
+  apiHooks.saveInstruction = async () => ({ saved: false, stopped: 'CLAUDE.md could not be saved: Permission denied. Nothing was changed.' });
+  setupBase(files);
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  try {
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own line.\n' }, text: 'Earlier version.\n', hash: 'h-claude-cli', stage: 'review', restoring: true };
+    draw();
+    findById(rendered, 'ins-save-claude-cli')!.click();
+    await flush();
+    assert.equal(app.instructionEdit?.stage, 'review', 'refused restore stays in review rather than opening an editable textarea');
+    assert.equal(findById(rendered, 'ins-text-claude-cli'), undefined, 'no textarea opens for a refused restore');
+    assert.ok(findById(rendered, 'ins-save-claude-cli') && findById(rendered, 'ins-back-claude-cli'));
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-save-claude-cli');
+  } finally {
+    delete apiHooks.instructions;
+    delete apiHooks.instructionBase;
+    delete apiHooks.saveInstruction;
+    forgetHarnessInsUi();
+    app.instructionEdit = undefined;
+    app.busy = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('read-only acts preserve a waiting instruction result and its Undo, while mutating acts, closeResult, and accepted homes drop it', async () => {
+  const files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'same')];
+  const home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  const otherHome = { ...(makeHarnessHome(['claude-cli', 'codex-cli']) as Record<string, unknown>), home: '/other-home', mode: 'fixture', label: 'Practice copy' } as never;
+  let releaseSave!: (v: unknown) => void;
+  let selectReply: () => Promise<unknown> = async () => null;
+  apiHooks.instructions = async () => files;
+  apiHooks.instructionBase = async () => ({ path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], versions: [], drafters: [] });
+  apiHooks.saveInstruction = () => new Promise(resolve => { releaseSave = resolve; });
+  apiHooks.refresh = async () => home;
+  apiHooks.selectHome = () => selectReply();
+  apiHooks.instructionVersion = async () => 'Earlier text.\n';
+  apiHooks.setSync = async () => home;
+  setupBase(files);
+  app.home = home;
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  const queueWaiting = async () => {
+    goHarness('codex-cli', 'instructions');
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own line.\n' }, text: 'Own line.\n- Waiting.\n', hash: 'h-claude-cli', stage: 'edit' };
+    draw();
+    findById(rendered, 'ins-other-review')!.click();
+    findById(rendered, 'ins-save-claude-cli')!.click();
+    showPage('overview');
+    releaseSave({ saved: true });
+    await flush();
+    assert.equal(app.outcome, undefined);
+  };
+  try {
+    // 1. Read-only acts: Refresh, cancelled home chooser, earlier tool version read, and earlier base version read all keep waiting Undo.
+    await queueWaiting();
+    await readAgain();
+    selectReply = async () => null;
+    await loadHome('custom');
+    showPage('instructions');
+    await loadInstructionVersion(files[0]!, 'v1');
+    await loadBaseVersion('v1');
+    goHarness('codex-cli', 'instructions');
+    assert.ok(findById(rendered, 'outcome-undo-instruction'), 'read-only acts preserve waiting instruction result and Undo');
+
+    // 2. Dismissing via closeResult() clears a waiting result.
+    await queueWaiting();
+    closeResult();
+    goHarness('codex-cli', 'instructions');
+    assert.equal(findById(rendered, 'outcome-undo-instruction'), undefined, 'closeResult drops waiting result');
+
+    // 3. A mutating act (setSync) clears a waiting result.
+    await queueWaiting();
+    await setSync(false);
+    goHarness('codex-cli', 'instructions');
+    assert.equal(findById(rendered, 'outcome-undo-instruction'), undefined, 'mutating act drops waiting result');
+
+    // 4. An accepted home switch clears a waiting result.
+    await queueWaiting();
+    selectReply = async () => otherHome;
+    await loadHome('fixture');
+    app.home = home;
+    goHarness('codex-cli', 'instructions');
+    assert.equal(findById(rendered, 'outcome-undo-instruction'), undefined, 'accepted home switch drops waiting result');
+  } finally {
+    delete apiHooks.instructions;
+    delete apiHooks.instructionBase;
+    delete apiHooks.saveInstruction;
+    delete apiHooks.refresh;
+    delete apiHooks.selectHome;
+    delete apiHooks.instructionVersion;
+    delete apiHooks.setSync;
+    forgetHarnessInsUi();
+    app.baseEdit = undefined;
+    app.instructionEdit = undefined;
+    app.outcome = undefined;
+    app.busy = undefined;
     setRenderer(() => {});
   }
 });
