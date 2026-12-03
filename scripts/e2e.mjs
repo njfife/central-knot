@@ -15266,7 +15266,7 @@ esac
     writeFileSync(join(data, 'marketplaces.json'), JSON.stringify([market], null, 2));
     return { home, data, tools };
   };
-  const waitDone = async a => { for (let tries = 0; tries < 120 && (await a.run(`document.body.dataset.busy === 'true' || !!document.querySelector('.plugin-click')`)); tries++) await wait(100); await a.settle(); };
+  const waitDone = async a => { for (let tries = 0; tries < 120 && (await a.run(`document.body.dataset.busy === 'true' || !!document.querySelector('.plugin-click, .rereading')`)); tries++) await wait(100); await a.settle(); };
   const onlyEnv = { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' };
 
   // 1. Parity from identical made-up homes: Harnesses Plugins tab vs Plugin marketplaces box ticks.
@@ -15339,7 +15339,7 @@ esac
     await a.click('#header-refresh');
     await waitDone(a);
     const clashOnlyBtn = installIdFor(market, 'clash-only');
-    for (let tries = 0; tries < 60 && !(await a.exists(`#${clashOnlyBtn}`)); tries++) await wait(100);
+    for (let tries = 0; tries < 60 && !(await a.run(`(() => { const el = document.getElementById(${JSON.stringify(clashOnlyBtn)}); return !!el && !el.disabled; })()`)); tries++) await wait(100);
     await a.click(`#${clashOnlyBtn}`);
     await waitDone(a);
     const allClashRes = await a.text('#plugins-result .toolbar-result-text') ?? '';
