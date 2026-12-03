@@ -1210,7 +1210,7 @@ test('Marketplace tool headers show Whole plugin / Plugin items group row with d
   }
 });
 
-test('Populated Suggested marketplaces fold inside open + Add marketplace (with Escape from panel/offer returning focus to + Add marketplace), empty page keeps offers visible, and short-height CSS lets table head scroll', () => {
+test('Populated Suggested marketplaces fold inside open + Add marketplace (with Escape from panel/offer returning focus to + Add marketplace), empty page keeps offers visible, and short-height CSS keeps table head sticky', () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
@@ -1276,13 +1276,13 @@ test('Populated Suggested marketplaces fold inside open + Add marketplace (with 
     const piCell = findById(offPage(), 'pcell-0-audit-kit-pi-cli')!;
     assert.match(piCell.attrs.title ?? '', /Click to put audit-kit’s items in Pi alone\. Undo takes them out again\./);
 
-    // CSS drops obsolete slot-specific narrow/sidebar rules, keeps Close visible <880px, and unsticks .ov-head at max-height: 600px.
+    // CSS drops obsolete slot-specific narrow/sidebar rules, keeps Close visible <880px, and keeps .ov-head sticky at max-height: 600px (measured .plugin-head-unstick lets it go only when room is short).
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     assert.doesNotMatch(css, /\.market-suggested-narrow/, 'obsolete .market-suggested-narrow CSS deleted');
     assert.doesNotMatch(css, /\.market-suggested-sidebar/, 'obsolete .market-suggested-sidebar CSS deleted');
     const narrowMedia = css.slice(css.indexOf('@container content (width < 880px)'));
     assert.doesNotMatch(narrowMedia.slice(0, 1500), /\.market-add-head\s*\{\s*display:\s*none;/, 'Close button no longer hidden below 880px');
-    assert.match(css, /@media\s*\(max-height:\s*600px\)\s*\{[\s\S]*?\.plugins-page\s+\.plugin-table\s+\.ov-head\s*\{\s*position:\s*static;/, 'short-height media query lets marketplace table head scroll');
+    assert.doesNotMatch(css, /@media\s*\(max-height:\s*600px\)\s*\{[\s\S]*?\.plugins-page\s+\.plugin-table\s+\.ov-head\s*\{\s*position:\s*static;/, 'short-height media query keeps marketplace table head sticky');
   } finally {
     setRenderer(() => {});
   }
@@ -1862,7 +1862,7 @@ test('Single-item-tool clash says the reason once in the header band without dup
     assert.equal(notesName.attrs.tabindex, '0', 'keyboard focus can land on the unselectable row name');
     assert.equal(notesName.attrs['aria-description'], 'No tool reads these files by itself.');
     assert.equal(notesName.attrs.title, 'No tool reads these files by itself.');
-    findById(page(), 'plugins-select')!.click();
+    findById(page(), 'plugins-select-done')!.click();
 
     // Single-item-tool clash band: said once on line 1, no duplicate .plugin-problems band below.
     turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
@@ -2002,4 +2002,210 @@ test('Last-list items 5, 6 and 7: partial Undo drops repeated lead sentence, too
     assert.match(iconsOnly, /\.plugin-icons-only-note\s*\{\s*display:\s*inline;/, 'Columns: … shows only when heads are icons-only');
     closeRun();
   } finally { setRenderer(() => {}); }
+});
+
+test('Plugin marketplaces left switch column shows All / All tools without a duplicate hover in writable and read-only headers', () => {
+  const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'alpha', version: '1.0.0', description: 'Alpha.', folder: 'plugins/alpha', components: skillComp }],
+    states: { alpha: {} },
+  };
+  const view = makeView([entry], ['claude-cli', 'pi-cli']);
+  try {
+    const page = setup(view);
+    const head = findNode(page(), el => el.className.split(/\s+/).includes('ov-head'))!;
+    const allCell = findNode(head, el => el.className.split(/\s+/).includes('ov-managed'))!;
+    assert.ok(allCell.className.split(/\s+/).includes('plugin-head-all'), 'column 1 carries .plugin-head-all');
+    assert.equal(textOf(allCell), 'All tools', 'column 1 renders All + responsive tools suffix');
+    assert.equal(textOf(findNode(allCell, el => el.className.split(/\s+/).includes('plugin-head-all-rest'))), ' tools');
+    assert.equal(allCell.attrs['aria-label'], 'Every tool', 'keeps existing writable aria-label');
+    assert.equal(allCell.attrs['aria-describedby'], 'plugin-switch-info-card', 'points to existing Plugin help card');
+    assert.equal(allCell.attrs.title, undefined, 'no duplicate hover on column 1');
+
+    const roPage = setup({ ...view, canWrite: false });
+    const roHead = findNode(roPage(), el => el.className.split(/\s+/).includes('ov-head'))!;
+    const roAll = findNode(roHead, el => el.className.split(/\s+/).includes('ov-managed'))!;
+    assert.ok(roAll.className.split(/\s+/).includes('plugin-head-all'), 'read-only column 1 carries .plugin-head-all');
+    assert.equal(textOf(roAll), 'All tools');
+    assert.equal(roAll.attrs['aria-label'], 'On or off');
+    assert.equal(roAll.attrs.title, undefined);
+  } finally { setRenderer(() => {}); }
+});
+
+test('Plugin marketplaces Select mode omits row navigation chevrons while keeping aligned cells and shows unselectable reasons even alone in .plugin-row-meta', () => {
+  const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'alpha', version: '1.0.0', description: 'Alpha.', folder: 'plugins/alpha', components: skillComp },
+      { name: 'only-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/only-notes', onlyInstructions: true },
+      { name: 'empty-notes', version: '1.0.0', description: 'Confirmed empty.', folder: 'plugins/empty-notes', onlyInstructions: true },
+    ],
+    states: { alpha: {}, 'only-notes': {}, 'empty-notes': {} },
+  };
+  try {
+    const page = setup(makeView([entry], ['claude-cli', 'pi-cli']));
+    market.details.set(`${entry.source}\0empty-notes`, { reading: false, value: emptyDetail({ onlyInstructions: true }) });
+    const rowsBefore = findAll(page(), el => el.className.split(/\s+/).includes('plugin-row'));
+    assert.ok(rowsBefore.every(row => findAll(findNode(row, el => el.className.split(/\s+/).includes('plugin-row-go'))!, el => el.tag === 'svg').length === 1),
+      'outside Select, every row shows its navigation chevron');
+
+    findById(page(), 'plugins-select')!.click();
+    const rowsSel = findAll(page(), el => el.className.split(/\s+/).includes('plugin-row'));
+    assert.ok(rowsSel.every(row => {
+      const go = findNode(row, el => el.className.split(/\s+/).includes('plugin-row-go'));
+      return !!go && findAll(go, el => el.tag === 'svg').length === 0;
+    }), 'row navigation chevron omitted on every row while selecting, keeping empty .plugin-row-go cell');
+
+    const notesRow = findNode(page(), el => el.attrs['data-plugin'] === 'only-notes')!;
+    const notesMeta = findNode(notesRow, el => el.className.split(/\s+/).includes('plugin-row-meta'))!;
+    assert.ok(findById(notesMeta, 'pparts-0-only-notes'), 'enabled parts button stays beside unselectable reason');
+    assert.equal(textOf(findNode(notesMeta, el => el.className.split(/\s+/).includes('plugin-row-cant-select'))), 'No tool reads these files by itself.');
+
+    const emptyRow = findNode(page(), el => el.attrs['data-plugin'] === 'empty-notes')!;
+    assert.equal(findById(emptyRow, 'pparts-0-empty-notes'), undefined, 'confirmed-empty plugin has no parts button');
+    const emptyMeta = findNode(emptyRow, el => el.className.split(/\s+/).includes('plugin-row-meta'))!;
+    assert.ok(emptyMeta, '.plugin-row-meta is drawn even when cant-select is its only content');
+    assert.equal(textOf(findNode(emptyMeta, el => el.className.split(/\s+/).includes('plugin-row-cant-select'))), 'No tool reads these files by itself.');
+  } finally { setRenderer(() => {}); }
+});
+
+test('Plugin marketplaces Select mode keeps one visible Done in the sticky bar and scrolls Select into view with focus on Done and Escape exit', () => {
+  const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'alpha', version: '1.0.0', description: 'Alpha.', folder: 'plugins/alpha', components: skillComp }],
+    states: { alpha: {} },
+  };
+  try {
+    const page = setup(makeView([entry], ['claude-cli', 'pi-cli']));
+    findById(page(), 'plugins-select')!.click();
+    assert.equal(findById(page(), 'plugins-select'), undefined, 'toolbar Select/Done omitted while Select bar carries Done');
+    const bar = findById(page(), 'plugins-select-bar')!;
+    const doneBtn = findById(bar, 'plugins-select-done')!;
+    assert.ok(doneBtn, '#plugins-select-done sits inside #plugins-select-bar');
+    assert.equal(textOf(doneBtn), 'Done');
+    assert.equal(findAll(page(), el => el.tag === 'button' && textOf(el) === 'Done').length, 1, 'exactly one Done button on screen');
+
+    const checkScrollOnExit = (trigger: () => void) => {
+      setRenderer(() => {
+        renderedRoot = pluginsPage() as unknown as FakeNode;
+        const nextBox = findById(renderedRoot, 'plugins-scroll')!;
+        nextBox.scrollTop = 420;
+        nextBox.rect = { top: 100, bottom: 500, height: 400 };
+        const btn = findById(renderedRoot, 'plugins-select');
+        if (btn) btn.rect = { top: -280, bottom: -252, height: 28 };
+      });
+      trigger();
+      const afterBox = findById(page(), 'plugins-scroll')!;
+      const afterBtn = findById(page(), 'plugins-select')!;
+      assert.equal(findById(page(), 'plugins-select-bar'), undefined, 'Select mode ended');
+      assert.ok(afterBox.scrollTop < 420, 'leaving Select from deep in the list scrolled #plugins-select into view');
+      assert.ok(afterBtn.focused > 0, 'focus restored to #plugins-select');
+    };
+    checkScrollOnExit(() => findById(page(), 'plugins-select-done')!.click());
+
+    setRenderer(() => { renderedRoot = pluginsPage() as unknown as FakeNode; });
+    findById(page(), 'plugins-select')!.click();
+    checkScrollOnExit(() => {
+      const ev = { key: 'Escape', defaultPrevented: false, preventDefault() { ev.defaultPrevented = true; } };
+      dom.dispatch('keydown', ev);
+    });
+  } finally { setRenderer(() => {}); }
+});
+
+test('Plugin marketplaces afterLayout measures #plugins-select-bar into --plugin-select-bar and lets the tool head unpin first when room is short', async () => {
+  const { runAfterLayout } = await import('../src/dom.ts');
+  const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'alpha', version: '1.0.0', description: 'Alpha.', folder: 'plugins/alpha', components: skillComp }],
+    states: { alpha: {} },
+  };
+  const origCreate = document.createElement;
+  const propsByNode = new WeakMap<FakeNode, Record<string, string>>();
+  (document as unknown as { createElement: (tag: string) => unknown }).createElement = (tag: string) => {
+    const node = origCreate(tag) as unknown as FakeNode;
+    const props: Record<string, string> = {};
+    propsByNode.set(node, props);
+    node.style = { setProperty(k: string, v: string) { props[k] = v; } };
+    node.classList = {
+      toggle(name: string, on?: boolean) {
+        const set = new Set(node.className.split(/\s+/).filter(Boolean));
+        const next = on === undefined ? !set.has(name) : on;
+        if (next) set.add(name); else set.delete(name);
+        node.className = [...set].join(' ');
+      },
+      add() {}, remove() {},
+      contains(name: string) { return node.className.split(/\s+/).includes(name); },
+    };
+    return node;
+  };
+  try {
+    const page = setup(makeView([entry], ['claude-cli', 'pi-cli']));
+    findById(page(), 'plugins-select')!.click();
+    const scroller = findById(page(), 'plugins-scroll')!;
+    const marketSec = findNode(page(), el => el.className.split(/\s+/).includes('market-page'))!;
+    const selBar = findById(page(), 'plugins-select-bar')!;
+    const ovHead = findNode(page(), el => el.className.split(/\s+/).includes('ov-head'))!;
+    const firstRow = findNode(page(), el => el.className.split(/\s+/).includes('plugin-row'))!;
+    selBar.rect = { top: 0, bottom: 41, height: 41 };
+    ovHead.rect = { top: 41, bottom: 97, height: 56 };
+    firstRow.rect = { top: 97, bottom: 167, height: 70 };
+
+    (scroller as unknown as { clientHeight: number }).clientHeight = 167;
+    runAfterLayout();
+    assert.equal(propsByNode.get(marketSec)?.['--plugin-select-bar'], '41px', '--plugin-select-bar holds measured bar height');
+    assert.equal(marketSec.classList.contains('plugin-head-unstick'), false, 'tool head stays pinned with exact room for one whole row');
+
+    (scroller as unknown as { clientHeight: number }).clientHeight = 166;
+    runAfterLayout();
+    assert.equal(marketSec.classList.contains('plugin-head-unstick'), true, 'tool head lets go first when 1px short of one whole row');
+
+    // scrollFoldTarget sums both sticky bars (#plugins-select-bar + .ov-head) when bringing a fold below them.
+    const origRaf = globalThis.requestAnimationFrame;
+    let rafCb: (() => void) | undefined;
+    (globalThis as unknown as { requestAnimationFrame: (cb: () => void) => number }).requestAnimationFrame = cb => { rafCb = cb; return 1; };
+    try {
+      findById(page(), 'pparts-0-alpha')!.click();
+      const foldScroller = findById(page(), 'plugins-scroll')!;
+      const foldBar = findById(page(), 'plugins-select-bar')!;
+      const foldHead = findNode(page(), el => el.className.split(/\s+/).includes('ov-head'))!;
+      const panel = findById(page(), 'pparts-panel-0-alpha')!;
+      foldScroller.scrollTop = 200;
+      foldScroller.rect = { top: 0, bottom: 350, height: 350 };
+      foldBar.rect = { top: 0, bottom: 41, height: 41 };
+      foldHead.rect = { top: 41, bottom: 97, height: 56 };
+      // Panel sits at y=70: below .ov-head's own 56px height alone, but under selBar+ovHead (97px).
+      panel.rect = { top: 70, bottom: 130, height: 60 };
+      rafCb?.();
+      assert.equal(foldScroller.scrollTop, 200 + (70 - 0 - (97 + 12)), 'scrollFoldTarget clears both sticky bars together');
+    } finally {
+      (globalThis as unknown as { requestAnimationFrame: typeof origRaf }).requestAnimationFrame = origRaf;
+    }
+
+    // Leaving Select resets --plugin-select-bar to 0px and restores sticky head when one row fits below it.
+    findById(page(), 'plugins-select-done')!.click();
+    const afterScroller = findById(page(), 'plugins-scroll')!;
+    const afterSec = findNode(page(), el => el.className.split(/\s+/).includes('market-page'))!;
+    findNode(page(), el => el.className.split(/\s+/).includes('ov-head'))!.rect = { top: 0, bottom: 56, height: 56 };
+    findNode(page(), el => el.className.split(/\s+/).includes('plugin-row'))!.rect = { top: 56, bottom: 126, height: 70 };
+    (afterScroller as unknown as { clientHeight: number }).clientHeight = 126;
+    runAfterLayout();
+    assert.equal(propsByNode.get(afterSec)?.['--plugin-select-bar'], '0px', 'leaving Select resets --plugin-select-bar to 0px');
+    assert.equal(afterSec.classList.contains('plugin-head-unstick'), false, 'tool head stays pinned once Select bar is gone and one whole row fits');
+  } finally {
+    (document as unknown as { createElement: (tag: string) => unknown }).createElement = origCreate;
+    setRenderer(() => {});
+  }
+});
+
+test('Plugin marketplaces CSS pins Select bar above .ov-head at every height and expands All to All tools where room allows', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.plugins-select-bar\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;/, 'Select bar pins at top: 0');
+  assert.match(css, /\.plugin-table\s+\.ov-head\s*\{[^}]*top:\s*var\(--plugin-select-bar,\s*0px\)/, 'tool head pins beneath --plugin-select-bar');
+  assert.doesNotMatch(css, /@media\s*\(max-height:\s*600px\)\s*\{[\s\S]*?\.ov-head\s*\{\s*position:\s*static;/, 'short-height media query no longer blindly unsticks .ov-head');
+  assert.match(css, /\.market-page\.plugin-head-unstick\s+\.plugin-table\s+\.ov-head\s*\{\s*position:\s*static;/, 'measured unstick class lets tool head scroll away first');
+  assert.match(css, /@container\s+table\s*\(width\s*>=\s*820px\)\s*\{[\s\S]*?\.plugin-head-all-rest\s*\{\s*display:\s*inline;/, 'wide tables expand All to All tools');
 });
