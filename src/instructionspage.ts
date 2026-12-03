@@ -2,9 +2,9 @@
 // saving and earlier versions (INS-01, INS-02), and the other files the tool reads with it, shown only (otherFiles); the page
 // leads with the tools' cards (one a row, two from 2,000 inner px: style.css .ins-tool-cards), then the Base instructions card
 // (basecard.ts), and keeps what explains the files (who reads each, the tools' own notes) in one info box at the top beside a
-// jump to Base instructions. On each tool's card, after those files, the hooks and extensions that can add text to its sessions
-// (sessionStripView, from sessionhooks.ts, with Turn off plugin in <Tool> via pluginOffButton), and under them a plugin run made
-// from them while they show its plugin, else above the cards (runStrip; pluginstate.ts pluginsResultPlace). A tool's card has its actions in its head at
+// jump to Base instructions. Each tool's card carries a closed hooks fold in its head (hookspage.ts hooksFold); the hooks
+// themselves and their dedicated page live in hookspage.ts, and a plugin run made from a fold sits under its rows while open,
+// else above the cards (hookspage.ts runUnder; pluginstate.ts pluginsResultPlace). A tool's card has its actions in its head at
 // every stage, so a long text never hides them (the base card's, too, except while its Draft panel is open: basecard.ts).
 // There is no turn-off switch: instruction files are edited, never disabled or emptied by Central Knot (the one deletion is
 // an Undo of a base save removing a file that save created, while unchanged).
@@ -12,21 +12,16 @@ import { acting, announce, baseDraftTyped, draftFile, draftUnsaved, harnessTabSh
 import { baseCard, baseStrip, baseWaiting } from './basecard.ts';
 import { changeCounts, diffView, discardConfirm, escapeTo, infoBox, keys, legend, previewBlock, versionsList, type Stage } from './editparts.ts';
 import { fileName, lineCount, toolNames } from './words.ts';
-import { button, h, icon, infoMark, lockAttrs, pathText, rereadBand, scrollIntoBox } from './dom.ts';
+import { button, h, icon, lockAttrs, pathText, rereadBand, scrollIntoBox } from './dom.ts';
 import { noToolsState } from './pages.ts';
 import { brandMark, outcomeBand, showInFolder } from './matrix.ts';
 import { plural } from './model.ts';
-import { canRun, hookCantRunReason, hookRow, stripCantRunReason } from './hooksourceview.ts';
-import { hookRunWarn, hookStripCard, sessionStrip, type SessionGroup, type SessionStrip } from './sessionhooks.ts';
-import type { LineBox } from './pluginline.ts';
-import { DIRECTORY, FROM_DIRECTORY } from './pluginstatus.ts';
-import { installedImpact } from './pluginswitch.ts';
-import { clickOn, lineBox, listingOf, market, pluginBusy, runTouches, sessionOffId, turnPlugin, viewCurrent, wantView, type PluginClick } from './pluginstate.ts';
+import { sessionStrip } from './sessionhooks.ts';
 import { runBand } from './pluginspage.ts';
-import type { PageDataState } from './pagedata.ts';
-import type { HarnessId, InstalledPlugin, InstructionFile, InstructionPart } from './types.ts';
+import type { HarnessId, InstructionFile, InstructionPart } from './types.ts';
 import { lineDiff } from './diff.ts';
 import { keepLineBreaks } from './drafts.ts';
+import { hooksFold, runUnder } from './hookspage.ts';
 export { lineDiff } from './diff.ts';
 
 
@@ -206,15 +201,7 @@ function partView(tool: HarnessId, part: InstructionPart): HTMLElement {
  * page, where the header already names the tool, so the card leads with the file's path. `goToOther`: where the open
  * draft's own card is on another page (another harness's), a link goes there.
  */
-interface HookStripPage {
-  marked: boolean;
-  anyRunnable: boolean;
-}
-
-const stripHasRunnable = (strip?: SessionStrip): boolean =>
-  !!strip?.groups.some(group => group.hooks.some(hook => canRun(hook.source)));
-
-export function instructionCard(file: InstructionFile, { titled = true, goToOther, hookInfo }: { titled?: boolean; goToOther?: (tool: HarnessId) => void; hookInfo?: HookStripPage } = {}) {
+export function instructionCard(file: InstructionFile, { titled = true, goToOther }: { titled?: boolean; goToOther?: (tool: HarnessId) => void } = {}) {
   const editing = draftFile() === file;
   // An open editor with no changes locks nothing: Edit elsewhere just moves to that file. A changed one asks first.
   const toolDirty = !editing && draftUnsaved();
@@ -226,134 +213,22 @@ export function instructionCard(file: InstructionFile, { titled = true, goToOthe
   const open = otherDirty && goToOther ? draftFile() : undefined;
   const goTo = open ? button({ variant: 'link', size: 'micro', label: `Go to ${toolNames[open.tool]}’s file`, id: `ins-go-${open.tool}`, disabled: !!state.busy, onclick: () => goToOther!(open.tool) }) : null;
   const stage = editing ? editor(file) : resting(file, lockedWhy, goTo);
-  const strip = sessionStrip(file.tool, state.home?.pluginItems ?? [], file);
-  const goHooks = titled && strip?.heading === 'Hooks that can add text' && strip.groups.some(group => group.hooks.length > 0)
-    ? button({ variant: 'link', size: 'micro', label: 'Hooks ↓', id: `ins-hooks-${file.tool}`, attrs: { title: `Jump to ${toolNames[file.tool]} hooks` },
-      onclick: () => { const section = document.getElementById(`session-${file.tool}`); scrollIntoBox(section); section?.focus({ preventScroll: true }); } }) : null;
+  const fold = hooksFold(file, sessionStrip(file.tool, state.home?.pluginItems ?? [], file));
   // Esc anywhere in the card while its editor is open (the text, a button in its head) is Cancel.
   const escape = editing && state.instructionEdit!.stage === 'edit' ? escapeTo(`ins-cancel-${file.tool}`, `ins-keep-${file.tool}`) : undefined;
   return h('article.card.ins-card', { 'aria-label': `${toolNames[file.tool]} instructions`, onkeydown: escape },
     h('header.ins-head', { id: `ins-head-${file.tool}` },
-      h('div.ins-title', {}, titled ? [brandMark(file.tool, 18), h('h2.tool-title', { id: `ins-title-${file.tool}`, tabindex: '-1' }, toolNames[file.tool]), goHooks] : null, pathText(shownPath(file.path), file.path),
+      h('div.ins-title', {}, titled ? [brandMark(file.tool, 18), h('h2.tool-title', { id: `ins-title-${file.tool}`, tabindex: '-1' }, toolNames[file.tool])] : null, pathText(shownPath(file.path), file.path), fold.head,
         file.exists || editing ? null : h('span.ins-missing', {}, 'No file yet'),
         savedHere(file) ? h('span.ins-saved-group', { 'data-outcome': '' }, h('span.ins-missing.ins-saved', {}, 'Saved'),
           state.outcome!.act ? button({ variant: 'link', size: 'micro', label: 'Undo save', id: state.outcome!.act.id, attrs: { title: 'Put back the text this save replaced' }, onclick: () => state.outcome!.act!.run() }) : null) : null,
         editing ? h('span.ins-missing.ins-draft', { id: `ins-draft-${file.tool}`, hidden: !draftUnsaved() }, 'Unsaved changes') : null),
       stage.actions),
+    fold.body,
     stage.body,
     otherFiles(file),
-    sessionStripView(file, strip, hookInfo),
     versionsList(file.versions, { id: version => `ins-load-${file.tool}-${version}`, disabled: !!acting() || readOnly || otherDirty || (editing && draftUnsaved()),
       why: editing ? 'Finish or cancel this edit first.' : lockedWhy, run: version => void loadInstructionVersion(file, version) }));
-}
-
-export type PluginOffControl =
-  | { kind: 'button'; label: string; title: string; also?: string }
-  | { kind: 'wait'; label: string; disabled: string; why: string }
-  | { kind: 'none'; why: string; detail?: string; warn?: true };
-
-const turnOffInTool = ({ tool, plugin, marketName, live }: InstalledPlugin) =>
-  tool === 'claude-cli' ? `run claude plugin disable ${plugin}@${marketName} --scope user`
-  : tool === 'copilot-cli' ? `run copilot plugin ${live ? 'uninstall' : 'disable'} ${plugin}@${marketName}`
-  : 'set enabled = false in Codex’s config.toml';
-
-/** Control kind, label, hover breakdown, and reason for a plugin group’s Turn off control on Instructions. */
-export function pluginOffButton(plugin: InstalledPlugin, info: { current: boolean; readState: PageDataState; box?: LineBox | 'unlisted' | 'ambiguous'; canWrite?: boolean; hasCli?: boolean; click?: Pick<PluginClick, 'state' | 'tool' | 'what' | 'said'>; hooksOff?: boolean }): PluginOffControl {
-  const tool = toolNames[plugin.tool], label = `Turn off plugin in ${tool}`;
-  const wait = (why: string, disabled = why): PluginOffControl => ({ kind: 'wait', label, disabled, why });
-  const cant = (detail: string): PluginOffControl => ({ kind: 'none', why: 'Can’t be turned off here', detail });
-  const dirWhy = 'It comes from the Anthropic Directory; turn it off in Claude Code (/plugin).';
-  if (plugin.problem) return { kind: 'none', warn: true, why: plugin.problemKind === 'missing'
-    ? `Can’t read its hooks or turn it off here: its files are missing; check its folder or reinstall it in ${tool}.`
-    : 'Can’t read its hooks or turn it off here: its files couldn’t be read; check permissions on its folder.' };
-  if (plugin.marketName === DIRECTORY) return cant(dirWhy);
-  if (!plugin.listed) return cant(`${tool} doesn’t list its marketplace; ${turnOffInTool(plugin)}.`);
-  if (info.canWrite === false) return cant(`Saving is off in this home; open a writable home or turn it off in ${tool}.`);
-  if (!info.current) return info.readState === 'failed' ? wait('Marketplaces could not be read.') : wait('Reading…', 'Reading marketplaces…');
-  if (info.box === 'unlisted') return cant(`It isn’t in a listed marketplace here; ${turnOffInTool(plugin)}.`);
-  if (info.box === 'ambiguous') return cant(`More than one marketplace named “${plugin.marketName}” lists it; ${turnOffInTool(plugin)}.`);
-  if (typeof info.box === 'object' && info.box.off) return cant(info.hasCli === false ? `${tool}’s command-line tool wasn’t found; install it and click Refresh.`
-    : info.box.off === FROM_DIRECTORY ? dirWhy : info.box.off);
-  const active = info.click && info.click.state !== 'ended' ? (info.click.state === 'waiting' ? info.click.said.waiting : info.click.said.running) : undefined;
-  if (active) return wait(active);
-  if (typeof info.box !== 'object' || !info.box.ticked) {
-    const turning = info.click?.tool === plugin.tool && info.click.what === 'keep-out' ? info.click.said.running : undefined;
-    return turning ? wait(turning) : wait('Reading…', 'Reading marketplaces…');
-  }
-  const also = installedImpact(plugin, undefined, info.hooksOff).words;
-  return { kind: 'button', label, also: also || undefined, title: `Turns ${plugin.plugin} off in ${tool}${also ? `, with its ${also}` : ''}. Undo turns it on again.` };
-}
-
-/**
- * The strip on a tool's card after the files read with it (sessionhooks.ts sessionStrip): its heading with at most one (?)
- * mark (hookStripCard: why hooks can't run, in another folder or without the tool's CLI, any tool note, and first-strip help),
- * the standing run warning when any row can run (hookRunWarn), then each origin by its mark and name
- * with where it is turned off, what couldn't be read, and each hook beneath it (hooksourceview.ts).
- */
-function sessionStripView(file: InstructionFile, strip: SessionStrip | undefined, hookInfo?: HookStripPage) {
-  if (!strip) return null;
-  if (strip.groups.some(group => group.plugin?.listed)) wantView(state.home?.readId);
-  const isHooks = strip.heading === 'Hooks that can add text';
-  const hasRunnable = stripHasRunnable(strip);
-  const first = isHooks && (!hookInfo || !hookInfo.marked);
-  if (first && hookInfo) hookInfo.marked = true;
-  const cantRun = !isHooks ? undefined : stripCantRunReason(strip.groups.flatMap(group => group.hooks.map(hook => hook.source)))
-    ?? (!hasRunnable && strip.groups.some(group => group.hooks.length) ? hookCantRunReason(file.tool) : undefined);
-  const card = isHooks ? hookStripCard(file.tool, strip, { first, anyRunnable: hookInfo ? hookInfo.anyRunnable : hasRunnable, runnable: hasRunnable, cantRun }) : undefined;
-  const mark = card ? infoMark(first ? 'session-hooks-info' : `session-hooks-info-${file.tool}`, `${toolNames[file.tool]}: ${strip.heading}`, card,
-    cantRun ? { face: ['Can’t be run here', icon('circle-question-mark', 14)], look: 'session-cant-cue' } : {}) : null;
-  const controlOf = ({ plugin, settings }: SessionGroup, at: number): { head: Node | Node[] | null; why?: string; detail?: string; whyId?: string; warn?: true } => {
-    if (!plugin) {
-      if (!settings) return { head: null };
-      const where = h('span.session-in', {}, isHooks ? 'in ' : 'listed in ', pathText(shownPath(settings), settings));
-      if (file.tool !== 'opencode-cli') return { head: where };
-      const reveal = showInFolder(settings);
-      reveal.setAttribute('id', `session-folder-${file.tool}-${at}`);
-      return { head: [where, reveal] };
-    }
-    const { box, source, entry } = plugin.listed ? lineBox(plugin.plugin, plugin.marketName, plugin.source, file.tool) : { box: undefined, source: undefined, entry: undefined };
-    const off = pluginOffButton(plugin, { current: viewCurrent(), readState: market.read.state, box, canWrite: savingOff() ? false : market.view?.canWrite, hasCli: market.view?.clis[file.tool], click: entry ? clickOn(entry.source, plugin.plugin) : undefined, hooksOff: !!file.ownHooksDisabled });
-    const id = sessionOffId(file.tool, source ?? plugin.source ?? plugin.marketName, plugin.plugin);
-    if (off.kind === 'none') return { head: null, why: off.why, detail: off.detail, whyId: `${id}-why`, warn: off.warn };
-    const btn = button({ variant: 'link', size: 'micro', label: off.label, id,
-      disabled: off.kind === 'wait' ? off.disabled : state.busy || false, attrs: off.kind === 'button' ? { title: off.title } : undefined,
-      onclick: () => { if (off.kind === 'button' && entry && !pluginBusy(entry.source, plugin.plugin)) turnPlugin(entry, plugin.plugin, 'keep-out', file.tool, off.also); } });
-    return { head: btn, why: off.kind === 'wait' ? off.why : undefined };
-  };
-  const warning = (words: string, path?: string) => h('p.session-warning.tone-warning', {}, icon('triangle-alert', 12), h('span', {}, words, path ? pathText(shownPath(path), path) : null));
-  const whyLine = (why: string, detail?: string, whyId?: string, label?: string) => (detail && whyId
-    ? h('p.session-why', { 'data-info-block': true }, h('span.session-why-text', {}, why), infoMark(whyId, `${label}: ${why}`, detail))
-    : h('p.session-why', {}, why));
-  const warnLine = hasRunnable ? h('p.session-run-warn', {}, hookRunWarn(file.tool)) : null;
-  return h('section.session-strip', { id: `session-${file.tool}`, tabindex: '-1', 'aria-label': `${strip.heading}: ${toolNames[file.tool]}` },
-    h('div.session-strip-head', mark ? { 'data-info-block': true } : {},
-      h('div.session-title-row', {}, h('h4.session-title', {}, strip.heading), mark),
-      warnLine),
-    strip.groups.length ? h('ul.session-groups', {}, strip.groups.map((group, at) => {
-      const { head, why, detail, whyId, warn } = controlOf(group, at);
-      return h('li.session-group', {},
-        h('p.session-head', {}, h(`span.origin-mark.${group.mark}`, { 'aria-hidden': 'true' }), h('strong.session-name', {}, isHooks && group.settings ? `${group.name},` : group.name), head),
-        why ? (warn ? warning(why) : whyLine(why, detail, whyId, group.name)) : null,
-        !warn && group.problem ? warning(group.problem) : null,
-        ...group.unread.map(path => (path === group.settings ? warning('Its hooks couldn’t be read.') : warning('Its hooks couldn’t be read: ', path))),
-        group.hooks.length ? h('ul.session-hooks', {}, group.hooks.map((hook, row) => hookRow(hook, `hook-source-${state.page}-${file.tool}-${at}-${row}`, true))) : null);
-    })) : null,
-    runStrip() === file.tool ? runBand() : null);
-}
-
-/**
- * Which tool's strip says the last plugin run made on this page or tab (pluginspage.ts runBand): the one tool its clicks and steps
- * were in, while that tool's card is shown here and its strip still shows the group of the plugin its first click or step acted on.
- * Else the band is above the cards (instructionBands): once that group is gone (an Off takes it away); for a run in more than one
- * tool, which neither strip speaks for; and until the Plugins page's view is read, since the group is matched as listed there
- * (pluginstate.ts listingOf).
- */
-function runStrip(): HarnessId | undefined {
-  const touched = runTouches(), [first] = touched, tools = new Set(touched.map(each => each.tool));
-  const file = first && tools.size === 1 ? state.instructions.data?.find(each => each.tool === first.tool && (state.page === 'instructions' || each.tool === state.harness)) : undefined;
-  if (!first || !file) return undefined;
-  const ours = (install?: InstalledPlugin) => install?.plugin === first.plugin && listingOf(install.plugin, install.marketName, install.source)?.source === first.source;
-  return sessionStrip(file.tool, state.home?.pluginItems ?? [], file)?.groups.some(group => ours(group.plugin)) ? file.tool : undefined;
 }
 
 /**
@@ -394,9 +269,6 @@ export function instructionsPage() {
     const bands = done ? h('div.bands', {}, done) : null;
     return h('div.page', {}, bands, files ? noToolsState('instructions') : h('div.scroll', {}, instructionsNotRead()));
   }
-  const items = state.home?.pluginItems ?? [];
-  const anyRunnable = files.some(file => stripHasRunnable(sessionStrip(file.tool, items, file)));
-  const hookInfo: HookStripPage = { marked: false, anyRunnable };
   const waiting = baseWaiting(files);
   const goBase = state.base ? h('button.btn.link.micro.ins-go-base', { id: 'ins-go-base', type: 'button', onclick: () => {
     const card = document.getElementById('base-card');
@@ -420,7 +292,7 @@ export function instructionsPage() {
   return h('div.page', {}, instructionBands(), navBar,
     h('div.scroll.cards-scroll', { id: 'instructions-scroll' },
       h('div.ins-about-line', {}, aboutInstructions(files, !!state.base)),
-      h('div.ins-tool-cards', {}, files.map(file => instructionCard(file, { hookInfo }))),
+      h('div.ins-tool-cards', {}, files.map(file => instructionCard(file))),
       baseCard(files)));
 }
 
@@ -429,11 +301,11 @@ export const instructionsNotRead = (): HTMLElement => h('p.empty', {}, state.ins
 
 /**
  * The bands above instruction cards: a re-read under way, an orphaned draft, the last result (a save's own result sits on its card
- * instead), the last plugin run when its strip no longer shows it (runStrip) and, where saving is off, why.
+ * instead), the last plugin run when its tool's rows are not open here (hookspage.ts runUnder) and, where saving is off, why.
  */
 export function instructionBands(): HTMLElement | null {
   const done = state.outcome?.kind === 'saved' ? null : outcomeBand();
-  const run = runStrip() ? null : runBand();
+  const run = runUnder() ? null : runBand();
   const access = state.home?.sync.access;
   const preview = access && !access.allowed ? h('div.band', { role: 'status' }, icon('lock', 14, 'tone-warning'), h('span.band-text', {}, 'Preview only: you can read these files here, but saving is off in this home.')) : null;
   const orphan = orphanDraft();

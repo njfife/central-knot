@@ -115,7 +115,7 @@ type Count = {
 };
 /**
  * One line of a card's counts: what, how many, and a short note. An empty `value` (an instruction file) lets its `link` and
- * `note` span both value and note tracks; a capability `reason` spans both tracks with a keyboard-accessible dash mark
+ * `note` span both value and note tracks; a capability `reason` spans both tracks with a keyboard-accessible mark
  * (`infoMark`, ignoring `faint`); `warn` highlights unread counts on plain spans; `faint` dims plain non-numeric values
  * (`…`, `—`); `parts` keeps short phrases intact with CSS separators so wrapped lines never orphan a word; a bare count
  * carries `describe`.
@@ -131,10 +131,9 @@ function countRow(label: string, count: Count | null, tool: HarnessId) {
         note ?? ''));
   }
   if (reason) {
-    return h('div.harness-count', {},
-      h('span.harness-count-label', {}, label),
-      h('span.harness-count-value.harness-count-span', {},
-        infoMark(reason.id, `${names[tool]} ${label}`, reason.text, { face: [value, icon('circle-question-mark', 14)], look: 'harness-count-dash' })));
+    const wrap = infoMark(reason.id, `${names[tool]} ${label}`, reason.text, { face: [value, icon('circle-question-mark', 14)], look: 'harness-count-dash' });
+    if (value !== '—') wrap.querySelector('button')?.setAttribute('aria-label', `${value}, about ${names[tool]} ${label}`);
+    return h('div.harness-count', {}, h('span.harness-count-label', {}, label), h('span.harness-count-value.harness-count-span', {}, wrap));
   }
   const noteSpan = parts && parts.length > 1
     ? h('span.harness-count-note.harness-count-parts', {}, parts.map(part => h('span.harness-count-part', {}, part)))
@@ -183,7 +182,7 @@ function instructionCount(tool: HarnessId): Count {
 /** A tool's plugins on its card (pluginstatus.ts pluginsInstalled, the Overview's count too). */
 function pluginCount(tool: HarnessId): Count {
   const plugins = pluginsInstalled(state.home, tool);
-  if (plugins.state === 'unsupported') return { value: '—', reason: { id: `harness-${tool}-plugins-reason`, text: takesItemsOnly(names[tool]) } };
+  if (plugins.state === 'unsupported') return { value: 'Items only', reason: { id: `harness-${tool}-plugins-reason`, text: takesItemsOnly(names[tool]) } };
   if (plugins.state === 'unknown') return { value: '?', note: 'its record couldn’t be read', warn: true };
   return { value: String(plugins.count), describe: plural(plugins.count, 'installed plugin') };
 }

@@ -30,6 +30,7 @@ import { neededInHome } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { sessionsPage } from './sessionspage.ts';
 import { instructionsPage } from './instructionspage.ts';
+import { hooksPage } from './hookspage.ts';
 import { repo, repoPage, waitingCounts, waitingWords } from './repopage.ts';
 import { sources, sourcesPage } from './sourcespage.ts';
 import { profilesPage, profileStatus } from './profilespage.ts';
@@ -42,8 +43,8 @@ import { forgetHeldResult, heldBy, heldScreen } from './otherbuildview.ts';
 import { listenForTravel, offsetsNow, placeDrawn, putBack, recordDraw, restoring } from './places.ts';
 
 const region = (id: string) => document.getElementById(id)!;
-/** Each page's title, in the header and the sidebar: Instructions' and the plugins' page by their kind's title (words.ts kindNouns). */
-const titles: Record<Page, string> = { overview: 'Overview', library: 'Library', mcpsignin: 'MCP sign-in', instructions: kindNouns.instructions.title, plugins: kindNouns.plugins.title, profiles: 'Profiles', history: 'History', sessions: 'Sessions', sources: pageNames.sources, repo: 'Git repo', harnesses: 'Harnesses', settings: 'Settings' };
+/** Each page's title, in the header and the sidebar: Instructions', hooks' and plugins' pages by their kind's title (words.ts kindNouns). */
+const titles: Record<Page, string> = { overview: 'Overview', library: 'Library', mcpsignin: 'MCP sign-in', instructions: kindNouns.instructions.title, hooks: kindNouns.hooks.title, plugins: kindNouns.plugins.title, profiles: 'Profiles', history: 'History', sessions: 'Sessions', sources: pageNames.sources, repo: 'Git repo', harnesses: 'Harnesses', settings: 'Settings' };
 /** Below this window width the sidebar folds to its icon rail, unless the person chose a shape with the toggle. */
 const RAIL_BELOW = 968;
 /** From this content width (laptop full screen and up), an open row's details dock beside its table instead of under the row. */
@@ -63,10 +64,12 @@ function applyLayout(): { rail: boolean; wide: boolean } {
 }
 
 /** A page's row: its name, how many it holds, and a dot while a change sync made on its own is unseen. `countTitle` says the
- * count in words (the tooltip, the rail's included, and screen readers); `look` greys it (`quiet`: the Git repo's counts while
- * unreachable) or puts it in amber (`alert`: MCP sign-ins needed), shown as a compact count on the rail too. */
+ * count in words (the tooltip, the rail's included, and screen readers, joined with the dot's words when shown); `look` greys it
+ * (`quiet`: the Git repo's counts while unreachable) or puts it in amber (`alert`: MCP sign-ins needed), shown as a compact count on the rail too. */
 function navRow(page: Page, label: string, glyph: IconName, count?: number | string, countTitle?: string, look?: 'quiet' | 'alert' | 'alert-saved') {
-  const current = state.page === page, news = unseen(page), named = countTitle ? `${label}: ${countTitle}` : label;
+  const current = state.page === page, news = unseen(page);
+  const detail = [countTitle, news.length ? unseenText(news) : ''].filter(Boolean).join(' · ');
+  const named = detail ? `${label}: ${detail}` : label;
   const countLook = count === 0 || look === 'quiet' ? '.nav-count-zero' : look === 'alert-saved' ? '.nav-count-warn.nav-count-saved' : look === 'alert' ? '.nav-count-warn' : '';
   return h('button.nav-row', {
     type: 'button', id: `nav-${page}`, 'aria-current': current ? 'page' : undefined, 'aria-label': named, title: named,
@@ -128,16 +131,18 @@ function renderSidebar() {
   const row = (page: Extract<HomeKind, Page>, glyph: IconName) => (absent.includes(page) ? null : navRow(page, titles[page], glyph));
   // The Library's total: every row of the kinds a tool here can hold, a plugin's items included, whatever its filters say.
   const held = home ? heldKinds(home) : [];
+  const libraryCount = home && held.length ? held.reduce((sum, kind) => sum + rowCount(home, kind), 0) : undefined;
   // The MCP sign-ins needed now, the MCP sign-in page's own count, on every page.
   const needed = home && !absent.includes('mcp') ? neededInHome(home, state.mcpSignin, pagePlatform(navigator.userAgent)) : undefined;
   const neededTitle = needed ? (needed.savedAt ? `${needed.words} · checked ${timeOrDay(needed.savedAt)}` : needed.words) : undefined;
   region('nav').replaceChildren(...[
     navRow('overview', titles.overview, 'layout-grid'),
     navRow('harnesses', titles.harnesses, 'boxes'),
-    home && !held.length ? null : navRow('library', titles.library, 'layers', home ? held.reduce((sum, kind) => sum + rowCount(home, kind), 0) : undefined),
+    home && !held.length ? null : navRow('library', titles.library, 'layers', libraryCount, libraryCount !== undefined ? plural(libraryCount, 'item') : undefined),
     // Each MCP server's sign-in in each tool, as the tools' own commands say it, where a tool here can hold MCP servers.
     absent.includes('mcp') ? null : navRow('mcpsignin', titles.mcpsignin, 'plug', needed?.count, neededTitle, needed ? (needed.savedAt ? 'alert-saved' : 'alert') : undefined),
     row('instructions', 'pencil-line'),
+    row('hooks', 'fishing-hook'),
     row('plugins', 'puzzle'),
     // Where items come from, beside the plugins' page: how many links are added, once there is one.
     navRow('sources', titles.sources, 'link-2', sources.view?.sources.length || undefined, sources.view?.sources.length ? plural(sources.view.sources.length, 'source') : undefined),
@@ -186,7 +191,7 @@ function renderPage() {
   const held = heldBy(state.home);
   if (held) { region('page').replaceChildren(heldScreen(state.home!, held)); return; }
   forgetHeldResult();
-  region('page').replaceChildren(state.page === 'overview' ? overviewPage() : state.page === 'library' ? libraryPage() : state.page === 'mcpsignin' ? mcpSigninPage() : state.page === 'plugins' ? pluginsPage() : state.page === 'profiles' ? profilesPage() : state.page === 'history' ? historyPage() : state.page === 'sessions' ? (state.home ? sessionsPage(state.home) : notRead()) : state.page === 'repo' ? repoPage() : state.page === 'sources' ? sourcesPage() : state.page === 'instructions' ? instructionsPage() : state.page === 'settings' ? settingsPage() : harnessesPage());
+  region('page').replaceChildren(state.page === 'overview' ? overviewPage() : state.page === 'library' ? libraryPage() : state.page === 'mcpsignin' ? mcpSigninPage() : state.page === 'plugins' ? pluginsPage() : state.page === 'profiles' ? profilesPage() : state.page === 'history' ? historyPage() : state.page === 'sessions' ? (state.home ? sessionsPage(state.home) : notRead()) : state.page === 'repo' ? repoPage() : state.page === 'sources' ? sourcesPage() : state.page === 'instructions' ? instructionsPage() : state.page === 'hooks' ? hooksPage() : state.page === 'settings' ? settingsPage() : harnessesPage());
 }
 
 /** What the home lets Central Knot write, said in the status bar; `short` stands in when the bar is narrow (style.css). */
@@ -201,8 +206,8 @@ function writeFact(sync: SyncView): { glyph: IconName; text: string; short?: str
 
 /**
  * The Automatic sync switch, the same one the menus carry. A preview-only home keeps it, disabled and grey, so it is
- * recognisably the same setting. With sync on and nothing synced yet it reads "On · nothing synced"; its tooltip says
- * sync starts once something is.
+ * recognisably the same setting. With sync on and nothing synced yet it reads "On"; its tooltip says sync starts once
+ * something is.
  */
 function syncSwitch(home: HomeView) {
   // Keeps its full name at every width so it matches Settings' wording.
@@ -222,7 +227,7 @@ function syncSwitch(home: HomeView) {
     : home.syncOn ? `Automatic sync is on: keeps items already in Central Knot in step across tools on its own. ${diff} Click to turn it off.`
     : `Automatic sync is off: edits to items in Central Knot wait until you turn it on or use Sync once. ${diff} Click to turn it on.`;
   return h('button.status-item.sync-switch', { type: 'button', id: 'sync-switch', role: 'switch', 'aria-checked': String(home.syncOn), 'aria-label': 'Automatic sync', 'aria-description': title, disabled: !!acting(), title, onclick: () => void setSync(!home.syncOn) },
-    label, h(`span.sync-track${home.syncOn ? '.on' : ''}${idle ? '.idle' : ''}`, { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, !home.syncOn ? 'Off' : idle ? 'On · nothing synced' : 'On'));
+    label, h(`span.sync-track${home.syncOn ? '.on' : ''}${idle ? '.idle' : ''}`, { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, home.syncOn ? 'On' : 'Off'));
 }
 
 function renderStatus() {
@@ -246,8 +251,8 @@ function renderStatus() {
  * The header's two rows on a list page: Row 1 (.header-bar, 48px) holds the page title, Refresh, the Notices control and
  * (with no result on show) the newest sync notice's line or the open notices card, keeping notice-only arrivals at 48px with
  * zero list movement. Row 2 (.header-result, full-width, 0px at rest, present only while a result shows and the notices card is
- * closed) holds the last click's result (matrix.ts resultInHeader) at a steady folded height across 1-line, 2-line, problem,
- * reload-chip and profile-note variants so rapid clicks never shift rows below, cut where it runs past them with Show all
+ * closed) holds the last click's result (matrix.ts resultInHeader) at a steady folded height across 1-line, 2-line, problem
+ * and reload-step variants so rapid clicks never shift rows below, cut where it runs past them with Show all
  * (matrix.ts wholeToggle). Opening Show all (.result-whole) expands in flow below Row 1 (capped so toolbar controls and Find
  * stay clear); one card at a time (state.shownWhole), closing like a menu on Show less, Notices again, ×, Escape or a press
  * outside it (foldResult), and keeping its scroll through a redraw by its id (scrolledNow).
@@ -378,8 +383,6 @@ setRenderer(render);
 listenForTravel();
 keepClicksAcrossRedraws(placeDrawn);
 setPlaceDrawn(placeDrawn);
-// The status bar's mark for a message too narrow to show (app.ts paintStatusMessage): drawn once.
-region('message-mark').replaceChildren(icon('info', 14));
 
 // The width a scroll area's scrollbar takes (0 for overlay scrollbars): padded scroll areas give it back from their
 // right padding (style.css --scrollbar), so their content ends where the header's and the tables' do.

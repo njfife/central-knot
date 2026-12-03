@@ -123,11 +123,11 @@ export const notManagedHere = (tool: string) => `${toolName(tool)} isn’t manag
 export const problemText = (problem: SwitchProblem, show = (path: string) => path) => `${show(problem.file)} ${problem.reason}`;
 
 /**
- * The two pages named on screen otherwise than in the code (`Page 'plugins'`, `Page 'sources'`): the one place each name is
- * spelled, read by the sidebar and the header (renderer.ts titles) and by every sentence, link and button that points a
- * person to the page. The things themselves keep their plain words ("a plugin", "a source").
+ * The pages named on screen otherwise than in the code (`Page 'hooks'`, `Page 'plugins'`, `Page 'sources'`): the one place
+ * each name is spelled, read by the sidebar and the header (renderer.ts titles) and by every sentence, link and button that
+ * points a person to the page. The things themselves keep their plain words ("a plugin", "a source", "an instruction hook").
  */
-export const pageNames = { plugins: 'Plugin marketplaces', sources: 'Library sources' } as const;
+export const pageNames = { hooks: 'Instruction hooks', plugins: 'Plugin marketplaces', sources: 'Library sources' } as const;
 /** The button on the sources' page that hands a marketplace's link to the plugins' page (sourcespage.ts toPlugins). */
 export const toPluginsLabel = `Add to ${pageNames.plugins}`;
 /**
@@ -137,14 +137,15 @@ export const toPluginsLabel = `Add to ${pageNames.plugins}`;
 export const turnIt = (on: boolean, inTool?: string) => `Turn it ${on ? 'on' : 'off'}${inTool ? ` in ${inTool}` : ''}`;
 
 /**
- * Each kind's words, the one place they are spelled: one of it and many as a sentence names them, the page's title (plugins':
- * pageNames), the short noun a count uses ("2 servers"), and one of it with its article ("an MCP server").
+ * Each kind's words, the one place they are spelled: one of it and many as a sentence names them, the page's title (hooks'
+ * and plugins': pageNames), the short noun a count uses ("2 servers"), and one of it with its article ("an MCP server").
  */
 export const kindNouns: Record<HomeKind, { one: string; many: string; title: string; short: [string, string]; a: string }> = {
   skills: { one: 'skill', many: 'skills', title: 'Skills', short: ['skill', 'skills'], a: 'a skill' },
   mcp: { one: 'MCP server', many: 'MCP servers', title: 'MCP servers', short: ['server', 'servers'], a: 'an MCP server' },
   agents: { one: 'agent', many: 'agents', title: 'Agents', short: ['agent', 'agents'], a: 'an agent' },
   instructions: { one: 'instruction file', many: 'instruction files', title: 'Instructions', short: ['file', 'files'], a: 'an instruction file' },
+  hooks: { one: 'instruction hook', many: 'instruction hooks', title: pageNames.hooks, short: ['hook', 'hooks'], a: 'an instruction hook' },
   plugins: { one: 'plugin', many: 'plugins', title: pageNames.plugins, short: ['plugin', 'plugins'], a: 'a plugin' },
 };
 
@@ -197,24 +198,13 @@ export const changedCard = (name: string, canSwitchBack: boolean, inferred = fal
  */
 export interface Ending { names: readonly string[]; may: boolean; changed?: string }
 /**
- * Before an act that would end the profiles in use, in the words every page's forecast and the Sources band read (matrix.ts
- * endsMark): where one would then be named `· changed`, what the status bar will then say; else that they stop being in use.
- * `short`: beside a control.
+ * Before an act that would end the profiles in use, for hover and focus forecasts (matrix.ts endsOnHover):
+ * where one would then be named `· changed`, what the status bar will then say; else that they stop being in use.
  */
-export function profileStops({ names, may, changed }: Ending, short = false): string {
-  if (changed) return short ? `${may ? 'might' : 'would'} show ${changedName(changed)}` : `the status bar ${may ? 'may' : 'will'} say ${changedName(changed)}`;
+export function profileStops({ names, may, changed }: Ending): string {
+  if (changed) return `the status bar ${may ? 'may' : 'will'} say ${changedName(changed)}`;
   const many = names.length > 1, who = andList([...names]);
-  if (short) return `${may ? 'might' : 'would'} leave ${who}`;
   return `${who} ${many ? 'stay' : 'stays'} saved but ${may ? 'may stop' : many ? 'stop' : 'stops'} being the ${many ? 'profiles' : 'profile'} in use`;
-}
-/**
- * What puts back in use the profiles an act would end (profileStops' hover). Undo puts back those it ends (`names`): where
- * the one then named `· changed` is among them, it is said to stay saved; where it is not (they came into use without a
- * switch), the hover names those Undo puts back.
- */
-export function profileBack({ names, changed }: Ending): string {
-  if (changed && !names.includes(changed)) return `Undo puts ${andList([...names])} back in use.`;
-  return `${changed ? `${changed} stays saved: ` : ''}Undo, or switching to ${!changed && names.length > 1 ? 'one of them' : 'it'} again, puts it back in use.`;
 }
 
 /**

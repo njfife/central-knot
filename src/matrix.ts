@@ -45,7 +45,7 @@ import { focusWhenDone, hasOrWaitsFocus, noteMove, passFocus, acting, applyByKin
 import { takeBack, wantedOn } from './clicklist.ts';
 import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fold, h, icon, infoCardId, infoMark, middle, pathText, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
-import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
+import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, sameRow, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
 import { addLabel, asksWhichCopy, canAdd, copiesDiffer, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, isObservedOpenCodeReader, readersNow, switchDrawn, tabToolSwitch, TOOL_STATE_WORDS, toolSwitch, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
 import { copilotClearName, libraryPages, type LibraryPage } from './librarypages.ts';
@@ -1662,12 +1662,12 @@ export function listResult(): HTMLElement[] {
  * promised only while the home on screen can switch to it (profileplan.ts profileNowIn `canSwitchBack`), or " stopped being the
  * profile in use." `id`: the (?)'s, one per place a result is drawn.
  */
-export function profileSpan(line: string | undefined, id = 'profile-changed-info', inferred?: boolean): HTMLElement | null {
+export function profileSpan(line: string | undefined, id = 'profile-changed-info'): HTMLElement | null {
   if (!line) return null;
   const changed = line.endsWith(CHANGED), at = changed ? line.length - CHANGED.length : line.lastIndexOf(' stopped being the '), name = line.slice(0, at);
   const now = changed && state.home ? profileNowIn(state.home) : undefined;
   const same = now?.changed?.name === name;
-  const wasInferred = inferred ?? (same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name)));
+  const wasInferred = same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name));
   const card = changed ? infoMark(id, 'the profile', changedCard(name, same && !!now.canSwitchBack, wasInferred, same)) : null;
   // The span's own title names the line where its name is cut; the (?) says the rest.
   card?.setAttribute('title', '');
@@ -2657,16 +2657,17 @@ function selectBar(t: Table, rows: (ItemRow | PluginRow)[]) {
     turnBtn(true, toOn, onClicks), turnBtn(false, toOff, offClicks),
     button({ variant: 'outline', size: 'small', label: 'Delete…', id: 'select-delete', disabled: offDelete, onclick: askNow }), why(true, leaves.length));
   const question = (shown: boolean, deletes: number, cant: number) => {
+    const forecast = shown ? h('span.visually-hidden', { id: 'select-delete-forecast' }) : null, base = infoCardId('select-delete-profiles-info');
     const now = button({
       variant: 'outline', size: 'small', label: `Delete ${deletes}`, id: idIf(shown, 'select-delete-now'), disabled: offDelete,
-      attrs: shown ? { ...endsOnHover('', () => deleteClicks), 'aria-describedby': infoCardId('select-delete-profiles-info') } : undefined,
+      attrs: shown ? { ...endsOnHover('', () => deleteClicks, { id: 'select-delete-forecast', node: forecast!, base }), 'aria-describedby': base } : undefined,
       onclick: () => deleteTicked(deleteClicks, leaves.length),
     });
     now.classList.add('delete-now');
     return h('span.select-line', shown ? { 'data-info-block': true } : {},
       h('span.select-text', {}, questionWords(deletes, days), cant ? [' ', why(shown, cant)] : null),
       shown ? infoMark('select-delete-profiles-info', 'deleted items in saved profiles', DELETED_PROFILES_NOTE) : h('span.info-wrap', { 'aria-hidden': 'true' }, h('span.info-mark', {})),
-      button({ variant: 'ghost', size: 'small', label: 'Cancel', id: idIf(shown, 'select-cancel'), onclick: () => { cancelAsk(); rerender(); } }), now);
+      forecast, button({ variant: 'ghost', size: 'small', label: 'Cancel', id: idIf(shown, 'select-cancel'), onclick: () => { cancelAsk(); rerender(); } }), now);
   };
   const room = question(false, listed.filter(row => !row.cant).length, listed.filter(row => row.cant).length);
   room.classList.add('band-unshown');
@@ -3376,11 +3377,12 @@ function unusedBand(t: Table, shown: ItemRow[]) {
     fresh.length ? `${counted(fresh)} under ${USAGE_DAYS} days old` : '',
     found.length ? `${counted(found)} found, not yet in Central Knot` : '',
   ].filter(Boolean);
+  const skippedRows = shown.filter(skippedByTurnOff), afterBulk = !!state.outcome?.unusedLeft?.some(left => shown.some(row => sameRow(left, row)));
   const sole = !off.length && shown.length === 1 ? unusedPluginSkip(shown[0]!) : undefined;
   const lead = [
     off.length ? `${shown.length} with no use seen in ${USAGE_DAYS} days.`
-      : sole?.plugin ? `1 with no use seen in ${USAGE_DAYS} days: ${nameOf(shown[0]!)} ${sole.from ? 'is from' : 'also comes with'} ${sole.plugin}. Review it on its row.`
-        : `${shown.length} with no use seen in ${USAGE_DAYS} days. Review plugin-related items on their rows.`,
+      : sole ? `1 with no use seen in ${USAGE_DAYS} days: ${nameOf(shown[0]!)} ${sole.plugin ? `${sole.from ? 'is from' : 'also comes with'} ${sole.plugin}` : 'also comes with plugins'}${afterBulk ? ', so it was left' : ''}.`
+        : `${shown.length} with no use seen in ${USAGE_DAYS} days${afterBulk ? ': plugin-related items were left' : ''}.`,
     unread.length ? `Use in ${toolsInWords(unread)} not counted.` : '',
   ].filter(Boolean).join(' ');
   const open = t.view.unusedCounted;
@@ -3399,9 +3401,10 @@ function unusedBand(t: Table, shown: ItemRow[]) {
   const clicks = theseOff(off), forecast = () => clicks.filter(click => !kindStops(click.kind));
   const turn = off.length ? button({ variant: 'outline', size: 'micro', label: `Turn ${off.length} off everywhere`, id: 'turn-unused-off',
     // The home's gate: a kind whose own record stops its writes is skipped and named by the click (app.ts applyByKind), and not forecast.
-    disabled: writeOff(homeStops()) || state.usage.state === 'reading', attrs: endsOnHover('', forecast), onclick: () => turnTheseOff(clicks) }) : null;
-  const skipped = shown.length - off.length;
-  const scope = turn && skipped > 0 ? h('span.usage-scope', { id: 'unused-scope' }, `${off.length} in this action · ${skipped === 1 ? '1 from a plugin' : `${skipped} from plugins`}`) : null;
+    disabled: writeOff(homeStops()) || state.usage.state === 'reading', attrs: endsOnHover('', forecast), onclick: () => turnTheseOff(clicks, skippedRows.map(rowKey)) }) : null;
+  const fromCount = skippedRows.filter(row => unusedPluginSkip(row).from).length, alsoCount = skippedRows.length - fromCount;
+  const skippedParts = [fromCount ? (fromCount === 1 ? '1 from a plugin' : `${fromCount} from plugins`) : '', alsoCount ? `${alsoCount} also in a plugin` : ''].filter(Boolean);
+  const scope = turn && skippedParts.length ? h('span.usage-scope', { id: 'unused-scope' }, `${off.length} in this action · ${skippedParts.join(', ')}`) : null;
   return shell(lead, scope ? h('span.band-act.usage-act', {}, scope, turn) : turn, toggleCounted, open ? h('div.usage-more', { id: 'unused-counted' }, more.map(line => h('p', {}, line))) : null);
 }
 
@@ -3431,14 +3434,15 @@ function endsOf(clicks: Pick<Click, 'kind' | 'changes'>[]): Ending | undefined {
   if (!ended.length) return undefined;
   return { names: ended.map(profile => profile.name), may: !!acting(), ...(changed ? { changed: changed.name } : {}) };
 }
-/** What `clicks` would end, as a control's hover (after `label`) and its description, worked out as the pointer or the focus comes to it, not as the page draws. */
-export const endsOnHover = (label: string, clicks: () => Pick<Click, 'kind' | 'changes'>[]) => {
+/** What `clicks` would end, as a control's hover (after `label`) and its description (via `described` when `aria-describedby` already carries another card), worked out as the pointer or the focus comes to it. */
+export const endsOnHover = (label: string, clicks: () => Pick<Click, 'kind' | 'changes'>[], described?: { id: string; node: HTMLElement; base: string }) => {
   const say = ({ currentTarget: node }: Event) => {
     if ((node as HTMLButtonElement).disabled) return;
     // Its words start with the profile's name (as typed), or, where it would then be `<Profile> · changed`, with "the profile".
     const ending = endsOf(clicks()), stops = ending && profileStops(ending), more = stops ? `${ending.changed ? sentence(stops) : stops}.` : '';
     (node as HTMLElement).setAttribute('title', [label, more].filter(Boolean).join(' '));
-    (node as HTMLElement).setAttribute('aria-description', more);
+    if (described) { described.node.replaceChildren(more); (node as HTMLElement).setAttribute('aria-describedby', more ? `${described.base} ${described.id}` : described.base); }
+    else (node as HTMLElement).setAttribute('aria-description', more);
   };
   return { onmouseenter: say, onfocus: say };
 };
@@ -3448,12 +3452,12 @@ export const endsOnHover = (label: string, clicks: () => Pick<Click, 'kind' | 'c
  * name the rows that went through (what didn't is said first: app.ts applyByKind; a row's kind named where another kind shares its
  * name: words.ts rowNames), then any tools still reading them another way (from applyByKind's stillRead).
  */
-export function turnTheseOff(clicks: Click[]) {
+export function turnTheseOff(clicks: Click[], unusedLeft?: RowKey[]) {
   void applyByKind(clicks, (off, stayed) => {
     const { one, many } = rowNouns(off.map(row => row.kind));
     return [`Turned off ${plural(off.length, one, many)} with no use seen in the last ${USAGE_DAYS} days: ${fewNames(rowNames(off))}.`,
       ...stayed].join(' ');
-  });
+  }, { unusedLeft });
 }
 
 /** Why a tool can't say an item wasn't used, in an opened row: standing reasons and zero/older use go in focusable clock help; recent use and unread faults stay inline. */

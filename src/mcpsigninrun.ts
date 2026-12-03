@@ -1,5 +1,5 @@
 // One MCP sign-in check, in main (MAP.md, "MCP sign-in"): a tool's own list command (mcpsignin.ts listCommand) or, for Copilot CLI
-// on Linux actual homes, an abortable `--version` check and isolated headless protocol-4 session (copilotmcp.ts checkCopilotMcp),
+// on this computer's home on macOS and Linux, an abortable `--version` check and isolated headless protocol 3 or 4 session (copilotmcp.ts checkCopilotMcp),
 // run once on a click for the home on screen, and its answer read of the servers asked about (mcpsignin.ts readAnswer); and one
 // sign-in, the tool's own, started on a click (startSignin, which says its whole course). The binary is this computer's own command
 // line, never a desktop app's copy (discovery.ts findCli). Each check runs from an empty folder made for the run and removed after
@@ -12,7 +12,7 @@
 // reaches them. Central Knot writes nothing and keeps nothing; the tools' own commands write their own logs, caches and, for a
 // sign-in, what they keep of it, in their own folders or stores. Codex, Pi, OpenCode and Claude Code open the browser themselves
 // (Central Knot never reads their sign-in address; Claude Code's runs in a terminal of util-linux `script`'s: runSignin). For
-// Copilot CLI on Linux actual writable homes, `runCopilotSignin` runs an isolated headless protocol-4 OAuth session
+// Copilot CLI on this computer's writable home on macOS and Linux, `runCopilotSignin` runs an isolated headless protocol 3 or 4 OAuth session
 // (copilotmcp.ts signinCopilotMcp) and hands the returned HTTP(S) authorization URL directly to main's browser opener
 // (SigninNow openUrl) without logging or forwarding it to the renderer.
 import { mkdtemp } from 'node:fs/promises';
@@ -95,10 +95,15 @@ function resolvePath(where: CheckWhere, signal: AbortSignal, timeoutMs?: number)
   });
 }
 
-/** Maps CopilotCheckResult to SigninAnswer, preserving own keys (`__proto__`), renaming `note` → `why`, supplying `unread.line`, and discarding `stopped`. */
+/**
+ * Maps CopilotCheckResult to SigninAnswer, preserving own keys (`__proto__`), renaming `note` → `why` and `deleteUnconfirmed` →
+ * `unconfirmed` (kept on a timed-out Check too), supplying `unread.line`, and discarding `stopped`: only a home switch or Quit
+ * stops a Check, and main.ts then gives the page nothing.
+ */
 function adaptCopilotResult(result: CopilotCheckResult, version: string): SigninAnswer | undefined {
-  if ('fallback' in result) return { fallback: true, reason: result.reason, version };
-  if ('failed' in result) return result.failed === 'stopped' ? undefined : { failed: result.failed };
+  const unconfirmed = result.deleteUnconfirmed ? { unconfirmed: true as const } : {};
+  if ('fallback' in result) return { fallback: true, reason: result.reason, version, ...unconfirmed };
+  if ('failed' in result) return result.failed === 'stopped' ? undefined : { failed: result.failed, ...unconfirmed };
   return {
     servers: Object.fromEntries(Object.entries(result.servers).map(([name, state]): [string, SigninSaid] => [
       name,
@@ -108,6 +113,7 @@ function adaptCopilotResult(result: CopilotCheckResult, version: string): Signin
           ? { is: 'unread', line: 'Copilot CLI returned an unrecognized MCP server state' }
           : { is: state.is },
     ])),
+    ...unconfirmed,
   };
 }
 
@@ -239,7 +245,7 @@ export const stopSignin = () => signing?.abort();
  * checkSignin runs a check, its input closed (Claude Code's in a terminal: runSignin), the tool opens the browser itself (Codex's
  * set apart: browserApart), and it ends as the tool says (mcpsignin.ts signinEnd). For Copilot CLI (`runCopilotSignin`), one
  * attempt deadline spans PATH lookup, the resolved binary's `--version` probe (after which `now()` and `signinRefusal` revalidate
- * the clicked copy and write permission), and an isolated headless protocol-4 session (`copilotmcp.ts signinCopilotMcp`), with
+ * the clicked copy and write permission), and an isolated headless protocol 3 or 4 session (`copilotmcp.ts signinCopilotMcp`), with
  * main's `openUrl` opening the returned HTTP(S) authorization URL directly and `session.delete` kept on its own cleanup budget.
  * Its limit, Stop (stopSignin), Quit (stopChecks: none starts after) and another home opening (main.ts selectHome) stop it alike:
  * its process group asked to end, then killed after STOP_GRACE_MS, what its leader left killed DRAIN_MS after it ends (plugins.ts
@@ -310,9 +316,10 @@ async function runCopilotSignin(
   const name = last.rows.find(row => row.id === ask.row)!.cells[ask.tool]!.name!;
   const override = 'copilotOverride' in last.where ? last.where.copilotOverride : envOverride(harnesses['copilot-cli'], process.env);
   const result = await signinCopilotMcp({ home: last.where.home, override, version: probed.version, serverName: name, binary, env, openUrl: last.openUrl, signal, limitMs: leftMs(), log });
-  if ('fallback' in result) return { fallback: true, reason: result.reason, version: probed.version };
-  if ('failed' in result) return result.failed === 'ineligible' ? { notStarted: 'Changed since the page showed it' } : { failed: result.failed };
-  return 'signedIn' in result ? { signedIn: true } : { unfinished: result.unfinished };
+  const unconfirmed = result.deleteUnconfirmed ? { unconfirmed: true as const } : {};
+  if ('fallback' in result) return { fallback: true, reason: result.reason, version: probed.version, ...unconfirmed };
+  if ('failed' in result) return result.failed === 'ineligible' ? { notStarted: 'Changed since the page showed it' } : { failed: result.failed, ...unconfirmed };
+  return { ...('signedIn' in result ? { signedIn: true as const } : { unfinished: result.unfinished }), ...unconfirmed };
 }
 
 async function runSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs: number, signal: AbortSignal, log?: (line: string) => void): Promise<SigninEnd> {

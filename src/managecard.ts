@@ -28,20 +28,21 @@ export function manageLocked(home: HomeView): string | undefined {
 
 /**
  * The switch and its status for an installed tool's card: Managed (its switch's hover says what turning it off does) or Not
- * managed (with its own `(?)` card explaining why no rows show and that the switch asks first, in the card via askManage).
- * Every switch keeps its tool-named accessible label even when locked; the lock's reason comes from toggle's whyOff (title
- * and aria-description), with no card or question.
+ * managed (with its own `(?)` card explaining why no rows show and that the switch asks first, in the card via askManage, and
+ * a quiet line noting Central Knot writes nothing there). Every switch keeps its tool-named accessible label even when locked;
+ * the lock's reason comes from toggle's whyOff (title and aria-description), with no card or question.
  */
 export function manageRow(home: HomeView, tool: HarnessId, fileMarks?: QuestionMarks): HTMLElement {
   const on = home.sync.managed.includes(tool), why = manageLocked(home), name = names[tool];
   const label = on ? `Manage ${name}: on. Click to leave ${name} out: Central Knot then writes nothing there until you turn it on again. Its copies stay, and every item stays as it is.`
     : `Manage ${name}: off. ${leftOutInfo(name)}`;
   const mark = why || on ? null : infoMark(`manage-${tool}-info`, `${name} left out`, leftOutInfo(name));
-  return h('div.harness-manage', {},
-    h('span.harness-manage-head', mark ? { 'data-info-block': true } : {},
+  return h('div.harness-manage', mark ? { 'data-info-block': true } : {},
+    h('span.harness-manage-head', {},
       toggle({ on, label, id: `manage-${tool}`, disabled: why ?? acting(), onchange: next => void (next ? askManage(tool, CARD) : manageTool(tool, false, home.home)) }),
       h('span.harness-manage-label', {}, on ? 'Managed' : 'Not managed'),
       mark),
+    on ? null : h('p.harness-manage-note', {}, 'Central Knot writes nothing here.'),
     on ? null : manageQuestion(home, tool, CARD, fileMarks));
 }
 

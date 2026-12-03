@@ -720,7 +720,7 @@ export function pluginsResult(): HTMLElement[] {
 
 /**
  * The last run on Instructions or a tool's Instructions tab, where no plugin result is in the header (pluginstate.ts
- * pluginsResultPlace): one band, under the strip it was made in or above the cards (instructionspage.ts runStrip). What it did and an
+ * pluginsResultPlace): one band, under the tool's rows it was made in or above the cards (hookspage.ts runUnder). What it did and an
  * ended profile, each plugin it failed for and the stop, its Undo and ×, then its reload steps, as a band page's result has them.
  */
 export function runBand(): HTMLElement | null {
@@ -746,7 +746,7 @@ function failureLead(last: LastRun, lines: ResultLine[], short: { names: string[
 }
 
 /** What just happened (each plugin named a link to its page, with Undo), or else the last notice ("… added"), with whether it carries a warning icon. */
-function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[], shown: boolean, elsewhere: boolean, whole = false): { el: HTMLElement; warned: boolean } | null {
+function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[], shown: boolean, elsewhere: boolean, showProfile = false): { el: HTMLElement; warned: boolean } | null {
   // Visibility follows pluginstate.ts runDisplay so the header and status-bar quiet check always agree.
   const back = last ? undoButton() : null;
   const open = current()?.entry;
@@ -770,7 +770,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
       : parts.map((part, at) => (typeof part === 'string' ? part : link(part, at)));
     const prepNote = !elsewhere && isLibraryPrepTurn(last, true) && lines.every(line => line.source === last.turn!.source && line.plugin === last.turn!.plugin) ? 'Saved its items in the Library. ' : '';
     const lead = failed.length ? `${failureLead(last, lines, short)} ${prepNote}` : '';
-    const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${whole && last.profileLine ? ` ${last.profileLine}` : ''}`;
+    const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${showProfile && last.profileLine ? ` ${last.profileLine}` : ''}`;
     return { warned: failed.length > 0, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, failed.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
       h('span.toolbar-result-text', { title: `${lead}${resultSentence(lines, last.undo, label)}${tail}` }, lead, sentence, tail || null), back, dismiss(closeRun, 'report-dismiss')) };
   }

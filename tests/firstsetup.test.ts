@@ -227,7 +227,7 @@ test('Yes in a home like the owner’s: only new files are written, nothing ther
     assert.deepEqual([(await recordOf(box))?.syncEverything, asksNow(await homeView(box))], [false, undefined]);
     const undo = (await history(box)).find(event => event.id === undone.made![0])!;
     assert.deepEqual([undo.everything?.undo?.itemUndos.length, undo.everything?.undo?.left, everythingSentence(undo).text],
-      [37, [], 'Undone: switched off, and 37 items it took in are out of Central Knot again, each tool they were found in keeping its own.']);
+      [37, [], 'Undone: switched off. 37 items are out of Central Knot; each tool they were found in keeps its own.']);
     assert.equal((await history(box)).find(event => event.id === switchOn.id)?.undoneBy, undo.id);
     // Each take-in is marked undone by the entry its own Undo made, as History shows it ("Undone"), and those are what it took back.
     const takeIns = (await history(box)).filter(event => event.cause === 'sync-everything');
@@ -435,7 +435,7 @@ test('The one Undo after later changes: each take-in edited, turned Off, deleted
     assert.deepEqual(plan.takeBack.map(event => event.item).sort(), ['docs', 'other', 'plain']);
     const undone = await everythingEntryAction(box.context, tools, switchOn.id);
     const undo = (await history(box)).find(event => event.id === undone.made![0])!;
-    assert.equal(everythingSentence(undo).text, 'Undone: switched off, and 3 items it took in are out of Central Knot again, each tool they were found in keeping its own. Left in: '
+    assert.equal(everythingSentence(undo).text, 'Undone: switched off. 3 items are out of Central Knot; each tool they were found in keeps its own. Left in: '
       + 'deleted (deleted from Central Knot since), edited (changed since), offed (turned off since), shared (a copy it was found in taken over since) '
       + 'and first and second (you chose their copies: each has its own Undo).');
     const after = await filesIn(box), docsPut = ['.copilot/mcp-config.json', '.codex/config.toml'];
@@ -463,7 +463,7 @@ test('A switch-on’s Undo after Settings switched the rule off and on again tak
     const library = (await skillsView(box.context, tools)).library;
     assert.deepEqual([library.first.deleted !== undefined, library.second.on && !library.second.deleted, (await recordOf(box))?.syncEverything], [true, true, true]);
     const undo = (await history(box)).find(event => event.everything?.undo)!;
-    assert.deepEqual([undo.everything?.undo?.switchedOff, everythingSentence(undo).text], [false, 'Undone: 1 item it took in is out of Central Knot again, each tool it was found in keeping its own copy.']);
+    assert.deepEqual([undo.everything?.undo?.switchedOff, everythingSentence(undo).text], [false, 'Undone: 1 item is out of Central Knot; each tool it was found in keeps its own.']);
     // The later switch-on still takes back what it took in since, and switches the rule off.
     assert.equal(everythingAction(again, await history(box), await entryItems(box, tools))?.help, 'Switch Synchronize everything off and take back the 1 item it took in since, each tool it was found in keeping its own copy');
     // Refresh / background pass while the later switch stays On does NOT silently re-add `first` (its older-interval Undo had switchOff === false).
@@ -951,7 +951,7 @@ test('Aggregate switch-off Undo stays blocked across Refresh/restart when give-b
       const [switchOn] = await switchesOn(box);
       const undone = await everythingEntryAction(box.context, tools, switchOn.id);
       undo = (await history(box)).find(event => event.id === undone.made![0])!;
-      assert.doesNotMatch(everythingSentence(undo).text, /keeping its own/, 'failed give-back must not claim every tool kept its own copy');
+      assert.doesNotMatch(everythingSentence(undo).text, /keeps its own|keeping its own/, 'failed give-back must not claim every tool kept its own copy');
       assert.ok(undone.results.some(r => r.harness === 'claude-cli' && r.outcome === 'held'), 'held feedback is preserved for failed give-back');
       // Even though item.applied is empty, unresolved give-back keeps writer blocked across Refresh/restart.
       const lib = (await agentsView(box.context, tools)).library.writer;
@@ -1023,7 +1023,7 @@ test('Durable ruleUndo give-back survives unreadable originals (active-applied a
       const undone = await everythingEntryAction(boxA.context, tools, switchOn.id);
       const undo = (await history(boxA)).find(event => event.id === undone.made![0])!;
       assert.ok(undone.results.some(r => r.harness === 'claude-cli' && r.outcome === 'held'), 'unread active-applied give-back emits held result naming claude-cli');
-      assert.doesNotMatch(everythingSentence(undo).text, /keeping its own/, 'held unread give-back omits keeping its own');
+      assert.doesNotMatch(everythingSentence(undo).text, /keeps its own|keeping its own/, 'held unread give-back omits keeps its own');
       const libWhileUnreadable = (await skillsView(boxA.context, tools)).library.notes;
       assert.ok(libWhileUnreadable.applied['claude-cli'] && libWhileUnreadable.deleted?.ruleUndo?.giveBack?.['claude-cli'], 'applied and durable giveBack stay pending while unread');
       assert.equal(whatYesDoes(await homeView(boxA)).takes, 0);
@@ -1094,7 +1094,7 @@ test('Durable ruleUndo give-back survives unreadable originals (active-applied a
       const undone = await everythingEntryAction(boxC.context, tools, switchOn.id);
       const undo = (await history(boxC)).find(event => event.id === undone.made![0])!;
       assert.ok(undone.results.some(r => r.harness === 'claude-cli' && r.outcome === 'held'), 'unread untouched plugin-matched give-back emits held result naming claude-cli');
-      assert.doesNotMatch(everythingSentence(undo).text, /keeping its own/);
+      assert.doesNotMatch(everythingSentence(undo).text, /keeps its own|keeping its own/);
     } finally {
       await chmod(claudeAgents, 0o755);
     }
