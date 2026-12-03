@@ -84,20 +84,22 @@ async function closeNote(what: 'updated' | 'failed') {
   try { take(await window.centralKnot.closePluginUpdates(what)); } catch { announce('Couldn’t close the note. Try again.'); }
 }
 
-/** One group of the note: what it is about, then a line per plugin (its name opens its page), and the way to close it. */
-function noteBand(what: 'updated' | 'failed', lines: PluginUpdateLine[], lead: string, more?: Child | Child[]): HTMLElement | null {
+/** One group of the note: what it is about, any advice first, then a line per plugin (its name opens its page), and the way to close it. */
+function noteBand(what: 'updated' | 'failed', lines: PluginUpdateLine[], lead: string, more?: Child | Child[], advice: string[] = []): HTMLElement | null {
   if (!lines.length) return null;
   // The newest check first; within one check, the order the updates ran in.
   const newest = [...lines].sort((first, second) => second.at - first.at);
   const shown = pluginUpdates.all[what] ? newest : newest.slice(0, LINES_SHOWN);
   const open = (line: PluginUpdateLine) => browse({ source: line.source, plugin: line.plugin, tab: 'plugins', find: '', category: undefined });
+  const leadAbove = shown.length > 1 || advice.length > 0;
   return h(`div.band.plugin-auto-note${what === 'failed' ? '.plugin-problems' : ''}`, { role: 'status', id: `plugin-updates-${what}` },
     what === 'failed' ? icon('triangle-alert', 14, 'tone-warning') : icon('refresh-cw', 14, 'tone-success'),
     h('span.band-text.band-lines', {},
-      // One line reads on from what it is about; several are listed under it.
-      shown.length > 1 ? h('span.plugin-auto-lead', {}, lead) : null,
+      // One line with no advice reads on from what it is about; several lines or advice sit under the lead.
+      leadAbove ? h('span.plugin-auto-lead', {}, lead) : null,
+      advice.map(note => h('span.problem-advice', {}, note)),
       shown.map((line, index) => h('span', {},
-        shown.length > 1 ? null : [h('span.plugin-auto-lead', {}, lead), ' '],
+        leadAbove ? null : [h('span.plugin-auto-lead', {}, lead), ' '],
         h('button.result-link', { type: 'button', id: `plugin-updates-${what}-${index}`, title: `Open ${line.plugin}`, onclick: () => open(line) }, line.plugin), `: ${line.text}`, h('span.plugin-auto-when', {}, ` · ${at(line.at)}${line.again ? ' · will be tried again' : ''}`))),
       newest.length > shown.length ? h('button.text-action', { type: 'button', id: `plugin-updates-${what}-all`, onclick: () => { pluginUpdates.all[what] = true; rerender(); } }, `Show all ${newest.length}`) : null,
       more),
@@ -114,6 +116,6 @@ export function pluginUpdateNotes(): (HTMLElement | null)[] {
   return [
     noteBand('updated', view.updated, 'Updated automatically.', isNew),
     // Where the first thing to say is a failure, that note says it is new.
-    noteBand('failed', view.failed.map(line => (view.on && !view.paused ? line : { ...line, again: undefined })), 'Couldn’t update automatically.', [...(view.failedAdvice ?? []).map(note => h('span.problem-advice', {}, note)), ...(view.updated.length ? [] : [isNew])]),
+    noteBand('failed', view.failed.map(line => (view.on && !view.paused ? line : { ...line, again: undefined })), 'Couldn’t update automatically.', view.updated.length ? undefined : isNew, view.failedAdvice),
   ];
 }

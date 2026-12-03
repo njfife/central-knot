@@ -16088,6 +16088,52 @@ esac
   await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: updSvgAt[0], y: updSvgAt[1], button: 'left', clickCount: 1 });
   check('Update clicked on its SVG makes it, keeps the row closed, and the failure’s note goes with no check in between', await until(() => versions()['issue-tracker'] === '4.0.0' && noted().failures?.length === 0, 10000) && await until(async () => !(await a.exists('#plugin-updates-failed')), 5000) && !(await a.exists('#plugin-back')), JSON.stringify([versions(), noted().failures, await a.text('#plugin-updates-failed')]));
   same('no page errors, plugin updates on a schedule', a.pageErrors, []);
+  await a.run(`window.centralKnot.setSync(true).then(() => true)`);
+  await a.quit();
+
+  // 6. Stale-marketplace background install failures: advice sits straight after the lead, before failure lines and Show all N.
+  const olderMarket = join(scratch, 'market-auto-older');
+  mkdirSync(join(olderMarket, '.claude-plugin'), { recursive: true });
+  writeFileSync(join(olderMarket, '.claude-plugin/marketplace.json'), JSON.stringify({
+    name: 'ck-test-market',
+    plugins: [{ name: 'issue-tracker', version: '4.0.0', description: 'Issue tracker.', source: './plugins/issue-tracker' }],
+  }));
+  const autoNames = ['auto-alpha', 'auto-beta', 'auto-gamma', 'auto-delta', 'auto-epsilon'];
+  const cat = JSON.parse(readFileSync(catalogPath, 'utf8'));
+  for (const name of autoNames) {
+    mkdirSync(join(market, `plugins/${name}/skills/${name}-skill`), { recursive: true });
+    writeFileSync(join(market, `plugins/${name}/skills/${name}-skill/SKILL.md`), `---\nname: ${name}-skill\ndescription: ${name}.\n---\n`);
+    cat.plugins.push({ name, version: '1.0.0', description: `${name}.`, source: `./plugins/${name}` });
+  }
+  writeFileSync(catalogPath, JSON.stringify(cat, null, 2));
+  writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({
+    'ck-test-market': { source: { source: 'git', url: market }, installLocation: olderMarket },
+  }));
+  mkdirSync(join(home, '.central-knot'), { recursive: true });
+  writeFileSync(join(home, '.central-knot/plugins.json'), JSON.stringify({
+    formatVersion: 1,
+    tools: ['codex-cli'],
+    knows: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'],
+    plugins: autoNames.map(name => ({ id: name, source: market, marketName: 'ck-test-market', plugin: name, on: true, except: ['codex-cli'] })),
+  }));
+  writeFileSync(join(tools, '.local/bin/claude'), `#!/bin/sh
+[ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0
+echo "$*" >> "$HOME/claude-calls.txt"
+case "$*" in
+  "plugin install "*) printf 'Plugin "%s" not found in marketplace "ck-test-market".\\n' "\${3%@*}"; exit 1 ;;
+  *) exit 9 ;;
+esac
+`, { mode: 0o755 });
+  a = await launch(data, [], tools, { CK_PLUGIN_UPDATES_EVERY_MS: '1500' });
+  await a.run(`(document.querySelector('#nav-plugins').click(), true)`);
+  check('stale-marketplace automatic install failures appear behind Show all 5',
+    await until(() => noted().failures?.length === 5, 20000) && await until(() => a.exists('#plugin-updates-failed-all'), 10000), JSON.stringify(noted()));
+  const expectedAdvice = 'Claude Code uses its own copy of ck-test-market, which may be older than the one Central Knot reads: update it in Claude Code, then try again.';
+  same('automatic-updates note draws stale-marketplace advice straight after the lead, before failure lines and Show all 5',
+    await a.run(`(() => { const kids = [...document.querySelectorAll('#plugin-updates-failed .band-lines > *')]; return [kids[0]?.classList.contains('plugin-auto-lead'), kids[1]?.classList.contains('problem-advice'), kids[1]?.textContent?.trim(), kids.at(-1)?.id, kids.at(-1)?.textContent?.trim()]; })()`),
+    [true, true, expectedAdvice, 'plugin-updates-failed-all', 'Show all 5']);
+  await shotAt(a, 'auto-updates-advice-1316-dark', [1316, 819], 'dark', async () => { await a.run(`document.activeElement?.blur?.()`); });
+  same('no page errors, automatic-updates stale-marketplace note', a.pageErrors, []);
   await a.quit();
 }
 

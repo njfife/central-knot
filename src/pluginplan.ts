@@ -261,9 +261,9 @@ function updatedGroups(mine: PluginDone[], warn = true): Group[] {
 
 /** One marketplace-update note per (tool, marketplace) whose failed install hit a stale copy, in tool order (plugins.ts install). */
 export const staleMarketplaceNotes = (entries: readonly { tool?: HarnessId; source: string; marketName?: string; staleMarketplace?: true }[]): string[] =>
-  [...new Map(entries.filter((e): e is { tool: HarnessId; source: string; marketName?: string; staleMarketplace: true } => !!e.staleMarketplace && !!e.tool).map(e => [`${e.tool}\0${e.source}`, e])).values()]
+  [...new Map(entries.filter((e): e is { tool: HarnessId; source: string; marketName: string; staleMarketplace: true } => !!e.staleMarketplace && !!e.tool && !!e.marketName).map(e => [`${e.tool}\0${e.source}`, e])).values()]
     .sort((a, b) => byToolOrder(a.tool, b.tool))
-    .map(e => `${names[e.tool]} uses its own copy of ${e.marketName || 'this marketplace'}, which may be older than the one Central Knot reads: update it in ${names[e.tool]}, then try again.`);
+    .map(e => `${names[e.tool]} uses its own copy of ${e.marketName}, which may be older than the one Central Knot reads: update it in ${names[e.tool]}, then try again.`);
 
 /**
  * The successful lines as one sentence, in pieces (`short`: tools counted; `named`: plugins a lead already named in full, omitted when
@@ -302,12 +302,13 @@ export function resultParts(lines: ResultLine[], undo: boolean, { short = false,
 }
 
 /**
- * The plugins a run left undone, counted by marketplace and name, of all it was asked for: a failed line (one that went through
- * in another tool too) and, for a run that stopped, each plugin it never reached (LastRun unreached). What its result says first.
+ * The plugins a run left undone (`items`, by marketplace and name) and how many plugins it was asked for (`of`): failed lines
+ * (including any that succeeded in another tool) plus, for a stopped run, plugins never reached (LastRun unreached).
+ * Shared by pluginstate.ts runDisplay and pluginspage.ts failureLead so visibility and the lead use one rule.
  */
-export function shortOf(lines: ResultLine[], unreached: { source: string; plugin: string }[] = [], label = (part: { source: string; plugin: string }) => part.plugin) {
-  const byKey = (list: { source: string; plugin: string }[]) => new Map(list.map(line => [pluginKey(line.source, line.plugin), label(line)]));
-  return { names: [...byKey([...lines.filter(line => !line.ok), ...unreached]).values()], of: byKey([...lines, ...unreached]).size };
+export function shortOf(lines: ResultLine[], unreached: { source: string; plugin: string }[] = []) {
+  const byKey = (list: { source: string; plugin: string }[]) => new Map(list.map(line => [pluginKey(line.source, line.plugin), { source: line.source, plugin: line.plugin }]));
+  return { items: [...byKey([...lines.filter(line => !line.ok), ...unreached]).values()], of: byKey([...lines, ...unreached]).size };
 }
 
 /** The steps of a run that stopped before them: each operation, by plugin and tool, that left no report (LastRun unreached). */

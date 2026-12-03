@@ -1718,9 +1718,10 @@ export const standingBackgroundProblems = () => (state.home?.sync.caughtUp ?? []
 export const backgroundProblems = () => standingBackgroundProblems().filter(({ problem }) => !state.dismissed.has(problemKey(problem)));
 
 /**
- * What went wrong, under a result in the header (renderer.ts resultHere): its first line, wrapping whole on the header's second
- * line, then Show all; shown whole (`of`, their result: app.ts state.shownWhole), every line whole. A line given in parts is what
- * leads it, its item's name (`.item-name`), then what happened to it (the last part).
+ * What went wrong, under a result in the header (renderer.ts resultHere): any `advice` first (set apart, shown folded too, and
+ * not counted under Show all), then the first line wrapping whole on the header's second line and Show all; shown whole (`of`,
+ * their result: app.ts state.shownWhole), every line whole. A line given in parts is what leads it, its item's name
+ * (`.item-name`), then what happened to it (the last part).
  */
 export function problemLines(lines: (Child | Child[])[], of: typeof state.shownWhole, advice: string[] = [], showToggle = true): HTMLElement {
   const whole = of !== undefined && state.shownWhole === of, shown = whole ? lines : lines.slice(0, 1);

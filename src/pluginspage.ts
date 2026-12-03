@@ -16,7 +16,7 @@ import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
 import { pluginPage } from './pluginpage.ts';
 import { clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, updateButton, updateOps, versionNote } from './pluginparts.ts';
-import { noUndoNote, pluginKey, resultParts, resultSentence, staleMarketplaceNotes, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
+import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
 import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, onlyInstructionsNow, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
@@ -788,8 +788,7 @@ export function runBand(): HTMLElement | null {
 
 /** Lead sentence for a plugin run with failures: names exact failed tool(s) for a single plugin when every failure has a known tool, returning linkable parts and the exact plugins it named in full (omitted when abbreviated or anything was left unreached). */
 function failureLead(last: LastRun, lines: ResultLine[]): { parts: (string | { plugin: string; source: string })[]; named?: { plugin: string; source: string }[]; count: number } {
-  const byKey = (list: { source: string; plugin: string }[]) => new Map(list.map(line => [pluginKey(line.source, line.plugin), { source: line.source, plugin: line.plugin }]));
-  const failed = lines.filter(line => !line.ok), items = [...byKey([...failed, ...(last.unreached ?? [])]).values()], of = byKey([...lines, ...(last.unreached ?? [])]).size;
+  const failed = lines.filter(line => !line.ok), { items, of } = shortOf(lines, last.unreached);
   if (!items.length) return { parts: [], count: 0 };
   if (of === 1 && items.length === 1 && !last.unreached?.length && failed.length && failed.every(line => !!line.tool)) {
     const tools = [...new Set(failed.map(line => line.tool!))].sort(byToolOrder).map(tool => names[tool]);

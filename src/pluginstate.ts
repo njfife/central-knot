@@ -967,7 +967,7 @@ export function runDisplay(place: RunPlace = placeNow()) {
   const openEntry = openName ? current()?.entry : undefined;
   const elsewhere = !!last && (last.reread || (!!openName && !lines.some(line => line.plugin === openName && (!openEntry || line.source === openEntry.source))));
   const advice = !last || elsewhere ? { text: '', items: [] } : runReloads(place);
-  const hasUndo = canUndo(place), failed = last ? shortOf(lines, last.unreached).names.length > 0 : false, hasOk = lines.some(line => line.ok), hasNotes = !!last?.notes?.length;
+  const hasUndo = canUndo(place), failed = last ? shortOf(lines, last.unreached).items.length > 0 : false, hasOk = lines.some(line => line.ok), hasNotes = !!last?.notes?.length;
   const shown = !!last && (onBand(place)
     ? hasOk || failed || !!last.profileLine || !!problems.get(place) || hasNotes
     : ((hasOk || failed) && (hasUndo || failed || hasNotes || advice.items.length > 0 || !!last.profileLine || consequentialRun(last))) || hasUndo);
@@ -1121,7 +1121,7 @@ export function pluginLabel(source: string, plugin: string, extra: { source: str
   return where ? `${plugin} (${where})` : plugin;
 }
 
-/** Label callback for resultSentence, shortOf and header/band rendering over a run's entries. */
+/** Label callback for resultSentence and header/band rendering over a run's entries. */
 export const pluginLabeler = (extra: { source: string; plugin: string; marketName?: string }[] = []) =>
   (part: { source: string; plugin: string }) => pluginLabel(part.source, part.plugin, extra);
 

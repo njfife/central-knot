@@ -2323,3 +2323,37 @@ test('Partial failure lead keeps clickable plugin links, hover says names once, 
     setRenderer(() => {});
   }
 });
+
+test('Automatic plugin updates note draws stale-marketplace advice straight after the lead, before failure lines and Show all', async () => {
+  const { pluginUpdateNotes, pluginUpdates } = await import('../src/pluginupdateview.ts');
+  const advice = 'Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.';
+  const fail = (plugin: string, at: number) => ({ at, source: '/markets/team', plugin, text: `Claude Code: Not installed. Plugin "${plugin}" not found.` });
+  try {
+    // 5 failures folded behind Show all 5: lead -> advice -> 4 failure lines -> Show all 5.
+    pluginUpdates.all = { updated: false, failed: false };
+    pluginUpdates.view = {
+      on: true, paused: false, checking: false, updated: [], first: false,
+      failed: ['alpha', 'beta', 'gamma', 'delta', 'epsilon'].map((name, i) => fail(name, 100 - i)),
+      failedAdvice: [advice],
+    };
+    const [, folded] = pluginUpdateNotes() as unknown as (FakeNode | null)[];
+    const lines = findNode(folded!, el => el.className.split(/\s+/).includes('band-lines'))!;
+    const children = lines.children.filter((c): c is FakeNode => !!c && typeof c === 'object' && 'tag' in c);
+    assert.ok(children[0]!.className.includes('plugin-auto-lead'), 'lead is first in automatic-updates note');
+    assert.ok(children[1]!.className.includes('problem-advice'), 'advice sits straight after the lead, before failure lines and Show all');
+    assert.equal(textOf(children[1]!), advice);
+    assert.equal(children.at(-1)!.attrs.id, 'plugin-updates-failed-all', 'Show all 5 sits after the 4 shown failure lines');
+
+    // 1 failure with advice: lead still sits above advice, before the single failure line.
+    pluginUpdates.view = { on: true, paused: false, checking: false, updated: [], first: false, failed: [fail('alpha', 100)], failedAdvice: [advice] };
+    const [, single] = pluginUpdateNotes() as unknown as (FakeNode | null)[];
+    const singleLines = findNode(single!, el => el.className.split(/\s+/).includes('band-lines'))!;
+    const singleChildren = singleLines.children.filter((c): c is FakeNode => !!c && typeof c === 'object' && 'tag' in c);
+    assert.ok(singleChildren[0]!.className.includes('plugin-auto-lead'), 'single failure with advice puts lead first');
+    assert.ok(singleChildren[1]!.className.includes('problem-advice'), 'single failure with advice puts advice straight after lead');
+    assert.equal(textOf(singleChildren[1]!), advice);
+  } finally {
+    pluginUpdates.view = undefined;
+    pluginUpdates.all = { updated: false, failed: false };
+  }
+});
