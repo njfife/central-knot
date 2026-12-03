@@ -1321,7 +1321,7 @@ test('A folder that can’t be written holds the write there, and the tool catch
 });
 
 test('Clicking Add, On, or a tool’s switch with a locked skills folder names that tool and says why, while background passes and History stay unchanged', { skip: lockSkip }, async t => {
-  const lockedWhy = 'Codex’s skills folder can’t be written, so Central Knot can’t change the skill there. Once the folder’s permissions let it, Codex catches up when sync runs.';
+  const lockedWhy = (root: string) => `Codex’s skills folder (${root}) can’t be written. Once the folder’s permissions let it, Codex catches up when sync runs.`;
   const withLockedCodex = async (run: (box: Box, codexRoot: string) => Promise<void>) => {
     const box = await sandbox(), codexRoot = join(box.home, roots['codex-cli']);
     try { await run(box, codexRoot); } finally { await box.cleanup(); }
@@ -1333,7 +1333,7 @@ test('Clicking Add, On, or a tool’s switch with a locked skills folder names t
       const added = await send(box, rowClicks.on(before.row, before.item));
       const addRes = clickResults(added.results, ['fifth']);
       assert.deepEqual([addRes.notIn, addRes.failed], [['codex-cli'], true]);
-      assert.deepEqual(addRes.ours.filter(entry => entry.harness === 'codex-cli'), [{ item: 'fifth', harness: 'codex-cli', outcome: 'held', message: lockedWhy }]);
+      assert.deepEqual(addRes.ours.filter(entry => entry.harness === 'codex-cli'), [{ item: 'fifth', harness: 'codex-cli', outcome: 'held', message: lockedWhy(codexRoot) }]);
       assert.equal(say.said.takenIn('fifth', tools.filter(tool => !addRes.notIn.includes(tool)), tools), 'fifth is in Central Knot now, and on in Claude Code and Copilot CLI.');
       assert.deepEqual([(await historyOf(box, box.context, 'fifth')).at(-1)!.losers.map(loser => loser.tool), await bytes(folderOf(box, 'codex-cli', 'fifth'))], [['copilot-cli'], undefined]);
       assert.deepEqual((await pass(box)).results, [], 'a background pass says nothing new');
@@ -1377,7 +1377,7 @@ test('Clicking Add, On, or a tool’s switch with a locked skills folder names t
     await put(box, 'claude-cli', { 'SKILL.md': skillText('Sixth skill.', 'sixth') }, [], 'sixth');
     await withLock(codexRoot, 'dir-readonly', async () => {
       const firstRule = await pass(box);
-      assert.deepEqual(firstRule.results.filter(entry => entry.outcome === 'held'), [{ item: 'sixth', harness: 'codex-cli', outcome: 'held', message: lockedWhy }]);
+      assert.deepEqual(firstRule.results.filter(entry => entry.outcome === 'held'), [{ item: 'sixth', harness: 'codex-cli', outcome: 'held', message: lockedWhy(codexRoot) }]);
       assert.deepEqual((await pass(box)).results, [], 'not repeated on the next pass');
     });
   }));
@@ -1467,7 +1467,8 @@ test('Only a tool held by its locked skills folder is named on a click, not one 
       const turnedOn = await turnOn(box, box.context, 'fifth');
       assert.ok(turnedOn !== 'choose');
       assert.deepEqual(clickResults(turnedOn.results, ['fifth']).notIn, ['codex-cli'], 'kept out and plugin tools are not named');
-      assert.match(turnedOn.results.find(entry => entry.harness === 'codex-cli')?.message ?? '', /^Codex’s skills folder can’t be written/, 'held by the folder check, before any write');
+      assert.equal(turnedOn.results.find(entry => entry.harness === 'codex-cli')?.message,
+        `Codex’s skills folder (${codexRoot}) can’t be written. Once the folder’s permissions let it, Codex catches up when sync runs.`, 'held by the folder check, before any write');
       // Even if Claude Code's own folder is also locked, Claude Code is held by the plugin (Disk.held), not by the lock.
       await turnOff(box, box.context, 'fifth');
       await withLock(claudeRoot, 'dir-readonly', async () => {
@@ -2043,5 +2044,35 @@ test('Library lists an earlier version whose stored bytes are missing while ~/.a
     assert.equal((await skillVersion(box.context, 'notes', hashA))?.skill, versionA, 'the store holds version A’s bytes again after takeover');
     const after = (await itemOf(box))!;
     assert.equal(after.versions.filter(v => v.hash === hashA).length, 1, 'already-listed version A is not listed twice');
+  } finally { await box.cleanup(); }
+});
+
+test('An unreadable skills folder appears in problems, unread and unreadReasons with its path, and clears once readable', { skip: lockSkip }, async () => {
+  const box = await sandbox();
+  try {
+    await put(box, 'claude-cli');
+    await turnOn(box);
+    const codexRoot = join(box.home, roots['codex-cli']);
+    const expected = `Codex’s skills folder ${codexRoot} is there but could not be read. Nothing changes there until it reads again.`;
+    await withLock(codexRoot, 'dir-unreadable', async () => {
+      const view = await skillsView(box.context, box.tools);
+      assert.deepEqual([view.unread, view.problems, view.unreadReasons], [['codex-cli'], [expected], { 'codex-cli': expected }]);
+    });
+    const after = await skillsView(box.context, box.tools);
+    assert.deepEqual([after.unread, after.problems, after.unreadReasons], [[], [], undefined]);
+  } finally { await box.cleanup(); }
+});
+
+test('An unreadable single skill folder says it could not be read, never that it has no SKILL.md', { skip: lockSkip }, async () => {
+  const box = await sandbox();
+  try {
+    await put(box, 'claude-cli');
+    await turnOn(box);
+    const codexSkill = folderOf(box, 'codex-cli');
+    await withLock(codexSkill, 'dir-unreadable', async () => {
+      const row = (await skillsView(box.context, box.tools)).items.find(item => item.key === 'notes');
+      assert.match(row?.unseen?.['codex-cli'] ?? '', /could not be read.*permission denied/i);
+      assert.doesNotMatch(row?.unseen?.['codex-cli'] ?? '', /has no SKILL\.md/);
+    });
   } finally { await box.cleanup(); }
 });

@@ -43,7 +43,8 @@ import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
 import { focusWhenDone, hasOrWaitsFocus, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
-import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fold, h, icon, infoCardId, infoMark, middle, pathText, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
+import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fold, h, icon, infoCardId, infoMark, middle,
+  pathText, runAfterLayout, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
 import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, sameRow, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
@@ -932,8 +933,10 @@ function kindSwitch(t: Table) {
     ...kinds.map(kind => choice(kind, kindNouns[kind].title, kindGlyph[kind], count(kind), whole(kind), unread(kind))));
 }
 
+/** Whether this kind's own record stops writes while the home's own record does not. */
+export const kindOwnStopped = (home: HomeView, kind: PageKind) => home[kind].gate.state === 'stopped' && home.sync.gate.state !== 'stopped';
 /** Whether what this home holds of a kind isn't all known: a tool's file of it, or its own record, couldn't be read (not the home's record, which stops every kind alike). */
-export const notAllRead = (home: HomeView, kind: PageKind) => !!home[kind].unread.length || (home[kind].gate.state === 'stopped' && home.sync.gate.state !== 'stopped');
+export const notAllRead = (home: HomeView, kind: PageKind) => !!home[kind].unread.length || kindOwnStopped(home, kind);
 
 /**
  * What stops a control's write, named at each control: a row's controls ask their kind's (kindStops: the home's, or that kind's
@@ -1499,7 +1502,7 @@ export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTML
     label: `Reload steps (${advice.items.length})`, open: reloadFoldOpen === owner,
     onToggle: open => {
       reloadFoldOpen = open ? owner : undefined;
-      settleFileBox();
+      runAfterLayout();
     },
     bodyClass: 'reload-fold-body',
   }, list);

@@ -60,7 +60,8 @@ export async function lockedRoot(context: ShareContext, tool: HarnessId): Promis
   const root = rootOf(context, tool);
   const there = await stat(root).then(info => info.isDirectory(), () => false);
   if (!there || await folderAccess(context, root, constants.W_OK).then(() => true, () => false)) return undefined;
-  return `${toolName(tool)}’s skills folder can’t be written, so Central Knot can’t change the skill there. Once the folder’s permissions let it, ${toolName(tool)} catches up when sync runs.`;
+  return `${toolName(tool)}’s skills folder (${root}) can’t be written. `
+    + `Once the folder’s permissions let it, ${toolName(tool)} catches up when sync runs.`;
 }
 
 // ---------- Reading ----------
@@ -135,7 +136,7 @@ export async function readShape(directory: string): Promise<Skill | undefined> {
 /** Reads one real folder's SKILL.md, tree hash and folderTime, independent of which tool or link name reached it. */
 async function readFolder(directory: string): Promise<FolderContent> {
   try {
-    const file = join(directory, 'SKILL.md'), info = await lstat(file).catch(() => undefined);
+    const file = join(directory, 'SKILL.md'), info = await lstat(file).catch(error => { if (errorCode(error) === 'ENOENT') return undefined; throw error; });
     if (!info) return { unseen: where => `${where} has no SKILL.md, so it is no skill just now. Nothing changes there until it has one.` };
     if (!info.isFile()) return { unseen: where => `${where}’s SKILL.md is not a plain file, so Central Knot leaves it as it is.` };
     const content = await readFile(file, 'utf8');
