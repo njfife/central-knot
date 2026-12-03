@@ -10,7 +10,7 @@
 import { acting, harnessManaged, homeTools, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
 import { goHarness } from './harnesspage.ts';
 import { noToolsState } from './pages.ts';
-import { button, closeButton, emptyState, h, icon, infoCardId, infoMark, rereadBand, scrollIntoBox, whyOff, withToolCount } from './dom.ts';
+import { afterLayout, button, closeButton, emptyState, h, icon, infoCardId, infoMark, rereadBand, scrollIntoBox, whyOff, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
@@ -157,12 +157,28 @@ function partsDisclosure(
     : { label: 'Parts', title: (c && summaryOf(c)) || 'Show parts' };
 }
 
-/** Keeps an opened part item or short fold row inside `#plugins-scroll` below the table header when sticky, without jumping past its own top. */
+/** Height a sticky bar inside `#plugins-scroll` currently occupies (0 when missing or unpinned). */
+const stickyHeight = (el: Element | null | undefined) =>
+  (el && (typeof getComputedStyle !== 'function' || getComputedStyle(el).position === 'sticky') ? el.getBoundingClientRect().height : 0);
+
+/** Measures the sticky Select bar into `--plugin-select-bar` and unpins `.ov-head` when both bars leave less than one whole row. */
+function settleMarketSticky(): void {
+  const scroller = document.getElementById('plugins-scroll');
+  const page = scroller?.querySelector<HTMLElement>('.market-page');
+  if (!scroller || !page) return;
+  const barH = Math.floor(page.querySelector('#plugins-select-bar')?.getBoundingClientRect().height ?? 0);
+  const headH = page.querySelector('.plugin-table .ov-head')?.getBoundingClientRect().height ?? 0;
+  const rowH = page.querySelector('.plugin-table .plugin-row')?.getBoundingClientRect().height ?? 0;
+  page.style.setProperty('--plugin-select-bar', `${barH}px`);
+  page.classList.toggle('plugin-head-unstick', headH > 0 && rowH > 0 && scroller.clientHeight > 0 && barH + headH + rowH > scroller.clientHeight);
+}
+afterLayout(settleMarketSticky);
+
+/** Keeps an opened part item or short fold row inside `#plugins-scroll` below any pinned headers, without jumping past its own top. */
 function scrollFoldTarget(target: Element | null | undefined, foldRow = false): void {
   const box = target?.closest('.scroll');
   if (!target || !box) return;
-  const headEl = box.querySelector('.plugin-table .ov-head');
-  const head = headEl && (typeof getComputedStyle !== 'function' || getComputedStyle(headEl).position === 'sticky') ? headEl.getBoundingClientRect().height : 0;
+  const head = stickyHeight(box.querySelector('#plugins-select-bar')) + stickyHeight(box.querySelector('.plugin-table .ov-head'));
   const view = box.getBoundingClientRect();
   const top = view.top + head;
   const rect = target.getBoundingClientRect();
@@ -254,7 +270,8 @@ function pluginRow(
   marketIndex: number,
   plugin: PluginView,
   fold?: PluginFold,
-  select?: { sel: PluginSelect; eligible: string[]; state: ReturnType<typeof bulkState> },
+  cant?: string,
+  select?: { sel: PluginSelect; eligible: string[] },
   firstItems?: HarnessId,
 ): (HTMLElement | null)[] {
   const key = pluginKey(entry.source, plugin.name);
@@ -279,9 +296,9 @@ function pluginRow(
   const differing = view.tools.filter(tool => copyStale(entry, plugin.name, tool, compareTo, detail)).map(tool => names[tool]);
   const behind = [others.length ? otherVersionsLine(others) : '', differing.length ? `${andList(differing)} ${differing.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : ''].filter(Boolean).join(', ');
   const open = () => browse({ plugin: plugin.name });
-  const ticked = !!select && select.state.selectable && select.sel.ticked.has(plugin.name);
+  const ticked = !!select && !cant && select.sel.ticked.has(plugin.name);
   const pick = (event: MouseEvent) => {
-    if (!select?.state.selectable) return;
+    if (!select || cant) return;
     tickRow(plugin.name, select.eligible, event.shiftKey, select.sel);
     rerender();
   };
@@ -302,7 +319,7 @@ function pluginRow(
     },
   }, disclosure.label, icon('chevron-down', 12, 'plugin-parts-chevron')) : null;
   const leadControl = select
-    ? (select.state.selectable ? h('button.row-tick', {
+    ? (!cant ? h('button.row-tick', {
       type: 'button',
       id: `ptick-${marketIndex}-${plugin.name}`,
       role: 'checkbox',
@@ -312,13 +329,13 @@ function pluginRow(
       onclick: (event: MouseEvent) => { event.stopPropagation(); pick(event); },
     }, icon(ticked ? 'square-check' : 'square', 16)) : null)
     : pluginSwitch(view, entry, plugin, `pswitch-${marketIndex}-${plugin.name}`);
-  const cantSelect = !!select && !select.state.selectable;
+  const cantSelect = !!select && !!cant;
   const row = h(`div.ov-row.plugin-row${foldOpen ? '.plugin-row-expanded' : ''}${ticked ? '.row-ticked' : ''}${cantSelect ? '.plugin-row-unselectable' : ''}`, { role: 'row', 'data-plugin': plugin.name, ...(cantSelect ? {} : { onclick: select ? pick : open }) },
-    h('div.ov-managed.plugin-row-switch', { role: 'cell', ...(cantSelect && select.state.cant ? { title: select.state.cant } : {}) }, leadControl),
+    h('div.ov-managed.plugin-row-switch', { role: 'cell' }, leadControl),
     h('div.ov-name.plugin-row-name', { role: 'cell' },
       h(cantSelect ? 'span.plugin-row-open.plugin-row-unselectable' : 'button.plugin-row-open',
         cantSelect
-          ? { id: `popen-${marketIndex}-${plugin.name}`, tabindex: '0', 'aria-label': pluginTitle(plugin), 'aria-description': select.state.cant, title: select.state.cant }
+          ? { id: `popen-${marketIndex}-${plugin.name}`, tabindex: '0', 'aria-label': pluginTitle(plugin), 'aria-description': cant }
           : { type: 'button', id: `popen-${marketIndex}-${plugin.name}`, 'aria-label': select ? pluginTitle(plugin) : `Open ${pluginTitle(plugin)}`, onclick: (event: MouseEvent) => { event.stopPropagation(); if (select) pick(event); else open(); } },
         // The category pill is left out while that category is the filter: every row would say the same.
         // Version and chips stay in one group so a category chip moves with its version rather than sitting alone.
@@ -332,7 +349,8 @@ function pluginRow(
       // The description (clamped to 2 lines) above the row's left-aligned parts/Library action strip, which a click's note ends.
       (() => {
         const click = clickNote(entry, plugin.name, true);
-        const meta = partsBtn || remoteFrom || left || library || click
+        const rowCant = cant && cant !== left ? cant : undefined;
+        const meta = partsBtn || remoteFrom || left || library || click || rowCant
           ? h('span.plugin-row-meta', {},
             partsBtn,
             remoteFrom ? h('span.plugin-row-holds', { title: remoteFrom }, remoteFrom) : null,
@@ -340,7 +358,8 @@ function pluginRow(
             left ? h('span.plugin-row-left', {}, h('span.plugin-row-holds', { title: `Can’t be installed from ${entry.bundled!.app}` }, `Can’t be installed from ${entry.bundled!.app}`), h('span.plugin-row-sep', { 'aria-hidden': 'true' }, '·'),
               h('button.text-action', { type: 'button', id: `pleft-${marketIndex}-${plugin.name}`, onclick: (event: Event) => { event.stopPropagation(); browse({ tab: 'about' }); } }, 'see why')) : null,
             library,
-            click)
+            click,
+            rowCant ? h('span.plugin-row-cant-select', {}, rowCant) : null)
           : null;
         return h('span.plugin-row-line', {}, about ? h('span.plugin-row-about', { title: about }, about) : null, meta);
       })(),
@@ -353,7 +372,7 @@ function pluginRow(
       if (tool === firstItems) cell.className = `${cell.className} plugin-col-items-start`.trim();
       return cell;
     }),
-    h('div.ov-cell.plugin-row-go', { role: 'cell', 'aria-hidden': 'true' }, icon('chevron-right', 14, 'tone-faint')));
+    h('div.ov-cell.plugin-row-go', { role: 'cell', 'aria-hidden': 'true' }, select ? null : icon('chevron-right', 14, 'tone-faint')));
   return [row, foldOpen ? partsRow(view, entry, marketIndex, plugin, detail, parsed, panelId, left) : null];
 }
 
@@ -379,11 +398,19 @@ if (typeof document !== 'undefined') document.addEventListener('keydown', event 
   }
   if (activeSelect()) {
     event.preventDefault();
-    stopPluginSelect();
-    rerender();
-    document.getElementById('plugins-select')?.focus({ preventScroll: true });
+    exitPluginSelect();
   }
 });
+
+/** Ends bulk Select mode, redraws, and brings `#plugins-select` into view with focus on it. */
+function exitPluginSelect(): void {
+  stopPluginSelect();
+  rerender();
+  const btn = document.getElementById('plugins-select');
+  if (!btn) return;
+  scrollIntoBox(btn, 'nearest');
+  btn.focus({ preventScroll: true });
+}
 
 function findBox(entry: MarketplaceView) {
   return h('input.market-find', { id: 'plugin-find', type: 'search', placeholder: `Find in ${plural(entry.plugins.length, 'plugin')}`, 'aria-label': 'Find plugins', value: market.nav.find,
@@ -398,23 +425,21 @@ function categoryChips(entry: MarketplaceView, categories: string[]) {
       category ?? 'All', h('span.market-chip-count', {}, String(count(category))))));
 }
 
-/** Select / Done toggle in the wrapping Plugins tab controls (stays visible at narrow widths where .toolbar-title-only hides). */
+/** Select toggle in the wrapping Plugins tab controls (omitted while Select is active so Done sits once in the sticky Select bar). */
 function selectControl(view: PluginsView, entry: MarketplaceView) {
-  if (!entry.plugins.length) return null;
-  const on = !!activeSelect(entry);
+  if (!entry.plugins.length || activeSelect(entry)) return null;
   const anySelectable = entry.plugins.some(plugin => bulkState(view, entry, plugin).selectable);
-  const disabled = !on && (viewStopped(view) ?? !anySelectable);
-  const go = button({
-    variant: 'outline', size: 'small', label: on ? 'Done' : 'Select', id: 'plugins-select', disabled,
-    onclick: () => { if (on) stopPluginSelect(); else startPluginSelect(entry.source); rerender(); },
+  return button({
+    variant: 'outline', size: 'small', label: 'Select', id: 'plugins-select', disabled: viewStopped(view) ?? !anySelectable,
+    onclick: () => {
+      startPluginSelect(entry.source);
+      rerender();
+      document.getElementById('plugins-select-done')?.focus({ preventScroll: true });
+    },
   });
-  go.querySelector('.btn-label')!.replaceChildren(
-    h('span.band-stack', {}, h('span', {}, on ? 'Done' : 'Select'), h('span.band-unshown', {}, on ? 'Select' : 'Done')),
-  );
-  return go;
 }
 
-/** Compact selection bar directly below the Plugins tab row while Select mode is active: visible count, Turn on and Turn off. */
+/** Sticky selection bar while Select mode is active: visible count, Turn on, Turn off and Done. */
 function selectBar(entry: MarketplaceView, shown: PluginView[], states: Map<string, ReturnType<typeof bulkState>>, sel: PluginSelect): HTMLElement {
   const selected = shown.filter(plugin => states.get(plugin.name)!.selectable && sel.ticked.has(plugin.name));
   const onTakes = selected.filter(plugin => states.get(plugin.name)!.on.takes).length;
@@ -427,7 +452,8 @@ function selectBar(entry: MarketplaceView, shown: PluginView[], states: Map<stri
     h('span.select-line', {},
       h('span.select-text.select-count', {}, selectedWords(selected.length)),
       button({ variant: 'outline', size: 'small', label: turnLabel(true, onTakes, selected.length), id: 'plugins-select-on', disabled: acting() ?? !onTakes, onclick: () => run(true) }),
-      button({ variant: 'outline', size: 'small', label: turnLabel(false, offTakes, selected.length), id: 'plugins-select-off', disabled: acting() ?? !offTakes, onclick: () => run(false) })));
+      button({ variant: 'outline', size: 'small', label: turnLabel(false, offTakes, selected.length), id: 'plugins-select-off', disabled: acting() ?? !offTakes, onclick: () => run(false) }),
+      button({ variant: 'outline', size: 'small', label: 'Done', id: 'plugins-select-done', onclick: exitPluginSelect })));
 }
 
 /** The find box (for more than 8 plugins), category chips (for more than one category), and Select toggle above the plugin table. */
@@ -438,15 +464,15 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
 }
 
 const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
-const EVERY_TOOL_CARD = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
+const ALL_TOOLS_CARD = `On puts it in all tools that take it. Off turns it off in all tools; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
 
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
   const shown = shownPlugins(entry);
   const fold = activeFold(entry);
   const sel = activeSelect(entry);
-  const states = sel ? new Map(shown.map(plugin => [plugin.name, bulkState(view, entry, plugin)])) : undefined;
-  const eligible = sel ? shown.filter(plugin => states!.get(plugin.name)!.selectable).map(plugin => plugin.name) : [];
+  const states = new Map(shown.map(plugin => [plugin.name, bulkState(view, entry, plugin)]));
+  const eligible = sel ? shown.filter(plugin => states.get(plugin.name)!.selectable).map(plugin => plugin.name) : [];
   // One hint line per tool that can't take this marketplace, in the words its boxes use (pluginstatus.blocked).
   // A tool that takes no plugins at all (Pi) explains itself in its own boxes and the key: it is no hint here.
   const pluginColumns = view.tools.filter(tool => takesPlugins(tool));
@@ -461,6 +487,9 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const firstItems = nativeCount && itemCount ? view.tools.find(tool => !takesPlugins(tool)) : undefined;
   const colsText = columnsInfo(view.tools);
   const allState = sel ? headingState(eligible, sel) : 'false';
+  const allHead = (label: string, describedBy?: string) => h('div.ov-managed.plugin-head-all', { role: 'columnheader', 'aria-label': label, 'aria-describedby': describedBy }, 'All');
+  const iconsHelp = () => h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
+    'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', `${TOOL_BOX_HELP} ${colsText}`)));
   const toolRow = h(`div.ov-row${firstItems ? '.plugin-head-row' : '.ov-head'}`, { role: 'row' },
     sel
       ? [
@@ -472,15 +501,13 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
             disabled: !eligible.length,
             onclick: () => { tickHeading(eligible, sel); rerender(); },
           }, icon(allState === 'true' ? 'square-check' : allState === 'mixed' ? 'square-minus' : 'square', 16))),
-        h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin' }, 'Plugin'),
+        iconsHelp(),
       ]
       : someCan
-        ? [h('div.ov-managed', { role: 'columnheader', 'aria-label': 'Every tool' }),
+        ? [allHead('All tools', infoCardId('plugin-switch-info')),
           h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
-            'Plugin', infoMark('plugin-switch-info', 'Plugin', [EVERY_TOOL_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))]
-        : [h('div.ov-managed', { role: 'columnheader', 'aria-label': 'On or off' }),
-          h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
-            'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', `${TOOL_BOX_HELP} ${colsText}`)))],
+            'Plugin', infoMark('plugin-switch-info', 'Plugin', [ALL_TOOLS_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))]
+        : [allHead('On or off'), iconsHelp()],
     view.tools.map(tool => {
       const role = takesPlugins(tool) ? 'Installs plugin' : 'Puts items in';
       const tip = `${names[tool]} · ${role}`;
@@ -508,11 +535,13 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const updateAll = behind.length > 1 ? h('p.market-hint', {}, icon('refresh-cw', 13, 'tone-warning'), h('span', {}, `${behind.length} plugins have an update. `,
     button({ variant: 'link', size: 'micro', id: `market-update-all-${marketIndex}`, label: 'Update all', disabled: acting() || !!sel, attrs: { title: updateAllTitle(view, entry, behind, shown) },
       onclick: () => void applyPluginOps(behind.flatMap(plugin => updateOps(view, entry, plugin))) }))) : null;
+  const cantOf = (p: PluginView) => { const st = states.get(p.name)!; return !st.selectable && (sel || (someCan && !viewStopped(view) && !!entry.switches?.[p.name])) ? st.cant : undefined; };
   const table = shown.length
-    ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, sel ? { sel, eligible, state: states!.get(plugin.name)! } : undefined, firstItems))), view.tools.length)
+    ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head,
+      shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, cantOf(plugin), sel ? { sel, eligible } : undefined, firstItems))), view.tools.length)
     : null;
   return [
-    sel ? selectBar(entry, shown, states!, sel) : null,
+    sel ? selectBar(entry, shown, states, sel) : null,
     reasons.length && someCan ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, `${reasons.join(' ')} `,
       button({ variant: 'link', size: 'micro', label: 'See Harnesses', id: `market-tools-${marketIndex}`, onclick: () => {
         const target = pluginColumns.find(tool => !!blocked(view, entry, tool) && !!app.home && harnessManaged(app.home, tool))
