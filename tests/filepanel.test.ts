@@ -693,3 +693,227 @@ test('lookFile opens a staged Look item on a storedOnly place with source versio
   assert.deepEqual(shown(await read('skill', 'gone', 'gone')).slice(3), ['Its file couldn’t be read from the source.', false, false, false]);
   state.page = 'history';
 });
+
+test('Files view draws file tabs, path and Show in folder, keeps multi-copy SKILL.md comparison and folder actions, and ignores stale reads after switching skills', async () => {
+  const { libraryPage } = await import('../src/pages.ts');
+  const origVersion = window.centralKnot.skillVersionFile;
+  const origFound = window.centralKnot.skillFoundFile;
+  let resolveSlow!: (value: { files: string[]; text: string } | null) => void;
+  window.centralKnot.skillVersionFile = (async (key: string, hash: string, file = 'SKILL.md') => {
+    if (key === 'multi' && hash === 'h-multi') {
+      return { files: ['SKILL.md', 'references/checklist.md'], text: file === 'references/checklist.md' ? 'Checklist text.' : 'Multi SKILL text.' };
+    }
+    if (key === 'slow' && hash === 'h-slow') {
+      return new Promise(resolve => { resolveSlow = resolve; });
+    }
+    if (key === 'stored-diff' && hash === 'h-stored') {
+      return { files: ['SKILL.md', 'notes.md'], text: file === 'notes.md' ? 'Stored notes.' : 'Stored SKILL text.' };
+    }
+    if (key === 'edited-sole' && hash === 'h-sole-stored') {
+      return { files: ['SKILL.md', 'stored-only.md'], text: file === 'stored-only.md' ? 'Stored companion text.' : 'Stale stored sole text.' };
+    }
+    if (key === 'behind-sole' && hash === 'h-behind-stored') {
+      return { files: ['SKILL.md'], text: 'Newer stored version.' };
+    }
+    return origVersion(key, hash, file);
+  }) as typeof window.centralKnot.skillVersionFile;
+  window.centralKnot.skillFoundFile = (async (key: string, tool?: string, root?: string, file = 'SKILL.md') => {
+    if (key === 'stored-diff') {
+      return { files: ['SKILL.md', 'notes.md'], directory: `/home/.${tool === 'codex-cli' ? 'codex' : 'claude'}/skills/stored-diff`, text: file === 'notes.md' ? `${tool} notes.` : `${tool} stored-diff SKILL.` };
+    }
+    if (key === 'found-diff') {
+      return { files: ['SKILL.md', 'guide.md'], directory: `/home/.${tool === 'codex-cli' ? 'codex' : 'claude'}/skills/found-diff`, text: `${tool} ${file}` };
+    }
+    if (key === 'edited-sole') {
+      return { files: ['SKILL.md', 'extra.md'], directory: '/home/.claude/skills/edited-sole', text: file === 'extra.md' ? 'Edited extra in Claude.' : 'Edited sole SKILL in Claude.' };
+    }
+    if (key === 'behind-sole') {
+      return { files: ['SKILL.md'], directory: '/home/.claude/skills/behind-sole', text: 'Older tool copy in Claude.' };
+    }
+    if (key === 'split-companion') {
+      return tool === 'codex-cli'
+        ? { files: ['SKILL.md', 'reference.md'], directory: '/home/.codex/skills/split-companion', text: file === 'reference.md' ? 'CODEX ONLY FILE' : 'CODEX SPLIT' }
+        : { files: ['SKILL.md'], directory: '/home/.claude/skills/split-companion', text: 'CLAUDE SPLIT' };
+    }
+    return origFound(key, tool as HarnessId, root, file);
+  }) as typeof window.centralKnot.skillFoundFile;
+
+  const prevPage = state.page, prevView = state.libraryView, prevItem = state.item;
+  try {
+    state.home = {
+      ...homeAt('/tmp/filepanel-files-view'),
+      snapshots: [
+        {
+          harness: 'claude-cli',
+          skills: [
+            { folder: 'multi', directory: '/home/.claude/skills/multi', realDirectory: '/home/.claude/skills/multi', rootLabel: '~/.claude/skills', content: 'Multi SKILL text.', metadataKeys: [], notes: [] },
+            { folder: 'slow', directory: '/home/.claude/skills/slow', realDirectory: '/home/.claude/skills/slow', rootLabel: '~/.claude/skills', content: 'Slow SKILL text.', metadataKeys: [], notes: [] },
+            { folder: 'stored-diff', directory: '/home/.claude/skills/stored-diff', realDirectory: '/home/.claude/skills/stored-diff', rootLabel: '~/.claude/skills', content: 'Claude edited stored SKILL.', metadataKeys: [], notes: [] },
+            { folder: 'found-diff', directory: '/home/.claude/skills/found-diff', realDirectory: '/home/.claude/skills/found-diff', rootLabel: '~/.claude/skills', content: 'Claude found SKILL.', metadataKeys: [], notes: [] },
+            { folder: 'edited-sole', directory: '/home/.claude/skills/edited-sole', realDirectory: '/home/.claude/skills/edited-sole', rootLabel: '~/.claude/skills', content: 'Edited sole SKILL in Claude.', metadataKeys: [], notes: [] },
+            { folder: 'behind-sole', directory: '/home/.claude/skills/behind-sole', realDirectory: '/home/.claude/skills/behind-sole', rootLabel: '~/.claude/skills', content: 'Older tool copy in Claude.', metadataKeys: [], notes: [] },
+            { folder: 'split-companion', directory: '/home/.claude/skills/split-companion', realDirectory: '/home/.claude/skills/split-companion', rootLabel: '~/.claude/skills', content: 'CLAUDE SPLIT', metadataKeys: [], notes: [] },
+          ],
+        },
+        {
+          harness: 'codex-cli',
+          skills: [
+            { folder: 'multi', directory: '/home/.codex/skills/multi', realDirectory: '/home/.codex/skills/multi', rootLabel: '~/.codex/skills', content: 'Multi SKILL text.', metadataKeys: [], notes: [] },
+            { folder: 'stored-diff', directory: '/home/.codex/skills/stored-diff', realDirectory: '/home/.codex/skills/stored-diff', rootLabel: '~/.codex/skills', content: 'Codex original stored SKILL.', metadataKeys: [], notes: [] },
+            { folder: 'found-diff', directory: '/home/.codex/skills/found-diff', realDirectory: '/home/.codex/skills/found-diff', rootLabel: '~/.codex/skills', content: 'Codex found SKILL.', metadataKeys: [], notes: [] },
+            { folder: 'split-companion', directory: '/home/.codex/skills/split-companion', realDirectory: '/home/.codex/skills/split-companion', rootLabel: '~/.codex/skills', content: 'CODEX SPLIT', metadataKeys: [], notes: [] },
+          ],
+        },
+      ],
+      skills: {
+        ...kind,
+        items: [
+          { key: 'multi', name: 'multi', description: 'Multi file skill.', on: true, copies: { 'claude-cli': { hash: 'h-multi', directory: '/home/.claude/skills/multi' }, 'codex-cli': { hash: 'h-multi', directory: '/home/.codex/skills/multi' } }, except: [] },
+          { key: 'slow', name: 'slow', description: 'Slow read skill.', on: true, copies: { 'claude-cli': { hash: 'h-slow', directory: '/home/.claude/skills/slow' } }, except: [] },
+          { key: 'stored-diff', name: 'stored-diff', description: 'Stored differing skill.', on: true, copies: { 'claude-cli': { hash: 'h-edit', directory: '/home/.claude/skills/stored-diff' }, 'codex-cli': { hash: 'h-stored', directory: '/home/.codex/skills/stored-diff' } }, except: [] },
+          { key: 'found-diff', name: 'found-diff', description: 'Found differing skill.', on: false, copies: { 'claude-cli': { hash: 'h-fc', directory: '/home/.claude/skills/found-diff' }, 'codex-cli': { hash: 'h-fx', directory: '/home/.codex/skills/found-diff' } }, folderHashes: { '/home/.claude/skills/found-diff': 'h-fc', '/home/.codex/skills/found-diff': 'h-fx' }, except: [] },
+          { key: 'edited-sole', name: 'edited-sole', description: 'Edited sole copy.', on: true, edited: ['claude-cli'], copies: { 'claude-cli': { hash: 'h-edited-sole', directory: '/home/.claude/skills/edited-sole' } }, except: [] },
+          { key: 'behind-sole', name: 'behind-sole', description: 'Tool copy behind newer stored version.', on: true, copies: { 'claude-cli': { hash: 'h-behind', directory: '/home/.claude/skills/behind-sole' } }, except: [] },
+          { key: 'split-companion', name: 'split-companion', description: 'Second copy has companion file.', on: false, copies: { 'claude-cli': { hash: 'h-sc', directory: '/home/.claude/skills/split-companion' }, 'codex-cli': { hash: 'h-sx', directory: '/home/.codex/skills/split-companion' } }, folderHashes: { '/home/.claude/skills/split-companion': 'h-sc', '/home/.codex/skills/split-companion': 'h-sx' }, except: [] },
+        ],
+        library: {
+          multi: { key: 'multi', name: 'multi', on: true, hash: 'h-multi', ...stored },
+          slow: { key: 'slow', name: 'slow', on: true, hash: 'h-slow', ...stored },
+          'stored-diff': { key: 'stored-diff', name: 'stored-diff', on: true, hash: 'h-stored', ...stored },
+          'edited-sole': { key: 'edited-sole', name: 'edited-sole', on: true, hash: 'h-sole-stored', ...stored },
+          'behind-sole': { key: 'behind-sole', name: 'behind-sole', on: true, hash: 'h-behind-stored', ...stored },
+        },
+      },
+    } as unknown as HomeView;
+    Object.assign(state, { page: 'library', libraryView: 'files', item: 'multi' });
+
+    // 1. Matching multi-file stored skill: shows tabs, path, Show in folder, no close button, and switches tabs cleanly.
+    libraryPage();
+    await new Promise(resolve => setTimeout(resolve));
+    const multiPage = libraryPage() as unknown as FakeNode;
+    const multiBox = findNode(multiPage, el => el.classList.contains('file-open-box'));
+    assert.ok(multiBox, 'Files view renders .file-open-box');
+    assert.equal(findNode(multiBox, el => el.classList.contains('file-open-close')), undefined, 'Files view omits close button');
+    assert.deepEqual(allOf(multiBox, el => el.classList.contains('file-tab')).map(textOf), ['SKILL.md', 'references/checklist.md']);
+    assert.match(textOf(findNode(multiBox, el => el.classList.contains('file-open-foot'))), /\/home\/\.claude\/skills\/multi\/SKILL\.md/);
+    assert.ok(findNode(multiBox, el => el.classList.contains('details-path-show')), 'footer includes Show in folder');
+    allOf(multiBox, el => el.classList.contains('file-tab'))[1]!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    const multiTab2 = libraryPage() as unknown as FakeNode;
+    assert.equal(textOf(findNode(multiTab2, el => el.tag === 'pre')), 'Checklist text.');
+    assert.match(textOf(findNode(multiTab2, el => el.classList.contains('file-open-foot'))), /references\/checklist\.md/);
+
+    // 2. Stored skill whose tool copies differ: keeps both differing SKILL.md blocks AND folder actions AND companion tabs.
+    state.item = 'stored-diff';
+    libraryPage();
+    await new Promise(resolve => setTimeout(resolve));
+    const storedDiff = libraryPage() as unknown as FakeNode;
+    const storedPres = allOf(findNode(storedDiff, el => el.classList.contains('detail-files')), el => el.tag === 'pre').map(textOf);
+    assert.deepEqual(storedPres, ['Claude edited stored SKILL.', 'Codex original stored SKILL.']);
+    assert.deepEqual(allOf(storedDiff, el => el.classList.contains('file-tab')).map(textOf), ['SKILL.md', 'notes.md']);
+    assert.equal(allOf(storedDiff, el => el.classList.contains('copy-entry-show')).length, 2, 'keeps per-copy Show in folder actions');
+
+    // 3. Found skill whose copies differ: keeps both differing SKILL.md blocks and switches to another tab cleanly.
+    state.item = 'found-diff';
+    libraryPage();
+    await new Promise(resolve => setTimeout(resolve));
+    const foundDiff = libraryPage() as unknown as FakeNode;
+    const foundPres = allOf(findNode(foundDiff, el => el.classList.contains('detail-files')), el => el.tag === 'pre').map(textOf);
+    assert.deepEqual(foundPres, ['Claude found SKILL.', 'Codex found SKILL.']);
+    assert.deepEqual(allOf(foundDiff, el => el.classList.contains('file-tab')).map(textOf), ['SKILL.md', 'guide.md']);
+    allOf(foundDiff, el => el.classList.contains('file-tab'))[1]!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    const foundTab2 = libraryPage() as unknown as FakeNode;
+    assert.equal(textOf(findNode(foundTab2, el => el.tag === 'pre')), 'claude-cli guide.md');
+
+    // 4. Switching skills while a read is pending drops the stale read when it resolves.
+    state.item = 'slow';
+    libraryPage();
+    state.item = 'multi';
+    libraryPage();
+    await new Promise(resolve => setTimeout(resolve));
+    resolveSlow({ files: ['SKILL.md'], text: 'STALE SLOW TEXT' });
+    await new Promise(resolve => setTimeout(resolve));
+    const afterStale = libraryPage() as unknown as FakeNode;
+    assert.equal(textOf(findNode(afterStale, el => el.tag === 'pre')), 'Multi SKILL text.');
+
+    // 5. Stored skill whose sole tool copy differs (edited or behind a newer stored version): both Files view and the row’s inline reader show the found copy first with whose copy it is, and keep Central Knot’s version as the last choice.
+    state.item = 'edited-sole';
+    libraryPage();
+    await new Promise(resolve => setTimeout(resolve));
+    const editedSole = libraryPage() as unknown as FakeNode;
+    const editedBox = findNode(editedSole, el => el.classList.contains('file-open-box'));
+    assert.equal(textOf(findNode(editedBox, el => el.tag === 'pre')), 'Edited sole SKILL in Claude.', 'edited sole copy shows live found text instead of stored');
+    assert.equal(textOf(findNode(editedBox, el => el.classList.contains('content-owner'))), 'Claude Code’s copy', 'edited sole copy names whose copy it is');
+    const editedSelect = findNode(editedBox, el => el.tag === 'select') as (FakeNode & { value?: string; onchange?: (e: unknown) => void }) | undefined;
+    assert.ok(editedSelect, 'Files view keeps copy chooser when sole tool copy differs from Central Knot’s version');
+    assert.deepEqual(allOf(editedSelect, el => el.tag === 'option').map(textOf), ['Claude Code’s copy', 'Central Knot’s version']);
+    assert.deepEqual(allOf(editedBox, el => el.classList.contains('file-tab')).map(textOf), ['SKILL.md', 'extra.md']);
+    allOf(editedBox, el => el.classList.contains('file-tab'))[1]!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    const editedExtra = libraryPage() as unknown as FakeNode;
+    assert.equal(textOf(findNode(editedExtra, el => el.tag === 'pre')), 'Edited extra in Claude.');
+    // Switching chooser to Central Knot’s version shows stored text and keeps companion tabs on the stored version.
+    editedSelect!.value = '1';
+    editedSelect!.onchange?.({ target: editedSelect });
+    await new Promise(resolve => setTimeout(resolve));
+    const editedStored = libraryPage() as unknown as FakeNode;
+    const editedStoredBox = findNode(editedStored, el => el.classList.contains('file-open-box'));
+    assert.equal(textOf(findNode(editedStoredBox, el => el.tag === 'pre')), 'Stale stored sole text.');
+    assert.deepEqual(allOf(editedStoredBox, el => el.classList.contains('file-tab')).map(textOf), ['SKILL.md', 'stored-only.md']);
+    allOf(editedStoredBox, el => el.classList.contains('file-tab'))[1]!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    assert.equal(textOf(findNode(libraryPage() as unknown as FakeNode, el => el.tag === 'pre')), 'Stored companion text.');
+
+    // Inline row reader (non-embedded table) agrees with Files view for both edited-sole and non-edited behind-sole.
+    const { rowOf } = await import('../src/matrix.ts');
+    for (const [key, foundText, storedText] of [
+      ['edited-sole', 'Edited sole SKILL in Claude.', 'Stale stored sole text.'],
+      ['behind-sole', 'Older tool copy in Claude.', 'Newer stored version.'],
+    ] as const) {
+      const target = rowOf('skills', key)!;
+      const inlinePlace = { view: {} as { openFile?: import('../src/filepanel.ts').OpenFile } };
+      (fileButton(inlinePlace, target) as unknown as FakeNode).click();
+      await new Promise(resolve => setTimeout(resolve));
+      const inlineFound = filePanel(inlinePlace, target, inlinePlace.view.openFile!) as unknown as FakeNode;
+      assert.equal(textOf(findNode(inlineFound, el => el.tag === 'pre')), foundText, `${key} inline reader shows found copy first`);
+      assert.equal(textOf(findNode(inlineFound, el => el.classList.contains('content-owner'))), 'Claude Code’s copy', `${key} inline reader names holder`);
+      const inlineSelect = findNode(inlineFound, el => el.tag === 'select') as (FakeNode & { value?: string; onchange?: (e: unknown) => void }) | undefined;
+      assert.ok(inlineSelect, `${key} inline reader keeps chooser with Central Knot’s version last`);
+      assert.deepEqual(allOf(inlineSelect, el => el.tag === 'option').map(textOf), ['Claude Code’s copy', 'Central Knot’s version']);
+      inlineSelect!.value = '1';
+      inlineSelect!.onchange?.({ target: inlineSelect });
+      await new Promise(resolve => setTimeout(resolve));
+      const inlineStored = filePanel(inlinePlace, target, inlinePlace.view.openFile!) as unknown as FakeNode;
+      assert.equal(textOf(findNode(inlineStored, el => el.tag === 'pre')), storedText, `${key} inline reader switches to Central Knot’s version`);
+    }
+
+    // 6. Found skill with two differing copies where only the second has a companion file: copy chooser stays reachable and exposes the chosen copy’s tabs.
+    state.item = 'split-companion';
+    libraryPage();
+    await new Promise(resolve => setTimeout(resolve));
+    const split1 = libraryPage() as unknown as FakeNode;
+    const splitBox1 = findNode(split1, el => el.classList.contains('file-open-box'));
+    assert.deepEqual(allOf(splitBox1, el => el.tag === 'pre').map(textOf), ['CLAUDE SPLIT', 'CODEX SPLIT']);
+    const splitSelect = findNode(splitBox1, el => el.tag === 'select') as (FakeNode & { value?: string; onchange?: (e: unknown) => void }) | undefined;
+    assert.ok(splitSelect, 'copy chooser stays reachable while comparing differing SKILL.md copies');
+    assert.deepEqual(allOf(splitSelect, el => el.tag === 'option').map(textOf), ['Claude Code’s copy', 'Codex’s copy']);
+    splitSelect!.value = '1';
+    splitSelect!.onchange?.({ target: splitSelect });
+    await new Promise(resolve => setTimeout(resolve));
+    const split2 = libraryPage() as unknown as FakeNode;
+    const splitBox2 = findNode(split2, el => el.classList.contains('file-open-box'));
+    assert.deepEqual(allOf(splitBox2, el => el.classList.contains('file-tab')).map(textOf), ['SKILL.md', 'reference.md']);
+    allOf(splitBox2, el => el.classList.contains('file-tab'))[1]!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    const splitRef = libraryPage() as unknown as FakeNode;
+    const splitRefBox = findNode(splitRef, el => el.classList.contains('file-open-box'));
+    assert.equal(textOf(findNode(splitRefBox, el => el.tag === 'pre')), 'CODEX ONLY FILE');
+    assert.match(textOf(findNode(splitRefBox, el => el.classList.contains('file-open-foot'))), /\/home\/\.codex\/skills\/split-companion\/reference\.md/);
+    assert.ok(findNode(splitRefBox, el => el.classList.contains('details-path-show')), 'companion file footer keeps Show in folder');
+  } finally {
+    window.centralKnot.skillVersionFile = origVersion;
+    window.centralKnot.skillFoundFile = origFound;
+    Object.assign(state, { page: prevPage, libraryView: prevView, item: prevItem });
+  }
+});

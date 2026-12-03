@@ -43,6 +43,7 @@ import { yoursStay } from './pluginline.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import { readInTurn, readInto, type Read } from './reads.ts';
 import type { HarnessId, MarketplaceView, PartRef, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, YourName } from './types.ts';
+import { sameSource, sourceKey } from './values.ts';
 import { andList, toolNames } from './words.ts';
 
 const api = () => window.centralKnot;
@@ -560,7 +561,7 @@ export const openLink = (url: string) => void api().openExternal(url);
  */
 export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace) => act(undo ? 'undoing' : 'applying', async () => {
   const home = app.home!.home, place = from ?? placeNow();
-  for (const plugin of new Set(ops.map(op => op.plugin))) retire(plugin);
+  for (const op of ops) retire(op.plugin, { source: op.source, marketName: op.marketName });
   setProblem(undefined, place);
   const planApi = { install: api().installPlugin, update: api().updatePlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, items: api().pluginItems };
   let result: Awaited<ReturnType<typeof runPlan>> = { done: [] };
@@ -641,7 +642,7 @@ export async function turnPluginsBulk(entry: MarketplaceView, plugins: PluginVie
           leaves.push({ id: plugin.name, name: plugin.displayName ?? plugin.name, cant: ONLY_INSTRUCTIONS });
           continue;
         }
-        retire(plugin.name);
+        retire(plugin.name, { source: entry.source, marketName: entry.name });
         // An On plugin off in some tools (striped) is let into each by that tool's box (letInTargets), one turn each, in order.
         const into = on && entry.switches?.[plugin.name]?.entry?.on ? letInTargets(view, entry, plugin.name, false) : [undefined];
         const what: PluginTurn = !on ? 'off' : into[0] ? 'let-in' : foundIn(view, entry, plugin.name).length ? 'add' : 'on';
@@ -888,7 +889,7 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   const before = profilesBefore();
   click.run.before ??= before;
   const prev = runs.get(click.place);
-  retire(click.plugin);
+  retire(click.plugin, { source: click.source });
   const view = market.view;
   market.working = { source: click.source, plugin: click.plugin, tools: click.tool ? [click.tool] : view?.tools ?? [] };
   rerender();
@@ -1220,7 +1221,7 @@ export function undoOps(place: RunPlace = placeNow()): PluginOp[] {
  */
 export function listingOf(plugin: string, marketName: string | undefined, source?: string): MarketplaceView | undefined {
   const lists = (entry: MarketplaceView) => entry.plugins.some(item => item.name === plugin);
-  return market.view?.marketplaces.find(entry => entry.source === source && lists(entry)) ?? market.view?.marketplaces.find(entry => !!marketName && entry.name === marketName && lists(entry));
+  return market.view?.marketplaces.find(entry => !!source && sameSource(entry.source, source) && lists(entry)) ?? market.view?.marketplaces.find(entry => !!marketName && entry.name === marketName && lists(entry));
 }
 
 /**
@@ -1235,7 +1236,7 @@ export function lineBox(plugin: string, marketName: string, source: string | und
   if (!entry) return { box: 'unlisted' as const };
   // Found by its name alone, where another listing of that name has the plugin too: which one it comes from can't be told.
   const named = view.marketplaces.filter(each => each.name === marketName && each.plugins.some(item => item.name === plugin));
-  if (entry.source !== source && named.length > 1) return { box: 'ambiguous' as const };
+  if ((!source || !sameSource(entry.source, source)) && named.length > 1) return { box: 'ambiguous' as const };
   const marked = toolMark(view, entry, plugin, tool, entry.switches?.[plugin]?.tools[tool]);
   return { box: boxOf(view, entry, plugin, tool, marked), mark: marked.mark, words: marked.words, source: entry.source, entry, parts: entry.plugins.find(item => item.name === plugin)?.components };
 }
@@ -1290,19 +1291,29 @@ const lineWhat = (aim: LineAim, running: boolean) => {
 
 /**
  * A line's result: what its act did, with the one next step the tool needs (reload.ts reloadAdvice, as the header's chips say it),
- * and its Undo. ONE LIFETIME: one per plugin, for the home its act ran in, on its item's line in its tool whatever row shows that
+ * and its Undo. ONE LIFETIME: one per plugin per marketplace, for the home its act ran in, on its item's line in its tool whatever row shows that
  * item, until he closes it, an act on that plugin starts from any page (retire), he presses Refresh (forgetResults) or the
  * home changes (resetMarket). Told on the page it was pressed on (LineAim page: the Library's header, Profiles' band) only when
  * that line isn't on screen as the act ends (`told`); its line shows it once that page no longer does, never both at once.
  */
-/** A line's result (one per plugin); `rest`: its Undo is what an Undo didn't finish (notUndone), Undo the rest. */
+/** Marketplace-qualified plugin identity used to keep same-name plugins from different marketplaces apart in line results and Undo. */
+export type PluginTarget = { plugin?: string; marketName?: string; source?: string };
+const samePluginTarget = (aim: Pick<LineAim, 'plugin' | 'marketName' | 'source'>, from?: PluginTarget) =>
+  !!from && (!!from.source || !!from.marketName)
+  && (!from.plugin || aim.plugin === from.plugin)
+  && (from.source && aim.source ? sameSource(aim.source, from.source) : !!from.marketName && aim.marketName === from.marketName);
+export const pluginTargetKey = (aim: Pick<LineAim, 'plugin' | 'marketName' | 'source'>) => `${aim.plugin}@${aim.source ? sourceKey(aim.source) : aim.marketName}`;
+const sameEntry = (entry: { plugin: string; source?: string }, plugin: string, source?: string) =>
+  entry.plugin === plugin && (!source || !entry.source || sameSource(entry.source, source));
+/** A line's result (one per plugin per marketplace); `rest`: its Undo is what an Undo didn't finish (notUndone), Undo the rest. */
 export interface LineResult { aim: LineAim; words: string; next: string; reloads?: ReloadItem[]; failed: boolean; profileLine?: string; undo?: () => void; rest?: true; told?: Outcome }
 let results: LineResult[] = [];
-/** The result a tool's line on an item shows now, if any (matrix.ts pluginLine, detailToolLine). */
-export const resultOn = (tool: HarnessId, item: PartRef) => results.find(each => each.aim.tool === tool && samePart(each.aim.item, item) && !(each.told && app.outcome === each.told));
+/** The result a tool's line on an item shows now, if any (matrix.ts pluginLine, detailToolLine), qualified by marketplace (an absent target matches nothing). */
+export const resultOn = (tool: HarnessId, item: PartRef, from?: PluginTarget) =>
+  results.find(each => each.aim.tool === tool && samePart(each.aim.item, item) && samePluginTarget(each.aim, from) && !(each.told && app.outcome === each.told));
 /** Moves a line result from its temporary header fallback onto its newly visible line (deferred Put only Find handoff). */
-export function moveResultToLine(tool: HarnessId, item: PartRef): boolean {
-  const found = results.find(each => each.aim.tool === tool && samePart(each.aim.item, item));
+export function moveResultToLine(tool: HarnessId, item: PartRef, from?: PluginTarget): boolean {
+  const found = results.find(each => each.aim.tool === tool && samePart(each.aim.item, item) && samePluginTarget(each.aim, from));
   if (!found?.told || app.outcome !== found.told) return false;
   app.outcome = undefined;
   found.told = undefined;
@@ -1319,19 +1330,21 @@ export const forgetResults = () => { results = []; };
 /**
  * An act on a plugin starts, from any page (a line's, a box's or a switch's, the item lists' plugin switches: app.ts runSwitches):
  * that plugin's earlier results and their Undo go, on its line, in the header (an Outcome naming it in `plugins`), and the Plugins
- * page's last run where it was that plugin's. Only that plugin's.
+ * page's last run where it was that plugin's. Only that plugin's (and only that marketplace's when `from` names one).
  */
-export function retire(plugin: string): void {
-  results = results.filter(each => each.aim.plugin !== plugin);
-  if (app.outcome?.plugins?.includes(plugin)) app.outcome = undefined;
+export function retire(plugin: string, from?: { source?: string; marketName?: string }): void {
+  const qualified = !!(from?.source || from?.marketName);
+  results = results.filter(each => !(qualified ? samePluginTarget(each.aim, { plugin, ...from }) : each.aim.plugin === plugin));
+  const tag = qualified ? pluginTargetKey({ plugin, source: from?.source ?? '', marketName: from?.marketName ?? '' }) : undefined;
+  if (app.outcome?.plugins?.some(each => (tag ? each === tag || each === plugin : each === plugin || each.startsWith(`${plugin}@`)))) app.outcome = undefined;
   for (const [place, run] of runs) {
     if (run.turns) {
-      if (run.turns.some(each => each.plugin === plugin) || run.done.some(step => step.plugin === plugin) || run.recordLines?.some(line => line.plugin === plugin)) {
-        const turns = run.turns.filter(each => each.plugin !== plugin);
+      if (run.turns.some(each => sameEntry(each, plugin, from?.source)) || run.done.some(step => sameEntry(step, plugin, from?.source)) || run.recordLines?.some(line => sameEntry(line, plugin, from?.source))) {
+        const turns = run.turns.filter(each => !sameEntry(each, plugin, from?.source));
         if (turns.length) runs.set(place, { ...run, turns });
         else runs.delete(place);
       }
-    } else if (run.turn?.plugin === plugin || run.done.some(step => step.plugin === plugin)) {
+    } else if ((run.turn && sameEntry(run.turn, plugin, from?.source)) || run.done.some(step => sameEntry(step, plugin, from?.source))) {
       runs.delete(place);
     }
   }
@@ -1364,11 +1377,11 @@ export function turnFromLine(aim: LineAim, afterRead?: () => void): void {
  */
 async function runLine(click: LineClick): Promise<void> {
   const { aim } = click, atStart = profilesBefore();
-  // An earlier act's result on this plugin in another tool goes with its Undo (one result a plugin: retire), and this one says so.
-  const earlier = results.find(each => each.aim.plugin === aim.plugin && each.aim.tool !== aim.tool && each.undo);
+  // An earlier act's result on this plugin in another tool goes with its Undo (one result a plugin per marketplace: retire), and this one says so.
+  const earlier = results.find(each => samePluginTarget(each.aim, aim) && each.aim.tool !== aim.tool && each.undo);
   const before = aim.act === 'keep-out' ? app.home?.pluginItems?.find(each => each.tool === aim.tool && each.plugin === aim.plugin && each.marketName === aim.marketName) : undefined;
   const also = before ? wholeAlso({ ...aim.item, tool: aim.tool, install: before }).words : '';
-  retire(aim.plugin);
+  retire(aim.plugin, aim);
   rerender();
   const result = await api().turnPlugin(aim.source, aim.plugin, aim.act === 'keep-out' || aim.act === 'uninstall' ? aim.act : 'let-in', aim.tool, aim.home, aim.only)
     .catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
@@ -1424,14 +1437,14 @@ async function runLine(click: LineClick): Promise<void> {
 function sayResult(result: LineResult, changes: ReloadChange[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string): void {
   const profileLine = check.checkProfile === false ? undefined : profileEndedLine(check.before);
   if (profileLine) result.profileLine = profileLine;
-  results = [...results.filter(each => each.aim.plugin !== result.aim.plugin), result];
+  results = [...results.filter(each => !samePluginTarget(each.aim, result.aim)), result];
   rerender();
   const shown = [result.words, result.next].filter(Boolean).join(' ');
-  if (document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"]`)) {
+  if (document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(result.aim))}"]`)) {
     announce([shown, profileLine].filter(Boolean).join(' '), false, undefined, undefined, profileLine ? shown : undefined);
     return;
   }
-  result.told = withReloads({ page: result.aim.page, text: [result.words, headerNote].filter(Boolean).join(' '), band: true, warn: result.failed, plugins: [result.aim.plugin],
+  result.told = withReloads({ page: result.aim.page, text: [result.words, headerNote].filter(Boolean).join(' '), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
     ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: result.undo } } : {}) }, changes);
   tell(result.told, '', check);
   result.told = app.outcome;
@@ -1453,7 +1466,7 @@ function installedNow(aim: LineAim): string {
  * the rest for the steps it didn't finish (notUndone), as the Plugins page offers it.
  */
 const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[]) => busy('Undoing…', async () => {
-  retire(aim.plugin);
+  retire(aim.plugin, aim);
   const result = await api().undoPluginTurn(aim.source, aim.plugin, before, back, aim.home);
   setHome(await api().refresh());
   const view = await api().plugins().catch(() => null);
@@ -1507,7 +1520,7 @@ function publishCatalogOutcome(args: {
   ];
   const warn = !!result.stopped || failReasons.length > 0 || !readOk;
   const act = args.act?.(named);
-  tell(withReloads({ page, text, band: true, warn, ...(undo && !warn ? { fade: true } : {}), plugins: [plugin], ...(reasons.length ? { reasons } : {}), ...(act ? { act } : {}) }, pluginReloads(result.done)), '', { checkProfile: did });
+  tell(withReloads({ page, text, band: true, warn, ...(undo && !warn ? { fade: true } : {}), plugins: [pluginTargetKey({ plugin, source, marketName })], ...(reasons.length ? { reasons } : {}), ...(act ? { act } : {}) }, pluginReloads(result.done)), '', { checkProfile: did });
   return act;
 }
 
@@ -1531,7 +1544,7 @@ export async function installCatalogPlugin(source: string, plugin: string): Prom
   if (!plan.canRun) return;
   const home = app.home.home, marketName = entry.name, what = plan.what;
   await busy(`Installing ${plugin}…`, async page => {
-    retire(plugin);
+    retire(plugin, { source, marketName });
     const result = await api().turnPlugin(source, plugin, what, undefined, home)
       .catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
     const readOk = await readAgain();
@@ -1584,7 +1597,7 @@ export async function installCatalogPlugin(source: string, plugin: string): Prom
 /** Reverses a Library Find catalog Install (including record-only restores when `back` is empty), refreshing home and moving focus to a surviving control. */
 function undoCatalogInstall(source: string, plugin: string, marketName: string, before: PluginEntry | null, back: PluginOp[], home: string): Promise<void> {
   return busy('Undoing…', async page => {
-    retire(plugin);
+    retire(plugin, { source, marketName });
     const result = await api().undoPluginTurn(source, plugin, before, back, home)
       .catch((): { stopped?: string; done: PluginDone[] } => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
     const readOk = await readAgain();
