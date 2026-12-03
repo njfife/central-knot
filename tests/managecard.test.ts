@@ -357,11 +357,13 @@ test('Overview Manage question omits History restore clause, namespaces marks be
   app.visit += 1;
   rerender();
 
-  // Ask from Overview's left-out row: renders Managing Codex prefix without History's "(it can be restored here)".
+  // Ask from Overview's left-out row: renders Managing Codex prefix without History's "(it can be restored here)" and marks Manage button aria-expanded.
   const one: JoinItem = { ...item('standup', 'write', 1), present: true };
   answers.read = { counts: counts({ kept: 1, written: 1, changing: [one] }), plugins: false };
   answers.copy = { files: ['SKILL.md'], directory: '/home/.codex/skills/standup', text: 'Codex standup.' };
+  assert.equal(findById(rendered, 'overview-manage-codex-cli')?.attrs['aria-expanded'], 'false');
   await press('overview-manage-codex-cli');
+  assert.equal(findById(rendered, 'overview-manage-codex-cli')?.attrs['aria-expanded'], 'true');
   const qText = textOf(findById(rendered, 'overview-manage-codex-cli-text'));
   assert.equal(qText, 'Managing Codex: Saves Codex’s copy of standup as a version, then replaces it in Codex with Central Knot’s version.');
   assert.doesNotMatch(qText, /can be restored here/);
@@ -432,7 +434,8 @@ test('Overview Manage question omits History restore clause, namespaces marks be
     (globalThis as { window: { centralKnot: { manageTool: unknown } } }).window.centralKnot.manageTool = origManage;
   }
 
-  // Leaving a tool out on Overview offers Manage <Tool> again that opens Overview's question (not Harnesses card).
+  // Leaving a tool out on Overview offers Manage <Tool> again that opens Overview's question (not Harnesses card),
+  // and Escape returns focus to #manage-again-<tool> while it stays on the page (falling back to the row button if gone).
   app.home!.sync.managed = ['claude-cli', 'codex-cli'];
   rerender();
   const afterOff = structuredClone(app.home!);
@@ -445,6 +448,15 @@ test('Overview Manage question omits History restore clause, namespaces marks be
   again.run();
   await settle();
   assert.match(textOf(findById(rendered, 'overview-manage-codex-cli-text')), /^Managing Codex: Changes no item in Codex\./);
+  esc();
+  assert.equal(findById(rendered, 'manage-again-codex-cli')!.focused > 0, true, 'Escape returns focus to Manage again button while still on page');
+  // Reopen from Manage again, then drop the result band before Escape: focus falls back to the table row button.
+  again.run();
+  await settle();
+  app.outcome = undefined;
+  rerender();
+  esc();
+  assert.equal(findById(rendered, 'overview-manage-codex-cli')!.focused > 0, true, 'Escape falls back to row opener once band button is gone');
 
   // doneWords includes held/failed reasons in the band so Overview shows why without an item row.
   const heldRes = doneWords('codex-cli', true, true, [
@@ -454,4 +466,29 @@ test('Overview Manage question omits History restore clause, namespaces marks be
   assert.equal(heldRes.warn, true);
   assert.deepEqual((heldRes as { reasons?: unknown }).reasons, [['standup', ': Codex’s folder could not be written.']]);
   app.usage = { state: 'reading', gen: 0 };
+});
+
+test('Escape from Manage <Tool> again returns focus to the band button while still on the page, else falls back to the row opener', async () => {
+  open();
+  app.page = 'overview';
+  app.visit += 1;
+  app.home!.sync.managed = ['claude-cli', 'codex-cli'];
+  rerender();
+  const afterOff = structuredClone(app.home!);
+  afterOff.sync.managed = ['claude-cli'];
+  answers.manage = { view: afterOff, did: [] };
+  await manageTool('codex-cli', false, '/home');
+  const again = app.outcome!.act!;
+  answers.read = { counts: counts({ found: { skill: 1 } }), plugins: false };
+  again.run();
+  await settle();
+  const esc = () => { const e = { key: 'Escape', defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } }; dispatch('keydown', e); };
+  esc();
+  assert.equal(findById(rendered, 'manage-again-codex-cli')!.focused > 0, true, 'Escape returns focus to #manage-again-<tool>');
+  again.run();
+  await settle();
+  app.outcome = undefined;
+  rerender();
+  esc();
+  assert.equal(findById(rendered, 'overview-manage-codex-cli')!.focused > 0, true, 'falls back to row button when band is gone');
 });

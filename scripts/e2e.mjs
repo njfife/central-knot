@@ -2116,13 +2116,16 @@ async function manageFlow() {
   await openKind(a, 'skills');
   check('the Library’s skills has no Codex mark', (await a.exists('.tool-mark')) && !(await a.exists('.tool-mark[data-tool="codex-cli"]')));
   await a.click('#nav-overview');
-  same('the Overview’s tools table keeps Codex dimmed in place with Manage Codex and omits #overview-left-out', [
+  same('the Overview’s tools table keeps Codex dimmed in place with short Left out + hover/description, Manage Codex (aria-expanded=false), and omits #overview-left-out', [
     await a.all('.tools-table tbody tr[data-tool]', 'e.dataset.tool'),
     await a.run(`document.querySelector('.tools-table tbody tr[data-tool="codex-cli"]')?.dataset.leftOut`),
     await a.text('.tools-table tbody tr[data-tool="codex-cli"] .tools-out-note'),
+    await a.run(`document.querySelector('.tools-table tbody tr[data-tool="codex-cli"] .tools-out-note')?.getAttribute('title')`),
+    await a.run(`document.querySelector('.tools-table tbody tr[data-tool="codex-cli"] .tools-out-note')?.getAttribute('aria-description')`),
     await a.text('#overview-manage-codex-cli'),
+    await a.run(`document.getElementById('overview-manage-codex-cli')?.getAttribute('aria-expanded')`),
     await a.exists('#overview-left-out'),
-  ], [['claude-cli', 'copilot-cli', 'codex-cli'], 'true', 'Left out: Central Knot writes nothing here.', 'Manage Codex', false]);
+  ], [['claude-cli', 'copilot-cli', 'codex-cli'], 'true', 'Left out', 'Central Knot writes nothing here.', 'Central Knot writes nothing here.', 'Manage Codex', 'false', false]);
   same('Instructions and Plugins read no Codex', [
     await a.run(`window.centralKnot.instructions().then(files => files.map(file => file.tool))`),
     await a.run(`window.centralKnot.plugins(false).then(view => view?.tools ?? [])`)], [['claude-cli', 'copilot-cli'], ['claude-cli', 'copilot-cli']]);
@@ -2426,12 +2429,12 @@ async function manageFlow() {
     !(await a.text('#harnesses-scroll') ?? '').includes('Central Knot manages none of your tools here.'), await a.text('#harnesses-scroll'));
   same('with every tool left out, the sidebar holds only the pages that need no tool', await a.all('#nav [id^="nav-"]', 'e.id.slice(4)'), ['overview', 'harnesses', 'sources', 'history', 'sessions', 'repo', 'settings']);
   await a.click('#nav-overview');
-  same('its Overview names the tools left out without Open Harnesses and lists every installed tool in Your tools with Manage', [
+  same('its Overview says once that none are managed without Open Harnesses and lists every installed tool in Your tools with Manage', [
     await a.text('.overview-lead'), await a.exists('#overview-open-harnesses'), await a.exists('#overview-choose-home'),
     await a.all('.tools-table tbody tr[data-left-out="true"]', 'e.dataset.tool'),
     await a.all('.tools-table tbody tr[data-left-out="true"] button[id^="overview-manage-"]', 'e.id'),
   ], [
-    'Central Knot manages none of the tools here: Claude Code, Copilot CLI and Codex are left out.', false, false,
+    'Central Knot manages none of the tools here.', false, false,
     ['claude-cli', 'copilot-cli', 'codex-cli'],
     ['overview-manage-claude-cli', 'overview-manage-copilot-cli', 'overview-manage-codex-cli'],
   ]);
@@ -2704,6 +2707,12 @@ async function arrivalFlow() {
     await a.run(`document.querySelector('.tools-table tr[data-tool="opencode-cli"]')?.dataset.leftOut`),
     await lines(a),
   ], ['Overview', 'Manage OpenCode again', 'true', []]);
+  await a.click('#manage-again-opencode-cli');
+  for (let tries = 0; tries < 50 && !(await a.exists('#overview-manage-opencode-cli-confirm')); tries++) await wait(100);
+  await a.press('Escape');
+  same('Escape from Manage OpenCode again returns focus to #manage-again-opencode-cli while it stays on the page',
+    [await a.exists('#overview-manage-opencode-cli-confirm'), await a.run(`document.activeElement?.id`)],
+    [false, 'manage-again-opencode-cli']);
   await a.click('#manage-again-opencode-cli');
   for (let tries = 0; tries < 50 && !(await a.exists('#overview-manage-opencode-cli-confirm')); tries++) await wait(100);
   await a.click('#overview-manage-opencode-cli-confirm');
@@ -16122,16 +16131,22 @@ async function overviewFlow() {
   skill(codex, 'notes');
   await a.click('#header-refresh');
   same('the copy back: All in sync again', await cardSays('skills'), 'All in sync');
-  // One copy that can't be read: whether it is in step isn't known, and Codex's amber ⚠ read-problem button opens its About tab.
+  // One copy that can't be read: whether it is in step isn't known, and Codex's amber ⚠ opens a card with the problem and an Open About link.
+  same('clickable counts carry a rest-state underline cue in Chromium',
+    await a.run(`getComputedStyle(document.getElementById('overview-claude-cli-skills')).textDecorationLine`), 'underline');
   chmodSync(join(codex, 'notes/SKILL.md'), 0o000);
   await a.click('#header-refresh');
   const unreadCopy = await cardSays('skills');
   const hasProblemsBtn = await a.exists('#overview-codex-cli-problems');
+  let problemCardHasIssue = false;
   if (hasProblemsBtn) {
     await a.click('#overview-codex-cli-problems');
-    same('clicking Codex’s amber ⚠ button opens Codex’s About tab directly',
-      [await a.run(`document.getElementById('harness-tab-about')?.getAttribute('aria-selected')`), await a.run(`document.getElementById('harness-picker')?.value`)],
-      ['true', 'codex-cli']);
+    const cardText = await a.text('#overview-codex-cli-problems-card') ?? '';
+    problemCardHasIssue = /notes|could not be read|permission/i.test(cardText) && cardText.includes('Open About');
+    await a.click('#overview-codex-cli-problems-about');
+    same('clicking Open About inside Codex’s amber ⚠ card opens Codex’s About tab directly',
+      [problemCardHasIssue, await a.run(`document.getElementById('harness-tab-about')?.getAttribute('aria-selected')`), await a.run(`document.getElementById('harness-picker')?.value`)],
+      [true, 'true', 'codex-cli']);
     await a.click('#nav-overview');
   }
   chmodSync(join(codex, 'notes/SKILL.md'), 0o644);

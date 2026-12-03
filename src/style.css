@@ -1294,8 +1294,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-table td.num { color: var(--ink); font-weight: 600; }
 .tools-table td.num:has(> .tools-count-link) { padding: 0; }
 .tools-table td.num.tone-faint { color: var(--ink-soft); font-weight: 400; }
-.tools-count-link { display: block; box-sizing: border-box; width: 100%; padding: 8px 12px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: right; cursor: pointer; }
-.tools-count-link:hover:not(:disabled), .tools-count-link:focus-visible { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.tools-count-link { display: block; box-sizing: border-box; width: 100%; padding: 8px 12px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: right; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink) 28%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.tools-count-link:hover:not(:disabled), .tools-count-link:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
 .tools-count-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
 .tools-count-link:disabled { opacity: 0.5; cursor: default; }
 /* A "—" or "?" with its (?) (overview.ts dash / unreadMark): takes no more height than a figure's line, so every row stays one height. */
@@ -1330,10 +1330,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-tool:disabled { opacity: 0.5; cursor: default; }
 .tools-meta { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .tools-version { display: inline-block; color: var(--ink-soft); white-space: nowrap; }
-.tools-problem { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin: -2px 0; border-radius: 4px; vertical-align: middle; cursor: pointer; }
-.tools-problem:hover:not(:disabled) { background: var(--hover); }
-.tools-problem:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.tools-problem:disabled { opacity: 0.5; cursor: default; }
+.tools-table .tools-problem { margin: -2px 0; }
 .tools-row-out > th, .tools-row-out > td { color: var(--ink-soft); }
 .tools-row-out .tools-tool-out { opacity: 0.6; cursor: default; }
 .tools-out-body { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }

@@ -1255,6 +1255,9 @@ test('partsOf derives count hover parts from tally row facts without subtraction
       skill('folded-plug', { on: true, copies: { 'codex-cli': copy }, plugin: { 'claude-cli': { plugin: 'kit', marketplace: 'team' } } }),
       skill('off-kept', { on: false, copies: { 'claude-cli': copy } }),
       skill('except-kept', { on: true, except: ['claude-cli'], copies: { 'claude-cli': copy } }),
+      skill('on-unapplied', { on: true, copies: { 'claude-cli': copy } }),
+      skill('codex-switched-off', { on: true, copies: { 'codex-cli': copy }, switchedOff: ['codex-cli'] }),
+      skill('via-disabled', { on: true, copies: { 'claude-cli': copy }, loads: { 'opencode-cli': { ...viaLoad('claude-cli'), switchedOff: true } }, switchedOff: ['opencode-cli'] }),
       skill('via-claude', { on: true, copies: { 'claude-cli': copy }, loads: { 'opencode-cli': viaLoad('claude-cli') } }),
       skill('via-codex', { on: true, copies: { 'codex-cli': copy }, loads: { 'opencode-cli': viaLoad('codex-cli') } }),
       skill('oc-own', { on: true, copies: { 'opencode-cli': copy } }),
@@ -1262,6 +1265,9 @@ test('partsOf derives count hover parts from tally row facts without subtraction
     ],
     skillsLibrary: {
       'on-one': { key: 'on-one', name: 'on-one', on: true, except: [], applied: { 'claude-cli': 'h1' } },
+      'on-unapplied': { key: 'on-unapplied', name: 'on-unapplied', on: true, except: [], applied: {} },
+      'codex-switched-off': { key: 'codex-switched-off', name: 'codex-switched-off', on: true, except: [], applied: { 'codex-cli': 'h1' } },
+      'via-disabled': { key: 'via-disabled', name: 'via-disabled', on: true, except: [], applied: { 'claude-cli': 'h1' } },
       'folded-plug': { key: 'folded-plug', name: 'folded-plug', on: true, except: [], applied: { 'codex-cli': 'h1' } },
       'off-kept': { key: 'off-kept', name: 'off-kept', on: false, except: [], applied: {} },
       'except-kept': { key: 'except-kept', name: 'except-kept', on: true, except: ['claude-cli'], applied: {} },
@@ -1275,13 +1281,23 @@ test('partsOf derives count hover parts from tally row facts without subtraction
     }],
   });
   const claudeTally = tally(mixedHome, 'skills', 'claude-cli');
-  // on-one + via-claude = 2 on; found-one = 1 found, not added; standalone-plug + folded-plug = 2 from plugins; off-kept & except-kept stay out of "found, not added".
-  assert.equal(claudeTally.total, 7);
-  assert.equal(partsOf(claudeTally), '2 on · 1 found, not added · 2 from plugins');
+  // 4 on (on-one, on-unapplied, via-disabled, via-claude) + 1 found + 2 off or kept out (off-kept, except-kept) + 2 from plugins = 9 (sums to total).
+  assert.equal(claudeTally.total, 9);
+  assert.equal(partsOf(claudeTally), '4 on · 1 found, not added · 2 off or kept out · 2 from plugins');
   assert.doesNotMatch(partsOf(claudeTally), /\bsynced\b/);
 
-  // Multiple via owners on OpenCode mixed with own + found.
-  assert.equal(partsOf(tally(mixedHome, 'skills', 'opencode-cli')), '1 on · 1 found, not added · 2 read from other tools’ skills folders');
+  // Tool's own switched-off state (Codex settings) is counted as off, never as on; sums to 3 (folded-plug + via-codex on, codex-switched-off off).
+  const codexTally = tally(mixedHome, 'skills', 'codex-cli');
+  assert.equal(codexTally.total, 3);
+  assert.equal(partsOf(codexTally), '2 on · 1 off or kept out');
+
+  // Disabled shared-folder load on OpenCode counts as off, not "read from"; sums to 5 (1 on, 1 found, 1 off, 2 via).
+  const ocTally = tally(mixedHome, 'skills', 'opencode-cli');
+  assert.equal(ocTally.total, 5);
+  assert.equal(partsOf(ocTally), '1 on · 1 found, not added · 1 off or kept out · 2 read from other tools’ skills folders');
+
+  // Where a breakdown cannot be complete, omit the breakdown rather than showing parts that do not sum to total.
+  assert.equal(partsOf({ ...claudeTally, total: claudeTally.total + 1 }), '');
 
   // Single via owner alone (OpenCode reading Claude Code's skills folder).
   const viaOnlyHome = makeHome({

@@ -59,7 +59,7 @@ export const OVERVIEW_MANAGE = 'overview';
 const onToolsRow = (at: string) => at === CARD || at === OVERVIEW_MANAGE;
 /** What main read for a question (DesktopApi whatJoiningDoes): what managing the tool does there and whether plugins follow. */
 type Forecast = { counts: JoinCounts; plugins: boolean };
-type Question = { tool: HarnessId; home: string; at: string; read?: Forecast | { failed: string }; changed?: true };
+type Question = { tool: HarnessId; home: string; at: string; opener?: string; read?: Forecast | { failed: string }; changed?: true };
 /**
  * The one Manage question open: for `tool` in `home`, asked `at` its card, Overview row, or a History entry, with what main
  * read (`read`, absent while it reads), `changed` once a click found that differed. Page-local: cleared on leaving the page or
@@ -125,12 +125,15 @@ const partId = (open: Question, part: 'text' | 'cancel' | 'confirm' | 'close' | 
   (open.at === CARD ? `manage-${open.tool}-${part}` : open.at === OVERVIEW_MANAGE ? `overview-manage-${open.tool}-${part}` : `history-manage-${part}-${open.at}`);
 const openerId = (open: Question) =>
   (open.at === CARD ? `manage-${open.tool}` : open.at === OVERVIEW_MANAGE ? `overview-manage-${open.tool}` : `history-${open.at}`);
+const scrollQuestion = (open: Question) => {
+  if (open.at === OVERVIEW_MANAGE) requestAnimationFrame(() => scrollIntoBox(document.getElementById(partId(open, 'text'))?.closest('.manage-question'), 'nearest', 12));
+};
 /** Draws `open` as the question, its Cancel focused (Close, where the read failed); on Overview scrolls the question into view. */
 const show = (open: Question) => {
   question = open;
   rerender();
   document.getElementById(partId(open, open.read && 'failed' in open.read ? 'close' : 'cancel'))?.focus();
-  if (open.at === OVERVIEW_MANAGE) requestAnimationFrame(() => scrollIntoBox(document.getElementById(partId(open, 'text'))?.closest('.manage-question'), 'nearest', 12));
+  scrollQuestion(open);
 };
 
 /**
@@ -138,11 +141,11 @@ const show = (open: Question) => {
  * reads, then says what managing it does there as main reads it now, nothing saved or fetched for it. No answer is no forecast:
  * it says so, and offers no Manage.
  */
-export async function askManage(tool: HarnessId, at: string) {
+export async function askManage(tool: HarnessId, at: string, opener?: string) {
   const home = state.home;
   if (!home || manageLocked(home)) return;
   const visit = state.visit;
-  const open: Question = { tool, home: home.home, at };
+  const open: Question = { tool, home: home.home, at, ...(opener ? { opener } : {}) };
   letFileGo();
   show(open);
   const read = await window.centralKnot.whatJoiningDoes(tool, home.home).catch(() => null);
@@ -151,8 +154,9 @@ export async function askManage(tool: HarnessId, at: string) {
 }
 
 /**
- * Cancel or Close, or Escape while one is open: the question closes, and the focus goes back to what opened it. On Harnesses
- * and Overview, an open file panel takes Escape first (filepanel.ts pagePlace); on History, the question takes Escape first.
+ * Cancel or Close, or Escape while one is open: the question closes, and the focus goes back to what opened it (where still on
+ * the page, else the row's or card's Manage control). On Harnesses and Overview, an open file panel takes Escape first
+ * (filepanel.ts pagePlace); on History, the question takes Escape first.
  */
 function closeQuestion() {
   const open = question;
@@ -160,7 +164,8 @@ function closeQuestion() {
   question = undefined;
   letFileGo();
   rerender();
-  document.getElementById(openerId(open))?.focus();
+  const from = open.opener ? document.getElementById(open.opener) : null;
+  (from && !(from as HTMLButtonElement).disabled ? from : document.getElementById(openerId(open)))?.focus();
 }
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', event => {
@@ -189,8 +194,8 @@ export function manageQuestion(home: HomeView, tool: HarnessId, at: string, file
   // With a file mark inside the text, name the group from the question's words alone so the mark's own label isn't read twice.
   return h('div.band.manage-question', { role: 'group', ...(fileMarks?.copy || fileMarks?.version ? { 'aria-label': line.textContent ?? '' } : { 'aria-labelledby': partId(open, 'text') }) },
     line,
-    h('span.manage-question-actions', {}, failed ? [act('close', 'Close', closeQuestion), act('retry', 'Try again', () => void askManage(tool, at))]
-      : [act('cancel', 'Cancel', closeQuestion), read && 'counts' in read ? act('confirm', `Manage ${name}`, () => void manageTool(tool, true, open.home, { read, at })) : null]));
+    h('span.manage-question-actions', {}, failed ? [act('close', 'Close', closeQuestion), act('retry', 'Try again', () => void askManage(tool, at, open.opener))]
+      : [act('cancel', 'Cancel', closeQuestion), read && 'counts' in read ? act('confirm', `Manage ${name}`, () => void manageTool(tool, true, open.home, { read, at, opener: open.opener })) : null]));
 }
 
 function namedItem(counts: JoinCounts): JoinItem | undefined {
@@ -251,11 +256,12 @@ function named(words: string, mark?: HTMLElement, stop = ''): Child {
 }
 
 /**
- * The Manage click, shared by Harnesses and History: chooseTools in main's queue, then the home (and History, when open) read
- * again, with the result shown on the page clicked. `asked`: for On, what its question showed and where. Where main counts
- * otherwise now (or no question was asked), nothing is turned and the question asks there (its card if none) with main's counts.
+ * The Manage click, shared by Overview, Harnesses and History: chooseTools in main's queue, then the home (and History, when
+ * open) read again, with the result shown on the page clicked. `asked`: for On, what its question showed and where. Where main
+ * counts otherwise now (or no question was asked), nothing is turned and the question asks there (Overview's row on Overview,
+ * its card on Harnesses) with main's counts.
  */
-export const manageTool = (tool: HarnessId, on: boolean, expectedHome: string, asked?: { read: Forecast; at: string }) => {
+export const manageTool = (tool: HarnessId, on: boolean, expectedHome: string, asked?: { read: Forecast; at: string; opener?: string }) => {
   // Before busy first draws, so a question asked again (`changed`) opens with no file.
   letFileGo();
   return busy(on ? `Managing ${names[tool]}…` : `Leaving ${names[tool]} out…`, async page => {
@@ -264,12 +270,9 @@ export const manageTool = (tool: HarnessId, on: boolean, expectedHome: string, a
   const done = await window.centralKnot.manageTool(tool, on, clickResumes(home), expectedHome, asked?.read.counts);
   if (done.changed) {
     if (state.visit !== visit || state.page !== page || state.home?.home !== expectedHome) return;
-    question = { tool, home: expectedHome, at: asked?.at ?? (page === 'overview' ? OVERVIEW_MANAGE : CARD), read: { counts: done.changed, plugins: asked?.read.plugins ?? false }, changed: true };
+    question = { tool, home: expectedHome, at: asked?.at ?? (page === 'overview' ? OVERVIEW_MANAGE : CARD), ...(asked?.opener ? { opener: asked.opener } : {}), read: { counts: done.changed, plugins: asked?.read.plugins ?? false }, changed: true };
     focusWhenDone(partId(question, 'cancel'));
-    if (question.at === OVERVIEW_MANAGE) {
-      const textId = partId(question, 'text');
-      requestAnimationFrame(() => scrollIntoBox(document.getElementById(textId)?.closest('.manage-question'), 'nearest', 12));
-    }
+    scrollQuestion(question);
     return;
   }
   if (done.view) setHome(done.view, { reload: state.page !== 'history' });
@@ -291,7 +294,7 @@ export const manageTool = (tool: HarnessId, on: boolean, expectedHome: string, a
     run: () => {
       const now = state.home;
       if (!now || now.home !== expectedHome || manageLocked(now) || now.sync.managed.includes(tool) || !now.sync.present.includes(tool)) return;
-      void askManage(tool, page === 'overview' ? OVERVIEW_MANAGE : CARD);
+      void askManage(tool, page === 'overview' ? OVERVIEW_MANAGE : CARD, `manage-again-${tool}`);
     },
   } : undefined;
   tell({ page, band: true, historyBand: true, ...said, ...(act ? { act } : {}), note: page === 'history' ? undefined : said.note });

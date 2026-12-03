@@ -43,9 +43,14 @@ const supports = (home: HomeView, kind: PageKind, tool: HarnessId) => kindSource
 export const kindNotUsed = (tool: HarnessId, kind: PageKind) => `Central Knot doesn’t handle ${kindNouns[kind].many} for ${names[tool]}.`;
 
 /**
- * What one tool has of one kind: its total, the synced subtotal (for skills, only copies managed there), and copies that
- * differ and need a choice (the same count as that tool's "Copies differ" chip). `supported`: the tool can hold this kind.
- * A tool's card here and the Overview's tools table count by it.
+ * What one tool has of one kind: `total` (copies + plugin items + loads), Harnesses card's synced count (`on`, skills only when
+ * applied; ignores `except` for servers/agents) and standalone plugin count (`plugins`), plus copies that differ (`differing`,
+ * `differingSingle`) and `supported`. For Overview's `partsOf` hover (exhaustive partition of `total`, never by subtraction):
+ * - `onHere`: own copies/loads On in the Library, not kept out of `tool` and not switched off in `tool`'s own settings;
+ * - `found`: own copies not in the Library and not switched off in `tool`'s own settings;
+ * - `offHere`: copies/loads switched off in `tool`'s own settings, Off in the Library, or kept out of `tool` via `except`;
+ * - `viaHere` / `viaHereFrom`: enabled skills read from another tool's skills folder (no own copy or plugin);
+ * - `fromPlugins`: standalone plugin rows (`plugins`) plus Library rows folded onto a plugin in `tool`.
  */
 export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
   const source = kindSource(home, kind);
@@ -57,32 +62,38 @@ export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
     const from = item.loads?.[tool]?.in;
     return !item.copies[tool] && !item.plugin?.[tool] && from && from !== tool ? from : undefined;
   };
+  const switchedOffHere = (item: typeof here[number]) => !!item.switchedOff?.includes(tool) || !!item.loads?.[tool]?.switchedOff;
   const folded = (item: typeof here[number]) => !!throughPluginHere(item, tool);
   const viaIn = kind === 'skills' ? here.map(viaOwner).filter((from): from is HarnessId => !!from) : [];
   const via = viaIn.length;
   const viaFrom = via > 0 && viaIn.every(from => from === viaIn[0]) ? viaIn[0] : undefined;
+  const activeVia = (item: typeof here[number]) => (kind === 'skills' && !switchedOffHere(item) ? viaOwner(item) : undefined);
+  const viaHereIn = here.map(activeVia).filter((from): from is HarnessId => !!from);
+  const viaHere = viaHereIn.length;
+  const viaHereFrom = viaHere > 0 && viaHereIn.every(from => from === viaHereIn[0]) ? viaHereIn[0] : undefined;
   const foldedPlugins = here.filter(folded).length;
-  const ownHere = here.filter(item => !folded(item) && !(kind === 'skills' && viaOwner(item)));
-  const onHere = ownHere.filter(item => item.on && !item.except.includes(tool)
-    && (kind !== 'skills' || (!!item.copies[tool] && source.library[item.key]?.applied[tool] !== undefined))).length;
-  const found = ownHere.filter(item => !item.on && !inLibrary(source.library[item.key])).length;
+  const ownHere = here.filter(item => !folded(item) && !activeVia(item));
+  const onHere = ownHere.filter(item => item.on && !item.except.includes(tool) && !switchedOffHere(item)).length;
+  const found = ownHere.filter(item => !item.on && !inLibrary(source.library[item.key]) && !switchedOffHere(item)).length;
+  const offHere = ownHere.filter(item => switchedOffHere(item) || (item.on ? item.except.includes(tool) : inLibrary(source.library[item.key]))).length;
   const differingItems = here.filter(asksWhichCopy);
   const only = differingItems.length === 1 ? differingItems[0]! : undefined;
   const differingSingle = only ? { key: only.key, name: only.name, via: viaOwner(only) } : undefined;
   return {
     kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on,
-    onHere, found, fromPlugins: plugins + foldedPlugins, via, viaFrom,
+    onHere, found, offHere, viaHere, viaHereFrom, fromPlugins: plugins + foldedPlugins, via, viaFrom,
     differing: differingItems.length, differingSingle,
   };
 }
 
-/** Hover breakdown for Overview's Your tools counts, derived directly from each row's facts (never by subtraction). */
-export function partsOf({ total, onHere, found, via, viaFrom, fromPlugins }: ReturnType<typeof tally>): string {
-  if (!total || onHere === total) return '';
+/** Hover breakdown for Overview's Your tools counts, derived directly from each row's facts (omitted unless parts sum to total). */
+export function partsOf({ total, onHere, found, offHere, viaHere, viaHereFrom, fromPlugins }: ReturnType<typeof tally>): string {
+  if (!total || onHere === total || onHere + found + offHere + viaHere + fromPlugins !== total) return '';
   return [
     ...(onHere > 0 ? [`${onHere} on`] : []),
     ...(found > 0 ? [`${found} found, not added`] : []),
-    ...(via > 0 ? [viaFrom ? `${via} read from ${names[viaFrom]}’s skills folder` : `${via} read from other tools’ skills folders`] : []),
+    ...(offHere > 0 ? [`${offHere} off or kept out`] : []),
+    ...(viaHere > 0 ? [viaHereFrom ? `${viaHere} read from ${names[viaHereFrom]}’s skills folder` : `${viaHere} read from other tools’ skills folders`] : []),
     ...(fromPlugins > 0 ? [`${fromPlugins} from plugins`] : []),
   ].join(' · ');
 }

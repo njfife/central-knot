@@ -15,10 +15,10 @@
 // reading runs (matrix.ts firstReadingRuns) every place a reading fills is drawn at its final size, so nothing moves when it
 // lands. The Library opens through matrix.ts openKind. Not here: the empty states every page shares (pages.ts noToolsLead,
 // notRead, previewReason) and first setup's question (firstsetup.ts setupLead).
-import { absentKinds, collectUsage, homeTools, loadHome, noToolManaged, noToolManagedSentence, practiceNoteOpen, realHomeName, rerender, setPracticeNote } from './app.ts';
+import { absentKinds, clickResumes, collectUsage, homeTools, loadHome, noToolManaged, practiceNoteOpen, realHomeName, rerender, setPracticeNote } from './app.ts';
 import { acting, showPage, state, syncNow, whyReadOnly, type PageKind } from './app.ts';
 import { brandMark } from './brand.ts';
-import { button, h, icon, infoMark, type Child } from './dom.ts';
+import { button, closeInfoCard, h, icon, infoMark, type Child } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { copiesLine, openFoundItems, setupLead } from './firstsetup.ts';
 import { detectionLine, goHarness, kindNotUsed, partsOf, readProblems, tally } from './harnesspage.ts';
@@ -137,11 +137,12 @@ const arrivedWords = ({ tool, copied }: Arrival) => `Central Knot now manages ${
 const arrivalLines = (home: HomeView) => home.sync.arrived.map(arrival => {
   const { tool } = arrival;
   const id = `overview-arrived-${tool}`, locked = manageLocked(home);
-  const resumes = !locked && home.sync.gate.state === 'needs-resume';
+  const resumes = !locked && clickResumes(home);
   const help = `Stop writing in ${toolNames[tool]}. Its copies stay, and every item stays as it is.${resumeWords(home)}`;
   const close = () => { home.sync.arrived = home.sync.arrived.filter(other => other.tool !== tool); rerender(); void window.centralKnot.dismissArrival(tool, home.home); };
-  return line(id, 'boxes', 'tone-muted', `${arrivedWords(arrival)} `,
-    button({ variant: 'link', size: 'micro', label: `Leave ${toolNames[tool]} out`, id: `${id}-leave`,
+  return h('p.overview-line.overview-choosing', { id },
+    h('span.overview-choosing-text', {}, icon('boxes', 14, 'tone-muted'), arrivedWords(arrival)), ' ',
+    button({ variant: 'outline', size: 'small', label: `Leave ${toolNames[tool]} out`, id: `${id}-leave`,
       disabled: locked ?? acting(), attrs: { title: help }, onclick: () => void manageTool(tool, false, home.home) }),
     resumes ? ' (also resumes sync)' : null,
     button({ variant: 'ghost', size: 'micro', icon: 'x', name: `Close: Central Knot now manages ${toolNames[tool]}`, id: `${id}-dismiss`, onclick: close }));
@@ -367,6 +368,21 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
     const label = snap.probe.version || (snap.detection === 'App only' || snap.detection === 'Version unknown' || snap.detection === 'Installed' ? snap.detection : '');
     return label ? [label, detectionLine(snap, home)] : undefined;
   };
+  const countLink = (tool: HarnessId, tab: PageKind | 'plugins', count: number, title: string, ariaLabel: string) => h('button.tools-count-link', {
+    type: 'button', id: `overview-${tool}-${tab}`, disabled: !!state.busy, title, 'aria-label': ariaLabel,
+    onclick: () => { showPage('harnesses'); goHarness(tool, tab); },
+  }, String(count));
+  const problemsMark = (tool: HarnessId, issues: readonly string[]) => {
+    const about = h('button.inline-link', {
+      type: 'button', id: `overview-${tool}-problems-about`, disabled: !!state.busy,
+      onclick: () => { closeInfoCard(); showPage('harnesses'); goHarness(tool, 'about'); },
+    }, 'Open About');
+    const wrap = infoMark(`overview-${tool}-problems`, `${toolNames[tool]} read problems`,
+      [...issues.map(issue => h('span.info-line', {}, issue)), h('span.info-line', {}, about)],
+      { face: icon('triangle-alert', 14, 'tone-warning'), look: 'tools-problem' });
+    wrap.querySelector('button')?.setAttribute('aria-label', `${toolNames[tool]}: ${plural(issues.length, 'read problem')}`);
+    return wrap;
+  };
   const why = (tool: HarnessId, part: string, label: string, text: string): DashWhy => ({ id: `overview-${tool}-${part}-reason`, label: `${toolNames[tool]} ${label}`, text });
   const kindCell = (tool: HarnessId, kind: PageKind) => {
     const counted = tally(home, kind, tool), noun = kindNouns[kind];
@@ -379,10 +395,7 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
     const parts = partsOf(counted);
     const title = `${parts ? `${parts}. ` : ''}Opens ${toolNames[tool]}’s ${noun.title} tab.`;
     const ariaLabel = `${toolNames[tool]}: ${plural(counted.total, noun.one, noun.many)}${parts ? ` (${parts})` : ''}. Opens ${toolNames[tool]}’s ${noun.title} tab.`;
-    return h('td.num', {}, h('button.tools-count-link', {
-      type: 'button', id: `overview-${tool}-${kind}`, disabled: !!state.busy, title, 'aria-label': ariaLabel,
-      onclick: () => { showPage('harnesses'); goHarness(tool, kind); },
-    }, String(counted.total)));
+    return h('td.num', {}, countLink(tool, kind, counted.total, title, ariaLabel));
   };
   const pluginsCell = (tool: HarnessId) => {
     const p = pluginsInstalled(home, tool);
@@ -391,12 +404,8 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
       return h('td.num.tools-plugins', {}, unreadMark(`overview-${tool}-plugins-unread`, `${toolNames[tool]} Plugins`,
         `?, ${toolNames[tool]} Plugins couldn’t be read`, `What ${toolNames[tool]} has installed isn’t known: its own record of its plugins couldn’t be read.`));
     }
-    return h('td.num.tools-plugins', {}, h('button.tools-count-link', {
-      type: 'button', id: `overview-${tool}-plugins`, disabled: !!state.busy,
-      title: `Opens ${toolNames[tool]}’s Plugins tab.`,
-      'aria-label': `${toolNames[tool]}: ${plural(p.count, 'installed plugin')}. Opens ${toolNames[tool]}’s Plugins tab.`,
-      onclick: () => { showPage('harnesses'); goHarness(tool, 'plugins'); },
-    }, String(p.count)));
+    return h('td.num.tools-plugins', {}, countLink(tool, 'plugins', p.count,
+      `Opens ${toolNames[tool]}’s Plugins tab.`, `${toolNames[tool]}: ${plural(p.count, 'installed plugin')}. Opens ${toolNames[tool]}’s Plugins tab.`));
   };
   const head = anyManaged
     ? h('tr', {}, h('th', { scope: 'col' }, 'Tool'), ...kinds.map(kind => h(`th.num.tools-${kind}`, { scope: 'col' }, kindNouns[kind].title)),
@@ -408,12 +417,7 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
       const issues = snap ? readProblems(snap) : [];
       const meta = ver || issues.length ? h('span.tools-meta', {},
         ver ? h('span.tools-version', { title: ver[1] }, ver[0]) : null,
-        issues.length ? h('button.tools-problem', {
-          type: 'button', id: `overview-${tool}-problems`, disabled: !!state.busy,
-          title: `${plural(issues.length, 'read problem')}. Opens ${toolNames[tool]}’s About.`,
-          'aria-label': `${toolNames[tool]}: ${plural(issues.length, 'read problem')}. Opens ${toolNames[tool]}’s About.`,
-          onclick: () => { showPage('harnesses'); goHarness(tool, 'about'); },
-        }, icon('triangle-alert', 14, 'tone-warning')) : null) : null;
+        issues.length ? problemsMark(tool, issues) : null) : null;
       return [h('tr', { 'data-tool': tool },
         h('th', { scope: 'row' },
           h('button.tools-tool', { type: 'button', id: `overview-tool-${tool}`, disabled: !!state.busy, title: `Open ${toolNames[tool]}`,
@@ -431,10 +435,10 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
         ver ? h('span.tools-version', { title: ver[1] }, ver[0]) : null),
       h('td.tools-out-cell', colCount > 2 ? { colspan: String(colCount - 1) } : {},
         h('div.tools-out-body', {},
-          h('span.tools-out-note', {}, 'Left out: Central Knot writes nothing here.'),
+          h('span.tools-out-note', { title: 'Central Knot writes nothing here.', 'aria-description': 'Central Knot writes nothing here.' }, 'Left out'),
           button({ variant: 'link', size: 'micro', label: `Manage ${toolNames[tool]}`, id: `overview-manage-${tool}`,
             disabled: locked ?? acting(),
-            attrs: { title: `Review what managing ${toolNames[tool]} again would change before turning it back on.` },
+            attrs: { title: `Review what managing ${toolNames[tool]} would change before turning it on.`, 'aria-expanded': String(!!q) },
             onclick: () => void askManage(tool, OVERVIEW_MANAGE) }))));
     const manageSubRow = q ? h('tr.tools-manage-row', { 'data-manage-for': tool },
       h('td', { colspan: String(colCount) }, q, file.tool === tool ? file.panel ?? null : null)) : null;
@@ -454,7 +458,7 @@ export function overviewPage() {
   const absent = absentKinds(), band = outcomeBand(), kinds = heldKinds(home), next = nextStep(home), asked: Asked = { marks: [] };
   const manageFile = manageOverviewFile(hasInstalled ? home : undefined);
   if (empty) placePanel(cardFiles, []);
-  const lead = empty ? (hasInstalled ? h('p.overview-lead', {}, noToolManagedSentence(home)) : noToolsLead('overview'))
+  const lead = empty ? (hasInstalled ? h('p.overview-lead', {}, 'Central Knot manages none of the tools here.') : noToolsLead('overview'))
     : !anyOn(home) && asksNow(home) !== 'question' && next ? h('p.overview-lead', {}, leadSentence(home), next) : null;
   return h('div.page', {},
     band ? h('div.bands', {}, band) : null,

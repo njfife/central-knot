@@ -1144,13 +1144,16 @@ test('Your tools: count cells link to each tool tab with partsOf hovers, version
     } as unknown as HomeView;
     draw();
 
-    // Claude Code Skills: 4 total (1 on, 1 found, not added, 1 from plugins; off-kept is NOT called found).
+    // Claude Code Skills: 4 total (1 on, 1 found, not added, 1 off or kept out, 1 from plugins: sums to 4).
     const claudeSkills = findById(rendered, 'overview-claude-cli-skills')!;
     assert.deepEqual([claudeSkills.tag, claudeSkills.classList.contains('tools-count-link'), textOf(claudeSkills), claudeSkills.attrs.title, claudeSkills.attrs['aria-label']], [
       'button', true, '4',
-      '1 on · 1 found, not added · 1 from plugins. Opens Claude Code’s Skills tab.',
-      'Claude Code: 4 skills (1 on · 1 found, not added · 1 from plugins). Opens Claude Code’s Skills tab.',
+      '1 on · 1 found, not added · 1 off or kept out · 1 from plugins. Opens Claude Code’s Skills tab.',
+      'Claude Code: 4 skills (1 on · 1 found, not added · 1 off or kept out · 1 from plugins). Opens Claude Code’s Skills tab.',
     ]);
+    // Count links carry a quiet rest-state underline cue in CSS (distinct from non-link session numbers).
+    const styleCss = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(styleCss, /\.tools-count-link\s*\{[^}]*text-decoration:\s*underline\b/);
     claudeSkills.click();
     assert.deepEqual([state.page, state.harness, state.harnessTab], ['harnesses', 'claude-cli', 'skills']);
     state.page = 'overview'; state.harness = undefined;
@@ -1183,12 +1186,16 @@ test('Your tools: count cells link to each tool tab with partsOf hovers, version
     assert.deepEqual([textOf(verIn('pi-cli')), verIn('pi-cli')?.attrs.title], ['App only', 'pi-gui (third-party) 0.4.0 · no CLI found']);
     assert.deepEqual([textOf(verIn('opencode-cli')), verIn('opencode-cli')?.attrs.title], ['Installed', 'Installed']);
 
-    // Amber read-problem button appears for restricted skills folder and opens About; missing skills folder shows none.
+    // Amber read-problem mark opens an info card with each problem's own sentence and an Open About link; missing skills folder shows none.
     const probBtn = findById(rendered, 'overview-claude-cli-problems')!;
-    assert.deepEqual([probBtn.attrs.title, probBtn.attrs['aria-label'], findById(rendered, 'overview-codex-cli-problems')], [
-      '1 read problem. Opens Claude Code’s About.', 'Claude Code: 1 read problem. Opens Claude Code’s About.', undefined,
+    const probCard = findById(rendered, 'overview-claude-cli-problems-card')!;
+    const probAbout = findById(rendered, 'overview-claude-cli-problems-about')!;
+    assert.deepEqual([probBtn.classList.contains('info-mark'), probBtn.attrs['aria-label'], probCard.attrs.role, findById(rendered, 'overview-codex-cli-problems')], [
+      true, 'Claude Code: 1 read problem', 'region', undefined,
     ]);
-    probBtn.click();
+    assert.match(textOf(probCard), /~\/\.claude\/skills: folder could not be read\./);
+    assert.equal(textOf(probAbout), 'Open About');
+    probAbout.click();
     assert.deepEqual([state.page, state.harness, state.harnessTab], ['harnesses', 'claude-cli', 'about']);
 
     // Single-tool empty home says "Nothing found in this home yet.", not the second-tool sentence.
@@ -1233,14 +1240,21 @@ test('Your tools: left-out tool stays in harnessIds order, all-left-out keeps ac
     ]);
     assert.equal(findById(rendered, 'overview-left-out'), undefined);
     const codexRow = rows[2]!;
-    assert.match(textOf(codexRow), /Left out: Central Knot writes nothing here\./);
-    assert.equal(textOf(findById(codexRow, 'overview-manage-codex-cli')), 'Manage Codex');
+    const outNote = findNode(codexRow, el => el.classList.contains('tools-out-note'))!;
+    assert.deepEqual([textOf(outNote), outNote.attrs.title, outNote.attrs['aria-description']], [
+      'Left out', 'Central Knot writes nothing here.', 'Central Knot writes nothing here.',
+    ]);
+    const manageCodex = findById(codexRow, 'overview-manage-codex-cli')!;
+    assert.deepEqual([textOf(manageCodex), manageCodex.classList.contains('link'), manageCodex.attrs['aria-expanded'], manageCodex.attrs.title], [
+      'Manage Codex', true, 'false', 'Review what managing Codex would change before turning it on.',
+    ]);
 
-    // Arrival line offers in-place Leave Pi out (never Its switch on Harnesses).
+    // Arrival line draws Leave Pi out as a small outline button (like Choose copy), not a link.
     const arrived = findById(rendered, 'overview-arrived-pi-cli')!;
     assert.equal(findById(arrived, 'overview-arrived-pi-cli-open'), undefined);
     const leaveBtn = findById(arrived, 'overview-arrived-pi-cli-leave')!;
-    assert.deepEqual([textOf(arrived), textOf(leaveBtn), leaveBtn.attrs.title], [
+    assert.deepEqual([arrived.classList.contains('overview-choosing'), leaveBtn.classList.contains('outline'), leaveBtn.classList.contains('small'), textOf(arrived), textOf(leaveBtn), leaveBtn.attrs.title], [
+      true, true, true,
       'Central Knot now manages Pi. Copied 2 items. Leave Pi out',
       'Leave Pi out',
       'Stop writing in Pi. Its copies stay, and every item stays as it is.',
@@ -1271,13 +1285,13 @@ test('Your tools: left-out tool stays in harnessIds order, all-left-out keeps ac
     assert.match(lockedLeave.attrs.title ?? '', /Preview only:/);
     assert.doesNotMatch(textOf(findById(rendered, 'overview-arrived-pi-cli')!), /resumes sync/);
 
-    // All installed tools left out: Overview shows sentence without #overview-open-harnesses and keeps actionable table.
+    // All installed tools left out: concise lead (no enumeration) without #overview-open-harnesses, and actionable table with short "Left out" notes.
     state.home = {
       ...home,
       sync: { ...home.sync, present: ['claude-cli', 'codex-cli'], managed: [], arrived: [] },
     } as HomeView;
     draw();
-    assert.equal(textOf(findNode(rendered, el => el.classList.contains('overview-lead'))), 'Central Knot manages none of the tools here: Claude Code and Codex are left out.');
+    assert.equal(textOf(findNode(rendered, el => el.classList.contains('overview-lead'))), 'Central Knot manages none of the tools here.');
     assert.equal(findById(rendered, 'overview-open-harnesses'), undefined);
     assert.ok(findById(rendered, 'overview-manage-claude-cli'));
     assert.ok(findById(rendered, 'overview-manage-codex-cli'));
@@ -1287,6 +1301,38 @@ test('Your tools: left-out tool stays in harnessIds order, all-left-out keeps ac
     draw();
     assert.ok(findById(rendered, 'overview-choose-home'));
     assert.equal(findNode(rendered, el => el.classList.contains('tools-table')), undefined);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('Your tools fix checks: amber warning opens problem card with About link, count links keep rest-state underline, Leave out is a small outline button, and Manage hover omits again/back', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-r1-');
+  try {
+    state.page = 'overview';
+    const home = await homeWithNotes(base, true);
+    state.home = {
+      ...home,
+      mode: 'actual',
+      snapshots: [
+        { harness: 'claude-cli', root: '/home/.claude', detection: 'Installed', probe: { state: 'ok', version: '2.1.330', detail: '' }, discovery: 'restricted', skills: [], issues: ['First problem.', 'Second problem.'] },
+        { harness: 'codex-cli', root: '/home/.codex', detection: 'Installed', probe: { state: 'ok', version: '0.171.0', detail: '' }, discovery: 'empty', skills: [], issues: [] },
+      ],
+      sync: { ...home.sync, present: ['claude-cli', 'codex-cli'], managed: ['claude-cli'], arrived: [{ tool: 'claude-cli', since: '2026-12-01T00:00:00Z', copied: 1 }] },
+    } as unknown as HomeView;
+    draw();
+    const styleCss = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(styleCss, /\.tools-count-link\s*\{[^}]*text-decoration:\s*underline\b/, 'count links carry a quiet rest-state underline');
+    const probCard = findById(rendered, 'overview-claude-cli-problems-card');
+    assert.ok(probCard, 'amber warning renders an info card');
+    assert.equal(probCard!.attrs.role, 'region');
+    assert.match(textOf(probCard), /First problem\.[\s\S]*Second problem\./);
+    assert.equal(textOf(findById(rendered, 'overview-claude-cli-problems-about')), 'Open About');
+    const leaveBtn = findById(rendered, 'overview-arrived-claude-cli-leave')!;
+    assert.deepEqual([leaveBtn.classList.contains('outline'), leaveBtn.classList.contains('small')], [true, true], 'Leave <Tool> out is a small outline button');
+    const manageCodex = findById(rendered, 'overview-manage-codex-cli')!;
+    assert.equal(manageCodex.attrs['aria-expanded'], 'false');
+    assert.equal(manageCodex.attrs.title, 'Review what managing Codex would change before turning it on.');
   } finally {
     await rm(base, { recursive: true, force: true });
   }
