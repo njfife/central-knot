@@ -214,7 +214,7 @@ export function appCandidates(home: string, binary: string, platform: string = p
 
 /**
  * Apps that are no tool of their own here, but run the tools or read their files (SPEC 5.1, D-24): looked for on this
- * computer, never run, and named on Harnesses only when found. `says`: what that means for what Central Knot sets up.
+ * computer, never run, and named on Overview only when found. `says`: what that means for what Central Knot sets up.
  */
 export function otherAppCandidates(home: string, platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): { name: string; says: string; apps: AppCandidate[] }[] {
   const appDirs = platform === 'win32' ? [join(home, 'Applications')] : macPlaces(home, env).applications;

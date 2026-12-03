@@ -51,7 +51,7 @@ import { DIFFERS_REASON, selecting, stopSelecting } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { pluginOf } from './sourcelink.ts';
 import { beginWalk, focusWalk } from './firstsetup.ts';
-import { findInHome, holdOrder, keptNoticeList, noticeArrived, noticesKept, noticeUnseen, resultInHeader, rowByKey, standingBackgroundProblems, supersedes, turnOnRow, usageNotCollected } from './matrix.ts';
+import { findInHome, holdOrder, keptNoticeList, noticeArrived, noticesKept, noticeUnseen, resetTablesForHarness, resultInHeader, rowByKey, standingBackgroundProblems, supersedes, turnOnRow, usageNotCollected } from './matrix.ts';
 
 declare global { interface Window { centralKnot: DesktopApi } }
 const api = () => window.centralKnot;
@@ -1373,14 +1373,14 @@ let moveRequested: 'visit' | 'back' | undefined;
 export const noteMove = (move: 'visit' | 'back' = 'visit') => { if (moveRequested !== 'back') moveRequested = move; };
 export const takeMove = () => { const moved = moveRequested; moveRequested = undefined; return moved; };
 
-export function showPage(page: Page, { repair = false } = {}) {
+export function showPage(page: Page, { repair = false, keepTable = false } = {}) {
   if (!repair) noteMove();
   // Plugins keep what they read while the person stays on them; every other page reads its data each time it opens.
   const stays = page === 'plugins' && state.page === 'plugins';
   // A new page drops the last page’s result (plugin runs stay tied to their own place: pluginstate.ts pluginsResultPlace).
   if (page !== state.page) leaveResults(page);
   if (state.page === 'profiles' && page !== 'profiles' && profileState.fromMenu) { profileState.changes = undefined; profileState.fromMenu = undefined; }
-  if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); }
+  if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); if (page === 'harnesses' && !keepTable) resetTablesForHarness(); }
   // Settings opens fresh (what its rows said last visit belongs to that visit); every other page reads its own data.
   state.page = page;
   if (page === 'settings') openSettings();

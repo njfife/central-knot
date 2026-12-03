@@ -134,7 +134,7 @@ export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab, { fresh
   if (!fresh && state.page === 'harnesses' && next.tool === state.harness && (!next.tab || next.tab === state.harnessTab)) return;
   const from = state.harness;
   if (next.tool !== from) forgetManageQuestion();
-  if (fresh || next.tool !== from || state.page !== 'harnesses') resetTablesForHarness();
+  if (fresh || next.tool !== from) resetTablesForHarness();
   state.harness = next.tool;
   state.harnessTab = next.tab ?? HARNESS_TABS[0];
   if (state.page !== 'harnesses') {

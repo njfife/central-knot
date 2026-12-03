@@ -8931,7 +8931,7 @@ async function fewToolsFlow() {
   // Cowork comes with Claude desktop and is no tool here: Claude Code's Plugins tab says which plugins it uses.
   await a.click('#harness-tab-plugins');
   same('with Claude desktop here, Claude Code’s Plugins tab says Cowork uses the Claude account’s plugins',
-    await a.text('#harness-plugins-cowork'), 'Cowork uses the plugins in your Claude account.');
+    (await a.text('#harness-plugins-cowork'))?.trim(), 'Cowork uses the plugins in your Claude account.');
   await fitsAtMinimum(a, 'Harnesses with Claude desktop and its Cowork line');
   // Once the Code tab's own Claude Code is there, plugins install through it (PLG-04): the box says so, and never calls it the CLI.
   const codeTab = join(home, 'Library/Application Support/Claude/claude-code/2.1.317/e6736b2d954d/claude.app/Contents/MacOS/claude');
@@ -9006,7 +9006,7 @@ async function antigravityFlow() {
   await a.click('#harness-antigravity-cli');
   const agHover = await a.run(`document.getElementById('harness-antigravity-cli')?.title ?? ''`);
   await a.click('#harness-tab-agents');
-  const agAgents = await a.text('#harness-body') ?? '';
+  const agAgents = await a.text('.harness-tab-body') ?? '';
   check('Antigravity’s strip hover names its CLI version without Installed ·, and its Agents tab says agents aren’t handled',
     agHover.includes('1.5.14') && !agHover.includes('Installed ·') && agAgents.includes('Central Knot doesn’t handle agents for Antigravity.'), [agHover, agAgents]);
   const sixManage = [];
@@ -10467,7 +10467,7 @@ async function realHomeFlow() {
   await a.click('#harness-claude-cli');
   same('taking linked in leaves 12 skills on Claude Code’s Skills tab with its partsOf hover',
     [await a.text('#harness-tab-skills .harness-tab-count'), await a.run(`document.getElementById('harness-tab-skills')?.title ?? null`)],
-    ['12', '12 in Claude Code · 12 found, not added']);
+    ['12', '12 in Claude Code · 1 on · 11 found, not added']);
   if (shots) { await sizeTo(a, 1280, 800); await a.shot('claude-card-linked-on'); await fullSize(a); }
   await openKind(a, 'skills');
   const wrongHome = await a.run(`window.centralKnot.applySkills([{ key: 'rich', on: true, except: [] }], false, '/somewhere/else')`);

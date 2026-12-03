@@ -2521,9 +2521,8 @@ export function backFromFiles() {
   if (tool) {
     const home = state.home, present = !!home && harnessPresent(home, tool), isManaged = present && harnessManaged(home!, tool);
     state.harness = present ? tool : undefined;
-    if (isManaged) state.harnessTab = 'skills';
-    showPage('harnesses');
-    if (isManaged) { views.skills.openedOn = state.visit; rerender(); }
+    if (isManaged) { state.harnessTab = 'skills'; views.skills.openedOn = state.visit + (state.page === 'harnesses' ? 0 : 1); }
+    showPage('harnesses', { keepTable: true });
   } else leaveFiles();
 }
 

@@ -5448,15 +5448,33 @@ test('tool-tab copy choice carries OpenCode shared-folder note, resultInHeader s
       assert.equal(drawOpen(fact, opts).includes('OpenCode reads this skill'), false, `${label}: must omit OpenCode note`);
     }
 
-    // 3. backFromFiles clears stale uninstalled tool instead of landing on an absent harness.
-    const home = makeFiveToolHome([makeFact('alpha', { on: true, copies: { 'claude-cli': makeCopy('alpha'), 'codex-cli': makeCopy('alpha') } })], { alpha: makeItem('alpha', true) });
+    // 3. backFromFiles keeps a differing skill's open row & copy question across showPage's draw, and clears a stale uninstalled tool.
+    const diffFact = mkSkill({
+      key: 'alpha', name: 'alpha',
+      copies: { 'claude-cli': copy('claude-cli', 'h-c'), 'codex-cli': copy('codex-cli', 'h-p') },
+      choiceWrites: { 'h-c': ['codex-cli'], 'h-p': ['claude-cli'] },
+      loads: {}, readsFrom: {},
+    });
+    const home = makeFiveToolHome([diffFact], {});
     home.sync.present = ['claude-cli', 'codex-cli'];
     home.sync.managed = ['claude-cli', 'codex-cli'];
     app.home = home;
     Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'skills' });
+    let drawnBack: FakeNode | undefined;
+    setRenderer(() => { if (app.page === 'harnesses' && app.harness === 'codex-cli') drawnBack = itemsTable('skills', 'codex-cli') as unknown as FakeNode; });
+    const beforeFiles = itemsTable('skills', 'codex-cli') as unknown as FakeNode;
+    findById(beforeFiles, 'add-skills-alpha')!.click();
     openFiles('alpha');
     assert.equal(app.page, 'library');
+    backFromFiles();
+    assert.equal(findNode(drawnBack!, el => el.dataset.key === 'skills-alpha')?.attrs['aria-expanded'], 'true', 'backFromFiles keeps differing row open across showPage draw');
+    assert.ok(findNode(drawnBack!, el => el.classList.contains('compare-block')), 'backFromFiles keeps copy question open');
+    // Returning to Harnesses from another page via showPage('harnesses') starts tab tables fresh (closing stale opened rows).
+    showPage('library');
+    showPage('harnesses');
+    assert.equal(findNode(drawnBack!, el => el.dataset.key === 'skills-alpha')?.attrs['aria-expanded'], 'false', 'showPage(harnesses) from another page clears stale opened row');
     // Uninstall Codex while in Files view, then press Back.
+    openFiles('alpha');
     home.sync.present = ['claude-cli'];
     home.sync.managed = ['claude-cli'];
     backFromFiles();

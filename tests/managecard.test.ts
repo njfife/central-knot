@@ -534,7 +534,7 @@ test('Manage question belongs to the selected tool, closes open or in-flight for
   const hiddenEsc = { key: 'Escape', defaultPrevented: false, preventDefault() { hiddenEsc.defaultPrevented = true; } };
   dispatch('keydown', hiddenEsc);
   assert.equal(hiddenEsc.defaultPrevented, false, 'Escape is not consumed when Manage question is hidden by lock');
-  app.home!.sync.access = { allowed: true };
+  app.home!.sync.access = { allowed: true, reason: '' };
 
   // 3. Disappearance of selected tool via setHome drops the open Manage question and file panel.
   const withoutCodex = structuredClone(app.home!);
