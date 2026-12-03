@@ -8,8 +8,9 @@
 // stays only in each tool's file, and the draft is reviewed and saved like any other base change, each file's own text included.
 // Its panel (draftPanel) opens under the base's text and says, before anything runs, which tool runs, on which model, and the
 // whole prompt it is sent; the text above stays as it is while the tool writes.
-import { acting, applyBaseChange, baseDraftStale, baseDraftTyped, baseSaveDoesSomething, blockingOtherDraft, closeDraftPick, draftFile, draftStale, draftable, focusEditor, focusFirst, harnessInsUi, harnessTabShown,
-  loadBaseVersion, openDraftPick, ownText, rerender, savingOff, showPage, shownPath, startBaseEdit, startDraft, startTakeOut, state, stopDraft, toolDraftTyped, type BaseEdit, type DraftPick } from './app.ts';
+import { acting, applyBaseChange, baseDraftStale, baseDraftTyped, baseSaveDoesSomething, blockingOtherDraft, closeDraftPick, draftFile, draftStale, draftable,
+  focusEditor, focusFirst, harnessInsUi, harnessTabShown, loadBaseVersion, openDraftPick, ownText, rerender, savingOff, showPage, shownPath, startBaseEdit,
+  startDraft, startTakeOut, state, stopDraft, toolDraftTyped, type BaseEdit, type DraftPick } from './app.ts';
 import { baseAction, draftedOwn, fileWithBase, linesNotCarried, readersOfFile, sameBase, splitBase } from './basetext.ts';
 import { lineDiff } from './diff.ts';
 import { button, checkbox, h, icon, infoMark, lockAttrs as lockAttrsFor, pathText, scrollIntoBox } from './dom.ts';
