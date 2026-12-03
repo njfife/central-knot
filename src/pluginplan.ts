@@ -7,7 +7,7 @@ import type { ItemKind } from './library.ts';
 import type { ItemState } from './pluginlibrary.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import type { ActionReport, HarnessId, PartRef, PluginActionResult } from './types.ts';
-import { andList, byToolOrder, leftOutSentence, toolNames as names } from './words.ts';
+import { andList, byToolOrder, leftOutSentence, sentence, toolNames as names } from './words.ts';
 
 /**
  * Install, update or uninstall a plugin, turn one of its skills (ENB-06: skill-off, skill-on) or one of its MCP servers or
@@ -258,6 +258,13 @@ function updatedGroups(mine: PluginDone[], warn = true): Group[] {
   });
 }
 
+/** Advice when a tool's own copy of an already-added marketplace doesn't hold a plugin it tried to install (plugins.ts install). */
+export const staleMarketplaceAdvice = (tool: HarnessId) =>
+  `${names[tool]} uses its own copy of this marketplace, which may be older than the one shown here: update it in ${names[tool]}, then try again.`;
+/** One marketplace-update note per tool whose failed install hit a stale marketplace copy, in tool order. */
+export const staleMarketplaceNotes = (done: PluginDone[]): string[] =>
+  [...new Set(done.filter(step => !succeeded(step.report) && step.report.staleMarketplace).map(step => step.tool))].sort(byToolOrder).map(staleMarketplaceAdvice);
+
 /**
  * The successful lines as one sentence, in pieces (`short`: tools counted, for the toolbar): "document-tools: installed in Codex."
  * or, for an Undo, "Undone: document-tools removed from Codex." Each plugin is its own piece so the page can link it. Empty when nothing succeeded.
@@ -272,18 +279,23 @@ export function resultParts(lines: ResultLine[], undo: boolean, { short = false,
     const match = group && !line.skill && !line.part && !line.only ? grouped.find(each => !each[0]!.skill && !each[0]!.part && !each[0]!.only && (short ? each[0]!.short === line.short : each[0]!.text === line.text)) : undefined;
     if (match) match.push(line); else grouped.push([line]);
   }
+  const keyOf = (line: ResultLine) => pluginKey(line.source, line.plugin);
+  const failed = lines.filter(line => !line.ok), failedKeys = new Set(failed.map(keyOf));
+  const sameAsFailed = short && !undo && grouped.length === 1 && failedKeys.size > 0 && failed.every(line => !!line.tool)
+    && new Set(grouped[0]!.map(keyOf)).size === failedKeys.size && grouped[0]!.every(line => failedKeys.has(keyOf(line)));
   grouped.forEach((group, at) => {
     const first = group[0]!, text = short ? first.short : first.text;
     if (at) parts.push('; ');
     if (first.only && !undo && !first.part) parts.push(text);
-    // "Undone: document-tools removed from Codex" reads on; an item's Undo reads "kit’s items are …" for one plugin and
-    // "alpha and beta: their items are …" when grouped; a skill's line starts with the skill, so the plugin takes a colon.
+    // "Undone: document-tools removed from Codex" reads on; grouped plugins always take "their items"; when the header's
+    // failure lead already named the exact same plugins, drop the repeated names.
     else {
+      const body = new Set(group.map(keyOf)).size > 1 ? text.replace(/\bits items\b/g, 'their items') : text;
+      if (sameAsFailed && !first.skill && !first.part) { parts.push(sentence(body)); return; }
       group.forEach((line, index) => {
         if (index) parts.push(index === group.length - 1 ? ' and ' : ', ');
         parts.push({ plugin: line.plugin, source: line.source });
       });
-      const body = undo && group.length > 1 ? text.replace(/\bits items\b/g, 'their items') : text;
       if (undo && !first.skill && !first.part && group.length === 1 && text.startsWith(`${ITEMS} are `)) parts.push(`’s ${text.slice(4)}`);
       else parts.push(`${undo && !first.skill && !first.part && !text.startsWith(ITEMS) ? ' ' : ': '}${body}`);
     }

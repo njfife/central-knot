@@ -1339,6 +1339,13 @@ export async function addMarketplace(context: PluginContext, catalog: Catalog, t
   return { outcome: 'failed', message: `Could not add the marketplace${add.ok ? `: ${name} doesn’t list it` : ''}. ${lastLines(add.output)}`.trim(), runs: [add] };
 }
 
+/** Whether a failed install's output says the tool's own copy of the marketplace doesn't hold the plugin. */
+const missingFromMarketplace = (output: string) => !/already installed from/i.test(output) && (
+  /\bplugin(?!\s+(?:manifest|file|directory|folder|json)\b)(?:\s+["'“‘]?[^\s:,"'”’]+["'”’]?)?\s+(?:(?:is|was)\s+)?(?:not found|does not exist|doesn[’']t exist|not in\b|missing from\b|could(?:n[’']t| not) be found)/i.test(output)
+  || /\b(?:not found|does not exist|doesn[’']t exist)\s+in\s+(?:the\s+)?marketplace\b/i.test(output)
+  || /\b(?:unknown|missing)\s+plugin\b|\bno\s+such\s+plugin\b|\bno\s+plugin\s+(?:named|called|matching|found|["'“‘])/i.test(output)
+  || /\b(?:could(?:n[’']t| not)|cannot|can[’']t)\s+find\s+(?:the\s+)?plugin\b(?!\s+(?:manifest|file|directory|folder|json))/i.test(output));
+
 /** Installs one plugin into one tool: adds the marketplace there if needed (never replacing a different one of the same name), installs, then reads the tool's record. */
 export async function install(context: PluginContext, catalog: Catalog, plugin: string, tool: PluginTool): Promise<ActionReport> {
   const name = toolNames[tool];
@@ -1362,10 +1369,9 @@ export async function install(context: PluginContext, catalog: Catalog, plugin: 
   const state = await installState(context, tool, catalog.name, plugin);
   if (state.state === 'installed' && !state.off) return { tool, outcome: 'installed', changed: true, ...(state.live ? { live: true as const } : {}), ...withNext(context, tool, await installedReloads(context, tool, catalog.name, plugin, true), `${installed.ok ? 'Installed' : 'The command reported a problem, but it is installed'}${state.live ? ', loaded live from the marketplace folder' : ''}.`), runs };
   if (state.state === 'not-known') return { tool, outcome: 'not-known', message: state.reason, runs };
-  // A marketplace the tool already had is used as the tool last fetched it, which may predate what this page shows.
-  // A tool that says it has the same plugin from elsewhere has it: an older copy of this marketplace isn't why.
-  const older = registered && !/already installed from/i.test(installed.output) ? ` ${name} uses its own copy of this marketplace, which may be older than the one shown here: update it in ${name}, then try again.` : '';
-  return { tool, outcome: 'failed', message: `Not installed. ${lastLines(installed.output)}${older}`.trim(), runs };
+  // A marketplace the tool already had is used as the tool last fetched it: flag when its copy lacks this plugin so the page says the update advice once per tool.
+  const stale = registered && missingFromMarketplace(installed.output);
+  return { tool, outcome: 'failed', ...(stale ? { staleMarketplace: true as const } : {}), message: `Not installed. ${lastLines(installed.output)}`.trim(), runs };
 }
 
 /**

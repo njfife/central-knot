@@ -7,7 +7,7 @@
 // uninstalls. What it did is kept for the page's
 // note and the Settings row; a failed update is tried again, less often each time. The steps are here, without Electron;
 // main.ts gives them the app's parts (AutoUpdateHost).
-import { resultLines, runPlan, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
+import { resultLines, runPlan, staleMarketplaceAdvice, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
 import type { WaitedBefore } from './pluginrecord.ts';
 import type { HarnessId, PluginUpdateLine, PluginUpdatesView } from './types.ts';
 import { toolNames as names } from './words.ts';
@@ -212,7 +212,8 @@ export function autoUpdates(host: AutoUpdateHost) {
       const offered = ops.find(op => keyOf(op) === key)?.offered;
       // The tool's own words usually name it; where they don't, its name goes first. A tool new here is new for one check only.
       const once = ops.some(op => op.newHere && keyOf(op) === key && op.action === entry.action);
-      const said = entry.report.message.includes(names[entry.tool]) ? entry.report.message : `${names[entry.tool]}: ${entry.report.message}`;
+      const msg = entry.report.staleMarketplace ? `${entry.report.message} ${staleMarketplaceAdvice(entry.tool)}` : entry.report.message;
+      const said = msg.includes(names[entry.tool]) ? msg : `${names[entry.tool]}: ${msg}`;
       const text = once ? `${said} It isn’t tried again by itself: ticking that tool on the plugin’s page puts it in.` : said;
       // A note the person closed stays closed while the same update fails for the same reason.
       const closed = !!before?.closed && before.text === text && before.offered === offered;

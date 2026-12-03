@@ -888,6 +888,7 @@ export interface ActionReport { tool: HarnessId; outcome: 'installed' | 'uninsta
   /** An update: the version the tool records now. */ version?: string;
   /** An update of a copy that differed at the same version: done by the tool's own update, or by uninstalling and installing again. */ byContent?: 'update' | 'reinstall';
   /** A failed update with nobody watching: the tool's own update kept its copy, and only a reinstall (never made unasked) would change that. */ kept?: true;
+  /** A failed install: the tool's own copy of an already-added marketplace doesn't hold this plugin (plugins.ts install). */ staleMarketplace?: true;
   /** Said beside what a step did, to be read (an update that turned a server on and couldn't turn it off again: plugins.ts; what a run on a plugin's items changed in a tool's own settings: pluginlibrary.ts reportIn). */ notes?: string[];
   /** Confirmed item changes for reload advice (plugins.ts, pluginlibrary.ts). */ reloads?: ReloadChange[] }
 

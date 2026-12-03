@@ -374,3 +374,14 @@ test('The installs the version before waited to make for a tool new here are rea
   await updates.check(true);
   assert.deepEqual([left('/home/a'), await updates.waitedBefore(), left('/home/b')], [[], [], ['waiting']]);
 });
+
+test('A background install failure carries marketplace-update advice only when flagged staleMarketplace', async () => {
+  const { box, updates } = setup();
+  box.due = [due('fail-alpha', 'claude-cli', 'install'), due('fail-beta', 'codex-cli', 'install')];
+  box.answers.set('fail-alpha claude-cli', { outcome: 'failed', changed: undefined, staleMarketplace: true, message: 'Not installed. Plugin "fail-alpha" not found in marketplace "team".' });
+  box.answers.set('fail-beta codex-cli', { outcome: 'failed', changed: undefined, message: 'Not installed. TLS handshake timed out.' });
+  const view = await updates.check(true);
+  const byPlugin = new Map(view.failed.map(line => [line.plugin, line.text]));
+  assert.equal(byPlugin.get('fail-alpha'), 'Not installed. Plugin "fail-alpha" not found in marketplace "team". Claude Code uses its own copy of this marketplace, which may be older than the one shown here: update it in Claude Code, then try again.');
+  assert.equal(byPlugin.get('fail-beta'), 'Codex: Not installed. TLS handshake timed out.');
+});

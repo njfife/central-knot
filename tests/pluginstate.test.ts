@@ -1389,3 +1389,75 @@ test('Zero-placement Pi clash keeps Select bulk Turn off eligibility intact via 
   const entry = attachSwitches(view, baseEntry, { 'audit-kit': { on: true, except: ['claude-cli'] } });
   assert.deepEqual(bulkPluginCheck(view, entry, entry.plugins[0]!, false, false), { takes: true }, 'bulk Turn off still clears an On record with zero placements');
 });
+
+test('Bulk Turn on partial failure names two plugins once with “Their items”, omits stale-marketplace advice on timeouts, and says it once for a missing-plugin batch', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'fail-alpha', description: 'Alpha.' },
+      { name: 'fail-beta', description: 'Beta.' },
+    ],
+    states: { 'fail-alpha': {}, 'fail-beta': {} },
+  };
+  const view = setupWorld(baseEntry, tools);
+  const entry = attachSwitches(view, baseEntry, {});
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+
+  const advice = 'Claude Code uses its own copy of this marketplace, which may be older than the one shown here: update it in Claude Code, then try again.';
+  let claudeFailure: { message: string; staleMarketplace?: true } = {
+    message: 'Not installed. Network error while fetching package metadata from upstream registry — TLS handshake timed out.',
+  };
+  api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => {
+    const p = plugin as string;
+    return {
+      done: [
+        { source: source as string, marketName: 'team', plugin: p, tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', runs: [], ...claudeFailure } },
+        { source: source as string, marketName: 'team', plugin: p, tool: 'copilot-cli', action: 'install', report: failReport('copilot-cli', 'Could not add the marketplace. It stopped with exit code 1 and said nothing.') },
+        { source: source as string, marketName: 'team', plugin: p, tool: 'codex-cli', action: 'install', report: failReport('codex-cli', 'Could not add the marketplace. It stopped with exit code 1 and said nothing.') },
+        { source: source as string, marketName: 'team', plugin: p, tool: 'pi-cli', action: 'install-items', report: okReport('pi-cli', 'installed', true) },
+        { source: source as string, marketName: 'team', plugin: p, tool: 'opencode-cli', action: 'install-items', report: okReport('opencode-cli', 'installed', true) },
+        { source: source as string, marketName: 'team', plugin: p, tool: 'antigravity-cli', action: 'install-items', report: okReport('antigravity-cli', 'installed', true) },
+      ],
+      before: null,
+      back: [{ source: source as string, marketName: 'team', plugin: p, tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli', 'opencode-cli', 'antigravity-cli'] }],
+      recorded: true,
+    };
+  };
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+
+  try {
+    // 1. Timeout batch: names once, "Their items put in 3 tools.", and zero marketplace-update advice.
+    await turnPluginsBulk(entry, entry.plugins, true);
+    state.shownWhole = market.lastRun;
+    const timeoutNodes = pluginsResult() as unknown as FakeNode[];
+    const timeoutRow1 = textOf(findById(timeoutNodes[0], 'plugins-result')).replace(/Undo$/, '').trim();
+    const timeoutProblems = textOf(timeoutNodes[1]);
+    assert.equal(timeoutRow1, '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items put in 3 tools.');
+    assert.equal(timeoutProblems.split(advice).length - 1, 0, 'timeout carries no marketplace-update advice');
+
+    // 2. Missing-plugin batch: same concise Row 1, and marketplace-update advice appears exactly once for both plugins.
+    claudeFailure = {
+      message: 'Not installed. Plugin not found in marketplace "team".',
+      staleMarketplace: true,
+    };
+    await turnPluginsBulk(entry, entry.plugins, true);
+    state.shownWhole = market.lastRun;
+    const missingNodes = pluginsResult() as unknown as FakeNode[];
+    const missingRow1 = textOf(findById(missingNodes[0], 'plugins-result')).replace(/Undo$/, '').trim();
+    const missingProblems = textOf(missingNodes[1]);
+    assert.equal(missingRow1, '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items put in 3 tools.');
+    assert.equal(missingProblems.split(advice).length - 1, 1, `missing-plugin batch carries advice once, got: ${missingProblems}`);
+    assert.equal(state.said.quiet, true, 'stale-marketplace advice alone does not raise a status-bar Message pill');
+
+    // 3. Library Find catalog install (publishCatalogOutcome) includes stale-marketplace advice once in its Outcome reasons.
+    await installCatalogPlugin('/markets/team', 'fail-alpha');
+    assert.equal(state.outcome?.reasons?.filter(reason => reason === advice).length, 1, `catalog install carries stale-marketplace advice once, got: ${JSON.stringify(state.outcome?.reasons)}`);
+  } finally {
+    state.shownWhole = undefined;
+    delete api.turnPlugin;
+    delete api.refresh;
+    delete api.plugins;
+  }
+});

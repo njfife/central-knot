@@ -740,6 +740,60 @@ test('A tool that says it already has the plugin from elsewhere is not told its 
     assert.equal(report.outcome, 'failed');
     assert.match(report.message, /already installed from Somewhere/);
     assert.doesNotMatch(report.message, /may be older/);
+    assert.equal(report.staleMarketplace, undefined);
+  } finally { await box.cleanup(); }
+});
+
+test('An install failure flags staleMarketplace only when a registered marketplace copy lacks the plugin, never on timeouts or network errors', { skip: noPosix }, async () => {
+  const box = await sandbox();
+  try {
+    const root = join(box.base, 'market');
+    await marketplace(root);
+    const catalog = await parseCatalog(root, root, 'folder');
+    const bin = join(box.base, 'bin');
+    await mkdir(bin, { recursive: true });
+    const script = join(bin, 'claude');
+    const runWith = async (output: string, registered = true) => {
+      const knownPath = join(box.home, '.claude/plugins/known_marketplaces.json');
+      if (registered) {
+        await put(knownPath, JSON.stringify({ 'ck-test-market': { source: { source: 'directory', path: root }, installLocation: root } }));
+      } else {
+        await rm(knownPath, { force: true });
+      }
+      await writeFile(script, `#!/bin/sh
+case "$*" in
+  "plugin marketplace add "*) mkdir -p "$HOME/.claude/plugins" && printf '{"ck-test-market":{"source":{"source":"directory","path":"%s"},"installLocation":"%s"}}' "${root}" "${root}" > "$HOME/.claude/plugins/known_marketplaces.json"; exit 0 ;;
+  *) printf '%s\\n' ${JSON.stringify(output)}; exit 1 ;;
+esac
+`, { mode: 0o755 });
+      const context = { ...box.context, reads: new Map(), binaries: { 'claude-cli': script } as PluginContext['binaries'] };
+      return install(context, catalog, 'marker', 'claude-cli');
+    };
+
+    const timeout = await runWith('Network error while fetching package metadata from upstream registry — TLS handshake timed out.');
+    assert.equal(timeout.outcome, 'failed');
+    assert.doesNotMatch(timeout.message, /uses its own copy of this marketplace|update it in Claude Code/);
+    assert.equal(timeout.staleMarketplace, undefined);
+
+    const silent = await runWith('');
+    assert.doesNotMatch(silent.message, /uses its own copy of this marketplace/);
+    assert.equal(silent.staleMarketplace, undefined);
+
+    const http404 = await runWith('Failed to install plugin marker@ck-test-market: HTTP 404 Not Found');
+    assert.doesNotMatch(http404.message, /uses its own copy of this marketplace/);
+    assert.equal(http404.staleMarketplace, undefined);
+
+    const manifestMissing = await runWith('Plugin manifest not found at .claude-plugin/plugin.json');
+    assert.equal(manifestMissing.staleMarketplace, undefined);
+
+    const missing = await runWith('Plugin "marker" not found in marketplace "ck-test-market".');
+    assert.equal(missing.outcome, 'failed');
+    assert.equal(missing.message, 'Not installed. Plugin "marker" not found in marketplace "ck-test-market".');
+    assert.equal(missing.staleMarketplace, true);
+
+    const freshMissing = await runWith('Plugin "marker" not found in marketplace "ck-test-market".', false);
+    assert.equal(freshMissing.outcome, 'failed');
+    assert.equal(freshMissing.staleMarketplace, undefined, 'freshly added marketplace is not flagged as older');
   } finally { await box.cleanup(); }
 });
 

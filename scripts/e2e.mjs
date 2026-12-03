@@ -13832,6 +13832,159 @@ esac
 }
 
 /**
+ * Bulk Turn on partial-failure result words and expanded height at 860×560 and larger sizes:
+ * TLS timeout omits marketplace-update advice; missing-plugin failure says it once for the batch;
+ * Row 1 names two plugins once with “Their items”; expanded Show all scrolls within its cap so at least
+ * two whole list rows stay in view at 860×560 with Show less and × reachable.
+ */
+async function pluginBulkResultFlow() {
+  const home = join(scratch, 'home-bulk-words'), data = join(scratch, 'bulk-words-data'), market = join(scratch, 'market-bulk-words'), tools = join(scratch, 'tools-bulk-words');
+  const file = (root, path, body) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), body); };
+  const pluginSpecs = [
+    ['fail-alpha', '1.0.0', 'checks', 'Alpha checks for pull requests.', 'alpha-skill'],
+    ['fail-beta', '1.0.0', 'checks', 'Beta checks for pull requests.', 'beta-skill'],
+    ['design-notes', '1.0.0', 'docs', 'Team conventions and style guidance.', null],
+    ['document-tools', '1.4.0', 'docs', 'Read and convert PDF and office documents.', 'doc-skill'],
+    ['issue-tracker', '2.0.0', 'ops', 'Triage issues and pull requests.', 'issue-skill'],
+    ['release-helper', '1.2.0', 'ops', 'Generate changelogs and release notes.', 'rel-skill'],
+    ['starter-skills', '1.0.0', 'core', 'Everyday helper skills for the team.', 'start-skill'],
+  ];
+  file(market, '.claude-plugin/marketplace.json', JSON.stringify({
+    name: 'team-tools',
+    plugins: pluginSpecs.map(([name, version, category, description]) => ({ name, version, category, description, source: `./plugins/${name}` })),
+  }, null, 2));
+  for (const [name, , , description, sk] of pluginSpecs) {
+    if (sk) file(market, `plugins/${name}/skills/${sk}/SKILL.md`, `---\nname: ${sk}\ndescription: ${description}\n---\n\nRun ${sk}.\n`);
+    else file(market, `plugins/${name}/CLAUDE.md`, '# Design notes\n\nKeep code clear.\n');
+  }
+  for (const dir of ['.claude/plugins', '.copilot', '.codex', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(home, dir), { recursive: true });
+  file(home, '.claude/plugins/known_marketplaces.json', JSON.stringify({ 'team-tools': { source: { source: 'directory', path: market }, installLocation: market } }));
+  const bin = (name, body) => { file(tools, `.local/bin/${name}`, body); chmodSync(join(tools, '.local/bin', name), 0o755); };
+  bin('claude', `#!/bin/sh
+[ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0
+if [ -f "$HOME/missing-mode" ]; then
+  p="\${3%%@*}"
+  echo "Plugin \\"$p\\" not found in marketplace \\"team-tools\\"." >&2
+  exit 1
+fi
+echo "Network error while fetching package metadata from upstream registry — TLS handshake timed out." >&2
+exit 1
+`);
+  bin('copilot', '#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.107." && exit 0\nexit 1\n');
+  bin('codex', '#!/bin/sh\n[ "$1" = "--version" ] && echo "codex-cli 0.167.1" && exit 0\nexit 1\n');
+  bin('pi', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.2" && exit 0\nexit 0\n');
+  bin('opencode', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.19.6" && exit 0\nexit 0\n');
+  bin('agy', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.14" && exit 0\nexit 0\n');
+  file(data, 'app-settings.json', JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
+
+  const a = await launch(data, [], tools);
+  same('bulk-words marketplace added', await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)}).then(r => r.problem ?? 'added')`), 'added');
+  await a.click('#nav-plugins');
+  for (let tries = 0; tries < 50 && !(await a.exists('#pswitch-0-fail-alpha')); tries++) await wait(100);
+  const done = async () => { for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
+  const sidebarOpen = async open => { if (await a.run(`document.body.classList.contains('rail')`) === open) await a.click('#sidebar-toggle'); await wait(40); };
+  const advice = 'Claude Code uses its own copy of this marketplace, which may be older than the one shown here: update it in Claude Code, then try again.';
+  const row1Expected = '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items put in 3 tools.';
+
+  const runBatch = async () => {
+    await a.click('#plugins-select');
+    for (let tries = 0; tries < 40 && !(await a.exists('#ptick-0-fail-alpha')); tries++) await wait(50);
+    await a.click('#ptick-0-fail-alpha');
+    await a.click('#ptick-0-fail-beta');
+    await a.click('#plugins-select-on');
+    await done();
+    for (let tries = 0; tries < 40 && !(await a.exists('#problems-show-all')); tries++) await wait(50);
+    await a.click('#problems-show-all');
+    await a.settle();
+  };
+
+  const ensureExpanded = async () => {
+    if (!(await a.exists('#result-whole')) && await a.exists('#problems-show-all')) { await a.click('#problems-show-all'); await a.settle(); }
+    await a.run(`(() => { const sc = document.getElementById('plugins-scroll'); if (sc) sc.scrollTop = 0; const rw = document.getElementById('result-whole'); if (rw) rw.scrollTop = 0; })()`);
+    await a.settle();
+  };
+
+  const inspectExpanded = async (label, [w, h], open) => {
+    await sizeTo(a, w, h);
+    await sidebarOpen(open);
+    await ensureExpanded();
+    const m = await a.run(`(() => {
+      const rw = document.getElementById('result-whole');
+      const sc = document.getElementById('plugins-scroll');
+      const dismiss = document.getElementById('report-dismiss');
+      const toggle = document.getElementById('problems-show-all');
+      if (!rw || !sc || !dismiss || !toggle) return { missing: true };
+      const br = sc.getBoundingClientRect();
+      const wholeRows = [...document.querySelectorAll('.plugin-row')].filter(r => {
+        const rr = r.getBoundingClientRect();
+        return rr.height > 0 && rr.top >= br.top - 1 && rr.bottom <= br.bottom + 1;
+      }).length;
+      const dr = dismiss.getBoundingClientRect();
+      const dismissHit = document.elementFromPoint(Math.round(dr.left + dr.width / 2), Math.round(dr.top + dr.height / 2));
+      toggle.scrollIntoView({ block: 'nearest' });
+      const tr = toggle.getBoundingClientRect();
+      const toggleHit = document.elementFromPoint(Math.round(tr.left + tr.width / 2), Math.round(tr.top + tr.height / 2));
+      rw.scrollTop = 0;
+      return {
+        wholeRows,
+        resultHeight: Math.round(rw.getBoundingClientRect().height),
+        scrolls: rw.scrollHeight > rw.clientHeight + 1,
+        dismissReachable: !!dismissHit && dismiss.contains(dismissHit),
+        toggleLabel: toggle.textContent?.trim(),
+        toggleReachable: !!toggleHit && toggle.contains(toggleHit),
+      };
+    })()`);
+    const cut = await a.run(CUT_OFF);
+    check(`${label} (${w}×${h} ${open ? 'open' : 'rail'}): >=2 whole list rows in view, Show less and × reachable, nothing cut off`,
+      !m.missing && m.wholeRows >= 2 && m.dismissReachable && m.toggleLabel === 'Show less' && m.toggleReachable && cut.length === 0,
+      { ...m, cut });
+    return m;
+  };
+
+  // 1. Timeout batch: no marketplace-update advice, names once with "Their items", capped height at 860×560 and other sizes.
+  await runBatch();
+  const timeoutRow1 = (await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '';
+  const timeoutAll = await a.text('#header .header-result') ?? '';
+  same('bulk timeout Row 1 names two plugins once with “Their items”', timeoutRow1, row1Expected);
+  same('bulk timeout expanded result carries no marketplace-update advice', timeoutAll.split(advice).length - 1, 0);
+  await shotAt(a, 'timeout-1316-dark', [1316, 819], 'dark', async () => { await sidebarOpen(true); await ensureExpanded(); });
+  await shotAt(a, 'timeout-860-light', [860, 560], 'light', async () => { await sidebarOpen(true); await ensureExpanded(); });
+  const m860Open = await inspectExpanded('timeout expanded result', [860, 560], true);
+  same('timeout expanded result scrolls at 860×560', m860Open.scrolls, true);
+  await inspectExpanded('timeout expanded result', [860, 560], false);
+  for (const size of [[1316, 819], [1280, 800], [1728, 1117], [2560, 1440]]) await inspectExpanded('timeout expanded result', size, true);
+  // Clicking Show less after scrolling it into view collapses the expanded result cleanly.
+  await sizeTo(a, 860, 560);
+  await sidebarOpen(true);
+  await ensureExpanded();
+  await a.run(`document.getElementById('problems-show-all')?.scrollIntoView({ block: 'nearest' })`);
+  await a.click('#problems-show-all');
+  await a.settle();
+  same('clicking Show less folds the expanded result back to Show all', [await a.exists('#result-whole'), await a.text('#problems-show-all')], [false, 'Show all 6 reasons']);
+
+  // Undo, switch Claude Code stand-in to missing-plugin mode, and run bulk Turn on again.
+  await a.click('#plugins-undo');
+  await done();
+  writeFileSync(join(home, 'missing-mode'), '');
+  await runBatch();
+  const missingRow1 = (await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '';
+  const missingAll = await a.text('#header .header-result') ?? '';
+  same('bulk missing-plugin Row 1 names two plugins once with “Their items”', missingRow1, row1Expected);
+  same('bulk missing-plugin expanded result carries marketplace-update advice once for the batch', missingAll.split(advice).length - 1, 1);
+  await shotAt(a, 'missing-1316-dark', [1316, 819], 'dark', async () => { await sidebarOpen(true); await ensureExpanded(); });
+  await shotAt(a, 'missing-860-light', [860, 560], 'light', async () => { await sidebarOpen(true); await ensureExpanded(); });
+  await inspectExpanded('missing-plugin expanded result', [860, 560], true);
+  await inspectExpanded('missing-plugin expanded result', [860, 560], false);
+  await ensureExpanded();
+  await a.run(`document.getElementById('problems-show-all')?.scrollIntoView({ block: 'nearest' })`);
+  await a.click('#problems-show-all');
+  await a.settle();
+  same('clicking Show less on missing-plugin result folds back to Show all 7 reasons', [await a.exists('#result-whole'), await a.text('#problems-show-all')], [false, 'Show all 7 reasons']);
+  same('no page errors in pluginBulkResultFlow', a.pageErrors, []);
+  await a.quit();
+}
+
+/**
  * Tool Plugins tab legibility cases (STEP-TOOLPAGE-T3): ambiguous titles showing marketplace inline only, real-identity
  * unlisted dedupe, queued/running live switch states, Copilot CLI live/off, Sequence 3 (kept-off older copy uninstall,
  * failed reinstall keeping record + Undo the rest hover, retry), unread Claude settings prompt, no-Undo completion with
@@ -34665,7 +34818,7 @@ async function libraryToolbarFlow() {
 const groups = [
   [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
-  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
+  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.
